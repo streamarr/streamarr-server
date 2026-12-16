@@ -23,6 +23,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBui
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
+import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.av1Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.hevcNvenc;
@@ -153,12 +154,15 @@ import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -174,8 +178,12 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
@@ -221,9 +229,10 @@ class HlsStreamingServiceTest {
   private HlsStreamingService service;
   private SegmentDeliveryCoordinator coordinator;
   private ProducerLifecycleService producerLifecycle;
+  private SeekPriority seekPriority;
   private SimpleMeterRegistry meters;
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
-  private final MutexFactory<UUID> sessionMutex = new MutexFactory<>();
+  private MutexFactory<UUID> sessionMutex = new MutexFactory<>();
 
   @Test
   @DisplayName("Should reject session creation when the media file has no persisted probe outcome")
@@ -3727,6 +3736,7 @@ class HlsStreamingServiceTest {
             .build();
     coordinator = rig.coordinator();
     producerLifecycle = rig.lifecycle();
+    seekPriority = rig.seekPriority();
     return hlsStreamingServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(executor)
@@ -7091,34 +7101,76 @@ class HlsStreamingServiceTest {
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
   }
 
+  enum EarlierStreamSession {
+    REGISTERED,
+    AWAITING_CLEANUP
+  }
+
+  @ParameterizedTest
+  @EnumSource(EarlierStreamSession.class)
+  @DisplayName("Should refuse registration when the stream ID is still in use")
+  void shouldRefuseRegistrationWhenTheStreamIdIsStillInUse(EarlierStreamSession earlier) {
+    var command =
+        newStreamSessionCommandBuilder()
+            .mediaFileId(seedMediaFile().getId())
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
+            .options(defaultOptions())
+            .build();
+    var first = accepted(service.createSession(command));
+    var id = command.streamSessionId();
+    if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
+      assertThat(producerLifecycle.removeSession(id)).isTrue();
+    }
+
+    var started = transcodeExecutor.getStartedRequests().size();
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(transcodeExecutor.getStartedRequests()).hasSize(started);
+    assertThat(transcodeExecutor.getRunningCount()).isOne();
+    assertThat(runtimeRegistry.findById(id))
+        .isEqualTo(
+            earlier == EarlierStreamSession.REGISTERED ? Optional.of(first) : Optional.empty());
+  }
+
   @Test
   @DisplayName(
-      "Should resolve a finished resume's audio against its own variants before late cleanup")
-  void shouldResolveFinishedResumeAudioAgainstItsOwnVariantsBeforeLateCleanup() {
-    probeResults.setDefaultProbe(probeWithAudioEnd(Optional.empty()).build());
+      "Should accept one stream session when two creations with the same stream ID contend for"
+          + " its registration")
+  void shouldAcceptOneStreamSessionWhenTwoCreationsWithTheSameStreamIdContendForItsRegistration()
+      throws Exception {
+    var registry = new ParkingFirstSaveRegistry();
+    var mutex = new ContendedLock();
+    sessionMutex = mutex.factory();
+    service = serviceWith(transcodeExecutor, registry);
     var command =
-        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-            .startPosition(Optional.of(Duration.ofSeconds(40)))
+        newStreamSessionCommandBuilder()
+            .mediaFileId(seedMediaFile().getId())
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
+            .options(defaultOptions())
             .build();
     var id = command.streamSessionId();
-    var old = defaultLadderSessionBuilder().sessionId(id).build();
-    runtimeRegistry.save(old);
-    producerLifecycle.startFirstListedVariant(old);
-    producerLifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
-    assertThat(producerLifecycle.removeSession(id)).isTrue();
-    producerLifecycle.stopForDestroy(id);
-    assertThat(producerLifecycle.isRequestedVariant(id, "480p")).isFalse();
 
-    var finished = accepted(service.createSession(command));
-    assertThat(finished.isFinishedResume()).isTrue();
-    assertThat(finished.offersVariant("1080p")).isFalse();
-    var audio = producerLifecycle.prepareAudioRenditionRequest(id, 1, "init.mp4");
-    coordinator.forgetSession(id);
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      Future<Outcome<StreamSession, CreateStreamSessionRejection>> parked;
+      Future<Outcome<StreamSession, CreateStreamSessionRejection>> contending;
+      try {
+        parked = threads.submit(() -> service.createSession(command));
+        assertThat(registry.parked.await(2, TimeUnit.SECONDS)).isTrue();
+        contending = threads.submit(() -> service.createSession(command));
+        // The parked creation holds the session mutex, so the other one waits for it there.
+        assertThat(mutex.contended.await(2, TimeUnit.SECONDS)).isTrue();
+      } finally {
+        registry.release.countDown();
+      }
 
-    assertThat(producerLifecycle.recoverResolved(audio).result())
-        .isEqualTo(RecoveryResult.PAST_THE_NORMAL_END);
-    assertThat(finished.offersVariant(audio.variantLabel())).isTrue();
-    assertThat(finished.getVariantHandles()).isEmpty();
+      assertThat(accepted(parked.get(2, TimeUnit.SECONDS)))
+          .isSameAs(registry.findById(id).orElseThrow());
+      assertThatThrownBy(() -> contending.get(2, TimeUnit.SECONDS))
+          .hasCauseInstanceOf(IllegalStateException.class);
+    }
+
+    assertThat(transcodeExecutor.getRunningCount()).isOne();
   }
 
   // No stream states its end, so the session has no copied-audio boundary and its media ends at
@@ -7637,6 +7689,30 @@ class HlsStreamingServiceTest {
     assertThat(accessSession(session)).isEmpty();
     assertThat(segmentStore.segmentExists(session.getSessionId(), "segment0.m4s")).isFalse();
     assertThat(transcodeExecutor.terminalFailure(sessionId)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should throw the stop failure with the deletion failure suppressed when destroying a session"
+          + " fails at both")
+  void shouldThrowTheStopFailureWithTheDeletionFailureSuppressedWhenDestroyFailsAtBoth() {
+    segmentStore = new DeletionFailingSegmentStore();
+    service = serviceWith(transcodeExecutor, runtimeRegistry);
+    var command =
+        newStreamSessionCommandBuilder()
+            .mediaFileId(seedMediaFile().getId())
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
+            .options(defaultOptions())
+            .build();
+    var sessionId = accepted(service.createSession(command)).getSessionId();
+    transcodeExecutor.failOnStop(sessionId);
+
+    var destroyFailure = catchThrowable(() -> service.destroySession(sessionId));
+
+    assertThat(destroyFailure).hasMessage("Simulated stop failure for session: " + sessionId);
+    assertThat(destroyFailure.getSuppressed())
+        .extracting(Throwable::getMessage)
+        .containsExactly("Simulated segment deletion failure");
   }
 
   @ParameterizedTest
@@ -8244,6 +8320,58 @@ class HlsStreamingServiceTest {
                     .isInstanceOf(TranscodeException.class)
                     .hasMessage("Simulated rollback cleanup failure"));
     assertStartupRolledBack(failingExecutor);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep every cleanup failure when stopping and deleting a failed startup both fail")
+  void shouldKeepEveryCleanupFailureWhenStoppingAndDeletingAFailedStartupBothFail() {
+    segmentStore = new DeletionFailingSegmentStore();
+    var failingExecutor = new FailingStartupTranscodeExecutor(segmentStore);
+    failingExecutor.failOnStop();
+    service = serviceWith(failingExecutor, runtimeRegistry);
+    var command =
+        newStreamSessionCommandBuilder()
+            .mediaFileId(seedMediaFile().getId())
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
+            .options(defaultOptions())
+            .build();
+
+    var startupFailure = catchThrowable(() -> service.createSession(command));
+
+    assertThat(startupFailure).hasMessage("Simulated transcode startup failure");
+    assertThat(startupFailure.getSuppressed())
+        .extracting(Throwable::getMessage)
+        .containsExactly(
+            "Simulated rollback cleanup failure", "Simulated segment deletion failure");
+    // The last cleanup step ran too: it released the stream ID, so the next start can fail anew.
+    assertThatThrownBy(() -> service.createSession(command))
+        .hasMessage("Simulated transcode startup failure");
+  }
+
+  @Test
+  @DisplayName(
+      "Should release the stream ID and the seek credit when saving an accepted startup fails")
+  void shouldReleaseTheStreamIdAndTheSeekCreditWhenSavingAnAcceptedStartupFails() {
+    var registry = new FailingAcceptedStartupSave();
+    service = serviceWith(transcodeExecutor, registry);
+    var command =
+        newStreamSessionCommandBuilder()
+            .mediaFileId(seedMediaFile().getId())
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
+            .options(defaultOptions())
+            .build();
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .hasMessage("Simulated registry save failure");
+
+    var failed = registry.failed;
+    // Rollback deleted the segment; storing it again leaves only the credit to decide.
+    segmentStore.addSegment(failed.getSessionId(), "segment0.m4s", new byte[] {1});
+    assertThat(seekPriority.runningJobAttemptHasStored(failed, StreamSession.defaultVariant(), 0))
+        .isFalse();
+    assertThat(accepted(service.createSession(command)).getSessionId())
+        .isEqualTo(command.streamSessionId());
   }
 
   private void assertStartupRolledBack(FailingStartupTranscodeExecutor executor) {
@@ -9268,6 +9396,96 @@ class HlsStreamingServiceTest {
   private void upload(UUID sessionId, String variantLabel, String segmentName) {
     segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
     transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, variantLabel);
+  }
+
+  // Fails once, saving a stream session whose first job attempt the worker accepted and whose
+  // first media segment that attempt already uploaded.
+  private final class FailingAcceptedStartupSave extends FakeRuntimeStreamSessionRegistry {
+
+    private StreamSession failed;
+
+    @Override
+    public void save(StreamSession session) {
+      if (failed != null || session.getHandle().isEmpty()) {
+        super.save(session);
+        return;
+      }
+
+      failed = session;
+      segmentStore.addSegment(session.getSessionId(), "segment0.m4s", new byte[] {1});
+      seekPriority.mediaSegmentPublished(
+          MediaSegmentPublishedEvent.builder()
+              .streamSessionId(session.getSessionId())
+              .jobAttemptId(session.getHandle().orElseThrow().attemptId())
+              .variantLabel(StreamSession.defaultVariant())
+              .segmentIndex(0)
+              .executionTarget(ExecutionTargetId.LOCAL)
+              .build());
+      throw new IllegalStateException("Simulated registry save failure");
+    }
+  }
+
+  // Holds the first save, which registers a stream session under the session mutex, until the test
+  // releases it.
+  private static final class ParkingFirstSaveRegistry extends FakeRuntimeStreamSessionRegistry {
+
+    private final CountDownLatch parked = new CountDownLatch(1);
+    private final CountDownLatch release = new CountDownLatch(1);
+
+    @Override
+    public void save(StreamSession session) {
+      if (parked.getCount() > 0) {
+        parked.countDown();
+        awaitRelease();
+      }
+
+      super.save(session);
+    }
+
+    private void awaitRelease() {
+      try {
+        if (!release.await(5, TimeUnit.SECONDS)) {
+          throw new AssertionError("The test never released the parked save");
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new AssertionError("Interrupted while the save was parked", e);
+      }
+    }
+  }
+
+  // Signals when a thread waits for the session mutex while another thread holds it.
+  private static final class ContendedLock extends ReentrantLock {
+
+    private final CountDownLatch contended = new CountDownLatch(1);
+
+    @Override
+    public void lock() {
+      if (tryLock()) {
+        return;
+      }
+
+      contended.countDown();
+      super.lock();
+    }
+
+    private MutexFactory<UUID> factory() {
+      return new MutexFactory<>() {
+        @Override
+        public ReentrantLock getMutex(UUID sessionId) {
+          return ContendedLock.this;
+        }
+      };
+    }
+  }
+
+  private static final class DeletionFailingSegmentStore extends FakeSegmentStore {
+
+    @Override
+    public void deleteSession(UUID sessionId) {
+      throw new UncheckedIOException(
+          "Simulated segment deletion failure", new IOException("The segment folder is read-only"));
+    }
   }
 
   private static final class FailingStartupTranscodeExecutor extends FakeTranscodeExecutor {

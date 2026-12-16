@@ -1436,30 +1436,6 @@ class ProducerLifecycleServiceTest {
     assertThat(transcodeExecutor.getRunningCount()).isZero();
   }
 
-  @Test
-  @DisplayName(
-      "Should not resume a variant absent from the registration found after a storage check")
-  void shouldNotResumeAVariantAbsentFromTheNewRegistration() {
-    var beforeLookup = beforeStorageCheck();
-    var id = startedLadderSession().getSessionId();
-    var request = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment2.m4s");
-    lifecycle.suspend(id);
-    var next = defaultSessionBuilder().sessionId(id).build();
-    beforeLookup.add(
-        () -> {
-          assertThat(lifecycle.removeSession(id)).isTrue();
-          lifecycle.stopForDestroy(id);
-          suspendHandle(next);
-          lifecycle.registerHls(next);
-        });
-
-    assertThat(recover(request)).isEqualTo(RecoveryResult.SESSION_GONE);
-
-    assertThat(next.isSuspended()).isTrue();
-    assertThat(next.getVariantHandles()).containsOnlyKeys(StreamSession.defaultVariant());
-    assertThat(transcodeExecutor.getStartedRequests()).hasSize(1);
-  }
-
   private ArrayDeque<Runnable> beforeStorageCheck() {
     var beforeLookup = new ArrayDeque<Runnable>();
     segmentStore =
@@ -1485,55 +1461,6 @@ class ProducerLifecycleServiceTest {
 
     assertThatThrownBy(() -> reclaim.tryRequest(null)).isInstanceOf(NullPointerException.class);
     assertThat(reclaim.requested()).isEmpty();
-  }
-
-  private enum RollbackPoint {
-    LOOKUP,
-    TOUCH
-  }
-
-  @ParameterizedTest
-  @EnumSource(RollbackPoint.class)
-  @DisplayName("Should use copy timing when an earlier encode rolls back during a held request")
-  void shouldUseCopyTimingWhenAnEarlierEncodeRollsBackDuringAHeldRequest(RollbackPoint point) {
-    var pending = new ArrayDeque<RollbackPoint>();
-    runtimeRegistry =
-        new FakeRuntimeStreamSessionRegistry() {
-          @Override
-          public Optional<StreamSession> findById(UUID id) {
-            var found = super.findById(id);
-            if (pending.remove(RollbackPoint.LOOKUP)) {
-              lifecycle.discardFailedStartup(id);
-            }
-
-            return found;
-          }
-
-          @Override
-          public void touch(UUID id, Instant accessedAt) {
-            if (pending.remove(RollbackPoint.TOUCH)) {
-              lifecycle.discardFailedStartup(id);
-            }
-
-            super.touch(id, accessedAt);
-          }
-        };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
-    var encode = defaultSessionBuilder().transcodeDecision(fullTranscodeDecision("h264")).build();
-    var id = encode.getSessionId();
-    lifecycle.registerHls(encode);
-    pending.add(point);
-    recover(encode);
-    assertThat(runtimeRegistry.findById(id)).isEmpty();
-
-    var copy = defaultSessionBuilder().sessionId(id).build();
-    copy.setCurrentSegment(2);
-    lifecycle.registerHls(copy);
-    lifecycle.startFirstListedVariant(copy);
-    assertThat(recover(copy)).isEqualTo(RecoveryResult.WAITING);
-
-    assertThat(copy.getHandle().orElseThrow().startSequenceNumber()).isEqualTo(2);
-    assertThat(timeUntilStall(copy)).isEqualTo(Duration.ofSeconds(16));
   }
 
   private ArrayDeque<Runnable> onTargetDiscovery() {
@@ -1684,56 +1611,6 @@ class ProducerLifecycleServiceTest {
     clock.advance(Duration.ofSeconds(1));
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
     assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
-  }
-
-  @Test
-  @DisplayName(
-      "Should measure producer lead from the new registration before delayed delivery cleanup")
-  void shouldMeasureProducerLeadFromTheNewRegistrationBeforeDelayedCleanup() {
-    var id = startedSession().getSessionId();
-    var label = StreamSession.defaultVariant();
-    lifecycle.prepareRequestedVariant(id, label, "segment100.m4s");
-    assertThat(lifecycle.removeSession(id)).isTrue();
-    lifecycle.stopForDestroy(id);
-
-    var next = defaultSessionBuilder().sessionId(id).build();
-    lifecycle.registerHls(next);
-    lifecycle.startFirstListedVariant(next);
-    lifecycle.prepareRequestedVariant(id, label, "segment0.m4s");
-    lifecycle.forgetRecovery(id);
-    publishDefaultSegments(next, 0, 12);
-
-    var attempt = next.getHandle().orElseThrow().attemptId();
-    assertThat(transcodeExecutor.holdBacks())
-        .anySatisfy(hold -> assertThat(hold.releaseAfterByJobAttempt()).containsKey(attempt));
-  }
-
-  @Test
-  @DisplayName(
-      "Should preserve the next registration's switch when cleanup of the removed session arrives late")
-  void shouldPreserveTheNextRegistrationsSwitchWhenCleanupOfTheRemovedSessionArrivesLate() {
-    var id = startedLadderSession().getSessionId();
-    var old = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
-    assertThat(lifecycle.removeSession(id)).isTrue();
-    lifecycle.stopForDestroy(id);
-    assertThat(lifecycle.isRequestedVariant(id, "480p")).isFalse();
-
-    var next = defaultLadderSessionBuilder().sessionId(id).build();
-    lifecycle.registerHls(next);
-    lifecycle.startFirstListedVariant(next);
-    var earlier = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment2.m4s");
-    var seek = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment40.m4s");
-    recover(seek);
-    lifecycle.prepareRequestedVariant(id, "480p", "480p/init.mp4");
-    clock.advance(Duration.ofSeconds(3));
-
-    lifecycle.forgetRecovery(id);
-    lifecycle.completeVariantSwitch(old);
-
-    assertThat(lifecycle.isRequestedVariant(id, "480p")).isFalse();
-    assertThat(lifecycle.timeUntilStall(id, "1080p")).isEqualTo(Duration.ofSeconds(19));
-    assertThat(recover(earlier)).isEqualTo(RecoveryResult.SUPERSEDED);
-    assertThat(next.getVariantHandles()).containsOnlyKeys("480p", "1080p");
   }
 
   @Test

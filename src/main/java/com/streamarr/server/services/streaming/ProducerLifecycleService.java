@@ -20,9 +20,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
@@ -44,6 +47,7 @@ public class ProducerLifecycleService {
   private final VariantMedia.Source media;
   private final AtomicLong requestArrivals = new AtomicLong();
   private final ConcurrentHashMap<UUID, SessionVariants> sessions = new ConcurrentHashMap<>();
+  private final Set<UUID> awaitingCleanup = ConcurrentHashMap.newKeySet();
   private final VariantSwitches switches = new VariantSwitches();
 
   @Builder
@@ -76,24 +80,34 @@ public class ProducerLifecycleService {
             .build();
   }
 
-  private Optional<SessionVariants> sessionVariants(UUID id) {
-    var current = sessions.get(id);
-    if (current != null) {
-      return Optional.of(current);
-    }
+  @FunctionalInterface
+  private interface SessionVariantsLookup {
+    Optional<SessionVariants> find();
+  }
 
-    // Rollback removes the registration without waiting for a request. Publish first so a
-    // concurrent rollback can retire this owner, then confirm the registration is still live.
-    var owner = new SessionVariants(dispatch, clock, switches);
-    sessions.put(id, owner);
-    if (runtimeRegistry.findById(id).isEmpty() || sessions.get(id) != owner) {
-      sessions.remove(id, owner);
-      return Optional.empty();
-    }
+  // The only way to create an owner. Every registry removal holds the same session mutex, so the
+  // lookup creates an owner only while the registry holds its stream session.
+  private <T> T withSessionVariants(UUID id, Function<SessionVariantsLookup, T> action) {
+    return withSessionLock(
+        id,
+        () ->
+            action.apply(
+                () ->
+                    runtimeRegistry
+                        .findById(id)
+                        .map(
+                            _ ->
+                                sessions.computeIfAbsent(
+                                    id, _ -> new SessionVariants(dispatch, clock, switches)))));
+  }
 
-    // A session can also start from an existing registry entry.
-    switches.forget(id);
-    return Optional.of(owner);
+  private void runWithSessionVariants(UUID id, Consumer<SessionVariantsLookup> action) {
+    withSessionVariants(
+        id,
+        lookup -> {
+          action.accept(lookup);
+          return null;
+        });
   }
 
   /**
@@ -110,7 +124,8 @@ public class ProducerLifecycleService {
    */
   public Recovery recoverResolved(@NonNull SegmentRequest request) {
     var reclaim = LeftVariantReclaim.allowed();
-    var recovery = withSessionLock(request.sessionId(), () -> doRecover(request, reclaim));
+    var recovery =
+        withSessionVariants(request.sessionId(), lookup -> doRecover(request, reclaim, lookup));
     var shortage = reclaim.requested();
     if (shortage.isEmpty()) {
       return recovery;
@@ -119,14 +134,16 @@ public class ProducerLifecycleService {
     try {
       var stopped = stopLeftVariantOfAnotherStreamSession(request.sessionId(), shortage.get());
       var afterStop = reclaim.afterStop(stopped);
-      return withSessionLock(request.sessionId(), () -> doRecover(request, afterStop));
+      return withSessionVariants(
+          request.sessionId(), lookup -> doRecover(request, afterStop, lookup));
     } finally {
       reclaim.release();
     }
   }
 
   // Resolve the stream and its current audio writer again after releasing the requester mutex.
-  private Recovery doRecover(SegmentRequest prepared, LeftVariantReclaim reclaim) {
+  private Recovery doRecover(
+      SegmentRequest prepared, LeftVariantReclaim reclaim, SessionVariantsLookup lookup) {
     var request = resolvedToRequestedVariant(prepared);
     var id = request.sessionId();
     var session = runtimeRegistry.findById(id).orElse(null);
@@ -142,7 +159,8 @@ public class ProducerLifecycleService {
 
     var variant = media.of(session, request.variantLabel());
     var result =
-        sessionVariants(id)
+        lookup
+            .find()
             .map(owner -> owner.recover(variant, request, reclaim))
             .orElse(RecoveryResult.SESSION_GONE);
     return new Recovery(result, request);
@@ -154,9 +172,9 @@ public class ProducerLifecycleService {
    * any other job attempt changes nothing.
    */
   public void restartStallClock(UUID sessionId, String variantLabel, UUID attemptId) {
-    withSessionLock(
+    runWithSessionVariants(
         sessionId,
-        () -> {
+        lookup -> {
           var variant =
               runtimeRegistry
                   .findById(sessionId)
@@ -171,8 +189,7 @@ public class ProducerLifecycleService {
             return;
           }
 
-          sessionVariants(sessionId)
-              .ifPresent(owner -> owner.lifecycle(variant).progress(current.get()));
+          lookup.find().ifPresent(owner -> owner.lifecycle(variant).progress(current.get()));
         });
   }
 
@@ -197,36 +214,39 @@ public class ProducerLifecycleService {
         });
   }
 
-  // A finished resume never creates a producer. Retire the previous registration's selection
-  // before publishing either kind of HLS session, even if delivery cleanup has yet to run.
+  // Refuses a stream ID until its earlier stream session's delivery cleanup has run, so no
+  // lifecycle state of one registration reaches the next.
   void registerHls(@NonNull StreamSession session) {
     var id = session.getSessionId();
     withSessionLock(
         id,
         () -> {
-          switches.forget(id);
+          if (awaitingCleanup.contains(id) || runtimeRegistry.findById(id).isPresent()) {
+            throw new IllegalStateException(
+                "Stream session " + id + " is still registered or awaiting cleanup");
+          }
+
           runtimeRegistry.save(session);
         });
   }
 
   public void forgetRecovery(UUID sessionId) {
-    withSessionLock(
-        sessionId,
-        () -> {
-          if (runtimeRegistry.findById(sessionId).isEmpty()) {
-            forget(sessionId);
-          }
-        });
+    withSessionLock(sessionId, () -> forget(sessionId));
   }
 
   private void forget(UUID id) {
     sessions.remove(id);
     switches.forget(id);
+    awaitingCleanup.remove(id);
   }
 
   void discardFailedStartup(UUID id) {
-    runtimeRegistry.removeById(id);
-    forget(id);
+    withSessionLock(
+        id,
+        () -> {
+          runtimeRegistry.removeById(id);
+          forget(id);
+        });
   }
 
   /**
@@ -244,15 +264,16 @@ public class ProducerLifecycleService {
     }
 
     var started =
-        withSessionLock(
+        withSessionVariants(
             sessionId,
-            () -> {
+            lookup -> {
               var current =
                   runtimeRegistry
                       .findById(sessionId)
                       .orElseThrow(() -> new SessionNotFoundException(sessionId));
               var variant = media.of(current, VariantMedia.firstListed(current));
-              sessionVariants(sessionId)
+              lookup
+                  .find()
                   .orElseThrow(() -> new SessionNotFoundException(sessionId))
                   .lifecycle(variant)
                   .startFirst(variant);
@@ -282,15 +303,25 @@ public class ProducerLifecycleService {
   public SegmentRequest prepareRequestedVariant(
       UUID sessionId, String variantLabel, String segmentName) {
     var prepared =
-        withSessionLock(
-            sessionId, () -> doPrepareRequestedVariant(sessionId, variantLabel, segmentName));
+        withSessionVariants(
+            sessionId,
+            lookup -> {
+              var request =
+                  SegmentRequest.builder()
+                      .sessionId(sessionId)
+                      .variantLabel(variantLabel)
+                      .segmentName(segmentName)
+                      .arrival(requestArrivals.incrementAndGet())
+                      .build();
+              return doPrepareRequestedVariant(request, lookup);
+            });
     var shortage = prepared.shortage();
     if (shortage.isEmpty() || !switches.newest(prepared.request())) {
       return prepared.request();
     }
 
     stopLeftVariantOfAnotherStreamSession(sessionId, shortage.get());
-    withSessionLock(sessionId, () -> retryOnDemandStart(prepared.request()));
+    runWithSessionVariants(sessionId, lookup -> retryOnDemandStart(prepared.request(), lookup));
     return prepared.request();
   }
 
@@ -298,18 +329,11 @@ public class ProducerLifecycleService {
       @NonNull SegmentRequest request, @NonNull Optional<SlotShortage> shortage) {}
 
   private PreparedRequest doPrepareRequestedVariant(
-      UUID sessionId, String variantLabel, String segmentName) {
-    var request =
-        SegmentRequest.builder()
-            .sessionId(sessionId)
-            .variantLabel(variantLabel)
-            .segmentName(segmentName)
-            .arrival(requestArrivals.incrementAndGet())
-            .build();
+      SegmentRequest request, SessionVariantsLookup lookup) {
+    SegmentNames.indexOf(request.segmentName())
+        .ifPresent(index -> requestMedia(request, index, lookup));
 
-    SegmentNames.indexOf(segmentName).ifPresent(index -> requestMedia(request, index));
-
-    var shortage = tryStartVariantOnDemand(request);
+    var shortage = tryStartVariantOnDemand(request, lookup);
     if (shortage.isEmpty() || !switches.newest(request)) {
       return new PreparedRequest(request, Optional.empty());
     }
@@ -317,21 +341,23 @@ public class ProducerLifecycleService {
     // Dispatch and local reclaim may have changed which worker can free a slot.
     var remaining =
         runtimeRegistry
-            .findById(sessionId)
+            .findById(request.sessionId())
             .map(
-                current -> dispatch.shortage(VariantDispatcher.requirements(current, variantLabel)))
+                current ->
+                    dispatch.shortage(
+                        VariantDispatcher.requirements(current, request.variantLabel())))
             .filter(SlotShortage::any);
     return new PreparedRequest(request, remaining);
   }
 
-  private void requestMedia(SegmentRequest request, int index) {
+  private void requestMedia(SegmentRequest request, int index, SessionVariantsLookup lookup) {
     if (offered(request).isEmpty()) {
       return;
     }
 
     var sessionId = request.sessionId();
     seekPriority.mediaSegmentRequested(sessionId, index, request.arrival());
-    var owner = sessionVariants(sessionId);
+    var owner = lookup.find();
     if (owner.isEmpty()) {
       return;
     }
@@ -350,19 +376,19 @@ public class ProducerLifecycleService {
         .map(current -> media.of(current, request.variantLabel()));
   }
 
-  private Optional<SlotShortage> tryStartVariantOnDemand(SegmentRequest request) {
+  private Optional<SlotShortage> tryStartVariantOnDemand(
+      SegmentRequest request, SessionVariantsLookup lookup) {
     var variant = offered(request);
     if (variant.isEmpty()) {
       return Optional.empty();
     }
 
-    return sessionVariants(request.sessionId())
-        .flatMap(owner -> owner.startOnDemand(variant.get(), request));
+    return lookup.find().flatMap(owner -> owner.startOnDemand(variant.get(), request));
   }
 
-  private void retryOnDemandStart(SegmentRequest request) {
+  private void retryOnDemandStart(SegmentRequest request, SessionVariantsLookup lookup) {
     if (switches.newest(request)) {
-      tryStartVariantOnDemand(request);
+      tryStartVariantOnDemand(request, lookup);
     }
   }
 
@@ -569,6 +595,7 @@ public class ProducerLifecycleService {
     if (removed) {
       sessions.remove(id);
       switches.dropCandidate(id);
+      awaitingCleanup.add(id);
     }
 
     return removed;
@@ -599,18 +626,20 @@ public class ProducerLifecycleService {
    */
   public Optional<ShortCopy> settleCompletedJobAttempt(@NonNull CompletedJobAttempt completion) {
     var id = completion.streamSessionId();
-    return withSessionLock(
-        id, () -> runtimeRegistry.findById(id).flatMap(session -> settle(session, completion)));
+    return withSessionVariants(
+        id,
+        lookup ->
+            runtimeRegistry.findById(id).flatMap(session -> settle(session, completion, lookup)));
   }
 
-  private Optional<ShortCopy> settle(StreamSession session, CompletedJobAttempt completion) {
+  private Optional<ShortCopy> settle(
+      StreamSession session, CompletedJobAttempt completion, SessionVariantsLookup lookup) {
     completion
         .sourceEndedEarly()
         .ifPresent(
             report -> session.markLastSegmentWithSourceMedia(report.lastSegmentWithSourceMedia()));
     var variant = media.of(session, completion.variantLabel());
-    return sessionVariants(variant.id())
-        .flatMap(owner -> owner.lifecycle(variant).completed(variant, completion));
+    return lookup.find().flatMap(owner -> owner.lifecycle(variant).completed(variant, completion));
   }
 
   /**

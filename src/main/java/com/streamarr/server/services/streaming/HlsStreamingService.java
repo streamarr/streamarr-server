@@ -35,6 +35,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -238,10 +239,10 @@ public class HlsStreamingService implements StreamingService {
     }
 
     startAtTheStartSegment(session);
-
+    // A refused stream ID must leave its earlier stream session's state and producers alone.
+    producerLifecycle.registerHls(session);
     unservedSegments.streamSessionStarts(sessionId);
     try {
-      producerLifecycle.registerHls(session);
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (TranscodeLimitReachedException _) {
       // Another start took the last place under the transcode limit after this admission, so no
@@ -596,18 +597,13 @@ public class HlsStreamingService implements StreamingService {
   }
 
   private void rollbackFailedStartup(UUID sessionId, RuntimeException startupFailure) {
-    suppressCleanupFailure(startupFailure, () -> transcodeExecutor.destroySession(sessionId));
-    suppressCleanupFailure(startupFailure, () -> segmentStore.deleteSession(sessionId));
-    suppressCleanupFailure(
-        startupFailure, () -> unservedSegments.countAfterSessionStartFailed(sessionId));
-    suppressCleanupFailure(startupFailure, () -> producerLifecycle.discardFailedStartup(sessionId));
-  }
-
-  private static void suppressCleanupFailure(RuntimeException startupFailure, Runnable cleanup) {
     try {
-      cleanup.run();
-    } catch (RuntimeException cleanupFailure) {
-      startupFailure.addSuppressed(cleanupFailure);
+      if (producerLifecycle.removeSession(sessionId)) {
+        tearDown(sessionId, unservedSegments::countAfterSessionStartFailed)
+            .forEach(startupFailure::addSuppressed);
+      }
+    } catch (RuntimeException removalFailure) {
+      startupFailure.addSuppressed(removalFailure);
     }
   }
 
@@ -655,18 +651,33 @@ public class HlsStreamingService implements StreamingService {
   }
 
   private void cleanUpDestroyed(UUID sessionId, Consumer<UUID> countUnservedSegments) {
-    try {
-      producerLifecycle.stopForDestroy(sessionId);
-    } finally {
-      try {
-        // The session is already unreachable; a failed stop must not orphan its segments.
-        segmentStore.deleteSession(sessionId);
-      } finally {
-        countUnservedSegments.accept(sessionId);
-        deliveryCoordinator.forgetSession(sessionId);
-      }
+    var failures = tearDown(sessionId, countUnservedSegments);
+    if (!failures.isEmpty()) {
+      var first = failures.getFirst();
+      failures.stream().skip(1).forEach(first::addSuppressed);
+      throw first;
     }
+
     log.info("Destroyed streaming session {}", sessionId);
+  }
+
+  // The session is already unreachable, so every step runs even after an earlier one fails: a
+  // failed stop must not orphan its segments. Returns the failures in step order.
+  private List<RuntimeException> tearDown(UUID sessionId, Consumer<UUID> countUnservedSegments) {
+    var failures = new ArrayList<RuntimeException>();
+    runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(sessionId));
+    runCollectingFailure(failures, () -> segmentStore.deleteSession(sessionId));
+    runCollectingFailure(failures, () -> countUnservedSegments.accept(sessionId));
+    runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(sessionId));
+    return failures;
+  }
+
+  private static void runCollectingFailure(List<RuntimeException> failures, Runnable step) {
+    try {
+      step.run();
+    } catch (RuntimeException failure) {
+      failures.add(failure);
+    }
   }
 
   @Override

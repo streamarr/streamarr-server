@@ -90,6 +90,7 @@ public final class StreamingRigFixture {
         .unservedSegments(unservedSegments)
         .mediaSegmentPublications(new MediaSegmentPublicationListener(seekPriority))
         .passedOverAudioSegments(passedOverAudioSegments)
+        .seekPriority(seekPriority)
         .build();
   }
 
@@ -103,5 +104,6 @@ public final class StreamingRigFixture {
       SegmentDeliveryCoordinator coordinator,
       UnservedSegments unservedSegments,
       MediaSegmentPublicationListener mediaSegmentPublications,
-      PassedOverAudioSegments passedOverAudioSegments) {}
+      PassedOverAudioSegments passedOverAudioSegments,
+      SeekPriority seekPriority) {}
 }
