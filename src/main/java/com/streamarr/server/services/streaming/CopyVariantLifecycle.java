@@ -36,7 +36,7 @@ final class CopyVariantLifecycle extends VariantLifecycle {
   @Override
   Optional<Settled> waitForCopyPlace(UUID attempt, RecoveryRequest request, StreamSession session) {
     var reclaim = request.reclaim();
-    if (outstanding.containsKey(attempt) && !reclaim.settles(attempt)) {
+    if (outstanding.containsKey(attempt)) {
       return Optional.of(new Finished(RecoveryResult.WAITING));
     }
 
