@@ -149,11 +149,19 @@ public final class StreamSessionFixture {
   /** A command with Auto quality and the default capability declaration, for the profile. */
   public static CreateStreamSessionCommand.CreateStreamSessionCommandBuilder
       createStreamSessionCommandBuilder(UUID mediaFileId, UUID profileId) {
-    var authority = playbackAuthorityFor(profileId);
+    return newStreamSessionCommandBuilder()
+        .mediaFileId(mediaFileId)
+        .identity(identityFor(playbackAuthorityFor(profileId)));
+  }
+
+  /**
+   * A command for a new stream ID with Auto quality and the default capability declaration. The
+   * caller names its media file and identity.
+   */
+  public static CreateStreamSessionCommand.CreateStreamSessionCommandBuilder
+      newStreamSessionCommandBuilder() {
     return CreateStreamSessionCommand.builder()
         .streamSessionId(UUID.randomUUID())
-        .mediaFileId(mediaFileId)
-        .identity(identityFor(authority))
         .options(StreamingOptions.builder().quality(VideoQuality.AUTO).build())
         .capabilityDeclaration(
             ClientCapabilityDeclarationFixture.defaultDeclarationBuilder().build());
