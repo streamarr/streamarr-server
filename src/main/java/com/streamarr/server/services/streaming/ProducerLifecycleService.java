@@ -6,6 +6,8 @@ import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeLimitReachedException;
 import com.streamarr.server.properties.StreamingProperties;
@@ -360,11 +362,17 @@ public class ProducerLifecycleService {
 
   private PreparedRequest doPrepareRequestedVariant(
       SegmentRequest request, SessionVariantsLookup lookup) {
+    var played = playedVariant(request);
     SegmentNames.indexOf(request.segmentName())
         .ifPresent(index -> requestMedia(request, index, lookup));
 
-    var shortage = tryStartVariantOnDemand(request, lookup);
-    if (shortage.isEmpty() || !switches.newest(request)) {
+    var refused = tryStartVariantOnDemand(request, lookup);
+    if (refused.isEmpty() || !switches.newest(request)) {
+      return new PreparedRequest(request, Optional.empty());
+    }
+
+    played.ifPresent(variant -> keepSuspended(request.sessionId(), variant));
+    if (!refused.get().any()) {
       return new PreparedRequest(request, Optional.empty());
     }
 
@@ -378,6 +386,41 @@ public class ProducerLifecycleService {
                         VariantDispatcher.requirements(current, request.variantLabel())))
             .filter(SlotShortage::any);
     return new PreparedRequest(request, remaining);
+  }
+
+  private record PlayedVariant(@NonNull String label, @NonNull TranscodeHandle handle) {}
+
+  // The producing variant that a switch away from it may stop before the limit refuses the start.
+  private Optional<PlayedVariant> playedVariant(SegmentRequest request) {
+    var sessionId = request.sessionId();
+    return switches
+        .selection(sessionId)
+        .flatMap(VariantSwitchState::playingLabel)
+        .filter(label -> !label.equals(request.variantLabel()))
+        .flatMap(
+            label ->
+                runtimeRegistry
+                    .findById(sessionId)
+                    .flatMap(session -> session.getVariantHandle(label))
+                    .filter(handle -> handle.status() == TranscodeStatus.ACTIVE)
+                    .map(handle -> new PlayedVariant(label, handle)));
+  }
+
+  // A refused switch keeps the played variant it stopped as suspended, so the player resumes it
+  // without a place, as a suspended stream session resumes (ADR 0019).
+  private void keepSuspended(UUID sessionId, PlayedVariant played) {
+    var session =
+        runtimeRegistry
+            .findById(sessionId)
+            .filter(current -> current.getVariantHandle(played.label()).isEmpty());
+    if (session.isEmpty()) {
+      return;
+    }
+
+    session
+        .get()
+        .setVariantHandle(played.label(), played.handle().withStatus(TranscodeStatus.SUSPENDED));
+    runtimeRegistry.save(session.get());
   }
 
   private void requestMedia(SegmentRequest request, int index, SessionVariantsLookup lookup) {

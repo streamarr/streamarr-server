@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
 import java.time.Clock;
 import java.time.Duration;
@@ -49,19 +50,27 @@ final class SessionVariants {
   void keepForSwitchBack(VariantMedia requested, int index) {
     var kept = new HashSet<String>();
     kept.add(requested.label());
-    switches
-        .selection(requested.id())
-        .flatMap(VariantSwitchState::playingLabel)
-        .filter(label -> !label.equals(requested.label()))
-        .map(requested::sibling)
-        .filter(playing -> lifecycle(playing).canProduceWithoutRelocation(playing, index))
-        .ifPresent(playing -> kept.add(playing.label()));
+    var playing =
+        switches
+            .selection(requested.id())
+            .flatMap(VariantSwitchState::playingLabel)
+            .filter(label -> !label.equals(requested.label()))
+            .map(requested::sibling);
+    playing
+        .filter(sibling -> lifecycle(sibling).canProduceWithoutRelocation(sibling, index))
+        .ifPresent(sibling -> kept.add(sibling.label()));
     if (kept.size() > 1) {
       switches.keepCandidate(requested.id());
     } else {
       switches.dropCandidate(requested.id());
     }
 
+    // A suspended variant holds no place. Until the requested variant has a job attempt, whose
+    // start the limit can refuse, keep it so the player can resume it without a reservation.
+    playing
+        .filter(SessionVariants::isSuspended)
+        .filter(_ -> requested.handle().isEmpty())
+        .ifPresent(sibling -> kept.add(sibling.label()));
     var stopped = stopExcept(requested, kept);
     if (!stopped.isEmpty()) {
       log.info(
@@ -70,6 +79,13 @@ final class SessionVariants {
           requested.id(),
           requested.label());
     }
+  }
+
+  private static boolean isSuspended(VariantMedia media) {
+    return media
+        .handle()
+        .filter(handle -> handle.status() == TranscodeStatus.SUSPENDED)
+        .isPresent();
   }
 
   void completeSwitch(VariantMedia media, SegmentRequest delivered) {
@@ -169,7 +185,10 @@ final class SessionVariants {
                     label.equals(requested.label())
                         || !freesTakenSlots(requested.sibling(label), shortage))
             .collect(Collectors.toSet());
-    var stopped = stopExcept(requested, kept);
+    var stopped =
+        freesAConfiguredPlace(requested, kept, shortage)
+            ? stopExcept(requested, kept)
+            : List.<String>of();
     if (leftVariant(requested.session()).isEmpty()) {
       switches.dropCandidate(requested.id());
     }
@@ -184,6 +203,21 @@ final class SessionVariants {
         requested.id(),
         requested.label());
     return true;
+  }
+
+  // An exempt resume can leave fewer than zero free places, and then stopping this stream
+  // session's encodes may still leave no place for the start.
+  private boolean freesAConfiguredPlace(
+      VariantMedia requested, Set<String> kept, SlotShortage shortage) {
+    if (!shortage.configuredTranscodeSlot()) {
+      return true;
+    }
+
+    var released =
+        requested.session().getVariantHandles().keySet().stream()
+            .filter(label -> !kept.contains(label))
+            .count();
+    return dispatch.freeSlots() + released > 0;
   }
 
   private List<String> stopExcept(VariantMedia requested, Set<String> kept) {
@@ -206,6 +240,8 @@ final class SessionVariants {
     return stopped;
   }
 
+  // Present when the start was refused, with the shortage seen before it. Another stream session
+  // can take the last place after that look, so a refused start may show no shortage.
   Optional<SlotShortage> startOnDemand(VariantMedia media, SegmentRequest request) {
     var variant = lifecycle(media);
     if (!variant.needsOnDemandStart(media, request.segmentName())) {
@@ -233,7 +269,7 @@ final class SessionVariants {
         media.id(),
         index,
         refusal.get());
-    return Optional.of(shortage).filter(SlotShortage::any);
+    return Optional.of(shortage);
   }
 
   // Makes room at most once per pass. This stream session's own variants on a full worker stop
