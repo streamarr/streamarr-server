@@ -177,15 +177,20 @@ class WorkerSessionGrpcServiceTest {
 
     var probes =
         List.of(probe(sourceNamespaceId), probe(sourceNamespaceId), probe(sourceNamespaceId));
-    assertThat(probes)
-        .allSatisfy(
-            probe ->
-                assertThat(sessions.dispatchProbe(probe))
-                    .isInstanceOf(ProbeDispatch.Dispatched.class));
-    assertThat(responses)
-        .filteredOn(EstablishWorkerSessionResponse::hasStartProbe)
-        .extracting(response -> response.getStartProbe().getRequest())
-        .containsExactlyElementsOf(probes);
+    try {
+      assertThat(probes)
+          .allSatisfy(
+              probe ->
+                  assertThat(sessions.dispatchProbe(probe))
+                      .isInstanceOf(ProbeDispatch.Dispatched.class));
+      assertThat(responses)
+          .filteredOn(EstablishWorkerSessionResponse::hasStartProbe)
+          .extracting(response -> response.getStartProbe().getRequest())
+          .containsExactlyElementsOf(probes);
+    } finally {
+      // The worker leaves, so its probes end now instead of timing out after the test.
+      session.onError(Status.CANCELLED.asRuntimeException());
+    }
   }
 
   // ADR 0044: a worker stops offering a failed hardware encoder and offers it again once it passes
