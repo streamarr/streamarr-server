@@ -2199,6 +2199,37 @@ class SegmentDeliveryCoordinatorTest {
 
   @Test
   @DisplayName(
+      "Should resume the played variant after a refused quality switch when another stream session holds the only place under the transcode limit")
+  void
+      shouldResumeThePlayedVariantAfterARefusedQualitySwitchWhenAnotherStreamSessionHoldsTheOnlyPlace()
+          throws Exception {
+    rebuildRig(1, new MutexFactory<>());
+    var pausedId = ladderSessionPlayingFirstListedVariant(3).getSessionId();
+    lifecycle.suspend(pausedId);
+    var other = startedLadderSession();
+    assertThat(lifecycle.freeConfiguredTranscodeSlots()).isZero();
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+    var switched = deliverAsync(pausedId, "1080p", "1080p/segment3.m4s");
+    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+
+    var resumed = deliverAsync(pausedId, "480p", "480p/segment3.m4s");
+    transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
+    upload(pausedId, "480p/segment3.m4s", new byte[] {3});
+
+    assertThat(resumed.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(startedSince(startedBefore))
+        .singleElement()
+        .satisfies(
+            request -> {
+              assertThat(request.variantLabel()).isEqualTo("480p");
+              assertThat(request.startSequenceNumber()).isEqualTo(3);
+            });
+    assertThat(runningVariants(other)).containsExactly("480p");
+    assertThat(lifecycle.freeConfiguredTranscodeSlots()).isEqualTo(-1);
+  }
+
+  @Test
+  @DisplayName(
       "Should stop the variant that the player leaves to start the switched variant when the transcode limit leaves no room and the left variant's job attempt ends before the start")
   void
       shouldStopTheVariantThatThePlayerLeavesToStartTheSwitchedVariantWhenTheTranscodeLimitLeavesNoRoomAndTheLeftVariantsJobAttemptEndsBeforeTheStart()

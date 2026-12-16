@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
 import java.time.Clock;
 import java.time.Duration;
@@ -49,19 +50,27 @@ final class SessionVariants {
   void keepForSwitchBack(VariantMedia requested, int index) {
     var kept = new HashSet<String>();
     kept.add(requested.label());
-    switches
-        .selection(requested.id())
-        .flatMap(VariantSwitchState::playingLabel)
-        .filter(label -> !label.equals(requested.label()))
-        .map(requested::sibling)
-        .filter(playing -> lifecycle(playing).canProduceWithoutRelocation(playing, index))
-        .ifPresent(playing -> kept.add(playing.label()));
+    var playing =
+        switches
+            .selection(requested.id())
+            .flatMap(VariantSwitchState::playingLabel)
+            .filter(label -> !label.equals(requested.label()))
+            .map(requested::sibling);
+    playing
+        .filter(sibling -> lifecycle(sibling).canProduceWithoutRelocation(sibling, index))
+        .ifPresent(sibling -> kept.add(sibling.label()));
     if (kept.size() > 1) {
       switches.keepCandidate(requested.id());
     } else {
       switches.dropCandidate(requested.id());
     }
 
+    // A suspended variant holds no place. Until the requested variant has a job attempt, whose
+    // start the limit can refuse, keep it so the player can resume it without a reservation.
+    playing
+        .filter(SessionVariants::isSuspended)
+        .filter(_ -> requested.handle().isEmpty())
+        .ifPresent(sibling -> kept.add(sibling.label()));
     var stopped = stopExcept(requested, kept);
     if (!stopped.isEmpty()) {
       log.info(
@@ -70,6 +79,13 @@ final class SessionVariants {
           requested.id(),
           requested.label());
     }
+  }
+
+  private static boolean isSuspended(VariantMedia media) {
+    return media
+        .handle()
+        .filter(handle -> handle.status() == TranscodeStatus.SUSPENDED)
+        .isPresent();
   }
 
   void completeSwitch(VariantMedia media, SegmentRequest delivered) {
