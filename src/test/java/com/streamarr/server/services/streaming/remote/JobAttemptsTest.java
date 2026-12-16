@@ -38,6 +38,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Job Attempt Tests")
@@ -205,16 +207,54 @@ class JobAttemptsTest {
     assertThat(sessions.isRunning(fromProto(first.getStreamSessionId()), "720p")).isTrue();
   }
 
-  @Test
+  enum WhileTheStopWaits {
+    NOTHING_ELSE_HAPPENS(true) {
+      @Override
+      void happen(ReportingWorker worker) {
+        // The stop reaches the worker once the stream frees, and then the slot frees.
+      }
+
+      @Override
+      List<String> variantCommands(UUID stopped, UUID next) {
+        return List.of("start " + stopped, "stop " + stopped, "start " + next);
+      }
+    },
+    // The drain ends the attempt before the stream frees, so the stop finds nothing to stop.
+    THE_WORKER_DISCONNECTS(false) {
+      @Override
+      void happen(ReportingWorker worker) {
+        worker.disconnect();
+      }
+
+      @Override
+      List<String> variantCommands(UUID stopped, UUID next) {
+        return List.of("start " + stopped);
+      }
+    };
+
+    private final boolean stopsTheAttempt;
+
+    WhileTheStopWaits(boolean stopsTheAttempt) {
+      this.stopsTheAttempt = stopsTheAttempt;
+    }
+
+    abstract void happen(ReportingWorker worker);
+
+    abstract List<String> variantCommands(UUID stopped, UUID next);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(WhileTheStopWaits.class)
   @DisplayName(
-      "Should send a stop before another stream's job attempt takes the freed slot when the stop"
+      "Should send a stop only to a running job attempt, before its slot frees, when the stop"
           + " waits for the worker's stream")
-  void shouldSendAStopBeforeAnotherAttemptTakesTheFreedSlotWhenTheStopWaitsForTheStream()
-      throws Exception {
+  void shouldSendAStopOnlyToARunningAttemptBeforeItsSlotFreesWhenTheStopWaitsForTheStream(
+      WhileTheStopWaits event) throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var stream = new StreamParkedOnHoldBack();
-    var target = ReportingWorker.connect(listener, registration(), stream).executionTarget();
+    var worker = ReportingWorker.connect(listener, registration(), stream);
+    var target = worker.executionTarget();
     var stopped = variantJob();
     var next = variantJob();
     var stoppedStream = fromProto(stopped.getStreamSessionId());
@@ -233,21 +273,23 @@ class JobAttemptsTest {
             .as("a request woke before the stop was sent")
             .isFalse();
         assertThat(sessions.dispatchTo(target, next, Optional.empty())).isEmpty();
+        event.happen(worker);
       } finally {
         stream.release.countDown();
       }
 
       holding.await(BOUND);
-      assertThat(stop.get(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+      assertThat(stop.get(BOUND.toSeconds(), TimeUnit.SECONDS)).isEqualTo(event.stopsTheAttempt);
       assertThat(wake.await(BOUND)).isTrue();
     }
 
-    assertThat(sessions.dispatchTo(target, next, Optional.empty())).isPresent();
+    assertThat(sessions.dispatchTo(target, next, Optional.empty()).isPresent())
+        .as("the next job attempt started")
+        .isEqualTo(event.stopsTheAttempt);
     assertThat(stream.variantCommands())
-        .containsExactly(
-            "start " + fromProto(stopped.getJobAttemptId()),
-            "stop " + fromProto(stopped.getJobAttemptId()),
-            "start " + fromProto(next.getJobAttemptId()));
+        .containsExactlyElementsOf(
+            event.variantCommands(
+                fromProto(stopped.getJobAttemptId()), fromProto(next.getJobAttemptId())));
   }
 
   @Test
