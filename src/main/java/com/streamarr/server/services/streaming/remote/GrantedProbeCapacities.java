@@ -7,7 +7,6 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
 import lombok.NonNull;
 
 /**
@@ -37,11 +36,6 @@ final class GrantedProbeCapacities {
 
   BackgroundProbeCapacityControl backgroundProbeCapacityControl() {
     return backgroundProbeCapacityControl;
-  }
-
-  /** Runs the operation while this session's probe reservations and capacity changes wait. */
-  synchronized <T> T withReservationsWaiting(@NonNull Supplier<T> operation) {
-    return operation.get();
   }
 
   synchronized void update(@NonNull ProbeCapacityChanged changed) {
