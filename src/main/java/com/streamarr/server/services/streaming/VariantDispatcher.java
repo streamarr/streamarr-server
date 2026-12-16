@@ -4,13 +4,16 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.properties.StreamingProperties;
 import java.util.Optional;
 import java.util.Set;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
 
 /** Admission and dispatch for all variants. A replacement attempt bypasses configured capacity. */
+@Slf4j
 @Builder
 final class VariantDispatcher {
   @Getter private final TranscodeExecutor executor;
@@ -54,7 +57,21 @@ final class VariantDispatcher {
 
   // Failures after acceptance must escape, never consume this target as a refusal.
   Optional<StartRefusal> replace(VariantMedia media, int index, ExecutionTargetId target) {
-    return switch (executor.start(newAttempt(media, index), target)) {
+    TargetedStart start;
+    try {
+      start = executor.start(newAttempt(media, index), target);
+    } catch (TranscodeException failure) {
+      // The target refuses a job attempt that cannot be built, as for an unmappable source.
+      log.warn(
+          "Execution target {} cannot take a job attempt of session {} variant {}: {}",
+          target.value(),
+          media.id(),
+          media.label(),
+          failure.getMessage());
+      return Optional.of(StartRefusal.INCOMPATIBLE);
+    }
+
+    return switch (start) {
       case TargetedStart.Accepted(var accepted) -> {
         install(media, accepted);
         yield Optional.empty();

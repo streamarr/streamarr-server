@@ -30,7 +30,8 @@ public interface TranscodeExecutor {
 
   /**
    * Starts on one execution target, or answers why the target refused the start. A target that does
-   * not advertise the request's pinned encoder refuses it as incompatible.
+   * not advertise the request's pinned encoder refuses it as incompatible. Throws {@code
+   * TranscodeException} when the job attempt cannot be built, as for an unmappable source.
    */
   TargetedStart start(TranscodeRequest request, ExecutionTargetId target);
 
