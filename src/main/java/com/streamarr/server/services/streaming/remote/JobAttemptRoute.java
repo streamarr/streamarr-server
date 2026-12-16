@@ -39,10 +39,6 @@ class JobAttemptRoute {
     return operation.get();
   }
 
-  final synchronized void withRegistrationLock(@NonNull Runnable operation) {
-    operation.run();
-  }
-
   final ExecutionTargetId executionTargetId() {
     return ExecutionTargetId.forWorkerSession(workerSessionId);
   }
