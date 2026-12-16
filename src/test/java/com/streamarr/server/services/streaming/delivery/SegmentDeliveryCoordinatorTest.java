@@ -55,9 +55,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -3294,6 +3297,109 @@ class SegmentDeliveryCoordinatorTest {
     deliverSwitch(switching);
   }
 
+  // Each donor's left copy holds one of the worker's four copy places. The first request finds its
+  // segment stored on its next pass, so the refused copy's job attempt stays for the next request.
+  @Test
+  @DisplayName(
+      "Should start a refused copy once when one request arrives right after another request's reclaim ends and a third arrives during the second's reclaim")
+  void
+      shouldStartARefusedCopyOnceWhenOneRequestArrivesRightAfterAReclaimEndsAndAnotherDuringTheNext()
+          throws Exception {
+    var holding = new StopHoldingExecutor();
+    transcodeExecutor = holding;
+    var refusedId = UUID.randomUUID();
+    var gate = new UnlockGate(refusedId);
+    rebuildRig(10, gate.mutexFactory());
+    holding.limitCopies(ExecutionTargetId.LOCAL, 4);
+    var donors =
+        List.of(
+            switchingTo1080p(startedCopyLadderSession()),
+            switchingTo1080p(startedCopyLadderSession()));
+    startedRefusedCopy(ExecutionTargetId.LOCAL, refusedId);
+    var copy = StreamSession.defaultVariant();
+    var startedBefore = holding.getStartedRequests().size();
+    donors.forEach(donor -> holding.holdStopOf(donor.sessionId()));
+
+    try (var reclaiming =
+        BoundedTask.start(() -> coordinator.deliver(refusedId, copy, "segment0.m4s"))) {
+      holding.awaitHeldStop();
+      segmentStore.addSegment(refusedId, "segment0.m4s", new byte[] {0});
+      gate.parkAfterNextUnlock();
+      holding.releaseHeldStop();
+      gate.awaitParked();
+      try (var next =
+          BoundedTask.start(() -> coordinator.deliver(refusedId, copy, "segment1.m4s"))) {
+        try {
+          holding.awaitHeldStop();
+        } finally {
+          gate.release();
+        }
+
+        assertThat(reclaiming.await(Duration.ofSeconds(2)))
+            .isInstanceOf(SegmentDelivery.Ready.class);
+        try (var during =
+            BoundedTask.start(() -> coordinator.deliver(refusedId, copy, "segment2.m4s"))) {
+          awaitEndOrWaitWithDeadline(during);
+          assertThat(startedSince(startedBefore))
+              .as("no competing copy while donor 2 is stopping")
+              .isEmpty();
+          holding.releaseHeldStop();
+          holding.awaitStartedRequestCount(startedBefore + 1);
+          upload(refusedId, "segment1.m4s", new byte[] {1});
+          upload(refusedId, "segment2.m4s", new byte[] {2});
+
+          assertThat(next.await(Duration.ofSeconds(2))).isInstanceOf(SegmentDelivery.Ready.class);
+          assertThat(during.await(Duration.ofSeconds(2))).isInstanceOf(SegmentDelivery.Ready.class);
+        }
+      }
+    }
+
+    assertThat(startedSince(startedBefore)).hasSize(1);
+    for (var donor : donors) {
+      assertThat(runningVariants(donor.session())).containsExactly("1080p");
+      deliverSwitch(donor);
+    }
+  }
+
+  private static void awaitEndOrWaitWithDeadline(BoundedTask<SegmentDelivery> delivery) {
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> delivery.isDone() || delivery.isAwaitingALatchWithDeadline());
+  }
+
+  @Test
+  @DisplayName(
+      "Should start a refused copy for a later request when an earlier request's donor stop failed unexpectedly")
+  void shouldStartARefusedCopyForALaterRequestWhenAnEarlierRequestsDonorStopFailedUnexpectedly()
+      throws Exception {
+    var failing = new UnexpectedStopFailureExecutor();
+    transcodeExecutor = failing;
+    rebuildRig(10, sessionMutex);
+    failing.limitCopies(ExecutionTargetId.LOCAL, 2);
+    var donor = switchingTo1080p(startedCopyLadderSession());
+    var refusedId = startedRefusedCopy(ExecutionTargetId.LOCAL).getSessionId();
+    var copy = StreamSession.defaultVariant();
+    var startedBefore = failing.getStartedRequests().size();
+    failing.failStopsOf(donor.sessionId());
+
+    try (var failed =
+        BoundedTask.start(() -> coordinator.deliver(refusedId, copy, "segment0.m4s"))) {
+      assertThatThrownBy(() -> failed.await(Duration.ofSeconds(2)))
+          .isInstanceOf(UncheckedIOException.class);
+    }
+
+    failing.endStopFailures();
+    try (var next = BoundedTask.start(() -> coordinator.deliver(refusedId, copy, "segment0.m4s"))) {
+      failing.awaitStartedRequestCount(startedBefore + 1);
+      upload(refusedId, "segment0.m4s", new byte[] {0});
+      assertThat(next.await(Duration.ofSeconds(2))).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+
+    assertThat(runningVariants(donor.session())).containsExactly("1080p");
+    deliverSwitch(donor);
+  }
+
   @Test
   @DisplayName("Should not restart a refused copy when destruction overtakes a donor stop")
   void shouldNotRestartARefusedCopyWhenDestructionOvertakesADonorStop() throws Exception {
@@ -3335,7 +3441,11 @@ class SegmentDeliveryCoordinatorTest {
 
   // A stream session that copies the video, whose first job attempt the target refused.
   private StreamSession startedRefusedCopy(ExecutionTargetId target) {
-    var session = startedSession();
+    return startedRefusedCopy(target, UUID.randomUUID());
+  }
+
+  private StreamSession startedRefusedCopy(ExecutionTargetId target, UUID sessionId) {
+    var session = started(defaultSessionBuilder().sessionId(sessionId).build());
     assertThat(transcodeExecutor.refusedCopyStart(session.getHandle().orElseThrow().attemptId()))
         .contains(target);
     return session;
@@ -3888,40 +3998,41 @@ class SegmentDeliveryCoordinatorTest {
     }
   }
 
-  /** Holds the stop of one stream session's variant until the test releases it. */
+  /** Holds the next stop of each held stream session's variants until the test releases it. */
   private static final class StopHoldingExecutor extends FakeTranscodeExecutor {
 
-    private final CountDownLatch reachedStop = new CountDownLatch(1);
-    private final CountDownLatch releaseStop = new CountDownLatch(1);
-    private volatile UUID heldSessionId;
+    private final Set<UUID> heldSessionIds = ConcurrentHashMap.newKeySet();
+    private final BlockingQueue<CountDownLatch> heldStops = new LinkedBlockingQueue<>();
+    // The test thread's latest held stop.
+    private CountDownLatch awaitedStop;
 
     private void holdStopOf(UUID sessionId) {
-      heldSessionId = sessionId;
+      heldSessionIds.add(sessionId);
     }
 
     private void awaitHeldStop() throws InterruptedException {
-      assertThat(reachedStop.await(5, TimeUnit.SECONDS))
-          .as("a request must stop the held stream session's variant")
-          .isTrue();
+      awaitedStop = heldStops.poll(5, TimeUnit.SECONDS);
+      assertThat(awaitedStop).as("a request must stop a held stream session's variant").isNotNull();
     }
 
     private void releaseHeldStop() {
-      releaseStop.countDown();
+      awaitedStop.countDown();
     }
 
     @Override
     public void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
-      if (sessionId.equals(heldSessionId)) {
-        reachedStop.countDown();
-        awaitRelease();
+      if (heldSessionIds.remove(sessionId)) {
+        var release = new CountDownLatch(1);
+        heldStops.add(release);
+        awaitRelease(release);
       }
 
       super.stopVariant(sessionId, variantLabel, attemptId);
     }
 
-    private void awaitRelease() {
+    private static void awaitRelease(CountDownLatch release) {
       try {
-        if (!releaseStop.await(5, TimeUnit.SECONDS)) {
+        if (!release.await(5, TimeUnit.SECONDS)) {
           throw new AssertionError("Timed out waiting to release the held stop");
         }
       } catch (InterruptedException _) {
@@ -3972,6 +4083,68 @@ class SegmentDeliveryCoordinatorTest {
     }
   }
 
+  /** Once armed, parks the requester right after it next unlocks its stream session's mutex. */
+  private static final class UnlockGate {
+
+    private final UUID requesterId;
+    private final ReentrantLock lock = new GateLock();
+    private final CountDownLatch parked = new CountDownLatch(1);
+    private final CountDownLatch released = new CountDownLatch(1);
+    // Armed while the requester waits in a held stop, whose release orders it before the unlock.
+    private boolean armed;
+
+    private UnlockGate(UUID requesterId) {
+      this.requesterId = requesterId;
+    }
+
+    private MutexFactory<UUID> mutexFactory() {
+      return new MutexFactory<>() {
+        @Override
+        public ReentrantLock getMutex(UUID sessionId) {
+          return sessionId.equals(requesterId) ? lock : super.getMutex(sessionId);
+        }
+
+        @Override
+        public boolean isAnyMutexHeldByCurrentThread() {
+          return lock.isHeldByCurrentThread() || super.isAnyMutexHeldByCurrentThread();
+        }
+      };
+    }
+
+    private void parkAfterNextUnlock() {
+      armed = true;
+    }
+
+    private void awaitParked() throws InterruptedException {
+      assertThat(parked.await(5, TimeUnit.SECONDS))
+          .as("the requester must unlock its stream session's mutex")
+          .isTrue();
+    }
+
+    private void release() {
+      released.countDown();
+    }
+
+    private final class GateLock extends ReentrantLock {
+
+      @Override
+      public void unlock() {
+        super.unlock();
+        if (!armed || parked.getCount() == 0) {
+          return;
+        }
+
+        parked.countDown();
+        try {
+          assertThat(released.await(5, TimeUnit.SECONDS)).as("the gate must be released").isTrue();
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new AssertionError("Interrupted while parked after an unlock", e);
+        }
+      }
+    }
+  }
+
   /** Fails every later stop of one stream session's variants with a failure no caller expects. */
   private static final class UnexpectedStopFailureExecutor extends FakeTranscodeExecutor {
 
@@ -3979,6 +4152,10 @@ class SegmentDeliveryCoordinatorTest {
 
     private void failStopsOf(UUID sessionId) {
       failingSessionId = sessionId;
+    }
+
+    private void endStopFailures() {
+      failingSessionId = null;
     }
 
     @Override

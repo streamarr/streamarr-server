@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -265,11 +266,12 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       implements Settled {}
 
   // A refused copy's job attempt, which other requests wait on until its reclaim ends.
-  record CopyClaim(@NonNull UUID attempt, @NonNull Set<UUID> outstanding) {
+  record CopyClaim(
+      @NonNull UUID attempt, @NonNull UUID token, @NonNull Map<UUID, UUID> outstanding) {
 
-    // Outside the mutex, even after teardown. Release only the original job attempt's claim.
+    // Ends only this claim, so a late release never ends a newer claim of the same attempt.
     void release() {
-      outstanding.remove(attempt);
+      outstanding.remove(attempt, token);
     }
   }
 

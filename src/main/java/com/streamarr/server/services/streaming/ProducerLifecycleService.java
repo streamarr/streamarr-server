@@ -134,15 +134,20 @@ public class ProducerLifecycleService {
       return first.answer();
     }
 
+    var claim = needsRoom.copyClaim();
     try {
       return withSessionVariantsAfterReclaim(
           id,
           needsRoom.shortage(),
-          (stopped, lookup) ->
-              doRecover(request, LeftVariantReclaim.afterStop(needsRoom, stopped), lookup)
-                  .answer());
+          (stopped, lookup) -> {
+            // Under the lock that settles the reclaim, so no request waits on its ended claim.
+            claim.ifPresent(VariantLifecycle.CopyClaim::release);
+            return doRecover(request, LeftVariantReclaim.afterStop(needsRoom, stopped), lookup)
+                .answer();
+          });
     } finally {
-      needsRoom.copyClaim().ifPresent(VariantLifecycle.CopyClaim::release);
+      // A stop that fails never reaches that pass.
+      claim.ifPresent(VariantLifecycle.CopyClaim::release);
     }
   }
 
