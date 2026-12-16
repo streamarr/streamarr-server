@@ -98,11 +98,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -131,7 +131,8 @@ class LiveWorkerConnectionRegistryTest {
   @DisplayName("Should wake the requests held on a variant when a segment of it is published")
   void shouldWakeRequestsHeldOnVariantWhenSegmentOfItIsPublished() throws Exception {
     var held = HeldVariant.dispatch();
-    var upload = held.uploadToItsBytes(() -> SegmentPublication.PUBLISHED);
+    var upload =
+        held.uploadToItsBytes(SegmentNames.mediaSegmentName(0), () -> SegmentPublication.PUBLISHED);
 
     try (var wake = held.nextWake()) {
       assertThat(upload.complete().isOk()).isTrue();
@@ -146,7 +147,10 @@ class LiveWorkerConnectionRegistryTest {
   void shouldWakeRequestsHeldOnVariantWhenItsJobAttemptsInitializationSegmentIsRefused()
       throws Exception {
     var held = HeldVariant.dispatch();
-    var upload = held.uploadToItsBytes(() -> SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS);
+    var upload =
+        held.uploadToItsBytes(
+            SegmentNames.INITIALIZATION_SEGMENT_NAME,
+            () -> SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS);
 
     try (var wake = held.nextWake()) {
       assertThat(upload.complete().getCode()).isEqualTo(Status.Code.FAILED_PRECONDITION);
@@ -411,9 +415,9 @@ class LiveWorkerConnectionRegistryTest {
     // The upload's bytes count as progress and wake the held requests, so a test takes the wake
     // that the publication fires once the bytes have arrived.
     private ReportingWorker.SegmentUpload uploadToItsBytes(
-        Supplier<SegmentPublication> publication) {
+        String segmentName, Supplier<SegmentPublication> publication) {
       store.publishNextAs(publication);
-      var upload = worker.startUpload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
+      var upload = worker.startUpload(worker.segmentOf(job, segmentName));
       upload.sendData();
       assertThat(upload.isEnded()).isFalse();
       return upload;
@@ -421,8 +425,8 @@ class LiveWorkerConnectionRegistryTest {
   }
 
   @Test
-  @DisplayName("Should send seek and hold commands while the worker publishes a segment")
-  void shouldSendSeekAndHoldCommandsWhileWorkerPublishesSegment() {
+  @DisplayName("Should send seek and hold commands to the worker when it is publishing a segment")
+  void shouldSendSeekAndHoldCommandsToTheWorkerWhenItIsPublishingASegment() throws Exception {
     var store = new ScriptedSegmentStore();
     var listener =
         InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
@@ -433,30 +437,40 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
     var target = worker.executionTarget();
     var attempt = fromProto(job.getJobAttemptId());
+    var publishing = new CountDownLatch(1);
+    var release = new Semaphore(0);
+    store.publishNextAs(
+        () -> {
+          publishing.countDown();
+          release.acquireUninterruptibly();
+          return SegmentPublication.PUBLISHED;
+        });
 
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      store.publishNextAs(
-          () -> {
-            CompletableFuture.runAsync(
-                    () -> {
-                      sessions.yieldToSeek(target, Set.of(attempt), Duration.ofSeconds(3));
-                      sessions.holdBack(target, Map.of(attempt, Duration.ofSeconds(3)));
-                    },
-                    executor)
-                .orTimeout(2, TimeUnit.SECONDS)
-                .join();
-            return SegmentPublication.PUBLISHED;
-          });
-      worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
+    try (var upload =
+        BoundedTask.start(
+            () -> worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0))))) {
+      try {
+        assertThat(publishing.await(5, TimeUnit.SECONDS)).isTrue();
+        BoundedTask.runWithin(
+            Duration.ofSeconds(5),
+            () -> {
+              sessions.yieldToSeek(target, Set.of(attempt), Duration.ofSeconds(3));
+              sessions.holdBack(target, Map.of(attempt, Duration.ofSeconds(3)));
+            });
+
+        assertThat(responses)
+            .extracting(EstablishWorkerSessionResponse::getCommandCase)
+            .containsExactly(
+                CommandCase.SESSION_ACCEPTED,
+                CommandCase.START_VARIANT,
+                CommandCase.YIELD_TO_SEEK,
+                CommandCase.HOLD_BACK);
+      } finally {
+        release.release();
+      }
+
+      assertThat(upload.await(Duration.ofSeconds(5)).isOk()).isTrue();
     }
-
-    assertThat(responses)
-        .extracting(EstablishWorkerSessionResponse::getCommandCase)
-        .containsExactly(
-            EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
-            EstablishWorkerSessionResponse.CommandCase.START_VARIANT,
-            EstablishWorkerSessionResponse.CommandCase.YIELD_TO_SEEK,
-            EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
   }
 
   @Test
@@ -641,6 +655,7 @@ class LiveWorkerConnectionRegistryTest {
     var stale = UUID.randomUUID();
     var upload =
         variant.uploadToItsBytes(
+            SegmentNames.mediaSegmentName(0),
             () -> {
               var stop = new FutureTask<>(() -> sessions.stopVariant(stream, "720p", stale));
               Thread.startVirtualThread(stop);
