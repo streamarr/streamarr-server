@@ -20,6 +20,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ExactSegmentStarts;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -49,6 +50,7 @@ import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
+import com.streamarr.transcode.v1.WorkerSessionAccepted;
 import io.grpc.ManagedChannel;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -287,16 +289,17 @@ class RemoteFormatFailureIT {
       rig.awaitStopped();
       worker.close();
       try (var replacement = new TestWorker(rig, worker.workerId)) {
+        // The previous session shares the worker ID and can satisfy the constructor's wait, so
+        // only the replacement's own target shows that the server installed the replacement.
+        var requirements = VariantRequirements.initial(rig.session.getTranscodeDecision());
+        await()
+            .atMost(5, TimeUnit.SECONDS)
+            .until(() -> rig.executor.executionTargets(requirements).contains(replacement.target));
         var restartRequest = rig.requestBuilder().build();
         assertThatThrownBy(() -> rig.executor.start(restartRequest))
             .isInstanceOf(TranscodeException.class);
-        var target =
-            rig.executor
-                .executionTargets(VariantRequirements.initial(rig.session.getTranscodeDecision()))
-                .iterator()
-                .next();
         var targetedRequest = rig.requestBuilder().build();
-        assertThatThrownBy(() -> rig.executor.start(targetedRequest, target))
+        assertThatThrownBy(() -> rig.executor.start(targetedRequest, replacement.target))
             .isInstanceOf(TranscodeException.class);
         assertThat(replacement.jobs).isEmpty();
         assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
@@ -413,7 +416,15 @@ class RemoteFormatFailureIT {
   void shouldTreatASegmentOverTheCapAsTerminalWhenTheJobCopiesTheVideo(TranscodeMode mode)
       throws Exception {
     var events = new CapturingEventPublisher();
-    try (var rig = new FailureRig(events);
+    var published = new CompletableFuture<TerminalTranscodeFailureEvent>();
+    ApplicationEventPublisher publisher =
+        event -> {
+          events.publishEvent(event);
+          if (event instanceof TerminalTranscodeFailureEvent terminal) {
+            published.complete(terminal);
+          }
+        };
+    try (var rig = new FailureRig(publisher);
         var worker = new TestWorker(rig)) {
       var request =
           rig.requestBuilder()
@@ -426,8 +437,9 @@ class RemoteFormatFailureIT {
       rig.session.setHandle(rig.executor.start(request));
       var job = worker.nextJob();
       worker.fail(job, JobAttemptFailure.JOB_ATTEMPT_FAILURE_SEGMENT_CAP_EXCEEDED);
-      rig.awaitStopped();
 
+      assertThat(published.get(5, TimeUnit.SECONDS))
+          .isEqualTo(terminalEventFor(job, TranscodeFailure.SEGMENT_CAP_EXCEEDED));
       assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
           .contains(TranscodeFailure.SEGMENT_CAP_EXCEEDED);
       assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
@@ -702,6 +714,7 @@ class RemoteFormatFailureIT {
 
   private static final class TestWorker implements AutoCloseable {
     private final UUID workerId;
+    private final ExecutionTargetId target;
     private final ManagedChannel channel;
     private final StreamObserver<EstablishWorkerSessionRequest> requests;
     private final List<VariantJob> jobs = new CopyOnWriteArrayList<>();
@@ -716,7 +729,7 @@ class RemoteFormatFailureIT {
     private TestWorker(FailureRig rig, UUID workerId) throws Exception {
       this.workerId = workerId;
       channel = plaintextChannelBuilder(rig.server.port(), workerId).build();
-      var accepted = new CompletableFuture<Void>();
+      var accepted = new CompletableFuture<WorkerSessionAccepted>();
       requests =
           TranscodeWorkerServiceGrpc.newStub(channel)
               .establishWorkerSession(
@@ -724,7 +737,7 @@ class RemoteFormatFailureIT {
                     @Override
                     public void onNext(EstablishWorkerSessionResponse response) {
                       if (response.hasSessionAccepted()) {
-                        accepted.complete(null);
+                        accepted.complete(response.getSessionAccepted());
                         return;
                       }
 
@@ -765,7 +778,9 @@ class RemoteFormatFailureIT {
                       .setBackgroundProbeCapacity(backgroundProbeCapacity)
                       .setKeyframePacketScanCapacity(1))
               .build());
-      accepted.get(5, TimeUnit.SECONDS);
+      target =
+          ExecutionTargetId.forWorkerSession(
+              fromProto(accepted.get(5, TimeUnit.SECONDS).getWorkerSessionId()));
       awaitExposedWorker(rig.sessions, SOURCE_NAMESPACE_ID, workerId);
     }
 
