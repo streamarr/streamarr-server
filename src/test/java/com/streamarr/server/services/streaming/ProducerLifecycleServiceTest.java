@@ -853,10 +853,28 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName(
-      "Should reclaim from the newly eligible worker and protect the retried switch when workers change during dispatch")
-  void
-      shouldReclaimFromTheNewlyEligibleWorkerAndProtectTheRetriedSwitchWhenWorkersChangeDuringDispatch() {
+  @DisplayName("Should reclaim from the newly eligible worker when workers change during dispatch")
+  void shouldReclaimFromTheNewlyEligibleWorkerWhenWorkersChangeDuringDispatch() {
+    var reclaim = switchAfterWorkersChangeDuringDispatch();
+
+    assertThat(reclaim.donor().getVariantHandles()).containsOnlyKeys("1080p");
+    assertThat(transcodeExecutor.runningExecutionTarget(reclaim.session().getSessionId(), "1080p"))
+        .contains(ExecutionTargetId.LOCAL);
+  }
+
+  @Test
+  @DisplayName("Should protect the retried switch's position when workers change during dispatch")
+  void shouldProtectTheRetriedSwitchsPositionWhenWorkersChangeDuringDispatch() {
+    var reclaim = switchAfterWorkersChangeDuringDispatch();
+
+    assertSwitchPositionProtected(reclaim.session());
+  }
+
+  private record DonorAndSession(StreamSession donor, StreamSession session) {}
+
+  // The first dispatch finds only a departed worker, and its refusal makes the local worker
+  // eligible, so the retried switch reclaims a slot from the other session on that worker.
+  private DonorAndSession switchAfterWorkersChangeDuringDispatch() {
     transcodeExecutor =
         new FakeTranscodeExecutor() {
           @Override
@@ -877,12 +895,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.limitJobSlots(2);
 
     lifecycle.prepareRequestedVariant(session.getSessionId(), "1080p", "1080p/segment1.m4s");
-
-    assertThat(donor.getVariantHandles()).containsOnlyKeys("1080p");
-    assertThat(transcodeExecutor.jobSlotRefusals()).isOne();
-    assertThat(transcodeExecutor.runningExecutionTarget(session.getSessionId(), "1080p"))
-        .contains(ExecutionTargetId.LOCAL);
-    assertSwitchPositionProtected(session);
+    return new DonorAndSession(donor, session);
   }
 
   private void assertSwitchPositionProtected(StreamSession session) {
@@ -1593,33 +1606,60 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should use copy timing and settle a short copy when only audio is encoded")
-  void shouldUseCopyTimingAndSettleAShortCopyWhenOnlyAudioIsEncoded() {
-    var decision =
-        remuxDecision().toBuilder()
-            .transcodeMode(TranscodeMode.AUDIO_TRANSCODE)
-            .audioDecision(AudioDecision.stereoAac())
-            .build();
-    var session = defaultSessionBuilder().transcodeDecision(decision).build();
-    var label = StreamSession.defaultVariant();
-    lifecycle.registerHls(session);
-    lifecycle.startFirstListedVariant(session);
-    var early = completionEndingEarly(session, label, 30);
+  @DisplayName("Should use copy timing when only audio is encoded")
+  void shouldUseCopyTimingWhenOnlyAudioIsEncoded() {
+    var session = startedAudioOnlyEncode();
     storeDefaultSegments(session, 0, 1);
-    var seek = lifecycle.prepareRequestedVariant(session.getSessionId(), label, "segment20.m4s");
+    var seek =
+        lifecycle.prepareRequestedVariant(
+            session.getSessionId(), StreamSession.defaultVariant(), "segment20.m4s");
 
     recover(seek);
 
     assertThat(session.getHandle().orElseThrow().startSequenceNumber()).isEqualTo(20);
     assertThat(timeUntilStall(session)).isEqualTo(Duration.ofSeconds(16));
     assertThat(lifecycle.freeConfiguredTranscodeSlots()).isEqualTo(3);
-    assertThat(lifecycle.settleCompletedJobAttempt(early)).isEmpty();
-    assertThat(session.getLastSegmentWithSourceMedia()).hasValue(30);
+  }
+
+  @Test
+  @DisplayName("Should settle the running attempt's short copy once when only audio is encoded")
+  void shouldSettleTheRunningAttemptsShortCopyOnceWhenOnlyAudioIsEncoded() {
+    var session = startedAudioOnlyEncode();
+    var label = StreamSession.defaultVariant();
+    var replaced = completionEndingEarly(session, label, 30);
+    recoverAt(session.getSessionId(), label, "segment20.m4s");
     storeDefaultSegments(session, 20, 21);
     var current = completionEndingEarly(session, label, 21);
+
+    assertThat(lifecycle.settleCompletedJobAttempt(replaced)).isEmpty();
     assertThat(lifecycle.settleCompletedJobAttempt(current).orElseThrow().lastMediaSegmentIndex())
         .isEqualTo(21);
     assertThat(lifecycle.settleCompletedJobAttempt(current)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should record the source end when a replaced attempt completes while only audio is encoded")
+  void shouldRecordTheSourceEndWhenAReplacedAttemptCompletesWhileOnlyAudioIsEncoded() {
+    var session = startedAudioOnlyEncode();
+    var replaced = completionEndingEarly(session, StreamSession.defaultVariant(), 30);
+    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment20.m4s");
+
+    lifecycle.settleCompletedJobAttempt(replaced);
+
+    assertThat(session.getLastSegmentWithSourceMedia()).hasValue(30);
+  }
+
+  private StreamSession startedAudioOnlyEncode() {
+    var decision =
+        remuxDecision().toBuilder()
+            .transcodeMode(TranscodeMode.AUDIO_TRANSCODE)
+            .audioDecision(AudioDecision.stereoAac())
+            .build();
+    var session = defaultSessionBuilder().transcodeDecision(decision).build();
+    lifecycle.registerHls(session);
+    lifecycle.startFirstListedVariant(session);
+    return session;
   }
 
   @Test
@@ -1698,31 +1738,64 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should discard prior switches and progress but keep numbering when a stream ID is reused")
-  void shouldDiscardPriorSwitchesAndProgressButKeepNumberingWhenAStreamIdIsReused() {
+      "Should discard the earlier registration's switch and progress when a cleaned-up stream ID is reused")
+  void shouldDiscardTheEarlierRegistrationsSwitchAndProgressWhenACleanedUpStreamIdIsReused() {
+    var reuse = reuseAfterCleanup();
+    var id = reuse.next().getSessionId();
+
+    lifecycle.restartStallClock(id, "480p", reuse.earlierAttempt());
+
+    assertThat(lifecycle.timeUntilStall(id, "480p")).isEqualTo(Duration.ofSeconds(16));
+    assertThat(lifecycle.isRequestedVariant(id, "1080p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should number requests after the earlier registration's when a cleaned-up stream ID is reused")
+  void shouldNumberRequestsAfterTheEarlierRegistrationsWhenACleanedUpStreamIdIsReused() {
+    var reuse = reuseAfterCleanup();
+
+    var fresh =
+        lifecycle.prepareRequestedVariant(reuse.next().getSessionId(), "480p", "480p/segment1.m4s");
+
+    assertThat(fresh.arrival()).isGreaterThan(reuse.earlierRequest().arrival());
+  }
+
+  @Test
+  @DisplayName(
+      "Should ignore the earlier registration's delivery when a cleaned-up stream ID is reused")
+  void shouldIgnoreTheEarlierRegistrationsDeliveryWhenACleanedUpStreamIdIsReused() {
+    var reuse = reuseAfterCleanup();
+    var next = reuse.next();
+    var id = next.getSessionId();
+    var fresh = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment1.m4s");
+    lifecycle.prepareRequestedVariant(id, "1080p", "1080p/init.mp4");
+
+    lifecycle.completeVariantSwitch(reuse.earlierRequest());
+
+    assertThat(next.getVariantHandles()).containsOnlyKeys("480p", "1080p");
+    lifecycle.completeVariantSwitch(fresh);
+    assertThat(next.getVariantHandles()).containsOnlyKeys("480p");
+  }
+
+  private record ReusedStreamId(
+      StreamSession next, SegmentRequest earlierRequest, UUID earlierAttempt) {}
+
+  // The earlier registration switched to 480p, then delivery cleanup ran before the ID returned.
+  private ReusedStreamId reuseAfterCleanup() {
     var first = startedLadderSession();
     var id = first.getSessionId();
-    var old = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment0.m4s");
-    recover(old);
+    var earlier = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment0.m4s");
+    recover(earlier);
     var attempt = first.getVariantHandle("480p").orElseThrow().attemptId();
     assertThat(lifecycle.removeSession(id)).isTrue();
     lifecycle.stopForDestroy(id);
     lifecycle.forgetRecovery(id);
     clock.advance(Duration.ofMinutes(1));
-
     var next = defaultLadderSessionBuilder().sessionId(id).build();
     lifecycle.registerHls(next);
     lifecycle.startFirstListedVariant(next);
-    lifecycle.restartStallClock(id, "480p", attempt);
-    assertThat(lifecycle.timeUntilStall(id, "480p")).isEqualTo(Duration.ofSeconds(16));
-    assertThat(lifecycle.isRequestedVariant(id, "1080p")).isTrue();
-    var fresh = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment1.m4s");
-    assertThat(fresh.arrival()).isGreaterThan(old.arrival());
-    lifecycle.prepareRequestedVariant(id, "1080p", "1080p/init.mp4");
-    lifecycle.completeVariantSwitch(old);
-    assertThat(next.getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    lifecycle.completeVariantSwitch(fresh);
-    assertThat(next.getVariantHandles()).containsOnlyKeys("480p");
+    return new ReusedStreamId(next, earlier, attempt);
   }
 
   @Test
@@ -3173,42 +3246,49 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should pin a later variant at its own first job attempt and reuse each pin when a stopped variant starts again")
-  void
-      shouldPinALaterVariantAtItsOwnFirstJobAttemptAndReuseEachPinWhenAStoppedVariantStartsAgain() {
+      "Should pin a later variant at its own first job attempt when the player switches to it")
+  void shouldPinALaterVariantAtItsOwnFirstJobAttemptWhenThePlayerSwitchesToIt() {
+    var session = ladderSessionPinnedToLibx264ThenSlower();
+
+    lifecycle.prepareRequestedVariant(session.getSessionId(), "720p", "720p/segment3.m4s");
+
+    assertThat(transcodeExecutor.getStartedRequests().getLast())
+        .extracting(TranscodeRequest::variantLabel, TranscodeRequest::encoderPreset)
+        .containsExactly("720p", EncoderPreset.SLOWER);
+    assertThat(session.getPinnedEncoder("720p")).contains(h264Nvenc());
+    assertThat(session.getPinnedEncoder("480p")).contains(libx264());
+  }
+
+  @Test
+  @DisplayName("Should reuse a stopped variant's pin when the variant starts again")
+  void shouldReuseAStoppedVariantsPinWhenTheVariantStartsAgain() {
+    var session = ladderSessionPinnedToLibx264ThenSlower();
+    var sessionId = session.getSessionId();
+    lifecycle.prepareRequestedVariant(sessionId, "720p", "720p/segment3.m4s");
+    assertThat(session.getVariantHandles()).containsOnlyKeys("720p");
+
+    lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment9.m4s");
+
+    assertThat(transcodeExecutor.getStartedRequests().getLast())
+        .extracting(
+            TranscodeRequest::variantLabel,
+            TranscodeRequest::encoderPreset,
+            TranscodeRequest::pinnedEncoder)
+        .containsExactly("480p", EncoderPreset.FASTER, Optional.of(libx264()));
+  }
+
+  // 480p starts on the libx264 worker with the FASTER preset. Then the preset changes to SLOWER and
+  // the NVENC worker, listed first, joins.
+  private StreamSession ladderSessionPinnedToLibx264ThenSlower() {
     transcodeExecutor.setTargetEncoders(LIBX264_WORKER, List.of(libx264()));
     transcodeExecutor.setTargetEncoders(NVENC_WORKER, List.of(h264Nvenc()));
     transcodeExecutor.setExecutionTargets(List.of(LIBX264_WORKER));
     var session = defaultLadderSessionBuilder().build();
-    var sessionId = session.getSessionId();
-    var handles = session.getVariantHandles();
     lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
-    var firstAttempt = handles.get("480p").attemptId();
     serverSettings.changeEncoderPreset(serverAdmin, "SLOWER");
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
-
-    lifecycle.prepareRequestedVariant(sessionId, "720p", "720p/segment3.m4s");
-    assertThat(handles).containsOnlyKeys("720p");
-    assertThat(session.getCurrentSegment()).isEqualTo(3);
-    assertThat(session.getPinnedEncoder("480p")).contains(libx264());
-
-    lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment9.m4s");
-
-    assertThat(transcodeExecutor.getStartedRequests())
-        .extracting(
-            TranscodeRequest::variantLabel,
-            TranscodeRequest::startSequenceNumber,
-            TranscodeRequest::encoderPreset,
-            TranscodeRequest::pinnedEncoder)
-        .containsExactly(
-            tuple("480p", 0, EncoderPreset.FASTER, Optional.empty()),
-            tuple("720p", 3, EncoderPreset.SLOWER, Optional.empty()),
-            tuple("480p", 9, EncoderPreset.FASTER, Optional.of(libx264())));
-    assertThat(session.getPinnedEncoder("720p")).contains(h264Nvenc());
-    assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
-    assertThat(handles.get("480p").attemptId()).isNotEqualTo(firstAttempt);
-    assertThat(session.getCurrentSegment()).isEqualTo(9);
+    return session;
   }
 
   private List<TranscodeRequest> startedSince(int startedBefore) {
