@@ -3340,7 +3340,9 @@ class SegmentDeliveryCoordinatorTest {
         try (var during =
             BoundedTask.start(() -> coordinator.deliver(refusedId, copy, "segment2.m4s"))) {
           awaitEndOrWaitWithDeadline(during);
-          assertThat(startedSince(startedBefore)).isEmpty();
+          assertThat(startedSince(startedBefore))
+              .as("no competing copy while donor 2 is stopping")
+              .isEmpty();
           holding.releaseHeldStop();
           holding.awaitStartedRequestCount(startedBefore + 1);
           upload(refusedId, "segment1.m4s", new byte[] {1});
