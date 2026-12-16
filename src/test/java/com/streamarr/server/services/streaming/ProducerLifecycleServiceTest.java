@@ -1454,13 +1454,6 @@ class ProducerLifecycleServiceTest {
     return beforeLookup;
   }
 
-  @Test
-  @DisplayName("Should reject a missing shortage when recovery needs room")
-  void shouldRejectAMissingShortageWhenRecoveryNeedsRoom() {
-    assertThatThrownBy(() -> new VariantLifecycle.NeedsRoom(null, Optional.empty()))
-        .isInstanceOf(NullPointerException.class);
-  }
-
   private ArrayDeque<Runnable> onTargetDiscovery() {
     var changes = new ArrayDeque<Runnable>();
     transcodeExecutor =

@@ -128,9 +128,8 @@ public class ProducerLifecycleService {
     var first =
         withSessionVariants(
             id, lookup -> doRecover(request, LeftVariantReclaim.FIRST_PASS, lookup));
-    var needsRoom = first.needsRoom().orElse(null);
-    if (needsRoom == null) {
-      return first.recovery();
+    if (!(first.settled() instanceof VariantLifecycle.NeedsRoom needsRoom)) {
+      return first.answer();
     }
 
     try {
@@ -139,18 +138,27 @@ public class ProducerLifecycleService {
           needsRoom.shortage(),
           (stopped, lookup) ->
               doRecover(request, LeftVariantReclaim.afterStop(needsRoom, stopped), lookup)
-                  .recovery());
+                  .answer());
     } finally {
       needsRoom.copyClaim().ifPresent(VariantLifecycle.CopyClaim::release);
     }
   }
 
-  // One recovery pass: its answer, or the room it asks its caller to make before the next pass.
+  // One recovery pass: the request it examined and where it settled. Only a first pass may ask
+  // its caller to make room, and that caller makes room instead of answering.
   private record RecoveryPass(
-      @NonNull Recovery recovery, @NonNull Optional<VariantLifecycle.NeedsRoom> needsRoom) {
+      @NonNull SegmentRequest examined, @NonNull VariantLifecycle.Settled settled) {
 
     private static RecoveryPass answered(RecoveryResult result, SegmentRequest examined) {
-      return new RecoveryPass(new Recovery(result, examined), Optional.empty());
+      return new RecoveryPass(examined, new VariantLifecycle.Finished(result));
+    }
+
+    private Recovery answer() {
+      return switch (settled) {
+        case VariantLifecycle.Finished(var result) -> new Recovery(result, examined);
+        case VariantLifecycle.NeedsRoom _ ->
+            throw new IllegalStateException("A recovery pass that needs room has no answer");
+      };
     }
   }
 
@@ -176,11 +184,7 @@ public class ProducerLifecycleService {
             .find()
             .map(owner -> owner.recover(variant, request, reclaim))
             .orElse(new VariantLifecycle.Finished(RecoveryResult.SESSION_GONE));
-    return switch (settled) {
-      case VariantLifecycle.Finished(var result) -> RecoveryPass.answered(result, request);
-      case VariantLifecycle.NeedsRoom needsRoom ->
-          new RecoveryPass(new Recovery(RecoveryResult.WAITING, request), Optional.of(needsRoom));
-    };
+    return new RecoveryPass(request, settled);
   }
 
   // Stops another stream session's left variant with no session mutex held, then runs the next
