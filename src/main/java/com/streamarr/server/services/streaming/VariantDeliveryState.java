@@ -20,6 +20,7 @@ final class VariantDeliveryState {
   private int frontierAtRunStart;
   private Instant lastProgressAt = Instant.EPOCH;
   private boolean reportedProgress;
+  private boolean waitsForJobSlot;
   private final Set<ExecutionTargetId> attemptedSinceProgress = new LinkedHashSet<>();
   private final Set<ExecutionTargetId> refusedSinceProgress = new LinkedHashSet<>();
 
@@ -120,6 +121,20 @@ final class VariantDeliveryState {
     return true;
   }
 
+  /**
+   * Starts the tracked job attempt's wait for a free job slot by restarting its stall clock, and
+   * answers whether that wait still runs.
+   */
+  boolean waitForJobSlot(Duration stallThreshold, Duration startupThreshold, Instant now) {
+    if (!waitsForJobSlot) {
+      waitsForJobSlot = true;
+      lastProgressAt = now;
+      return true;
+    }
+
+    return !hasStalled(stallThreshold, startupThreshold, now);
+  }
+
   private void clearTriedTargets() {
     attemptedSinceProgress.clear();
     refusedSinceProgress.clear();
@@ -132,5 +147,6 @@ final class VariantDeliveryState {
     frontierAtRunStart = runStart;
     lastProgressAt = now;
     reportedProgress = false;
+    waitsForJobSlot = false;
   }
 }

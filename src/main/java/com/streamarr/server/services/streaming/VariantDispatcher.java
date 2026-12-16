@@ -47,10 +47,6 @@ final class VariantDispatcher {
     return executor.executionTargets(requirements(media.session(), media.label()));
   }
 
-  boolean hasFreeJobSlot(VariantMedia media) {
-    return executor.availableSlots(requirements(media.session(), media.label())) > 0;
-  }
-
   void start(VariantMedia media, int index) {
     install(media, executor.start(newAttempt(media, index)));
   }

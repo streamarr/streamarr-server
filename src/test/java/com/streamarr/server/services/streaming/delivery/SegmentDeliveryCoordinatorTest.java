@@ -1011,8 +1011,12 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
     transcodeExecutor.limitJobSlots(TARGET_B, 0);
     transcodeExecutor.markDead(sessionId);
-    var refused = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
-    assertThat(refused.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    try (var refused = recoveryHeldForAJobSlot(sessionId)) {
+      advanceClockToTheStallDeadlineThenWake(sessionId, "480p");
+      assertThat(refused.await(Duration.ofSeconds(2)))
+          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    }
+
     transcodeExecutor.setExecutionTargets(List.of(TARGET_C, TARGET_B));
 
     var delivery = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
@@ -2497,6 +2501,193 @@ class SegmentDeliveryCoordinatorTest {
 
   @Test
   @DisplayName(
+      "Should hold a recovering request and start on the only worker when another stream session ends and frees its job slot")
+  void shouldHoldARecoveringRequestAndStartOnTheOnlyWorkerWhenAnotherStreamSessionFreesItsJobSlot()
+      throws Exception {
+    var full = onlyWorkerFullAfterTheRecoveringJobAttemptDied();
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+
+    try (var recovery = recoveryHeldForAJobSlot(full.recoveringId())) {
+      transcodeExecutor.markDead(full.otherId(), "480p");
+      advanceClockToTheStallDeadlineThenWake(full.recoveringId(), "480p");
+      transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
+      upload(full.recoveringId(), "480p/segment0.m4s", new byte[] {0});
+
+      assertThat(recovery.await(Duration.ofSeconds(2))).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+
+    assertThat(transcodeExecutor.isRunning(full.recoveringId(), "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should end a recovering request unrecoverable at its stall deadline when the only worker frees no job slot")
+  void shouldEndARecoveringRequestUnrecoverableAtItsStallDeadlineWhenTheOnlyWorkerFreesNoJobSlot()
+      throws Exception {
+    var full = onlyWorkerFullAfterTheRecoveringJobAttemptDied();
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+
+    try (var recovery = recoveryHeldForAJobSlot(full.recoveringId())) {
+      advanceClockToTheStallDeadlineThenWake(full.recoveringId(), "480p");
+
+      assertThat(recovery.await(Duration.ofSeconds(2)))
+          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    }
+
+    assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
+    assertThat(transcodeExecutor.isRunning(full.otherId(), "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the next request on the only worker when that worker frees a job slot after an earlier request ended unrecoverable")
+  void shouldStartTheNextRequestOnTheOnlyWorkerWhenThatWorkerFreesAJobSlotAfterARequestEnded()
+      throws Exception {
+    var full = onlyWorkerFullAfterTheRecoveringJobAttemptDied();
+    try (var recovery = recoveryHeldForAJobSlot(full.recoveringId())) {
+      advanceClockToTheStallDeadlineThenWake(full.recoveringId(), "480p");
+      assertThat(recovery.await(Duration.ofSeconds(2)))
+          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    }
+
+    transcodeExecutor.markDead(full.otherId(), "480p");
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+
+    var next = deliverAsync(full.recoveringId(), "480p", "480p/segment0.m4s");
+    transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
+    upload(full.recoveringId(), "480p/segment0.m4s", new byte[] {0});
+
+    assertThat(next.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
+  // TARGET_A has free job slots but already failed the recovering variant; TARGET_B is full and
+  // runs another stream session's left variant, so only stopping that variant frees a slot there.
+  @Test
+  @DisplayName(
+      "Should stop another stream session's left variant on the full worker when the only other worker with a free job slot already failed")
+  void shouldStopALeftVariantOnTheFullWorkerWhenTheOnlyOtherWorkerWithAFreeJobSlotAlreadyFailed()
+      throws Exception {
+    rebuildRig(10, new MutexFactory<>());
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
+    var recovering = startedLadderSession();
+    var recoveringId = recovering.getSessionId();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
+    transcodeExecutor.limitJobSlots(TARGET_B, 2);
+    var switching = switchingLadderSession();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
+    transcodeExecutor.markDead(recoveringId, "480p");
+
+    var recovery = deliverAsync(recoveringId, "480p", "480p/segment0.m4s");
+    transcodeExecutor.awaitStartedTarget(TARGET_A);
+    transcodeExecutor.markDead(recoveringId, "480p");
+    transcodeExecutor.awaitStartedTarget(TARGET_B);
+    upload(recoveringId, "480p/segment0.m4s", new byte[] {0});
+
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_A, TARGET_B);
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    deliverSwitch(switching);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"480p/segment0.m4s", "480p/init.mp4"})
+  @DisplayName(
+      "Should start one replacement for two requests when the second cannot lock the donor while the first stops its left variant")
+  void shouldStartOneReplacementForTwoRequestsWhenTheSecondCannotLockTheDonorDuringTheFirstsStop(
+      String overlappingSegment) throws Exception {
+    var holding = new StopHoldingExecutor();
+    transcodeExecutor = holding;
+    rebuildRig(10, new MutexFactory<>());
+    var recoveringId = startedLadderSession().getSessionId();
+    var switching = switchingLadderSession();
+    holding.markDead(recoveringId, "480p");
+    holding.limitJobSlots(2);
+    var startedBefore = holding.getStartedRequests().size();
+    holding.holdStopOf(switching.sessionId());
+
+    try (var reclaiming =
+        BoundedTask.start(() -> coordinator.deliver(recoveringId, "480p", "480p/segment0.m4s"))) {
+      holding.awaitHeldStop();
+      try (var overlapping =
+          BoundedTask.start(() -> coordinator.deliver(recoveringId, "480p", overlappingSegment))) {
+        awaitEndOrWaitWithDeadline(overlapping);
+        holding.releaseHeldStop();
+        holding.awaitStartedRequestCount(startedBefore + 1);
+        upload(recoveringId, "480p/init.mp4", new byte[] {1});
+        upload(recoveringId, "480p/segment0.m4s", new byte[] {0});
+
+        assertThat(overlapping.await(Duration.ofSeconds(2)))
+            .isInstanceOf(SegmentDelivery.Ready.class);
+        assertThat(reclaiming.await(Duration.ofSeconds(2)))
+            .isInstanceOf(SegmentDelivery.Ready.class);
+      }
+    }
+
+    assertThat(startedSince(startedBefore)).hasSize(1);
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    deliverSwitch(switching);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start on a worker that refused while full in the same pass when the worker that started fails before progress and the full worker frees a job slot")
+  void shouldStartOnAWorkerThatRefusedWhileFullInTheSamePassWhenTheStartedWorkerFails()
+      throws Exception {
+    var sessionId = startedLadderSession().getSessionId();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_B, TARGET_C));
+    transcodeExecutor.limitJobSlots(TARGET_B, 0);
+    transcodeExecutor.markDead(sessionId);
+
+    var delivery = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
+    transcodeExecutor.awaitStartedTarget(TARGET_C);
+    transcodeExecutor.limitJobSlots(TARGET_B, 1);
+    transcodeExecutor.markDead(sessionId);
+    transcodeExecutor.awaitStartedTarget(TARGET_B);
+    upload(sessionId, "480p/segment0.m4s", new byte[] {1});
+
+    assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_C, TARGET_B);
+  }
+
+  private record FullWorker(UUID recoveringId, UUID otherId) {}
+
+  // The only worker has one job slot, held by another stream session's 480p, and the recovering
+  // stream session's 480p job attempt has died.
+  private FullWorker onlyWorkerFullAfterTheRecoveringJobAttemptDied() {
+    rebuildRig(10, new MutexFactory<>());
+    var recoveringId = startedLadderSession().getSessionId();
+    var otherId = startedLadderSession().getSessionId();
+    transcodeExecutor.markDead(recoveringId, "480p");
+    transcodeExecutor.limitJobSlots(1);
+    return new FullWorker(recoveringId, otherId);
+  }
+
+  // Delivers the recovering 480p segment on its own thread and returns once the request waits on
+  // a deadline, as a request for a variant whose job attempt runs does.
+  private BoundedTask<SegmentDelivery> recoveryHeldForAJobSlot(UUID recoveringId) {
+    var recovery =
+        BoundedTask.start(() -> coordinator.deliver(recoveringId, "480p", "480p/segment0.m4s"));
+    awaitEndOrWaitWithDeadline(recovery);
+    assertThat(recovery.isDone()).as("a request for a full worker must wait").isFalse();
+    return recovery;
+  }
+
+  private static void awaitEndOrWaitWithDeadline(BoundedTask<SegmentDelivery> delivery) {
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> delivery.isDone() || delivery.isAwaitingALatchWithDeadline());
+  }
+
+  // Advances the clock to the variant's stall deadline, then wakes its held requests, as the end
+  // of their wait at that deadline does.
+  private void advanceClockToTheStallDeadlineThenWake(UUID sessionId, String variantLabel) {
+    clock.advance(lifecycle.timeUntilStall(sessionId, variantLabel));
+    heldRequests().wakeVariant(sessionId, variantLabel);
+  }
+
+  @Test
+  @DisplayName(
       "Should stop another stream session's left copy and start a refused copy when the worker that refused it runs that left copy")
   void
       shouldStopAnotherStreamSessionsLeftCopyAndStartARefusedCopyWhenTheWorkerThatRefusedItRunsThatLeftCopy()
@@ -2993,21 +3184,29 @@ class SegmentDeliveryCoordinatorTest {
           throws Exception {
     var session = sessionPlaying1080pOnTargetBWith480pPinnedToTargetA(1);
     var sessionId = session.getSessionId();
-    var switched = heldDelivery(sessionId, "480p", "480p/segment5.m4s");
-    assertThat(runningVariants(session)).containsExactlyInAnyOrder("480p", "1080p");
-    var mutex = sessionMutex.getMutex(sessionId);
-
     StreamSession other;
-    mutex.lock();
-    try {
-      transcodeExecutor.markDead(sessionId, "480p");
-      await().atMost(Duration.ofSeconds(5)).until(mutex::hasQueuedThreads);
-      other = startedLadderSession();
-    } finally {
-      mutex.unlock();
+    try (var switched =
+        BoundedTask.start(() -> coordinator.deliver(sessionId, "480p", "480p/segment5.m4s"))) {
+      awaitEndOrWaitWithDeadline(switched);
+      assertThat(runningVariants(session)).containsExactlyInAnyOrder("480p", "1080p");
+      var mutex = sessionMutex.getMutex(sessionId);
+      mutex.lock();
+      try {
+        transcodeExecutor.markDead(sessionId, "480p");
+        await().atMost(Duration.ofSeconds(5)).until(mutex::hasQueuedThreads);
+        other = startedLadderSession();
+      } finally {
+        mutex.unlock();
+      }
+
+      // TARGET_A is full, so the request waits for a job slot until its stall deadline.
+      awaitEndOrWaitWithDeadline(switched);
+      assertThat(runningVariants(session)).containsExactly("1080p");
+      advanceClockToTheStallDeadlineThenWake(sessionId, "480p");
+      assertThat(switched.await(Duration.ofSeconds(2)))
+          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
     }
 
-    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(runningVariants(session)).containsExactly("1080p");
     assertThat(transcodeExecutor.runningExecutionTarget(other.getSessionId(), "480p"))
         .contains(TARGET_A);
