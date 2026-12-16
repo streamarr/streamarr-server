@@ -117,8 +117,8 @@ final class ProbeAttempts {
     }
 
     // Removing the attempt decides that it has not ended and claims its end in one step, as every
-    // other end of a probe attempt does. Takes no monitor: a publication holds the monitor through
-    // its file I/O, and the wait that follows a cancel command must not outlast the publication.
+    // other end of a probe attempt does. Takes no monitor, so a cancel's wait never waits for a job
+    // attempt's start or stop that is sent under the registration monitor.
     boolean endProbeWithoutReport(UUID attemptId) {
       return failProbe(
           attemptId, "Worker ended the probe attempt without a probe report", ENDED_WITHOUT_REPORT);
