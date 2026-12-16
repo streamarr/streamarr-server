@@ -10,7 +10,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.IntPredicate;
-import java.util.stream.Stream;
 
 /** Recovery progress and attempted targets, accessed only under the lifecycle's session mutex. */
 final class VariantDeliveryState {
@@ -22,7 +21,6 @@ final class VariantDeliveryState {
   private boolean reportedProgress;
   private boolean waitsForJobSlot;
   private final Set<ExecutionTargetId> attemptedSinceProgress = new LinkedHashSet<>();
-  private final Set<ExecutionTargetId> refusedSinceProgress = new LinkedHashSet<>();
 
   void syncProgress(TranscodeHandle handle, IntPredicate frontierSegmentExists, Instant now) {
     followAttempt(handle, now);
@@ -37,7 +35,7 @@ final class VariantDeliveryState {
 
     if (advanced) {
       lastProgressAt = now;
-      clearTriedTargets();
+      attemptedSinceProgress.clear();
     }
   }
 
@@ -50,7 +48,7 @@ final class VariantDeliveryState {
 
   private void followAttempt(TranscodeHandle handle, Instant now) {
     if (!handle.attemptId().equals(trackedAttemptId)) {
-      clearTriedTargets();
+      attemptedSinceProgress.clear();
       trackAttempt(handle, now);
     }
   }
@@ -78,15 +76,12 @@ final class VariantDeliveryState {
   }
 
   List<ExecutionTargetId> attemptedTargets() {
-    return Stream.concat(attemptedSinceProgress.stream(), refusedSinceProgress.stream())
-        .distinct()
-        .toList();
+    return List.copyOf(attemptedSinceProgress);
   }
 
   Optional<ExecutionTargetId> nextTarget(Set<ExecutionTargetId> liveTargets) {
     return liveTargets.stream()
         .filter(candidate -> !attemptedSinceProgress.contains(candidate))
-        .filter(candidate -> !refusedSinceProgress.contains(candidate))
         .findFirst();
   }
 
@@ -103,7 +98,7 @@ final class VariantDeliveryState {
   }
 
   void markRefused(ExecutionTargetId target) {
-    refusedSinceProgress.add(target);
+    attemptedSinceProgress.add(target);
   }
 
   boolean reopenForUntriedTarget(
@@ -112,8 +107,6 @@ final class VariantDeliveryState {
       return false;
     }
 
-    // A refusal can pass, as a full worker's does; only failed workers stay excluded (ADR 0019).
-    refusedSinceProgress.clear();
     // Keep the failed attempt's frontier: rescanning from its start would count segments stored
     // before it as progress and give every worker that already failed another try (ADR 0019).
     followAttempt(handle, now);
@@ -133,11 +126,6 @@ final class VariantDeliveryState {
     }
 
     return !hasStalled(stallThreshold, startupThreshold, now);
-  }
-
-  private void clearTriedTargets() {
-    attemptedSinceProgress.clear();
-    refusedSinceProgress.clear();
   }
 
   private void trackAttempt(TranscodeHandle handle, Instant now) {

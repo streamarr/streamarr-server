@@ -1032,6 +1032,28 @@ class SegmentDeliveryCoordinatorTest {
 
   @Test
   @DisplayName(
+      "Should end unrecoverable without starting a worker that refused as incompatible when a newer worker fails before progress")
+  void shouldEndUnrecoverableWithoutStartingAWorkerThatRefusedAsIncompatibleWhenANewerWorkerFails()
+      throws Exception {
+    var sessionId = startedLadderSession().getSessionId();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
+    transcodeExecutor.refuseTarget(TARGET_B);
+    transcodeExecutor.markDead(sessionId);
+    assertThat(deliverAsync(sessionId, "480p", "480p/segment0.m4s").get(2, TimeUnit.SECONDS))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_C, TARGET_B));
+
+    var delivery = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
+    transcodeExecutor.awaitStartedTarget(TARGET_C);
+    transcodeExecutor.acceptTarget(TARGET_B);
+    transcodeExecutor.markDead(sessionId);
+
+    assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_C);
+  }
+
+  @Test
+  @DisplayName(
       "Should treat a relocation-distance request as a planned seek restart after failure when delivering a segment")
   void shouldTreatRelocationDistanceRequestAsPlannedSeekRestartAfterFailureWhenDeliveringSegment()
       throws Exception {
