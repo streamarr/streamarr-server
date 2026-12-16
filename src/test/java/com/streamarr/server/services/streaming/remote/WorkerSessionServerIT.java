@@ -277,7 +277,7 @@ class WorkerSessionServerIT {
 
     private ExecutionTargetId acceptedTarget(LoopbackWorker worker) throws InterruptedException {
       var session = worker.nextResponse().getSessionAccepted();
-      return new ExecutionTargetId(fromProto(session.getWorkerSessionId()).toString());
+      return ExecutionTargetId.forWorkerSession(fromProto(session.getWorkerSessionId()));
     }
 
     @Test
@@ -2172,7 +2172,7 @@ class WorkerSessionServerIT {
       try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var expectedTarget =
-            new ExecutionTargetId(fromProto(workerSession.getWorkerSessionId()).toString());
+            ExecutionTargetId.forWorkerSession(fromProto(workerSession.getWorkerSessionId()));
 
         assertThat(
                 sessions.eligibleWorkers(
