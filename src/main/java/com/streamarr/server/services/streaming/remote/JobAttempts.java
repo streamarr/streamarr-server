@@ -137,7 +137,6 @@ final class JobAttempts {
   private void stopped(ActiveJobAttempt attempt) {
     attempt.releaseUploads();
     wakeHeldRequests(attempt.job);
-    attempt.route.commands.stopVariant(attempt.job.getJobAttemptId());
   }
 
   sealed interface FailureReport {

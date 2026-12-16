@@ -22,12 +22,15 @@ import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
 import io.grpc.Status;
+import io.grpc.stub.StreamObserver;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -200,6 +203,51 @@ class JobAttemptsTest {
             EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
             EstablishWorkerSessionResponse.CommandCase.START_VARIANT);
     assertThat(sessions.isRunning(fromProto(first.getStreamSessionId()), "720p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should send a stop before another stream's job attempt takes the freed slot when the stop"
+          + " waits for the worker's stream")
+  void shouldSendAStopBeforeAnotherAttemptTakesTheFreedSlotWhenTheStopWaitsForTheStream()
+      throws Exception {
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    var stream = new StreamParkedOnHoldBack();
+    var target = ReportingWorker.connect(listener, registration(), stream).executionTarget();
+    var stopped = variantJob();
+    var next = variantJob();
+    var stoppedStream = fromProto(stopped.getStreamSessionId());
+    assertThat(sessions.dispatchTo(target, stopped, Optional.empty())).isPresent();
+    var stop =
+        new FutureTask<>(
+            () ->
+                sessions.stopVariant(stoppedStream, "720p", fromProto(stopped.getJobAttemptId())));
+
+    try (var wake = sessions.heldSegmentRequests().nextWake(stoppedStream, "720p");
+        var holding = BoundedTask.start(() -> sessions.holdBack(target, Map.of()))) {
+      try {
+        assertThat(stream.parked.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        startBlocked(stop);
+        assertThat(wake.await(Duration.ZERO))
+            .as("a request woke before the stop was sent")
+            .isFalse();
+        assertThat(sessions.dispatchTo(target, next, Optional.empty())).isEmpty();
+      } finally {
+        stream.release.countDown();
+      }
+
+      holding.await(BOUND);
+      assertThat(stop.get(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+      assertThat(wake.await(BOUND)).isTrue();
+    }
+
+    assertThat(sessions.dispatchTo(target, next, Optional.empty())).isPresent();
+    assertThat(stream.variantCommands())
+        .containsExactly(
+            "start " + fromProto(stopped.getJobAttemptId()),
+            "stop " + fromProto(stopped.getJobAttemptId()),
+            "start " + fromProto(next.getJobAttemptId()));
   }
 
   @Test
@@ -397,6 +445,56 @@ class JobAttemptsTest {
       var upload = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
 
       assertThat(upload.isOk()).as("the publication stored the segment").isTrue();
+    }
+  }
+
+  // A worker stream whose hold-back write waits until the test releases it, so every later
+  // command waits for the stream too.
+  private static final class StreamParkedOnHoldBack
+      implements StreamObserver<EstablishWorkerSessionResponse> {
+    private final CountDownLatch parked = new CountDownLatch(1);
+    private final CountDownLatch release = new CountDownLatch(1);
+    private final List<EstablishWorkerSessionResponse> commands = new CopyOnWriteArrayList<>();
+
+    @Override
+    public void onNext(EstablishWorkerSessionResponse command) {
+      commands.add(command);
+      if (!command.hasHoldBack()) {
+        return;
+      }
+
+      parked.countDown();
+      try {
+        assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+    }
+
+    private List<String> variantCommands() {
+      return commands.stream()
+          .<String>mapMulti(
+              (command, names) -> {
+                if (command.hasStartVariant()) {
+                  names.accept(
+                      "start " + fromProto(command.getStartVariant().getJob().getJobAttemptId()));
+                }
+
+                if (command.hasStopVariant()) {
+                  names.accept("stop " + fromProto(command.getStopVariant().getJobAttemptId()));
+                }
+              })
+          .toList();
+    }
+
+    @Override
+    public void onError(Throwable failure) {
+      // The tests read only the commands that the server sends.
+    }
+
+    @Override
+    public void onCompleted() {
+      // The tests read only the commands that the server sends.
     }
   }
 }

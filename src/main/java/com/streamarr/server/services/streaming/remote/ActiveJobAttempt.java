@@ -73,9 +73,17 @@ final class ActiveJobAttempt {
     }
   }
 
-  /** Whether this call stopped the running attempt. */
+  /**
+   * Whether this call stopped the running attempt. The stop command is sent while the attempt still
+   * runs, so its slot stays taken until the worker has been told.
+   */
   boolean stop() {
     synchronized (operation) {
+      if (!isRunning()) {
+        return false;
+      }
+
+      route.commands.stopVariant(job.getJobAttemptId());
       synchronized (stateLock) {
         if (state != State.RUNNING) {
           return false;
