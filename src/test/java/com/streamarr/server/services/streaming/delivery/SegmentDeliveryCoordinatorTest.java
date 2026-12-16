@@ -249,22 +249,24 @@ class SegmentDeliveryCoordinatorTest {
         () -> coordinator.deliver(sessionId, variantLabel, segmentName));
   }
 
-  // Delivers on another thread and returns once the request has looked at its variant, found no
-  // segment and released the session mutex, so that it is held until a wake or its stall deadline.
-  private CompletableFuture<SegmentDelivery> heldDelivery(UUID sessionId, String segmentName)
-      throws InterruptedException {
+  // Delivers on another thread and returns once the request waits for a wake until its stall
+  // deadline. The request reads that deadline under the session mutex after its look, so only its
+  // wait shows that it has released the mutex for good.
+  private CompletableFuture<SegmentDelivery> heldDelivery(UUID sessionId, String segmentName) {
     return heldDelivery(sessionId, StreamSession.defaultVariant(), segmentName);
   }
 
   private CompletableFuture<SegmentDelivery> heldDelivery(
-      UUID sessionId, String variantLabel, String segmentName) throws InterruptedException {
-    var looks = transcodeExecutor.livenessChecks(sessionId, variantLabel);
-    var delivery = deliverAsync(sessionId, variantLabel, segmentName);
-    transcodeExecutor.awaitLivenessCheckCount(sessionId, variantLabel, looks + 1);
-    // The request looks under the session mutex, so taking the mutex waits for its release.
-    var mutex = sessionMutex.getMutex(sessionId);
-    assertThat(mutex.tryLock(5, TimeUnit.SECONDS)).isTrue();
-    mutex.unlock();
+      UUID sessionId, String variantLabel, String segmentName) {
+    var requester = new AtomicReference<Thread>();
+    var delivery =
+        CompletableFuture.supplyAsync(
+            () -> coordinator.deliver(sessionId, variantLabel, segmentName),
+            task -> requester.set(Thread.startVirtualThread(task)));
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> BoundedTask.isAwaitingALatchWithDeadline(requester.get()));
     return delivery;
   }
 
@@ -2850,11 +2852,11 @@ class SegmentDeliveryCoordinatorTest {
 
   // Plays the first-listed variant, then holds a request for 1080p, so the stream session keeps
   // 480p as its left variant beside the running switched variant.
-  private SwitchingSession switchingLadderSession() throws InterruptedException {
+  private SwitchingSession switchingLadderSession() {
     return switchingTo1080p(startedLadderSession());
   }
 
-  private SwitchingSession switchingTo1080p(StreamSession started) throws InterruptedException {
+  private SwitchingSession switchingTo1080p(StreamSession started) {
     var session = playingFirstListedVariant(started, 3);
     var switched = heldDelivery(session.getSessionId(), "1080p", "1080p/segment3.m4s");
     return new SwitchingSession(session, switched);
@@ -3164,8 +3166,7 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName(
       "Should close the switched variant's first media segment when stopping the variant that the player left fails unexpectedly")
   void
-      shouldCloseTheSwitchedVariantsFirstMediaSegmentWhenStoppingTheVariantThatThePlayerLeftFailsUnexpectedly()
-          throws Exception {
+      shouldCloseTheSwitchedVariantsFirstMediaSegmentWhenStoppingTheVariantThatThePlayerLeftFailsUnexpectedly() {
     var failing = new UnexpectedStopFailureExecutor();
     transcodeExecutor = failing;
     var rig = rigWith(failing);
