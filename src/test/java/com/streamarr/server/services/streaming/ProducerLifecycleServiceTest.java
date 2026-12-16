@@ -1201,9 +1201,9 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should count each job attempt that a yield to a seek newly names, not one that a later"
-          + " yield names again")
-  void shouldCountEachJobAttemptThatAYieldNewlyNamesWhenALaterYieldNamesItAgain() {
+      "Should count only the job attempts that a yield newly names when a later yield names one"
+          + " again")
+  void shouldCountOnlyTheJobAttemptsThatAYieldNewlyNamesWhenALaterYieldNamesOneAgain() {
     var steady = startedSession();
     publishDefaultSegments(steady, 1, 9);
     lifecycle.prepareRequestedVariant(
@@ -1256,9 +1256,10 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should never credit a job attempt with media that an earlier job attempt's upload stored"
-          + " after it started")
-  void shouldNeverCreditAJobAttemptWithMediaThatAnEarlierJobAttemptsUploadStoredAfterItStarted() {
+      "Should not credit a job attempt with media when an earlier job attempt's upload stores it"
+          + " after the job attempt started")
+  void
+      shouldNotCreditAJobAttemptWithMediaWhenAnEarlierJobAttemptsUploadStoresItAfterTheJobAttemptStarted() {
     var steady = startedSession();
     publishDefaultSegments(steady, 1, 9);
     lifecycle.prepareRequestedVariant(
@@ -2042,8 +2043,8 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should carry the last advertised segment's end in every job attempt, first and replacement")
-  void shouldCarryTheLastAdvertisedSegmentsEndInEveryJobAttemptFirstAndReplacement() {
+      "Should carry the last advertised segment's end in every job attempt when a dead producer is replaced")
+  void shouldCarryTheLastAdvertisedSegmentsEndInEveryJobAttemptWhenADeadProducerIsReplaced() {
     var session =
         defaultSessionBuilder()
             .mediaProbe(defaultProbeBuilder().duration(Duration.ofMillis(60_018)).build())
@@ -3105,8 +3106,9 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should relocate a variant only onto its pinned encoder backend")
-  void shouldRelocateVariantOnlyOntoItsPinnedEncoderBackend() {
+  @DisplayName(
+      "Should relocate a variant onto its pinned encoder backend when another backend is listed first")
+  void shouldRelocateAVariantOntoItsPinnedEncoderBackendWhenAnotherBackendIsListedFirst() {
     var session = sessionPinnedToLibx264(defaultSessionBuilder());
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
     var startedBefore = transcodeExecutor.getStartedRequests().size();
@@ -3135,8 +3137,9 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should resume a suspended variant only on its pinned encoder backend")
-  void shouldResumeSuspendedVariantOnlyOnItsPinnedEncoderBackend() {
+  @DisplayName(
+      "Should resume a suspended variant on its pinned encoder backend when another backend is listed first")
+  void shouldResumeASuspendedVariantOnItsPinnedEncoderBackendWhenAnotherBackendIsListedFirst() {
     var session = sessionPinnedToLibx264(defaultSessionBuilder());
     lifecycle.suspend(session.getSessionId());
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
@@ -3405,8 +3408,8 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should start a relocated copy attempt at its segment's first keyframe")
-  void shouldStartARelocatedCopyAttemptAtItsSegmentsFirstKeyframe() {
+  @DisplayName("Should start a copy attempt at its segment's first keyframe when it is relocated")
+  void shouldStartACopyAttemptAtItsSegmentsFirstKeyframeWhenItIsRelocated() {
     var session = startedIrregularCopySession();
 
     recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
@@ -3418,9 +3421,10 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should start a relocated copy attempt at its merged segment's keyframe with the session's"
-          + " segment list")
-  void shouldStartARelocatedCopyAttemptAtItsMergedSegmentsKeyframeWithTheSessionsSegmentList() {
+      "Should start a copy attempt at its merged segment's keyframe with the session's segment list"
+          + " when it is relocated")
+  void
+      shouldStartACopyAttemptAtItsMergedSegmentsKeyframeWithTheSessionsSegmentListWhenItIsRelocated() {
     var session = startedMergedCopySession();
 
     recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment3.m4s");
@@ -3467,8 +3471,9 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should resume a suspended copy session at its requested segment's first keyframe")
-  void shouldResumeASuspendedCopySessionAtItsRequestedSegmentsFirstKeyframe() {
+  @DisplayName(
+      "Should start at the requested segment's first keyframe when a suspended copy session resumes")
+  void shouldStartAtTheRequestedSegmentsFirstKeyframeWhenASuspendedCopySessionResumes() {
     var session = startedIrregularCopySession();
     suspendHandle(session);
 
@@ -3607,8 +3612,9 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should bound a relocated encode's seek check by the chosen video's scanned end")
-  void shouldBoundARelocatedEncodesSeekCheckByTheChosenVideosScannedEnd() {
+  @DisplayName(
+      "Should bound the seek check by the chosen video's scanned end when an encode is relocated")
+  void shouldBoundTheSeekCheckByTheChosenVideosScannedEndWhenAnEncodeIsRelocated() {
     var probe =
         defaultProbeBuilder()
             .keyframes(new KeyframeKnowledge.NotReported())
