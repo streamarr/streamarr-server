@@ -1295,9 +1295,15 @@ class SegmentDeliveryCoordinatorTest {
     gatingExecutor.awaitTargetedStartEntered();
 
     // The replace's dispatch holds the session mutex, so the destroy waits for it there.
-    var destroy = CompletableFuture.runAsync(() -> streamingService.destroySession(sessionId));
-    sessionMutex.awaitContention();
-    gatingExecutor.releaseTargetedStarts();
+    var destroy =
+        CompletableFuture.runAsync(
+            () -> streamingService.destroySession(sessionId), Thread::startVirtualThread);
+    try {
+      sessionMutex.awaitContention();
+    } finally {
+      gatingExecutor.releaseTargetedStarts();
+    }
+
     replace.get(5, TimeUnit.SECONDS);
     destroy.get(5, TimeUnit.SECONDS);
 
