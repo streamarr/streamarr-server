@@ -56,7 +56,12 @@ class SegmentRecoveryConcurrencyTest {
   }
 
   private StreamingRig rigWith(FakeTranscodeExecutor executor) {
+    return rigWith(executor, new MutexFactory<>());
+  }
+
+  private StreamingRig rigWith(FakeTranscodeExecutor executor, MutexFactory<UUID> sessionMutex) {
     return StreamingRigFixture.streamingRigBuilder()
+        .sessionMutex(sessionMutex)
         .transcodeExecutor(executor)
         .segmentStore(store)
         .runtimeRegistry(registry)
@@ -147,7 +152,8 @@ class SegmentRecoveryConcurrencyTest {
   void shouldResetRecoveryBudgetWhenSeekRacesAcceptedOrRefusedReplacement(boolean refused)
       throws Exception {
     var executor = new StartGateExecutor();
-    var rig = rigWith(executor);
+    var sessionMutex = new ContendedLock();
+    var rig = rigWith(executor, sessionMutex.factory());
     var session = defaultSessionBuilder().build();
     var sessionId = session.getSessionId();
     registry.save(session);
@@ -170,11 +176,9 @@ class SegmentRecoveryConcurrencyTest {
                                 .build())
                         .result());
         await(executor.starting);
-        var seeking = new CountDownLatch(1);
         var seek =
             threads.submit(
                 () -> {
-                  seeking.countDown();
                   rig.lifecycle()
                       .recoverResolved(
                           earliestArrivingSegmentRequestBuilder()
@@ -183,7 +187,8 @@ class SegmentRecoveryConcurrencyTest {
                               .build())
                       .result();
                 });
-        await(seeking);
+        // The replacement's dispatch holds the session mutex, so the seek waits for it there.
+        await(sessionMutex.contended);
         executor.proceed.countDown();
         recovery.get(5, TimeUnit.SECONDS);
         seek.get(5, TimeUnit.SECONDS);
@@ -312,6 +317,29 @@ class SegmentRecoveryConcurrencyTest {
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new AssertionError("Interrupted at recovery race gate", e);
+    }
+  }
+
+  // Signals when a thread waits for the mutex while another thread holds it.
+  private static final class ContendedLock extends ReentrantLock {
+    private final CountDownLatch contended = new CountDownLatch(1);
+
+    @Override
+    public void lock() {
+      if (isLocked() && !isHeldByCurrentThread()) {
+        contended.countDown();
+      }
+
+      super.lock();
+    }
+
+    private MutexFactory<UUID> factory() {
+      return new MutexFactory<>() {
+        @Override
+        public ReentrantLock getMutex(UUID sessionId) {
+          return ContendedLock.this;
+        }
+      };
     }
   }
 
