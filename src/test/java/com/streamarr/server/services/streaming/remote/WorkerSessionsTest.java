@@ -2,7 +2,11 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
@@ -14,11 +18,16 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
 import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.GatedDispatchObserver;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.VariantJob;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -249,5 +258,31 @@ class WorkerSessionsTest {
               sessions.close();
               sessions.close();
             });
+  }
+
+  @Test
+  @DisplayName(
+      "Should close the sessions only after a dispatch that is sending its start command ends")
+  void shouldCloseTheSessionsOnlyAfterADispatchThatIsSendingItsStartCommandEnds() throws Exception {
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    var gate = new GatedDispatchObserver();
+    ReportingWorker.connect(listener, registration(), gate);
+    var close = new FutureTask<Void>(sessions::close, null);
+
+    try (var sending = BoundedTask.start(() -> sessions.dispatch(variantJob(), Optional.empty()))) {
+      try {
+        assertThat(gate.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+        startBlocked(close);
+        assertThat(close).isNotDone();
+      } finally {
+        gate.dispatchRelease.countDown();
+      }
+
+      assertThat(sending.await(Duration.ofSeconds(5))).isPresent();
+    }
+
+    close.get(5, TimeUnit.SECONDS);
+    assertNotStarted(() -> sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID));
   }
 }

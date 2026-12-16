@@ -252,7 +252,12 @@ final class ReportingWorker {
   }
 
   ProbeDispatch tryDispatch() {
-    return listener.sessions().dispatchProbe(probe().build());
+    return tryDispatch(probe().build());
+  }
+
+  /** Dispatches the request through this worker's server, to whichever worker takes it. */
+  ProbeDispatch tryDispatch(ProbeRequest request) {
+    return listener.sessions().dispatchProbe(request);
   }
 
   /** The first message of a report call of this worker's session for the probe attempt. */

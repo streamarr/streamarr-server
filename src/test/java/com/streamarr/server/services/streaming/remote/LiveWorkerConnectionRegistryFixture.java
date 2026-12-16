@@ -9,19 +9,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.EstablishWorkerSessionResponse.CommandCase;
+import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeAttemptReportMetadata;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.VariantJob;
+import com.streamarr.transcode.v1.VariantSpec;
 import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.VideoEncodeFeature;
 import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
+import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
@@ -125,5 +131,60 @@ final class LiveWorkerConnectionRegistryFixture {
       throws Exception {
     return ReportCall.open(listener.service(), fromProto(session.getWorker().getWorkerId()))
         .report(session.clone().setProbeAttemptId(report.getResult().getProbeAttemptId()), report);
+  }
+
+  /** A job of the 720p variant of a new stream session, for a source in the namespace. */
+  static VariantJob variantJob() {
+    return VariantJob.newBuilder()
+        .setStreamSessionId(toProto(UUID.randomUUID()))
+        .setJobId(toProto(UUID.randomUUID()))
+        .setJobAttemptId(toProto(UUID.randomUUID()))
+        .setSource(
+            MediaSourceRef.newBuilder()
+                .setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID))
+                .setRelativeKey("movie.mkv"))
+        .setVariant(VariantSpec.newBuilder().setVariantLabel("720p"))
+        .build();
+  }
+
+  /** Holds the dispatcher inside its StartVariant send until the test releases it. */
+  static final class GatedDispatchObserver
+      implements StreamObserver<EstablishWorkerSessionResponse> {
+
+    final CountDownLatch dispatchReached = new CountDownLatch(1);
+    final CountDownLatch dispatchRelease = new CountDownLatch(1);
+    final List<CommandCase> commands = new ArrayList<>();
+    boolean reject;
+
+    @Override
+    public void onNext(EstablishWorkerSessionResponse value) {
+      commands.add(value.getCommandCase());
+      if (!value.hasStartVariant()) {
+        return;
+      }
+
+      dispatchReached.countDown();
+      try {
+        assertThat(dispatchRelease.await(5, TimeUnit.SECONDS))
+            .as("the test released the gated StartVariant send")
+            .isTrue();
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+
+      if (reject) {
+        throw Status.CANCELLED.asRuntimeException();
+      }
+    }
+
+    @Override
+    public void onError(Throwable throwable) {
+      // The connection under test is closed by the registry; nothing to assert here.
+    }
+
+    @Override
+    public void onCompleted() {
+      // The connection under test is closed by the registry; nothing to assert here.
+    }
   }
 }

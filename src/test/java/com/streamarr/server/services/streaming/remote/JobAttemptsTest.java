@@ -1,101 +1,244 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.collecting;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
-import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
-import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
-import com.streamarr.transcode.v1.SegmentUploadMetadata;
+import com.streamarr.server.services.streaming.SegmentPublication;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.GatedDispatchObserver;
+import com.streamarr.server.support.BoundedTask;
+import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.VariantJob;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.util.ArrayList;
+import io.grpc.Status;
+import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 @Tag("UnitTest")
+@DisplayName("Job Attempt Tests")
 class JobAttemptsTest {
 
-  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-  private final JobAttempts attempts = new JobAttempts(new HeldSegmentRequests(meters), meters);
+  private static final Duration BOUND = Duration.ofSeconds(5);
 
-  private Optional<ActiveJobAttempt> start(JobAttemptRoute route, VariantJob job) {
-    synchronized (route) {
-      return attempts.start(route, job, new VariantDispatch.UnknownMode());
+  @Test
+  @DisplayName(
+      "Should keep a job attempt on the first worker when another worker is offered the same"
+          + " attempt")
+  void shouldKeepAJobAttemptOnTheFirstWorkerWhenAnotherWorkerIsOfferedTheSameAttempt() {
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    var owner = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 2));
+    var otherResponses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var other =
+        ReportingWorker.connect(
+            listener, registration(UUID.randomUUID(), 1), collecting(otherResponses));
+    var job = variantJob();
+    assertThat(sessions.dispatchTo(owner.executionTarget(), job, Optional.empty())).isPresent();
+
+    assertThat(sessions.dispatchTo(other.executionTarget(), job, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatchTo(owner.executionTarget(), job, Optional.empty())).isEmpty();
+
+    assertThat(otherResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
+    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(2);
+    owner.reportStopped(job.getJobAttemptId());
+    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(3);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a job attempt on the worker it moved to when the first worker ends it again and"
+          + " disconnects")
+  void shouldKeepAJobAttemptOnTheWorkerItMovedToWhenTheFirstWorkerEndsItAgainAndDisconnects() {
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    var first = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 1));
+    var next = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 1));
+    var job = variantJob();
+    var stream = fromProto(job.getStreamSessionId());
+    assertThat(sessions.dispatchTo(first.executionTarget(), job, Optional.empty())).isPresent();
+    first.reportStopped(job.getJobAttemptId());
+    assertThat(sessions.dispatchTo(next.executionTarget(), job, Optional.empty())).isPresent();
+
+    first.reportStopped(job.getJobAttemptId());
+    first.disconnect();
+
+    assertThat(sessions.runningExecutionTarget(stream, "720p")).contains(next.executionTarget());
+    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
+    next.reportStopped(job.getJobAttemptId());
+    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse an admitted upload without storing it when its worker disconnects before the"
+          + " publication")
+  void shouldRefuseAnAdmittedUploadWithoutStoringItWhenItsWorkerDisconnectsBeforeThePublication() {
+    var store = new ScriptedSegmentStore();
+    var listener =
+        InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
+    var sessions = listener.sessions();
+    var worker = ReportingWorker.connect(listener, registration());
+    var job = variantJob();
+    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    store.publishNextAs(
+        () -> {
+          throw new AssertionError("A disconnected worker's upload reached the segment store");
+        });
+    var upload = worker.startUpload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
+    upload.sendData();
+    assertThat(upload.isEnded()).isFalse();
+
+    worker.disconnect();
+
+    assertThat(upload.complete().getCode()).isEqualTo(Status.Code.PERMISSION_DENIED);
+    assertThat(sessions.isRunning(fromProto(job.getStreamSessionId()), "720p")).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop a job attempt only after the segment publication that it has in flight ends")
+  void shouldStopAJobAttemptOnlyAfterTheSegmentPublicationThatItHasInFlightEnds() throws Exception {
+    var publishing = PublishingAttempt.dispatch();
+    var stop =
+        new FutureTask<>(
+            () -> publishing.sessions().stopVariant(publishing.stream(), "720p", publishing.id()));
+
+    publishing.publishWhileWaiting(stop);
+
+    assertThat(stop.get(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    assertThat(publishing.responses().getLast().getStopVariant().getJobAttemptId())
+        .isEqualTo(publishing.job().getJobAttemptId());
+    assertThat(publishing.isRunning()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should end a job attempt that its worker reports failed only after the segment publication"
+          + " that it has in flight ends")
+  void shouldEndAJobAttemptThatItsWorkerReportsFailedOnlyAfterItsPublicationInFlightEnds()
+      throws Exception {
+    var publishing = PublishingAttempt.dispatch();
+    var failed =
+        JobAttemptFailed.newBuilder().setJobAttemptId(publishing.job().getJobAttemptId()).build();
+    var report = new FutureTask<Void>(() -> publishing.worker().reportFailed(failed), null);
+
+    publishing.publishWhileWaiting(report);
+
+    report.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+    assertThat(publishing.isRunning()).isFalse();
+    assertThat(publishing.sessions().availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+  }
+
+  @Test
+  @DisplayName(
+      "Should destroy a stream session only after the segment publication of its job attempt ends")
+  void shouldDestroyAStreamSessionOnlyAfterTheSegmentPublicationOfItsJobAttemptEnds()
+      throws Exception {
+    var publishing = PublishingAttempt.dispatch();
+    var destroy =
+        new FutureTask<Void>(
+            () -> publishing.sessions().destroyStreamSession(publishing.stream()), null);
+
+    publishing.publishWhileWaiting(destroy);
+
+    destroy.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+    assertThat(publishing.responses().getLast().getStopVariant().getJobAttemptId())
+        .isEqualTo(publishing.job().getJobAttemptId());
+    assertThat(publishing.isRunning()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should start only one of two job attempts sent to one worker at once when it has one free"
+          + " slot")
+  void shouldStartOnlyOneOfTwoJobAttemptsSentToOneWorkerAtOnceWhenItHasOneFreeSlot()
+      throws Exception {
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    var gate = new GatedDispatchObserver();
+    var target = ReportingWorker.connect(listener, registration(), gate).executionTarget();
+    var first = variantJob();
+    var second = variantJob();
+    var competing = new FutureTask<>(() -> sessions.dispatchTo(target, second, Optional.empty()));
+
+    try (var sending =
+        BoundedTask.start(() -> sessions.dispatchTo(target, first, Optional.empty()))) {
+      try {
+        assertThat(gate.dispatchReached.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        startBlocked(competing);
+      } finally {
+        gate.dispatchRelease.countDown();
+      }
+
+      assertThat(sending.await(BOUND)).isPresent();
+      assertThat(competing.get(BOUND.toSeconds(), TimeUnit.SECONDS)).isEmpty();
     }
+
+    assertThat(gate.commands)
+        .containsExactly(
+            EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
+            EstablishWorkerSessionResponse.CommandCase.START_VARIANT);
+    assertThat(sessions.isRunning(fromProto(first.getStreamSessionId()), "720p")).isTrue();
   }
 
-  @Test
-  @DisplayName("Should keep the first assignment when another route offers the same attempt")
-  void shouldKeepTheFirstAssignmentWhenAnotherRouteOffersTheSameAttempt() {
-    var owner = acceptedRoute();
-    var other = acceptedRoute();
-    var job = VariantJob.newBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
-    var first = start(owner, job).orElseThrow();
+  // A job attempt running on a worker whose next segment publication the test scripts.
+  private record PublishingAttempt(
+      WorkerSessions sessions,
+      ScriptedSegmentStore store,
+      ReportingWorker worker,
+      VariantJob job,
+      List<EstablishWorkerSessionResponse> responses) {
 
-    assertThat(start(other, job)).isEmpty();
-    assertThat(start(owner, job)).isEmpty();
+    private static PublishingAttempt dispatch() {
+      var store = new ScriptedSegmentStore();
+      var listener =
+          InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
+      var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+      var worker = ReportingWorker.connect(listener, registration(), collecting(responses));
+      var job = variantJob();
+      assertThat(listener.sessions().dispatch(job, Optional.empty())).isPresent();
+      return new PublishingAttempt(listener.sessions(), store, worker, job, responses);
+    }
 
-    assertThat(attempts.slotsInUse(other)).isZero();
-    assertThat(attempts.releaseJobAttempt(first)).contains(job);
-    assertThat(attempts.slotsInUse(owner)).isZero();
-  }
+    private UUID stream() {
+      return fromProto(job.getStreamSessionId());
+    }
 
-  private static JobAttemptRoute acceptedRoute() {
-    var route = new JobAttemptRoute(WORKER_ID, registration(), collecting(new ArrayList<>()));
-    route.commands.accept(ProbeReportLimits.DEFAULT, SubtitleReportLimits.DEFAULT);
-    return route;
-  }
+    private UUID id() {
+      return fromProto(job.getJobAttemptId());
+    }
 
-  @Test
-  @DisplayName("Should leave the new assignment intact when the first route rolls back twice")
-  void shouldLeaveTheNewAssignmentIntactWhenTheFirstRouteRollsBackTwice() {
-    var first = acceptedRoute();
-    var next = acceptedRoute();
-    var job = VariantJob.newBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
-    var previous = start(first, job).orElseThrow();
-    assertThat(attempts.releaseJobAttempt(previous)).contains(job);
-    var current = start(next, job).orElseThrow();
+    private boolean isRunning() {
+      return sessions.isRunning(stream(), "720p");
+    }
 
-    assertThat(attempts.releaseJobAttempt(previous)).isEmpty();
-    assertThat(attempts.drain(first)).isEmpty();
+    // Starts the task inside the attempt's segment publication, which ends only once the task
+    // waits; the segment is then stored, and the task may finish.
+    private void publishWhileWaiting(FutureTask<?> task) {
+      store.publishNextAs(
+          () -> {
+            startBlocked(task);
+            assertThat(task).isNotDone();
+            assertThat(responses).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
+            return SegmentPublication.PUBLISHED;
+          });
 
-    assertThat(attempts.slotsInUse(next)).isOne();
-    assertThat(attempts.releaseJobAttempt(current)).contains(job);
-  }
+      var upload = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
 
-  @Test
-  @DisplayName("Should refuse an admitted upload when its exact registration has drained")
-  void shouldRefuseAnAdmittedUploadWhenItsExactRegistrationHasDrained() {
-    var worker = registration();
-    var route = new JobAttemptRoute(WORKER_ID, worker, collecting(new ArrayList<>()));
-    route.commands.accept(ProbeReportLimits.DEFAULT, SubtitleReportLimits.DEFAULT);
-    var job = VariantJob.newBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
-    var active = start(route, job).orElseThrow();
-    var upload =
-        SegmentUploadMetadata.newBuilder()
-            .setWorkerSessionId(toProto(route.workerSessionId()))
-            .setWorker(worker.getWorker())
-            .setJobAttemptId(job.getJobAttemptId())
-            .build();
-    assertThat(attempts.authorizesUpload(route, upload)).isTrue();
-
-    assertThat(attempts.drain(route)).containsExactly(job);
-
-    assertThat(
-            attempts.publishIfStillAuthorized(
-                active,
-                upload,
-                () -> {
-                  throw new AssertionError("A drained attempt reached storage");
-                }))
-        .isEmpty();
-    assertThat(attempts.releaseJobAttempt(active)).isEmpty();
-    assertThat(attempts.slotsInUse(route)).isZero();
+      assertThat(upload.isOk()).as("the publication stored the segment").isTrue();
+    }
   }
 }

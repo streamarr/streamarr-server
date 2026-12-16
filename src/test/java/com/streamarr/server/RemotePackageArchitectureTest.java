@@ -16,6 +16,7 @@ import com.streamarr.server.services.streaming.remote.RemoteSubtitleExtractor;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
 import com.streamarr.server.services.streaming.remote.WorkerSessionWiringFixture;
+import com.streamarr.server.services.streaming.remote.WorkerSessionWiringFixture.AttemptsReach;
 import com.streamarr.server.services.streaming.remote.WorkerSessionWiringFixture.PlacementReach;
 import com.streamarr.server.services.streaming.remote.WorkerSessionWiringFixture.RoutesReach;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
@@ -69,7 +70,9 @@ class RemotePackageArchitectureTest {
               Pattern.quote(REMOTE + ".")
                   + "(LiveWorkerConnectionRegistry|WorkerPlacement|PlaybackControl|WorkerProbes"
                   + "|JobAttemptEvents|WorkerUploads|WorkerSubtitleReports|WorkerSessionEvents"
-                  + "|WorkerSessionGrpcService\\$Routes)(\\$.*)?");
+                  + "|WorkerSessionGrpcService\\$Routes|JobAttempts|ActiveJobAttempt"
+                  + "|JobAttemptRoute|WorkerConnection|WorkerCommands|ProbeAttempts"
+                  + "|WorkerCapacityMeters)(\\$.*)?");
 
   @ArchTest
   static final ArchRule protocolCannotDependOnAdapters =
@@ -288,7 +291,8 @@ class RemotePackageArchitectureTest {
   static Stream<Arguments> wiringReaches() {
     return Stream.of(
         Arguments.of(PlacementReach.class, REMOTE + ".WorkerPlacement"),
-        Arguments.of(RoutesReach.class, REMOTE + ".WorkerSessionGrpcService$Routes"));
+        Arguments.of(RoutesReach.class, REMOTE + ".WorkerSessionGrpcService$Routes"),
+        Arguments.of(AttemptsReach.class, REMOTE + ".JobAttempts"));
   }
 
   @ParameterizedTest
