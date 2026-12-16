@@ -78,7 +78,7 @@ final class WorkerProbes {
 
     var refusal = ProbeRefusal.NO_CONNECTED_WORKER;
     for (var connection : candidatesFor(ProbeKind.of(request))) {
-      switch (connection.withRegistrationLock(() -> tryDispatchProbe(connection, request))) {
+      switch (tryDispatchProbe(connection, request)) {
         case ProbeDispatch.Dispatched dispatched when registry.isCurrent(connection) -> {
           return dispatched;
         }

@@ -2,12 +2,15 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.report;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.reportingSession;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
@@ -24,6 +27,7 @@ import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -78,6 +82,28 @@ class WorkerProbeCapacityTest {
     assertThat(startProbeCount(responses)).isEqualTo(4);
     assertThat(registry.probes.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
+  }
+
+  @Test
+  @DisplayName("Should dispatch only one of two concurrent probes when one probe unit is free")
+  void shouldDispatchOnlyOneOfTwoConcurrentProbesWhenOneProbeUnitIsFree() throws Exception {
+    try (var server = startedServer();
+        var _ =
+            LoopbackProbeWorker.builder()
+                .port(server.port())
+                .probeVersion(PROBE_VERSION)
+                .availableSlots(1)
+                .backgroundProbeCapacity(1)
+                .build();
+        var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var first = executor.submit(() -> server.dispatchProbe(probe().build()));
+      var second = executor.submit(() -> server.dispatchProbe(probe().build()));
+
+      var dispatches = List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
+
+      assertThat(dispatches).filteredOn(ProbeDispatch.Dispatched.class::isInstance).hasSize(1);
+      assertThat(dispatches).contains(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
+    }
   }
 
   @Test
@@ -249,6 +275,38 @@ class WorkerProbeCapacityTest {
         .filteredOn(EstablishWorkerSessionResponse::hasStartProbe)
         .extracting(response -> response.getStartProbe().getRequest())
         .containsExactly(waiting);
+  }
+
+  @Test
+  @DisplayName(
+      "Should read a probe capacity that counts the probe when its start command is stalled")
+  void shouldReadAProbeCapacityThatCountsTheProbeWhenItsStartCommandIsStalled() throws Exception {
+    var sendReached = new CountDownLatch(1);
+    var sendRelease = new Semaphore(0);
+    registerSession(
+        Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build(),
+        new CapturingResponses(
+            _ -> {
+              sendReached.countDown();
+              sendRelease.acquireUninterruptibly();
+            }));
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var dispatching = executor.submit(() -> registry.probes.dispatchProbe(probe().build()));
+      try {
+        assertThat(sendReached.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(
+                executor.submit(
+                    () -> registry.probes.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION)))
+            .succeedsWithin(Duration.ofSeconds(2))
+            .extracting(ProbeCapacity::freeBackgroundProbeUnits, ProbeCapacity::runningProbes)
+            .containsExactly(0, 1);
+      } finally {
+        sendRelease.release();
+      }
+
+      assertDispatched(dispatching.get(5, TimeUnit.SECONDS));
+    }
   }
 
   @Test
@@ -619,6 +677,18 @@ class WorkerProbeCapacityTest {
     return IntStream.range(0, count)
         .mapToObj(_ -> registry.probes.dispatchProbe(probe().build()))
         .toList();
+  }
+
+  private static WorkerSessionServer startedServer() throws IOException {
+    var server =
+        WorkerSessionServer.builder()
+            .eventPublisher(new CapturingEventPublisher())
+            .configuration(serverConfigurationBuilder().build())
+            .segmentStore(new FakeSegmentStore())
+            .meterRegistry(new SimpleMeterRegistry())
+            .build();
+    server.start();
+    return server;
   }
 
   private void assertDispatched(ProbeDispatch dispatch) {

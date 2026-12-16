@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
@@ -227,15 +228,15 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
     return encoders.verifiedCodecFamilies();
   }
 
-  synchronized void changeProbeCapacity(ProbeCapacityChanged changed) {
+  void changeProbeCapacity(ProbeCapacityChanged changed) {
     grantedProbeCapacities.update(changed);
   }
 
-  synchronized boolean hasFreePlaybackProbeUnit() {
+  boolean hasFreePlaybackProbeUnit() {
     return grantedProbeCapacities.hasFreePlaybackUnit();
   }
 
-  synchronized ProbeCapacity probeCapacity() {
+  ProbeCapacity probeCapacity() {
     return grantedProbeCapacities.capacity();
   }
 
@@ -250,6 +251,11 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
 
   Optional<ProbeRefusal> tryReserveProbe(UUID attemptId, PendingProbe pending) {
     return grantedProbeCapacities.tryReserve(attemptId, pending);
+  }
+
+  /** Runs this session's registration step. A probe dispatched meanwhile waits until it ends. */
+  <T> T whileRegistering(@NonNull Supplier<T> registrationStep) {
+    return grantedProbeCapacities.withReservationsWaiting(registrationStep);
   }
 
   synchronized void abortAfterProbeTimeout() {
