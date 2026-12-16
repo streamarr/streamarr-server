@@ -228,7 +228,8 @@ class HardwareEncoderFailureRegistryTest {
   }
 
   // No code runs between the replacement's removal and its additions, so no test can park a reader
-  // there; the readers race many replacements instead, and every one must see the kept encoder.
+  // there; the readers race many replacements instead. Reads that see both states of the changing
+  // family witness the overlap, and every read must see the kept encoder.
   @Test
   @DisplayName(
       "Should keep offering an encoder that every replacement keeps when another"
@@ -247,7 +248,8 @@ class HardwareEncoderFailureRegistryTest {
                 .build(),
             VideoEncodersChanged.newBuilder().addVideoEncoders(H264_NVENC).build());
     var reading = new CountDownLatch(1);
-    var reads = 0;
+    var readsWithAv1 = 0;
+    var readsWithoutAv1 = 0;
     var readsWithoutH264 = 0;
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -262,16 +264,18 @@ class HardwareEncoderFailureRegistryTest {
                 return null;
               });
       while (!replacements.isDone()) {
-        var hardware = sessions.encoders(SOURCE_NAMESPACE_ID, VERIFIED).hardwareCodecFamilies();
-        readsWithoutH264 += hardware.contains("h264") ? 0 : 1;
-        reads++;
+        var offered = sessions.encoders(SOURCE_NAMESPACE_ID, VERIFIED);
+        readsWithoutH264 += offered.hardwareCodecFamilies().contains("h264") ? 0 : 1;
+        readsWithAv1 += offered.codecFamilies().contains("av1") ? 1 : 0;
+        readsWithoutAv1 += offered.codecFamilies().contains("av1") ? 0 : 1;
         reading.countDown();
       }
 
       replacements.get(30, TimeUnit.SECONDS);
     }
 
-    assertThat(reads).isPositive();
+    assertThat(readsWithAv1).isPositive();
+    assertThat(readsWithoutAv1).isPositive();
     assertThat(readsWithoutH264).isZero();
   }
 

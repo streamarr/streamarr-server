@@ -2920,6 +2920,7 @@ class LiveWorkerConnectionRegistryTest {
   @Test
   @DisplayName(
       "Should keep the richer offer after a backend mismatch when the original pin lacks its extra feature")
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
   void shouldKeepTheRicherOfferAfterABackendMismatchWhenTheOriginalPinLacksItsExtraFeature() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
@@ -2933,7 +2934,14 @@ class LiveWorkerConnectionRegistryTest {
     session.reportStarted(nvencStarted(job.getJobAttemptId()));
 
     assertThat(sessions.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised())
-        .containsExactly(RemoteEncoderBackendMapper.workerVerifiedEncoder(offer).orElseThrow());
+        .singleElement()
+        .satisfies(
+            encoder -> {
+              assertThat(encoder.backend().encoder()).isEqualTo("libx264");
+              assertThat(encoder.encodeFeatures())
+                  .containsExactly(
+                      com.streamarr.server.domain.streaming.VideoEncodeFeature.TEN_BIT);
+            });
   }
 
   @Test

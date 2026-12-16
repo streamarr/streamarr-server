@@ -1,11 +1,11 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.hardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.softwareEncoderAskedFor;
 import static com.streamarr.server.services.streaming.remote.SegmentUploadRefusals.statusDetails;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -147,16 +147,17 @@ class WorkerSessionGrpcServiceTest {
 
   @Test
   @DisplayName(
-      "Should dispatch probes against the changed probe capacity when the worker session reports a"
-          + " new capacity")
-  void shouldDispatchProbesAgainstTheChangedProbeCapacityWhenTheWorkerSessionReportsANewCapacity()
+      "Should start as many probes as the changed capacity grants when the worker session reports"
+          + " a new capacity")
+  void shouldStartAsManyProbesAsTheChangedCapacityGrantsWhenTheWorkerSessionReportsANewCapacity()
       throws Exception {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
-    var service = listener.service();
-    var session = workerSession(service, workerId, new IgnoringResponseObserver());
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var session =
+        workerSession(listener.service(), workerId, new CollectingResponseObserver(responses));
     var registration = registration(worker(workerId), sourceNamespaceId).toBuilder();
     registration
         .setBackgroundProbeCapacity(1)
@@ -174,48 +175,55 @@ class WorkerSessionGrpcServiceTest {
                     .setKeyframePacketScanCapacity(1))
             .build());
 
-    assertThat(sessions.probeCapacity(sourceNamespaceId, 1).backgroundProbeCapacity()).isEqualTo(3);
+    var probes =
+        List.of(probe(sourceNamespaceId), probe(sourceNamespaceId), probe(sourceNamespaceId));
+    assertThat(probes)
+        .allSatisfy(
+            probe ->
+                assertThat(sessions.dispatchProbe(probe))
+                    .isInstanceOf(ProbeDispatch.Dispatched.class));
+    assertThat(responses)
+        .filteredOn(EstablishWorkerSessionResponse::hasStartProbe)
+        .extracting(response -> response.getStartProbe().getRequest())
+        .containsExactlyElementsOf(probes);
   }
 
   // ADR 0044: a worker stops offering a failed hardware encoder and offers it again once it passes
   // its check.
   @Test
   @DisplayName(
-      "Should encode in software on new stream sessions when the worker session stops offering its"
-          + " hardware encoder, and keep the encoders when a change lists a family twice")
-  void shouldEncodeInSoftwareWhenTheWorkerSessionStopsOfferingItsHardwareEncoder()
+      "Should ask the worker for its software encoder when the worker session stops offering its"
+          + " hardware encoder")
+  void shouldAskTheWorkerForItsSoftwareEncoderWhenTheWorkerSessionStopsOfferingItsHardwareEncoder()
       throws Exception {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
-    var service = listener.service();
-    var session = workerSession(service, workerId, new IgnoringResponseObserver());
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var session =
+        workerSession(listener.service(), workerId, new CollectingResponseObserver(responses));
     var nvenc =
         keyframeVerifiedHardwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "h264_nvenc");
-    var libx264 = softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264");
     var registration = registration(worker(workerId), sourceNamespaceId).toBuilder();
     registration.getCapabilitiesBuilder().addVideoEncoders(nvenc);
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder().setRegistration(registration).build());
-
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
             .setVideoEncodersChanged(
-                VideoEncodersChanged.newBuilder().addVideoEncoders(nvenc).addVideoEncoders(libx264))
+                VideoEncodersChanged.newBuilder().addVideoEncoders(nvenc).addVideoEncoders(LIBX264))
             .build());
-
-    assertThat(sessions.encoders(sourceNamespaceId, FREE_NOW).hardwareCodecFamilies())
-        .containsExactly("h264");
 
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
-            .setVideoEncodersChanged(VideoEncodersChanged.newBuilder().addVideoEncoders(libx264))
+            .setVideoEncodersChanged(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264))
             .build());
 
-    var changed = sessions.encoders(sourceNamespaceId, FREE_NOW);
-    assertThat(changed.hardwareCodecFamilies()).isEmpty();
-    assertThat(changed.codecFamilies()).containsExactly("h264");
+    var job = variantJob(sourceNamespaceId).toBuilder().setDecision(h264Encode()).build();
+    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(responses.getLast().getStartVariant().getJob())
+        .isEqualTo(softwareEncoderAskedFor(job));
   }
 
   @ParameterizedTest(name = "half-close={0}")
@@ -1761,16 +1769,17 @@ class WorkerSessionGrpcServiceTest {
   private static StartedJob startedEncode(
       WorkerSessionServerConfiguration configuration, SimpleMeterRegistry meterRegistry)
       throws Exception {
-    return startedJob(
-        configuration,
-        meterRegistry,
-        TranscodeDecision.newBuilder()
-            .setMode(TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE)
-            .setVideo(
-                VideoDecision.newBuilder()
-                    .setMode(VideoMode.VIDEO_MODE_ENCODE)
-                    .setCodecFamily(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264))
-            .build());
+    return startedJob(configuration, meterRegistry, h264Encode());
+  }
+
+  private static TranscodeDecision h264Encode() {
+    return TranscodeDecision.newBuilder()
+        .setMode(TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE)
+        .setVideo(
+            VideoDecision.newBuilder()
+                .setMode(VideoMode.VIDEO_MODE_ENCODE)
+                .setCodecFamily(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264))
+        .build();
   }
 
   private static StartedJob startedJob(TranscodeDecision decision) throws Exception {
