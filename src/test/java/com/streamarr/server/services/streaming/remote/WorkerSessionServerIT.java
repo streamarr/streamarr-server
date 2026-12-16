@@ -1313,11 +1313,13 @@ class WorkerSessionServerIT {
                       !executor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
 
           var recovery =
-              lifecycle.recover(
-                  earliestArrivingSegmentRequestBuilder()
-                      .sessionId(session.getSessionId())
-                      .segmentName("segment0.m4s")
-                      .build());
+              lifecycle
+                  .recoverResolved(
+                      earliestArrivingSegmentRequestBuilder()
+                          .sessionId(session.getSessionId())
+                          .segmentName("segment0.m4s")
+                          .build())
+                  .result();
 
           assertThat(recovery).isEqualTo(RecoveryResult.WAITING);
           var replacement = libx264Worker.nextResponse().getStartVariant().getJob();
@@ -1328,11 +1330,13 @@ class WorkerSessionServerIT {
               .map(pin -> pin.backend().encoder())
               .contains("libx264");
 
-          lifecycle.recover(
-              earliestArrivingSegmentRequestBuilder()
-                  .sessionId(session.getSessionId())
-                  .segmentName("segment100.m4s")
-                  .build());
+          lifecycle
+              .recoverResolved(
+                  earliestArrivingSegmentRequestBuilder()
+                      .sessionId(session.getSessionId())
+                      .segmentName("segment100.m4s")
+                      .build())
+              .result();
 
           assertThat(libx264Worker.nextResponse().hasStopVariant()).isTrue();
           assertThat(

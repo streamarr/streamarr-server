@@ -7115,7 +7115,8 @@ class HlsStreamingServiceTest {
     var audio = producerLifecycle.prepareAudioRenditionRequest(id, 1, "init.mp4");
     coordinator.forgetSession(id);
 
-    assertThat(producerLifecycle.recover(audio)).isEqualTo(RecoveryResult.PAST_THE_NORMAL_END);
+    assertThat(producerLifecycle.recoverResolved(audio).result())
+        .isEqualTo(RecoveryResult.PAST_THE_NORMAL_END);
     assertThat(finished.offersVariant(audio.variantLabel())).isTrue();
     assertThat(finished.getVariantHandles()).isEmpty();
   }
@@ -8159,8 +8160,8 @@ class HlsStreamingServiceTest {
     var older = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
     var seek = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment40.m4s");
 
-    assertThat(lifecycle.recover(seek)).isEqualTo(RecoveryResult.WAITING);
-    assertThat(lifecycle.recover(older)).isEqualTo(RecoveryResult.SUPERSEDED);
+    assertThat(lifecycle.recoverResolved(seek).result()).isEqualTo(RecoveryResult.WAITING);
+    assertThat(lifecycle.recoverResolved(older).result()).isEqualTo(RecoveryResult.SUPERSEDED);
     assertThat(lifecycle.prepareAudioRenditionRequest(id, 1, "init.mp4").variantLabel())
         .isEqualTo("1080p");
     assertThat(

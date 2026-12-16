@@ -78,22 +78,24 @@ class SegmentRecoveryConcurrencyTest {
     rig.lifecycle().startFirstListedVariant(session);
     executor.markDead(sessionId);
     rig.lifecycle()
-        .recover(
+        .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
                 .sessionId(sessionId)
                 .segmentName("init.mp4")
-                .build());
+                .build())
+        .result();
     var replacementAttempt = session.getHandle().orElseThrow().attemptId();
     clock.advance(properties.producerStallThreshold().plus(properties.targetSegmentDuration()));
     executor.onNextLookup = () -> store.addSegment(sessionId, "init.mp4", new byte[] {1});
 
     var result =
         rig.lifecycle()
-            .recover(
+            .recoverResolved(
                 earliestArrivingSegmentRequestBuilder()
                     .sessionId(sessionId)
                     .segmentName("init.mp4")
-                    .build());
+                    .build())
+            .result();
 
     assertThat(result).isEqualTo(RecoveryResult.WAITING);
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(replacementAttempt);
@@ -115,21 +117,23 @@ class SegmentRecoveryConcurrencyTest {
     rig.lifecycle().startFirstListedVariant(session);
     var originalAttempt = session.getHandle().orElseThrow().attemptId();
     rig.lifecycle()
-        .recover(
+        .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
                 .sessionId(sessionId)
                 .segmentName("init.mp4")
-                .build());
+                .build())
+        .result();
     clock.advance(properties.producerStallThreshold().plus(properties.targetSegmentDuration()));
     executor.onNextLookup = () -> store.addSegment(sessionId, "segment0.m4s", new byte[] {0x47});
 
     var result =
         rig.lifecycle()
-            .recover(
+            .recoverResolved(
                 earliestArrivingSegmentRequestBuilder()
                     .sessionId(sessionId)
                     .segmentName("init.mp4")
-                    .build());
+                    .build())
+            .result();
 
     assertThat(result).isEqualTo(RecoveryResult.WAITING);
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(originalAttempt);
@@ -159,11 +163,12 @@ class SegmentRecoveryConcurrencyTest {
             threads.submit(
                 () ->
                     rig.lifecycle()
-                        .recover(
+                        .recoverResolved(
                             earliestArrivingSegmentRequestBuilder()
                                 .sessionId(sessionId)
                                 .segmentName("segment0.m4s")
-                                .build()));
+                                .build())
+                        .result());
         await(executor.starting);
         var seeking = new CountDownLatch(1);
         var seek =
@@ -171,11 +176,12 @@ class SegmentRecoveryConcurrencyTest {
                 () -> {
                   seeking.countDown();
                   rig.lifecycle()
-                      .recover(
+                      .recoverResolved(
                           earliestArrivingSegmentRequestBuilder()
                               .sessionId(sessionId)
                               .segmentName("segment50.m4s")
-                              .build());
+                              .build())
+                      .result();
                 });
         await(seeking);
         executor.proceed.countDown();
@@ -189,11 +195,12 @@ class SegmentRecoveryConcurrencyTest {
         executor.markDead(sessionId);
         assertThat(
                 rig.lifecycle()
-                    .recover(
+                    .recoverResolved(
                         earliestArrivingSegmentRequestBuilder()
                             .sessionId(sessionId)
                             .segmentName("segment50.m4s")
-                            .build()))
+                            .build())
+                    .result())
             .isEqualTo(RecoveryResult.WAITING);
         assertThat(executor.isRunning(sessionId, StreamSession.defaultVariant())).isTrue();
         store.addSegment(sessionId, "segment50.m4s", new byte[] {0x47});
@@ -247,11 +254,13 @@ class SegmentRecoveryConcurrencyTest {
     var sessionId = session.getSessionId();
     registry.save(session);
     lifecycle.startFirstListedVariant(session);
-    lifecycle.recover(
-        earliestArrivingSegmentRequestBuilder()
-            .sessionId(sessionId)
-            .segmentName("segment0.m4s")
-            .build());
+    lifecycle
+        .recoverResolved(
+            earliestArrivingSegmentRequestBuilder()
+                .sessionId(sessionId)
+                .segmentName("segment0.m4s")
+                .build())
+        .result();
     if (stalled) {
       clock.advance(properties.producerStallThreshold().plus(properties.targetSegmentDuration()));
     }

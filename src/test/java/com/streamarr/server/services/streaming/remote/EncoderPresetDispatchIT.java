@@ -126,12 +126,14 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
     await()
         .atMost(Duration.ofSeconds(5))
         .until(() -> !sessions.isRunning(running.getSessionId(), "1080p"));
-    lifecycle.recover(
-        earliestArrivingSegmentRequestBuilder()
-            .sessionId(running.getSessionId())
-            .variantLabel("1080p")
-            .segmentName("1080p/segment2.m4s")
-            .build());
+    lifecycle
+        .recoverResolved(
+            earliestArrivingSegmentRequestBuilder()
+                .sessionId(running.getSessionId())
+                .variantLabel("1080p")
+                .segmentName("1080p/segment2.m4s")
+                .build())
+        .result();
 
     var replacement = worker.nextJobs(1).getFirst();
     assertThat(replacement.getVariant().getVariantLabel()).isEqualTo("1080p");

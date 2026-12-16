@@ -1284,11 +1284,12 @@ class SegmentDeliveryCoordinatorTest {
         CompletableFuture.supplyAsync(
             () ->
                 rig.lifecycle()
-                    .recover(
+                    .recoverResolved(
                         earliestArrivingSegmentRequestBuilder()
                             .sessionId(sessionId)
                             .segmentName("segment1.m4s")
-                            .build()));
+                            .build())
+                    .result());
     gatingExecutor.awaitTargetedStartEntered();
 
     // Destroy must serialize with the in-flight replace instead of losing to its save. The latch
@@ -2556,7 +2557,7 @@ class SegmentDeliveryCoordinatorTest {
     var request = lifecycle.prepareRequestedVariant(id, StreamSession.defaultVariant(), "init.mp4");
     holding.holdStopOf(donor.sessionId());
 
-    try (var recovery = BoundedTask.start(() -> lifecycle.recover(request))) {
+    try (var recovery = BoundedTask.start(() -> lifecycle.recoverResolved(request).result())) {
       holding.awaitHeldStop();
       try (var removal = BoundedTask.start(() -> lifecycle.removeSession(id))) {
         assertThat(removal.await(Duration.ofSeconds(2))).isTrue();

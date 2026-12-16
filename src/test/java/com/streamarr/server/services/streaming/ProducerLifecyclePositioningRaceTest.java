@@ -200,11 +200,13 @@ class ProducerLifecyclePositioningRaceTest {
   }
 
   private RecoveryResult recover(StreamSession session, String segmentName) {
-    return lifecycle.recover(
-        earliestArrivingSegmentRequestBuilder()
-            .sessionId(session.getSessionId())
-            .segmentName(segmentName)
-            .build());
+    return lifecycle
+        .recoverResolved(
+            earliestArrivingSegmentRequestBuilder()
+                .sessionId(session.getSessionId())
+                .segmentName(segmentName)
+                .build())
+        .result();
   }
 
   private StreamSession suspendedSession() {

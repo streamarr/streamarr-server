@@ -104,18 +104,9 @@ public class ProducerLifecycleService {
   public record Recovery(@NonNull RecoveryResult result, @NonNull SegmentRequest examined) {}
 
   /**
-   * Observes progress and decides to wait, replace or exhaust under the session mutex. A request a
-   * newer one superseded ends {@link RecoveryResult#SUPERSEDED} rather than relocate or resume the
-   * variant (ADR 0019), yet still replaces a dead or stalled job attempt.
-   */
-  public RecoveryResult recover(SegmentRequest request) {
-    return recoverResolved(request).result();
-  }
-
-  /**
-   * {@link #recover}, which also answers the request recovery examined under the session lock: an
-   * audio rendition's request may resolve to the variant the player requests now, not the one it
-   * arrived with (ADR 0043).
+   * Waits, replaces or exhausts under the session mutex; a superseded request never relocates or
+   * resumes the variant (ADR 0019). Also answers the request it examined: an audio rendition's may
+   * resolve to the variant the player requests now (ADR 0043).
    */
   public Recovery recoverResolved(@NonNull SegmentRequest request) {
     var reclaim = LeftVariantReclaim.allowed();
@@ -286,7 +277,7 @@ public class ProducerLifecycleService {
   /**
    * Applies the on-demand rules of ADR 0089 to one segment request under one session lock; only the
    * newest media-segment request makes room. Returns the request numbered in order of arrival,
-   * which the caller passes to every later {@link #recover}.
+   * which the caller passes to every later {@link #recoverResolved}.
    */
   public SegmentRequest prepareRequestedVariant(
       UUID sessionId, String variantLabel, String segmentName) {
