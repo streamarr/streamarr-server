@@ -1091,9 +1091,12 @@ class SegmentDeliveryCoordinatorTest {
 
     var delivery = deliverAsync(sessionId, "segment0.m4s");
     gatingExecutor.awaitTargetedStartEntered();
-    var destroy = CompletableFuture.runAsync(() -> destroy(sessionId));
-    sessionMutex.awaitContention();
-    gatingExecutor.releaseTargetedStarts();
+    var destroy = CompletableFuture.runAsync(() -> destroy(sessionId), Thread::startVirtualThread);
+    try {
+      sessionMutex.awaitContention();
+    } finally {
+      gatingExecutor.releaseTargetedStarts();
+    }
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
     destroy.get(2, TimeUnit.SECONDS);
