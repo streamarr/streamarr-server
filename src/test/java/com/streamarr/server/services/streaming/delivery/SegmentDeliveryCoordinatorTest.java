@@ -1032,6 +1032,53 @@ class SegmentDeliveryCoordinatorTest {
 
   @Test
   @DisplayName(
+      "Should start a newly connected worker before an older untried worker when the running replacement fails before progress")
+  void
+      shouldStartANewlyConnectedWorkerBeforeAnOlderUntriedWorkerWhenTheRunningReplacementFailsBeforeProgress()
+          throws Exception {
+    var sessionId = startedLadderSession().getSessionId();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
+    transcodeExecutor.markDead(sessionId);
+
+    var delivery = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
+    transcodeExecutor.awaitStartedTarget(TARGET_A);
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B, TARGET_C));
+    transcodeExecutor.markDead(sessionId);
+    transcodeExecutor.awaitStartedTargetCount(2);
+    upload(sessionId, "480p/segment0.m4s", new byte[] {1});
+
+    assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_A, TARGET_C);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start a newly connected worker before a worker that refused while full when that worker frees a job slot")
+  void shouldStartANewlyConnectedWorkerBeforeAWorkerThatRefusedWhileFullWhenItFreesAJobSlot()
+      throws Exception {
+    var sessionId = startedLadderSession().getSessionId();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
+    transcodeExecutor.limitJobSlots(TARGET_B, 0);
+    transcodeExecutor.markDead(sessionId);
+    try (var refused = recoveryHeldForAJobSlot(sessionId)) {
+      advanceClockToTheStallDeadlineThenWake(sessionId, "480p");
+      assertThat(refused.await(Duration.ofSeconds(2)))
+          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    }
+
+    transcodeExecutor.limitJobSlots(TARGET_B, 1);
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_B, TARGET_C));
+
+    var delivery = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
+    transcodeExecutor.awaitStartedTargetCount(1);
+    upload(sessionId, "480p/segment0.m4s", new byte[] {1});
+
+    assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_C);
+  }
+
+  @Test
+  @DisplayName(
       "Should end unrecoverable without starting a worker that refused as incompatible when a newer worker fails before progress")
   void shouldEndUnrecoverableWithoutStartingAWorkerThatRefusedAsIncompatibleWhenANewerWorkerFails()
       throws Exception {

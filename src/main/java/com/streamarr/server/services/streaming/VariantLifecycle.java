@@ -415,6 +415,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.WAITING);
     }
 
+    delivery.knowTargets(eligible);
     return replace(
         ReplacementAttempt.builder()
             .media(current)
