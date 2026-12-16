@@ -22,6 +22,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
+import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -308,6 +309,36 @@ class RemoteTranscodeExecutorTest {
         assertThat(executor.availableSlots(requirements)).isEqualTo(free - 1);
         assertThat(worker.nextJobs(1).getFirst().getDecision().getVideo().getSoftwareEncoder())
             .isTrue();
+      } finally {
+        channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a targeted encode for lack of a job slot when the worker runs its only encode")
+  void shouldRefuseATargetedEncodeForLackOfAJobSlotWhenTheWorkerRunsItsOnlyEncode()
+      throws Exception {
+    try (var sessions = sessions()) {
+      sessions.start();
+      var channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
+      try (var worker = LoopbackWorker.registrar(sessions).register(channel, 1)) {
+        var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+        var h264 = StreamSessionFixture.fullTranscodeDecision("h264");
+        var target =
+            executor
+                .executionTargets(new VariantRequirements(h264, Optional.empty()))
+                .iterator()
+                .next();
+        assertThat(
+                executor.start(av1EncodeRequestBuilder().transcodeDecision(h264).build(), target))
+            .isInstanceOf(TargetedStart.Accepted.class);
+
+        var second =
+            executor.start(av1EncodeRequestBuilder().transcodeDecision(h264).build(), target);
+
+        assertThat(second).isEqualTo(new TargetedStart.Refused(StartRefusal.NO_FREE_JOB_SLOT));
       } finally {
         channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
       }

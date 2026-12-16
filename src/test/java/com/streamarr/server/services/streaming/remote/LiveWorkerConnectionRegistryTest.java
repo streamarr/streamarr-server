@@ -504,7 +504,8 @@ class LiveWorkerConnectionRegistryTest {
                   return sessions.dispatchTo(other, job, Optional.empty());
                 })) {
       try {
-        assertThat(competing.await(Duration.ofSeconds(3))).isInstanceOf(JobDispatch.Refused.class);
+        assertThat(competing.await(Duration.ofSeconds(3)))
+            .isEqualTo(new JobDispatch.Refused(StartRefusal.SEND_FAILED));
         assertThat(sending.isDone()).isFalse();
       } finally {
         observer.dispatchRelease.countDown();
@@ -624,8 +625,13 @@ class LiveWorkerConnectionRegistryTest {
         observer.dispatchRelease.countDown();
       }
 
-      assertThat(sending.await(Duration.ofSeconds(5)) instanceof JobDispatch.Dispatched)
-          .isEqualTo(!reject);
+      var dispatched = sending.await(Duration.ofSeconds(5));
+      if (reject) {
+        assertThat(dispatched).isEqualTo(new JobDispatch.Refused(StartRefusal.SEND_FAILED));
+      } else {
+        assertThat(dispatched).isInstanceOf(JobDispatch.Dispatched.class);
+      }
+
       assertThat(stop.get(5, TimeUnit.SECONDS)).isEqualTo(!reject);
     }
 
