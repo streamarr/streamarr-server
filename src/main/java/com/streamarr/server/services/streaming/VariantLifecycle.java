@@ -15,11 +15,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -283,25 +281,12 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
   }
 
-  // A worker found full is skipped for the rest of this pass only: it keeps its try (ADR 0019).
+  // The workers found full in this pass are skipped until it ends: each keeps its try (ADR 0019).
   private record Pending(
       @NonNull RecoveryRequest request,
       int index,
       @NonNull Positioning positioning,
-      @NonNull Set<ExecutionTargetId> fullTargets) {
-
-    private Pending withFullTarget(ExecutionTargetId target) {
-      var full = new HashSet<>(fullTargets);
-      full.add(target);
-      return new Pending(request, index, positioning, Set.copyOf(full));
-    }
-
-    private Set<ExecutionTargetId> withoutFullTargets(Set<ExecutionTargetId> eligible) {
-      return eligible.stream()
-          .filter(target -> !fullTargets.contains(target))
-          .collect(Collectors.toCollection(LinkedHashSet::new));
-    }
-  }
+      @NonNull Set<ExecutionTargetId> fullTargets) {}
 
   @Builder
   record ReplacementAttempt(
@@ -362,7 +347,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             request,
             media.requestedIndex(request.segment().segmentName(), request.latest()),
             positioning,
-            Set.of());
+            new HashSet<>());
     if (handle.status() == TranscodeStatus.FAILED
         && !state.reopenForUntriedTarget(dispatch.targets(media), handle, clock.instant())) {
       return new Finished(RecoveryResult.EXHAUSTED);
@@ -404,7 +389,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     var target =
         retryTarget
             .filter(eligible::contains)
-            .or(() -> delivery.nextTarget(pending.withoutFullTargets(eligible)));
+            .or(() -> delivery.nextTarget(eligible, pending.fullTargets()));
     if (target.isEmpty() && !pending.fullTargets().isEmpty()) {
       return waitForJobSlot(media, handle.attemptId(), pending.fullTargets());
     }
@@ -563,7 +548,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         media.label(),
         refused.reason());
     if (refused.reason() == StartRefusal.NO_FREE_JOB_SLOT) {
-      return observe(media, pending.withFullTarget(attempt.target()), Optional.empty());
+      pending.fullTargets().add(attempt.target());
+      return observe(media, pending, Optional.empty());
     }
 
     delivery.markRefused(attempt.target());

@@ -79,9 +79,11 @@ final class VariantDeliveryState {
     return List.copyOf(attemptedSinceProgress);
   }
 
-  Optional<ExecutionTargetId> nextTarget(Set<ExecutionTargetId> liveTargets) {
+  Optional<ExecutionTargetId> nextTarget(
+      Set<ExecutionTargetId> liveTargets, Set<ExecutionTargetId> skipped) {
     return liveTargets.stream()
         .filter(candidate -> !attemptedSinceProgress.contains(candidate))
+        .filter(candidate -> !skipped.contains(candidate))
         .findFirst();
   }
 
@@ -103,7 +105,7 @@ final class VariantDeliveryState {
 
   boolean reopenForUntriedTarget(
       Set<ExecutionTargetId> eligibleNow, TranscodeHandle handle, Instant now) {
-    if (nextTarget(eligibleNow).isEmpty()) {
+    if (nextTarget(eligibleNow, Set.of()).isEmpty()) {
       return false;
     }
 
