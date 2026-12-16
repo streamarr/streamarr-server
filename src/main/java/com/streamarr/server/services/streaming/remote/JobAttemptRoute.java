@@ -8,13 +8,11 @@ import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.stub.StreamObserver;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.NonNull;
 
-/** The registration whose monitor orders dispatch, publication and stop for a job attempt. */
+/** The registration whose monitor orders its dispatches, encoder changes and report lookups. */
 class JobAttemptRoute {
   final UUID registeredWorkerId;
   final UUID workerSessionId = UUID.randomUUID();
@@ -22,9 +20,6 @@ class JobAttemptRoute {
   final WorkerEncoders encoders;
   // Commands that read no registration state take only the writer, never this monitor.
   final WorkerCommands commands;
-
-  // The job attempts the server stopped and whose end the worker has yet to report.
-  private final Set<UUID> stopped = new HashSet<>();
 
   JobAttemptRoute(
       @NonNull UUID registeredWorkerId,
@@ -38,15 +33,6 @@ class JobAttemptRoute {
 
   final UUID workerSessionId() {
     return workerSessionId;
-  }
-
-  final synchronized void markStopped(UUID jobAttemptId) {
-    stopped.add(jobAttemptId);
-  }
-
-  /** Whether the server had stopped this job attempt; it no longer counts it as stopped. */
-  final synchronized boolean forgetStopped(UUID jobAttemptId) {
-    return stopped.remove(jobAttemptId);
   }
 
   final synchronized <T> T withRegistrationLock(@NonNull Supplier<T> operation) {

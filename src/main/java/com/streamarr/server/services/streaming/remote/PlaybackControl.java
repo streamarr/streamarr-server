@@ -72,9 +72,10 @@ final class PlaybackControl {
   }
 
   Optional<ExecutionTargetId> runningExecutionTarget(UUID streamSessionId, String variantLabel) {
-    return registry.all().stream()
-        .filter(connection -> jobAttempts.isRunning(connection, streamSessionId, variantLabel))
-        .map(WorkerConnection::executionTargetId)
+    return jobAttempts
+        .runningRoutes(streamSessionId, variantLabel)
+        .filter(registry::isCurrent)
+        .map(JobAttemptRoute::executionTargetId)
         .findFirst();
   }
 }

@@ -93,8 +93,9 @@ class WorkerProbeDispatchTest {
 
   @Test
   @DisplayName(
-      "Should complete another worker probe when replacement waits for segment publication")
-  void shouldCompleteAnotherWorkerProbeWhenReplacementWaitsForSegmentPublication()
+      "Should complete another worker probe and a replacement while the replaced session's segment"
+          + " publication is held")
+  void shouldCompleteAnotherWorkerProbeAndAReplacementWhileTheReplacedSessionPublishes()
       throws Exception {
     var store = new ScriptedSegmentStore();
     var listener =
@@ -132,12 +133,12 @@ class WorkerProbeDispatchTest {
             executor.submit(
                 () -> ReportingWorker.connect(listener, oldRegistration, replacementResponses));
         assertThat(replacementAccepted.await(5, TimeUnit.SECONDS)).isTrue();
-        assertThat(replacing)
-            .as("The replacement must still wait for the old session's segment publication")
-            .isNotDone();
+        assertThat(replacing.get(5, TimeUnit.SECONDS).isConnected())
+            .as("The replacement must not wait for the old session's segment publication")
+            .isTrue();
         var reporting = executor.submit(() -> second.report(request, report));
         assertThat(pending.get(1, TimeUnit.SECONDS).getResult())
-            .as("The other worker's reply must complete its probe while the replacement waits")
+            .as("The other worker's reply must complete its probe while the publication is held")
             .isEqualTo(result);
         reporting.get(1, TimeUnit.SECONDS);
         assertThat(publishing).as("The held segment publication must still be blocked").isNotDone();

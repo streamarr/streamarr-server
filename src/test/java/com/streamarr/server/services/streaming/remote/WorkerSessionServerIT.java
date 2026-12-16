@@ -239,6 +239,7 @@ class WorkerSessionServerIT {
   @DisplayName("Named dispatch during segment publication")
   class NamedDispatch {
 
+    private static final String PUBLISHED = "720p/segment0.m4s";
     private final PausedPublicationStore store = new PausedPublicationStore();
     private final WorkerSessions sessions = sessions(store);
     private final VariantJob publishing = variantJob();
@@ -277,20 +278,20 @@ class WorkerSessionServerIT {
     }
 
     @Test
-    @DisplayName("Should dispatch twice to another worker when a dispatch waits for publication")
-    void shouldDispatchTwiceToAnotherWorkerWhenADispatchWaitsForPublication() throws Exception {
-      assertDeliveredToSecondWorker(variantJob());
-      var waiting = variantJob();
-      var pending = startBlocked(dispatch(busy, waiting));
-
+    @DisplayName(
+        "Should dispatch to the publishing worker and another worker when its publication is paused")
+    void shouldDispatchToThePublishingWorkerAndAnotherWorkerWhenItsPublicationIsPaused()
+        throws Exception {
+      var duringPublication = variantJob();
+      assertThat(started(dispatch(busy, duringPublication)).get(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(first.nextResponse().getStartVariant().getJob()).isEqualTo(duringPublication);
       assertDeliveredToSecondWorker(variantJob());
       assertThat(upload).isNotDone();
-      assertThat(pending).isNotDone();
 
       store.release.countDown();
       upload.get(5, TimeUnit.SECONDS);
-      assertThat(pending.get(5, TimeUnit.SECONDS)).isTrue();
-      assertThat(first.nextResponse().getStartVariant().getJob()).isEqualTo(waiting);
+      assertThat(store.segmentExists(fromProto(publishing.getStreamSessionId()), PUBLISHED))
+          .isTrue();
     }
 
     @Test
@@ -332,29 +333,26 @@ class WorkerSessionServerIT {
 
     @Test
     @DisplayName(
-        "Should drain contenders for the last slot and reject later dispatches when closing")
-    void shouldDrainContendersForTheLastSlotAndRejectLaterDispatchesWhenClosing() throws Exception {
+        "Should drain the winner of the last slot when closing while a publication is paused")
+    void shouldDrainTheWinnerOfTheLastSlotWhenClosingWhileAPublicationIsPaused() throws Exception {
       var one = variantJob();
       var two = variantJob();
       var held = sessions.heldSegmentRequests();
       try (var firstWake = held.nextWake(fromProto(one.getStreamSessionId()), "720p");
           var secondWake = held.nextWake(fromProto(two.getStreamSessionId()), "720p")) {
-        var firstDispatch = startBlocked(dispatch(busy, one));
-        var secondDispatch = startBlocked(dispatch(busy, two));
-        var closing = startBlocked(new FutureTask<>(sessions::close, null));
-        var late = startBlocked(dispatch(free, variantJob()));
-
-        store.release.countDown();
+        var firstDispatch = started(dispatch(busy, one));
+        var secondDispatch = started(dispatch(busy, two));
         var firstWon = firstDispatch.get(5, TimeUnit.SECONDS);
         assertThat(secondDispatch.get(5, TimeUnit.SECONDS)).isNotEqualTo(firstWon);
-        closing.get(5, TimeUnit.SECONDS);
-        assertThatThrownBy(() -> late.get(5, TimeUnit.SECONDS))
-            .isInstanceOf(ExecutionException.class)
-            .hasCauseInstanceOf(IllegalStateException.class);
+        assertThat(upload).isNotDone();
+
+        started(new FutureTask<>(sessions::close, null)).get(5, TimeUnit.SECONDS);
         assertThat(firstWake.await(Duration.ZERO)).isEqualTo(firstWon);
         assertThat(secondWake.await(Duration.ZERO)).isEqualTo(!firstWon);
       }
 
+      assertThatThrownBy(() -> sessions.dispatchTo(free, variantJob(), Optional.empty()))
+          .isInstanceOf(IllegalStateException.class);
       sessions.start();
       assertThat(sessions.dispatchTo(busy, variantJob(), Optional.empty())).isEmpty();
     }
@@ -408,13 +406,16 @@ class WorkerSessionServerIT {
     }
 
     private void sendToSecondWorker(VariantJob job) throws Exception {
-      var sent = dispatch(free, job);
-      Thread.startVirtualThread(sent);
-      assertThat(sent.get(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(started(dispatch(free, job)).get(5, TimeUnit.SECONDS)).isTrue();
     }
 
     private FutureTask<Boolean> dispatch(ExecutionTargetId target, VariantJob job) {
       return new FutureTask<>(() -> sessions.dispatchTo(target, job, Optional.empty()).isPresent());
+    }
+
+    private static <T> FutureTask<T> started(FutureTask<T> task) {
+      Thread.startVirtualThread(task);
+      return task;
     }
   }
 

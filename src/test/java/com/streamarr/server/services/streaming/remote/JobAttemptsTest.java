@@ -1,28 +1,37 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.collecting;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.GatedDispatchObserver;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
+import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.VariantJob;
+import com.streamarr.transcode.v1.VideoCodecFamily;
+import com.streamarr.transcode.v1.VideoEncodersChanged;
 import io.grpc.Status;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import org.awaitility.core.ConditionTimeoutException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -191,6 +200,156 @@ class JobAttemptsTest {
             EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
             EstablishWorkerSessionResponse.CommandCase.START_VARIANT);
     assertThat(sessions.isRunning(fromProto(first.getStreamSessionId()), "720p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should handle the worker's reports on its other job attempts, other workers and the running"
+          + " check while a segment publication is in flight")
+  void shouldHandleTheWorkersOtherReportsOtherWorkersAndTheRunningCheckDuringAPublication()
+      throws Exception {
+    var store = new ScriptedSegmentStore();
+    var listener =
+        InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
+    var sessions = listener.sessions();
+    var worker = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 5));
+    var jobs = Stream.generate(LiveWorkerConnectionRegistryFixture::variantJob).limit(5).toList();
+    jobs.forEach(job -> assertThat(sessions.dispatch(job, Optional.empty())).isPresent());
+    var publishing = jobs.get(0);
+    var started = jobs.get(1);
+    var failed = jobs.get(2);
+    var completed = jobs.get(3);
+    var stopped = jobs.get(4);
+
+    try (var during = new DuringPublication()) {
+      store.publishNextAs(
+          () -> {
+            during.run(
+                "JOB_ATTEMPT_STARTED",
+                () ->
+                    worker.reportStarted(
+                        JobAttemptStarted.newBuilder()
+                            .setJobAttemptId(started.getJobAttemptId())
+                            .build()));
+            during.run(
+                "JOB_ATTEMPT_FAILED",
+                () ->
+                    worker.reportFailed(
+                        JobAttemptFailed.newBuilder()
+                            .setJobAttemptId(failed.getJobAttemptId())
+                            .build()));
+            during.run(
+                "JOB_ATTEMPT_COMPLETED",
+                () ->
+                    worker.reportCompleted(
+                        JobAttemptCompleted.newBuilder()
+                            .setJobAttemptId(completed.getJobAttemptId())
+                            .build()));
+            during.run(
+                "JOB_ATTEMPT_STOPPED", () -> worker.reportStopped(stopped.getJobAttemptId()));
+            during.run(
+                "VIDEO_ENCODERS_CHANGED",
+                () ->
+                    worker.reportVideoEncoders(
+                        VideoEncodersChanged.newBuilder()
+                            .addVideoEncoders(
+                                softwareEncoder(
+                                    VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1"))
+                            .build()));
+            during.run(
+                "another worker's registration and disconnect",
+                () ->
+                    ReportingWorker.connect(listener, registration(UUID.randomUUID(), 1))
+                        .disconnect());
+            during.run(
+                "the running check", () -> assertThat(isRunning(sessions, publishing)).isTrue());
+            return SegmentPublication.PUBLISHED;
+          });
+
+      var upload = worker.upload(worker.segmentOf(publishing, SegmentNames.mediaSegmentName(0)));
+
+      assertThat(during.stalled()).isEmpty();
+      during.awaitEach();
+      assertThat(upload.isOk()).isTrue();
+    }
+
+    assertThat(Stream.of(publishing, started)).allMatch(job -> isRunning(sessions, job));
+    assertThat(Stream.of(failed, completed, stopped)).noneMatch(job -> isRunning(sessions, job));
+    assertThat(
+            sessions
+                .verifiedVideoCodecFamiliesByWorker(SOURCE_NAMESPACE_ID)
+                .getFirst()
+                .codecFamilies())
+        .containsExactly("av1");
+  }
+
+  @Test
+  @DisplayName(
+      "Should install a reconnecting worker's replacement without waiting for its segment"
+          + " publication in flight, which still stores the segment")
+  void shouldInstallAReconnectingWorkersReplacementWithoutWaitingForItsPublicationInFlight()
+      throws Exception {
+    var store = new ScriptedSegmentStore();
+    var listener =
+        InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
+    var worker = ReportingWorker.connect(listener, registration());
+    var job = variantJob();
+    assertThat(listener.sessions().dispatch(job, Optional.empty())).isPresent();
+    var replaced = worker.workerSessionId();
+
+    try (var during = new DuringPublication()) {
+      store.publishNextAs(
+          () -> {
+            during.run("the reconnect", worker::reconnect);
+            return SegmentPublication.PUBLISHED;
+          });
+
+      var upload = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
+
+      assertThat(during.stalled()).isEmpty();
+      during.awaitEach();
+      assertThat(upload.isOk()).as("the publication stored the segment").isTrue();
+    }
+
+    assertThat(worker.workerSessionId()).isNotEqualTo(replaced);
+    assertThat(worker.sessionEnd()).isNotDone();
+    assertThat(isRunning(listener.sessions(), job)).isFalse();
+  }
+
+  private static boolean isRunning(WorkerSessions sessions, VariantJob job) {
+    return sessions.isRunning(fromProto(job.getStreamSessionId()), "720p");
+  }
+
+  // Runs each call on its own thread while the test's publication waits, and names those that
+  // do not finish within the bound; the test awaits their results once the publication ends.
+  private static final class DuringPublication implements AutoCloseable {
+    private final List<String> stalled = new CopyOnWriteArrayList<>();
+    private final List<BoundedTask<Void>> calls = new ArrayList<>();
+
+    void run(String call, BoundedTask.Action action) {
+      var running = BoundedTask.start(action);
+      calls.add(running);
+      try {
+        await().atMost(BOUND).until(running::isDone);
+      } catch (ConditionTimeoutException _) {
+        stalled.add(call);
+      }
+    }
+
+    List<String> stalled() {
+      return stalled;
+    }
+
+    void awaitEach() throws Exception {
+      for (var call : calls) {
+        call.await(BOUND);
+      }
+    }
+
+    @Override
+    public void close() {
+      calls.forEach(BoundedTask::close);
+    }
   }
 
   // A job attempt running on a worker whose next segment publication the test scripts.
