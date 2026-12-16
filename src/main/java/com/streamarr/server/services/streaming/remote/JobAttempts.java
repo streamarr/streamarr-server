@@ -76,7 +76,6 @@ final class JobAttempts {
         return Optional.empty();
       }
 
-      route.assigned.add(attempt.id);
       return Optional.of(attempt);
     } finally {
       if (!attempt.isSent()) {
@@ -96,7 +95,8 @@ final class JobAttempts {
   }
 
   private Stream<ActiveJobAttempt> on(JobAttemptRoute route) {
-    return route.assigned.stream().map(id -> activeAttempt(route, id)).flatMap(Optional::stream);
+    return assignments.values().stream()
+        .filter(attempt -> attempt.route == route && attempt.isSent());
   }
 
   int slotsInUse(JobAttemptRoute route) {
@@ -131,7 +131,7 @@ final class JobAttempts {
   }
 
   private void stopClaimed(ActiveJobAttempt attempt) {
-    attempt.route.stopped.add(attempt.id);
+    attempt.route.markStopped(attempt.id);
     wakeHeldRequests(attempt.job);
     attempt.route.commands.stopVariant(attempt.job.getJobAttemptId());
   }
@@ -233,7 +233,7 @@ final class JobAttempts {
   }
 
   private ReportedJobAttemptEnd stoppedOrUnknown(JobAttemptRoute route, UUID id) {
-    if (route.stopped.remove(id)) {
+    if (route.forgetStopped(id)) {
       return new ReportedJobAttemptEnd.StoppedByServer();
     }
 
@@ -263,12 +263,7 @@ final class JobAttempts {
   }
 
   private boolean remove(ActiveJobAttempt attempt) {
-    if (!assignments.remove(attempt.id, attempt)) {
-      return false;
-    }
-
-    attempt.route.assigned.remove(attempt.id);
-    return true;
+    return assignments.remove(attempt.id, attempt);
   }
 
   private void wakeHeldRequests(VariantJob job) {
