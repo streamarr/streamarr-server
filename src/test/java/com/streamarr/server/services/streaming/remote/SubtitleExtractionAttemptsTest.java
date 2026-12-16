@@ -68,6 +68,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -241,8 +242,9 @@ class SubtitleExtractionAttemptsTest {
   }
 
   @Test
-  @DisplayName("Should offer the worker session's capacity only once its acceptance is sent")
-  void shouldOfferTheWorkerSessionsCapacityOnlyOnceItsAcceptanceIsSent() {
+  @DisplayName(
+      "Should withhold the worker session's capacity when its acceptance is still being sent")
+  void shouldWithholdTheWorkerSessionsCapacityWhenItsAcceptanceIsStillBeingSent() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var registration = registration(1);
@@ -266,12 +268,16 @@ class SubtitleExtractionAttemptsTest {
     var registration = registration(1);
     var worker = new HeldAcceptance();
 
+    var starting =
+        new FutureTask<>(
+            () -> sessions.startSubtitleExtraction(request(UUID.randomUUID()).build(), UNREPORTED));
+
     try (var registering =
         BoundedTask.start(() -> ReportingWorker.connect(listener, registration, worker))) {
       try {
         worker.awaitArrival();
-        assertThat(sessions.startSubtitleExtraction(request(UUID.randomUUID()).build(), UNREPORTED))
-            .isEmpty();
+        Thread.startVirtualThread(starting);
+        assertThat(starting.get(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isEmpty();
       } finally {
         worker.released.countDown();
       }
@@ -933,7 +939,7 @@ class SubtitleExtractionAttemptsTest {
 
     private void awaitRelease() {
       try {
-        released.await();
+        assertThat(released.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
       } catch (InterruptedException _) {
         Thread.currentThread().interrupt();
       }

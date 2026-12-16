@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.hardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
@@ -30,6 +31,7 @@ import com.google.protobuf.DurationOrBuilder;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.VideoSampleEntry;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
 import com.streamarr.server.services.streaming.SegmentPublication;
@@ -67,6 +69,7 @@ import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.MasteringDisplayColorVolume;
 import com.streamarr.transcode.v1.Presence;
+import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.TranscodeMode;
@@ -100,6 +103,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
@@ -659,8 +663,8 @@ class LiveWorkerConnectionRegistryTest {
   }
 
   @Test
-  @DisplayName("Should expose the worker only once its acceptance is sent")
-  void shouldExposeTheWorkerOnlyOnceItsAcceptanceIsSent() throws Exception {
+  @DisplayName("Should withhold the worker when its acceptance is still being sent")
+  void shouldWithholdTheWorkerWhenItsAcceptanceIsStillBeingSent() throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var observer = new BlockingAcceptanceObserver();
@@ -707,20 +711,33 @@ class LiveWorkerConnectionRegistryTest {
   }
 
   @Test
-  @DisplayName("Should restore the previous connection when replacement acknowledgement fails")
-  void shouldRestorePreviousConnectionWhenReplacementAcknowledgementFails() {
+  @DisplayName("Should keep the previous connection in use when its replacement's acceptance fails")
+  void shouldKeepThePreviousConnectionInUseWhenItsReplacementsAcceptanceFails() throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var originalResponses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
-    ReportingWorker.connect(listener, registration(), collecting(originalResponses));
-    var workerRegistration = registration();
-    var observer = new RejectingAcceptanceObserver();
+    var original =
+        ReportingWorker.connect(listener, registration(), collecting(originalResponses))
+            .executionTarget();
+    var job = variantJob();
+    var observer = RejectingAcceptanceObserver.held();
 
-    assertThatThrownBy(() -> ReportingWorker.connect(listener, workerRegistration, observer))
-        .isInstanceOf(RuntimeException.class);
+    try (var replacing =
+        BoundedTask.start(() -> ReportingWorker.connect(listener, registration(), observer))) {
+      try {
+        assertThat(observer.acceptanceReached.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(eligibleForStreamCopy(sessions)).containsExactly(original);
+        assertThat(sessions.dispatchTo(original, job, Optional.empty())).isPresent();
+      } finally {
+        observer.acceptanceRelease.countDown();
+      }
 
-    assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
-    assertThat(sessions.dispatch(variantJob(), Optional.empty())).isPresent();
+      assertThatThrownBy(() -> replacing.await(Duration.ofSeconds(5)))
+          .isInstanceOf(StatusRuntimeException.class);
+    }
+
+    assertThat(sessions.isRunning(fromProto(job.getStreamSessionId()), "720p")).isTrue();
+    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
     assertThat(originalResponses)
         .extracting(EstablishWorkerSessionResponse::getCommandCase)
         .containsExactly(
@@ -818,11 +835,23 @@ class LiveWorkerConnectionRegistryTest {
     var sessions = listener.sessions();
     var held = sessions.heldSegmentRequests();
     var observer = new GatedDispatchObserver();
-    var old = ReportingWorker.connect(listener, registration(), observer).executionTarget();
+    var probing = registrationListingProbeVersion(WORKER_ID, 1).toBuilder();
+    var old =
+        ReportingWorker.connect(listener, probing.setBackgroundProbeCapacity(1).build(), observer)
+            .executionTarget();
     var job = variantJob();
     var successor = variantJob();
     var replacement = new BlockingAcceptanceObserver();
     replacement.acceptanceRelease.countDown();
+    // The replacement drains the old session's probe only after it has replaced the old session.
+    var oldProbe =
+        dispatched(
+            sessions.dispatchProbe(
+                ProbeRequest.newBuilder()
+                    .setProbeAttemptId(toProto(UUID.randomUUID()))
+                    .setSource(job.getSource())
+                    .setProbeVersion(1)
+                    .build()));
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor();
         var wake = held.nextWake(fromProto(job.getStreamSessionId()), "720p")) {
@@ -831,17 +860,14 @@ class LiveWorkerConnectionRegistryTest {
       var reconnect =
           executor.submit(() -> ReportingWorker.connect(listener, registration(), replacement));
       try {
+        assertThat(oldProbe)
+            .failsWithin(Duration.ofSeconds(5))
+            .withThrowableOfType(ExecutionException.class)
+            .withCauseInstanceOf(ProbeExecutionException.class);
         var listed =
-            await()
-                .atMost(5, TimeUnit.SECONDS)
-                .until(
-                    () ->
-                        sessions.eligibleWorkers(
-                            SOURCE_NAMESPACE_ID,
-                            TranscodeDecision.getDefaultInstance(),
-                            Optional.empty()),
-                    workers -> !workers.contains(old));
-        assertThat(listed).hasSize(1);
+            sessions.eligibleWorkers(
+                SOURCE_NAMESPACE_ID, TranscodeDecision.getDefaultInstance(), Optional.empty());
+        assertThat(listed).hasSize(1).doesNotContain(old);
         var target = listed.iterator().next();
         assertThat(sessions.dispatchTo(target, successor, Optional.empty())).isPresent();
         assertThat(replacement.sent.getLast().getStartVariant().getJob()).isEqualTo(successor);
@@ -3704,11 +3730,36 @@ class LiveWorkerConnectionRegistryTest {
   private static final class RejectingAcceptanceObserver
       implements StreamObserver<EstablishWorkerSessionResponse> {
 
+    private final CountDownLatch acceptanceReached = new CountDownLatch(1);
+    private final CountDownLatch acceptanceRelease;
+
+    RejectingAcceptanceObserver() {
+      this(new CountDownLatch(0));
+    }
+
+    private RejectingAcceptanceObserver(CountDownLatch acceptanceRelease) {
+      this.acceptanceRelease = acceptanceRelease;
+    }
+
+    // Rejects the acceptance only once the test releases it.
+    static RejectingAcceptanceObserver held() {
+      return new RejectingAcceptanceObserver(new CountDownLatch(1));
+    }
+
     @Override
     public void onNext(EstablishWorkerSessionResponse value) {
-      if (value.hasSessionAccepted()) {
-        throw Status.CANCELLED.withDescription("acknowledgement rejected").asRuntimeException();
+      if (!value.hasSessionAccepted()) {
+        return;
       }
+
+      acceptanceReached.countDown();
+      try {
+        assertThat(acceptanceRelease.await(10, TimeUnit.SECONDS)).isTrue();
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+
+      throw Status.CANCELLED.withDescription("acknowledgement rejected").asRuntimeException();
     }
 
     @Override
