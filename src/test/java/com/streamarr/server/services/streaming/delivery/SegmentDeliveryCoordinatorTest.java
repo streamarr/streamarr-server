@@ -3211,17 +3211,18 @@ class SegmentDeliveryCoordinatorTest {
         BoundedTask.start(() -> coordinator.deliver(sessionId, "480p", "480p/segment5.m4s"))) {
       awaitEndOrWaitWithDeadline(switched);
       assertThat(runningVariants(session)).containsExactlyInAnyOrder("480p", "1080p");
+      var looks = transcodeExecutor.livenessChecks(sessionId, "480p");
       var mutex = sessionMutex.getMutex(sessionId);
       mutex.lock();
       try {
         transcodeExecutor.markDead(sessionId, "480p");
-        await().atMost(Duration.ofSeconds(5)).until(mutex::hasQueuedThreads);
         other = startedLadderSession();
       } finally {
         mutex.unlock();
       }
 
       // TARGET_A is full, so the request waits for a job slot until its stall deadline.
+      transcodeExecutor.awaitLivenessCheckCount(sessionId, "480p", looks + 1);
       awaitEndOrWaitWithDeadline(switched);
       assertThat(runningVariants(session)).containsExactly("1080p");
       advanceClockToTheStallDeadlineThenWake(sessionId, "480p");
