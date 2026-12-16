@@ -88,6 +88,11 @@ public final class BoundedTask<T> implements AutoCloseable {
    * snapshot of the thread's stack.
    */
   public boolean isAwaitingALatchWithDeadline() {
+    return isAwaitingALatchWithDeadline(thread);
+  }
+
+  /** Returns whether the thread waits for a {@link CountDownLatch} with a deadline. */
+  public static boolean isAwaitingALatchWithDeadline(Thread thread) {
     var frames = List.of(thread.getStackTrace());
     return frames.stream().anyMatch(frame -> isFrameOf(frame, LockSupport.class, "parkNanos"))
         && frames.stream().anyMatch(frame -> isFrameOf(frame, CountDownLatch.class, "await"));

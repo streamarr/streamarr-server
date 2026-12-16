@@ -249,23 +249,24 @@ class SegmentDeliveryCoordinatorTest {
         () -> coordinator.deliver(sessionId, variantLabel, segmentName));
   }
 
-  // Delivers on another thread and returns once the request has looked at its variant, found no
-  // segment and released the session mutex, so that it is held until a wake or its stall deadline.
+  // Delivers on another thread and returns once the request waits for a wake until its stall
+  // deadline. The request reads that deadline under the session mutex after its look, so only its
+  // wait shows that it has released the mutex for good.
   private CompletableFuture<SegmentDelivery> heldDelivery(UUID sessionId, String segmentName) {
     return heldDelivery(sessionId, StreamSession.defaultVariant(), segmentName);
   }
 
   private CompletableFuture<SegmentDelivery> heldDelivery(
       UUID sessionId, String variantLabel, String segmentName) {
-    var looks = transcodeExecutor.livenessChecks(sessionId, variantLabel);
-    var delivery = deliverAsync(sessionId, variantLabel, segmentName);
-    transcodeExecutor.awaitLivenessCheckCount(sessionId, variantLabel, looks + 1);
-    var mutex = sessionMutex.getMutex(sessionId);
+    var requester = new AtomicReference<Thread>();
+    var delivery =
+        CompletableFuture.supplyAsync(
+            () -> coordinator.deliver(sessionId, variantLabel, segmentName),
+            task -> requester.set(Thread.startVirtualThread(task)));
     await()
-        .pollDelay(Duration.ZERO)
         .pollInterval(Duration.ofMillis(1))
         .atMost(Duration.ofSeconds(5))
-        .until(() -> !mutex.isLocked());
+        .until(() -> BoundedTask.isAwaitingALatchWithDeadline(requester.get()));
     return delivery;
   }
 
@@ -2040,6 +2041,95 @@ class SegmentDeliveryCoordinatorTest {
             });
   }
 
+  // A suspended variant holds no place under the transcode limit, so another stream session takes
+  // the only place while the player is away.
+  private StreamSession suspendedWhileAnotherStreamSessionTakesTheOnlyPlace() {
+    rebuildRig(1, new MutexFactory<>());
+    var paused = suspendedLadderSession();
+    startedLadderSession();
+    assertThat(lifecycle.freeConfiguredTranscodeSlots()).isZero();
+    return paused;
+  }
+
+  private StreamSession resumedWhileAnotherStreamSessionHoldsTheOnlyPlace() throws Exception {
+    var paused = suspendedWhileAnotherStreamSessionTakesTheOnlyPlace();
+    var pausedId = paused.getSessionId();
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+    var resumed = deliverAsync(pausedId, "480p", "480p/segment0.m4s");
+    transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
+    upload(pausedId, "480p/segment0.m4s", new byte[] {0});
+    assertThat(resumed.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    return paused;
+  }
+
+  @Test
+  @DisplayName(
+      "Should resume a suspended stream session when another stream session takes the only place under the transcode limit")
+  void shouldResumeASuspendedStreamSessionWhenAnotherStreamSessionTakesTheOnlyPlaceUnderTheLimit()
+      throws Exception {
+    var resumed = resumedWhileAnotherStreamSessionHoldsTheOnlyPlace();
+
+    assertThat(runningVariants(resumed)).containsExactly("480p");
+    assertThat(lifecycle.freeConfiguredTranscodeSlots()).isEqualTo(-1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should replace a dead job attempt when another stream session holds the only place under the transcode limit")
+  void shouldReplaceADeadJobAttemptWhenAnotherStreamSessionHoldsTheOnlyPlaceUnderTheLimit()
+      throws Exception {
+    var resumed = resumedWhileAnotherStreamSessionHoldsTheOnlyPlace();
+    var resumedId = resumed.getSessionId();
+    transcodeExecutor.markDead(resumedId, "480p");
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+
+    var replaced = deliverAsync(resumedId, "480p", "480p/segment1.m4s");
+    transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
+    upload(resumedId, "480p/segment1.m4s", new byte[] {1});
+
+    assertThat(replaced.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(startedSince(startedBefore))
+        .singleElement()
+        .extracting(TranscodeRequest::variantLabel)
+        .isEqualTo("480p");
+    assertThat(runningVariants(resumed)).containsExactly("480p");
+  }
+
+  @Test
+  @DisplayName(
+      "Should relocate a job attempt to a sought segment when another stream session holds the only place under the transcode limit")
+  void shouldRelocateAJobAttemptToASoughtSegmentWhenAnotherStreamSessionHoldsTheOnlyPlace()
+      throws Exception {
+    var resumed = resumedWhileAnotherStreamSessionHoldsTheOnlyPlace();
+    var resumedId = resumed.getSessionId();
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+
+    var sought = deliverAsync(resumedId, "480p", "480p/segment100.m4s");
+    transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
+    upload(resumedId, "480p/segment100.m4s", new byte[] {100});
+
+    assertThat(sought.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(startedSince(startedBefore))
+        .singleElement()
+        .extracting(TranscodeRequest::startSequenceNumber)
+        .isEqualTo(100);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a quality switch when another stream session holds the only place under the transcode limit")
+  void shouldRefuseAQualitySwitchWhenAnotherStreamSessionHoldsTheOnlyPlaceUnderTheLimit()
+      throws Exception {
+    var paused = suspendedWhileAnotherStreamSessionTakesTheOnlyPlace();
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+
+    var switched = deliverAsync(paused.getSessionId(), "1080p", "1080p/segment0.m4s");
+
+    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
+    assertThat(lifecycle.freeConfiguredTranscodeSlots()).isZero();
+  }
+
   @Test
   @DisplayName(
       "Should stop the variant that the player leaves to start the switched variant when the transcode limit leaves no room and the left variant's job attempt ends before the start")
@@ -2645,6 +2735,57 @@ class SegmentDeliveryCoordinatorTest {
       }
     }
 
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    deliverSwitch(switching);
+  }
+
+  @Test
+  @DisplayName(
+      "Should hold a request of a failed copy until a stall deadline when a newly connected worker reopens recovery and another request reclaims a copy place for it")
+  void shouldHoldARequestOfAFailedCopyUntilAStallDeadlineWhenAnotherRequestReclaimsACopyPlace()
+      throws Exception {
+    var holding = new StopHoldingExecutor();
+    transcodeExecutor = holding;
+    var rig = rigWith(holding);
+    lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
+    coordinator = rig.coordinator();
+    holding.setExecutionTargets(List.of(TARGET_A));
+    holding.limitCopies(TARGET_A, 1);
+    var donor = startedCopyLadderSession();
+    var failedId = startedRefusedCopy(TARGET_A).getSessionId();
+    var copy = StreamSession.defaultVariant();
+    assertThat(coordinator.deliver(failedId, copy, "segment0.m4s"))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    // The failed copy's last job attempt ended long before a worker connects.
+    clock.advance(Duration.ofHours(1));
+    holding.limitCopies(TARGET_A, 2);
+    var switching = switchingTo1080p(donor);
+    holding.setExecutionTargets(List.of(TARGET_A, TARGET_B));
+    var startedTargetsBefore = holding.getStartedTargets().size();
+    holding.holdStopOf(switching.sessionId());
+
+    try (var reclaiming =
+        BoundedTask.start(() -> coordinator.deliver(failedId, copy, "segment0.m4s"))) {
+      holding.awaitHeldStop();
+      try (var waiting = BoundedTask.start(() -> coordinator.deliver(failedId, copy, "init.mp4"))) {
+        await()
+            .pollInterval(Duration.ofMillis(1))
+            .atMost(Duration.ofSeconds(5))
+            .until(waiting::isAwaitingALatchWithDeadline);
+        assertThat(lifecycle.timeUntilStall(failedId, copy)).isPositive();
+        holding.releaseHeldStop();
+        holding.awaitStartedTargetCount(startedTargetsBefore + 1);
+
+        upload(failedId, "init.mp4", new byte[] {0x66});
+        upload(failedId, "segment0.m4s", new byte[] {0});
+        assertThat(waiting.await(Duration.ofSeconds(2))).isInstanceOf(SegmentDelivery.Ready.class);
+        assertThat(reclaiming.await(Duration.ofSeconds(2)))
+            .isInstanceOf(SegmentDelivery.Ready.class);
+      }
+    }
+
+    assertThat(holding.getStartedTargets()).last().isEqualTo(TARGET_A);
     assertThat(runningVariants(switching.session())).containsExactly("1080p");
     deliverSwitch(switching);
   }
