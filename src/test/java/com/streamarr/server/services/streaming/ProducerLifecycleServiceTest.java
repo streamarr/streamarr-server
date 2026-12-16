@@ -1038,7 +1038,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.markDead(recovering, "480p");
     transcodeExecutor.limitJobSlots(0);
 
-    assertThat(recover(request)).isEqualTo(RecoveryResult.WAITING);
+    assertThat(recover(request)).isEqualTo(RecoveryResult.EXHAUSTED);
 
     assertThat(
             List.of(firstSwitch, secondSwitch).stream()
@@ -1487,7 +1487,7 @@ class ProducerLifecycleServiceTest {
           transcodeExecutor.limitJobSlots(1);
         });
 
-    assertThat(recover(played)).isEqualTo(RecoveryResult.WAITING);
+    assertThat(recover(played)).isEqualTo(RecoveryResult.EXHAUSTED);
     assertThat(transcodeExecutor.isRunning(id, "1080p")).isTrue();
     assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
   }

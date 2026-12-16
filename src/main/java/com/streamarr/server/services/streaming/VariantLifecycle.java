@@ -391,7 +391,9 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             .filter(eligible::contains)
             .or(() -> delivery.nextTarget(eligible, pending.fullTargets()));
     if (target.isEmpty() && !pending.fullTargets().isEmpty()) {
-      return waitForJobSlot(media, handle.attemptId(), pending.fullTargets());
+      // Each full worker keeps its try, so the next request tries it again (ADR 0019).
+      return exhausted(
+          media, handle.attemptId(), "no job slot is free on " + pending.fullTargets());
     }
 
     if (target.isEmpty()) {
@@ -424,24 +426,6 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             .start(start)
             .firstUnstored(firstUnstored)
             .build());
-  }
-
-  // Every worker left is full. The request waits for a job slot until the stall deadline, then
-  // ends as an exhausted recovery does.
-  private Step waitForJobSlot(
-      VariantMedia media, UUID attemptId, Set<ExecutionTargetId> fullTargets) {
-    var now = clock.instant();
-    if (!delivery.waitForJobSlot(media.stallThreshold(), startupThreshold(media), now)) {
-      return exhausted(
-          media, attemptId, "no job slot freed on " + fullTargets + " before the stall deadline");
-    }
-
-    log.info(
-        "No job slot is free to replace the producer of session {} variant {}: waiting for one until {}",
-        media.id(),
-        media.label(),
-        delivery.stallDeadline(media.stallThreshold(), startupThreshold(media)));
-    return new Finished(RecoveryResult.WAITING);
   }
 
   private Step exhausted(VariantMedia media, UUID attemptId, String reason) {

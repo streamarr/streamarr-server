@@ -21,7 +21,6 @@ final class VariantDeliveryState {
   private int frontierAtRunStart;
   private Instant lastProgressAt = Instant.EPOCH;
   private boolean reportedProgress;
-  private boolean waitsForJobSlot;
   private final Set<ExecutionTargetId> attemptedSinceProgress = new LinkedHashSet<>();
   // The targets eligible at replacement attempts since progress. One that joins later goes first.
   private final Set<ExecutionTargetId> knownSinceProgress = new HashSet<>();
@@ -132,20 +131,6 @@ final class VariantDeliveryState {
     return true;
   }
 
-  /**
-   * Starts the tracked job attempt's wait for a free job slot by restarting its stall clock, and
-   * answers whether that wait still runs.
-   */
-  boolean waitForJobSlot(Duration stallThreshold, Duration startupThreshold, Instant now) {
-    if (!waitsForJobSlot) {
-      waitsForJobSlot = true;
-      lastProgressAt = now;
-      return true;
-    }
-
-    return !hasStalled(stallThreshold, startupThreshold, now);
-  }
-
   private void trackAttempt(TranscodeHandle handle, Instant now) {
     trackedAttemptId = handle.attemptId();
     runStart = handle.startSequenceNumber();
@@ -153,6 +138,5 @@ final class VariantDeliveryState {
     frontierAtRunStart = runStart;
     lastProgressAt = now;
     reportedProgress = false;
-    waitsForJobSlot = false;
   }
 }

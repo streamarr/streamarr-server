@@ -1011,12 +1011,8 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
     transcodeExecutor.limitJobSlots(TARGET_B, 0);
     transcodeExecutor.markDead(sessionId);
-    try (var refused = recoveryHeldForAJobSlot(sessionId)) {
-      advanceClockToTheStallDeadlineThenWake(sessionId, "480p");
-      assertThat(refused.await(Duration.ofSeconds(2)))
-          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
-    }
-
+    var refused = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
+    assertThat(refused.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     transcodeExecutor.setExecutionTargets(List.of(TARGET_C, TARGET_B));
 
     var delivery = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
@@ -1060,12 +1056,8 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
     transcodeExecutor.limitJobSlots(TARGET_B, 0);
     transcodeExecutor.markDead(sessionId);
-    try (var refused = recoveryHeldForAJobSlot(sessionId)) {
-      advanceClockToTheStallDeadlineThenWake(sessionId, "480p");
-      assertThat(refused.await(Duration.ofSeconds(2)))
-          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
-    }
-
+    var refused = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
+    assertThat(refused.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     transcodeExecutor.limitJobSlots(TARGET_B, 1);
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B, TARGET_C));
 
@@ -2594,39 +2586,36 @@ class SegmentDeliveryCoordinatorTest {
 
   @Test
   @DisplayName(
-      "Should hold a recovering request and start on the only worker when another stream session ends and frees its job slot")
-  void shouldHoldARecoveringRequestAndStartOnTheOnlyWorkerWhenAnotherStreamSessionFreesItsJobSlot()
-      throws Exception {
+      "Should end a recovering request unrecoverable at once when the only worker is full and no left variant can stop")
+  void
+      shouldEndARecoveringRequestUnrecoverableAtOnceWhenTheOnlyWorkerIsFullAndNoLeftVariantCanStop()
+          throws Exception {
     var full = onlyWorkerFullAfterTheRecoveringJobAttemptDied();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    try (var recovery = recoveryHeldForAJobSlot(full.recoveringId())) {
-      transcodeExecutor.markDead(full.otherId(), "480p");
-      advanceClockToTheStallDeadlineThenWake(full.recoveringId(), "480p");
-      transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
-      upload(full.recoveringId(), "480p/segment0.m4s", new byte[] {0});
+    var recovery = deliverAsync(full.recoveringId(), "480p", "480p/segment0.m4s");
 
-      assertThat(recovery.await(Duration.ofSeconds(2))).isInstanceOf(SegmentDelivery.Ready.class);
-    }
-
-    assertThat(transcodeExecutor.isRunning(full.recoveringId(), "480p")).isTrue();
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
+    assertThat(transcodeExecutor.isRunning(full.otherId(), "480p")).isTrue();
   }
 
   @Test
   @DisplayName(
-      "Should end a recovering request unrecoverable at its stall deadline when the only worker frees no job slot")
-  void shouldEndARecoveringRequestUnrecoverableAtItsStallDeadlineWhenTheOnlyWorkerFreesNoJobSlot()
+      "Should try the only worker again and end a repeated request unrecoverable at once when that worker is still full")
+  void shouldTryTheOnlyWorkerAgainAndEndARepeatedRequestUnrecoverableAtOnceWhenItIsStillFull()
       throws Exception {
     var full = onlyWorkerFullAfterTheRecoveringJobAttemptDied();
+    assertThat(
+            deliverAsync(full.recoveringId(), "480p", "480p/segment0.m4s").get(2, TimeUnit.SECONDS))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    var refusalsBefore = transcodeExecutor.jobSlotRefusals();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    try (var recovery = recoveryHeldForAJobSlot(full.recoveringId())) {
-      advanceClockToTheStallDeadlineThenWake(full.recoveringId(), "480p");
+    var repeated = deliverAsync(full.recoveringId(), "480p", "480p/segment0.m4s");
 
-      assertThat(recovery.await(Duration.ofSeconds(2)))
-          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
-    }
-
+    assertThat(repeated.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.jobSlotRefusals()).isGreaterThan(refusalsBefore);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
     assertThat(transcodeExecutor.isRunning(full.otherId(), "480p")).isTrue();
   }
@@ -2637,12 +2626,9 @@ class SegmentDeliveryCoordinatorTest {
   void shouldStartTheNextRequestOnTheOnlyWorkerWhenThatWorkerFreesAJobSlotAfterARequestEnded()
       throws Exception {
     var full = onlyWorkerFullAfterTheRecoveringJobAttemptDied();
-    try (var recovery = recoveryHeldForAJobSlot(full.recoveringId())) {
-      advanceClockToTheStallDeadlineThenWake(full.recoveringId(), "480p");
-      assertThat(recovery.await(Duration.ofSeconds(2)))
-          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
-    }
-
+    assertThat(
+            deliverAsync(full.recoveringId(), "480p", "480p/segment0.m4s").get(2, TimeUnit.SECONDS))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
     transcodeExecutor.markDead(full.otherId(), "480p");
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -2685,9 +2671,10 @@ class SegmentDeliveryCoordinatorTest {
   @ParameterizedTest
   @ValueSource(strings = {"480p/segment0.m4s", "480p/init.mp4"})
   @DisplayName(
-      "Should start one replacement for two requests when the second cannot lock the donor while the first stops its left variant")
-  void shouldStartOneReplacementForTwoRequestsWhenTheSecondCannotLockTheDonorDuringTheFirstsStop(
-      String overlappingSegment) throws Exception {
+      "Should start one replacement and serve the second request's retry when the second cannot lock the donor while the first stops its left variant")
+  void
+      shouldStartOneReplacementAndServeTheSecondRequestsRetryWhenItCannotLockTheDonorDuringTheFirstsStop(
+          String overlappingSegment) throws Exception {
     var holding = new StopHoldingExecutor();
     transcodeExecutor = holding;
     rebuildRig(10, new MutexFactory<>());
@@ -2703,19 +2690,19 @@ class SegmentDeliveryCoordinatorTest {
       holding.awaitHeldStop();
       try (var overlapping =
           BoundedTask.start(() -> coordinator.deliver(recoveringId, "480p", overlappingSegment))) {
-        awaitEndOrWaitWithDeadline(overlapping);
-        holding.releaseHeldStop();
-        holding.awaitStartedRequestCount(startedBefore + 1);
-        upload(recoveringId, "480p/init.mp4", new byte[] {1});
-        upload(recoveringId, "480p/segment0.m4s", new byte[] {0});
-
         assertThat(overlapping.await(Duration.ofSeconds(2)))
-            .isInstanceOf(SegmentDelivery.Ready.class);
-        assertThat(reclaiming.await(Duration.ofSeconds(2)))
-            .isInstanceOf(SegmentDelivery.Ready.class);
+            .isInstanceOf(SegmentDelivery.Unrecoverable.class);
       }
+
+      holding.releaseHeldStop();
+      holding.awaitStartedRequestCount(startedBefore + 1);
+      upload(recoveringId, "480p/init.mp4", new byte[] {1});
+      upload(recoveringId, "480p/segment0.m4s", new byte[] {0});
+      assertThat(reclaiming.await(Duration.ofSeconds(2))).isInstanceOf(SegmentDelivery.Ready.class);
     }
 
+    assertThat(coordinator.deliver(recoveringId, "480p", overlappingSegment))
+        .isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startedBefore)).hasSize(1);
     assertThat(runningVariants(switching.session())).containsExactly("1080p");
     deliverSwitch(switching);
@@ -2753,30 +2740,6 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.markDead(recoveringId, "480p");
     transcodeExecutor.limitJobSlots(1);
     return new FullWorker(recoveringId, otherId);
-  }
-
-  // Delivers the recovering 480p segment on its own thread and returns once the request waits on
-  // a deadline, as a request for a variant whose job attempt runs does.
-  private BoundedTask<SegmentDelivery> recoveryHeldForAJobSlot(UUID recoveringId) {
-    var recovery =
-        BoundedTask.start(() -> coordinator.deliver(recoveringId, "480p", "480p/segment0.m4s"));
-    awaitEndOrWaitWithDeadline(recovery);
-    assertThat(recovery.isDone()).as("a request for a full worker must wait").isFalse();
-    return recovery;
-  }
-
-  private static void awaitEndOrWaitWithDeadline(BoundedTask<SegmentDelivery> delivery) {
-    await()
-        .pollInterval(Duration.ofMillis(1))
-        .atMost(Duration.ofSeconds(5))
-        .until(() -> delivery.isDone() || delivery.isAwaitingALatchWithDeadline());
-  }
-
-  // Advances the clock to the variant's stall deadline, then wakes its held requests, as the end
-  // of their wait at that deadline does.
-  private void advanceClockToTheStallDeadlineThenWake(UUID sessionId, String variantLabel) {
-    clock.advance(lifecycle.timeUntilStall(sessionId, variantLabel));
-    heldRequests().wakeVariant(sessionId, variantLabel);
   }
 
   @Test
@@ -3277,30 +3240,20 @@ class SegmentDeliveryCoordinatorTest {
           throws Exception {
     var session = sessionPlaying1080pOnTargetBWith480pPinnedToTargetA(1);
     var sessionId = session.getSessionId();
-    StreamSession other;
-    try (var switched =
-        BoundedTask.start(() -> coordinator.deliver(sessionId, "480p", "480p/segment5.m4s"))) {
-      awaitEndOrWaitWithDeadline(switched);
-      assertThat(runningVariants(session)).containsExactlyInAnyOrder("480p", "1080p");
-      var looks = transcodeExecutor.livenessChecks(sessionId, "480p");
-      var mutex = sessionMutex.getMutex(sessionId);
-      mutex.lock();
-      try {
-        transcodeExecutor.markDead(sessionId, "480p");
-        other = startedLadderSession();
-      } finally {
-        mutex.unlock();
-      }
+    var switched = heldDelivery(sessionId, "480p", "480p/segment5.m4s");
+    assertThat(runningVariants(session)).containsExactlyInAnyOrder("480p", "1080p");
+    var mutex = sessionMutex.getMutex(sessionId);
 
-      // TARGET_A is full, so the request waits for a job slot until its stall deadline.
-      transcodeExecutor.awaitLivenessCheckCount(sessionId, "480p", looks + 1);
-      awaitEndOrWaitWithDeadline(switched);
-      assertThat(runningVariants(session)).containsExactly("1080p");
-      advanceClockToTheStallDeadlineThenWake(sessionId, "480p");
-      assertThat(switched.await(Duration.ofSeconds(2)))
-          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    StreamSession other;
+    mutex.lock();
+    try {
+      transcodeExecutor.markDead(sessionId, "480p");
+      other = startedLadderSession();
+    } finally {
+      mutex.unlock();
     }
 
+    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(runningVariants(session)).containsExactly("1080p");
     assertThat(transcodeExecutor.runningExecutionTarget(other.getSessionId(), "480p"))
         .contains(TARGET_A);
