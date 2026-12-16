@@ -1261,7 +1261,9 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should not resurrect a destroyed session when a replace races the destroy")
   void shouldNotResurrectDestroyedSessionWhenReplaceRacesTheDestroy() throws Exception {
     var gatingExecutor = new EvidenceGatingExecutor();
-    var rig = rigWith(gatingExecutor);
+    var sessionMutex = new ContendedSessionMutex();
+    var rig =
+        rigBuilder(gatingExecutor, segmentStore).sessionMutex(sessionMutex.mutexFactory()).build();
     var session = defaultSessionBuilder().build();
     var sessionId = session.getSessionId();
     runtimeRegistry.save(session);
@@ -1292,17 +1294,9 @@ class SegmentDeliveryCoordinatorTest {
                     .result());
     gatingExecutor.awaitTargetedStartEntered();
 
-    // Destroy must serialize with the in-flight replace instead of losing to its save. The latch
-    // proves the destroy thread is running before the replace is released; the session mutex then
-    // orders removal and save deterministically regardless of which reaches the lock first.
-    var destroyStarted = new CountDownLatch(1);
-    var destroy =
-        CompletableFuture.runAsync(
-            () -> {
-              destroyStarted.countDown();
-              streamingService.destroySession(sessionId);
-            });
-    assertThat(destroyStarted.await(5, TimeUnit.SECONDS)).isTrue();
+    // The replace's dispatch holds the session mutex, so the destroy waits for it there.
+    var destroy = CompletableFuture.runAsync(() -> streamingService.destroySession(sessionId));
+    sessionMutex.awaitContention();
     gatingExecutor.releaseTargetedStarts();
     replace.get(5, TimeUnit.SECONDS);
     destroy.get(5, TimeUnit.SECONDS);
