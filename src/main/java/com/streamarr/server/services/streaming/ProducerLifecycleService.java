@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -123,47 +124,75 @@ public class ProducerLifecycleService {
    * resolve to the variant the player requests now (ADR 0043).
    */
   public Recovery recoverResolved(@NonNull SegmentRequest request) {
-    var reclaim = LeftVariantReclaim.allowed();
-    var recovery =
-        withSessionVariants(request.sessionId(), lookup -> doRecover(request, reclaim, lookup));
-    var shortage = reclaim.requested();
-    if (shortage.isEmpty()) {
-      return recovery;
+    var id = request.sessionId();
+    var first =
+        withSessionVariants(
+            id, lookup -> doRecover(request, LeftVariantReclaim.FIRST_PASS, lookup));
+    if (!(first.settled() instanceof VariantLifecycle.NeedsRoom needsRoom)) {
+      return first.answer();
     }
 
     try {
-      var stopped = stopLeftVariantOfAnotherStreamSession(request.sessionId(), shortage.get());
-      var afterStop = reclaim.afterStop(stopped);
-      return withSessionVariants(
-          request.sessionId(), lookup -> doRecover(request, afterStop, lookup));
+      return withSessionVariantsAfterReclaim(
+          id,
+          needsRoom.shortage(),
+          (stopped, lookup) ->
+              doRecover(request, LeftVariantReclaim.afterStop(needsRoom, stopped), lookup)
+                  .answer());
     } finally {
-      reclaim.release();
+      needsRoom.copyClaim().ifPresent(VariantLifecycle.CopyClaim::release);
+    }
+  }
+
+  // One recovery pass: the request it examined and where it settled. Only a first pass may ask
+  // its caller to make room, and that caller makes room instead of answering.
+  private record RecoveryPass(
+      @NonNull SegmentRequest examined, @NonNull VariantLifecycle.Settled settled) {
+
+    private static RecoveryPass answered(RecoveryResult result, SegmentRequest examined) {
+      return new RecoveryPass(examined, new VariantLifecycle.Finished(result));
+    }
+
+    private Recovery answer() {
+      return switch (settled) {
+        case VariantLifecycle.Finished(var result) -> new Recovery(result, examined);
+        case VariantLifecycle.NeedsRoom _ ->
+            throw new IllegalStateException("A recovery pass that needs room has no answer");
+      };
     }
   }
 
   // Resolve the stream and its current audio writer again after releasing the requester mutex.
-  private Recovery doRecover(
+  private RecoveryPass doRecover(
       SegmentRequest prepared, LeftVariantReclaim reclaim, SessionVariantsLookup lookup) {
     var request = resolvedToRequestedVariant(prepared);
     var id = request.sessionId();
     var session = runtimeRegistry.findById(id).orElse(null);
     if (session == null) {
-      return new Recovery(RecoveryResult.SESSION_GONE, request);
+      return RecoveryPass.answered(RecoveryResult.SESSION_GONE, request);
     }
 
     // A held request keeps the producer it waits for from going idle.
     runtimeRegistry.touch(id, clock.instant());
     if (!session.offersVariant(request.variantLabel())) {
-      return new Recovery(RecoveryResult.SESSION_GONE, request);
+      return RecoveryPass.answered(RecoveryResult.SESSION_GONE, request);
     }
 
     var variant = media.of(session, request.variantLabel());
-    var result =
+    var settled =
         lookup
             .find()
             .map(owner -> owner.recover(variant, request, reclaim))
-            .orElse(RecoveryResult.SESSION_GONE);
-    return new Recovery(result, request);
+            .orElse(new VariantLifecycle.Finished(RecoveryResult.SESSION_GONE));
+    return new RecoveryPass(request, settled);
+  }
+
+  // Stops another stream session's left variant with no session mutex held, then runs the next
+  // step under this stream session's lock, which learns whether a left variant stopped.
+  private <T> T withSessionVariantsAfterReclaim(
+      UUID sessionId, SlotShortage shortage, BiFunction<Boolean, SessionVariantsLookup, T> next) {
+    var stopped = shortage.any() && stopLeftVariantOfAnotherStreamSession(sessionId, shortage);
+    return withSessionVariants(sessionId, lookup -> next.apply(stopped, lookup));
   }
 
   /**
@@ -259,14 +288,11 @@ public class ProducerLifecycleService {
     var shortage =
         dispatch.shortage(
             VariantDispatcher.requirements(session, VariantMedia.firstListed(session)));
-    if (shortage.any()) {
-      stopLeftVariantOfAnotherStreamSession(sessionId, shortage);
-    }
-
     var started =
-        withSessionVariants(
+        withSessionVariantsAfterReclaim(
             sessionId,
-            lookup -> {
+            shortage,
+            (_, lookup) -> {
               var current =
                   runtimeRegistry
                       .findById(sessionId)
@@ -320,9 +346,13 @@ public class ProducerLifecycleService {
       return prepared.request();
     }
 
-    stopLeftVariantOfAnotherStreamSession(sessionId, shortage.get());
-    runWithSessionVariants(sessionId, lookup -> retryOnDemandStart(prepared.request(), lookup));
-    return prepared.request();
+    return withSessionVariantsAfterReclaim(
+        sessionId,
+        shortage.get(),
+        (_, lookup) -> {
+          retryOnDemandStart(prepared.request(), lookup);
+          return prepared.request();
+        });
   }
 
   private record PreparedRequest(

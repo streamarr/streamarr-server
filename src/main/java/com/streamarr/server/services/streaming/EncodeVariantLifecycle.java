@@ -31,7 +31,7 @@ final class EncodeVariantLifecycle extends VariantLifecycle {
   }
 
   @Override
-  boolean waitsForCopyPlace(UUID attempt, RecoveryRequest request, StreamSession session) {
-    return false;
+  Optional<Settled> waitForCopyPlace(UUID attempt, RecoveryRequest request, StreamSession session) {
+    return Optional.empty();
   }
 }

@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.CompletedJobAttempt;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -32,20 +33,26 @@ final class CopyVariantLifecycle extends VariantLifecycle {
   }
 
   @Override
-  boolean waitsForCopyPlace(UUID attempt, RecoveryRequest request, StreamSession session) {
+  Optional<Settled> waitForCopyPlace(UUID attempt, RecoveryRequest request, StreamSession session) {
     var reclaim = request.reclaim();
     if (outstanding.contains(attempt) && !reclaim.settles(attempt)) {
-      return true;
+      return Optional.of(new Finished(RecoveryResult.WAITING));
     }
 
     if (!request.makesRoomForCopy(session)) {
-      return false;
+      return Optional.empty();
     }
 
     return executor()
         .refusedCopyStart(attempt)
-        .filter(worker -> reclaim.tryRequestForRefusedCopy(worker, attempt, outstanding))
-        .isPresent();
+        .filter(_ -> reclaim.mayAskForRoom())
+        .map(refusingWorker -> claimCopyPlace(refusingWorker, attempt));
+  }
+
+  private NeedsRoom claimCopyPlace(ExecutionTargetId refusingWorker, UUID attempt) {
+    outstanding.add(attempt);
+    return new NeedsRoom(
+        SlotShortage.copyPlaceOn(refusingWorker), Optional.of(new CopyClaim(attempt, outstanding)));
   }
 
   @Override

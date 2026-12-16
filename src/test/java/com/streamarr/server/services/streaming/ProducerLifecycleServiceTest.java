@@ -1454,15 +1454,6 @@ class ProducerLifecycleServiceTest {
     return beforeLookup;
   }
 
-  @Test
-  @DisplayName("Should reject a missing shortage without recording a reclaim")
-  void shouldRejectAMissingShortageWithoutRecordingAReclaim() {
-    var reclaim = LeftVariantReclaim.allowed();
-
-    assertThatThrownBy(() -> reclaim.tryRequest(null)).isInstanceOf(NullPointerException.class);
-    assertThat(reclaim.requested()).isEmpty();
-  }
-
   private ArrayDeque<Runnable> onTargetDiscovery() {
     var changes = new ArrayDeque<Runnable>();
     transcodeExecutor =

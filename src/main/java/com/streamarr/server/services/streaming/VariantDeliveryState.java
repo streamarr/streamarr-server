@@ -105,7 +105,7 @@ final class VariantDeliveryState {
     refusedSinceProgress.add(target);
   }
 
-  boolean resetForFreshTargets(
+  boolean reopenForUntriedTarget(
       Set<ExecutionTargetId> eligibleNow, TranscodeHandle handle, Instant now) {
     if (nextTarget(eligibleNow).isEmpty()) {
       return false;

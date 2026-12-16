@@ -40,7 +40,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   abstract Optional<ShortCopy> completed(VariantMedia media, CompletedJobAttempt completion);
 
-  abstract boolean waitsForCopyPlace(UUID attempt, RecoveryRequest request, StreamSession session);
+  abstract Optional<Settled> waitForCopyPlace(
+      UUID attempt, RecoveryRequest request, StreamSession session);
 
   final TranscodeExecutor executor() {
     return dispatch.getExecutor();
@@ -252,15 +253,32 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
   }
 
-  sealed interface Step permits Finished, Refused {}
+  sealed interface Step permits Settled, Refused {}
 
-  record Finished(@NonNull RecoveryResult result) implements Step {}
+  // A step that ends one recovery pass.
+  sealed interface Settled extends Step permits Finished, NeedsRoom {}
+
+  record Finished(@NonNull RecoveryResult result) implements Settled {}
 
   record Refused(
       @NonNull ReplacementAttempt attempt,
       @NonNull TranscodeException failure,
       @NonNull Optional<SlotShortage> shortage)
       implements Step {}
+
+  // The request waits while its caller stops another stream session's left variant outside the
+  // session mutex, then recovers once more.
+  record NeedsRoom(@NonNull SlotShortage shortage, @NonNull Optional<CopyClaim> copyClaim)
+      implements Settled {}
+
+  // A refused copy's job attempt, which other requests wait on until its reclaim ends.
+  record CopyClaim(@NonNull UUID attempt, @NonNull Set<UUID> outstanding) {
+
+    // Outside the mutex, even after teardown. Release only the original job attempt's claim.
+    void release() {
+      outstanding.remove(attempt);
+    }
+  }
 
   private record Pending(
       @NonNull RecoveryRequest request, int index, @NonNull Positioning positioning) {}
@@ -325,14 +343,17 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             media.requestedIndex(request.segment().segmentName(), request.latest()),
             positioning);
     if (handle.status() == TranscodeStatus.FAILED
-        && !state.resetForFreshTargets(dispatch.targets(media), handle, clock.instant())) {
+        && !state.reopenForUntriedTarget(dispatch.targets(media), handle, clock.instant())) {
       return new Finished(RecoveryResult.EXHAUSTED);
     }
 
-    return observe(media, pending);
+    return observe(media, pending, request.reclaim().retryTarget());
   }
 
-  private Step observe(VariantMedia observed, Pending pending) {
+  // Only the first observation of a pass may retry the worker where a left copy stopped: every
+  // later one follows a refused replacement attempt.
+  private Step observe(
+      VariantMedia observed, Pending pending, Optional<ExecutionTargetId> retryTarget) {
     var media = observed.refresh(registry()).orElse(null);
     if (media == null) {
       return new Finished(RecoveryResult.SESSION_GONE);
@@ -350,18 +371,16 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     // Publication does not need the session mutex and may advance during discovery.
     delivery.syncProgress(handle, media::stored, clock.instant());
     var request = pending.request();
-    if (runsWithoutStall(running, media)
-        || media.stored(request.segment().segmentName())
-        || waitsForCopyPlace(handle.attemptId(), request, media.session())) {
+    if (runsWithoutStall(running, media) || media.stored(request.segment().segmentName())) {
       return new Finished(RecoveryResult.WAITING);
     }
 
-    var target =
-        request
-            .reclaim()
-            .takeRetryTarget()
-            .filter(eligible::contains)
-            .or(() -> delivery.nextTarget(eligible));
+    var copyPlace = waitForCopyPlace(handle.attemptId(), request, media.session());
+    if (copyPlace.isPresent()) {
+      return copyPlace.get();
+    }
+
+    var target = retryTarget.filter(eligible::contains).or(() -> delivery.nextTarget(eligible));
     if (target.isEmpty()) {
       return exhausted(media, handle.attemptId());
     }
@@ -376,7 +395,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     if (current.stored(request.segment().segmentName())
-        || !canReplace(current, handle.attemptId(), reason)) {
+        || !stopForReplacement(current, handle.attemptId(), reason)) {
       return new Finished(RecoveryResult.WAITING);
     }
 
@@ -436,7 +455,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     return new Refused(attempt, refusal.get(), shortage);
   }
 
-  private boolean canReplace(VariantMedia media, UUID observed, ReplacementReason reason) {
+  private boolean stopForReplacement(VariantMedia media, UUID observed, ReplacementReason reason) {
     if (media
         .current(observed)
         .filter(handle -> isReplaceableStatus(handle, media.session(), reason))
@@ -485,16 +504,17 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     var attempt = refused.attempt();
     var media = attempt.media();
     var pending = attempt.pending();
-    if (refused.shortage().isPresent()
-        && pending
-            .request()
-            .reclaim()
-            .tryRequest(SlotShortage.forReplacementAttempt(dispatch.targets(media)))) {
+    var room =
+        refused
+            .shortage()
+            .map(_ -> SlotShortage.forReplacementAttempt(dispatch.targets(media)))
+            .filter(_ -> pending.request().reclaim().mayAskForRoom());
+    if (room.isPresent()) {
       log.info(
           "No job slot is free to replace the producer of session {} variant {}: looking for another stream session's left variant to stop",
           media.id(),
           media.label());
-      return new Finished(RecoveryResult.WAITING);
+      return new NeedsRoom(room.get(), Optional.empty());
     }
 
     delivery.markRefused(attempt.target());
@@ -504,7 +524,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         media.id(),
         media.label(),
         refused.failure().getMessage());
-    return observe(media, pending);
+    return observe(media, pending, Optional.empty());
   }
 
   private static ReplacementReason replacementReason(
