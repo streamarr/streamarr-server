@@ -17,6 +17,7 @@ import com.streamarr.server.exceptions.ProbeContractViolationException;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.CancelProbeCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.MediaSourceRef;
@@ -43,7 +44,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
@@ -1249,69 +1249,84 @@ class WorkerProbeDispatchTest {
 
   @Test
   @DisplayName(
-      "Should fail the superseded probe before the replacement starts when the"
-          + " replacement retries the same attempt")
-  void
-      shouldFailTheSupersededProbeBeforeTheReplacementStartsWhenTheReplacementRetriesTheSameAttempt()
-          throws Exception {
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      for (var trial = 0; trial < 2_000; trial++) {
-        assertThat(replacementStartsBeforeSupersededProbeFails(executor))
-            .as(
-                "replacement must not start while the superseded future is pending (trial %s)",
-                trial)
-            .isFalse();
-      }
-    }
-  }
-
-  private boolean replacementStartsBeforeSupersededProbeFails(ExecutorService executor)
+      "Should refuse a probe attempt still pending on the replaced session until the drain releases"
+          + " it when its worker reconnects")
+  void shouldRefuseAStillPendingProbeAttemptUntilTheDrainReleasesItWhenItsWorkerReconnects()
       throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
-    var registration = registration();
+    var registration = registration().setBackgroundProbeCapacity(2);
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    ReportingWorker.connect(listener, registration.build(), new CapturingResponses());
-    var request = probe().build();
-    var superseded = dispatched(sessions.dispatchProbe(request));
-    var acceptanceEntered = new CountDownLatch(1);
-    var releaseAcceptance = new Semaphore(0);
-    var dispatchStarted = new CountDownLatch(1);
-    var startedBeforeFailure = new AtomicBoolean();
-    var responses =
-        new CapturingResponses(
-            response -> {
-              if (response.hasSessionAccepted()) {
-                acceptanceEntered.countDown();
-                releaseAcceptance.acquireUninterruptibly();
-              }
-
-              if (response.hasStartProbe()) {
-                startedBeforeFailure.set(!superseded.isDone());
-              }
-            });
-    var replacing =
-        executor.submit(() -> ReportingWorker.connect(listener, registration.build(), responses));
-    try {
-      assertThat(acceptanceEntered.await(5, TimeUnit.SECONDS)).isTrue();
-      var dispatching =
-          executor.submit(
-              () -> {
-                dispatchStarted.countDown();
-                return sessions.dispatchProbe(request);
+    var old = ReportingWorker.connect(listener, registration.build(), new CapturingResponses());
+    var requests = List.of(probe().build(), probe().build());
+    var oldResults =
+        requests.stream().map(request -> dispatched(sessions.dispatchProbe(request))).toList();
+    var firstEnded = new CompletableFuture<ProbeRequest>();
+    var drainRelease = new CountDownLatch(1);
+    for (var request : requests) {
+      var call = old.openReportCall();
+      call.sendMetadata(old.metadata(request).setReportLengthBytes(1));
+      // The replacing registration ends the call while it drains, and the first end holds it.
+      call.answer()
+          .whenComplete(
+              (_, _) -> {
+                if (firstEnded.complete(request)) {
+                  awaitRelease(drainRelease);
+                }
               });
-      assertThat(dispatchStarted.await(5, TimeUnit.SECONDS)).isTrue();
-      releaseAcceptance.release();
-      var replacement = replacing.get(5, TimeUnit.SECONDS);
-      // A dispatch that ran before the replacement was installed met the replaced session instead.
-      dispatching.get(5, TimeUnit.SECONDS);
-      assertThatThrownBy(() -> superseded.get(1, TimeUnit.SECONDS))
-          .isInstanceOf(ExecutionException.class)
-          .hasCauseInstanceOf(ProbeExecutionException.class);
-      replacement.disconnect();
-      return startedBeforeFailure.get();
-    } finally {
-      releaseAcceptance.release();
+    }
+
+    var responses = new CapturingResponses();
+    ReportingWorker replacement;
+    try (var replacing =
+        BoundedTask.start(
+            () -> ReportingWorker.connect(listener, registration.build(), responses))) {
+      try {
+        var pending = stillPending(requests, firstEnded.get(5, TimeUnit.SECONDS));
+        assertThat(oldResults.get(requests.indexOf(pending))).isNotDone();
+        try (var duplicate = BoundedTask.start(() -> sessions.dispatchProbe(pending))) {
+          assertThat(duplicate.await(Duration.ofSeconds(5)))
+              .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.ATTEMPT_IN_PROGRESS));
+        }
+      } finally {
+        drainRelease.countDown();
+      }
+
+      replacement = replacing.await(Duration.ofSeconds(5));
+    }
+
+    var pending = stillPending(requests, firstEnded.join());
+    assertThat(oldResults)
+        .allSatisfy(
+            result ->
+                assertThat(result)
+                    .failsWithin(Duration.ofSeconds(5))
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(ProbeExecutionException.class));
+    var restarted = dispatched(sessions.dispatchProbe(pending));
+    assertThat(startCommands(responses))
+        .extracting(StartProbeCommand::getRequest)
+        .containsExactly(pending);
+    var reply = invalidMediaReply(pending);
+    assertThat(
+            report(
+                    listener,
+                    reportingSession(replacement.workerSessionId(), registration.getWorker()),
+                    reply)
+                .isAnswered())
+        .isTrue();
+    assertThat(restarted.get(5, TimeUnit.SECONDS).getResult()).isEqualTo(reply);
+  }
+
+  private static ProbeRequest stillPending(List<ProbeRequest> requests, ProbeRequest ended) {
+    return requests.stream().filter(request -> request != ended).findFirst().orElseThrow();
+  }
+
+  private static void awaitRelease(CountDownLatch release) {
+    try {
+      assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
     }
   }
 
