@@ -21,6 +21,9 @@ final class ActiveJobAttempt {
   enum State {
     RESERVED,
     RUNNING,
+    // A failure report claimed the end. Recovery sees the variant running until the report has
+    // recorded its outcome and forgotten the attempt, so it cannot replace a terminal failure.
+    ENDING,
     STOPPING,
     ENDED
   }
@@ -67,6 +70,12 @@ final class ActiveJobAttempt {
     }
   }
 
+  boolean holdsItsVariant() {
+    synchronized (stateLock) {
+      return state == State.RUNNING || state == State.ENDING;
+    }
+  }
+
   <T> Optional<T> whileRunning(Supplier<T> publication) {
     synchronized (operation) {
       return isRunning() ? Optional.of(publication.get()) : Optional.empty();
@@ -99,6 +108,25 @@ final class ActiveJobAttempt {
   State end() {
     synchronized (operation) {
       return abandon();
+    }
+  }
+
+  /**
+   * Claims the end for a failure report after the operation in flight, and returns the state it
+   * claimed from. A running attempt is ending until the report forgets it.
+   */
+  State claimEnd() {
+    synchronized (operation) {
+      synchronized (stateLock) {
+        var claimed = state;
+        state =
+            switch (claimed) {
+              case RUNNING -> State.ENDING;
+              case STOPPING -> State.ENDED;
+              default -> claimed;
+            };
+        return claimed;
+      }
     }
   }
 

@@ -149,6 +149,26 @@ class CopyMismatchRecoveryTest {
 
   @Test
   @DisplayName(
+      "Should start no replacement copy when a request arrives during the mismatch's"
+          + " classification")
+  void shouldStartNoReplacementCopyWhenARequestArrivesDuringTheMismatchsClassification()
+      throws Exception {
+    try (var report = primary.pauseMismatchClassification()) {
+      report.awaitPause();
+      try (var independent = delivery("segment1.m4s")) {
+        await().atMost(BOUND).until(independent::isAwaitingALatchWithDeadline);
+        assertThat(primary.starts()).containsExactly(primary.job());
+        report.finish();
+        assertThat(independent.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+      }
+    }
+
+    assertThat(starts()).isEmpty();
+    assertAutoRecovery(primary.job());
+  }
+
+  @Test
+  @DisplayName(
       "Should recover in Auto when another delivery replaces the copy during classification")
   void shouldRecoverInAutoWhenAnotherDeliveryReplacesTheCopyDuringClassification()
       throws Exception {
@@ -235,7 +255,8 @@ class CopyMismatchRecoveryTest {
     return copy;
   }
 
-  private void assertAutoRecovery(VariantJob failed) {
+  private void assertAutoRecovery(VariantJob failed) throws Exception {
+    assertThat(primary.starts()).containsExactly(primary.job());
     assertThat(handle().status()).isEqualTo(TranscodeStatus.FAILED);
     assertThat(workerSessions.isRunning(stream, LABEL)).isFalse();
     assertThat(workerSessions.terminalFailure(stream)).contains(TranscodeFailure.OUTPUT_MISMATCH);

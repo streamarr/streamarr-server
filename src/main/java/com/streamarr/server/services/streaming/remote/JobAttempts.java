@@ -106,10 +106,10 @@ final class JobAttempts {
             .count();
   }
 
-  /** The routes of the variant's running job attempts, current or not. */
+  /** The routes of the variant's running job attempts, current or not, including ending ones. */
   Stream<JobAttemptRoute> runningRoutes(UUID streamSessionId, String label) {
     return assignments.values().stream()
-        .filter(attempt -> attempt.matches(streamSessionId, label) && attempt.isRunning())
+        .filter(attempt -> attempt.matches(streamSessionId, label) && attempt.holdsItsVariant())
         .map(attempt -> attempt.route);
   }
 
@@ -155,16 +155,19 @@ final class JobAttempts {
   }
 
   private FailureReport fail(ActiveJobAttempt attempt, JobAttemptFailed failed) {
-    var ended = end(attempt);
-    if (ended != ActiveJobAttempt.State.RUNNING) {
-      return new FailureReport.Ignored(endOfNoRunningAttempt(ended));
+    var claimed = attempt.claimEnd();
+    if (claimed != ActiveJobAttempt.State.RUNNING) {
+      forget(attempt, claimed);
+      return new FailureReport.Ignored(endOfNoRunningAttempt(claimed));
     }
 
+    attempt.releaseUploads();
     try {
       var failure = JobFailure.classify(attempt.job.getDecision(), failed);
       rememberFailure(attempt, failure);
       return new FailureReport.Released(new ReportedJobAttemptEnd.Released(attempt.job), failure);
     } finally {
+      forget(attempt, claimed);
       wakeHeldRequests(attempt.job);
     }
   }
@@ -262,8 +265,6 @@ final class JobAttempts {
     return Optional.of(attempt.job);
   }
 
-  // Release uploads before a failure's classification, but leave the playback wake to the caller
-  // until the failure marker is visible.
   private ActiveJobAttempt.State end(ActiveJobAttempt attempt) {
     var ended = attempt.end();
     forget(attempt, ended);
