@@ -241,10 +241,8 @@ class SubtitleExtractionAttemptsTest {
   }
 
   @Test
-  @DisplayName(
-      "Should offer the worker session's capacity when the worker receives the session's"
-          + " acceptance")
-  void shouldOfferTheWorkerSessionsCapacityWhenTheWorkerReceivesTheSessionsAcceptance() {
+  @DisplayName("Should offer the worker session's capacity only once its acceptance is sent")
+  void shouldOfferTheWorkerSessionsCapacityOnlyOnceItsAcceptanceIsSent() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var registration = registration(1);
@@ -253,43 +251,36 @@ class SubtitleExtractionAttemptsTest {
     ReportingWorker.connect(
         listener, registration, onAcceptance(() -> capacityAtAcceptance.add(capacityOf(sessions))));
 
-    assertThat(capacityAtAcceptance)
-        .containsExactly(SubtitleExtractionCapacity.builder().freeUnits(1).build());
+    assertThat(capacityAtAcceptance).containsExactly(SubtitleExtractionCapacity.NONE);
+    assertThat(capacityOf(sessions))
+        .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
   }
 
   @Test
   @DisplayName(
-      "Should send the worker session's acceptance before the start command when an attempt starts"
-          + " while the acceptance is being sent")
-  void shouldSendTheSessionsAcceptanceBeforeTheStartWhenAnAttemptStartsWhileTheAcceptanceIsSent()
-      throws Exception {
+      "Should leave an attempt untaken when it starts while the worker session's acceptance is"
+          + " being sent")
+  void shouldLeaveAnAttemptUntakenWhenItStartsWhileTheSessionsAcceptanceIsSent() throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var registration = registration(1);
     var worker = new HeldAcceptance();
 
     try (var registering =
-            BoundedTask.start(() -> ReportingWorker.connect(listener, registration, worker));
-        var starting =
-            BoundedTask.start(
-                () -> {
-                  worker.awaitArrival();
-                  return sessions.startSubtitleExtraction(
-                      request(UUID.randomUUID()).build(), UNREPORTED);
-                })) {
+        BoundedTask.start(() -> ReportingWorker.connect(listener, registration, worker))) {
       try {
-        await().atMost(BOUND).until(() -> starting.isDone() || starting.isBlockedOnAMonitor());
-        assertThat(capacityOf(sessions))
-            .as("Capacity once the start reserved the session's unit")
-            .isEqualTo(SubtitleExtractionCapacity.builder().waitedAttempts(1).build());
+        worker.awaitArrival();
+        assertThat(sessions.startSubtitleExtraction(request(UUID.randomUUID()).build(), UNREPORTED))
+            .isEmpty();
       } finally {
         worker.released.countDown();
       }
 
       registering.await(BOUND);
-      assertThat(starting.await(BOUND)).isPresent();
     }
 
+    assertThat(sessions.startSubtitleExtraction(request(UUID.randomUUID()).build(), UNREPORTED))
+        .isPresent();
     assertThat(worker.received)
         .containsExactly(
             EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
@@ -298,13 +289,12 @@ class SubtitleExtractionAttemptsTest {
 
   @Test
   @DisplayName(
-      "Should withdraw the worker session's capacity when the session's acceptance cannot reach"
-          + " the worker")
-  void shouldWithdrawTheWorkerSessionsCapacityWhenTheSessionsAcceptanceCannotReachTheWorker() {
+      "Should never offer the worker session's capacity when the session's acceptance cannot"
+          + " reach the worker")
+  void shouldNeverOfferTheWorkerSessionsCapacityWhenTheSessionsAcceptanceCannotReachTheWorker() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var registration = registration(1);
-    var workerId = workerId(registration);
     var capacityAtAcceptance = new CopyOnWriteArrayList<SubtitleExtractionCapacity>();
     var cancelledCall = cancelledAtAcceptance(sessions, capacityAtAcceptance);
 
@@ -312,8 +302,8 @@ class SubtitleExtractionAttemptsTest {
         .isInstanceOf(StatusRuntimeException.class);
 
     assertThat(capacityAtAcceptance)
-        .as("Capacity offered while the acceptance was being sent")
-        .containsExactly(SubtitleExtractionCapacity.builder().freeUnits(1).build());
+        .as("Capacity while the acceptance was being sent")
+        .containsExactly(SubtitleExtractionCapacity.NONE);
     assertThat(capacityOf(sessions)).isEqualTo(SubtitleExtractionCapacity.NONE);
   }
 
@@ -338,9 +328,9 @@ class SubtitleExtractionAttemptsTest {
         .isInstanceOf(StatusRuntimeException.class);
 
     assertThat(capacityAtAcceptance)
-        .as("Capacity offered while the replacement's acceptance was being sent")
+        .as("Capacity while the replacement's acceptance was being sent")
         .containsExactly(
-            SubtitleExtractionCapacity.builder().freeUnits(3).waitedAttempts(1).build());
+            SubtitleExtractionCapacity.builder().freeUnits(1).waitedAttempts(1).build());
     assertThat(capacityOf(sessions))
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).waitedAttempts(1).build());
     connected.endSubtitleExtractionWithoutReport(attemptId);

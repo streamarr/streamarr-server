@@ -130,25 +130,17 @@ final class LiveWorkerConnectionRegistry {
         .map(replaced -> new Replacement(replaced, abandonAllJobsWithoutWaiting(replaced)));
   }
 
-  // Hold and subtitle commands can find the provisional registration without the
-  // connection monitor. Take its writer before exposing either route.
+  // Accept before exposing either route, so no command precedes the acceptance and a failed
+  // acceptance leaves nothing to undo.
   private Optional<WorkerConnection> install(
       @NonNull UUID workerId,
       @NonNull WorkerRegistration registration,
       @NonNull WorkerConnection connection) {
-    synchronized (connection.commands) {
-      var replaced = connections.put(workerId, connection);
-      try {
-        subtitleExtractions.connect(
-            connection.workerSessionId(), registration, connection.commands::trySend);
-        connection.commands.accept(
-            configuration.probeReportLimits(), configuration.subtitleReportLimits());
-        return Optional.ofNullable(replaced);
-      } catch (RuntimeException failure) {
-        rollbackRegistration(workerId, connection, replaced);
-        throw failure;
-      }
-    }
+    connection.commands.accept(
+        configuration.probeReportLimits(), configuration.subtitleReportLimits());
+    subtitleExtractions.connect(
+        connection.workerSessionId(), registration, connection.commands::trySend);
+    return Optional.ofNullable(connections.put(workerId, connection));
   }
 
   private static void warnIfNoBackgroundProbeCapacity(UUID workerId, int backgroundProbeCapacity) {
@@ -157,17 +149,6 @@ final class LiveWorkerConnectionRegistry {
           "Worker {} grants a background probe capacity of 0, so it receives no background probes",
           workerId);
     }
-  }
-
-  private void rollbackRegistration(
-      UUID workerId, WorkerConnection connection, WorkerConnection replaced) {
-    subtitleExtractions.disconnect(connection.workerSessionId());
-    if (replaced == null) {
-      connections.remove(workerId, connection);
-      return;
-    }
-
-    connections.replace(workerId, connection, replaced);
   }
 
   // Only the caller that removed this registration may finish its stream.

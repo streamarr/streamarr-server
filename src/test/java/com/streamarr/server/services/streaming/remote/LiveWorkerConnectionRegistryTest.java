@@ -518,7 +518,7 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName("Should ignore the first worker's reports when dispatch continued on another worker")
-  void shouldIgnoreTheFirstWorkersReportsWhenDispatchContinuedOnAnotherWorker() throws Exception {
+  void shouldIgnoreTheFirstWorkersReportsWhenDispatchContinuedOnAnotherWorker() {
     var events = new CapturingEventPublisher();
     var listener =
         InProcessListener.serving(InProcessListener.defaultSessions().eventPublisher(events));
@@ -529,33 +529,19 @@ class LiveWorkerConnectionRegistryTest {
             keyframeVerifiedHardwareEncoder(
                 VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "h264_nvenc"));
     var observer = new GatedDispatchObserver();
+    observer.reject = true;
+    observer.dispatchRelease.countDown();
     var first = ReportingWorker.connect(listener, hardware, observer);
     var spare = UUID.randomUUID();
     var software = registration(spare, libx264Encoder());
     var responses = new ArrayList<EstablishWorkerSessionResponse>();
     var second = ReportingWorker.connect(listener, software, collecting(responses));
     var job = encodeJob("h264");
-    var replacement = new BlockingAcceptanceObserver();
-    replacement.reject = true;
-    var bound = Duration.ofSeconds(5);
 
-    try (var sending = BoundedTask.start(() -> sessions.dispatch(job, Optional.empty()))) {
-      assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
-      try (var replacing =
-          BoundedTask.start(() -> ReportingWorker.connect(listener, hardware, replacement))) {
-        try {
-          assertThat(replacement.acceptanceReached.await(5, TimeUnit.SECONDS)).isTrue();
-          observer.dispatchRelease.countDown();
-          assertThat(sending.await(bound))
-              .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
-        } finally {
-          replacement.acceptanceRelease.countDown();
-        }
+    assertThat(sessions.dispatch(job, Optional.empty()))
+        .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
 
-        assertThatThrownBy(() -> replacing.await(bound)).isInstanceOf(IllegalStateException.class);
-      }
-    }
-
+    assertThat(observer.dispatchReached.getCount()).as("the first worker was tried first").isZero();
     assertThat(responses.getLast().getStartVariant().getJob())
         .isEqualTo(softwareEncoderAskedFor(job));
     var id = job.getJobAttemptId();
@@ -673,8 +659,8 @@ class LiveWorkerConnectionRegistryTest {
   }
 
   @Test
-  @DisplayName("Should expose the connection when acknowledgement is in progress")
-  void shouldExposeConnectionWhenAcknowledgementIsInProgress() throws Exception {
+  @DisplayName("Should expose the worker only once its acceptance is sent")
+  void shouldExposeTheWorkerOnlyOnceItsAcceptanceIsSent() throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var observer = new BlockingAcceptanceObserver();
@@ -685,55 +671,24 @@ class LiveWorkerConnectionRegistryTest {
       try {
         assertThat(observer.acceptanceReached.await(5, TimeUnit.SECONDS)).isTrue();
 
-        assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
+        assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse();
+        assertThat(eligibleForStreamCopy(sessions)).isEmpty();
       } finally {
         observer.acceptanceRelease.countDown();
       }
       registration.get(5, TimeUnit.SECONDS);
     }
+
+    sessions.holdBack(eligibleForStreamCopy(sessions).iterator().next(), Map.of());
+    assertThat(observer.sent)
+        .extracting(EstablishWorkerSessionResponse::getCommandCase)
+        .containsExactly(
+            EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
+            EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
   }
 
-  @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  @DisplayName("Should send a waiting hold command only when acceptance succeeds")
-  void shouldSendWaitingHoldCommandOnlyWhenAcceptanceSucceeds(boolean reject) throws Exception {
-    var listener = InProcessListener.withDefaults();
-    var sessions = listener.sessions();
-    var observer = new BlockingAcceptanceObserver();
-    observer.reject = reject;
-
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var registration =
-          executor.submit(() -> ReportingWorker.connect(listener, registration(), observer));
-      FutureTask<Void> hold;
-      try {
-        assertThat(observer.acceptanceReached.await(5, TimeUnit.SECONDS)).isTrue();
-        var target =
-            sessions
-                .eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty())
-                .iterator()
-                .next();
-        hold = new FutureTask<>(() -> sessions.holdBack(target, Map.of()), null);
-        LiveWorkerConnectionRegistryFixture.startBlocked(hold);
-      } finally {
-        observer.acceptanceRelease.countDown();
-      }
-
-      hold.get(5, TimeUnit.SECONDS);
-      if (reject) {
-        assertThatThrownBy(() -> registration.get(5, TimeUnit.SECONDS))
-            .hasCauseInstanceOf(IllegalStateException.class);
-        assertThat(observer.sent).isEmpty();
-        return;
-      }
-
-      registration.get(5, TimeUnit.SECONDS);
-      assertThat(observer.sent)
-          .extracting(EstablishWorkerSessionResponse::getCommandCase)
-          .containsExactly(
-              EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
-              EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
-    }
+  private static Set<ExecutionTargetId> eligibleForStreamCopy(WorkerSessions sessions) {
+    return sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty());
   }
 
   @Test
@@ -876,11 +831,17 @@ class LiveWorkerConnectionRegistryTest {
       var reconnect =
           executor.submit(() -> ReportingWorker.connect(listener, registration(), replacement));
       try {
-        assertThat(replacement.acceptanceReached.await(5, TimeUnit.SECONDS)).isTrue();
         var listed =
-            sessions.eligibleWorkers(
-                SOURCE_NAMESPACE_ID, TranscodeDecision.getDefaultInstance(), Optional.empty());
-        assertThat(listed).doesNotContain(old).hasSize(1);
+            await()
+                .atMost(5, TimeUnit.SECONDS)
+                .until(
+                    () ->
+                        sessions.eligibleWorkers(
+                            SOURCE_NAMESPACE_ID,
+                            TranscodeDecision.getDefaultInstance(),
+                            Optional.empty()),
+                    workers -> !workers.contains(old));
+        assertThat(listed).hasSize(1);
         var target = listed.iterator().next();
         assertThat(sessions.dispatchTo(target, successor, Optional.empty())).isPresent();
         assertThat(replacement.sent.getLast().getStartVariant().getJob()).isEqualTo(successor);
@@ -3712,7 +3673,6 @@ class LiveWorkerConnectionRegistryTest {
     private final CountDownLatch acceptanceReached = new CountDownLatch(1);
     private final CountDownLatch acceptanceRelease = new CountDownLatch(1);
     private final List<EstablishWorkerSessionResponse> sent = new CopyOnWriteArrayList<>();
-    private boolean reject;
 
     @Override
     public void onNext(EstablishWorkerSessionResponse value) {
@@ -3725,10 +3685,6 @@ class LiveWorkerConnectionRegistryTest {
         assertThat(acceptanceRelease.await(10, TimeUnit.SECONDS)).isTrue();
       } catch (InterruptedException _) {
         Thread.currentThread().interrupt();
-      }
-
-      if (reject) {
-        throw new IllegalStateException("Acceptance failed");
       }
 
       sent.add(value);
