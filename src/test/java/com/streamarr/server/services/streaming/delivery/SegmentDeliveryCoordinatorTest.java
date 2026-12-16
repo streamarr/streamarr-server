@@ -247,7 +247,8 @@ class SegmentDeliveryCoordinatorTest {
   private CompletableFuture<SegmentDelivery> deliverAsync(
       UUID sessionId, String variantLabel, String segmentName) {
     return CompletableFuture.supplyAsync(
-        () -> coordinator.deliver(sessionId, variantLabel, segmentName));
+        () -> coordinator.deliver(sessionId, variantLabel, segmentName),
+        Thread::startVirtualThread);
   }
 
   // Delivers on another thread and returns once the request waits for a wake until its stall
