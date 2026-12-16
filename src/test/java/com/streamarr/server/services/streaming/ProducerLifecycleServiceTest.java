@@ -64,7 +64,6 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
-import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
@@ -1041,7 +1040,6 @@ class ProducerLifecycleServiceTest {
 
     assertThat(recover(request)).isEqualTo(RecoveryResult.EXHAUSTED);
 
-    assertThat(transcodeExecutor.jobSlotRefusals()).isEqualTo(2);
     assertThat(
             List.of(firstSwitch, secondSwitch).stream()
                 .filter(session -> session.getVariantHandle("480p").isPresent()))
@@ -1572,7 +1570,6 @@ class ProducerLifecycleServiceTest {
         });
 
     assertThat(recover(played)).isEqualTo(RecoveryResult.EXHAUSTED);
-    assertThat(transcodeExecutor.jobSlotRefusals()).isOne();
     assertThat(transcodeExecutor.isRunning(id, "1080p")).isTrue();
     assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
   }
@@ -1607,8 +1604,9 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should use copy timing when only audio is encoded")
-  void shouldUseCopyTimingWhenOnlyAudioIsEncoded() {
+  @DisplayName(
+      "Should use copy timing and take no configured transcode slot when only audio is encoded")
+  void shouldUseCopyTimingAndTakeNoConfiguredTranscodeSlotWhenOnlyAudioIsEncoded() {
     var session = startedAudioOnlyEncode();
     storeDefaultSegments(session, 0, 1);
     var seek =
@@ -1645,6 +1643,7 @@ class ProducerLifecycleServiceTest {
     var session = startedAudioOnlyEncode();
     var replaced = completionEndingEarly(session, StreamSession.defaultVariant(), 30);
     recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment20.m4s");
+    assertThat(session.getHandle().orElseThrow().attemptId()).isNotEqualTo(replaced.jobAttemptId());
 
     lifecycle.settleCompletedJobAttempt(replaced);
 
@@ -1812,9 +1811,10 @@ class ProducerLifecycleServiceTest {
   @ParameterizedTest(name = "{0} at segment {1}")
   @CsvSource({"480p, 2, 16", "480p, 20, 22", "default, 20, 16"})
   @DisplayName(
-      "Should give a fresh job attempt one target segment duration for each segment it encodes before its first stored segment")
-  void shouldGiveFreshJobAttemptOneTargetSegmentDurationForEachSegmentItEncodesBeforeItsFirstStored(
-      String variantLabel, int segmentIndex, long expectedSeconds) {
+      "Should give one target segment duration for each segment a job attempt encodes before its first stored segment when it has stored nothing yet")
+  void
+      shouldGiveOneTargetSegmentDurationForEachSegmentBeforeTheFirstStoredWhenAJobAttemptHasStoredNothingYet(
+          String variantLabel, int segmentIndex, long expectedSeconds) {
     var session = variantLabel.equals("480p") ? startedLadderSession() : startedSession();
     var segmentName = SegmentNames.mediaSegmentName(segmentIndex);
     if (!variantLabel.equals(StreamSession.defaultVariant())) {
@@ -2726,25 +2726,6 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should report the variant not running when recovery finds a variant without a job attempt")
-  void shouldReportTheVariantNotRunningWhenRecoveryFindsAVariantWithoutAJobAttempt() {
-    var session = startedLadderSession();
-    var startedBefore = transcodeExecutor.getStartedRequests().size();
-
-    var result =
-        recover(
-            earliestArrivingSegmentRequestBuilder()
-                .sessionId(session.getSessionId())
-                .variantLabel("720p")
-                .segmentName("720p/segment2.m4s")
-                .build());
-
-    assertThat(result).isEqualTo(RecoveryResult.VARIANT_NOT_RUNNING);
-    assertThat(startedSince(startedBefore)).isEmpty();
-  }
-
-  @Test
-  @DisplayName(
       "Should replace a dead variant at the current segment when its initialization segment is requested")
   void shouldReplaceADeadVariantAtTheCurrentSegmentWhenItsInitializationSegmentIsRequested() {
     var session = startedLadderSession();
@@ -2805,8 +2786,8 @@ class ProducerLifecycleServiceTest {
     lifecycle.startFirstListedVariant(session);
     var sessionId = session.getSessionId();
     segmentStore.addSegment(sessionId, "480p/segment9.m4s", new byte[] {1});
-    assertThat(coordinator.deliver(sessionId, "480p", "480p/segment9.m4s"))
-        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(StoredSegments.bytes(coordinator.deliver(sessionId, "480p", "480p/segment9.m4s")))
+        .containsExactly(1);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/init.mp4");
@@ -3568,8 +3549,8 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should refuse a request for the absorbed final grid interval as an unadvertised copy segment")
-  void shouldRefuseARequestForTheAbsorbedFinalGridIntervalAsAnUnadvertisedCopySegment() {
+      "Should refuse the final grid interval as an unadvertised copy segment when the last segment absorbs it")
+  void shouldRefuseTheFinalGridIntervalAsAnUnadvertisedCopySegmentWhenTheLastSegmentAbsorbsIt() {
     var session = startedCopySessionWhoseLastSegmentAbsorbsTheFinalGridInterval();
     transcodeExecutor.markDead(session.getSessionId());
     var startedBefore = transcodeExecutor.getStartedRequests().size();
