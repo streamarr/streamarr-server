@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.protobuf.ByteString;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
-import com.streamarr.server.services.streaming.remote.UploadWorkerFixture;
+import com.streamarr.server.services.streaming.remote.FakeSegmentUploadSessions;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -15,9 +15,7 @@ import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VariantSpec;
-import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
-import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.time.Clock;
@@ -28,6 +26,7 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -36,28 +35,24 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Segment Upload Reclaim Tests")
 class SegmentUploadReclaimTest {
 
+  private static final Duration MAXIMUM_UPLOAD_AGE = Duration.ofSeconds(30);
+
   @Test
   @DisplayName("Should terminate an upload when admission reclaims its expired ticket")
   void shouldTerminateUploadWhenAdmissionReclaimsExpiredTicket() {
     var clock = new MutableClock();
-    var admission = new SegmentUploadAdmission(1, 1024, 8, Duration.ofSeconds(30), clock);
+    var admission = oneUploadAtATime().clock(clock).build().admission();
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var worker = worker(workerId);
     var job = variantJob(sourceNamespaceId);
-    var session =
-        UploadWorkerFixture.builder()
-            .workerId(workerId)
-            .registration(registration(worker, sourceNamespaceId))
-            .job(job)
-            .build();
-    assertThat(session.dispatch()).isPresent();
+    var workerSessionId = UUID.randomUUID();
 
     var error = new AtomicReference<Throwable>();
     var observer =
         SegmentUploadObserver.builder()
             .authenticatedWorkerId(workerId)
-            .workerConnections(session.uploads())
+            .workerConnections(FakeSegmentUploadSessions.authorizingEveryUpload())
             .segmentStore(new FakeSegmentStore())
             .responseObserver(errorCapturingResponseObserver(error))
             .uploadTicket(admitted(admission.tryAdmit(workerId)))
@@ -66,13 +61,13 @@ class SegmentUploadReclaimTest {
     observer.onNext(
         UploadSegmentRequest.newBuilder()
             .setMetadata(
-                metadataBuilder(session.workerSessionId(), worker, job)
+                metadataBuilder(workerSessionId, worker, job)
                     .setContentLengthBytes(partialData.size() + 1L))
             .build());
     observer.onNext(UploadSegmentRequest.newBuilder().setData(partialData).build());
     assertThat(error.get()).isNull();
 
-    clock.advance(Duration.ofSeconds(31));
+    clock.advance(MAXIMUM_UPLOAD_AGE.plusSeconds(1));
     try (var successor = admitted(admission.tryAdmit(UUID.randomUUID()))) {
       assertThat(successor.tryReserve(partialData.size() + 1L)).isTrue();
     }
@@ -89,18 +84,12 @@ class SegmentUploadReclaimTest {
       "Should discard the upload's temporary bytes when admission reclaims its ticket before the upload's first data")
   void shouldDiscardTemporaryBytesWhenAdmissionReclaimsTicketBeforeFirstData() {
     var clock = new MutableClock();
-    var admission = new SegmentUploadAdmission(1, 1024, 8, Duration.ofSeconds(30), clock);
+    var admission = oneUploadAtATime().clock(clock).build().admission();
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var worker = worker(workerId);
     var job = variantJob(sourceNamespaceId);
-    var session =
-        UploadWorkerFixture.builder()
-            .workerId(workerId)
-            .registration(registration(worker, sourceNamespaceId))
-            .job(job)
-            .build();
-    assertThat(session.dispatch()).isPresent();
+    var workerSessionId = UUID.randomUUID();
     var discarded = new AtomicBoolean();
     // The ticket expires and a successor reclaims it after the upload reserved its bytes and
     // before the upload learns of the reclaim.
@@ -108,7 +97,7 @@ class SegmentUploadReclaimTest {
         new FakeSegmentStore() {
           @Override
           public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-            clock.advance(Duration.ofSeconds(31));
+            clock.advance(MAXIMUM_UPLOAD_AGE.plusSeconds(1));
             admitted(admission.tryAdmit(UUID.randomUUID())).close();
             return new ForwardingPreparedSegment(super.prepareSegment(sessionId, segmentName)) {
               @Override
@@ -122,7 +111,7 @@ class SegmentUploadReclaimTest {
     var observer =
         SegmentUploadObserver.builder()
             .authenticatedWorkerId(workerId)
-            .workerConnections(session.uploads())
+            .workerConnections(FakeSegmentUploadSessions.authorizingEveryUpload())
             .segmentStore(store)
             .responseObserver(errorCapturingResponseObserver(error))
             .uploadTicket(admitted(admission.tryAdmit(workerId)))
@@ -130,8 +119,7 @@ class SegmentUploadReclaimTest {
 
     observer.onNext(
         UploadSegmentRequest.newBuilder()
-            .setMetadata(
-                metadataBuilder(session.workerSessionId(), worker, job).setContentLengthBytes(8L))
+            .setMetadata(metadataBuilder(workerSessionId, worker, job).setContentLengthBytes(8L))
             .build());
 
     assertThat(Status.fromThrowable(error.get()).getCode())
@@ -139,19 +127,37 @@ class SegmentUploadReclaimTest {
     assertThat(discarded).isTrue();
   }
 
+  // One upload at a time, so a successor is admitted only by reclaiming the expired ticket.
+  private static AdmissionLimits.AdmissionLimitsBuilder oneUploadAtATime() {
+    return AdmissionLimits.builder()
+        .maximumConcurrentUploads(1)
+        .maximumBufferedBytes(1024)
+        .maximumUploadsPerWorker(8)
+        .maximumUploadAge(MAXIMUM_UPLOAD_AGE);
+  }
+
+  @Builder
+  private record AdmissionLimits(
+      int maximumConcurrentUploads,
+      long maximumBufferedBytes,
+      int maximumUploadsPerWorker,
+      Duration maximumUploadAge,
+      Clock clock) {
+
+    private SegmentUploadAdmission admission() {
+      return new SegmentUploadAdmission(
+          maximumConcurrentUploads,
+          maximumBufferedBytes,
+          maximumUploadsPerWorker,
+          maximumUploadAge,
+          clock);
+    }
+  }
+
   private static WorkerIdentity worker(UUID workerId) {
     return WorkerIdentity.newBuilder()
         .setWorkerId(toProto(workerId))
         .setBootId(toProto(UUID.randomUUID()))
-        .build();
-  }
-
-  private static WorkerRegistration registration(WorkerIdentity worker, UUID sourceNamespaceId) {
-    return WorkerRegistration.newBuilder()
-        .setWorker(worker)
-        .setCapabilities(
-            WorkerCapabilities.newBuilder().addSourceNamespaceIds(toProto(sourceNamespaceId)))
-        .setAvailableSlots(1)
         .build();
   }
 

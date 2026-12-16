@@ -3,7 +3,7 @@ package com.streamarr.server.services.streaming.remote.upload;
 import static com.streamarr.server.services.streaming.remote.upload.SegmentUploadTickets.admitted;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.services.streaming.remote.UploadWorkerFixture;
+import com.streamarr.server.services.streaming.remote.FakeSegmentUploadSessions;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
@@ -46,7 +46,7 @@ class SegmentUploadObserverTest {
     var observer =
         SegmentUploadObserver.builder()
             .authenticatedWorkerId(UUID.randomUUID())
-            .workerConnections(UploadWorkerFixture.disconnected())
+            .workerConnections(FakeSegmentUploadSessions.disconnected())
             .responseObserver(errorCapturingResponseObserver(error))
             .uploadTicket(ticket)
             .build();

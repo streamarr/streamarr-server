@@ -15,7 +15,6 @@ import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE
 import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
@@ -67,11 +66,12 @@ class PlannedEncodeDispatchTest {
   @DisplayName("Should start the planned encode when one worker offers exactly its features")
   void shouldStartThePlannedEncodeWhenOneWorkerOffersExactlyItsFeatures(
       Av1EncodeCase encode, Pgs pgs) {
-    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var worker = connect(registry, encode.features(), pgs.workerFormats);
-    var job = plan(registry, encode, pgs);
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    var worker = connect(listener, encode.features(), pgs.workerFormats);
+    var job = plan(sessions, encode, pgs);
 
-    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
     assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(job));
   }
 
@@ -92,20 +92,20 @@ class PlannedEncodeDispatchTest {
       "Should plan 8-bit SDR and refuse the original job when the encoder loses a required feature")
   void shouldPlan8BitSdrAndRefuseTheOriginalJobWhenTheEncoderLosesARequiredFeature(
       Av1EncodeCase encode, Pgs pgs, VideoEncodeFeature missing) {
-    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var worker = connect(registry, encode.features(), pgs.workerFormats);
-    var original = plan(registry, encode, pgs);
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    var worker = connect(listener, encode.features(), pgs.workerFormats);
+    var original = plan(sessions, encode, pgs);
     var remaining = encode.features().stream().filter(feature -> feature != missing).toList();
     var changed =
         VideoEncodersChanged.newBuilder().addVideoEncoders(svtAv1Encoder(remaining)).build();
 
-    assertThat(registry.placement.changeVideoEncoders(worker.id(), worker.sessionId(), changed))
-        .isTrue();
+    worker.session().reportVideoEncoders(changed);
 
-    assertThat(registry.placement.dispatch(original, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(original, Optional.empty())).isEmpty();
     assertThat(worker.starts()).isEmpty();
-    var alternative = plan(registry, encode.as8BitSdr(), pgs);
-    assertThat(registry.placement.dispatch(alternative, Optional.empty())).isPresent();
+    var alternative = plan(sessions, encode.as8BitSdr(), pgs);
+    assertThat(sessions.dispatch(alternative, Optional.empty())).isPresent();
     assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(alternative));
   }
 
@@ -115,21 +115,22 @@ class PlannedEncodeDispatchTest {
       "Should refuse the selected PGS track when the remaining worker burns in only VobSub")
   void shouldRefuseTheSelectedPgsTrackWhenTheRemainingWorkerBurnsInOnlyVobSub(
       Av1EncodeCase encode) {
-    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var originalWorker = connect(registry, encode.features(), Pgs.BURN_IN.workerFormats);
-    var other = connect(registry, encode.features(), List.of(IMAGE_SUBTITLE_FORMAT_VOBSUB));
-    var job = plan(registry, encode, Pgs.BURN_IN);
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    var originalWorker = connect(listener, encode.features(), Pgs.BURN_IN.workerFormats);
+    var other = connect(listener, encode.features(), List.of(IMAGE_SUBTITLE_FORMAT_VOBSUB));
+    var job = plan(sessions, encode, Pgs.BURN_IN);
 
-    registry.connections.disconnect(originalWorker.id(), originalWorker.sessionId());
+    originalWorker.session().disconnect();
 
     var source = encode.source().session();
     assertThat(
             rejectionOf(
                 source.plan(
-                    registry.placement.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(),
+                    sessions.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(),
                     Pgs.BURN_IN.layer)))
         .isInstanceOf(CreateStreamSessionRejection.NoEligibleVideoFormat.class);
-    assertThat(registry.placement.dispatch(job, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(job, Optional.empty())).isEmpty();
     assertThat(originalWorker.starts()).isEmpty();
     assertThat(other.starts()).isEmpty();
   }
@@ -137,11 +138,12 @@ class PlannedEncodeDispatchTest {
   @Test
   @DisplayName("Should plan 8-bit SDR when separate workers offer PQ and Dolby Vision conversion")
   void shouldPlan8BitSdrWhenSeparateWorkersOfferPqAndDolbyVisionConversion() {
-    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    connect(registry, List.of(VIDEO_ENCODE_FEATURE_PQ), Pgs.BURN_IN.workerFormats);
-    connect(registry, List.of(VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ), Pgs.BURN_IN.workerFormats);
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    connect(listener, List.of(VIDEO_ENCODE_FEATURE_PQ), Pgs.BURN_IN.workerFormats);
+    connect(listener, List.of(VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ), Pgs.BURN_IN.workerFormats);
 
-    var job = plan(registry, DOLBY_VISION_TO_PQ.as8BitSdr(), Pgs.BURN_IN);
+    var job = plan(sessions, DOLBY_VISION_TO_PQ.as8BitSdr(), Pgs.BURN_IN);
 
     assertThat(job.getDecision().getVideo().getOutputBitDepth()).isEqualTo(8);
   }
@@ -151,19 +153,20 @@ class PlannedEncodeDispatchTest {
       "Should start a Dolby Vision to PQ encode only on a worker offering both features when"
           + " separate workers each offer one")
   void shouldStartADolbyVisionToPqEncodeOnlyOnAWorkerOfferingBothWhenSeparateWorkersEachOfferOne() {
-    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var eligible = connect(registry, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
-    var job = plan(registry, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
-    registry.connections.disconnect(eligible.id(), eligible.sessionId());
-    var pq = connect(registry, List.of(VIDEO_ENCODE_FEATURE_PQ), Pgs.BURN_IN.workerFormats);
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    var eligible = connect(listener, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
+    var job = plan(sessions, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
+    eligible.session().disconnect();
+    var pq = connect(listener, List.of(VIDEO_ENCODE_FEATURE_PQ), Pgs.BURN_IN.workerFormats);
     var conversion =
         connect(
-            registry, List.of(VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ), Pgs.BURN_IN.workerFormats);
+            listener, List.of(VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ), Pgs.BURN_IN.workerFormats);
 
-    assertThat(registry.placement.dispatch(job, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(job, Optional.empty())).isEmpty();
 
-    var replacement = connect(registry, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
-    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
+    var replacement = connect(listener, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
+    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
     assertThat(replacement.starts()).containsExactly(softwareEncoderAskedFor(job));
     assertThat(eligible.starts()).isEmpty();
     assertThat(pq.starts()).isEmpty();
@@ -174,27 +177,26 @@ class PlannedEncodeDispatchTest {
   @DisplayName(
       "Should start on another eligible worker when a competing encode takes the last slot")
   void shouldStartOnAnotherEligibleWorkerWhenACompetingEncodeTakesTheLastSlot() {
-    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var busy = connect(registry, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
-    var free = connect(registry, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
-    var job = plan(registry, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
-    var competing = plan(registry, Av1EncodeCase.SDR_8_BIT, Pgs.CLIENT_LAYER);
-    var target = new ExecutionTargetId(busy.sessionId().toString());
-    assertThat(registry.placement.dispatchTo(target, competing, Optional.empty())).isPresent();
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    var busy = connect(listener, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
+    var free = connect(listener, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
+    var job = plan(sessions, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
+    var competing = plan(sessions, Av1EncodeCase.SDR_8_BIT, Pgs.CLIENT_LAYER);
+    var target = busy.session().executionTarget();
+    assertThat(sessions.dispatchTo(target, competing, Optional.empty())).isPresent();
 
-    assertThat(registry.placement.dispatchTo(target, job, Optional.empty())).isEmpty();
-    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatchTo(target, job, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
     assertThat(busy.starts()).containsExactly(softwareEncoderAskedFor(competing));
     assertThat(free.starts()).containsExactly(softwareEncoderAskedFor(job));
   }
 
-  private static VariantJob plan(WorkerServices registry, Av1EncodeCase encode, Pgs pgs) {
+  private static VariantJob plan(WorkerSessions sessions, Av1EncodeCase encode, Pgs pgs) {
     var source = encode.source().session();
     var request =
         accepted(
-            source.plan(
-                registry.placement.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(),
-                pgs.layer));
+            source.plan(sessions.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(), pgs.layer));
     var expected = encode.output();
     var decision = request.transcodeDecision();
     assertThat(decision.burnedInSubtitle().isPresent()).isEqualTo(pgs == Pgs.BURN_IN);
@@ -227,7 +229,7 @@ class PlannedEncodeDispatchTest {
     return job;
   }
 
-  private record Worker(UUID id, UUID sessionId, List<EstablishWorkerSessionResponse> responses) {
+  private record Worker(ReportingWorker session, List<EstablishWorkerSessionResponse> responses) {
     List<VariantJob> starts() {
       return responses.stream()
           .filter(EstablishWorkerSessionResponse::hasStartVariant)
@@ -237,14 +239,14 @@ class PlannedEncodeDispatchTest {
   }
 
   private static Worker connect(
-      WorkerServices registry,
+      InProcessListener listener,
       List<VideoEncodeFeature> features,
       List<ImageSubtitleFormat> burnInFormats) {
     var id = UUID.randomUUID();
     var worker = registration(id, svtAv1Encoder(features)).toBuilder();
     worker.getCapabilitiesBuilder().addAllBurnInSubtitleFormats(burnInFormats);
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
-    var sessionId = registry.connections.register(id, worker.build(), collecting(responses));
-    return new Worker(id, sessionId, responses);
+    var session = ReportingWorker.connect(listener, worker.build(), collecting(responses));
+    return new Worker(session, responses);
   }
 }

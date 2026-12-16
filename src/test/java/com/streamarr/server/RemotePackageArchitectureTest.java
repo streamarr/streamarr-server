@@ -6,11 +6,11 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.services.streaming.remote.FakeSegmentUploadSessions;
 import com.streamarr.server.services.streaming.remote.RemoteSessionFixture;
 import com.streamarr.server.services.streaming.remote.RemoteSessionFixture.ProbeDependency;
 import com.streamarr.server.services.streaming.remote.RemoteSessionFixture.VariantDependency;
 import com.streamarr.server.services.streaming.remote.RemoteSubtitleExtractor;
-import com.streamarr.server.services.streaming.remote.UploadWorkerFixture;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
@@ -206,7 +206,7 @@ class RemotePackageArchitectureTest {
   void shouldAllowAWorkerSessionToSupplyUploadAuthorityWhenItUsesTheUploadContract() {
     var classes =
         new ClassFileImporter()
-            .importClasses(UploadWorkerFixture.class, SegmentUploadSessions.class);
+            .importClasses(FakeSegmentUploadSessions.class, SegmentUploadSessions.class);
 
     uploadsCanOnlyUseRemoteProtocol.check(classes);
     acyclicRemotePackages.check(classes);

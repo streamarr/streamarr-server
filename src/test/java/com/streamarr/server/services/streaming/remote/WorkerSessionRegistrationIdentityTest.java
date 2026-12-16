@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.WorkerCapabilities;
@@ -24,9 +23,7 @@ class WorkerSessionRegistrationIdentityTest {
   @DisplayName(
       "Should reject registration with UNAUTHENTICATED when no worker identity is in context")
   void shouldRejectRegistrationWithUnauthenticatedWhenNoWorkerIdentityInContext() {
-    var service =
-        new WorkerSessionGrpcService(
-            LiveWorkerConnectionRegistryFixture.defaultRegistry().routes(), new FakeSegmentStore());
+    var service = InProcessListener.withDefaults().service();
     var responses = new RecordingResponseObserver();
 
     // Deliberately no AUTHENTICATED_WORKER_ID in the current context: the server was wired
