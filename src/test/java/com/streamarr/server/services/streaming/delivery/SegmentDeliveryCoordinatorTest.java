@@ -52,12 +52,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -3305,23 +3303,21 @@ class SegmentDeliveryCoordinatorTest {
       throws Exception {
     var holding = new StopHoldingExecutor();
     transcodeExecutor = holding;
-    var gate = new UnlockGate();
+    var refusedId = UUID.randomUUID();
+    var gate = new UnlockGate(refusedId);
     rebuildRig(10, gate.mutexFactory());
     holding.limitCopies(ExecutionTargetId.LOCAL, 2);
     var donor = switchingTo1080p(startedCopyLadderSession());
-    var refusedId = startedRefusedCopy(ExecutionTargetId.LOCAL).getSessionId();
+    startedRefusedCopy(ExecutionTargetId.LOCAL, refusedId);
     var copy = StreamSession.defaultVariant();
     var startedBefore = holding.getStartedRequests().size();
     holding.holdStopOf(donor.sessionId());
 
     try (var reclaiming =
-        BoundedTask.start(
-            () ->
-                gate.gateCurrentThread(
-                    () -> coordinator.deliver(refusedId, copy, "segment0.m4s")))) {
+        BoundedTask.start(() -> coordinator.deliver(refusedId, copy, "segment0.m4s"))) {
       holding.awaitHeldStop();
       segmentStore.addSegment(refusedId, "segment0.m4s", new byte[] {0});
-      gate.parkAfterNextUnlockOf(refusedId);
+      gate.parkAfterNextUnlock();
       holding.releaseHeldStop();
       gate.awaitParked();
       try (var next =
@@ -3416,7 +3412,11 @@ class SegmentDeliveryCoordinatorTest {
 
   // A stream session that copies the video, whose first job attempt the target refused.
   private StreamSession startedRefusedCopy(ExecutionTargetId target) {
-    var session = startedSession();
+    return startedRefusedCopy(target, UUID.randomUUID());
+  }
+
+  private StreamSession startedRefusedCopy(ExecutionTargetId target, UUID sessionId) {
+    var session = started(defaultSessionBuilder().sessionId(sessionId).build());
     assertThat(transcodeExecutor.refusedCopyStart(session.getHandle().orElseThrow().attemptId()))
         .contains(target);
     return session;
@@ -4053,41 +4053,41 @@ class SegmentDeliveryCoordinatorTest {
     }
   }
 
-  /** Once armed, parks one thread right after it next unlocks one stream session's mutex. */
+  /** Once armed, parks the requester right after it next unlocks its stream session's mutex. */
   private static final class UnlockGate {
 
-    private final Map<UUID, ReentrantLock> locks = new ConcurrentHashMap<>();
+    private final UUID requesterId;
+    private final ReentrantLock lock = new GateLock();
     private final CountDownLatch parked = new CountDownLatch(1);
     private final CountDownLatch released = new CountDownLatch(1);
-    private volatile Thread gatedThread;
-    private volatile UUID gatedSessionId;
+    // Armed while the requester waits in a held stop, whose release orders it before the unlock.
+    private boolean armed;
+
+    private UnlockGate(UUID requesterId) {
+      this.requesterId = requesterId;
+    }
 
     private MutexFactory<UUID> mutexFactory() {
       return new MutexFactory<>() {
         @Override
         public ReentrantLock getMutex(UUID sessionId) {
-          return locks.computeIfAbsent(sessionId, GateLock::new);
+          return sessionId.equals(requesterId) ? lock : super.getMutex(sessionId);
         }
 
         @Override
         public boolean isAnyMutexHeldByCurrentThread() {
-          return locks.values().stream().anyMatch(ReentrantLock::isHeldByCurrentThread);
+          return lock.isHeldByCurrentThread() || super.isAnyMutexHeldByCurrentThread();
         }
       };
     }
 
-    private SegmentDelivery gateCurrentThread(Supplier<SegmentDelivery> request) {
-      gatedThread = Thread.currentThread();
-      return request.get();
-    }
-
-    private void parkAfterNextUnlockOf(UUID sessionId) {
-      gatedSessionId = sessionId;
+    private void parkAfterNextUnlock() {
+      armed = true;
     }
 
     private void awaitParked() throws InterruptedException {
       assertThat(parked.await(5, TimeUnit.SECONDS))
-          .as("the gated thread must unlock the stream session's mutex")
+          .as("the requester must unlock its stream session's mutex")
           .isTrue();
     }
 
@@ -4097,18 +4097,10 @@ class SegmentDeliveryCoordinatorTest {
 
     private final class GateLock extends ReentrantLock {
 
-      private final UUID sessionId;
-
-      private GateLock(UUID sessionId) {
-        this.sessionId = sessionId;
-      }
-
       @Override
       public void unlock() {
         super.unlock();
-        if (Thread.currentThread() != gatedThread
-            || !sessionId.equals(gatedSessionId)
-            || parked.getCount() == 0) {
+        if (!armed || parked.getCount() == 0) {
           return;
         }
 
