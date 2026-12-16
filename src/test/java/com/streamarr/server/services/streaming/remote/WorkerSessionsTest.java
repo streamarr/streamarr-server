@@ -24,14 +24,18 @@ import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.VariantJob;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Worker Sessions Tests")
@@ -260,21 +264,58 @@ class WorkerSessionsTest {
             });
   }
 
-  @Test
+  enum DispatchKind {
+    ORDINARY {
+      @Override
+      Optional<VariantDispatch> send(WorkerSessions sessions, ReportingWorker worker) {
+        return sessions.dispatch(variantJob(), Optional.empty());
+      }
+
+      // A later ordinary dispatch waits on the sessions monitor with close, so it may enter first.
+      @Override
+      List<FutureTask<Optional<VariantDispatch>>> queueBehindClose(
+          WorkerSessions sessions, ReportingWorker worker) {
+        return List.of();
+      }
+    },
+    NAMED {
+      @Override
+      Optional<VariantDispatch> send(WorkerSessions sessions, ReportingWorker worker) {
+        return sessions.dispatchTo(worker.executionTarget(), variantJob(), Optional.empty());
+      }
+
+      @Override
+      List<FutureTask<Optional<VariantDispatch>>> queueBehindClose(
+          WorkerSessions sessions, ReportingWorker worker) {
+        return List.of(startBlocked(new FutureTask<>(() -> send(sessions, worker))));
+      }
+    };
+
+    abstract Optional<VariantDispatch> send(WorkerSessions sessions, ReportingWorker worker);
+
+    abstract List<FutureTask<Optional<VariantDispatch>>> queueBehindClose(
+        WorkerSessions sessions, ReportingWorker worker);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(DispatchKind.class)
   @DisplayName(
       "Should close the sessions after the dispatch ends when a dispatch is sending its start")
-  void shouldCloseTheSessionsAfterTheDispatchEndsWhenADispatchIsSendingItsStart() throws Exception {
+  void shouldCloseTheSessionsAfterTheDispatchEndsWhenADispatchIsSendingItsStart(DispatchKind kind)
+      throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var gate = new GatedDispatchObserver();
-    ReportingWorker.connect(listener, registration(), gate);
+    var worker = ReportingWorker.connect(listener, registration(), gate);
     var close = new FutureTask<Void>(sessions::close, null);
+    List<FutureTask<Optional<VariantDispatch>>> queued;
 
-    try (var sending = BoundedTask.start(() -> sessions.dispatch(variantJob(), Optional.empty()))) {
+    try (var sending = BoundedTask.start(() -> kind.send(sessions, worker))) {
       try {
         assertThat(gate.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
         startBlocked(close);
         assertThat(close).isNotDone();
+        queued = kind.queueBehindClose(sessions, worker);
       } finally {
         gate.dispatchRelease.countDown();
       }
@@ -283,6 +324,15 @@ class WorkerSessionsTest {
     }
 
     close.get(5, TimeUnit.SECONDS);
+    assertThat(queued)
+        .allSatisfy(
+            late ->
+                assertThat(late)
+                    .failsWithin(Duration.ofSeconds(5))
+                    .withThrowableOfType(ExecutionException.class)
+                    .havingCause()
+                    .isInstanceOf(IllegalStateException.class)
+                    .withMessageContaining("not started"));
     assertNotStarted(() -> sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID));
   }
 }
