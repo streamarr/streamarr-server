@@ -93,9 +93,9 @@ class WorkerProbeDispatchTest {
 
   @Test
   @DisplayName(
-      "Should complete another worker probe and a replacement while the replaced session's segment"
-          + " publication is held")
-  void shouldCompleteAnotherWorkerProbeAndAReplacementWhileTheReplacedSessionPublishes()
+      "Should complete another worker's probe and a replacement when the replaced session's"
+          + " segment publication is held")
+  void shouldCompleteAnotherWorkersProbeAndAReplacementWhenTheReplacedSessionsPublicationIsHeld()
       throws Exception {
     var store = new ScriptedSegmentStore();
     var listener =

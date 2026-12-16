@@ -8,7 +8,6 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
@@ -24,17 +23,18 @@ import com.streamarr.transcode.v1.VideoEncodersChanged;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
-import org.awaitility.core.ConditionTimeoutException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -253,8 +253,8 @@ class JobAttemptsTest {
   @Test
   @DisplayName(
       "Should handle the worker's reports on its other job attempts, other workers and the running"
-          + " check while a segment publication is in flight")
-  void shouldHandleTheWorkersOtherReportsOtherWorkersAndTheRunningCheckDuringAPublication()
+          + " check when a segment publication is in flight")
+  void shouldHandleTheWorkersOtherReportsOtherWorkersAndTheRunningCheckWhenAPublicationIsInFlight()
       throws Exception {
     var store = new ScriptedSegmentStore();
     var listener =
@@ -317,7 +317,7 @@ class JobAttemptsTest {
       var upload = worker.upload(worker.segmentOf(publishing, SegmentNames.mediaSegmentName(0)));
 
       assertThat(during.stalled()).isEmpty();
-      during.awaitEach();
+      during.join();
       assertThat(upload.isOk()).isTrue();
     }
 
@@ -333,9 +333,9 @@ class JobAttemptsTest {
 
   @Test
   @DisplayName(
-      "Should install a reconnecting worker's replacement without waiting for its segment"
-          + " publication in flight, which still stores the segment")
-  void shouldInstallAReconnectingWorkersReplacementWithoutWaitingForItsPublicationInFlight()
+      "Should install a reconnecting worker's replacement without waiting, and still store the"
+          + " segment, when its segment publication is in flight")
+  void shouldInstallAReconnectingWorkersReplacementWithoutWaitingWhenItsPublicationIsInFlight()
       throws Exception {
     var store = new ScriptedSegmentStore();
     var listener =
@@ -355,7 +355,7 @@ class JobAttemptsTest {
       var upload = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
 
       assertThat(during.stalled()).isEmpty();
-      during.awaitEach();
+      during.join();
       assertThat(upload.isOk()).as("the publication stored the segment").isTrue();
     }
 
@@ -368,35 +368,49 @@ class JobAttemptsTest {
     return sessions.isRunning(fromProto(job.getStreamSessionId()), "720p");
   }
 
-  // Runs each call on its own thread while the test's publication waits, and names those that
-  // do not finish within the bound; the test awaits their results once the publication ends.
+  // Runs each call on its own thread while the test's publication waits. After the first call that
+  // misses the bound no other call runs, so the publication ends before the test joins the calls.
   private static final class DuringPublication implements AutoCloseable {
-    private final List<String> stalled = new CopyOnWriteArrayList<>();
-    private final List<BoundedTask<Void>> calls = new ArrayList<>();
+    private final List<FutureTask<Void>> calls = new CopyOnWriteArrayList<>();
+    private final CompletableFuture<String> stalled = new CompletableFuture<>();
 
     void run(String call, BoundedTask.Action action) {
-      var running = BoundedTask.start(action);
+      if (stalled.isDone()) {
+        return;
+      }
+
+      var running =
+          new FutureTask<Void>(
+              () -> {
+                action.run();
+                return null;
+              });
       calls.add(running);
+      Thread.startVirtualThread(running);
       try {
-        await().atMost(BOUND).until(running::isDone);
-      } catch (ConditionTimeoutException _) {
-        stalled.add(call);
+        running.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+      } catch (TimeoutException _) {
+        stalled.complete(call);
+      } catch (ExecutionException _) {
+        // Joining the calls reports the failure.
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
       }
     }
 
-    List<String> stalled() {
-      return stalled;
+    Optional<String> stalled() {
+      return Optional.ofNullable(stalled.getNow(null));
     }
 
-    void awaitEach() throws Exception {
+    void join() throws Exception {
       for (var call : calls) {
-        call.await(BOUND);
+        call.get(BOUND.toSeconds(), TimeUnit.SECONDS);
       }
     }
 
     @Override
     public void close() {
-      calls.forEach(BoundedTask::close);
+      calls.forEach(call -> call.cancel(true));
     }
   }
 
