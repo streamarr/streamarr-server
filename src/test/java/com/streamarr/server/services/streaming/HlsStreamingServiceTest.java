@@ -23,6 +23,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBui
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
+import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.av1Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.hevcNvenc;
@@ -7104,11 +7105,14 @@ class HlsStreamingServiceTest {
 
   @ParameterizedTest
   @EnumSource(EarlierStreamSession.class)
-  @DisplayName("Should refuse a stream ID whose earlier stream session is registered or uncleaned")
-  void shouldRefuseAStreamIdWhoseEarlierStreamSessionIsRegisteredOrUncleaned(
-      EarlierStreamSession earlier) {
+  @DisplayName("Should refuse registration when the stream ID is still in use")
+  void shouldRefuseRegistrationWhenTheStreamIdIsStillInUse(EarlierStreamSession earlier) {
     var command =
-        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+        newStreamSessionCommandBuilder()
+            .mediaFileId(seedMediaFile().getId())
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
+            .options(defaultOptions())
+            .build();
     var first = accepted(service.createSession(command));
     var id = command.streamSessionId();
     if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
@@ -7135,7 +7139,9 @@ class HlsStreamingServiceTest {
     var registry = new ParkingFirstSaveRegistry();
     service = serviceWith(transcodeExecutor, registry);
     var command =
-        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+        newStreamSessionCommandBuilder()
+            .mediaFileId(seedMediaFile().getId())
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
             .options(defaultOptions())
             .build();
     var id = command.streamSessionId();
@@ -7678,8 +7684,13 @@ class HlsStreamingServiceTest {
   void shouldThrowTheStopFailureWithTheDeletionFailureSuppressedWhenDestroyFailsAtBoth() {
     segmentStore = new DeletionFailingSegmentStore();
     service = serviceWith(transcodeExecutor, runtimeRegistry);
-    var sessionId =
-        createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions()).getSessionId();
+    var command =
+        newStreamSessionCommandBuilder()
+            .mediaFileId(seedMediaFile().getId())
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
+            .options(defaultOptions())
+            .build();
+    var sessionId = accepted(service.createSession(command)).getSessionId();
     transcodeExecutor.failOnStop(sessionId);
 
     var destroyFailure = catchThrowable(() -> service.destroySession(sessionId));
@@ -8306,7 +8317,9 @@ class HlsStreamingServiceTest {
     failingExecutor.failOnStop();
     service = serviceWith(failingExecutor, runtimeRegistry);
     var command =
-        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+        newStreamSessionCommandBuilder()
+            .mediaFileId(seedMediaFile().getId())
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
             .options(defaultOptions())
             .build();
 
@@ -8329,7 +8342,9 @@ class HlsStreamingServiceTest {
     var registry = new FailingAcceptedStartupSave();
     service = serviceWith(transcodeExecutor, registry);
     var command =
-        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+        newStreamSessionCommandBuilder()
+            .mediaFileId(seedMediaFile().getId())
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
             .options(defaultOptions())
             .build();
 

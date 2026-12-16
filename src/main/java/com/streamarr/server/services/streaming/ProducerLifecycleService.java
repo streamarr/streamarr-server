@@ -85,7 +85,7 @@ public class ProducerLifecycleService {
     Optional<SessionVariants> find();
   }
 
-  // The only way to reach an owner. Every registry removal holds the same session mutex, so the
+  // The only way to create an owner. Every registry removal holds the same session mutex, so the
   // lookup creates an owner only while the registry holds its stream session.
   private <T> T withSessionVariants(UUID id, Function<SessionVariantsLookup, T> action) {
     return withSessionLock(
