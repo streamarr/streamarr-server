@@ -366,12 +366,16 @@ public class ProducerLifecycleService {
     SegmentNames.indexOf(request.segmentName())
         .ifPresent(index -> requestMedia(request, index, lookup));
 
-    var shortage = tryStartVariantOnDemand(request, lookup);
-    if (shortage.isEmpty() || !switches.newest(request)) {
+    var refused = tryStartVariantOnDemand(request, lookup);
+    if (refused.isEmpty() || !switches.newest(request)) {
       return new PreparedRequest(request, Optional.empty());
     }
 
     played.ifPresent(variant -> keepSuspended(request.sessionId(), variant));
+    if (!refused.get().any()) {
+      return new PreparedRequest(request, Optional.empty());
+    }
+
     // Dispatch and local reclaim may have changed which worker can free a slot.
     var remaining =
         runtimeRegistry

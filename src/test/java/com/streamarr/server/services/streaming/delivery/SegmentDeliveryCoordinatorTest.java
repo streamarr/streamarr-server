@@ -2309,6 +2309,49 @@ class SegmentDeliveryCoordinatorTest {
 
   @Test
   @DisplayName(
+      "Should deliver the played variant at the seek position after a refused quality switch when another stream session resumes while the switch looks for a worker")
+  void
+      shouldDeliverThePlayedVariantAtTheSeekPositionAfterARefusedSwitchWhenAnotherStreamSessionResumesWhileTheSwitchLooksForAWorker()
+          throws Exception {
+    var holding = new SlotLookupHoldingExecutor();
+    transcodeExecutor = holding;
+    rebuildRig(1, new MutexFactory<>());
+    var paused = suspendedLadderSession();
+    var pausedId = paused.getSessionId();
+    var playing = ladderSessionPlayingFirstListedVariant(3);
+    var playingId = playing.getSessionId();
+    var startedBefore = holding.getStartedRequests().size();
+    holding.holdNextSlotLookup();
+
+    try (var switched =
+        BoundedTask.start(() -> coordinator.deliver(playingId, "1080p", "1080p/segment100.m4s"))) {
+      holding.awaitHeldSlotLookup();
+      assertThat(lifecycle.freeConfiguredTranscodeSlots())
+          .as("the switch has stopped 480p and sees a free place")
+          .isOne();
+      var resumed = deliverAsync(pausedId, "480p", "480p/segment0.m4s");
+      holding.awaitStartedRequestCount(startedBefore + 1);
+      upload(pausedId, "480p/segment0.m4s", new byte[] {0});
+      assertThat(resumed.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+      holding.releaseHeldSlotLookup();
+      assertThat(switched.await(Duration.ofSeconds(2)))
+          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    }
+
+    var fallback = deliverAsync(playingId, "480p", "480p/segment100.m4s");
+    holding.awaitStartedRequestCount(startedBefore + 2);
+    upload(playingId, "480p/segment100.m4s", new byte[] {1});
+
+    assertThat(fallback.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(startedSince(startedBefore))
+        .extracting(request -> request.sessionId(), request -> request.startSequenceNumber())
+        .containsExactly(tuple(pausedId, 0), tuple(playingId, 100));
+    assertThat(runningVariants(paused)).containsExactly("480p");
+    assertThat(lifecycle.freeConfiguredTranscodeSlots()).isEqualTo(-1);
+  }
+
+  @Test
+  @DisplayName(
       "Should stop the variant that the player leaves to start the switched variant when the transcode limit leaves no room and the left variant's job attempt ends before the start")
   void
       shouldStopTheVariantThatThePlayerLeavesToStartTheSwitchedVariantWhenTheTranscodeLimitLeavesNoRoomAndTheLeftVariantsJobAttemptEndsBeforeTheStart()
@@ -3880,6 +3923,48 @@ class SegmentDeliveryCoordinatorTest {
       try {
         if (!releaseStop.await(5, TimeUnit.SECONDS)) {
           throw new AssertionError("Timed out waiting to release the held stop");
+        }
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+    }
+  }
+
+  /** Holds the next look for a worker's free job slots until the test releases it. */
+  private static final class SlotLookupHoldingExecutor extends FakeTranscodeExecutor {
+
+    private final AtomicBoolean holdNext = new AtomicBoolean();
+    private final CountDownLatch reachedLookup = new CountDownLatch(1);
+    private final CountDownLatch releaseLookup = new CountDownLatch(1);
+
+    private void holdNextSlotLookup() {
+      holdNext.set(true);
+    }
+
+    private void awaitHeldSlotLookup() throws InterruptedException {
+      assertThat(reachedLookup.await(5, TimeUnit.SECONDS))
+          .as("a request must look for a worker's free job slots")
+          .isTrue();
+    }
+
+    private void releaseHeldSlotLookup() {
+      releaseLookup.countDown();
+    }
+
+    @Override
+    public int availableSlots(VariantRequirements requirements) {
+      if (holdNext.compareAndSet(true, false)) {
+        reachedLookup.countDown();
+        awaitRelease();
+      }
+
+      return super.availableSlots(requirements);
+    }
+
+    private void awaitRelease() {
+      try {
+        if (!releaseLookup.await(5, TimeUnit.SECONDS)) {
+          throw new AssertionError("Timed out waiting to release the held slot lookup");
         }
       } catch (InterruptedException _) {
         Thread.currentThread().interrupt();

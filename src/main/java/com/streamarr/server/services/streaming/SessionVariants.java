@@ -240,6 +240,8 @@ final class SessionVariants {
     return stopped;
   }
 
+  // Present when the start was refused, with the shortage seen before it. Another stream session
+  // can take the last place after that look, so a refused start may show no shortage.
   Optional<SlotShortage> startOnDemand(VariantMedia media, SegmentRequest request) {
     var variant = lifecycle(media);
     if (!variant.needsOnDemandStart(media, request.segmentName())) {
@@ -267,7 +269,7 @@ final class SessionVariants {
         media.id(),
         index,
         refusal.get());
-    return Optional.of(shortage).filter(SlotShortage::any);
+    return Optional.of(shortage);
   }
 
   // Makes room at most once per pass. This stream session's own variants on a full worker stop
