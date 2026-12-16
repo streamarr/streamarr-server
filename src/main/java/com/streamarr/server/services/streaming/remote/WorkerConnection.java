@@ -240,8 +240,7 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
     return grantedProbeCapacities.capacity();
   }
 
-  // The monitor orders the replacement after any publication that the old session started.
-  synchronized void closeAsReplaced() {
+  void closeAsReplaced() {
     try {
       commands.abort(Status.ABORTED.withDescription("Worker connection replaced"));
     } catch (RuntimeException _) {
@@ -258,7 +257,7 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
     return grantedProbeCapacities.withReservationsWaiting(registrationStep);
   }
 
-  synchronized void abortAfterProbeTimeout() {
+  void abortAfterProbeTimeout() {
     try {
       commands.abort(Status.DEADLINE_EXCEEDED.withDescription("Probe cancellation timed out"));
     } catch (RuntimeException failure) {

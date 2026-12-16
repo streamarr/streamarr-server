@@ -21,8 +21,8 @@ final class GrantedProbeCapacities {
   private final ProbeAttempts.Session probes;
 
   // Guard both changing grants together, and each fit check with its reservation. Probe dispatch
-  // and capacity reads and changes take only this monitor, never the registration monitor that
-  // a segment publication holds.
+  // and capacity reads and changes take only this monitor, so they never wait for a job attempt's
+  // start, publication or stop.
   private int backgroundProbeCapacity;
   private int keyframePacketScanCapacity;
 

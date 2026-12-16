@@ -18,8 +18,11 @@ import com.streamarr.transcode.v1.VariantJob;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -36,6 +39,7 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
   private final InProcessListener listener;
   private final ReportingWorker worker;
   private final CompletableFuture<VariantJob> start = new CompletableFuture<>();
+  private final List<VariantJob> starts = new CopyOnWriteArrayList<>();
   private final CompletableFuture<Status.Code> error = new CompletableFuture<>();
 
   ProbeTimeoutRace(@NonNull InProcessListener listener) {
@@ -48,7 +52,8 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
   @Override
   public void onNext(EstablishWorkerSessionResponse command) {
     if (command.hasStartVariant()) {
-      assertThat(start.complete(command.getStartVariant().getJob())).isTrue();
+      starts.add(command.getStartVariant().getJob());
+      start.complete(command.getStartVariant().getJob());
     }
   }
 
@@ -66,6 +71,10 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
     return start.get(5, TimeUnit.SECONDS);
   }
 
+  List<VariantJob> starts() {
+    return List.copyOf(starts);
+  }
+
   private Future<ProbeAttemptReport> probe() throws Exception {
     return dispatched(
         listener
@@ -79,17 +88,22 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
   }
 
   PausedReport pauseMismatch(@NonNull Pause pause) throws Exception {
-    return new PausedReport(pause);
+    return new PausedReport(pause, true);
+  }
+
+  /** Pauses the worker's mismatch report in its classification, with no probe timeout racing it. */
+  PausedReport pauseMismatchClassification() throws Exception {
+    return new PausedReport(Pause.CLASSIFYING, false);
   }
 
   final class PausedReport implements AutoCloseable {
     private final CountDownLatch paused = new CountDownLatch(1);
     private final CountDownLatch resume = new CountDownLatch(1);
-    private final Future<ProbeAttemptReport> witness;
+    private final Optional<Future<ProbeAttemptReport>> witness;
     private final BoundedTask<Void> report;
-    private final BoundedTask<Boolean> cancel;
+    private final Optional<BoundedTask<Boolean>> cancel;
 
-    private PausedReport(Pause pause) throws Exception {
+    private PausedReport(Pause pause, boolean racingAProbeTimeout) throws Exception {
       var failed = mock(JobAttemptFailed.class);
       var id = job().getJobAttemptId();
       when(failed.getJobAttemptId())
@@ -110,15 +124,17 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
 
                 return JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
               });
-      var cancelled = probe();
-      witness = probe();
+      var cancelled = racingAProbeTimeout ? Optional.of(probe()) : Optional.<Future<?>>empty();
+      witness = racingAProbeTimeout ? Optional.of(probe()) : Optional.empty();
       report = BoundedTask.start(() -> worker.reportFailed(failed));
       cancel =
-          BoundedTask.start(
-              () -> {
-                assertThat(paused.await(5, TimeUnit.SECONDS)).isTrue();
-                return cancelled.cancel(true);
-              });
+          cancelled.map(
+              probe ->
+                  BoundedTask.start(
+                      () -> {
+                        assertThat(paused.await(5, TimeUnit.SECONDS)).isTrue();
+                        return probe.cancel(true);
+                      }));
     }
 
     private void pauseHere() throws InterruptedException {
@@ -126,9 +142,13 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
       assertThat(resume.await(15, TimeUnit.SECONDS)).isTrue();
     }
 
+    void awaitPause() throws InterruptedException {
+      assertThat(paused.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
     void awaitDrain() {
       // The deadline fails the other probe only after draining the worker's variants.
-      assertThat(witness)
+      assertThat(witness.orElseThrow())
           .failsWithin(BOUND)
           .withThrowableOfType(ExecutionException.class)
           .withCauseInstanceOf(ProbeExecutionException.class);
@@ -137,15 +157,17 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
     void finish() throws Exception {
       resume.countDown();
       report.await(BOUND);
-      assertThat(cancel.await(BOUND)).isTrue();
-      assertThat(error.get(5, TimeUnit.SECONDS)).isEqualTo(Status.Code.DEADLINE_EXCEEDED);
+      if (cancel.isPresent()) {
+        assertThat(cancel.get().await(BOUND)).isTrue();
+        assertThat(error.get(5, TimeUnit.SECONDS)).isEqualTo(Status.Code.DEADLINE_EXCEEDED);
+      }
     }
 
     @Override
     public void close() {
       resume.countDown();
       report.close();
-      cancel.close();
+      cancel.ifPresent(BoundedTask::close);
     }
   }
 }

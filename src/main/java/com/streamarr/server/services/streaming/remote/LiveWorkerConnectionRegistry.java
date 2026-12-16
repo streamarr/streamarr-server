@@ -202,7 +202,6 @@ final class LiveWorkerConnectionRegistry {
     jobAttempts.clearFailures();
   }
 
-  // Eviction must detach before waiting on a publication that holds the registration monitor.
   void evictAfterProbeTimeout(WorkerConnection connection, UUID attemptId) {
     if (!connections.remove(connection.registeredWorkerId, connection)) {
       return;

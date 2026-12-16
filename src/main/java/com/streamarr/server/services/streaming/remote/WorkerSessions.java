@@ -241,9 +241,9 @@ public final class WorkerSessions
     return control.stopVariant(streamSessionId, variantLabel, attemptId);
   }
 
-  // Not under this monitor: a dispatch can hold it while it waits for a worker connection whose
-  // publication holds that connection's monitor through file I/O, and a pause command must not
-  // wait for either. The connection serializes its own sends.
+  // Not under this monitor: a stop can hold it while it waits for a segment publication, which
+  // holds the job attempt's operation lock through file I/O, and a pause command must not wait
+  // for it. The connection serializes its own sends.
   public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
     requireStarted();
     control.yieldToSeek(target, jobAttemptIds, holdLimit);

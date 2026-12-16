@@ -8,19 +8,36 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import lombok.Getter;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import lombok.NonNull;
 
-// Conditional removal must compare the installed object by identity, even for equal jobs.
+/**
+ * One job attempt on one worker session, removed by identity even for equal jobs. Lock order: the
+ * registry monitor, the registration monitor, the operation lock, then the commands monitor.
+ */
 final class ActiveJobAttempt {
+
+  enum State {
+    RESERVED,
+    RUNNING,
+    // A failure report claimed the end. Recovery sees the variant running until the report has
+    // recorded its outcome and forgotten the attempt, so it cannot replace a terminal failure.
+    ENDING,
+    STOPPING,
+    ENDED
+  }
 
   final JobAttemptRoute route;
   final UUID id;
   final VariantJob job;
   final VariantDispatch dispatch;
   private final Optional<CompletableFuture<Boolean>> confirmation;
-  // Progress and completion can read the assignment without taking the registration monitor.
-  @Getter private volatile boolean sent;
+  // Held across the start send, each publication, the stop and the end, so each waits for the last.
+  private final Object operation = new Object();
+  // Holding it, take no other lock. The drain ends an attempt with this lock alone.
+  private final Object stateLock = new Object();
+  private State state = State.RESERVED;
 
   ActiveJobAttempt(
       @NonNull JobAttemptRoute route, @NonNull VariantJob job, @NonNull VariantDispatch dispatch) {
@@ -34,9 +51,101 @@ final class ActiveJobAttempt {
             : Optional.empty();
   }
 
-  boolean send() {
-    sent = route.commands.startVariant(job);
-    return sent;
+  /** Sends the start command once the attempt is reserved; it runs only if the send succeeds. */
+  boolean start(BooleanSupplier reserve) {
+    synchronized (operation) {
+      var sent = false;
+      try {
+        sent = reserve.getAsBoolean() && route.commands.startVariant(job);
+        return sent;
+      } finally {
+        moveTo(sent ? State.RUNNING : State.ENDED);
+      }
+    }
+  }
+
+  boolean isRunning() {
+    synchronized (stateLock) {
+      return state == State.RUNNING;
+    }
+  }
+
+  boolean holdsItsVariant() {
+    synchronized (stateLock) {
+      return state == State.RUNNING || state == State.ENDING;
+    }
+  }
+
+  <T> Optional<T> whileRunning(Supplier<T> publication) {
+    synchronized (operation) {
+      return isRunning() ? Optional.of(publication.get()) : Optional.empty();
+    }
+  }
+
+  /**
+   * Whether this call stopped the running attempt. The stop command is sent while the attempt still
+   * runs, so its slot stays taken until the worker has been told.
+   */
+  boolean stop() {
+    synchronized (operation) {
+      if (!isRunning()) {
+        return false;
+      }
+
+      route.commands.stopVariant(job.getJobAttemptId());
+      synchronized (stateLock) {
+        if (state != State.RUNNING) {
+          return false;
+        }
+
+        state = State.STOPPING;
+        return true;
+      }
+    }
+  }
+
+  /** Ends the attempt after its operation in flight, and returns the state it ended from. */
+  State end() {
+    synchronized (operation) {
+      return abandon();
+    }
+  }
+
+  /**
+   * Claims the end for a failure report after the operation in flight, and returns the state it
+   * claimed from. A running attempt is ending until the report forgets it.
+   */
+  State claimEnd() {
+    synchronized (operation) {
+      synchronized (stateLock) {
+        var claimed = state;
+        state =
+            switch (claimed) {
+              case RUNNING -> State.ENDING;
+              case STOPPING -> State.ENDED;
+              default -> claimed;
+            };
+        return claimed;
+      }
+    }
+  }
+
+  /** Ends a running or stopping attempt without waiting for a publication in flight. */
+  State abandon() {
+    synchronized (stateLock) {
+      var ended = state;
+      if (ended == State.RUNNING || ended == State.STOPPING) {
+        state = State.ENDED;
+      }
+
+      return ended;
+    }
+  }
+
+  private void moveTo(State next) {
+    synchronized (stateLock) {
+      state = next;
+    }
   }
 
   boolean matches(UUID streamSessionId, String variantLabel) {

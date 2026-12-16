@@ -58,8 +58,8 @@ final class JobAttempts {
             .register(meterRegistry);
   }
 
-  // Called under the registration monitor. Reserve before the send, but expose only successful
-  // sends to reports and drain. A send overtaken by a drain rolls back at the membership check.
+  // Called under the registration monitor. A stop that finds the reserved attempt waits for its
+  // send. The drain skips it, so a send overtaken by a drain rolls back at the membership check.
   Optional<ActiveJobAttempt> start(
       JobAttemptRoute route, VariantJob job, VariantDispatch dispatch) {
     if (!Thread.holdsLock(route)) {
@@ -67,18 +67,12 @@ final class JobAttempts {
     }
 
     var attempt = new ActiveJobAttempt(route, job, dispatch);
-    if (assignments.putIfAbsent(attempt.id, attempt) != null) {
-      return Optional.empty();
-    }
-
+    var started = false;
     try {
-      if (!attempt.send()) {
-        return Optional.empty();
-      }
-
-      return Optional.of(attempt);
+      started = attempt.start(() -> assignments.putIfAbsent(attempt.id, attempt) == null);
+      return started ? Optional.of(attempt) : Optional.empty();
     } finally {
-      if (!attempt.isSent()) {
+      if (!started) {
         assignments.remove(attempt.id, attempt);
       }
     }
@@ -86,7 +80,13 @@ final class JobAttempts {
 
   Optional<ActiveJobAttempt> activeAttempt(JobAttemptRoute route, UUID id) {
     return Optional.ofNullable(assignments.get(id))
-        .filter(attempt -> attempt.route == route && attempt.isSent());
+        .filter(attempt -> attempt.route == route && attempt.isRunning());
+  }
+
+  // Under the registration monitor, so a report waits for a start that is being sent.
+  private Optional<ActiveJobAttempt> registered(JobAttemptRoute route, UUID id) {
+    return route.withRegistrationLock(
+        () -> Optional.ofNullable(assignments.get(id)).filter(attempt -> attempt.route == route));
   }
 
   Optional<ActiveJobAttempt> assignment(UUID streamSessionId, String label, UUID id) {
@@ -95,45 +95,48 @@ final class JobAttempts {
   }
 
   private Stream<ActiveJobAttempt> on(JobAttemptRoute route) {
-    return assignments.values().stream()
-        .filter(attempt -> attempt.route == route && attempt.isSent());
+    return assignments.values().stream().filter(attempt -> attempt.route == route);
   }
 
   int slotsInUse(JobAttemptRoute route) {
     return (int)
-        on(route).filter(attempt -> !(attempt.dispatch instanceof VariantDispatch.Copy)).count();
+        on(route)
+            .filter(ActiveJobAttempt::isRunning)
+            .filter(attempt -> !(attempt.dispatch instanceof VariantDispatch.Copy))
+            .count();
   }
 
-  boolean isRunning(JobAttemptRoute route, UUID streamSessionId, String label) {
-    return route.withRegistrationLock(
-        () -> on(route).anyMatch(attempt -> attempt.matches(streamSessionId, label)));
+  /** The routes of the variant's running job attempts, current or not, including ending ones. */
+  Stream<JobAttemptRoute> runningRoutes(UUID streamSessionId, String label) {
+    return assignments.values().stream()
+        .filter(attempt -> attempt.matches(streamSessionId, label) && attempt.holdsItsVariant())
+        .map(attempt -> attempt.route);
   }
 
   void stopStreamSession(JobAttemptRoute route, UUID streamSessionId) {
-    route.withRegistrationLock(
-        () ->
-            on(route)
-                .filter(
-                    attempt -> fromProto(attempt.job.getStreamSessionId()).equals(streamSessionId))
-                .toList()
-                .forEach(this::tryStop));
+    route
+        .withRegistrationLock(
+            () ->
+                on(route)
+                    .filter(
+                        attempt ->
+                            fromProto(attempt.job.getStreamSessionId()).equals(streamSessionId))
+                    .toList())
+        .forEach(this::tryStop);
   }
 
   boolean tryStop(ActiveJobAttempt attempt) {
-    synchronized (attempt.route) {
-      if (!attempt.isSent() || !claim(attempt)) {
-        return false;
-      }
-
-      stopClaimed(attempt);
-      return true;
+    if (!attempt.stop()) {
+      return false;
     }
+
+    stopped(attempt);
+    return true;
   }
 
-  private void stopClaimed(ActiveJobAttempt attempt) {
-    attempt.route.markStopped(attempt.id);
+  private void stopped(ActiveJobAttempt attempt) {
+    attempt.releaseUploads();
     wakeHeldRequests(attempt.job);
-    attempt.route.commands.stopVariant(attempt.job.getJobAttemptId());
   }
 
   sealed interface FailureReport {
@@ -146,22 +149,25 @@ final class JobAttempts {
   }
 
   FailureReport failJobAttempt(JobAttemptRoute route, JobAttemptFailed failed) {
-    return route.withRegistrationLock(() -> claimAndClassifyFailure(route, failed));
+    return registered(route, fromProto(failed.getJobAttemptId()))
+        .map(attempt -> fail(attempt, failed))
+        .orElseGet(() -> new FailureReport.Ignored(new ReportedJobAttemptEnd.Unknown()));
   }
 
-  private FailureReport claimAndClassifyFailure(JobAttemptRoute route, JobAttemptFailed failed) {
-    var id = fromProto(failed.getJobAttemptId());
-    var owned = activeAttempt(route, id).filter(this::claim);
-    if (owned.isEmpty()) {
-      return new FailureReport.Ignored(stoppedOrUnknown(route, id));
+  private FailureReport fail(ActiveJobAttempt attempt, JobAttemptFailed failed) {
+    var claimed = attempt.claimEnd();
+    if (claimed != ActiveJobAttempt.State.RUNNING) {
+      forget(attempt, claimed);
+      return new FailureReport.Ignored(endOfNoRunningAttempt(claimed));
     }
 
-    var attempt = owned.get();
+    attempt.releaseUploads();
     try {
       var failure = JobFailure.classify(attempt.job.getDecision(), failed);
       rememberFailure(attempt, failure);
       return new FailureReport.Released(new ReportedJobAttemptEnd.Released(attempt.job), failure);
     } finally {
+      forget(attempt, claimed);
       wakeHeldRequests(attempt.job);
     }
   }
@@ -217,23 +223,33 @@ final class JobAttempts {
   }
 
   ReportedJobAttemptEnd endReportedJobAttempt(JobAttemptRoute route, UUID id) {
-    return route.withRegistrationLock(
-        () -> endReportedJobAttempt(route, id, activeAttempt(route, id)));
+    return registered(route, id)
+        .map(this::endReported)
+        .orElseGet(ReportedJobAttemptEnd.Unknown::new);
   }
 
   ReportedJobAttemptEnd endReportedJobAttempt(
       JobAttemptRoute route, UUID id, Optional<ActiveJobAttempt> attempt) {
-    return route.withRegistrationLock(
-        () ->
-            attempt
-                .filter(expected -> expected.route == route && expected.id.equals(id))
-                .flatMap(this::releaseJobAttempt)
-                .<ReportedJobAttemptEnd>map(ReportedJobAttemptEnd.Released::new)
-                .orElseGet(() -> stoppedOrUnknown(route, id)));
+    return attempt
+        .filter(expected -> expected.route == route && expected.id.equals(id))
+        .or(() -> registered(route, id))
+        .map(this::endReported)
+        .orElseGet(ReportedJobAttemptEnd.Unknown::new);
   }
 
-  private ReportedJobAttemptEnd stoppedOrUnknown(JobAttemptRoute route, UUID id) {
-    if (route.forgetStopped(id)) {
+  private ReportedJobAttemptEnd endReported(ActiveJobAttempt attempt) {
+    var ended = end(attempt);
+    if (ended != ActiveJobAttempt.State.RUNNING) {
+      return endOfNoRunningAttempt(ended);
+    }
+
+    wakeHeldRequests(attempt.job);
+    return new ReportedJobAttemptEnd.Released(attempt.job);
+  }
+
+  // A worker reports the end of an attempt that the server stopped; any other is unknown.
+  private static ReportedJobAttemptEnd endOfNoRunningAttempt(ActiveJobAttempt.State ended) {
+    if (ended == ActiveJobAttempt.State.STOPPING) {
       return new ReportedJobAttemptEnd.StoppedByServer();
     }
 
@@ -241,29 +257,28 @@ final class JobAttempts {
   }
 
   Optional<VariantJob> releaseJobAttempt(ActiveJobAttempt attempt) {
-    synchronized (attempt.route) {
-      if (!claim(attempt)) {
-        return Optional.empty();
-      }
-
-      wakeHeldRequests(attempt.job);
-      return Optional.of(attempt.job);
-    }
-  }
-
-  // A timeout may drain without the registration monitor. Release uploads before classification
-  // but defer the playback wake until the failure marker is visible.
-  private boolean claim(ActiveJobAttempt attempt) {
-    if (!remove(attempt)) {
-      return false;
+    if (end(attempt) != ActiveJobAttempt.State.RUNNING) {
+      return Optional.empty();
     }
 
-    attempt.releaseUploads();
-    return true;
+    wakeHeldRequests(attempt.job);
+    return Optional.of(attempt.job);
   }
 
-  private boolean remove(ActiveJobAttempt attempt) {
-    return assignments.remove(attempt.id, attempt);
+  private ActiveJobAttempt.State end(ActiveJobAttempt attempt) {
+    var ended = attempt.end();
+    forget(attempt, ended);
+    if (ended == ActiveJobAttempt.State.RUNNING) {
+      attempt.releaseUploads();
+    }
+
+    return ended;
+  }
+
+  private void forget(ActiveJobAttempt attempt, ActiveJobAttempt.State ended) {
+    if (ended != ActiveJobAttempt.State.RESERVED) {
+      assignments.remove(attempt.id, attempt);
+    }
   }
 
   private void wakeHeldRequests(VariantJob job) {
@@ -271,9 +286,10 @@ final class JobAttempts {
         fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel());
   }
 
-  // No registration monitor here. A disconnect must not wait for publication or a blocked send.
+  // No registration monitor or operation lock here: a disconnect must not wait for a publication
+  // or a blocked send. A publication already in flight still finishes.
   List<VariantJob> drain(JobAttemptRoute route) {
-    var drained = on(route).filter(this::remove).toList();
+    var drained = on(route).filter(this::abandon).toList();
 
     try {
       drained.forEach(attempt -> wakeHeldRequests(attempt.job));
@@ -282,6 +298,12 @@ final class JobAttempts {
     }
 
     return drained.stream().map(attempt -> attempt.job).toList();
+  }
+
+  private boolean abandon(ActiveJobAttempt attempt) {
+    var ended = attempt.abandon();
+    forget(attempt, ended);
+    return ended == ActiveJobAttempt.State.RUNNING;
   }
 
   boolean authorizesUpload(JobAttemptRoute route, SegmentUploadMetadata metadata) {
@@ -305,25 +327,28 @@ final class JobAttempts {
       ActiveJobAttempt attempt,
       SegmentUploadMetadata metadata,
       Supplier<SegmentPublication> publish) {
-    synchronized (attempt.route) {
-      if (!attempt.authorizes(metadata)
-          || assignments.get(fromProto(metadata.getJobAttemptId())) != attempt) {
-        return Optional.empty();
-      }
-
-      var outcome = publish.get();
-      if (outcome == SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS) {
-        refuseDifferingInitialization(attempt, metadata);
-      }
-
-      return Optional.of(
-          new AuthorizedPublication(outcome, attempt.job.getExecution().getStartSequenceNumber()));
+    if (!attempt.authorizes(metadata)) {
+      return Optional.empty();
     }
+
+    return attempt.whileRunning(() -> publish(attempt, metadata, publish));
+  }
+
+  private AuthorizedPublication publish(
+      ActiveJobAttempt attempt,
+      SegmentUploadMetadata metadata,
+      Supplier<SegmentPublication> publish) {
+    var outcome = publish.get();
+    if (outcome == SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS) {
+      refuseDifferingInitialization(attempt, metadata);
+    }
+
+    return new AuthorizedPublication(outcome, attempt.job.getExecution().getStartSequenceNumber());
   }
 
   private void refuseDifferingInitialization(
       ActiveJobAttempt attempt, SegmentUploadMetadata metadata) {
-    // Stopping under the monitor that authorized this upload fences the attempt's later uploads.
+    // Stopping under the lock that authorized this upload fences the attempt's later uploads.
     // Its initialization segment comes first (ADR 0037), so no media segment of it is published
     // yet; a concurrent disconnect may have ended it.
     var jobAttemptId = fromProto(metadata.getJobAttemptId());
@@ -376,7 +401,7 @@ final class JobAttempts {
 
     var softwareInPlace =
         reported.filter(backend -> encoders.isSoftwareEncoderInPlaceOf(backend, pinned));
-    if (!claim(attempt)) {
+    if (!attempt.stop()) {
       return new StartReportFollowUp.None();
     }
 
@@ -387,7 +412,7 @@ final class JobAttempts {
       try {
         markHardwareEncoderFailure(attempt);
       } finally {
-        stopClaimed(attempt);
+        stopped(attempt);
       }
 
       log.info(
@@ -400,7 +425,7 @@ final class JobAttempts {
       return new StartReportFollowUp.PublishHardwareEncoderFailure(job);
     }
 
-    stopClaimed(attempt);
+    stopped(attempt);
     // The worker runs another encoder than it advertised, so no later attempt may rely on the
     // advertisement, including a replacement attempt of this variant.
     var withdrawn = encoders.withdraw(encoder);
