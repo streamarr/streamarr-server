@@ -108,9 +108,8 @@ class JobAttemptsTest {
   }
 
   @Test
-  @DisplayName(
-      "Should stop a job attempt only after the segment publication that it has in flight ends")
-  void shouldStopAJobAttemptOnlyAfterTheSegmentPublicationThatItHasInFlightEnds() throws Exception {
+  @DisplayName("Should stop a job attempt after its publication ends when it is stopped during it")
+  void shouldStopAJobAttemptAfterItsPublicationEndsWhenItIsStoppedDuringIt() throws Exception {
     var publishing = PublishingAttempt.dispatch();
     var stop =
         new FutureTask<>(
@@ -126,9 +125,9 @@ class JobAttemptsTest {
 
   @Test
   @DisplayName(
-      "Should end a job attempt that its worker reports failed only after the segment publication"
-          + " that it has in flight ends")
-  void shouldEndAJobAttemptThatItsWorkerReportsFailedOnlyAfterItsPublicationInFlightEnds()
+      "Should end a job attempt after its publication ends when its worker reports it failed during"
+          + " it")
+  void shouldEndAJobAttemptAfterItsPublicationEndsWhenItsWorkerReportsItFailedDuringIt()
       throws Exception {
     var publishing = PublishingAttempt.dispatch();
     var failed =
@@ -144,8 +143,8 @@ class JobAttemptsTest {
 
   @Test
   @DisplayName(
-      "Should destroy a stream session only after the segment publication of its job attempt ends")
-  void shouldDestroyAStreamSessionOnlyAfterTheSegmentPublicationOfItsJobAttemptEnds()
+      "Should destroy a stream session after its publication ends when it is destroyed during it")
+  void shouldDestroyAStreamSessionAfterItsPublicationEndsWhenItIsDestroyedDuringIt()
       throws Exception {
     var publishing = PublishingAttempt.dispatch();
     var destroy =

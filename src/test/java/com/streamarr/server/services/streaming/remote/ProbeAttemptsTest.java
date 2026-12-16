@@ -19,9 +19,9 @@ class ProbeAttemptsTest {
 
   @Test
   @DisplayName(
-      "Should refuse a probe attempt on every worker while its report call is open and dispatch it"
-          + " again once the report completes it")
-  void shouldRefuseAProbeAttemptOnEveryWorkerWhileItsReportCallIsOpenAndDispatchItAgainLater()
+      "Should refuse a probe attempt on every worker until its report completes when its report"
+          + " call is open")
+  void shouldRefuseAProbeAttemptOnEveryWorkerUntilItsReportCompletesWhenItsReportCallIsOpen()
       throws Exception {
     var worker = ReportingWorker.connectedTo(ProbeReportLimits.DEFAULT);
     var other = worker.anotherWorker();
@@ -71,9 +71,9 @@ class ProbeAttemptsTest {
 
   @Test
   @DisplayName(
-      "Should dispatch a probe attempt again once its cancellation timed out and ignore the evicted"
-          + " session's late end of it")
-  void shouldDispatchAProbeAttemptAgainOnceItsCancellationTimedOutAndIgnoreTheEvictedSessionsEnd()
+      "Should dispatch a probe attempt again and ignore the evicted session's late end when its"
+          + " cancellation timed out")
+  void shouldDispatchAProbeAttemptAgainAndIgnoreTheLateEndWhenItsCancellationTimedOut()
       throws Exception {
     var worker =
         ReportingWorker.connectedTo(

@@ -262,8 +262,8 @@ class WorkerSessionsTest {
 
   @Test
   @DisplayName(
-      "Should close the sessions only after a dispatch that is sending its start command ends")
-  void shouldCloseTheSessionsOnlyAfterADispatchThatIsSendingItsStartCommandEnds() throws Exception {
+      "Should close the sessions after the dispatch ends when a dispatch is sending its start")
+  void shouldCloseTheSessionsAfterTheDispatchEndsWhenADispatchIsSendingItsStart() throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var gate = new GatedDispatchObserver();
