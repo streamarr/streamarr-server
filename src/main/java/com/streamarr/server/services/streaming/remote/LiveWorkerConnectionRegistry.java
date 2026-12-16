@@ -90,13 +90,7 @@ final class LiveWorkerConnectionRegistry {
             .jobAttempts(jobAttempts)
             .probes(probeAttempts.openSession())
             .build();
-    Optional<Replacement> replacement;
-    // A job or probe for the new session waits until the replaced session's have ended.
-    synchronized (connection) {
-      replacement =
-          connection.whileRegistering(() -> installReplacing(workerId, registration, connection));
-    }
-
+    var replacement = installReplacing(workerId, registration, connection);
     warnIfNoBackgroundProbeCapacity(workerId, registration.getBackgroundProbeCapacity());
     capacityMeters.connected(workerId, connection);
     connection.warnIfMissingEncoders();
