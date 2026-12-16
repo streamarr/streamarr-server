@@ -28,10 +28,15 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+/**
+ * Writes one worker session's commands, one at a time. Lock order: the send lock, then the state
+ * lock. A detach takes the state lock alone, so it never waits for a send.
+ */
 @Slf4j
 @RequiredArgsConstructor
 final class WorkerCommands {
@@ -42,11 +47,12 @@ final class WorkerCommands {
   @NonNull private final UUID workerSessionId;
   @NonNull private final WorkerIdentity worker;
   @NonNull private final StreamObserver<EstablishWorkerSessionResponse> responseObserver;
+  private final Object sendLock = new Object();
+  // A detach must fence queued commands even while a send is blocked in gRPC.
+  private final Object stateLock = new Object();
+  private boolean detached;
 
-  // Detachment must fence queued commands even while a send is blocked in gRPC.
-  private volatile boolean writable;
-
-  synchronized void accept(
+  void accept(
       @NonNull ProbeReportLimits probeReportLimits,
       @NonNull SubtitleReportLimits subtitleReportLimits) {
     var accepted =
@@ -70,9 +76,10 @@ final class WorkerCommands {
                 SubtitleReportLimits.FONT_FILE_NAME_LENGTH_LIMIT_BYTES)
             .setSubtitleFontMediaTypeLengthLimitBytes(
                 SubtitleReportLimits.FONT_MEDIA_TYPE_LENGTH_LIMIT_BYTES);
-    responseObserver.onNext(
-        EstablishWorkerSessionResponse.newBuilder().setSessionAccepted(accepted).build());
-    writable = true;
+    synchronized (sendLock) {
+      responseObserver.onNext(
+          EstablishWorkerSessionResponse.newBuilder().setSessionAccepted(accepted).build());
+    }
   }
 
   boolean startVariant(@NonNull VariantJob job) {
@@ -91,14 +98,24 @@ final class WorkerCommands {
     return trySend(EstablishWorkerSessionResponse.newBuilder().setStartProbe(command).build());
   }
 
-  void cancelProbe(@NonNull Uuid attemptId, @NonNull ProbeCancelReason reason) {
+  /** Sends the cancel only if the probe still awaits it once no other command is being written. */
+  void cancelProbeIfAwaited(
+      @NonNull Uuid attemptId,
+      @NonNull ProbeCancelReason reason,
+      @NonNull BooleanSupplier awaitingCancellation) {
     var command =
         CancelProbeCommand.newBuilder()
             .setTarget(worker)
             .setProbeAttemptId(attemptId)
             .setReason(reason)
             .build();
-    trySend(EstablishWorkerSessionResponse.newBuilder().setCancelProbe(command).build());
+    synchronized (sendLock) {
+      if (!awaitingCancellation.getAsBoolean()) {
+        return;
+      }
+
+      trySend(EstablishWorkerSessionResponse.newBuilder().setCancelProbe(command).build());
+    }
   }
 
   boolean yieldToSeek(@NonNull Set<UUID> jobAttemptIds, @NonNull Duration holdLimit) {
@@ -154,11 +171,13 @@ final class WorkerCommands {
   }
 
   /** A send can fail when the worker call died but its disconnect has not been reaped yet. */
-  synchronized boolean trySend(@NonNull EstablishWorkerSessionResponse response) {
-    if (!writable) {
-      return false;
+  boolean trySend(@NonNull EstablishWorkerSessionResponse response) {
+    synchronized (sendLock) {
+      return !isDetached() && write(response);
     }
+  }
 
+  private boolean write(EstablishWorkerSessionResponse response) {
     try {
       responseObserver.onNext(response);
       return true;
@@ -169,14 +188,26 @@ final class WorkerCommands {
   }
 
   void detach() {
-    writable = false;
+    synchronized (stateLock) {
+      detached = true;
+    }
   }
 
-  synchronized void complete() {
-    responseObserver.onCompleted();
+  private boolean isDetached() {
+    synchronized (stateLock) {
+      return detached;
+    }
   }
 
-  synchronized void abort(@NonNull Status status) {
-    responseObserver.onError(status.asRuntimeException());
+  void complete() {
+    synchronized (sendLock) {
+      responseObserver.onCompleted();
+    }
+  }
+
+  void abort(@NonNull Status status) {
+    synchronized (sendLock) {
+      responseObserver.onError(status.asRuntimeException());
+    }
   }
 }

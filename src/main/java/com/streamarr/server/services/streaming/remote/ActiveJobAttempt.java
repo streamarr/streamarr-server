@@ -14,7 +14,7 @@ import lombok.NonNull;
 
 /**
  * One job attempt on one worker session, removed by identity even for equal jobs. Lock order: the
- * registry monitor, the registration monitor, the operation lock, then the commands monitor.
+ * registry monitor, the registration monitor, the operation lock, then the commands' send lock.
  */
 final class ActiveJobAttempt {
 

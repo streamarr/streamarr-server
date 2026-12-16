@@ -62,10 +62,6 @@ final class JobAttempts {
   // send. The drain skips it, so a send overtaken by a drain rolls back at the membership check.
   Optional<ActiveJobAttempt> start(
       JobAttemptRoute route, VariantJob job, VariantDispatch dispatch) {
-    if (!Thread.holdsLock(route)) {
-      throw new IllegalStateException("Starting a job attempt requires the registration monitor");
-    }
-
     var attempt = new ActiveJobAttempt(route, job, dispatch);
     var started = false;
     try {

@@ -250,15 +250,12 @@ final class WorkerProbes {
               return null;
             });
 
-    synchronized (worker.commands) {
-      var attemptId = fromProto(pending.request().getProbeAttemptId());
-      // An admitted report still holds its unit but has ended execution on the worker.
-      if (!worker.probes.awaitingCancellation(attemptId, pending)) {
-        return;
-      }
-
-      worker.commands.cancelProbe(pending.request().getProbeAttemptId(), reason);
-    }
+    var attemptId = fromProto(pending.request().getProbeAttemptId());
+    // An admitted report still holds its unit but has ended execution on the worker.
+    worker.commands.cancelProbeIfAwaited(
+        pending.request().getProbeAttemptId(),
+        reason,
+        () -> worker.probes.awaitingCancellation(attemptId, pending));
   }
 
   private void fenceUnresponsiveProbe(WorkerConnection worker, PendingProbe pending) {
