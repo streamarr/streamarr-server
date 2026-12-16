@@ -160,6 +160,8 @@ import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -7641,6 +7643,25 @@ class HlsStreamingServiceTest {
     assertThat(transcodeExecutor.terminalFailure(sessionId)).isEmpty();
   }
 
+  @Test
+  @DisplayName(
+      "Should throw the stop failure with the deletion failure suppressed when destroying a session"
+          + " fails at both")
+  void shouldThrowTheStopFailureWithTheDeletionFailureSuppressedWhenDestroyFailsAtBoth() {
+    segmentStore = new DeletionFailingSegmentStore();
+    service = serviceWith(transcodeExecutor, runtimeRegistry);
+    var sessionId =
+        createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions()).getSessionId();
+    transcodeExecutor.failOnStop(sessionId);
+
+    var destroyFailure = catchThrowable(() -> service.destroySession(sessionId));
+
+    assertThat(destroyFailure).hasMessage("Simulated stop failure for session: " + sessionId);
+    assertThat(destroyFailure.getSuppressed())
+        .extracting(Throwable::getMessage)
+        .containsExactly("Simulated segment deletion failure");
+  }
+
   @ParameterizedTest
   @CsvSource({"0, no_free_worker_slot", "1, no_free_configured_transcode_slot"})
   @DisplayName(
@@ -8246,6 +8267,31 @@ class HlsStreamingServiceTest {
                     .isInstanceOf(TranscodeException.class)
                     .hasMessage("Simulated rollback cleanup failure"));
     assertStartupRolledBack(failingExecutor);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep every cleanup failure when stopping and deleting a failed startup both fail")
+  void shouldKeepEveryCleanupFailureWhenStoppingAndDeletingAFailedStartupBothFail() {
+    segmentStore = new DeletionFailingSegmentStore();
+    var failingExecutor = new FailingStartupTranscodeExecutor(segmentStore);
+    failingExecutor.failOnStop();
+    service = serviceWith(failingExecutor, runtimeRegistry);
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .options(defaultOptions())
+            .build();
+
+    var startupFailure = catchThrowable(() -> service.createSession(command));
+
+    assertThat(startupFailure).hasMessage("Simulated transcode startup failure");
+    assertThat(startupFailure.getSuppressed())
+        .extracting(Throwable::getMessage)
+        .containsExactly(
+            "Simulated rollback cleanup failure", "Simulated segment deletion failure");
+    // The last cleanup step ran too: it released the stream ID, so the next start can fail anew.
+    assertThatThrownBy(() -> service.createSession(command))
+        .hasMessage("Simulated transcode startup failure");
   }
 
   @Test
@@ -9319,6 +9365,15 @@ class HlsStreamingServiceTest {
               .executionTarget(ExecutionTargetId.LOCAL)
               .build());
       throw new IllegalStateException("Simulated registry save failure");
+    }
+  }
+
+  private static final class DeletionFailingSegmentStore extends FakeSegmentStore {
+
+    @Override
+    public void deleteSession(UUID sessionId) {
+      throw new UncheckedIOException(
+          "Simulated segment deletion failure", new IOException("The segment folder is read-only"));
     }
   }
 
