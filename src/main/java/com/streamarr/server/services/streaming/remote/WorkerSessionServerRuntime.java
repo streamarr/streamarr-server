@@ -44,10 +44,6 @@ final class WorkerSessionServerRuntime {
     }
   }
 
-  synchronized boolean isStarted() {
-    return server != null;
-  }
-
   synchronized Server server() {
     if (server == null) {
       throw new IllegalStateException("Worker session server is not started");

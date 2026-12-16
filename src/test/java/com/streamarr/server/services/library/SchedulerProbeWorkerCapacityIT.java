@@ -54,6 +54,8 @@ import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.streaming.remote.ProbeDispatch;
 import com.streamarr.server.services.streaming.remote.ProbeRefusal;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.transcode.v1.MediaSourceRef;
@@ -105,6 +107,11 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
       UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
   // More threads than any test has probes, so only the workers' probe capacity limits the picks.
   private static final int THREADS_BEYOND_PROBE_CAPACITY = 32;
+
+  private static final WorkerSessionServerConfiguration CONFIGURATION =
+      serverConfigurationBuilder().build();
+
+  private final WorkerSessionServer server = new WorkerSessionServer(CONFIGURATION);
 
   @TempDir Path sourceRoot;
 
@@ -282,14 +289,15 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     var request = request(createMediaFile("crowded.mkv"));
     scheduling.request(request);
 
-    try (var server =
-        WorkerSessionServer.builder()
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(CONFIGURATION)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build()) {
-      server.start();
+      sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
               .port(server.port())
@@ -298,7 +306,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
               .backgroundProbeCapacity(1)
               .build()) {
         var client =
-            startScheduler(new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, sourceRoot));
+            startScheduler(new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot));
         var dispatched = worker.nextResponse(WORKER_WAIT).getStartProbe().getRequest();
 
         worker.report(
@@ -340,9 +348,9 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     List.of(first, next).forEach(scheduling::request);
     var meterRegistry = new SimpleMeterRegistry();
 
-    try (var server = startedServer(meterRegistry);
+    try (var sessions = startedSessions(meterRegistry);
         var worker = probeWorker(server).backgroundProbeCapacity(1).build()) {
-      var client = startSchedulerPickingFrom(server);
+      var client = startSchedulerPickingFrom(sessions);
       var running = worker.nextResponse(WORKER_WAIT).getStartProbe().getRequest();
       assertThat(running.getSource().getRelativeKey()).isEqualTo("first.mkv");
       assertThat(client.getScheduledExecution(instanceOf(next)))
@@ -387,14 +395,14 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     requests.forEach(scheduling::request);
     var meterRegistry = new SimpleMeterRegistry();
 
-    try (var server = startedServer(meterRegistry);
+    try (var sessions = startedSessions(meterRegistry);
         var three = probeWorker(server).backgroundProbeCapacity(3).build();
         var five =
             probeWorker(server).workerId(OTHER_WORKER_ID).backgroundProbeCapacity(5).build()) {
-      startSchedulerPickingFrom(server);
+      startSchedulerPickingFrom(sessions);
       var onThree = startedProbes(three, 3);
       startedProbes(five, 5);
-      assertThat(server.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT).runningProbes())
+      assertThat(sessions.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT).runningProbes())
           .isEqualTo(8);
 
       three.report(invalidMedia(onThree.getFirst()));
@@ -423,7 +431,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     requests.forEach(scheduling::request);
     var meterRegistry = new SimpleMeterRegistry();
 
-    try (var server = startedServer(meterRegistry);
+    try (var sessions = startedSessions(meterRegistry);
         var worker = probeWorker(server).backgroundProbeCapacity(1).build()) {
       var packetScan =
           ProbeRequest.newBuilder()
@@ -435,15 +443,15 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
                       .setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID))
                       .setRelativeKey("scanned.mkv"))
               .build();
-      assertThat(server.dispatchProbe(packetScan)).isInstanceOf(ProbeDispatch.Dispatched.class);
+      assertThat(sessions.dispatchProbe(packetScan)).isInstanceOf(ProbeDispatch.Dispatched.class);
       assertThat(worker.nextResponse(WORKER_WAIT).getStartProbe().getRequest())
           .isEqualTo(packetScan);
 
-      startSchedulerPickingFrom(server);
+      startSchedulerPickingFrom(sessions);
       var probe = worker.nextResponse(WORKER_WAIT).getStartProbe().getRequest();
 
       assertThat(probe.getScanKeyframePackets()).isFalse();
-      assertThat(server.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT))
+      assertThat(sessions.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT))
           .as("The probe and the keyframe packet scan run at once in their own units")
           .returns(1, ProbeCapacity::runningProbes)
           .returns(1, ProbeCapacity::runningKeyframePacketScans);
@@ -475,11 +483,11 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     scheduling.request(request);
     var meterRegistry = new SimpleMeterRegistry();
 
-    try (var server = startedServer(meterRegistry);
+    try (var sessions = startedSessions(meterRegistry);
         var first = probeWorker(server).backgroundProbeCapacity(1).build();
         var second =
             probeWorker(server).workerId(OTHER_WORKER_ID).backgroundProbeCapacity(0).build()) {
-      var client = startSchedulerPickingFrom(server);
+      var client = startSchedulerPickingFrom(sessions);
       var refused = first.nextResponse(WORKER_WAIT).getStartProbe().getRequest();
       // The first worker lowered its capacity while the server sent the probe.
       first.changeProbeCapacities(0, 1);
@@ -504,7 +512,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
               });
       assertThat(reader.find(request.mediaFileId())).isEmpty();
       // Only both changes together report a background probe capacity of two.
-      awaitProbeCapacity(server, 2);
+      awaitProbeCapacity(sessions, 2);
       advanceClock(probeScheduling.busyWorkerRetryDelay());
       assertThat(second.nextResponse(WORKER_WAIT).getStartProbe().getRequest().getSource())
           .returns("refused.mkv", MediaSourceRef::getRelativeKey);
@@ -522,10 +530,10 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     scheduling.request(request);
     var meterRegistry = new SimpleMeterRegistry();
 
-    try (var server = startedServer(meterRegistry);
+    try (var sessions = startedSessions(meterRegistry);
         var worker = probeWorker(server).backgroundProbeCapacity(2).build()) {
       var polls = new Semaphore(0);
-      startSchedulerPickingFrom(server, polls);
+      startSchedulerPickingFrom(sessions, polls);
       var running = worker.nextResponse(WORKER_WAIT).getStartProbe().getRequest();
 
       scheduling.requestAheadOfQueuedProbes(request);
@@ -557,10 +565,10 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     scheduling.requestAheadOfQueuedProbes(request(createMediaFile("playback.mkv")));
     var meterRegistry = new SimpleMeterRegistry();
 
-    try (var server = startedServer(meterRegistry);
+    try (var sessions = startedSessions(meterRegistry);
         var worker = probeWorker(server).backgroundProbeCapacity(1).build()) {
       var polls = new Semaphore(0);
-      startSchedulerPickingFrom(server, polls);
+      startSchedulerPickingFrom(sessions, polls);
       var started = startedProbes(worker, 2);
       awaitCompletedPoll(polls);
 
@@ -588,9 +596,9 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     scheduling.request(request);
     var meterRegistry = new SimpleMeterRegistry();
 
-    try (var server = startedServer(meterRegistry)) {
+    try (var sessions = startedSessions(meterRegistry)) {
       var polls = new Semaphore(0);
-      var client = startSchedulerPickingFrom(server, polls);
+      var client = startSchedulerPickingFrom(sessions, polls);
       awaitCompletedPoll(polls);
       assertProbePendingWithoutFailure(client, request);
 
@@ -620,16 +628,16 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     scheduling.request(request);
     var meterRegistry = new SimpleMeterRegistry();
 
-    try (var server = startedServer(meterRegistry);
+    try (var sessions = startedSessions(meterRegistry);
         var worker = probeWorker(server).backgroundProbeCapacity(0).build()) {
       var polls = new Semaphore(0);
-      var client = startSchedulerPickingFrom(server, polls);
+      var client = startSchedulerPickingFrom(sessions, polls);
       awaitCompletedPoll(polls);
       assertProbePendingWithoutFailure(client, request);
       assertThat(worker.hasNoResponse()).as("The worker received no probe").isTrue();
 
       worker.changeProbeCapacities(1, 1);
-      awaitProbeCapacity(server, 1);
+      awaitProbeCapacity(sessions, 1);
 
       assertThat(
               worker
@@ -656,12 +664,12 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
 
   // The worker's capacity change arrives on its session with no signal to the test, so the test
   // waits until the server reports the new capacity, then polls once.
-  private void awaitProbeCapacity(WorkerSessionServer server, int advertised) {
+  private void awaitProbeCapacity(WorkerSessions sessions, int advertised) {
     await()
         .atMost(WORKER_WAIT)
         .until(
             () ->
-                server
+                sessions
                         .probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT)
                         .backgroundProbeCapacity()
                     == advertised);
@@ -693,12 +701,12 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
       scheduling.request(request(createMediaFile("held-" + index + ".mkv")));
     }
 
-    try (var server = startedServer(new SimpleMeterRegistry());
+    try (var sessions = startedSessions(new SimpleMeterRegistry());
         var worker = probeWorker(server).backgroundProbeCapacity(probeCapacity).build()) {
-      startSchedulerPickingFrom(server);
+      startSchedulerPickingFrom(sessions);
       var held = startedProbes(worker, probeCapacity);
 
-      assertThat(server.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT).runningProbes())
+      assertThat(sessions.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT).runningProbes())
           .as("Every probe reached the worker while the others waited for their results")
           .isEqualTo(probeCapacity);
       assertThat(pool.getHikariPoolMXBean().getActiveConnections())
@@ -721,14 +729,15 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
         List.of(request(createMediaFile("first.mkv")), request(createMediaFile("second.mkv")));
     requests.forEach(scheduling::request);
 
-    try (var server =
-        WorkerSessionServer.builder()
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(CONFIGURATION)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build()) {
-      server.start();
+      sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
               .port(server.port())
@@ -737,7 +746,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
               .backgroundProbeCapacity(1)
               .build()) {
         var client =
-            startScheduler(new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, sourceRoot));
+            startScheduler(new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot));
         var held = worker.nextResponse(WORKER_WAIT).getStartProbe().getRequest();
 
         scenario.run(
@@ -752,17 +761,17 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     }
   }
 
-  private static WorkerSessionServer startedServer(SimpleMeterRegistry meterRegistry)
-      throws IOException {
-    var server =
-        WorkerSessionServer.builder()
+  private WorkerSessions startedSessions(SimpleMeterRegistry meterRegistry) throws IOException {
+    var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(CONFIGURATION)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(meterRegistry)
             .build();
-    server.start();
-    return server;
+    sessions.start();
+    return sessions;
   }
 
   private static LoopbackProbeWorker.LoopbackProbeWorkerBuilder probeWorker(
@@ -797,20 +806,20 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
   }
 
   // The scheduler picks no more probes than the free probe capacity of the server's workers.
-  private SchedulerClient startSchedulerPickingFrom(WorkerSessionServer server) {
-    return startSchedulerPickingFrom(server, new Semaphore(0));
+  private SchedulerClient startSchedulerPickingFrom(WorkerSessions sessions) {
+    return startSchedulerPickingFrom(sessions, new Semaphore(0));
   }
 
   // Each poll's read of the probe capacity releases one permit of polls.
-  private SchedulerClient startSchedulerPickingFrom(WorkerSessionServer server, Semaphore polls) {
+  private SchedulerClient startSchedulerPickingFrom(WorkerSessions sessions, Semaphore polls) {
     ProbeCapacitySource capacity =
         () -> {
-          var workers = server.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT);
+          var workers = sessions.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT);
           polls.release();
           return workers;
         };
     return startScheduler(
-        new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, sourceRoot),
+        new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot),
         customizer(capacity, THREADS_BEYOND_PROBE_CAPACITY),
         THREADS_BEYOND_PROBE_CAPACITY);
   }

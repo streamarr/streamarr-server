@@ -56,18 +56,20 @@ class LoopbackWorkerSessionIT {
   void shouldReleaseStartupResourcesWhenWorkerListenerFailsToBind() throws Exception {
     try (var occupied = new ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))) {
       var listeners = serverConfigurationBuilder().port(occupied.getLocalPort()).build();
-      try (var server =
-          WorkerSessionServer.builder()
+      var server = new WorkerSessionServer(listeners);
+      try (var sessions =
+          WorkerSessions.builder()
               .eventPublisher(new CapturingEventPublisher())
               .configuration(listeners)
+              .listener(server)
               .segmentStore(new FakeSegmentStore())
               .meterRegistry(new SimpleMeterRegistry())
               .build()) {
-        assertThatThrownBy(server::start).isInstanceOf(IOException.class);
+        assertThatThrownBy(sessions::start).isInstanceOf(IOException.class);
         assertThatThrownBy(server::port).isInstanceOf(IllegalStateException.class);
         occupied.close();
 
-        server.start();
+        sessions.start();
 
         assertThat(server.port()).isPositive();
       }
@@ -78,21 +80,23 @@ class LoopbackWorkerSessionIT {
   @DisplayName("Should accept a plaintext worker when connecting through loopback")
   void shouldAcceptPlaintextWorkerWhenConnectingThroughLoopback() throws Exception {
     var listeners = serverConfigurationBuilder().build();
-    try (var server =
-        WorkerSessionServer.builder()
+    var server = new WorkerSessionServer(listeners);
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
             .configuration(listeners)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build()) {
-      server.start();
+      sessions.start();
       var channel = plaintextChannel(server.port());
       try {
         var accepted = register(channel).get(5, TimeUnit.SECONDS);
 
         assertThat(server.port()).isPositive();
         assertThat(accepted.hasSessionAccepted()).isTrue();
-        assertThat(server.availableSlots(SOURCE_ID)).isEqualTo(1);
+        assertThat(sessions.availableSlots(SOURCE_ID)).isEqualTo(1);
       } finally {
         channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
       }
@@ -103,14 +107,16 @@ class LoopbackWorkerSessionIT {
   @DisplayName("Should replace the old session and abandon its jobs when a worker id reconnects")
   void shouldReplaceOldSessionAndAbandonItsJobsWhenWorkerIdReconnects() throws Exception {
     var listeners = serverConfigurationBuilder().build();
-    try (var server =
-        WorkerSessionServer.builder()
+    var server = new WorkerSessionServer(listeners);
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
             .configuration(listeners)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build()) {
-      server.start();
+      sessions.start();
       var plaintext = plaintextChannel(server.port());
       var replacementChannel = plaintextChannel(server.port());
       try {
@@ -126,8 +132,8 @@ class LoopbackWorkerSessionIT {
                 .setSource(MediaSourceRef.newBuilder().setSourceNamespaceId(toProto(SOURCE_ID)))
                 .setVariant(VariantSpec.newBuilder().setVariantLabel("720p"))
                 .build();
-        assertThat(server.dispatch(job, Optional.empty())).isPresent();
-        assertThat(server.isRunning(streamId, "720p")).isTrue();
+        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.isRunning(streamId, "720p")).isTrue();
 
         var replacement = register(replacementChannel).get(5, TimeUnit.SECONDS);
 
@@ -139,10 +145,10 @@ class LoopbackWorkerSessionIT {
                 StatusRuntimeException.class,
                 failure ->
                     assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.ABORTED));
-        assertThat(server.isRunning(streamId, "720p")).isFalse();
-        assertThat(server.availableSlots(SOURCE_ID)).isEqualTo(1);
+        assertThat(sessions.isRunning(streamId, "720p")).isFalse();
+        assertThat(sessions.availableSlots(SOURCE_ID)).isEqualTo(1);
         firstChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
-        assertThat(server.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
       } finally {
         plaintext.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
         replacementChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
@@ -160,14 +166,16 @@ class LoopbackWorkerSessionIT {
             .toList();
     assertThat(addresses).as("This network test needs a non-loopback interface").isNotEmpty();
     var listeners = serverConfigurationBuilder().build();
-    try (var server =
-        WorkerSessionServer.builder()
+    var server = new WorkerSessionServer(listeners);
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
             .configuration(listeners)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build()) {
-      server.start();
+      sessions.start();
       for (var address : addresses) {
         try (var socket = new Socket()) {
           var destination = new InetSocketAddress(address, server.port());
@@ -190,14 +198,16 @@ class LoopbackWorkerSessionIT {
     assertThat(addresses).as("This network test needs a non-loopback interface").isNotEmpty();
     var address = addresses.getFirst();
     var configuration = serverConfigurationBuilder().address(address.getHostAddress()).build();
-    try (var server =
-        WorkerSessionServer.builder()
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
             .configuration(configuration)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build()) {
-      server.start();
+      sessions.start();
       var headers = new Metadata();
       headers.put(WorkerIdentityMetadata.WORKER_ID, WORKER_ID.toString());
       var channel =
@@ -209,7 +219,7 @@ class LoopbackWorkerSessionIT {
         var accepted = register(channel).get(5, TimeUnit.SECONDS);
 
         assertThat(accepted.hasSessionAccepted()).isTrue();
-        assertThat(server.availableSlots(SOURCE_ID)).isEqualTo(1);
+        assertThat(sessions.availableSlots(SOURCE_ID)).isEqualTo(1);
       } finally {
         channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
       }
@@ -223,14 +233,16 @@ class LoopbackWorkerSessionIT {
   void shouldRejectMissingOrMalformedIdentityWhenConnectingThroughLoopback(String claimedIdentity)
       throws Exception {
     var listeners = serverConfigurationBuilder().build();
-    try (var server =
-        WorkerSessionServer.builder()
+    var server = new WorkerSessionServer(listeners);
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
             .configuration(listeners)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build()) {
-      server.start();
+      sessions.start();
       var channel = plaintextChannel(server.port(), Optional.ofNullable(claimedIdentity));
       try {
         var response = register(channel);
@@ -242,7 +254,7 @@ class LoopbackWorkerSessionIT {
                 failure ->
                     assertThat(failure.getStatus().getCode())
                         .isEqualTo(Status.Code.UNAUTHENTICATED));
-        assertThat(server.availableSlots(SOURCE_ID)).isZero();
+        assertThat(sessions.availableSlots(SOURCE_ID)).isZero();
       } finally {
         channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
       }

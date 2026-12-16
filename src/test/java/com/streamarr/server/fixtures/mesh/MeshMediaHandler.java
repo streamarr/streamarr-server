@@ -13,7 +13,7 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
-import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.ProbeRequest;
@@ -40,7 +40,7 @@ final class MeshMediaHandler implements HttpHandler {
       new MediaSegmentTimeline.PlainGrid(Duration.ofMillis(10_005), Duration.ofSeconds(2));
   private static final Path FIXTURE_SOURCE_ROOT = Path.of("/media");
 
-  private final WorkerSessionServer server;
+  private final WorkerSessions sessions;
   private final MeshSegmentStore segments;
 
   @Override
@@ -71,7 +71,7 @@ final class MeshMediaHandler implements HttpHandler {
                     .setSourceNamespaceId(toProto(MeshValidationServer.SOURCE_ID))
                     .setRelativeKey("mesh-fixture.mkv"))
             .build();
-    var result = dispatched(server.dispatchProbe(request)).get(10, TimeUnit.SECONDS).getResult();
+    var result = dispatched(sessions.dispatchProbe(request)).get(10, TimeUnit.SECONDS).getResult();
     var media = result.getMedia();
     if (!Arrays.asList(media.getContainer().getFormat().split(",")).contains("mp4")
         || media.getStreamsList().stream().noneMatch(this::isFixtureVideo)) {
@@ -91,7 +91,7 @@ final class MeshMediaHandler implements HttpHandler {
   private byte[] transcode() throws Exception {
     var sessionId = UUID.randomUUID();
     var executor =
-        new RemoteTranscodeExecutor(server, MeshValidationServer.SOURCE_ID, FIXTURE_SOURCE_ROOT);
+        new RemoteTranscodeExecutor(sessions, MeshValidationServer.SOURCE_ID, FIXTURE_SOURCE_ROOT);
     executor.start(
         TranscodeRequest.builder()
             .sessionId(sessionId)

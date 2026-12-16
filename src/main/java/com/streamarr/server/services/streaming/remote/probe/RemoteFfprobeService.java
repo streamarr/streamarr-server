@@ -16,7 +16,7 @@ import com.streamarr.server.exceptions.ProbeWorkersBusyException;
 import com.streamarr.server.services.streaming.FfprobeService;
 import com.streamarr.server.services.streaming.remote.ProbeDispatch;
 import com.streamarr.server.services.streaming.remote.ProbeRefusal;
-import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteMediaSourceMapper;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeRequest;
@@ -28,14 +28,14 @@ import java.util.function.Function;
 
 public final class RemoteFfprobeService implements FfprobeService {
 
-  private final WorkerSessionServer server;
+  private final WorkerSessions sessions;
   private final UUID sourceNamespaceId;
   private final RemoteMediaSourceMapper sourceMapper;
   private final RemoteProbeResultMapper resultMapper = new RemoteProbeResultMapper();
   private final RemoteBitrateScanChunkMapper chunkMapper = new RemoteBitrateScanChunkMapper();
 
-  public RemoteFfprobeService(WorkerSessionServer server, UUID sourceNamespaceId, Path sourceRoot) {
-    this.server = server;
+  public RemoteFfprobeService(WorkerSessions sessions, UUID sourceNamespaceId, Path sourceRoot) {
+    this.sessions = sessions;
     this.sourceNamespaceId = sourceNamespaceId;
     this.sourceMapper = new RemoteMediaSourceMapper(sourceNamespaceId, sourceRoot);
   }
@@ -49,7 +49,7 @@ public final class RemoteFfprobeService implements FfprobeService {
 
   /** Serves {@link com.streamarr.server.services.streaming.ProbeWorkers}. */
   public boolean hasCompatibleWorker(int probeVersion) {
-    return server.hasProbeWorker(sourceNamespaceId, probeVersion);
+    return sessions.hasProbeWorker(sourceNamespaceId, probeVersion);
   }
 
   /**
@@ -97,7 +97,7 @@ public final class RemoteFfprobeService implements FfprobeService {
   }
 
   private <T> T dispatch(ProbeRequest request, Function<ProbeAttemptReport, T> mapper) {
-    var dispatch = server.dispatchProbe(request);
+    var dispatch = sessions.dispatchProbe(request);
     var pending =
         switch (dispatch) {
           case ProbeDispatch.Dispatched(var result) -> result;

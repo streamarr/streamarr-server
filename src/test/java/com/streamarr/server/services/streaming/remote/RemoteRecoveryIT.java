@@ -69,6 +69,8 @@ class RemoteRecoveryIT {
   // The test's two-minute timeout stops a slow start before this bound runs out, as it did when
   // the workers started one after the other.
   private static final Duration WORKER_START_BOUND = Duration.ofMinutes(2);
+  private static final WorkerSessionServerConfiguration CONFIGURATION =
+      serverConfigurationBuilder().address("127.0.0.1").build();
 
   @TempDir Path tempDir;
 
@@ -81,6 +83,7 @@ class RemoteRecoveryIT {
   private static LocalSegmentStore sharedSegmentStore;
   private static MeterRegistry sharedMeterRegistry;
   private static WorkerSessionServer sharedServer;
+  private static WorkerSessions sharedSessions;
   private static WorkerContainerFixture sharedWorker;
 
   // Teardown stops this test's stream session on the shared server, so a job that the test leaves
@@ -92,8 +95,9 @@ class RemoteRecoveryIT {
     sharedMediaRoot = Files.createDirectory(sharedTempDir.resolve("media"));
     sharedSegmentStore = new LocalSegmentStore(sharedTempDir.resolve("server-segments"));
     sharedMeterRegistry = new SimpleMeterRegistry();
-    sharedServer = server(sharedSegmentStore, sharedMeterRegistry);
-    sharedServer.start();
+    sharedServer = new WorkerSessionServer(CONFIGURATION);
+    sharedSessions = sessions(sharedServer, sharedSegmentStore, sharedMeterRegistry);
+    sharedSessions.start();
     sharedWorker = workerBuilder(sharedServer, sharedMediaRoot).build();
     sharedWorker.start();
   }
@@ -104,15 +108,15 @@ class RemoteRecoveryIT {
       sharedWorker.close();
     }
 
-    if (sharedServer != null) {
-      sharedServer.close();
+    if (sharedSessions != null) {
+      sharedSessions.close();
     }
   }
 
   @AfterEach
   void stopSharedStreamSession() {
     if (sharedStreamSessionId != null) {
-      sharedServer.stopStreamSession(sharedStreamSessionId);
+      sharedSessions.stopStreamSession(sharedStreamSessionId);
     }
   }
 
@@ -126,15 +130,16 @@ class RemoteRecoveryIT {
     var segmentStore = new LocalSegmentStore(tempDir.resolve("server-segments"));
     var streamSessionId = UUID.randomUUID();
 
-    try (var server = server(segmentStore)) {
-      server.start();
-      var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server, segmentStore)) {
+      sessions.start();
+      var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
       var rig =
           recoveryRig(
               RecoveryRigConfiguration.builder()
                   .initialAttempt(initialAttempt(streamSessionId, mediaFile, TranscodeMode.REMUX))
                   .segmentStore(segmentStore)
-                  .heldRequests(server.heldSegmentRequests())
+                  .heldRequests(sessions.heldSegmentRequests())
                   .executor(executor)
                   .build());
 
@@ -144,7 +149,7 @@ class RemoteRecoveryIT {
         rig.session().setHandle(handle);
         await()
             .atMost(5, TimeUnit.SECONDS)
-            .until(() -> !server.isRunning(streamSessionId, StreamSession.defaultVariant()));
+            .until(() -> !sessions.isRunning(streamSessionId, StreamSession.defaultVariant()));
       }
 
       try (var healthyWorker =
@@ -156,7 +161,7 @@ class RemoteRecoveryIT {
             .atMost(5, TimeUnit.SECONDS)
             .until(
                 () ->
-                    !server
+                    !sessions
                         .eligibleWorkers(
                             SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty())
                         .isEmpty());
@@ -186,13 +191,14 @@ class RemoteRecoveryIT {
     var streamSessionId = UUID.randomUUID();
     var mediaFile =
         Files.writeString(sharedMediaRoot.resolve(streamSessionId + ".mkv"), "test media");
-    var executor = new RemoteTranscodeExecutor(sharedServer, SOURCE_NAMESPACE_ID, sharedMediaRoot);
+    var executor =
+        new RemoteTranscodeExecutor(sharedSessions, SOURCE_NAMESPACE_ID, sharedMediaRoot);
     var rig =
         recoveryRig(
             RecoveryRigConfiguration.builder()
                 .initialAttempt(initialAttempt(streamSessionId, mediaFile, TranscodeMode.REMUX))
                 .segmentStore(sharedSegmentStore)
-                .heldRequests(sharedServer.heldSegmentRequests())
+                .heldRequests(sharedSessions.heldSegmentRequests())
                 .executor(executor)
                 .build());
     prepareSharedWorker(streamSessionId, "exit 73\n");
@@ -201,7 +207,7 @@ class RemoteRecoveryIT {
     rig.session().setHandle(handle);
     await()
         .atMost(5, TimeUnit.SECONDS)
-        .until(() -> !sharedServer.isRunning(streamSessionId, StreamSession.defaultVariant()));
+        .until(() -> !sharedSessions.isRunning(streamSessionId, StreamSession.defaultVariant()));
 
     var delivery =
         rig.coordinator().deliver(streamSessionId, StreamSession.defaultVariant(), "segment0.m4s");
@@ -229,9 +235,10 @@ class RemoteRecoveryIT {
             RecoveryRigConfiguration.builder()
                 .initialAttempt(initialAttempt)
                 .segmentStore(sharedSegmentStore)
-                .heldRequests(sharedServer.heldSegmentRequests())
+                .heldRequests(sharedSessions.heldSegmentRequests())
                 .executor(
-                    new RemoteTranscodeExecutor(sharedServer, SOURCE_NAMESPACE_ID, sharedMediaRoot))
+                    new RemoteTranscodeExecutor(
+                        sharedSessions, SOURCE_NAMESPACE_ID, sharedMediaRoot))
                 .build());
     var worker =
         prepareSharedWorker(
@@ -291,18 +298,19 @@ class RemoteRecoveryIT {
         killableThenReplacedScript(
             initialAttempt.attemptId(), RecordedStream.REPLACEMENT_WITH_DIFFERING_INITIALIZATION);
 
-    try (var server = server(segmentStore, meterRegistry);
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server, segmentStore, meterRegistry);
         var firstWorker = workerBuilder(server, mediaRoot).ffmpegScript(script).build();
         var secondWorker = workerBuilder(server, mediaRoot).ffmpegScript(script).build()) {
-      server.start();
+      sessions.start();
       startTogether(firstWorker, secondWorker);
       var rig =
           recoveryRig(
               RecoveryRigConfiguration.builder()
                   .initialAttempt(initialAttempt)
                   .segmentStore(segmentStore)
-                  .heldRequests(server.heldSegmentRequests())
-                  .executor(new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot))
+                  .heldRequests(sessions.heldSegmentRequests())
+                  .executor(new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot))
                   .build());
       startThenKillInitialAttempt(rig, List.of(firstWorker, secondWorker));
       var storedMedia =
@@ -350,7 +358,7 @@ class RemoteRecoveryIT {
     sharedStreamSessionId = streamSessionId;
     await()
         .atMost(10, TimeUnit.SECONDS)
-        .until(() -> sharedServer.availableSlots(SOURCE_NAMESPACE_ID) == 1);
+        .until(() -> sharedSessions.availableSlots(SOURCE_NAMESPACE_ID) == 1);
     sharedWorker.replaceFfmpegScript(ffmpegScript);
     return sharedWorker;
   }
@@ -443,15 +451,17 @@ class RemoteRecoveryIT {
     return new RecoveryRig(rig.coordinator(), session, configuration);
   }
 
-  private WorkerSessionServer server(LocalSegmentStore segmentStore) {
-    return server(segmentStore, new SimpleMeterRegistry());
+  private static WorkerSessions sessions(
+      WorkerSessionServer server, LocalSegmentStore segmentStore) {
+    return sessions(server, segmentStore, new SimpleMeterRegistry());
   }
 
-  private static WorkerSessionServer server(
-      LocalSegmentStore segmentStore, MeterRegistry meterRegistry) {
-    return WorkerSessionServer.builder()
+  private static WorkerSessions sessions(
+      WorkerSessionServer server, LocalSegmentStore segmentStore, MeterRegistry meterRegistry) {
+    return WorkerSessions.builder()
         .eventPublisher(new CapturingEventPublisher())
-        .configuration(serverConfigurationBuilder().address("127.0.0.1").build())
+        .configuration(CONFIGURATION)
+        .listener(server)
         .segmentStore(segmentStore)
         .meterRegistry(meterRegistry)
         .build();
@@ -460,7 +470,7 @@ class RemoteRecoveryIT {
   private static WorkerContainerFixture.WorkerContainerFixtureBuilder workerBuilder(
       WorkerSessionServer server, Path mediaRoot) {
     return WorkerContainerFixture.builder()
-        .workerSessions(server)
+        .server(server)
         .sourceNamespaceId(SOURCE_NAMESPACE_ID)
         .sourceRoot(mediaRoot);
   }

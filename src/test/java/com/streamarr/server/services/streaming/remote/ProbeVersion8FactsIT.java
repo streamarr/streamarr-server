@@ -121,14 +121,17 @@ class ProbeVersion8FactsIT extends AbstractIntegrationTest {
   }
 
   private ProbeOutcome.Success probeWithWorker(ProbeMediaInfo.Builder media) throws Exception {
-    try (var server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build()) {
-      server.start();
+      sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
               .port(server.port())
@@ -136,7 +139,7 @@ class ProbeVersion8FactsIT extends AbstractIntegrationTest {
               .availableSlots(1)
               .backgroundProbeCapacity(1)
               .build()) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request =
             ProbeExecutionRequest.builder()
                 .sourcePath(directory.resolve("movie.mkv"))

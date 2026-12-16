@@ -128,6 +128,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
   private static Path mediaRoot;
   private static LocalSegmentStore segmentStore;
   private static WorkerSessionServer server;
+  private static WorkerSessions sessions;
   private static WorkerContainerFixture worker;
 
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
@@ -142,24 +143,27 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
   static void startServerAndWorker() throws IOException {
     mediaRoot = Files.createDirectory(tempDir.resolve("media"));
     segmentStore = new LocalSegmentStore(tempDir.resolve("server-segments"));
-    server =
-        WorkerSessionServer.builder()
-            .eventPublisher(new CapturingEventPublisher())
-            .configuration(
-                serverConfigurationBuilder()
-                    .address("127.0.0.1")
-                    .probeReportLimits(
-                        ProbeReportLimits.builder()
-                            .resultLengthLimitBytes(RESULT_LENGTH_LIMIT_BYTES)
-                            .build())
+    var configuration =
+        serverConfigurationBuilder()
+            .address("127.0.0.1")
+            .probeReportLimits(
+                ProbeReportLimits.builder()
+                    .resultLengthLimitBytes(RESULT_LENGTH_LIMIT_BYTES)
                     .build())
+            .build();
+    server = new WorkerSessionServer(configuration);
+    sessions =
+        WorkerSessions.builder()
+            .eventPublisher(new CapturingEventPublisher())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(segmentStore)
             .meterRegistry(new SimpleMeterRegistry())
             .build();
-    server.start();
+    sessions.start();
     worker =
         WorkerContainerFixture.builder()
-            .workerSessions(server)
+            .server(server)
             .sourceNamespaceId(SOURCE_NAMESPACE_ID)
             .sourceRoot(mediaRoot)
             .availableSlots(WORKER_SLOTS)
@@ -173,8 +177,8 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
       worker.close();
     }
 
-    if (server != null) {
-      server.close();
+    if (sessions != null) {
+      sessions.close();
     }
   }
 
@@ -189,12 +193,12 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
         .atMost(Duration.ofSeconds(10))
         .until(
             () ->
-                server.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT).runningProbes()
+                sessions.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT).runningProbes()
                     == 0);
-    assertThat(server.hasConnectedWorker(SOURCE_NAMESPACE_ID))
+    assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID))
         .as("the shared worker kept its session through the earlier tests")
         .isTrue();
-    assertThat(server.availableSlots(SOURCE_NAMESPACE_ID))
+    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID))
         .as("the shared worker's free slots after the earlier tests")
         .isEqualTo(WORKER_SLOTS);
   }
@@ -215,7 +219,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     assertThat(chapters)
         .extracting(chapter -> chapter.get("title"))
         .containsExactlyElementsOf(CHAPTER_TITLES);
-    var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
     for (var chapter : chapters) {
       var startSeconds = (Double) chapter.get("startSeconds");
       var seek = encodeRequestBuilder(source, outcome.mediaProbe()).mediaSegmentCount(3);
@@ -237,7 +241,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     var clip = worker.generateMedia(directory.resolve("clip.mp4"), shortMedia());
     var playing = worker.generateMedia(directory.resolve("playing.mkv"), longMedia(clip));
     var oversized = worker.generateMedia(directory.resolve("oversized.mkv"), oversizedMedia());
-    var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
     var sessionId = UUID.randomUUID();
     var playingOutcome = probe(playing);
     executor.start(
@@ -261,7 +265,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
       assertThat(executor.isRunning(sessionId, StreamSession.defaultVariant()))
           .as("the job attempt keeps running")
           .isTrue();
-      assertThat(server.hasConnectedWorker(SOURCE_NAMESPACE_ID))
+      assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID))
           .as("the worker keeps its session")
           .isTrue();
     } finally {
@@ -323,7 +327,8 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     var file = createMediaFile(source);
 
     var result =
-        runProbeJob(new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot), file, source);
+        runProbeJob(
+            new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, mediaRoot), file, source);
 
     assertThat(result).isEqualTo(new ProbeExecutionResult.Completed());
     assertThat(reader.find(file.getId()).orElseThrow().outcome())
@@ -364,7 +369,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
             .setPriority(PROBE_PRIORITY_BACKGROUND)
             .setSource(new RemoteMediaSourceMapper(SOURCE_NAMESPACE_ID, mediaRoot).map(source))
             .build();
-    var report = dispatched(server.dispatchProbe(request)).get(30, TimeUnit.SECONDS);
+    var report = dispatched(sessions.dispatchProbe(request)).get(30, TimeUnit.SECONDS);
     var contradictory = report.toBuilder();
     var range =
         contradictory
@@ -417,7 +422,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
   private ProbeExecutionResult replayProbeReport(
       MediaFile file, LoopbackProbeWorker peer, ProbeAttemptReport report) throws Exception {
     var producer =
-        new RemoteFfprobeService(server, RemoteWorkerFixtures.SOURCE_NAMESPACE_ID, mediaRoot);
+        new RemoteFfprobeService(sessions, RemoteWorkerFixtures.SOURCE_NAMESPACE_ID, mediaRoot);
     var source = FilepathCodec.decode(file.getFilepathUri());
     try (var job = BoundedTask.start(() -> runProbeJob(producer, file, source))) {
       var request = peer.nextResponse().getStartProbe().getRequest();
@@ -440,7 +445,8 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     var file = createMediaFile(source);
 
     var result =
-        runProbeJob(new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot), file, source);
+        runProbeJob(
+            new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, mediaRoot), file, source);
 
     assertThat(result).isEqualTo(new ProbeExecutionResult.Completed());
     var stored = reader.find(file.getId()).orElseThrow();
@@ -470,7 +476,8 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     var file = createMediaFile(source);
 
     var result =
-        runProbeJob(new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot), file, source);
+        runProbeJob(
+            new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, mediaRoot), file, source);
 
     assertThat(result).isEqualTo(new ProbeExecutionResult.Completed());
     var stored = reader.find(file.getId()).orElseThrow();
@@ -506,7 +513,8 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     var file = createMediaFile(source);
 
     var result =
-        runProbeJob(new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot), file, source);
+        runProbeJob(
+            new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, mediaRoot), file, source);
 
     assertThat(result).isEqualTo(new ProbeExecutionResult.Completed());
     var stored = reader.find(file.getId()).orElseThrow();
@@ -580,7 +588,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
 
   private static ProbeOutcome.Success probe(Path source) {
     var outcome =
-        new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot)
+        new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, mediaRoot)
             .probe(probeRequest(source));
     assertThat(outcome).isInstanceOf(ProbeOutcome.Success.class);
     return (ProbeOutcome.Success) outcome;

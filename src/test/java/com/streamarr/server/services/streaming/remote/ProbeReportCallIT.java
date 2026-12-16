@@ -43,6 +43,11 @@ class ProbeReportCallIT {
   private static final int KEYFRAMES_OF_LARGE_REPORT = 20_000;
   private static final long WIDEST_KEYFRAME_TIME_DELTA = Long.MIN_VALUE;
 
+  private static final WorkerSessionServerConfiguration CONFIGURATION =
+      serverConfigurationBuilder().build();
+
+  private final WorkerSessionServer server = new WorkerSessionServer(CONFIGURATION);
+
   @Test
   @DisplayName(
       "Should complete the probe with the whole report when a worker sends a report larger than"
@@ -50,11 +55,11 @@ class ProbeReportCallIT {
   void
       shouldCompleteProbeWithWholeReportWhenWorkerSendsReportLargerThanOneMessageInSeveralMessages()
           throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker = worker(server.port())) {
         var request = probeRequest();
-        var pending = dispatched(server.dispatchProbe(request));
+        var pending = dispatched(sessions.dispatchProbe(request));
         assertThat(worker.nextResponse().getStartProbe().getRequest()).isEqualTo(request);
         var report = largeReport(request);
 
@@ -78,11 +83,11 @@ class ProbeReportCallIT {
           + " report call exceeds the limit of one message")
   void shouldEndOnlyReportCallAndFailProbeForRetryWhenOneMessageOfReportCallExceedsLimit()
       throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker = worker(server.port())) {
         var request = probeRequest();
-        var pending = dispatched(server.dispatchProbe(request));
+        var pending = dispatched(sessions.dispatchProbe(request));
         assertThat(worker.nextResponse().getStartProbe().getRequest()).isEqualTo(request);
         var report = largeReport(request);
 
@@ -102,7 +107,7 @@ class ProbeReportCallIT {
             .isEqualTo(ItemFailureReason.TEMPORARY);
         assertThat(worker.terminated()).isNotDone();
         var next = probeRequest();
-        var nextPending = dispatched(server.dispatchProbe(next));
+        var nextPending = dispatched(sessions.dispatchProbe(next));
         assertThat(worker.nextResponse().getStartProbe().getRequest()).isEqualTo(next);
         var nextReport = invalidMedia(next).build();
         worker.report(nextReport);
@@ -113,10 +118,11 @@ class ProbeReportCallIT {
     }
   }
 
-  private static WorkerSessionServer server() {
-    return WorkerSessionServer.builder()
+  private WorkerSessions sessions() {
+    return WorkerSessions.builder()
         .eventPublisher(new CapturingEventPublisher())
-        .configuration(serverConfigurationBuilder().build())
+        .configuration(CONFIGURATION)
+        .listener(server)
         .segmentStore(new FakeSegmentStore())
         .meterRegistry(new SimpleMeterRegistry())
         .build();

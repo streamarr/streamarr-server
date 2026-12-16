@@ -32,7 +32,7 @@ public final class WorkerContainerFixture implements AutoCloseable {
   private static final Object HOST_PORT_EXPOSURE = new Object();
   private static final String FFMPEG_BODY = "/tmp/scripted-ffmpeg-body";
 
-  private final WorkerSessionServer workerSessions;
+  private final WorkerSessionServer server;
   private final UUID sourceNamespaceId;
   private final Path sourceRoot;
   private final String ffmpegScript;
@@ -45,7 +45,7 @@ public final class WorkerContainerFixture implements AutoCloseable {
 
   @Builder
   private WorkerContainerFixture(
-      WorkerSessionServer workerSessions,
+      WorkerSessionServer server,
       UUID sourceNamespaceId,
       Path sourceRoot,
       String ffmpegScript,
@@ -53,7 +53,7 @@ public final class WorkerContainerFixture implements AutoCloseable {
       int availableSlots,
       Integer backgroundProbeCapacity,
       String filenameLocale) {
-    this.workerSessions = workerSessions;
+    this.server = server;
     this.sourceNamespaceId = sourceNamespaceId;
     this.sourceRoot = sourceRoot;
     this.ffmpegScript = ffmpegScript;
@@ -84,7 +84,7 @@ public final class WorkerContainerFixture implements AutoCloseable {
     // worker that starts meanwhile is created without the host name that reaches the server. Only
     // a JVM's first exposure starts that container, so the race shows when a test runs on its own.
     synchronized (HOST_PORT_EXPOSURE) {
-      Testcontainers.exposeHostPorts(workerSessions.port());
+      Testcontainers.exposeHostPorts(server.port());
     }
 
     container =
@@ -92,7 +92,7 @@ public final class WorkerContainerFixture implements AutoCloseable {
             .withLogConsumer(new Slf4jLogConsumer(log).withPrefix("worker-" + workerId))
             .withExposedPorts(9091)
             .withEnv("TRANSCODE_WORKER_CONTROL_PLANE_HOST", "host.testcontainers.internal")
-            .withEnv("TRANSCODE_WORKER_CONTROL_PLANE_PORT", String.valueOf(workerSessions.port()))
+            .withEnv("TRANSCODE_WORKER_CONTROL_PLANE_PORT", String.valueOf(server.port()))
             .withEnv("TRANSCODE_WORKER_ID", workerId.toString())
             .withEnv("TRANSCODE_WORKER_SOURCE_NAMESPACE_ID", sourceNamespaceId.toString())
             .withEnv("TRANSCODE_WORKER_SOURCE_ROOT", "/media")

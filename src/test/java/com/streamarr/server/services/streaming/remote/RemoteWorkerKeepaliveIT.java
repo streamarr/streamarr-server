@@ -32,30 +32,33 @@ class RemoteWorkerKeepaliveIT {
   @Test
   @DisplayName("Should release the session and capacity when the worker is frozen")
   void shouldReleaseSessionAndCapacityWhenWorkerIsFrozen() throws Exception {
-    try (var server =
-            WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().keepalive(SHORTEST_KEEPALIVE).build();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions =
+            WorkerSessions.builder()
                 .eventPublisher(new CapturingEventPublisher())
-                .configuration(serverConfigurationBuilder().keepalive(SHORTEST_KEEPALIVE).build())
+                .configuration(configuration)
+                .listener(server)
                 .segmentStore(new FakeSegmentStore())
                 .meterRegistry(new SimpleMeterRegistry())
                 .build();
         var worker =
             WorkerContainerFixture.builder()
-                .workerSessions(server)
+                .server(server)
                 .sourceNamespaceId(SOURCE_NAMESPACE_ID)
                 .sourceRoot(mediaRoot)
                 .build()) {
-      server.start();
+      sessions.start();
       worker.start();
-      assertThat(server.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
-      assertThat(server.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(1);
+      assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
+      assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(1);
       worker.pause();
       try {
         await()
             .atMost(25, TimeUnit.SECONDS)
             .untilAsserted(
-                () -> assertThat(server.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse());
-        assertThat(server.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
+                () -> assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse());
+        assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
       } finally {
         worker.unpause();
       }

@@ -100,7 +100,7 @@ class WorkerPlaybackRecoveryIT {
   private static final WorkerEvents events = new WorkerEvents();
   private static Path mediaRoot;
   private static LocalSegmentStore segments;
-  private static WorkerSessionServer server;
+  private static WorkerSessions workerSessions;
   private static WorkerContainerFixture worker;
   private Path sourceRoot;
 
@@ -108,21 +108,24 @@ class WorkerPlaybackRecoveryIT {
   static void startWorker() throws Exception {
     mediaRoot = Files.createDirectory(tempDir.resolve("media"));
     segments = new LocalSegmentStore(tempDir.resolve("segments"));
-    server =
-        WorkerSessionServer.builder()
-            .configuration(serverConfigurationBuilder().build())
+    var configuration = serverConfigurationBuilder().build();
+    var server = new WorkerSessionServer(configuration);
+    workerSessions =
+        WorkerSessions.builder()
+            .configuration(configuration)
+            .listener(server)
             .eventPublisher(events)
             .meterRegistry(new SimpleMeterRegistry())
             .segmentStore(segments)
             .build();
     worker =
         WorkerContainerFixture.builder()
-            .workerSessions(server)
+            .server(server)
             .sourceNamespaceId(SOURCE_NAMESPACE)
             .sourceRoot(mediaRoot)
             .availableSlots(WORKER_SLOTS)
             .build();
-    server.start();
+    workerSessions.start();
     worker.start();
   }
 
@@ -131,7 +134,7 @@ class WorkerPlaybackRecoveryIT {
   @BeforeEach
   void startFromAnIdleWorker() throws IOException {
     events.removeListeners();
-    assertThat(server.availableSlots(SOURCE_NAMESPACE))
+    assertThat(workerSessions.availableSlots(SOURCE_NAMESPACE))
         .as("free slots of the shared worker; a leftover encode would hold one")
         .isEqualTo(WORKER_SLOTS);
     sourceRoot = Files.createDirectory(mediaRoot.resolve(UUID.randomUUID().toString()));
@@ -139,9 +142,9 @@ class WorkerPlaybackRecoveryIT {
 
   @AfterAll
   static void stopWorker() {
-    try (var _ = server;
+    try (var _ = workerSessions;
         var _ = worker) {
-      // Closes the worker, then the server that it connects to.
+      // Closes the worker, then the sessions that it connects to.
     } finally {
       segments.shutdown();
     }
@@ -401,7 +404,7 @@ class WorkerPlaybackRecoveryIT {
 
   private ProbeOutcome.Success probe(Path source) {
     var outcome =
-        new RemoteFfprobeService(server, SOURCE_NAMESPACE, mediaRoot)
+        new RemoteFfprobeService(workerSessions, SOURCE_NAMESPACE, mediaRoot)
             .probe(
                 ProbeExecutionRequest.builder()
                     .sourcePath(source)
@@ -545,7 +548,7 @@ class WorkerPlaybackRecoveryIT {
 
     private PlaybackRig(PlayedSource played) {
       var source = played.file();
-      var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE, mediaRoot);
+      var executor = new RemoteTranscodeExecutor(workerSessions, SOURCE_NAMESPACE, mediaRoot);
       var probes = new FakeMediaFileContainerInfoRepository();
       var files = new FakeMediaFileRepository();
       var file =
@@ -578,7 +581,7 @@ class WorkerPlaybackRecoveryIT {
               .segmentStore(segments)
               .properties(properties)
               .runtimeRegistry(registry)
-              .heldRequests(server.heldSegmentRequests())
+              .heldRequests(workerSessions.heldSegmentRequests())
               .build();
       delivery = lifecycle.coordinator();
       streams =

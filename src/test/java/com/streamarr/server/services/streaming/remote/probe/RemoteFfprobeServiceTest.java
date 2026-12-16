@@ -23,6 +23,7 @@ import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.services.streaming.remote.ProbeRefusal;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.CancelProbeCommand;
 import com.streamarr.transcode.v1.ProbeCancelReason;
@@ -62,14 +63,17 @@ class RemoteFfprobeServiceTest {
   @DisplayName("Should reject probing when the source is not a file within its namespace")
   void shouldRejectProbingWhenSourceIsNotFileWithinItsNamespace(String relativePath) {
     var sourceRoot = tempDir.resolve("movies");
-    try (var server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build()) {
-      var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, sourceRoot);
+      var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot);
       var request =
           ProbeExecutionRequest.builder()
               .attemptId(UUID.randomUUID())
@@ -90,15 +94,18 @@ class RemoteFfprobeServiceTest {
   void shouldDeferTheProbeWithoutAFailureWhenNoWorkerIsConnected(ProbePriority priority)
       throws IOException {
     var sourceRoot = Files.createDirectories(tempDir.resolve("movies"));
-    try (var server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build()) {
-      server.start();
-      var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, sourceRoot);
+      sessions.start();
+      var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot);
       var request =
           ProbeExecutionRequest.builder()
               .attemptId(UUID.randomUUID())
@@ -120,10 +127,11 @@ class RemoteFfprobeServiceTest {
   void shouldTellWorkerProbeTimedOutWhenProbeReachesProbeTimeout(ProbePriority priority)
       throws Exception {
     var configuration = serverConfigurationBuilder().probeTimeout(ELAPSED_TIMEOUT).build();
-    try (var server = server(configuration)) {
-      server.start();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions = sessions(server, configuration)) {
+      sessions.start();
       try (var worker = worker(server)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, sourceRoot());
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot());
         var request = request(priority);
 
         try (var probe = BoundedTask.start(() -> service.probe(request))) {
@@ -145,10 +153,11 @@ class RemoteFfprobeServiceTest {
       "Should tell the worker that the scan timed out when a keyframe packet scan reaches the scan timeout")
   void shouldTellWorkerScanTimedOutWhenKeyframePacketScanReachesScanTimeout() throws Exception {
     var configuration = serverConfigurationBuilder().keyframeScanTimeout(ELAPSED_TIMEOUT).build();
-    try (var server = server(configuration)) {
-      server.start();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions = sessions(server, configuration)) {
+      sessions.start();
       try (var worker = worker(server)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, sourceRoot());
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot());
         var request = request(ProbePriority.BACKGROUND);
 
         try (var scan = BoundedTask.start(() -> service.scanKeyframePackets(request))) {
@@ -173,8 +182,9 @@ class RemoteFfprobeServiceTest {
             .keyframeScanTimeout(Duration.ofHours(1))
             .bitrateScanChunkTimeout(ELAPSED_TIMEOUT)
             .build();
-    try (var server = server(configuration)) {
-      server.start();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions = sessions(server, configuration)) {
+      sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
               .port(server.port())
@@ -182,7 +192,7 @@ class RemoteFfprobeServiceTest {
               .backgroundProbeCapacity(1)
               .measurementVersion(StreamMeasurements.CURRENT_VERSION)
               .build()) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, sourceRoot());
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot());
         var chunk =
             BitrateScanChunkRequest.builder()
                 .sourcePath(Files.createFile(sourceRoot().resolve("film.mkv")))
@@ -216,10 +226,12 @@ class RemoteFfprobeServiceTest {
   @DisplayName(
       "Should tell the worker another reason when the server stops waiting for a probe while running")
   void shouldTellWorkerAnotherReasonWhenServerStopsWaitingForProbeWhileRunning() throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var configuration = serverConfigurationBuilder().build();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions = sessions(server, configuration)) {
+      sessions.start();
       try (var worker = worker(server)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, sourceRoot());
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot());
         var request = request(ProbePriority.BACKGROUND);
 
         try (var probe = BoundedTask.start(() -> service.probe(request))) {
@@ -240,10 +252,12 @@ class RemoteFfprobeServiceTest {
       "Should tell the worker that the server is shutting down when the application stops a probe during shutdown")
   void shouldTellWorkerServerIsShuttingDownWhenApplicationStopsProbeDuringShutdown()
       throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var configuration = serverConfigurationBuilder().build();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions = sessions(server, configuration)) {
+      sessions.start();
       try (var worker = worker(server)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, sourceRoot());
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot());
         var request = request(ProbePriority.BACKGROUND);
 
         try (var probe = BoundedTask.start(() -> service.probe(request))) {
@@ -251,11 +265,11 @@ class RemoteFfprobeServiceTest {
           var stopping = new ProbeStoppedAtShutdown(probe, worker);
 
           try (var context = new GenericApplicationContext()) {
-            context.registerBean("workerSessionServer", WorkerSessionServer.class, () -> server);
+            context.registerBean("workerSessions", WorkerSessions.class, () -> sessions);
             context.registerBean(
                 ProbeStoppedAtShutdown.class,
                 () -> stopping,
-                definition -> definition.setDependsOn("workerSessionServer"));
+                definition -> definition.setDependsOn("workerSessions"));
             context.refresh();
           }
 
@@ -270,8 +284,8 @@ class RemoteFfprobeServiceTest {
   }
 
   /**
-   * Stops a probe as a stopping scheduler does. The context destroys this bean before the server
-   * that it depends on, so the probe stops while the worker's session is still open.
+   * Stops a probe as a stopping scheduler does. The context destroys this bean before the worker
+   * sessions that it depends on, so the probe stops while the worker's session is still open.
    */
   private record ProbeStoppedAtShutdown(
       BoundedTask<?> probe,
@@ -290,10 +304,12 @@ class RemoteFfprobeServiceTest {
     }
   }
 
-  private static WorkerSessionServer server(WorkerSessionServerConfiguration configuration) {
-    return WorkerSessionServer.builder()
+  private static WorkerSessions sessions(
+      WorkerSessionServer server, WorkerSessionServerConfiguration configuration) {
+    return WorkerSessions.builder()
         .eventPublisher(new CapturingEventPublisher())
         .configuration(configuration)
+        .listener(server)
         .segmentStore(new FakeSegmentStore())
         .meterRegistry(new SimpleMeterRegistry())
         .build();

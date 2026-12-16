@@ -13,6 +13,7 @@ import com.streamarr.server.services.streaming.remote.RemoteSubtitleExtractor;
 import com.streamarr.server.services.streaming.remote.UploadWorkerFixture;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.probe.architecturefixture.ProbeUsingVariant;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteMediaSourceMapper;
@@ -113,7 +114,7 @@ class RemotePackageArchitectureTest {
     var classes =
         new ClassFileImporter()
             .importClasses(
-                RemoteSessionFixture.class, ProtocolBackEdge.class, WorkerSessionServer.class);
+                RemoteSessionFixture.class, ProtocolBackEdge.class, WorkerSessions.class);
 
     assertThat(acyclicRemotePackages.evaluate(classes).getFailureReport().getDetails())
         .anySatisfy(
@@ -129,14 +130,13 @@ class RemotePackageArchitectureTest {
   @DisplayName("Should reject a protocol dependency on the worker session when there is no cycle")
   void shouldRejectAProtocolDependencyOnTheWorkerSessionWhenThereIsNoCycle() {
     var classes =
-        new ClassFileImporter().importClasses(ProtocolBackEdge.class, WorkerSessionServer.class);
+        new ClassFileImporter().importClasses(ProtocolBackEdge.class, WorkerSessions.class);
 
     assertThat(protocolCannotDependOnAdapters.evaluate(classes).getFailureReport().getDetails())
         .anySatisfy(
             detail ->
                 assertThat(detail)
-                    .contains(
-                        ProtocolBackEdge.class.getName(), WorkerSessionServer.class.getName()));
+                    .contains(ProtocolBackEdge.class.getName(), WorkerSessions.class.getName()));
   }
 
   @ParameterizedTest
@@ -169,7 +169,7 @@ class RemotePackageArchitectureTest {
   }
 
   @ParameterizedTest
-  @ValueSource(classes = {WorkerSessionServer.class, SegmentUploadCalls.class})
+  @ValueSource(classes = {WorkerSessions.class, SegmentUploadCalls.class})
   @DisplayName(
       "Should reject a subtitle report dependency when it reaches into the session or uploads")
   void shouldRejectASubtitleReportDependencyWhenItReachesIntoTheSessionOrUploads(Class<?> target) {
@@ -187,7 +187,7 @@ class RemotePackageArchitectureTest {
   }
 
   @ParameterizedTest
-  @ValueSource(classes = {WorkerSessionServer.class, SubtitleReportObserver.class})
+  @ValueSource(classes = {WorkerSessions.class, SubtitleReportObserver.class})
   @DisplayName(
       "Should reject an upload dependency when it reaches into the session or subtitle reports")
   void shouldRejectAnUploadDependencyWhenItReachesIntoTheSessionOrSubtitleReports(Class<?> target) {
@@ -227,8 +227,7 @@ class RemotePackageArchitectureTest {
   @DisplayName("Should allow dispatch when the probe service calls the worker session")
   void shouldAllowDispatchWhenTheProbeServiceCallsTheWorkerSession() {
     var classes =
-        new ClassFileImporter()
-            .importClasses(RemoteFfprobeService.class, WorkerSessionServer.class);
+        new ClassFileImporter().importClasses(RemoteFfprobeService.class, WorkerSessions.class);
 
     remoteCannotDependOnProbe.check(classes);
     acyclicRemotePackages.check(classes);
@@ -238,8 +237,7 @@ class RemotePackageArchitectureTest {
   @DisplayName("Should allow dispatch when the variant executor calls the worker session")
   void shouldAllowDispatchWhenTheVariantExecutorCallsTheWorkerSession() {
     var classes =
-        new ClassFileImporter()
-            .importClasses(RemoteTranscodeExecutor.class, WorkerSessionServer.class);
+        new ClassFileImporter().importClasses(RemoteTranscodeExecutor.class, WorkerSessions.class);
 
     remoteCannotDependOnVariant.check(classes);
     acyclicRemotePackages.check(classes);

@@ -6,6 +6,7 @@ import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.util.Collection;
@@ -16,7 +17,7 @@ import org.springframework.context.ApplicationEventPublisher;
 
 final class WorkerStreamingSmokeFixture implements AutoCloseable {
   private final UUID sourceNamespaceId = UUID.randomUUID();
-  private final WorkerSessionServer workerSessions;
+  private final WorkerSessions workerSessions;
   private final WorkerContainerFixture worker;
   private final LocalSegmentStore segmentStore;
   private volatile MediaSegmentPublicationListener uploadCredits;
@@ -30,17 +31,20 @@ final class WorkerStreamingSmokeFixture implements AutoCloseable {
       ApplicationEventPublisher eventPublisher) {
     this.segmentStore = segmentStore;
     var rigEvents = Optional.ofNullable(eventPublisher).orElseGet(CapturingEventPublisher::new);
+    var configuration =
+        WorkerSessionServerConfiguration.builder().address("127.0.0.1").port(0).build();
+    var server = new WorkerSessionServer(configuration);
     workerSessions =
-        WorkerSessionServer.builder()
+        WorkerSessions.builder()
             .eventPublisher(event -> publish(event, rigEvents))
-            .configuration(
-                WorkerSessionServerConfiguration.builder().address("127.0.0.1").port(0).build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(segmentStore)
             .meterRegistry(new SimpleMeterRegistry())
             .build();
     worker =
         WorkerContainerFixture.builder()
-            .workerSessions(workerSessions)
+            .server(server)
             .sourceNamespaceId(sourceNamespaceId)
             .sourceRoot(sourceRoot)
             .availableSlots(3)
@@ -69,7 +73,7 @@ final class WorkerStreamingSmokeFixture implements AutoCloseable {
     rigEvents.publishEvent(event);
   }
 
-  WorkerSessionServer workerSessions() {
+  WorkerSessions workerSessions() {
     return workerSessions;
   }
 

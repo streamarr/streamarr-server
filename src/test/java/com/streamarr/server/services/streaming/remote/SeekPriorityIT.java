@@ -99,6 +99,7 @@ class SeekPriorityIT {
   // carry before or after the start.
   private final Deque<YieldToSeekCommand> unreadYields = new ArrayDeque<>();
   private WorkerSessionServer server;
+  private WorkerSessions sessions;
   private RemoteTranscodeExecutor transcodeExecutor;
   private volatile MediaSegmentPublicationListener publications;
   private HlsStreamingService streamingService;
@@ -107,14 +108,17 @@ class SeekPriorityIT {
 
   @BeforeEach
   void setUp() throws Exception {
-    server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    server = new WorkerSessionServer(configuration);
+    sessions =
+        WorkerSessions.builder()
             .eventPublisher(this::forwardPublication)
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(segmentStore)
             .meterRegistry(new SimpleMeterRegistry())
             .build();
-    server.start();
+    sessions.start();
 
     var properties =
         StreamingProperties.builder()
@@ -123,14 +127,14 @@ class SeekPriorityIT {
             .seekPriorityPositionMargin(POSITION_MARGIN)
             .seekPriorityHoldLimit(HOLD_LIMIT)
             .build();
-    transcodeExecutor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+    transcodeExecutor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
     var rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(transcodeExecutor)
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(registry)
-            .heldRequests(server.heldSegmentRequests())
+            .heldRequests(sessions.heldSegmentRequests())
             .seekPriorityClock(clock)
             .build();
     coordinator = rig.coordinator();
@@ -179,8 +183,8 @@ class SeekPriorityIT {
       channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
     }
 
-    if (server != null) {
-      server.close();
+    if (sessions != null) {
+      sessions.close();
     }
   }
 
@@ -270,8 +274,9 @@ class SeekPriorityIT {
   }
 
   @Test
-  @DisplayName("Should name no job attempt of another worker than the seek's")
-  void shouldNameNoJobAttemptOfAnotherWorkerThanTheSeeks() throws Exception {
+  @DisplayName(
+      "Should name no job attempt of another worker when a stream session seeks on its own")
+  void shouldNameNoJobAttemptOfAnotherWorkerWhenAStreamSessionSeeksOnItsOwn() throws Exception {
     var steadyWorker = registerWorker(WORKER_ID, 1);
     var steady = startPlaying(steadyWorker);
     deliverAhead(steady, 9);
@@ -286,7 +291,7 @@ class SeekPriorityIT {
     assertThat(seekJob.getExecution().getStartSequenceNumber()).isEqualTo(SEEK_SEGMENT);
     assertThat(yieldsUntilTheSteadyAttemptStops(steadyWorker, steady)).isEmpty();
     assertThat(
-            server.stopVariant(
+            sessions.stopVariant(
                 seeking.sessionId(), "480p", ProtoUuid.fromProto(seekJob.getJobAttemptId())))
         .isTrue();
     assertThat(
@@ -363,8 +368,9 @@ class SeekPriorityIT {
   }
 
   @Test
-  @DisplayName("Should never name a job attempt whose player waits on its next segment")
-  void shouldNeverNameAJobAttemptWhosePlayerWaitsOnItsNextSegment() throws Exception {
+  @DisplayName(
+      "Should name no job attempt for a seek when the attempt's player waits on its next segment")
+  void shouldNameNoJobAttemptForASeekWhenTheAttemptsPlayerWaitsOnItsNextSegment() throws Exception {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
@@ -372,7 +378,7 @@ class SeekPriorityIT {
     request(steady.sessionId(), segmentName(10));
     await()
         .atMost(Duration.ofSeconds(5))
-        .until(() -> server.heldSegmentRequests().holdsRequestsOn(steady.sessionId(), "480p"));
+        .until(() -> sessions.heldSegmentRequests().holdsRequestsOn(steady.sessionId(), "480p"));
     var seeking = startPlaying(worker);
 
     var seek = seek(worker, seeking);
@@ -856,7 +862,7 @@ class SeekPriorityIT {
   private List<YieldToSeekCommand> yieldsUntilTheSteadyAttemptStops(
       LoopbackWorker worker, Playing steady) throws InterruptedException {
     assertThat(
-            server.stopVariant(
+            sessions.stopVariant(
                 steady.sessionId(),
                 steady.job().getVariant().getVariantLabel(),
                 ProtoUuid.fromProto(steady.job().getJobAttemptId())))
@@ -922,7 +928,7 @@ class SeekPriorityIT {
         pending.sessionId(),
         pending.variantLabel(),
         SegmentNames.indexOf(pending.segmentName()).orElseThrow());
-    server.heldSegmentRequests().wakeVariant(pending.sessionId(), pending.variantLabel());
+    sessions.heldSegmentRequests().wakeVariant(pending.sessionId(), pending.variantLabel());
     return pending.delivery().await(REQUEST_LIMIT);
   }
 

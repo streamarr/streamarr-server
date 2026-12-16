@@ -9,7 +9,7 @@ import com.streamarr.server.services.streaming.FfprobeService;
 import com.streamarr.server.services.streaming.KeyframePacketScanner;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.streaming.ProbeWorkers;
-import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import java.nio.file.Path;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -22,23 +22,23 @@ public class RemoteProbeConfiguration {
 
   @Bean
   public FfprobeService ffprobeService(
-      WorkerSessionServer workerSessionServer, RemoteTranscodeProperties properties) {
-    return remoteFfprobeService(workerSessionServer, properties);
+      WorkerSessions workerSessions, RemoteTranscodeProperties properties) {
+    return remoteFfprobeService(workerSessions, properties);
   }
 
   // A method reference, so the bean is only a KeyframePacketScanner: Spring matches a singleton by
   // its instance type, and the RemoteFfprobeService itself would be a second FfprobeService bean.
   @Bean
   public KeyframePacketScanner keyframePacketScanner(
-      WorkerSessionServer workerSessionServer, RemoteTranscodeProperties properties) {
-    return remoteFfprobeService(workerSessionServer, properties)::scanKeyframePackets;
+      WorkerSessions workerSessions, RemoteTranscodeProperties properties) {
+    return remoteFfprobeService(workerSessions, properties)::scanKeyframePackets;
   }
 
   // Only a BitrateScanner, for the same reason as the KeyframePacketScanner bean.
   @Bean
   public BitrateScanner bitrateScanner(
-      WorkerSessionServer workerSessionServer, RemoteTranscodeProperties properties) {
-    var service = remoteFfprobeService(workerSessionServer, properties);
+      WorkerSessions workerSessions, RemoteTranscodeProperties properties) {
+    var service = remoteFfprobeService(workerSessions, properties);
     return new BitrateScanner() {
       @Override
       public BitrateScanChunkOutcome scanChunk(BitrateScanChunkRequest request) {
@@ -47,28 +47,28 @@ public class RemoteProbeConfiguration {
 
       @Override
       public int measuredKeyframeIntervalLimit() {
-        return workerSessionServer.measuredKeyframeIntervalLimit();
+        return workerSessions.measuredKeyframeIntervalLimit();
       }
     };
   }
 
   @Bean
   public ProbeWorkers probeWorkers(
-      WorkerSessionServer workerSessionServer, RemoteTranscodeProperties properties) {
-    return remoteFfprobeService(workerSessionServer, properties)::hasCompatibleWorker;
+      WorkerSessions workerSessions, RemoteTranscodeProperties properties) {
+    return remoteFfprobeService(workerSessions, properties)::hasCompatibleWorker;
   }
 
   /** The probe capacity of the connected workers that run the server's current probe version. */
   @Bean
   public ProbeCapacitySource probeCapacitySource(
-      WorkerSessionServer workerSessionServer, RemoteTranscodeProperties properties) {
+      WorkerSessions workerSessions, RemoteTranscodeProperties properties) {
     var sourceNamespaceId = properties.sourceNamespaceId();
-    return () -> workerSessionServer.probeCapacity(sourceNamespaceId, ProbeVersion.CURRENT);
+    return () -> workerSessions.probeCapacity(sourceNamespaceId, ProbeVersion.CURRENT);
   }
 
   private static RemoteFfprobeService remoteFfprobeService(
-      WorkerSessionServer workerSessionServer, RemoteTranscodeProperties properties) {
+      WorkerSessions workerSessions, RemoteTranscodeProperties properties) {
     return new RemoteFfprobeService(
-        workerSessionServer, properties.sourceNamespaceId(), Path.of(properties.sourceRoot()));
+        workerSessions, properties.sourceNamespaceId(), Path.of(properties.sourceRoot()));
   }
 }

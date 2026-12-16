@@ -29,7 +29,8 @@ final class WorkerProbes {
   private final long bitrateScanChunkTimeoutNanos;
   private final long probeCancellationTimeoutNanos;
   private final ProbeReportLimits probeReportLimits;
-  private volatile boolean shuttingDown;
+  private final Object shutdownLock = new Object();
+  private boolean shuttingDown;
   private final LiveWorkerConnectionRegistry registry;
   private final ProbeAttempts attempts;
 
@@ -170,7 +171,9 @@ final class WorkerProbes {
 
   /** From this call on, a probe cancelled before its timeout tells its worker of the shutdown. */
   void beginShutdown() {
-    shuttingDown = true;
+    synchronized (shutdownLock) {
+      shuttingDown = true;
+    }
   }
 
   private ProbeDispatch tryDispatchProbe(WorkerConnection worker, ProbeRequest request) {
@@ -225,8 +228,10 @@ final class WorkerProbes {
   }
 
   private ProbeCancelReason reasonForCancelledProbe() {
-    if (shuttingDown) {
-      return ProbeCancelReason.PROBE_CANCEL_REASON_SERVER_SHUTDOWN;
+    synchronized (shutdownLock) {
+      if (shuttingDown) {
+        return ProbeCancelReason.PROBE_CANCEL_REASON_SERVER_SHUTDOWN;
+      }
     }
 
     return ProbeCancelReason.PROBE_CANCEL_REASON_OTHER;

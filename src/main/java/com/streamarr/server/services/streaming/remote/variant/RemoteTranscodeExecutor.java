@@ -12,7 +12,7 @@ import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.remote.VariantDispatch;
-import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -24,13 +24,12 @@ import lombok.NonNull;
 
 public final class RemoteTranscodeExecutor implements TranscodeExecutor {
 
-  private final WorkerSessionServer workerServer;
+  private final WorkerSessions sessions;
   private final UUID sourceNamespaceId;
   private final RemoteVariantJobMapper jobMapper;
 
-  public RemoteTranscodeExecutor(
-      WorkerSessionServer workerServer, UUID sourceNamespaceId, Path sourceRoot) {
-    this.workerServer = workerServer;
+  public RemoteTranscodeExecutor(WorkerSessions sessions, UUID sourceNamespaceId, Path sourceRoot) {
+    this.sessions = sessions;
     this.sourceNamespaceId = sourceNamespaceId;
     jobMapper = new RemoteVariantJobMapper(sourceNamespaceId, sourceRoot);
   }
@@ -38,7 +37,7 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   @Override
   public TranscodeHandle start(TranscodeRequest request) {
     var job = jobMapper.map(request);
-    return workerServer
+    return sessions
         .dispatch(job, request.pinnedEncoder())
         .map(dispatch -> handleFor(request, dispatch))
         .orElseThrow(
@@ -48,7 +47,7 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   @Override
   public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
     var job = jobMapper.map(request);
-    return workerServer
+    return sessions
         .dispatchTo(target, job, request.pinnedEncoder())
         .map(dispatch -> handleFor(request, dispatch))
         .orElseThrow(
@@ -69,17 +68,17 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public void stop(UUID sessionId) {
-    workerServer.stopStreamSession(sessionId);
+    sessions.stopStreamSession(sessionId);
   }
 
   @Override
   public void destroySession(UUID sessionId) {
-    workerServer.destroyStreamSession(sessionId);
+    sessions.destroyStreamSession(sessionId);
   }
 
   @Override
   public void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
-    workerServer.stopVariant(sessionId, variantLabel, attemptId);
+    sessions.stopVariant(sessionId, variantLabel, attemptId);
   }
 
   @Override
@@ -87,53 +86,53 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
       @NonNull ExecutionTargetId target,
       @NonNull Set<UUID> jobAttemptIds,
       @NonNull Duration holdLimit) {
-    workerServer.yieldToSeek(target, jobAttemptIds, holdLimit);
+    sessions.yieldToSeek(target, jobAttemptIds, holdLimit);
   }
 
   @Override
   public void holdBack(
       @NonNull ExecutionTargetId target, @NonNull Map<UUID, Duration> releaseAfterByJobAttempt) {
-    workerServer.holdBack(target, releaseAfterByJobAttempt);
+    sessions.holdBack(target, releaseAfterByJobAttempt);
   }
 
   @Override
   public boolean isRunning(UUID sessionId, String variantLabel) {
-    return workerServer.isRunning(sessionId, variantLabel);
+    return sessions.isRunning(sessionId, variantLabel);
   }
 
   @Override
   public Optional<ExecutionTargetId> runningExecutionTarget(UUID sessionId, String variantLabel) {
-    return workerServer.runningExecutionTarget(sessionId, variantLabel);
+    return sessions.runningExecutionTarget(sessionId, variantLabel);
   }
 
   @Override
   public Optional<TranscodeFailure> terminalFailure(UUID sessionId) {
-    return workerServer.terminalFailure(sessionId);
+    return sessions.terminalFailure(sessionId);
   }
 
   @Override
   public boolean hasHardwareEncoderFailed(UUID sessionId, String variantLabel) {
-    return workerServer.hasHardwareEncoderFailed(sessionId, variantLabel);
+    return sessions.hasHardwareEncoderFailed(sessionId, variantLabel);
   }
 
   @Override
   public Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return workerServer.refusedCopyStart(jobAttemptId);
+    return sessions.refusedCopyStart(jobAttemptId);
   }
 
   @Override
   public boolean isHealthy() {
-    return workerServer.hasConnectedWorker(sourceNamespaceId);
+    return sessions.hasConnectedWorker(sourceNamespaceId);
   }
 
   @Override
   public int availableSlots() {
-    return workerServer.availableSlots(sourceNamespaceId);
+    return sessions.availableSlots(sourceNamespaceId);
   }
 
   @Override
   public int availableSlots(@NonNull VariantRequirements requirements) {
-    return workerServer.availableSlots(
+    return sessions.availableSlots(
         sourceNamespaceId,
         RemoteVariantJobMapper.decision(requirements.decision()),
         requirements.pinnedEncoder());
@@ -141,7 +140,7 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public Set<ExecutionTargetId> executionTargets(@NonNull VariantRequirements requirements) {
-    return workerServer.eligibleWorkers(
+    return sessions.eligibleWorkers(
         sourceNamespaceId,
         RemoteVariantJobMapper.decision(requirements.decision()),
         requirements.pinnedEncoder());
@@ -149,21 +148,21 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public EncoderInventory encoders(@NonNull EncoderInventory.Scope scope) {
-    return workerServer.encoders(sourceNamespaceId, scope);
+    return sessions.encoders(sourceNamespaceId, scope);
   }
 
   @Override
   public List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker() {
-    return workerServer.verifiedVideoCodecFamiliesByWorker(sourceNamespaceId);
+    return sessions.verifiedVideoCodecFamiliesByWorker(sourceNamespaceId);
   }
 
   @Override
   public List<WorkerVideoCopySupport> videoCopySupportByWorker() {
-    return workerServer.videoCopySupportByWorker(sourceNamespaceId);
+    return sessions.videoCopySupportByWorker(sourceNamespaceId);
   }
 
   @Override
   public boolean deliversAudioRenditions() {
-    return workerServer.deliversAudioRenditions(sourceNamespaceId);
+    return sessions.deliversAudioRenditions(sourceNamespaceId);
   }
 }

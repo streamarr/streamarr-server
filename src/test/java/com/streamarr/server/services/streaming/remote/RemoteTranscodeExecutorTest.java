@@ -47,10 +47,15 @@ class RemoteTranscodeExecutorTest {
 
   private static final Path SOURCE_ROOT = Path.of("/media");
 
+  private static final WorkerSessionServerConfiguration CONFIGURATION =
+      serverConfigurationBuilder().build();
+
+  private final WorkerSessionServer server = new WorkerSessionServer(CONFIGURATION);
+
   @Test
   @DisplayName("Should reject incomplete requirements when querying targets or slots")
   void shouldRejectIncompleteRequirementsWhenQueryingTargetsOrSlots() {
-    var executor = new RemoteTranscodeExecutor(server(), UUID.randomUUID(), SOURCE_ROOT);
+    var executor = new RemoteTranscodeExecutor(sessions(), UUID.randomUUID(), SOURCE_ROOT);
     var decision = TranscodeDecision.builder().build();
     var pinnedEncoder = WorkerVerifiedEncoderFixture.libx264();
 
@@ -75,8 +80,8 @@ class RemoteTranscodeExecutorTest {
   void
       shouldReportOnlyTheCodecFamiliesThatAConnectedWorkerEncodesInHardwareWhenTheWorkerAlsoEncodesAnotherFamilyInSoftware()
           throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       var channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
       try (var worker =
           LoopbackWorker.register(
@@ -85,7 +90,7 @@ class RemoteTranscodeExecutorTest {
               keyframeVerifiedHardwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "av1_nvenc"),
               softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264"))) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
-        var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+        var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
 
         var free = executor.encoders(FREE_NOW);
         assertThat(free.codecFamilies()).containsExactlyInAnyOrder("h264", "av1");
@@ -106,8 +111,8 @@ class RemoteTranscodeExecutorTest {
           throws Exception {
     var softwareWorkerId = WORKER_ID;
     var hardwareWorkerId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       var softwareChannel = plaintextChannelBuilder(server.port(), softwareWorkerId).build();
       var hardwareChannel = plaintextChannelBuilder(server.port(), hardwareWorkerId).build();
       try (var softwareWorker =
@@ -123,7 +128,7 @@ class RemoteTranscodeExecutorTest {
                       VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "av1_nvenc"))) {
         assertThat(softwareWorker.nextResponse().hasSessionAccepted()).isTrue();
         assertThat(hardwareWorker.nextResponse().hasSessionAccepted()).isTrue();
-        var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+        var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
 
         var handle = executor.start(av1EncodeRequestBuilder().build());
 
@@ -151,8 +156,8 @@ class RemoteTranscodeExecutorTest {
       shouldLeaveACopysSlotsUnboundedAndOfferTargetsOnlyOnWorkersThatListThePlannedOutputWhenCopyingAPqSource()
           throws Exception {
     var plannedOutputWorkerId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       var olderChannel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
       var plannedOutputChannel =
           plaintextChannelBuilder(server.port(), plannedOutputWorkerId).build();
@@ -166,7 +171,7 @@ class RemoteTranscodeExecutorTest {
                       .addVideoCopyFeatures(VideoCopyFeature.VIDEO_COPY_FEATURE_PLANNED_OUTPUT))) {
         assertThat(olderWorker.nextResponse().hasSessionAccepted()).isTrue();
         assertThat(plannedOutputWorker.nextResponse().hasSessionAccepted()).isTrue();
-        var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+        var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
         var pqCopy = VariantRequirements.initial(copyDecision(CompatibleBase.PQ));
         var sdrCopy = VariantRequirements.initial(copyDecision(CompatibleBase.SDR));
 
@@ -192,8 +197,8 @@ class RemoteTranscodeExecutorTest {
   void shouldReportEachConnectedWorkersPlannedOutputAndRewritesWhenTheWorkersRegister()
       throws Exception {
     var strippingWorkerId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       var olderChannel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
       var strippingChannel = plaintextChannelBuilder(server.port(), strippingWorkerId).build();
       try (var olderWorker =
@@ -212,7 +217,7 @@ class RemoteTranscodeExecutorTest {
                               .BITSTREAM_REWRITE_CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1))) {
         assertThat(olderWorker.nextResponse().hasSessionAccepted()).isTrue();
         assertThat(strippingWorker.nextResponse().hasSessionAccepted()).isTrue();
-        var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+        var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
 
         assertThat(executor.videoCopySupportByWorker())
             .containsExactlyInAnyOrder(
@@ -243,14 +248,14 @@ class RemoteTranscodeExecutorTest {
   void shouldDeliverAudioRenditionsOnlyOnceAConnectedWorkerListsThemWhenAnOlderWorkerIsConnected()
       throws Exception {
     var listingWorkerId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       var olderChannel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
       var listingChannel = plaintextChannelBuilder(server.port(), listingWorkerId).build();
       try (var olderWorker =
           LoopbackWorker.register(olderChannel, WORKER_ID, WorkerCapabilities.newBuilder())) {
         assertThat(olderWorker.nextResponse().hasSessionAccepted()).isTrue();
-        var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+        var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
 
         assertThat(executor.deliversAudioRenditions()).isFalse();
 
@@ -280,12 +285,12 @@ class RemoteTranscodeExecutorTest {
             .setKeyframeVerified(true)
             .addEncodeFeatures(VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT)
             .build();
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       var channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
       try (var worker = LoopbackWorker.register(channel, WORKER_ID, offer)) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
-        var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+        var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
         var pin = WorkerVerifiedEncoderFixture.libsvtav1();
         var request = av1EncodeRequestBuilder().pinnedEncoder(Optional.of(pin)).build();
         var requirements = VariantRequirements.pinned(request.transcodeDecision(), pin);
@@ -322,10 +327,11 @@ class RemoteTranscodeExecutorTest {
         .encoderPreset(EncoderPreset.FASTER);
   }
 
-  private static WorkerSessionServer server() {
-    return WorkerSessionServer.builder()
+  private WorkerSessions sessions() {
+    return WorkerSessions.builder()
         .eventPublisher(new CapturingEventPublisher())
-        .configuration(serverConfigurationBuilder().build())
+        .configuration(CONFIGURATION)
+        .listener(server)
         .segmentStore(new FakeSegmentStore())
         .meterRegistry(new SimpleMeterRegistry())
         .build();

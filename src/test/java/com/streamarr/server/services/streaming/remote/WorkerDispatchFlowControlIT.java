@@ -45,6 +45,11 @@ class WorkerDispatchFlowControlIT {
   private static final int ADVERTISED_SLOTS = 100_000;
   private static final String WINDOW_FILLING_KEY = "k".repeat(8_192);
 
+  private static final WorkerSessionServerConfiguration CONFIGURATION =
+      WorkerSessionServerConfiguration.builder().port(0).build();
+
+  private final WorkerSessionServer server = new WorkerSessionServer(CONFIGURATION);
+
   @Test
   @DisplayName(
       "Should keep dispatch and liveness queries responsive when a stalled worker exhausts its"
@@ -54,8 +59,8 @@ class WorkerDispatchFlowControlIT {
     var sessionAccepted = new CountDownLatch(1);
     var releaseClient = new CountDownLatch(1);
 
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       var channel = workerChannel(server.port());
       try {
         var requests =
@@ -73,7 +78,7 @@ class WorkerDispatchFlowControlIT {
                   () -> {
                     var sent = 0;
                     for (var i = 0; i < FLOOD_COMMANDS; i++) {
-                      if (server.dispatch(variantJob(), Optional.empty()).isPresent()) {
+                      if (sessions.dispatch(variantJob(), Optional.empty()).isPresent()) {
                         sent++;
                       }
                     }
@@ -86,7 +91,7 @@ class WorkerDispatchFlowControlIT {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
           unknownSessionRunning =
               executor
-                  .submit(() -> server.isRunning(UUID.randomUUID(), "720p"))
+                  .submit(() -> sessions.isRunning(UUID.randomUUID(), "720p"))
                   .get(2, TimeUnit.SECONDS);
         }
 
@@ -95,7 +100,7 @@ class WorkerDispatchFlowControlIT {
             .isEqualTo(FLOOD_COMMANDS);
         assertThat(unknownSessionRunning).isFalse();
 
-        var closing = new FutureTask<>(() -> dispatchToStalledWorkerAndClose(server));
+        var closing = new FutureTask<>(() -> dispatchToStalledWorkerAndClose(sessions));
         Thread.startVirtualThread(closing);
         assertThat(closing.get(5, TimeUnit.SECONDS)).isTrue();
       } finally {
@@ -106,19 +111,20 @@ class WorkerDispatchFlowControlIT {
     }
   }
 
-  private boolean dispatchToStalledWorkerAndClose(WorkerSessionServer server) {
+  private boolean dispatchToStalledWorkerAndClose(WorkerSessions sessions) {
     var job = variantJob();
-    var targets = server.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty());
-    var dispatched = server.dispatchTo(targets.iterator().next(), job, Optional.empty());
-    server.close();
+    var targets =
+        sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty());
+    var dispatched = sessions.dispatchTo(targets.iterator().next(), job, Optional.empty());
+    sessions.close();
     return dispatched.isPresent();
   }
 
-  private WorkerSessionServer server() {
-    var configuration = WorkerSessionServerConfiguration.builder().port(0).build();
-    return WorkerSessionServer.builder()
+  private WorkerSessions sessions() {
+    return WorkerSessions.builder()
         .eventPublisher(new CapturingEventPublisher())
-        .configuration(configuration)
+        .configuration(CONFIGURATION)
+        .listener(server)
         .segmentStore(new FakeSegmentStore())
         .meterRegistry(new SimpleMeterRegistry())
         .build();

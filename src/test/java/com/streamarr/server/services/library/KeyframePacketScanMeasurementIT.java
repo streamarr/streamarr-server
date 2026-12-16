@@ -36,6 +36,7 @@ import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.transcode.v1.KeyframePositionSource;
 import com.streamarr.transcode.v1.KeyframePositions;
@@ -192,14 +193,17 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
   // worker that answers it with the reply.
   private ProbeTaskRequest scanKeyframePackets(ScanReply reply) throws Exception {
     var request = probeFileWithoutKeyframes();
-    try (var server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(meterRegistry)
             .build()) {
-      server.start();
+      sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
               .port(server.port())
@@ -207,7 +211,7 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
               .availableSlots(1)
               .backgroundProbeCapacity(1)
               .build()) {
-        startScanScheduler(new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, tempDir));
+        startScanScheduler(new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, tempDir));
         var scan = worker.nextResponse(Duration.ofSeconds(30)).getStartProbe().getRequest();
         assertThat(scan.getScanKeyframePackets()).isTrue();
 

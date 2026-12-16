@@ -7,7 +7,9 @@ import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrac
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.pgsTrack;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
@@ -64,20 +66,23 @@ class RemoteSubtitleExtractorTest {
   // the attempt on its own, so the attempt always reaches the timeout.
   private static final Duration ELAPSED_TIMEOUT = Duration.ofNanos(1);
 
+  private static final WorkerSessionServerConfiguration CONFIGURATION =
+      serverConfigurationBuilder().build();
+
   @TempDir Path tempDir;
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("extractorsWithoutARequiredPart")
   @DisplayName(
-      "Should refuse to build the extractor when it is given no server, source namespace, source"
-          + " root or document store")
-  void shouldRefuseToBuildTheExtractorWhenItIsGivenNoServerSourceNamespaceSourceRootOrStore(
-      BiFunction<WorkerSessionServer, Path, RemoteSubtitleExtractor.RemoteSubtitleExtractorBuilder>
+      "Should refuse to build the extractor when it is given no worker sessions, source namespace,"
+          + " source root or document store")
+  void shouldRefuseToBuildTheExtractorWhenItIsGivenNoSessionsSourceNamespaceSourceRootOrStore(
+      BiFunction<WorkerSessions, Path, RemoteSubtitleExtractor.RemoteSubtitleExtractorBuilder>
           builderWithoutThePart,
       String parameter)
       throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      var extractor = builderWithoutThePart.apply(server, sourceRoot());
+    try (var sessions = sessions(new WorkerSessionServer(CONFIGURATION))) {
+      var extractor = builderWithoutThePart.apply(sessions, sourceRoot());
 
       assertThatNullPointerException()
           .isThrownBy(extractor::build)
@@ -89,21 +94,21 @@ class RemoteSubtitleExtractorTest {
     return Stream.of(
         arguments(
             named(
-                "no server",
+                "no worker sessions",
                 without(
                     (_, root) ->
                         RemoteSubtitleExtractor.builder()
                             .sourceNamespaceId(SOURCE_NAMESPACE_ID)
                             .sourceRoot(root)
                             .documentStore(documentsBeside(root)))),
-            "server"),
+            "sessions"),
         arguments(
             named(
                 "no source namespace",
                 without(
-                    (server, root) ->
+                    (sessions, root) ->
                         RemoteSubtitleExtractor.builder()
-                            .server(server)
+                            .sessions(sessions)
                             .sourceRoot(root)
                             .documentStore(documentsBeside(root)))),
             "sourceNamespaceId"),
@@ -111,9 +116,9 @@ class RemoteSubtitleExtractorTest {
             named(
                 "no source root",
                 without(
-                    (server, root) ->
+                    (sessions, root) ->
                         RemoteSubtitleExtractor.builder()
-                            .server(server)
+                            .sessions(sessions)
                             .sourceNamespaceId(SOURCE_NAMESPACE_ID)
                             .documentStore(documentsBeside(root)))),
             "sourceRoot"),
@@ -121,9 +126,9 @@ class RemoteSubtitleExtractorTest {
             named(
                 "no document store",
                 without(
-                    (server, root) ->
+                    (sessions, root) ->
                         RemoteSubtitleExtractor.builder()
-                            .server(server)
+                            .sessions(sessions)
                             .sourceNamespaceId(SOURCE_NAMESPACE_ID)
                             .sourceRoot(root))),
             "documentStore"));
@@ -131,21 +136,27 @@ class RemoteSubtitleExtractorTest {
 
   // Gives each lambda its type, which named() cannot infer.
   private static BiFunction<
-          WorkerSessionServer, Path, RemoteSubtitleExtractor.RemoteSubtitleExtractorBuilder>
+          WorkerSessions, Path, RemoteSubtitleExtractor.RemoteSubtitleExtractorBuilder>
       without(
-          BiFunction<
-                  WorkerSessionServer, Path, RemoteSubtitleExtractor.RemoteSubtitleExtractorBuilder>
+          BiFunction<WorkerSessions, Path, RemoteSubtitleExtractor.RemoteSubtitleExtractorBuilder>
               builder) {
     return builder;
   }
 
   @Test
-  @DisplayName("Should have no free capacity when no worker is connected")
-  void shouldHaveNoFreeCapacityWhenNoWorkerIsConnected() throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+  @DisplayName(
+      "Should have no free capacity until an extracting worker connects when no worker is connected")
+  void shouldHaveNoFreeCapacityUntilAnExtractingWorkerConnectsWhenNoWorkerIsConnected()
+      throws Exception {
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
+      var extractor = extractor(sessions);
 
-      assertThat(extractor(server).hasFreeCapacity()).isFalse();
+      assertThat(extractor.hasFreeCapacity()).isFalse();
+      try (var _ = extractingWorker(server)) {
+        assertThat(extractor.hasFreeCapacity()).isTrue();
+      }
     }
   }
 
@@ -154,10 +165,11 @@ class RemoteSubtitleExtractorTest {
       "Should have no free capacity when the connected worker advertises no subtitle extraction")
   void shouldHaveNoFreeCapacityWhenTheConnectedWorkerAdvertisesNoSubtitleExtraction()
       throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var _ = probeOnlyWorker(server)) {
-        assertThat(extractor(server).hasFreeCapacity()).isFalse();
+        assertThat(extractor(sessions).hasFreeCapacity()).isFalse();
       }
     }
   }
@@ -168,21 +180,48 @@ class RemoteSubtitleExtractorTest {
           + " free unit")
   void shouldHaveFreeCapacityWhenAConnectedWorkerAdvertisesTheCurrentVersionWithAFreeUnit()
       throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var _ = extractingWorker(server)) {
-        assertThat(extractor(server).hasFreeCapacity()).isTrue();
+        assertThat(extractor(sessions).hasFreeCapacity()).isTrue();
       }
     }
   }
 
   @Test
+  @DisplayName(
+      "Should refuse the attempt without free capacity when the worker sessions are not started")
+  void shouldRefuseTheAttemptWithoutFreeCapacityWhenTheWorkerSessionsAreNotStarted()
+      throws Exception {
+    try (var sessions = sessions(new WorkerSessionServer(CONFIGURATION))) {
+      var extractor = extractor(sessions);
+      var attempt = attempt();
+      assertRefusedAsNotStarted(extractor, attempt);
+
+      sessions.start();
+      sessions.close();
+
+      assertRefusedAsNotStarted(extractor, attempt);
+    }
+  }
+
+  private static void assertRefusedAsNotStarted(
+      RemoteSubtitleExtractor extractor, SubtitleExtractionAttempt attempt) {
+    assertThat(extractor.hasFreeCapacity()).isFalse();
+    assertThatIllegalStateException()
+        .isThrownBy(() -> extractor.extract(attempt))
+        .withMessage("Worker session server is not started");
+  }
+
+  @Test
   @DisplayName("Should send the attempt's source and tracks when a worker takes the attempt")
   void shouldSendTheAttemptsSourceAndTracksWhenAWorkerTakesTheAttempt() throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker = extractingWorker(server)) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt = attempt();
 
         try (var _ = BoundedTask.start(() -> extractor.extract(attempt))) {
@@ -214,10 +253,11 @@ class RemoteSubtitleExtractorTest {
           + " subtitle file")
   void shouldNameTheSubtitleFileByItsKeyInTheSourceNamespaceWhenATrackReadsASubtitleFile()
       throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker = extractingWorker(server)) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var subtitleFile = FilepathCodec.encode(sourceRoot().resolve("film.fr.srt"));
         var attempt =
             attemptReading(
@@ -251,14 +291,15 @@ class RemoteSubtitleExtractorTest {
           + " attempt that lists them")
   void shouldSendTheVideoStreamsCaptionsAtVersion2WhenAWorkerOfVersion2TakesAnAttemptThatListsThem()
       throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker =
           extractingWorker(
               server,
               List.of(
                   SubtitleExtractionVersion.TEXT_SUBTITLES, SubtitleExtractionVersion.CAPTIONS))) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt =
             attemptAt(
                 SubtitleExtractionVersion.CAPTIONS,
@@ -288,8 +329,9 @@ class RemoteSubtitleExtractorTest {
           + " an attempt that lists one")
   void shouldSendEachPgsTrackByItsStreamIndexAtVersion3WhenAWorkerOfVersion3TakesAnAttempt()
       throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker =
           extractingWorker(
               server,
@@ -297,7 +339,7 @@ class RemoteSubtitleExtractorTest {
                   SubtitleExtractionVersion.TEXT_SUBTITLES,
                   SubtitleExtractionVersion.CAPTIONS,
                   SubtitleExtractionVersion.PGS_TRACKS))) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt =
             attemptAt(
                 SubtitleExtractionVersion.PGS_TRACKS,
@@ -325,14 +367,15 @@ class RemoteSubtitleExtractorTest {
           + " worker advertises versions 1 and 2")
   void shouldLeaveAnAttemptThatListsAPgsTrackUntakenWhenTheOnlyWorkerAdvertisesVersions1And2()
       throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker =
           extractingWorker(
               server,
               List.of(
                   SubtitleExtractionVersion.TEXT_SUBTITLES, SubtitleExtractionVersion.CAPTIONS))) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt = attemptAt(SubtitleExtractionVersion.PGS_TRACKS, pgsTrack(0, 2).build());
 
         try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
@@ -351,10 +394,11 @@ class RemoteSubtitleExtractorTest {
           + " break the request rules")
   void shouldFailTheAttemptAsAnInvalidRequestWithoutContactingAWorkerWhenItsTracksBreakTheRules(
       Function<Path, List<SubtitleExtractionTrack>> tracksUnder) throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker = extractingWorker(server)) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt =
             attemptReading(tracksUnder.apply(sourceRoot()).toArray(SubtitleExtractionTrack[]::new));
 
@@ -403,12 +447,13 @@ class RemoteSubtitleExtractorTest {
   }
 
   @Test
-  @DisplayName("Should have no free capacity while the worker's only unit runs an attempt")
-  void shouldHaveNoFreeCapacityWhileTheWorkersOnlyUnitRunsAnAttempt() throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+  @DisplayName("Should have no free capacity when the worker's only unit runs an attempt")
+  void shouldHaveNoFreeCapacityWhenTheWorkersOnlyUnitRunsAnAttempt() throws Exception {
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker = extractingWorker(server)) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt = attempt();
 
         try (var _ = BoundedTask.start(() -> extractor.extract(attempt))) {
@@ -427,10 +472,11 @@ class RemoteSubtitleExtractorTest {
           + " without a report")
   void shouldEndTheAttemptWithoutAReportAndFreeTheUnitWhenTheWorkerEndsTheAttemptWithoutAReport()
       throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker = extractingWorker(server)) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt = attempt();
 
         try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
@@ -452,10 +498,11 @@ class RemoteSubtitleExtractorTest {
           + " run")
   void shouldKeepTheWorkerSessionWhenItsWorkerEndsAnAttemptThatTheSessionDoesNotRun()
       throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker = extractingWorker(server)) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt = attempt();
 
         try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
@@ -479,10 +526,11 @@ class RemoteSubtitleExtractorTest {
       throws Exception {
     var configuration =
         serverConfigurationBuilder().subtitleExtractionTimeout(ELAPSED_TIMEOUT).build();
-    try (var server = server(configuration)) {
-      server.start();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions = sessions(server, configuration)) {
+      sessions.start();
       try (var worker = extractingWorker(server)) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt = attempt();
 
         try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
@@ -499,14 +547,18 @@ class RemoteSubtitleExtractorTest {
 
   @Test
   @DisplayName(
-      "Should keep the unit taken after a timeout until the worker ends the cancelled attempt")
-  void shouldKeepTheUnitTakenAfterATimeoutUntilTheWorkerEndsTheCancelledAttempt() throws Exception {
+      "Should keep the unit taken until the worker ends the cancelled attempt and then run the next"
+          + " attempt in it when an attempt times out")
+  void
+      shouldKeepTheUnitUntilTheWorkerEndsTheCancelledAttemptAndRunTheNextInItWhenAnAttemptTimesOut()
+          throws Exception {
     var configuration =
         serverConfigurationBuilder().subtitleExtractionTimeout(ELAPSED_TIMEOUT).build();
-    try (var server = server(configuration)) {
-      server.start();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions = sessions(server, configuration)) {
+      sessions.start();
       try (var worker = extractingWorker(server)) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt = attempt();
         try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
           assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();
@@ -517,6 +569,17 @@ class RemoteSubtitleExtractorTest {
 
         assertThat(extractor.hasFreeCapacity()).isFalse();
         worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
+        await().atMost(BOUND).until(extractor::hasFreeCapacity);
+        var next = attempt();
+        try (var _ = BoundedTask.start(() -> extractor.extract(next))) {
+          assertThat(
+                  worker
+                      .nextResponse()
+                      .getStartSubtitleExtraction()
+                      .getRequest()
+                      .getSubtitleExtractionAttemptId())
+              .isEqualTo(toProto(next.attemptId()));
+        }
       }
     }
   }
@@ -527,10 +590,11 @@ class RemoteSubtitleExtractorTest {
           + " waiting for it")
   void shouldTellTheWorkerToCancelAndLeaveTheAttemptUntakenWhenTheServerStopsWaitingForIt()
       throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker = extractingWorker(server)) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt = attempt();
 
         try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
@@ -549,10 +613,11 @@ class RemoteSubtitleExtractorTest {
   @Test
   @DisplayName("Should leave the attempt untaken when the worker session ends during the attempt")
   void shouldLeaveTheAttemptUntakenWhenTheWorkerSessionEndsDuringTheAttempt() throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker = extractingWorker(server)) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var attempt = attempt();
 
         try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
@@ -569,10 +634,11 @@ class RemoteSubtitleExtractorTest {
   @Test
   @DisplayName("Should leave the attempt untaken without a command when no worker has a free unit")
   void shouldLeaveTheAttemptUntakenWithoutACommandWhenNoWorkerHasAFreeUnit() throws Exception {
-    try (var server = server(serverConfigurationBuilder().build())) {
-      server.start();
+    var server = new WorkerSessionServer(CONFIGURATION);
+    try (var sessions = sessions(server)) {
+      sessions.start();
       try (var worker = extractingWorker(server)) {
-        var extractor = extractor(server);
+        var extractor = extractor(sessions);
         var running = attempt();
 
         try (var _ = BoundedTask.start(() -> extractor.extract(running))) {
@@ -589,10 +655,16 @@ class RemoteSubtitleExtractorTest {
     }
   }
 
-  private static WorkerSessionServer server(WorkerSessionServerConfiguration configuration) {
-    return WorkerSessionServer.builder()
+  private static WorkerSessions sessions(WorkerSessionServer server) {
+    return sessions(server, CONFIGURATION);
+  }
+
+  private static WorkerSessions sessions(
+      WorkerSessionServer server, WorkerSessionServerConfiguration configuration) {
+    return WorkerSessions.builder()
         .eventPublisher(new CapturingEventPublisher())
         .configuration(configuration)
+        .listener(server)
         .segmentStore(new FakeSegmentStore())
         .meterRegistry(new SimpleMeterRegistry())
         .build();
@@ -621,9 +693,9 @@ class RemoteSubtitleExtractorTest {
         .build();
   }
 
-  private RemoteSubtitleExtractor extractor(WorkerSessionServer server) throws IOException {
+  private RemoteSubtitleExtractor extractor(WorkerSessions sessions) throws IOException {
     return RemoteSubtitleExtractor.builder()
-        .server(server)
+        .sessions(sessions)
         .sourceNamespaceId(SOURCE_NAMESPACE_ID)
         .sourceRoot(sourceRoot())
         .documentStore(documentsBeside(sourceRoot()))

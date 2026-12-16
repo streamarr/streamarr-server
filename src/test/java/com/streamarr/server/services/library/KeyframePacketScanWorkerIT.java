@@ -27,6 +27,7 @@ import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Files;
@@ -90,24 +91,27 @@ class KeyframePacketScanWorkerIT extends AbstractIntegrationTest {
           + " packet scan")
   void shouldStoreScannedKeyframePositionsWhenTheProbeOfAnMpegTsSourceAsksForAPacketScan()
       throws Exception {
-    try (var server =
-            WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions =
+            WorkerSessions.builder()
                 .eventPublisher(new CapturingEventPublisher())
-                .configuration(serverConfigurationBuilder().build())
+                .configuration(configuration)
+                .listener(server)
                 .segmentStore(new FakeSegmentStore())
                 .meterRegistry(new SimpleMeterRegistry())
                 .build();
         var worker =
             WorkerContainerFixture.builder()
-                .workerSessions(server)
+                .server(server)
                 .sourceNamespaceId(SOURCE_NAMESPACE_ID)
                 .sourceRoot(mediaRoot)
                 .build()) {
-      server.start();
+      sessions.start();
       worker.start();
       var source = worker.generateMedia(mediaRoot.resolve("keyframes.ts"), MPEG_TS_SOURCE);
       var request = saveMediaFile(source);
-      var remote = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot);
+      var remote = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
       var packetScans = new CapturingKeyframePacketScanRequests();
 
       probeExecution.toBuilder()

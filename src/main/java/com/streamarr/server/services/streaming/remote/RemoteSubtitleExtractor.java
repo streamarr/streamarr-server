@@ -28,18 +28,18 @@ import lombok.NonNull;
  */
 public final class RemoteSubtitleExtractor implements SubtitleExtractor {
 
-  private final WorkerSessionServer server;
+  private final WorkerSessions sessions;
   private final UUID sourceNamespaceId;
   private final RemoteMediaSourceMapper sourceMapper;
   private final SubtitleDocumentStore documentStore;
 
   @Builder
   private RemoteSubtitleExtractor(
-      @NonNull WorkerSessionServer server,
+      @NonNull WorkerSessions sessions,
       @NonNull UUID sourceNamespaceId,
       @NonNull Path sourceRoot,
       @NonNull SubtitleDocumentStore documentStore) {
-    this.server = server;
+    this.sessions = sessions;
     this.documentStore = documentStore;
     this.sourceNamespaceId = sourceNamespaceId;
     sourceMapper = new RemoteMediaSourceMapper(sourceNamespaceId, sourceRoot);
@@ -48,7 +48,7 @@ public final class RemoteSubtitleExtractor implements SubtitleExtractor {
   @Override
   public boolean hasFreeCapacity() {
     var capacity =
-        server.subtitleExtractionCapacity(
+        sessions.subtitleExtractionCapacity(
             sourceNamespaceId, SubtitleExtractionVersion.TEXT_SUBTITLES);
     return capacity.freeUnits() > 0;
   }
@@ -64,7 +64,7 @@ public final class RemoteSubtitleExtractor implements SubtitleExtractor {
     }
 
     var started =
-        server.startSubtitleExtraction(
+        sessions.startSubtitleExtraction(
             request,
             new SubtitleReportTarget(attempt.inputs().tracks(), documentStore, attempt.folder()));
     if (started.isEmpty()) {

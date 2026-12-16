@@ -1,0 +1,253 @@
+package com.streamarr.server.services.streaming.remote;
+
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
+import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.transcode.v1.ProbeRequest;
+import com.streamarr.transcode.v1.VariantJob;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.Optional;
+import java.util.UUID;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+@Tag("UnitTest")
+@DisplayName("Worker Sessions Tests")
+class WorkerSessionsTest {
+
+  @Test
+  @DisplayName("Should reject worker sessions when their configuration is missing")
+  void shouldRejectWorkerSessionsWhenTheirConfigurationIsMissing() {
+    var listener = new WorkerSessionServer(WorkerSessionServerConfiguration.builder().build());
+    var segmentStore = new FakeSegmentStore();
+    var meterRegistry = new SimpleMeterRegistry();
+
+    assertThatNullPointerException()
+        .isThrownBy(
+            () ->
+                WorkerSessions.builder()
+                    .eventPublisher(new CapturingEventPublisher())
+                    .configuration(null)
+                    .listener(listener)
+                    .segmentStore(segmentStore)
+                    .meterRegistry(meterRegistry)
+                    .build())
+        .withMessageContaining("configuration");
+  }
+
+  @Test
+  @DisplayName("Should reject worker sessions when their segment store is missing")
+  void shouldRejectWorkerSessionsWhenTheirSegmentStoreIsMissing() {
+    var configuration = WorkerSessionServerConfiguration.builder().port(0).build();
+    var listener = new WorkerSessionServer(configuration);
+    var meterRegistry = new SimpleMeterRegistry();
+
+    assertThatNullPointerException()
+        .isThrownBy(
+            () ->
+                WorkerSessions.builder()
+                    .eventPublisher(new CapturingEventPublisher())
+                    .configuration(configuration)
+                    .listener(listener)
+                    .segmentStore(null)
+                    .meterRegistry(meterRegistry)
+                    .build())
+        .withMessageContaining("segmentStore");
+  }
+
+  @Test
+  @DisplayName("Should reject worker sessions when their meter registry is missing")
+  void shouldRejectWorkerSessionsWhenTheirMeterRegistryIsMissing() {
+    var configuration = WorkerSessionServerConfiguration.builder().port(0).build();
+    var listener = new WorkerSessionServer(configuration);
+    var segmentStore = new FakeSegmentStore();
+
+    assertThatNullPointerException()
+        .isThrownBy(
+            () ->
+                WorkerSessions.builder()
+                    .eventPublisher(new CapturingEventPublisher())
+                    .configuration(configuration)
+                    .listener(listener)
+                    .segmentStore(segmentStore)
+                    .meterRegistry(null)
+                    .build())
+        .withMessageContaining("meterRegistry");
+  }
+
+  @Test
+  @DisplayName("Should reject a probe dispatch when the worker sessions have not started")
+  void shouldRejectProbeDispatchWhenTheWorkerSessionsHaveNotStarted() {
+    var sessions = unstartedSessions();
+    var request = ProbeRequest.getDefaultInstance();
+
+    assertNotStarted(() -> sessions.dispatchProbe(request));
+  }
+
+  @Test
+  @DisplayName("Should report no probe capacity when the worker sessions have not started")
+  void shouldReportNoProbeCapacityWhenTheWorkerSessionsHaveNotStarted() {
+    var sessions = unstartedSessions();
+
+    assertThat(sessions.probeCapacity(UUID.randomUUID(), ProbeVersion.CURRENT))
+        .isEqualTo(ProbeCapacity.NONE);
+  }
+
+  @Test
+  @DisplayName("Should reject worker sessions when their event publisher is missing")
+  void shouldRejectWorkerSessionsWhenTheirEventPublisherIsMissing() {
+    var configuration = WorkerSessionServerConfiguration.builder().port(0).build();
+    var listener = new WorkerSessionServer(configuration);
+    var segmentStore = new FakeSegmentStore();
+    var meters = new SimpleMeterRegistry();
+
+    assertThatNullPointerException()
+        .isThrownBy(
+            () ->
+                WorkerSessions.builder()
+                    .configuration(configuration)
+                    .listener(listener)
+                    .segmentStore(segmentStore)
+                    .meterRegistry(meters)
+                    .build())
+        .withMessageContaining("eventPublisher");
+  }
+
+  @Test
+  @DisplayName("Should reject worker sessions when their listener is missing")
+  void shouldRejectWorkerSessionsWhenTheirListenerIsMissing() {
+    var configuration = WorkerSessionServerConfiguration.builder().port(0).build();
+    var segmentStore = new FakeSegmentStore();
+    var meters = new SimpleMeterRegistry();
+
+    assertThatNullPointerException()
+        .isThrownBy(
+            () ->
+                WorkerSessions.builder()
+                    .eventPublisher(new CapturingEventPublisher())
+                    .configuration(configuration)
+                    .segmentStore(segmentStore)
+                    .meterRegistry(meters)
+                    .build())
+        .withMessageContaining("listener");
+  }
+
+  private WorkerSessions unstartedSessions() {
+    var configuration = WorkerSessionServerConfiguration.builder().port(0).build();
+    return WorkerSessions.builder()
+        .eventPublisher(new CapturingEventPublisher())
+        .configuration(configuration)
+        .listener(new WorkerSessionServer(configuration))
+        .segmentStore(new FakeSegmentStore())
+        .meterRegistry(new SimpleMeterRegistry())
+        .build();
+  }
+
+  @Test
+  @DisplayName("Should fail fast for every capability when the sessions have not been started")
+  void shouldFailFastForEveryCapabilityWhenTheSessionsHaveNotBeenStarted() {
+    var sessions = unstartedSessions();
+    var sourceNamespaceId = UUID.randomUUID();
+    var job = VariantJob.getDefaultInstance();
+    var pinnedEncoder = WorkerVerifiedEncoderFixture.libx264();
+
+    assertNotStarted(
+        () -> sessions.eligibleWorkers(sourceNamespaceId, streamCopyDecision(), Optional.empty()));
+    assertNotStarted(
+        () ->
+            sessions.eligibleWorkers(
+                sourceNamespaceId, streamCopyDecision(), Optional.of(pinnedEncoder)));
+    assertNotStarted(
+        () ->
+            sessions.availableSlots(
+                sourceNamespaceId, streamCopyDecision(), Optional.of(pinnedEncoder)));
+    assertNotStarted(() -> sessions.dispatch(job, Optional.of(pinnedEncoder)));
+    assertNotStarted(() -> sessions.hasConnectedWorker(sourceNamespaceId));
+    assertNotStarted(() -> sessions.encoders(sourceNamespaceId, FREE_NOW));
+    assertNotStarted(() -> sessions.encoders(sourceNamespaceId, VERIFIED));
+    assertNotStarted(() -> sessions.stopVariant(UUID.randomUUID(), "720p", UUID.randomUUID()));
+    assertNotStarted(() -> sessions.stopStreamSession(UUID.randomUUID()));
+    assertNotStarted(() -> sessions.terminalFailure(UUID.randomUUID()));
+    assertNotStarted(() -> sessions.refusedCopyStart(UUID.randomUUID()));
+    assertNotStarted(() -> sessions.destroyStreamSession(UUID.randomUUID()));
+  }
+
+  @Test
+  @DisplayName("Should reject a pinned dispatch when its pinned encoder is missing")
+  void shouldRejectPinnedDispatchWhenItsPinnedEncoderIsMissing() {
+    var sessions = unstartedSessions();
+    var job = VariantJob.getDefaultInstance();
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> sessions.dispatch(job, null))
+        .withMessageContaining("pinnedEncoder");
+  }
+
+  @Test
+  @DisplayName("Should reject a pinned targeted dispatch when its pinned encoder is missing")
+  void shouldRejectPinnedTargetedDispatchWhenItsPinnedEncoderIsMissing() {
+    var sessions = unstartedSessions();
+    var target = new ExecutionTargetId("worker-session");
+    var job = VariantJob.getDefaultInstance();
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> sessions.dispatchTo(target, job, null))
+        .withMessageContaining("pinnedEncoder");
+  }
+
+  @Test
+  @DisplayName("Should reject a pinned eligible-worker lookup when its pinned encoder is missing")
+  void shouldRejectPinnedEligibleWorkerLookupWhenItsPinnedEncoderIsMissing() {
+    var sessions = unstartedSessions();
+    var sourceNamespaceId = UUID.randomUUID();
+
+    var decision = streamCopyDecision();
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> sessions.eligibleWorkers(sourceNamespaceId, decision, null))
+        .withMessageContaining("pinnedEncoder");
+  }
+
+  @Test
+  @DisplayName("Should require started sessions when dispatch capability is demanded")
+  void shouldRequireStartedSessionsWhenDispatchCapabilityIsDemanded() {
+    var sessions = unstartedSessions();
+    var sourceNamespaceId = UUID.randomUUID();
+
+    assertThatThrownBy(() -> sessions.availableSlots(sourceNamespaceId))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("not started");
+  }
+
+  private static void assertNotStarted(ThrowingCallable call) {
+    assertThatThrownBy(call)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("not started");
+  }
+
+  @Test
+  @DisplayName("Should close idempotently when the sessions were never started")
+  void shouldCloseIdempotentlyWhenTheSessionsWereNeverStarted() {
+    var sessions = unstartedSessions();
+
+    assertThatNoException()
+        .isThrownBy(
+            () -> {
+              sessions.close();
+              sessions.close();
+            });
+  }
+}
