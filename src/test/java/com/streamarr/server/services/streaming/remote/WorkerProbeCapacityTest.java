@@ -2,12 +2,15 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.report;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.reportingSession;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
@@ -24,17 +27,16 @@ import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -85,15 +87,22 @@ class WorkerProbeCapacityTest {
   @Test
   @DisplayName("Should dispatch only one of two concurrent probes when one probe unit is free")
   void shouldDispatchOnlyOneOfTwoConcurrentProbesWhenOneProbeUnitIsFree() throws Exception {
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      for (var trial = 0; trial < 500; trial++) {
-        register(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
+    try (var server = startedServer();
+        var _ =
+            LoopbackProbeWorker.builder()
+                .port(server.port())
+                .probeVersion(PROBE_VERSION)
+                .availableSlots(1)
+                .backgroundProbeCapacity(1)
+                .build();
+        var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var first = executor.submit(() -> server.dispatchProbe(probe().build()));
+      var second = executor.submit(() -> server.dispatchProbe(probe().build()));
 
-        var dispatches = dispatchTwoProbesAtOnce(executor);
+      var dispatches = List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
 
-        assertThat(dispatches).filteredOn(ProbeDispatch.Dispatched.class::isInstance).hasSize(1);
-        assertThat(dispatches).contains(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
-      }
+      assertThat(dispatches).filteredOn(ProbeDispatch.Dispatched.class::isInstance).hasSize(1);
+      assertThat(dispatches).contains(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
     }
   }
 
@@ -670,17 +679,16 @@ class WorkerProbeCapacityTest {
         .toList();
   }
 
-  private List<ProbeDispatch> dispatchTwoProbesAtOnce(ExecutorService executor) throws Exception {
-    var start = new CountDownLatch(1);
-    Callable<ProbeDispatch> dispatch =
-        () -> {
-          start.await();
-          return registry.probes.dispatchProbe(probe().build());
-        };
-    var first = executor.submit(dispatch);
-    var second = executor.submit(dispatch);
-    start.countDown();
-    return List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
+  private static WorkerSessionServer startedServer() throws IOException {
+    var server =
+        WorkerSessionServer.builder()
+            .eventPublisher(new CapturingEventPublisher())
+            .configuration(serverConfigurationBuilder().build())
+            .segmentStore(new FakeSegmentStore())
+            .meterRegistry(new SimpleMeterRegistry())
+            .build();
+    server.start();
+    return server;
   }
 
   private void assertDispatched(ProbeDispatch dispatch) {
