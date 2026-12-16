@@ -391,9 +391,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             .filter(eligible::contains)
             .or(() -> delivery.nextTarget(eligible, pending.fullTargets()));
     if (target.isEmpty() && !pending.fullTargets().isEmpty()) {
-      // Each full worker keeps its try, so the next request tries it again (ADR 0019).
-      return exhausted(
-          media, handle.attemptId(), "no job slot is free on " + pending.fullTargets());
+      return afterEveryWorkerRefusedAsFull(media, handle.attemptId(), pending);
     }
 
     if (target.isEmpty()) {
@@ -426,6 +424,23 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             .start(start)
             .firstUnstored(firstUnstored)
             .build());
+  }
+
+  // Asks for room only once every remaining worker refused as full, and only on those workers, so
+  // a free job slot elsewhere starts the attempt without stopping a left variant (ADR 0089).
+  private Step afterEveryWorkerRefusedAsFull(VariantMedia media, UUID attemptId, Pending pending) {
+    var request = pending.request();
+    if (request.reclaim().mayAskForRoom() && request.makesRoomForReplacementAttempt()) {
+      log.info(
+          "No job slot is free to replace the producer of session {} variant {}: looking for another stream session's left variant to stop",
+          media.id(),
+          media.label());
+      return new NeedsRoom(
+          SlotShortage.forReplacementAttempt(Set.copyOf(pending.fullTargets())), Optional.empty());
+    }
+
+    // Each full worker keeps its try, so the next request tries it again (ADR 0019).
+    return exhausted(media, attemptId, "no job slot is free on " + pending.fullTargets());
   }
 
   private Step exhausted(VariantMedia media, UUID attemptId, String reason) {
@@ -510,24 +525,13 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.WAITING);
     }
 
-    // Only a retry that again finds no free job slot still needs room.
-    var shortage = refused.shortage().filter(_ -> retry.get() == StartRefusal.NO_FREE_JOB_SLOT);
-    return afterRefusal(new Refused(attempt, retry.get(), shortage));
+    return afterRefusal(new Refused(attempt, retry.get(), Optional.empty()));
   }
 
   final Step afterRefusal(Refused refused) {
     var attempt = refused.attempt();
     var media = attempt.media();
     var pending = attempt.pending();
-    var room = refused.shortage().filter(_ -> pending.request().reclaim().mayAskForRoom());
-    if (room.isPresent()) {
-      log.info(
-          "No job slot is free to replace the producer of session {} variant {}: looking for another stream session's left variant to stop",
-          media.id(),
-          media.label());
-      return new NeedsRoom(room.get(), Optional.empty());
-    }
-
     log.warn(
         "Execution target {} refused replacement for session {} variant {}: {}",
         attempt.target().value(),

@@ -2669,6 +2669,59 @@ class SegmentDeliveryCoordinatorTest {
     deliverSwitch(switching);
   }
 
+  // TARGET_A and TARGET_B are both full. Only TARGET_B runs another stream session's left
+  // variant: TARGET_A's job slot holds a stream session's requested variant.
+  @Test
+  @DisplayName(
+      "Should stop another stream session's left variant on the second full worker when the first full worker runs no left variant")
+  void shouldStopALeftVariantOnTheSecondFullWorkerWhenTheFirstFullWorkerRunsNoLeftVariant()
+      throws Exception {
+    rebuildRig(10, new MutexFactory<>());
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
+    var recoveringId = startedLadderSession().getSessionId();
+    var playingId = startedLadderSession().getSessionId();
+    transcodeExecutor.limitJobSlots(TARGET_A, 1);
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
+    transcodeExecutor.limitJobSlots(TARGET_B, 2);
+    var switching = switchingLadderSession();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
+    transcodeExecutor.markDead(recoveringId, "480p");
+
+    var recovery = deliverAsync(recoveringId, "480p", "480p/segment0.m4s");
+    transcodeExecutor.awaitStartedTarget(TARGET_B);
+    upload(recoveringId, "480p/segment0.m4s", new byte[] {0});
+
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_B);
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    assertThat(transcodeExecutor.isRunning(playingId, "480p")).isTrue();
+    deliverSwitch(switching);
+  }
+
+  // TARGET_A is full and runs another stream session's left variant. TARGET_B has a free job slot.
+  @Test
+  @DisplayName(
+      "Should keep another stream session's left variant and start on a worker with a free job slot when the first listed worker is full")
+  void shouldKeepALeftVariantAndStartOnAWorkerWithAFreeJobSlotWhenTheFirstListedWorkerIsFull()
+      throws Exception {
+    rebuildRig(10, new MutexFactory<>());
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
+    var recoveringId = startedLadderSession().getSessionId();
+    var switching = switchingLadderSession();
+    transcodeExecutor.limitJobSlots(TARGET_A, 2);
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
+    transcodeExecutor.markDead(recoveringId, "480p");
+
+    var recovery = deliverAsync(recoveringId, "480p", "480p/segment0.m4s");
+    transcodeExecutor.awaitStartedTarget(TARGET_B);
+    upload(recoveringId, "480p/segment0.m4s", new byte[] {0});
+
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_B);
+    assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
+    deliverSwitch(switching);
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"480p/segment0.m4s", "480p/init.mp4"})
   @DisplayName(
