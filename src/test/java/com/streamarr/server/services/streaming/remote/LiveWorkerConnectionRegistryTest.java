@@ -540,7 +540,8 @@ class LiveWorkerConnectionRegistryTest {
     try (var sending = BoundedTask.start(() -> sessions.dispatch(job, Optional.empty()))) {
       assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
       try (var replacing =
-          BoundedTask.start(() -> ReportingWorker.connect(listener, hardware, replacement))) {
+          BoundedTask.start(
+              () -> ReportingWorker.connectDuringDispatch(listener, hardware, replacement))) {
         try {
           assertThat(replacement.acceptanceReached.await(5, TimeUnit.SECONDS)).isTrue();
           observer.dispatchRelease.countDown();
@@ -865,7 +866,8 @@ class LiveWorkerConnectionRegistryTest {
     var old = ReportingWorker.connect(listener, registration(), observer).executionTarget();
     var job = variantJob();
     var successor = variantJob();
-    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var replacement = new BlockingAcceptanceObserver();
+    replacement.acceptanceRelease.countDown();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor();
         var wake = held.nextWake(fromProto(job.getStreamSessionId()), "720p")) {
@@ -873,13 +875,16 @@ class LiveWorkerConnectionRegistryTest {
       assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
       var reconnect =
           executor.submit(
-              () -> ReportingWorker.connect(listener, registration(), collecting(responses)));
+              () -> ReportingWorker.connectDuringDispatch(listener, registration(), replacement));
       try {
-        await().atMost(3, TimeUnit.SECONDS).until(() -> !responses.isEmpty());
-        var accepted = responses.getFirst().getSessionAccepted();
-        var target = new ExecutionTargetId(fromProto(accepted.getWorkerSessionId()).toString());
+        assertThat(replacement.acceptanceReached.await(5, TimeUnit.SECONDS)).isTrue();
+        var listed =
+            sessions.eligibleWorkers(
+                SOURCE_NAMESPACE_ID, TranscodeDecision.getDefaultInstance(), Optional.empty());
+        assertThat(listed).doesNotContain(old).hasSize(1);
+        var target = listed.iterator().next();
         assertThat(sessions.dispatchTo(target, successor, Optional.empty())).isPresent();
-        assertThat(responses.getLast().getStartVariant().getJob()).isEqualTo(successor);
+        assertThat(replacement.sent.getLast().getStartVariant().getJob()).isEqualTo(successor);
         assertThat(pending).isNotDone();
         assertThat(wake.await(Duration.ZERO)).isFalse();
       } finally {
@@ -936,7 +941,8 @@ class LiveWorkerConnectionRegistryTest {
       try {
         assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
         BoundedTask.runWithin(bound, oldWorker::disconnect);
-        ReportingWorker.connect(listener, registration);
+        ReportingWorker.connectDuringDispatch(
+            listener, registration, collecting(new ArrayList<>()));
         assertThat(wake.await(Duration.ZERO)).isFalse();
       } finally {
         observer.dispatchRelease.countDown();

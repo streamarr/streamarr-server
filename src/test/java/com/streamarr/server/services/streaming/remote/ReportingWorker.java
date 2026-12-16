@@ -29,6 +29,7 @@ import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.StreamMeasurementIntervals;
 import com.streamarr.transcode.v1.SubtitleExtractionAttemptEndedWithoutReport;
+import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
 import com.streamarr.transcode.v1.Uuid;
@@ -42,6 +43,8 @@ import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -84,6 +87,7 @@ final class ReportingWorker {
   private StreamObserver<EstablishWorkerSessionRequest> session;
   // The worker session that the last reconnect replaced.
   private StreamObserver<EstablishWorkerSessionRequest> earlierSession;
+  private Optional<ExecutionTargetId> executionTarget = Optional.empty();
 
   private ReportingWorker(
       InProcessListener listener, WorkerIdentity identity, UUID sourceNamespaceId) {
@@ -134,14 +138,31 @@ final class ReportingWorker {
       InProcessListener listener,
       WorkerRegistration registration,
       StreamObserver<EstablishWorkerSessionResponse> transport) {
-    var namespaces = registration.getCapabilities().getSourceNamespaceIdsList();
-    var worker =
-        new ReportingWorker(
-            listener,
-            registration.getWorker(),
-            namespaces.isEmpty() ? UUID.randomUUID() : fromProto(namespaces.getFirst()));
+    var worker = registering(listener, registration);
+    worker.openListed(registration, transport);
+    return worker;
+  }
+
+  /**
+   * As {@link #connect(InProcessListener, WorkerRegistration, StreamObserver)}, while a dispatch
+   * holds the sessions' monitor. Such a worker has no {@link #executionTarget}.
+   */
+  static ReportingWorker connectDuringDispatch(
+      InProcessListener listener,
+      WorkerRegistration registration,
+      StreamObserver<EstablishWorkerSessionResponse> transport) {
+    var worker = registering(listener, registration);
     worker.open(registration, transport);
     return worker;
+  }
+
+  private static ReportingWorker registering(
+      InProcessListener listener, WorkerRegistration registration) {
+    var namespaces = registration.getCapabilities().getSourceNamespaceIdsList();
+    return new ReportingWorker(
+        listener,
+        registration.getWorker(),
+        namespaces.isEmpty() ? UUID.randomUUID() : fromProto(namespaces.getFirst()));
   }
 
   private static ReportingWorker probeWorker(
@@ -174,7 +195,15 @@ final class ReportingWorker {
                 .addProbeVersions(PROBE_VERSION)
                 .addMeasurementVersions(MEASUREMENT_VERSION)
                 .build());
-    open(registration.build(), ACCEPTING_TRANSPORT);
+    openListed(registration.build(), ACCEPTING_TRANSPORT);
+  }
+
+  private void openListed(
+      WorkerRegistration registration, StreamObserver<EstablishWorkerSessionResponse> transport) {
+    var listedBefore = listedTargets();
+    open(registration, transport);
+    executionTarget =
+        listedTargets().stream().filter(target -> !listedBefore.contains(target)).findFirst();
   }
 
   private void open(
@@ -184,6 +213,14 @@ final class ReportingWorker {
     session = asThisWorker(() -> listener.service().establishWorkerSession(sessionCommands));
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder().setRegistration(registration).build());
+  }
+
+  // A decision that requires nothing lists every worker session of the source namespace.
+  private Set<ExecutionTargetId> listedTargets() {
+    return listener
+        .sessions()
+        .eligibleWorkers(
+            sourceNamespaceId, TranscodeDecision.getDefaultInstance(), Optional.empty());
   }
 
   // Opens the call as the identity interceptor does: with this worker's authenticated id.
@@ -218,9 +255,10 @@ final class ReportingWorker {
     return fromProto(sessionId());
   }
 
-  /** The execution target that the server names this worker session by. */
+  /** The execution target that the server began to list when this worker session registered. */
   ExecutionTargetId executionTarget() {
-    return new ExecutionTargetId(workerSessionId().toString());
+    assertThat(executionTarget).as("the target that this worker session added").isPresent();
+    return executionTarget.orElseThrow();
   }
 
   WorkerIdentity identity() {
