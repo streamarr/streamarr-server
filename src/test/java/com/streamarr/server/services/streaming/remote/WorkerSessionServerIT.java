@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
@@ -179,7 +180,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(listener.port());
       var identity = workerIdentity(UUID.randomUUID());
       try {
-        var worker = connectProbeWorker(channel, identity);
+        var worker = connectProbeWorker(sessions, channel, identity);
         var session = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
@@ -204,7 +205,7 @@ class WorkerSessionServerIT {
           switch (ending) {
             case DISCONNECTED -> worker.close();
             case REPLACED -> {
-              var replacement = connect(channel, workerIdentity(UUID.randomUUID()));
+              var replacement = connect(sessions, channel, workerIdentity(UUID.randomUUID()));
               assertThat(replacement.nextResponse().hasSessionAccepted()).isTrue();
             }
             case TIMED_OUT ->
@@ -255,10 +256,10 @@ class WorkerSessionServerIT {
       var otherId = UUID.randomUUID();
       firstChannel = workerChannel(server.port());
       secondChannel = plaintextChannelBuilder(server.port(), otherId).build();
-      first = LoopbackWorker.register(firstChannel, 2);
-      second = LoopbackWorker.register(secondChannel, otherId, 2);
-      busy = acceptedTarget(first);
-      free = acceptedTarget(second);
+      first = LoopbackWorker.registrar(sessions).register(firstChannel, 2);
+      second = LoopbackWorker.registrar(sessions).register(secondChannel, otherId, 2);
+      busy = first.target();
+      free = second.target();
       assertThat(sessions.dispatchTo(busy, publishing, Optional.empty())).isPresent();
       assertThat(first.nextResponse().getStartVariant().getJob()).isEqualTo(publishing);
       upload = first.uploadMediaSegment(publishing, 0);
@@ -273,11 +274,6 @@ class WorkerSessionServerIT {
       sessions.close();
       shutdown(firstChannel);
       shutdown(secondChannel);
-    }
-
-    private ExecutionTargetId acceptedTarget(LoopbackWorker worker) throws InterruptedException {
-      var session = worker.nextResponse().getSessionAccepted();
-      return new ExecutionTargetId(fromProto(session.getWorkerSessionId()).toString());
     }
 
     @Test
@@ -422,7 +418,8 @@ class WorkerSessionServerIT {
     }
   }
 
-  private TestWorkerConnection connectProbeWorker(ManagedChannel channel, WorkerIdentity identity) {
+  private TestWorkerConnection connectProbeWorker(
+      WorkerSessions sessions, ManagedChannel channel, WorkerIdentity identity) {
     var responses = new LinkedBlockingQueue<EstablishWorkerSessionResponse>();
     var closed = new CompletableFuture<Void>();
     var requests =
@@ -435,8 +432,10 @@ class WorkerSessionServerIT {
         .setBackgroundProbeCapacity(1)
         .setKeyframePacketScanCapacity(1);
     registration.getRegistrationBuilder().getCapabilitiesBuilder().addProbeVersions(1);
-    requests.onNext(registration.build());
-    return new TestWorkerConnection(requests, responses, closed);
+    var request = registration.build();
+    requests.onNext(request);
+    return new TestWorkerConnection(
+        requests, responses, closed, sessions, request.getRegistration());
   }
 
   @Test
@@ -449,7 +448,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
       var identity = workerIdentity(UUID.randomUUID());
       try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-        var worker = connectProbeWorker(channel, identity);
+        var worker = connectProbeWorker(sessions, channel, identity);
         var session = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
@@ -468,7 +467,8 @@ class WorkerSessionServerIT {
         var upload = upload(channel, metadata, bytes);
         try {
           assertThat(segmentStore.entered.await(5, TimeUnit.SECONDS)).isTrue();
-          var replacement = connectProbeWorker(channel, workerIdentity(UUID.randomUUID()));
+          var replacement =
+              connectProbeWorker(sessions, channel, workerIdentity(UUID.randomUUID()));
           assertThat(replacement.nextResponse().hasSessionAccepted()).isTrue();
           assertThatThrownBy(() -> superseded.get(5, TimeUnit.SECONDS))
               .isInstanceOf(ExecutionException.class)
@@ -506,7 +506,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
       var identity = workerIdentity(UUID.randomUUID());
       try (var executor = Executors.newVirtualThreadPerTaskExecutor();
-          var worker = connectProbeWorker(channel, identity)) {
+          var worker = connectProbeWorker(sessions, channel, identity)) {
         var session = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
@@ -653,7 +653,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
       try {
         var identity = workerIdentity(UUID.randomUUID());
-        var worker = connectProbeWorker(channel, identity);
+        var worker = connectProbeWorker(sessions, channel, identity);
         var accepted = worker.nextResponse();
         assertThat(accepted.hasSessionAccepted()).isTrue();
         var job = variantJob();
@@ -731,10 +731,10 @@ class WorkerSessionServerIT {
                             .addVideoEncoders(encoder)
                             .build()));
 
-        var response = send(channel, registration).get(5, TimeUnit.SECONDS);
-
-        assertThat(response.hasSessionAccepted()).isTrue();
-        assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
+        try (var worker = connect(sessions, channel, registration)) {
+          assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
+          assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
+        }
       } finally {
         shutdown(channel);
       }
@@ -751,7 +751,7 @@ class WorkerSessionServerIT {
       sessions.start();
       var channel = workerChannel(server.port());
       try {
-        var worker = connectProbeWorker(channel, workerIdentity(UUID.randomUUID()));
+        var worker = connectProbeWorker(sessions, channel, workerIdentity(UUID.randomUUID()));
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var request = probeRequest();
         var pending = dispatched(sessions.dispatchProbe(request));
@@ -947,7 +947,7 @@ class WorkerSessionServerIT {
       sessions.start();
       var channel = workerChannel(server.port());
 
-      try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
+      try (var worker = connect(sessions, channel, AUTHENTICATED_WORKER_ID)) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var job = variantJob();
 
@@ -975,11 +975,13 @@ class WorkerSessionServerIT {
       var request = dav1Copy();
       var firstChannel = workerChannel(server.port());
       try {
-        var first = connect(firstChannel, workerIdentity(UUID.randomUUID()), limited);
+        var first =
+            connect(
+                sessions, firstChannel, registration(workerIdentity(UUID.randomUUID()), limited));
         assertThat(first.nextResponse().hasSessionAccepted()).isTrue();
         assertThatThrownBy(() -> executor.start(request)).isInstanceOf(TranscodeException.class);
 
-        assertDav1CopyReachesEligibleWorker(server.port(), executor, request);
+        assertDav1CopyReachesEligibleWorker(sessions, executor, request);
 
         first.close();
         first.awaitClosed();
@@ -1000,7 +1002,8 @@ class WorkerSessionServerIT {
   }
 
   private void assertDav1CopyReachesEligibleWorker(
-      int port, RemoteTranscodeExecutor executor, TranscodeRequest request) throws Exception {
+      WorkerSessions sessions, RemoteTranscodeExecutor executor, TranscodeRequest request)
+      throws Exception {
     var supported =
         capabilities(SOURCE_NAMESPACE_ID).toBuilder()
             .addVideoCopyFeatures(VideoCopyFeature.VIDEO_COPY_FEATURE_PLANNED_OUTPUT)
@@ -1008,8 +1011,8 @@ class WorkerSessionServerIT {
             .build();
     var workerId = UUID.randomUUID();
     var eligible = workerIdentity(workerId, UUID.randomUUID());
-    var channel = plaintextChannelBuilder(port, workerId).build();
-    try (var worker = connect(channel, eligible, supported)) {
+    var channel = plaintextChannelBuilder(server.port(), workerId).build();
+    try (var worker = connect(sessions, channel, registration(eligible, supported))) {
       assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
       var handle = executor.start(request);
       var command = worker.nextResponse().getStartVariant();
@@ -1134,7 +1137,7 @@ class WorkerSessionServerIT {
     try (var sessions = sessions()) {
       sessions.start();
       var channel = workerChannel(server.port());
-      try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
+      try (var worker = connect(sessions, channel, AUTHENTICATED_WORKER_ID)) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var executor =
             new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
@@ -1158,7 +1161,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
 
       try {
-        var worker = connect(channel, AUTHENTICATED_WORKER_ID);
+        var worker = connect(sessions, channel, AUTHENTICATED_WORKER_ID);
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
 
         worker.close();
@@ -1181,9 +1184,9 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
 
       try {
-        var first = connect(channel, AUTHENTICATED_WORKER_ID);
+        var first = connect(sessions, channel, AUTHENTICATED_WORKER_ID);
         assertThat(first.nextResponse().hasSessionAccepted()).isTrue();
-        var replacement = connect(channel, AUTHENTICATED_WORKER_ID);
+        var replacement = connect(sessions, channel, AUTHENTICATED_WORKER_ID);
         assertThat(replacement.nextResponse().hasSessionAccepted()).isTrue();
 
         assertUploadRejected(first::awaitClosed, Status.Code.ABORTED);
@@ -1213,7 +1216,10 @@ class WorkerSessionServerIT {
 
       try (var worker =
           connect(
-              channel, workerIdentity(AUTHENTICATED_WORKER_ID, UUID.randomUUID()), capabilities)) {
+              sessions,
+              channel,
+              registration(
+                  workerIdentity(AUTHENTICATED_WORKER_ID, UUID.randomUUID()), capabilities))) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var executor =
             new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
@@ -1264,7 +1270,7 @@ class WorkerSessionServerIT {
       var libx264Channel = workerChannel(server.port());
       var nvencChannel = plaintextChannelBuilder(server.port(), nvencWorkerId).build();
 
-      try (var libx264Worker = connect(libx264Channel, AUTHENTICATED_WORKER_ID)) {
+      try (var libx264Worker = connect(sessions, libx264Channel, AUTHENTICATED_WORKER_ID)) {
         assertThat(libx264Worker.nextResponse().hasSessionAccepted()).isTrue();
         var executor =
             new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
@@ -1287,9 +1293,10 @@ class WorkerSessionServerIT {
 
         try (var nvencWorker =
             connect(
+                sessions,
                 nvencChannel,
-                workerIdentity(nvencWorkerId, UUID.randomUUID()),
-                nvencCapabilities)) {
+                registration(
+                    workerIdentity(nvencWorkerId, UUID.randomUUID()), nvencCapabilities))) {
           assertThat(nvencWorker.nextResponse().hasSessionAccepted()).isTrue();
           libx264Worker.send(
               EstablishWorkerSessionRequest.newBuilder()
@@ -1359,9 +1366,10 @@ class WorkerSessionServerIT {
 
       try (var nvencWorker =
           connect(
+              sessions,
               channel,
-              workerIdentity(AUTHENTICATED_WORKER_ID, UUID.randomUUID()),
-              nvencCapabilities)) {
+              registration(
+                  workerIdentity(AUTHENTICATED_WORKER_ID, UUID.randomUUID()), nvencCapabilities))) {
         assertThat(nvencWorker.nextResponse().hasSessionAccepted()).isTrue();
         var executor =
             new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
@@ -1410,7 +1418,7 @@ class WorkerSessionServerIT {
 
       assertThat(sessions.dispatch(variantJob(), Optional.empty())).isEmpty();
       var channel = workerChannel(server.port());
-      try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
+      try (var worker = connect(sessions, channel, AUTHENTICATED_WORKER_ID)) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var job = variantJob();
 
@@ -1431,9 +1439,10 @@ class WorkerSessionServerIT {
 
       try (var worker =
           connect(
+              sessions,
               channel,
-              workerIdentity(AUTHENTICATED_WORKER_ID, UUID.randomUUID()),
-              UUID.randomUUID())) {
+              registration(
+                  workerIdentity(AUTHENTICATED_WORKER_ID, UUID.randomUUID()), UUID.randomUUID()))) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var executor =
             new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
@@ -1453,7 +1462,7 @@ class WorkerSessionServerIT {
     try (var sessions = sessions()) {
       sessions.start();
       var channel = workerChannel(server.port());
-      try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
+      try (var worker = connect(sessions, channel, AUTHENTICATED_WORKER_ID)) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var executor =
             new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
@@ -1482,7 +1491,7 @@ class WorkerSessionServerIT {
       sessions.start();
       assertThat(sessions.verifiedVideoCodecFamiliesByWorker(SOURCE_NAMESPACE_ID)).isEmpty();
       var channel = workerChannel(server.port());
-      try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
+      try (var worker = connect(sessions, channel, AUTHENTICATED_WORKER_ID)) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
 
         assertThat(sessions.verifiedVideoCodecFamiliesByWorker(UUID.randomUUID())).isEmpty();
@@ -1513,9 +1522,10 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
       try (var worker =
           connect(
+              sessions,
               channel,
-              workerIdentity(AUTHENTICATED_WORKER_ID, UUID.randomUUID()),
-              withoutEncoders)) {
+              registration(
+                  workerIdentity(AUTHENTICATED_WORKER_ID, UUID.randomUUID()), withoutEncoders))) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
 
         assertThat(sessions.verifiedVideoCodecFamiliesByWorker(SOURCE_NAMESPACE_ID))
@@ -1541,10 +1551,12 @@ class WorkerSessionServerIT {
       sessions.start();
       var h264Channel = workerChannel(server.port());
       var av1Channel = plaintextChannelBuilder(server.port(), av1WorkerId).build();
-      try (var h264Worker = connect(h264Channel, AUTHENTICATED_WORKER_ID);
+      try (var h264Worker = connect(sessions, h264Channel, AUTHENTICATED_WORKER_ID);
           var av1Worker =
               connect(
-                  av1Channel, workerIdentity(av1WorkerId, UUID.randomUUID()), av1Capabilities)) {
+                  sessions,
+                  av1Channel,
+                  registration(workerIdentity(av1WorkerId, UUID.randomUUID()), av1Capabilities))) {
         assertThat(h264Worker.nextResponse().hasSessionAccepted()).isTrue();
         assertThat(av1Worker.nextResponse().hasSessionAccepted()).isTrue();
         var executor =
@@ -1573,7 +1585,7 @@ class WorkerSessionServerIT {
       sessions.start();
       var channel = workerChannel(server.port());
 
-      try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
+      try (var worker = connect(sessions, channel, AUTHENTICATED_WORKER_ID)) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(1);
         var first = variantJob();
@@ -1611,7 +1623,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
 
       var identity = workerIdentity(UUID.randomUUID());
-      try (var worker = connect(channel, identity)) {
+      try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         assertThat(sessions.stopVariant(UUID.randomUUID(), "720p", UUID.randomUUID())).isFalse();
         assertThat(
@@ -1660,13 +1672,13 @@ class WorkerSessionServerIT {
 
       try {
         var firstIdentity = workerIdentity(UUID.randomUUID());
-        var first = connect(channel, firstIdentity);
+        var first = connect(sessions, channel, firstIdentity);
         var firstSession = first.nextResponse().getSessionAccepted();
         var job = variantJob();
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
         assertThat(first.nextResponse().getStartVariant().getJob()).isEqualTo(job);
 
-        var replacement = connect(channel, workerIdentity(UUID.randomUUID()));
+        var replacement = connect(sessions, channel, workerIdentity(UUID.randomUUID()));
         assertThat(replacement.nextResponse().hasSessionAccepted()).isTrue();
         assertUploadRejected(first::awaitClosed, Status.Code.ABORTED);
         var segmentData = "stale segment".getBytes();
@@ -1702,7 +1714,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
 
       var identity = workerIdentity(UUID.randomUUID());
-      try (var worker = connect(channel, identity)) {
+      try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var initial = variantJob();
         var streamSessionId = fromProto(initial.getStreamSessionId());
@@ -1779,7 +1791,7 @@ class WorkerSessionServerIT {
 
       try {
         var identity = workerIdentity(UUID.randomUUID());
-        var worker = connect(channel, identity);
+        var worker = connect(sessions, channel, identity);
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
@@ -1813,7 +1825,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
 
       var identity = workerIdentity(UUID.randomUUID());
-      try (var worker = connect(channel, identity)) {
+      try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
@@ -1889,7 +1901,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
 
       var identity = workerIdentity(UUID.randomUUID());
-      try (var worker = connect(channel, identity)) {
+      try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
@@ -1929,7 +1941,7 @@ class WorkerSessionServerIT {
     try (var sessions = sessions()) {
       sessions.start();
       var channel = workerChannel(server.port());
-      try (var worker = connect(channel, workerIdentity(UUID.randomUUID()))) {
+      try (var worker = connect(sessions, channel, workerIdentity(UUID.randomUUID()))) {
         var limit = worker.nextResponse().getSessionAccepted().getSegmentUploadLimit();
         var uploads =
             IntStream.rangeClosed(0, limit).mapToObj(_ -> beginSegmentUpload(channel)).toList();
@@ -1968,7 +1980,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
 
       var identity = workerIdentity(UUID.randomUUID());
-      try (var worker = connect(channel, identity)) {
+      try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
@@ -2047,7 +2059,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
 
       var identity = workerIdentity(UUID.randomUUID());
-      try (var worker = connect(channel, identity)) {
+      try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
@@ -2077,7 +2089,7 @@ class WorkerSessionServerIT {
 
       try {
         var identity = workerIdentity(UUID.randomUUID());
-        var worker = connect(channel, identity);
+        var worker = connect(sessions, channel, identity);
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
@@ -2094,7 +2106,7 @@ class WorkerSessionServerIT {
                     .build());
         upload.requests().onNext(UploadSegmentRequest.newBuilder().setData(segmentData).build());
 
-        var replacement = connect(channel, workerIdentity(UUID.randomUUID()));
+        var replacement = connect(sessions, channel, workerIdentity(UUID.randomUUID()));
         assertThat(replacement.nextResponse().hasSessionAccepted()).isTrue();
         assertUploadRejected(worker::awaitClosed, Status.Code.ABORTED);
         upload.requests().onCompleted();
@@ -2122,7 +2134,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
       var identity = workerIdentity(UUID.randomUUID());
 
-      try (var worker = connect(channel, identity)) {
+      try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
@@ -2169,10 +2181,10 @@ class WorkerSessionServerIT {
           .isEmpty();
       var channel = workerChannel(server.port());
 
-      try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
+      try (var worker = connect(sessions, channel, AUTHENTICATED_WORKER_ID)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var expectedTarget =
-            new ExecutionTargetId(fromProto(workerSession.getWorkerSessionId()).toString());
+            ExecutionTargetId.forWorkerSession(fromProto(workerSession.getWorkerSessionId()));
 
         assertThat(
                 sessions.eligibleWorkers(
@@ -2232,7 +2244,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
 
       var identity = workerIdentity(UUID.randomUUID());
-      try (var worker = connect(channel, identity)) {
+      try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         var streamSessionId = fromProto(job.getStreamSessionId());
@@ -2274,7 +2286,7 @@ class WorkerSessionServerIT {
       sessions.start();
       var channel = workerChannel(server.port());
 
-      try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
+      try (var worker = connect(sessions, channel, AUTHENTICATED_WORKER_ID)) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var stoppedJob = variantJob();
         var stoppedSession = fromProto(stoppedJob.getStreamSessionId());
@@ -2325,7 +2337,7 @@ class WorkerSessionServerIT {
       var channel = workerChannel(server.port());
 
       try {
-        var worker = connect(channel, AUTHENTICATED_WORKER_ID);
+        var worker = connect(sessions, channel, AUTHENTICATED_WORKER_ID);
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var job = variantJob();
         var streamSessionId = fromProto(job.getStreamSessionId());
@@ -2384,28 +2396,26 @@ class WorkerSessionServerIT {
     return response;
   }
 
-  private TestWorkerConnection connect(ManagedChannel channel, UUID workerId) {
-    return connect(channel, workerIdentity(workerId, UUID.randomUUID()));
-  }
-
-  private TestWorkerConnection connect(ManagedChannel channel, WorkerIdentity worker) {
-    return connect(channel, worker, SOURCE_NAMESPACE_ID);
+  private TestWorkerConnection connect(
+      WorkerSessions sessions, ManagedChannel channel, UUID workerId) {
+    return connect(sessions, channel, workerIdentity(workerId, UUID.randomUUID()));
   }
 
   private TestWorkerConnection connect(
-      ManagedChannel channel, WorkerIdentity worker, UUID sourceNamespaceId) {
-    return connect(channel, worker, capabilities(sourceNamespaceId));
+      WorkerSessions sessions, ManagedChannel channel, WorkerIdentity worker) {
+    return connect(sessions, channel, registration(worker));
   }
 
   private TestWorkerConnection connect(
-      ManagedChannel channel, WorkerIdentity worker, WorkerCapabilities capabilities) {
+      WorkerSessions sessions, ManagedChannel channel, EstablishWorkerSessionRequest registration) {
     var responses = new LinkedBlockingQueue<EstablishWorkerSessionResponse>();
     var closed = new CompletableFuture<Void>();
     var requestObserver =
         TranscodeWorkerServiceGrpc.newStub(channel)
             .establishWorkerSession(new QueuedResponseObserver(responses, closed));
-    requestObserver.onNext(registration(worker, capabilities));
-    return new TestWorkerConnection(requestObserver, responses, closed);
+    requestObserver.onNext(registration);
+    return new TestWorkerConnection(
+        requestObserver, responses, closed, sessions, registration.getRegistration());
   }
 
   private VariantJob variantJob() {
@@ -2606,15 +2616,25 @@ class WorkerSessionServerIT {
     }
   }
 
+  // Reading the acceptance waits until the sessions expose the worker in its first namespace.
   private record TestWorkerConnection(
       StreamObserver<EstablishWorkerSessionRequest> requests,
       BlockingQueue<EstablishWorkerSessionResponse> responses,
-      CompletableFuture<Void> closed)
+      CompletableFuture<Void> closed,
+      WorkerSessions sessions,
+      WorkerRegistration registration)
       implements AutoCloseable {
 
     private EstablishWorkerSessionResponse nextResponse() throws InterruptedException {
       var response = responses.poll(5, TimeUnit.SECONDS);
       assertThat(response).as("worker session response must arrive").isNotNull();
+      if (response.hasSessionAccepted()) {
+        awaitExposedWorker(
+            sessions,
+            fromProto(registration.getCapabilities().getSourceNamespaceIds(0)),
+            fromProto(registration.getWorker().getWorkerId()));
+      }
+
       return response;
     }
 

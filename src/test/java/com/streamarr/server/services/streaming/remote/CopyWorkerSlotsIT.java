@@ -118,8 +118,7 @@ class CopyWorkerSlotsIT {
             .unservedSegments(rig.unservedSegments())
             .build();
 
-    worker = LoopbackWorker.register(channel, 1);
-    assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
+    worker = LoopbackWorker.registrar(sessions).register(channel, 1);
   }
 
   @AfterEach

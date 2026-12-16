@@ -300,6 +300,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
       sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
+              .sessions(sessions)
               .port(server.port())
               .probeVersion(ProbeVersion.CURRENT)
               .availableSlots(1)
@@ -349,7 +350,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     var meterRegistry = new SimpleMeterRegistry();
 
     try (var sessions = startedSessions(meterRegistry);
-        var worker = probeWorker(server).backgroundProbeCapacity(1).build()) {
+        var worker = probeWorker(server, sessions).backgroundProbeCapacity(1).build()) {
       var client = startSchedulerPickingFrom(sessions);
       var running = worker.nextResponse(WORKER_WAIT).getStartProbe().getRequest();
       assertThat(running.getSource().getRelativeKey()).isEqualTo("first.mkv");
@@ -396,9 +397,12 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     var meterRegistry = new SimpleMeterRegistry();
 
     try (var sessions = startedSessions(meterRegistry);
-        var three = probeWorker(server).backgroundProbeCapacity(3).build();
+        var three = probeWorker(server, sessions).backgroundProbeCapacity(3).build();
         var five =
-            probeWorker(server).workerId(OTHER_WORKER_ID).backgroundProbeCapacity(5).build()) {
+            probeWorker(server, sessions)
+                .workerId(OTHER_WORKER_ID)
+                .backgroundProbeCapacity(5)
+                .build()) {
       startSchedulerPickingFrom(sessions);
       var onThree = startedProbes(three, 3);
       startedProbes(five, 5);
@@ -432,7 +436,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     var meterRegistry = new SimpleMeterRegistry();
 
     try (var sessions = startedSessions(meterRegistry);
-        var worker = probeWorker(server).backgroundProbeCapacity(1).build()) {
+        var worker = probeWorker(server, sessions).backgroundProbeCapacity(1).build()) {
       var packetScan =
           ProbeRequest.newBuilder()
               .setProbeAttemptId(toProto(UUID.randomUUID()))
@@ -484,9 +488,12 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     var meterRegistry = new SimpleMeterRegistry();
 
     try (var sessions = startedSessions(meterRegistry);
-        var first = probeWorker(server).backgroundProbeCapacity(1).build();
+        var first = probeWorker(server, sessions).backgroundProbeCapacity(1).build();
         var second =
-            probeWorker(server).workerId(OTHER_WORKER_ID).backgroundProbeCapacity(0).build()) {
+            probeWorker(server, sessions)
+                .workerId(OTHER_WORKER_ID)
+                .backgroundProbeCapacity(0)
+                .build()) {
       var client = startSchedulerPickingFrom(sessions);
       var refused = first.nextResponse(WORKER_WAIT).getStartProbe().getRequest();
       // The first worker lowered its capacity while the server sent the probe.
@@ -531,7 +538,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     var meterRegistry = new SimpleMeterRegistry();
 
     try (var sessions = startedSessions(meterRegistry);
-        var worker = probeWorker(server).backgroundProbeCapacity(2).build()) {
+        var worker = probeWorker(server, sessions).backgroundProbeCapacity(2).build()) {
       var polls = new Semaphore(0);
       startSchedulerPickingFrom(sessions, polls);
       var running = worker.nextResponse(WORKER_WAIT).getStartProbe().getRequest();
@@ -566,7 +573,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     var meterRegistry = new SimpleMeterRegistry();
 
     try (var sessions = startedSessions(meterRegistry);
-        var worker = probeWorker(server).backgroundProbeCapacity(1).build()) {
+        var worker = probeWorker(server, sessions).backgroundProbeCapacity(1).build()) {
       var polls = new Semaphore(0);
       startSchedulerPickingFrom(sessions, polls);
       var started = startedProbes(worker, 2);
@@ -602,7 +609,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
       awaitCompletedPoll(polls);
       assertProbePendingWithoutFailure(client, request);
 
-      try (var worker = probeWorker(server).backgroundProbeCapacity(1).build()) {
+      try (var worker = probeWorker(server, sessions).backgroundProbeCapacity(1).build()) {
         scheduler.triggerCheckForDueExecutions();
 
         assertThat(
@@ -629,7 +636,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     var meterRegistry = new SimpleMeterRegistry();
 
     try (var sessions = startedSessions(meterRegistry);
-        var worker = probeWorker(server).backgroundProbeCapacity(0).build()) {
+        var worker = probeWorker(server, sessions).backgroundProbeCapacity(0).build()) {
       var polls = new Semaphore(0);
       var client = startSchedulerPickingFrom(sessions, polls);
       awaitCompletedPoll(polls);
@@ -702,7 +709,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     }
 
     try (var sessions = startedSessions(new SimpleMeterRegistry());
-        var worker = probeWorker(server).backgroundProbeCapacity(probeCapacity).build()) {
+        var worker = probeWorker(server, sessions).backgroundProbeCapacity(probeCapacity).build()) {
       startSchedulerPickingFrom(sessions);
       var held = startedProbes(worker, probeCapacity);
 
@@ -740,6 +747,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
       sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
+              .sessions(sessions)
               .port(server.port())
               .probeVersion(ProbeVersion.CURRENT)
               .availableSlots(1)
@@ -775,8 +783,9 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
   }
 
   private static LoopbackProbeWorker.LoopbackProbeWorkerBuilder probeWorker(
-      WorkerSessionServer server) {
+      WorkerSessionServer server, WorkerSessions sessions) {
     return LoopbackProbeWorker.builder()
+        .sessions(sessions)
         .port(server.port())
         .probeVersion(ProbeVersion.CURRENT)
         .availableSlots(1);

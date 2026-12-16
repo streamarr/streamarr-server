@@ -378,6 +378,7 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
       sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
+              .sessions(sessions)
               .port(server.port())
               .probeVersion(ProbeVersion.CURRENT)
               .availableSlots(1)

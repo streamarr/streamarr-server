@@ -10,6 +10,7 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.softwareEncoderAskedFor;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.svtAv1Encoder;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_HLG;
@@ -41,6 +42,7 @@ import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.Av1EncodeCase.Picture;
+import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.GatedDispatchObserver;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.AudioChannelLayout;
 import com.streamarr.transcode.v1.AudioDecision;
@@ -64,14 +66,12 @@ import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.MasteringDisplayColorVolume;
-import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.Presence;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.TranscodeMode;
 import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.VariantJob;
-import com.streamarr.transcode.v1.VariantSpec;
 import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.VideoCopyFeature;
 import com.streamarr.transcode.v1.VideoDecision;
@@ -3654,19 +3654,6 @@ class LiveWorkerConnectionRegistryTest {
         .build();
   }
 
-  private static VariantJob variantJob() {
-    return VariantJob.newBuilder()
-        .setStreamSessionId(toProto(UUID.randomUUID()))
-        .setJobId(toProto(UUID.randomUUID()))
-        .setJobAttemptId(toProto(UUID.randomUUID()))
-        .setSource(
-            MediaSourceRef.newBuilder()
-                .setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID))
-                .setRelativeKey("movie.mkv"))
-        .setVariant(VariantSpec.newBuilder().setVariantLabel("720p"))
-        .build();
-  }
-
   // java.time.Duration and the protobuf Duration share a simple name.
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   private static com.google.protobuf.Duration protoSeconds(long seconds) {
@@ -3690,47 +3677,6 @@ class LiveWorkerConnectionRegistryTest {
 
   private static double workerGauge(SimpleMeterRegistry meterRegistry, String name) {
     return meterRegistry.get(name).tag("worker", WORKER_ID.toString()).gauge().value();
-  }
-
-  /** Holds the dispatcher inside its StartVariant send until the test releases it. */
-  private static final class GatedDispatchObserver
-      implements StreamObserver<EstablishWorkerSessionResponse> {
-
-    private final CountDownLatch dispatchReached = new CountDownLatch(1);
-    private final CountDownLatch dispatchRelease = new CountDownLatch(1);
-    private final List<CommandCase> commands = new ArrayList<>();
-    private boolean reject;
-
-    @Override
-    public void onNext(EstablishWorkerSessionResponse value) {
-      commands.add(value.getCommandCase());
-      if (!value.hasStartVariant()) {
-        return;
-      }
-
-      dispatchReached.countDown();
-      try {
-        assertThat(dispatchRelease.await(5, TimeUnit.SECONDS))
-            .as("the test released the gated StartVariant send")
-            .isTrue();
-      } catch (InterruptedException _) {
-        Thread.currentThread().interrupt();
-      }
-
-      if (reject) {
-        throw Status.CANCELLED.asRuntimeException();
-      }
-    }
-
-    @Override
-    public void onError(Throwable throwable) {
-      // The connection under test is closed by the registry; nothing to assert here.
-    }
-
-    @Override
-    public void onCompleted() {
-      // The connection under test is closed by the registry; nothing to assert here.
-    }
   }
 
   private static final class CancellableObserver

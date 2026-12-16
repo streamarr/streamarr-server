@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
@@ -9,6 +10,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -136,7 +138,7 @@ class HeldSegmentRequestConcurrencyIT {
             .meterRegistry(meterRegistry)
             .build();
     sessions.start();
-    worker = LoopbackVariantWorker.register(server.port());
+    worker = LoopbackVariantWorker.register(server.port(), sessions);
     transcodeExecutor =
         new LookingTranscodeExecutor(
             new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT));
@@ -390,7 +392,7 @@ class HeldSegmentRequestConcurrencyIT {
     try (var encodingWorker =
         LoopbackVariantWorker.register(
             server.port(),
-            UUID.randomUUID(),
+            sessions,
             WorkerCapabilities.newBuilder()
                 .addVideoEncoders(
                     keyframeVerifiedHardwareEncoder(
@@ -648,25 +650,36 @@ class HeldSegmentRequestConcurrencyIT {
                   });
     }
 
-    private static LoopbackVariantWorker register(int port) throws InterruptedException {
-      return register(port, WORKER_ID, WorkerCapabilities.newBuilder());
+    private static LoopbackVariantWorker register(int port, WorkerSessions sessions)
+        throws InterruptedException {
+      return new LoopbackVariantWorker(port, WORKER_ID)
+          .registerWith(sessions, WorkerCapabilities.newBuilder());
     }
 
+    /** Another worker, with an id of its own and the capabilities. */
     private static LoopbackVariantWorker register(
-        int port, UUID workerId, WorkerCapabilities.Builder capabilities)
+        int port, WorkerSessions sessions, WorkerCapabilities.Builder capabilities)
         throws InterruptedException {
-      var worker = new LoopbackVariantWorker(port, workerId);
-      worker.requests.onNext(
+      return new LoopbackVariantWorker(port, UUID.randomUUID())
+          .registerWith(sessions, capabilities);
+    }
+
+    // Returns once the sessions expose the worker.
+    private LoopbackVariantWorker registerWith(
+        WorkerSessions sessions, WorkerCapabilities.Builder capabilities)
+        throws InterruptedException {
+      requests.onNext(
           EstablishWorkerSessionRequest.newBuilder()
               .setRegistration(
                   WorkerRegistration.newBuilder()
-                      .setWorker(worker.identity)
+                      .setWorker(identity)
                       .setCapabilities(
                           capabilities.addSourceNamespaceIds(toProto(SOURCE_NAMESPACE_ID)))
                       .setAvailableSlots(4))
               .build());
-      worker.session = worker.nextResponse().getSessionAccepted();
-      return worker;
+      session = nextResponse().getSessionAccepted();
+      awaitExposedWorker(sessions, SOURCE_NAMESPACE_ID, fromProto(identity.getWorkerId()));
+      return this;
     }
 
     private EstablishWorkerSessionResponse nextResponse() throws InterruptedException {

@@ -9,6 +9,7 @@ import com.streamarr.server.properties.WorkerSessionProperties;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -262,6 +263,7 @@ class WorkerSessionConfigurationTest {
               var port = context.getBean(WorkerSessionServer.class).port();
               try (var worker =
                   LoopbackProbeWorker.builder()
+                      .sessions(context.getBean(WorkerSessions.class))
                       .port(port)
                       .probeVersion(ProbeVersion.CURRENT)
                       .build()) {

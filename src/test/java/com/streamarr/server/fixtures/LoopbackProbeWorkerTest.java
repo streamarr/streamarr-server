@@ -30,7 +30,7 @@ class LoopbackProbeWorkerTest {
   void shouldEndTheWorkerSessionWhenClosingIsInterrupted() throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
-      var worker = worker(server);
+      var worker = worker(server, sessions);
       try {
         Thread.currentThread().interrupt();
         assertThatThrownBy(worker::close).isExactlyInstanceOf(InterruptedException.class);
@@ -52,8 +52,10 @@ class LoopbackProbeWorkerTest {
         .build();
   }
 
-  private static LoopbackProbeWorker worker(WorkerSessionServer server) throws Exception {
+  private static LoopbackProbeWorker worker(WorkerSessionServer server, WorkerSessions sessions)
+      throws Exception {
     return LoopbackProbeWorker.builder()
+        .sessions(sessions)
         .port(server.port())
         .probeVersion(ProbeVersion.CURRENT)
         .backgroundProbeCapacity(1)

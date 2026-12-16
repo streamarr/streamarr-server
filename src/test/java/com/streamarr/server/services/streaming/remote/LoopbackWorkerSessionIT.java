@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -92,7 +93,7 @@ class LoopbackWorkerSessionIT {
       sessions.start();
       var channel = plaintextChannel(server.port());
       try {
-        var accepted = register(channel).get(5, TimeUnit.SECONDS);
+        var accepted = register(sessions, channel).get(5, TimeUnit.SECONDS);
 
         assertThat(server.port()).isPositive();
         assertThat(accepted.hasSessionAccepted()).isTrue();
@@ -122,7 +123,7 @@ class LoopbackWorkerSessionIT {
       try {
         var firstChannel = plaintext;
         var disconnected = new CompletableFuture<Void>();
-        var first = register(firstChannel, disconnected).get(5, TimeUnit.SECONDS);
+        var first = register(sessions, firstChannel, disconnected).get(5, TimeUnit.SECONDS);
         var streamId = UUID.randomUUID();
         var job =
             VariantJob.newBuilder()
@@ -135,7 +136,7 @@ class LoopbackWorkerSessionIT {
         assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
         assertThat(sessions.isRunning(streamId, "720p")).isTrue();
 
-        var replacement = register(replacementChannel).get(5, TimeUnit.SECONDS);
+        var replacement = register(sessions, replacementChannel).get(5, TimeUnit.SECONDS);
 
         assertThat(replacement.getSessionAccepted().getWorkerSessionId())
             .isNotEqualTo(first.getSessionAccepted().getWorkerSessionId());
@@ -216,7 +217,7 @@ class LoopbackWorkerSessionIT {
               .intercept(MetadataUtils.newAttachHeadersInterceptor(headers))
               .build();
       try {
-        var accepted = register(channel).get(5, TimeUnit.SECONDS);
+        var accepted = register(sessions, channel).get(5, TimeUnit.SECONDS);
 
         assertThat(accepted.hasSessionAccepted()).isTrue();
         assertThat(sessions.availableSlots(SOURCE_ID)).isEqualTo(1);
@@ -245,7 +246,7 @@ class LoopbackWorkerSessionIT {
       sessions.start();
       var channel = plaintextChannel(server.port(), Optional.ofNullable(claimedIdentity));
       try {
-        var response = register(channel);
+        var response = register(sessions, channel);
 
         assertThatThrownBy(() -> response.get(5, TimeUnit.SECONDS))
             .rootCause()
@@ -274,12 +275,14 @@ class LoopbackWorkerSessionIT {
         .build();
   }
 
-  private CompletableFuture<EstablishWorkerSessionResponse> register(ManagedChannel channel) {
-    return register(channel, new CompletableFuture<>());
+  private CompletableFuture<EstablishWorkerSessionResponse> register(
+      WorkerSessions sessions, ManagedChannel channel) {
+    return register(sessions, channel, new CompletableFuture<>());
   }
 
+  // An accepted worker's first response completes once the sessions expose the worker.
   private CompletableFuture<EstablishWorkerSessionResponse> register(
-      ManagedChannel channel, CompletableFuture<Void> disconnected) {
+      WorkerSessions sessions, ManagedChannel channel, CompletableFuture<Void> disconnected) {
     var response = new CompletableFuture<EstablishWorkerSessionResponse>();
     var requests =
         TranscodeWorkerServiceGrpc.newStub(channel)
@@ -313,6 +316,13 @@ class LoopbackWorkerSessionIT {
                         WorkerCapabilities.newBuilder().addSourceNamespaceIds(toProto(SOURCE_ID)))
                     .setAvailableSlots(1))
             .build());
-    return response;
+    return response.thenApply(
+        first -> {
+          if (first.hasSessionAccepted()) {
+            awaitExposedWorker(sessions, SOURCE_ID, WORKER_ID);
+          }
+
+          return first;
+        });
   }
 }

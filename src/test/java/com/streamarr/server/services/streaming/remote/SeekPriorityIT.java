@@ -741,9 +741,8 @@ class SeekPriorityIT {
       throws InterruptedException {
     var channel = plaintextChannelBuilder(server.port(), workerId).build();
     channels.add(channel);
-    var worker = LoopbackWorker.register(channel, workerId, availableSlots);
+    var worker = LoopbackWorker.registrar(sessions).register(channel, workerId, availableSlots);
     workers.add(worker);
-    assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
     return worker;
   }
 

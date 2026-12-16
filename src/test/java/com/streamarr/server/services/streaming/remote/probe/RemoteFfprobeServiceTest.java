@@ -130,7 +130,7 @@ class RemoteFfprobeServiceTest {
     var server = new WorkerSessionServer(configuration);
     try (var sessions = sessions(server, configuration)) {
       sessions.start();
-      try (var worker = worker(server)) {
+      try (var worker = worker(server, sessions)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot());
         var request = request(priority);
 
@@ -156,7 +156,7 @@ class RemoteFfprobeServiceTest {
     var server = new WorkerSessionServer(configuration);
     try (var sessions = sessions(server, configuration)) {
       sessions.start();
-      try (var worker = worker(server)) {
+      try (var worker = worker(server, sessions)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot());
         var request = request(ProbePriority.BACKGROUND);
 
@@ -187,6 +187,7 @@ class RemoteFfprobeServiceTest {
       sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
+              .sessions(sessions)
               .port(server.port())
               .probeVersion(ProbeVersion.CURRENT)
               .backgroundProbeCapacity(1)
@@ -230,7 +231,7 @@ class RemoteFfprobeServiceTest {
     var server = new WorkerSessionServer(configuration);
     try (var sessions = sessions(server, configuration)) {
       sessions.start();
-      try (var worker = worker(server)) {
+      try (var worker = worker(server, sessions)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot());
         var request = request(ProbePriority.BACKGROUND);
 
@@ -256,7 +257,7 @@ class RemoteFfprobeServiceTest {
     var server = new WorkerSessionServer(configuration);
     try (var sessions = sessions(server, configuration)) {
       sessions.start();
-      try (var worker = worker(server)) {
+      try (var worker = worker(server, sessions)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot());
         var request = request(ProbePriority.BACKGROUND);
 
@@ -315,8 +316,10 @@ class RemoteFfprobeServiceTest {
         .build();
   }
 
-  private static LoopbackProbeWorker worker(WorkerSessionServer server) throws Exception {
+  private static LoopbackProbeWorker worker(WorkerSessionServer server, WorkerSessions sessions)
+      throws Exception {
     return LoopbackProbeWorker.builder()
+        .sessions(sessions)
         .port(server.port())
         .probeVersion(ProbeVersion.CURRENT)
         .backgroundProbeCapacity(1)

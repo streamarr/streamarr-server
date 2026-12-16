@@ -434,9 +434,8 @@ class HoldBackIT {
   private LoopbackWorker registerWorker() throws InterruptedException {
     var channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
     channels.add(channel);
-    var worker = LoopbackWorker.register(channel, WORKER_ID, 8);
+    var worker = LoopbackWorker.registrar(sessions).register(channel, WORKER_ID, 8);
     workers.add(worker);
-    assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
     return worker;
   }
 

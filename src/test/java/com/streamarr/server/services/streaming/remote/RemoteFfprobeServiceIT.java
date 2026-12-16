@@ -116,7 +116,7 @@ class RemoteFfprobeServiceIT {
                 .build();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
       sessions.start();
-      try (var worker = worker(listener.port(), 1)) {
+      try (var worker = worker(listener.port(), sessions, 1)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         var result = calls.submit(() -> service.probe(request));
@@ -159,6 +159,7 @@ class RemoteFfprobeServiceIT {
       sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
+              .sessions(sessions)
               .port(server.port())
               .probeVersion(1)
               .availableSlots(3)
@@ -235,6 +236,7 @@ class RemoteFfprobeServiceIT {
       sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
+              .sessions(sessions)
               .port(server.port())
               .probeVersion(1)
               .availableSlots(1)
@@ -279,7 +281,7 @@ class RemoteFfprobeServiceIT {
       throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
-      try (var worker = worker(server.port(), 1)) {
+      try (var worker = worker(server.port(), sessions, 1)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
 
         try (var probe = BoundedTask.start(() -> service.probe(request().build()))) {
@@ -314,7 +316,7 @@ class RemoteFfprobeServiceIT {
                 .build();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
       sessions.start();
-      try (var worker = worker(listener.port(), 1)) {
+      try (var worker = worker(listener.port(), sessions, 1)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         var result = calls.submit(() -> service.scanKeyframePackets(request));
@@ -343,7 +345,7 @@ class RemoteFfprobeServiceIT {
       throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
-      try (var worker = worker(server.port(), 1)) {
+      try (var worker = worker(server.port(), sessions, 1)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         try (var scan = BoundedTask.start(() -> service.scanKeyframePackets(request))) {
@@ -390,7 +392,7 @@ class RemoteFfprobeServiceIT {
       throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
-      try (var worker = worker(server.port(), ProbeVersion.CURRENT)) {
+      try (var worker = worker(server.port(), sessions, ProbeVersion.CURRENT)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().probeVersion(ProbeVersion.CURRENT).build();
         try (var probe = BoundedTask.start(() -> service.probe(request))) {
@@ -476,7 +478,7 @@ class RemoteFfprobeServiceIT {
       throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
-      try (var worker = chunkWorker(server.port())) {
+      try (var worker = chunkWorker(server.port(), sessions)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = chunkRequest().build();
         try (var scan = BoundedTask.start(() -> service.scanBitrateScanChunk(request))) {
@@ -555,8 +557,10 @@ class RemoteFfprobeServiceIT {
     }
   }
 
-  private static LoopbackProbeWorker chunkWorker(int port) throws Exception {
+  private static LoopbackProbeWorker chunkWorker(int port, WorkerSessions sessions)
+      throws Exception {
     return LoopbackProbeWorker.builder()
+        .sessions(sessions)
         .port(port)
         .probeVersion(ProbeVersion.CURRENT)
         .availableSlots(1)
@@ -608,7 +612,7 @@ class RemoteFfprobeServiceIT {
     try (var sessions = sessions();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
       sessions.start();
-      try (var worker = worker(server.port(), 1)) {
+      try (var worker = worker(server.port(), sessions, 1)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         var result = calls.submit(() -> service.probe(request));
@@ -634,7 +638,7 @@ class RemoteFfprobeServiceIT {
     try (var sessions = sessions();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
       sessions.start();
-      try (var worker = worker(server.port(), 1)) {
+      try (var worker = worker(server.port(), sessions, 1)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         var result = calls.submit(() -> service.probe(request));
@@ -679,7 +683,7 @@ class RemoteFfprobeServiceIT {
       throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
-      try (var _ = worker(server.port(), 7)) {
+      try (var _ = worker(server.port(), sessions, 7)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().probeVersion(1).build();
 
@@ -701,7 +705,7 @@ class RemoteFfprobeServiceIT {
     try (var sessions = sessions();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
       sessions.start();
-      try (var worker = worker(server.port(), 1)) {
+      try (var worker = worker(server.port(), sessions, 1)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var held = calls.submit(() -> service.probe(request().build()));
         try {
@@ -724,7 +728,7 @@ class RemoteFfprobeServiceIT {
     try (var sessions = sessions();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
       sessions.start();
-      try (var worker = worker(server.port(), 1)) {
+      try (var worker = worker(server.port(), sessions, 1)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         var execution = new AtomicReference<Thread>();
@@ -760,7 +764,7 @@ class RemoteFfprobeServiceIT {
     try (var sessions = sessions();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
       sessions.start();
-      try (var worker = worker(server.port(), 7)) {
+      try (var worker = worker(server.port(), sessions, 7)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().probeVersion(7).build();
 
@@ -839,7 +843,7 @@ class RemoteFfprobeServiceIT {
   void shouldReturnTheChaptersWhenAProbeVersion4WorkerReportsThem() throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
-      try (var worker = worker(server.port(), ProbeVersion.FIRST_TO_REPORT_CHAPTERS)) {
+      try (var worker = worker(server.port(), sessions, ProbeVersion.FIRST_TO_REPORT_CHAPTERS)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().probeVersion(ProbeVersion.FIRST_TO_REPORT_CHAPTERS).build();
         try (var result = BoundedTask.start(() -> service.probe(request))) {
@@ -1056,7 +1060,8 @@ class RemoteFfprobeServiceIT {
   private ProbeOutcome replyToVersion4Probe(ProbeMediaInfo.Builder media) throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
-      try (var worker = worker(server.port(), ProbeVersion.FIRST_TO_REPORT_PLAYBACK_FACTS)) {
+      try (var worker =
+          worker(server.port(), sessions, ProbeVersion.FIRST_TO_REPORT_PLAYBACK_FACTS)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().probeVersion(ProbeVersion.FIRST_TO_REPORT_PLAYBACK_FACTS).build();
         try (var result = BoundedTask.start(() -> service.probe(request))) {
@@ -1110,7 +1115,7 @@ class RemoteFfprobeServiceIT {
             .setIsHearingImpaired(true));
     try (var sessions = sessions()) {
       sessions.start();
-      try (var worker = worker(server.port(), 4)) {
+      try (var worker = worker(server.port(), sessions, 4)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         try (var result =
             BoundedTask.start(() -> service.probe(request().probeVersion(4).build()))) {
@@ -1175,7 +1180,7 @@ class RemoteFfprobeServiceIT {
       throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
-      try (var worker = worker(server.port(), 1)) {
+      try (var worker = worker(server.port(), sessions, 1)) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         try (var result = BoundedTask.start(() -> service.probe(request))) {
@@ -1187,8 +1192,10 @@ class RemoteFfprobeServiceIT {
     }
   }
 
-  private static LoopbackProbeWorker worker(int port, int probeVersion) throws Exception {
+  private static LoopbackProbeWorker worker(int port, WorkerSessions sessions, int probeVersion)
+      throws Exception {
     return LoopbackProbeWorker.builder()
+        .sessions(sessions)
         .port(port)
         .probeVersion(probeVersion)
         .availableSlots(1)

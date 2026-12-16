@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.keyframesEvery;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
@@ -19,6 +20,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ExactSegmentStarts;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -48,6 +50,7 @@ import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
+import com.streamarr.transcode.v1.WorkerSessionAccepted;
 import io.grpc.ManagedChannel;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -84,7 +87,7 @@ class RemoteFormatFailureIT {
       throws Exception {
     var events = new CapturingEventPublisher();
     try (var rig = new FailureRig(events);
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       var handle = rig.executor.start(rig.requestBuilder().build());
       var job = worker.nextJob();
       worker.fail(job);
@@ -106,7 +109,7 @@ class RemoteFormatFailureIT {
   @DisplayName("Should retain the typed failure when a segment waiter wakes")
   void shouldRetainTypedFailureWhenSegmentWaiterWakes() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
-        var worker = new TestWorker(rig.server);
+        var worker = new TestWorker(rig);
         var waiting =
             rig.sessions
                 .heldSegmentRequests()
@@ -124,7 +127,7 @@ class RemoteFormatFailureIT {
   @DisplayName("Should retain a terminal copy failure when the session is suspended")
   void shouldRetainTerminalCopyFailureWhenSessionIsSuspended() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       rig.session.setHandle(rig.executor.start(rig.requestBuilder().build()));
       worker.fail(worker.nextJob());
       rig.awaitStopped();
@@ -145,7 +148,7 @@ class RemoteFormatFailureIT {
   @DisplayName("Should discard a terminal copy failure when the stream session is destroyed")
   void shouldDiscardTerminalCopyFailureWhenStreamSessionIsDestroyed() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       rig.session.setHandle(rig.executor.start(rig.requestBuilder().build()));
       worker.fail(worker.nextJob());
       rig.awaitStopped();
@@ -190,7 +193,7 @@ class RemoteFormatFailureIT {
             }
           };
       try (var rig = new FailureRig(publisher);
-          var worker = new TestWorker(rig.server)) {
+          var worker = new TestWorker(rig)) {
         sessions.complete(rig.sessions);
         rig.executor.start(rig.requestBuilder().build());
         worker.fail(worker.nextJob());
@@ -208,7 +211,7 @@ class RemoteFormatFailureIT {
   void shouldIgnoreDuplicateAndUnknownFailuresWhenAttemptAlreadyEnded() throws Exception {
     var events = new CapturingEventPublisher();
     try (var rig = new FailureRig(events);
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       rig.executor.start(rig.requestBuilder().build());
       var job = worker.nextJob();
       worker.fail(job);
@@ -227,7 +230,7 @@ class RemoteFormatFailureIT {
   @DisplayName("Should keep the replacement running when the executor repeats the previous stop")
   void shouldKeepTheReplacementRunningWhenTheExecutorRepeatsThePreviousStop() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       var sessionId = rig.session.getSessionId();
       var label = StreamSession.defaultVariant();
       var first = rig.executor.start(rig.requestBuilder().build());
@@ -248,7 +251,7 @@ class RemoteFormatFailureIT {
   void shouldIgnoreStaleAttemptFailureWhenReplacementProducerIsRunning() throws Exception {
     var events = new CapturingEventPublisher();
     try (var rig = new FailureRig(events);
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       rig.executor.start(rig.requestBuilder().build());
       var oldJob = worker.nextJob();
       rig.executor.stopVariant(
@@ -280,22 +283,23 @@ class RemoteFormatFailureIT {
   @DisplayName("Should preserve failure fencing when its worker reconnects")
   void shouldPreserveFailureFencingWhenItsWorkerReconnects() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       rig.executor.start(rig.requestBuilder().build());
       worker.fail(worker.nextJob());
       rig.awaitStopped();
       worker.close();
-      try (var replacement = new TestWorker(rig.server, worker.workerId)) {
+      try (var replacement = new TestWorker(rig, worker.workerId)) {
+        // The previous session shares the worker ID and can satisfy the constructor's wait, so
+        // only the replacement's own target shows that the server installed the replacement.
+        var requirements = VariantRequirements.initial(rig.session.getTranscodeDecision());
+        await()
+            .atMost(5, TimeUnit.SECONDS)
+            .until(() -> rig.executor.executionTargets(requirements).contains(replacement.target));
         var restartRequest = rig.requestBuilder().build();
         assertThatThrownBy(() -> rig.executor.start(restartRequest))
             .isInstanceOf(TranscodeException.class);
-        var target =
-            rig.executor
-                .executionTargets(VariantRequirements.initial(rig.session.getTranscodeDecision()))
-                .iterator()
-                .next();
         var targetedRequest = rig.requestBuilder().build();
-        assertThatThrownBy(() -> rig.executor.start(targetedRequest, target))
+        assertThatThrownBy(() -> rig.executor.start(targetedRequest, replacement.target))
             .isInstanceOf(TranscodeException.class);
         assertThat(replacement.jobs).isEmpty();
         assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
@@ -318,7 +322,7 @@ class RemoteFormatFailureIT {
       throws Exception {
     var events = new CapturingEventPublisher();
     try (var rig = new FailureRig(events);
-        var worker = new TestWorker(rig.server);
+        var worker = new TestWorker(rig);
         var tasks = Executors.newVirtualThreadPerTaskExecutor()) {
       rig.session.setHandle(rig.executor.start(rig.requestBuilder().build()));
       worker.fail(worker.nextJob(), failure);
@@ -348,7 +352,7 @@ class RemoteFormatFailureIT {
       TranscodeMode mode, boolean copiesVideo) throws Exception {
     var events = new CapturingEventPublisher();
     try (var rig = new FailureRig(events);
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       rig.executor.start(rig.requestBuilder().transcodeDecision(rig.decision(mode)).build());
       var job = worker.nextJob();
       worker.fail(job);
@@ -383,7 +387,7 @@ class RemoteFormatFailureIT {
       TranscodeMode mode, boolean copiesVideo) throws Exception {
     var events = new CapturingEventPublisher();
     try (var rig = new FailureRig(events);
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       rig.executor.start(rig.requestBuilder().transcodeDecision(rig.decision(mode)).build());
       var job = worker.nextJob();
       worker.fail(job, JobAttemptFailure.JOB_ATTEMPT_FAILURE_DOLBY_VISION_CONVERSION_FAILED);
@@ -412,8 +416,16 @@ class RemoteFormatFailureIT {
   void shouldTreatASegmentOverTheCapAsTerminalWhenTheJobCopiesTheVideo(TranscodeMode mode)
       throws Exception {
     var events = new CapturingEventPublisher();
-    try (var rig = new FailureRig(events);
-        var worker = new TestWorker(rig.server)) {
+    var published = new CompletableFuture<TerminalTranscodeFailureEvent>();
+    ApplicationEventPublisher publisher =
+        event -> {
+          events.publishEvent(event);
+          if (event instanceof TerminalTranscodeFailureEvent terminal) {
+            published.complete(terminal);
+          }
+        };
+    try (var rig = new FailureRig(publisher);
+        var worker = new TestWorker(rig)) {
       var request =
           rig.requestBuilder()
               .transcodeDecision(rig.decision(mode))
@@ -425,8 +437,9 @@ class RemoteFormatFailureIT {
       rig.session.setHandle(rig.executor.start(request));
       var job = worker.nextJob();
       worker.fail(job, JobAttemptFailure.JOB_ATTEMPT_FAILURE_SEGMENT_CAP_EXCEEDED);
-      rig.awaitStopped();
 
+      assertThat(published.get(5, TimeUnit.SECONDS))
+          .isEqualTo(terminalEventFor(job, TranscodeFailure.SEGMENT_CAP_EXCEEDED));
       assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
           .contains(TranscodeFailure.SEGMENT_CAP_EXCEEDED);
       assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
@@ -446,7 +459,7 @@ class RemoteFormatFailureIT {
       throws Exception {
     var events = new CapturingEventPublisher();
     try (var rig = new FailureRig(events, mergedPlainGridEncodeSession());
-        var worker = new TestWorker(rig.server);
+        var worker = new TestWorker(rig);
         var tasks = Executors.newVirtualThreadPerTaskExecutor()) {
       rig.streaming.lifecycle().startFirstListedVariant(rig.session);
       var failed = worker.nextJob();
@@ -476,7 +489,7 @@ class RemoteFormatFailureIT {
       throws Exception {
     var events = new CapturingEventPublisher();
     try (var rig = new FailureRig(events);
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       rig.executor.start(rig.requestBuilder().transcodeDecision(rig.decision(mode)).build());
       var job = worker.nextJob();
       worker.fail(job, JobAttemptFailure.JOB_ATTEMPT_FAILURE_INVALID_SPECIFICATION);
@@ -501,7 +514,7 @@ class RemoteFormatFailureIT {
       TranscodeMode mode) throws Exception {
     var events = new CapturingEventPublisher();
     try (var rig = new FailureRig(events);
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       rig.executor.start(rig.requestBuilder().transcodeDecision(rig.decision(mode)).build());
       var job = worker.nextJob();
       worker.fail(job, JobAttemptFailure.JOB_ATTEMPT_FAILURE_FIRST_SEGMENT_OPENED_LATE);
@@ -534,7 +547,7 @@ class RemoteFormatFailureIT {
   void shouldSendNoReplacementAttemptWhenSegmentRequestFollowsFinalFailure(
       TranscodeMode mode, JobAttemptFailure failure) throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       var request = rig.requestBuilder().transcodeDecision(rig.decision(mode)).build();
       rig.session.setHandle(rig.executor.start(request));
       worker.fail(worker.nextJob(), failure);
@@ -550,7 +563,7 @@ class RemoteFormatFailureIT {
   @DisplayName("Should discard retained output failures when the worker session server closes")
   void shouldDiscardRetainedOutputFailuresWhenWorkerSessionServerCloses() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       rig.executor.start(rig.requestBuilder().build());
       worker.fail(worker.nextJob());
       rig.awaitStopped();
@@ -567,7 +580,7 @@ class RemoteFormatFailureIT {
   void shouldIgnoreDelayedOutputFailureWhenStreamSessionWasDestroyed() throws Exception {
     var events = new CapturingEventPublisher();
     try (var rig = new FailureRig(events);
-        var worker = new TestWorker(rig.server)) {
+        var worker = new TestWorker(rig)) {
       rig.executor.start(rig.requestBuilder().build());
       var job = worker.nextJob();
       rig.executor.destroySession(rig.session.getSessionId());
@@ -701,20 +714,22 @@ class RemoteFormatFailureIT {
 
   private static final class TestWorker implements AutoCloseable {
     private final UUID workerId;
+    private final ExecutionTargetId target;
     private final ManagedChannel channel;
     private final StreamObserver<EstablishWorkerSessionRequest> requests;
     private final List<VariantJob> jobs = new CopyOnWriteArrayList<>();
     private final LinkedBlockingQueue<VariantJob> received = new LinkedBlockingQueue<>();
     private int backgroundProbeCapacity = 1;
 
-    private TestWorker(WorkerSessionServer server) throws Exception {
-      this(server, UUID.randomUUID());
+    private TestWorker(FailureRig rig) throws Exception {
+      this(rig, UUID.randomUUID());
     }
 
-    private TestWorker(WorkerSessionServer server, UUID workerId) throws Exception {
+    // Returns once the rig's sessions expose the worker.
+    private TestWorker(FailureRig rig, UUID workerId) throws Exception {
       this.workerId = workerId;
-      channel = plaintextChannelBuilder(server.port(), workerId).build();
-      var accepted = new CompletableFuture<Void>();
+      channel = plaintextChannelBuilder(rig.server.port(), workerId).build();
+      var accepted = new CompletableFuture<WorkerSessionAccepted>();
       requests =
           TranscodeWorkerServiceGrpc.newStub(channel)
               .establishWorkerSession(
@@ -722,7 +737,7 @@ class RemoteFormatFailureIT {
                     @Override
                     public void onNext(EstablishWorkerSessionResponse response) {
                       if (response.hasSessionAccepted()) {
-                        accepted.complete(null);
+                        accepted.complete(response.getSessionAccepted());
                         return;
                       }
 
@@ -763,7 +778,10 @@ class RemoteFormatFailureIT {
                       .setBackgroundProbeCapacity(backgroundProbeCapacity)
                       .setKeyframePacketScanCapacity(1))
               .build());
-      accepted.get(5, TimeUnit.SECONDS);
+      target =
+          ExecutionTargetId.forWorkerSession(
+              fromProto(accepted.get(5, TimeUnit.SECONDS).getWorkerSessionId()));
+      awaitExposedWorker(rig.sessions, SOURCE_NAMESPACE_ID, workerId);
     }
 
     private VariantJob nextJob() throws InterruptedException {

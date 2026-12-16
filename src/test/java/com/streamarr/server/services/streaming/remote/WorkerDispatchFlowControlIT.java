@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -70,6 +71,7 @@ class WorkerDispatchFlowControlIT {
         assertThat(sessionAccepted.await(5, TimeUnit.SECONDS))
             .as("worker registration must be accepted before the flood")
             .isTrue();
+        awaitExposedWorker(sessions, SOURCE_NAMESPACE_ID, AUTHENTICATED_WORKER_ID);
 
         int dispatched;
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {

@@ -57,7 +57,7 @@ class ProbeReportCallIT {
           throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
-      try (var worker = worker(server.port())) {
+      try (var worker = worker(server.port(), sessions)) {
         var request = probeRequest();
         var pending = dispatched(sessions.dispatchProbe(request));
         assertThat(worker.nextResponse().getStartProbe().getRequest()).isEqualTo(request);
@@ -85,7 +85,7 @@ class ProbeReportCallIT {
       throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
-      try (var worker = worker(server.port())) {
+      try (var worker = worker(server.port(), sessions)) {
         var request = probeRequest();
         var pending = dispatched(sessions.dispatchProbe(request));
         assertThat(worker.nextResponse().getStartProbe().getRequest()).isEqualTo(request);
@@ -128,8 +128,9 @@ class ProbeReportCallIT {
         .build();
   }
 
-  private static LoopbackProbeWorker worker(int port) throws Exception {
+  private static LoopbackProbeWorker worker(int port, WorkerSessions sessions) throws Exception {
     return LoopbackProbeWorker.builder()
+        .sessions(sessions)
         .port(port)
         .probeVersion(PROBE_VERSION)
         .backgroundProbeCapacity(2)

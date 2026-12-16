@@ -6,4 +6,6 @@ public final class WorkerSessionWiringFixture {
   public record PlacementReach(WorkerPlacement placement) {}
 
   public record RoutesReach(WorkerSessionGrpcService.Routes routes) {}
+
+  public record AttemptsReach(JobAttempts attempts) {}
 }

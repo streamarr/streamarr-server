@@ -383,6 +383,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
 
     try (var peer =
         LoopbackProbeWorker.builder()
+            .sessions(sessions)
             .port(server.port())
             .probeVersion(ProbeVersion.CURRENT)
             .availableSlots(1)
