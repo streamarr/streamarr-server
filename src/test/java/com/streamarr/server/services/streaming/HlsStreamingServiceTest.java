@@ -153,6 +153,7 @@ import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
@@ -221,6 +222,7 @@ class HlsStreamingServiceTest {
   private HlsStreamingService service;
   private SegmentDeliveryCoordinator coordinator;
   private ProducerLifecycleService producerLifecycle;
+  private SeekPriority seekPriority;
   private SimpleMeterRegistry meters;
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private final MutexFactory<UUID> sessionMutex = new MutexFactory<>();
@@ -3727,6 +3729,7 @@ class HlsStreamingServiceTest {
             .build();
     coordinator = rig.coordinator();
     producerLifecycle = rig.lifecycle();
+    seekPriority = rig.seekPriority();
     return hlsStreamingServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(executor)
@@ -8245,6 +8248,29 @@ class HlsStreamingServiceTest {
     assertStartupRolledBack(failingExecutor);
   }
 
+  @Test
+  @DisplayName(
+      "Should release the stream ID and the seek credit when saving an accepted startup fails")
+  void shouldReleaseTheStreamIdAndTheSeekCreditWhenSavingAnAcceptedStartupFails() {
+    var registry = new FailingAcceptedStartupSave();
+    service = serviceWith(transcodeExecutor, registry);
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .options(defaultOptions())
+            .build();
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .hasMessage("Simulated registry save failure");
+
+    var failed = registry.failed;
+    // Rollback deleted the segment; storing it again leaves only the credit to decide.
+    segmentStore.addSegment(failed.getSessionId(), "segment0.m4s", new byte[] {1});
+    assertThat(seekPriority.runningJobAttemptHasStored(failed, StreamSession.defaultVariant(), 0))
+        .isFalse();
+    assertThat(accepted(service.createSession(command)).getSessionId())
+        .isEqualTo(command.streamSessionId());
+  }
+
   private void assertStartupRolledBack(FailingStartupTranscodeExecutor executor) {
     var sessionId = executor.getAttemptedRequests().getFirst().sessionId();
     assertThat(runtimeRegistry.findById(sessionId)).isEmpty();
@@ -9267,6 +9293,33 @@ class HlsStreamingServiceTest {
   private void upload(UUID sessionId, String variantLabel, String segmentName) {
     segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
     transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, variantLabel);
+  }
+
+  // Fails once, saving a stream session whose first job attempt the worker accepted and whose
+  // first media segment that attempt already uploaded.
+  private final class FailingAcceptedStartupSave extends FakeRuntimeStreamSessionRegistry {
+
+    private StreamSession failed;
+
+    @Override
+    public void save(StreamSession session) {
+      if (failed != null || session.getHandle().isEmpty()) {
+        super.save(session);
+        return;
+      }
+
+      failed = session;
+      segmentStore.addSegment(session.getSessionId(), "segment0.m4s", new byte[] {1});
+      seekPriority.mediaSegmentPublished(
+          MediaSegmentPublishedEvent.builder()
+              .streamSessionId(session.getSessionId())
+              .jobAttemptId(session.getHandle().orElseThrow().attemptId())
+              .variantLabel(StreamSession.defaultVariant())
+              .segmentIndex(0)
+              .executionTarget(ExecutionTargetId.LOCAL)
+              .build());
+      throw new IllegalStateException("Simulated registry save failure");
+    }
   }
 
   private static final class FailingStartupTranscodeExecutor extends FakeTranscodeExecutor {
