@@ -128,6 +128,23 @@ class UnservedSegmentCountingTest {
 
   @Test
   @DisplayName(
+      "Should count the stream session's unserved segment when it ends after a duplicate"
+          + " registration of its ID was refused")
+  void shouldCountTheSessionsUnservedSegmentWhenItEndsAfterADuplicateRegistrationWasRefused() {
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID()).build();
+    var session = accepted(service.createSession(command));
+    store(session, 0);
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(IllegalStateException.class);
+    service.destroySession(session.getSessionId());
+
+    assertThat(unservedSegments("session_ended")).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
       "Should count a stream session's unserved segments when the session ends although stopping"
           + " its job attempts failed")
   void shouldCountAStreamSessionsUnservedSegmentsWhenItEndsAlthoughStoppingItsJobAttemptsFailed() {
