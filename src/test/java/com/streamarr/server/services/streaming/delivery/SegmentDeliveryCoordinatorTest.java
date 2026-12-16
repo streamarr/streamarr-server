@@ -2722,6 +2722,55 @@ class SegmentDeliveryCoordinatorTest {
     deliverSwitch(switching);
   }
 
+  // TARGET_A is full and runs the recovering stream session's left variant. TARGET_B has a free
+  // job slot.
+  @Test
+  @DisplayName(
+      "Should keep a stream session's own left variant and start on a worker with a free job slot when the worker that runs the left variant is full")
+  void shouldKeepItsOwnLeftVariantAndStartOnAWorkerWithAFreeJobSlotWhenTheWorkerThatRunsItIsFull()
+      throws Exception {
+    rebuildRig(10, new MutexFactory<>());
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
+    var switching = switchingLadderSession();
+    transcodeExecutor.limitJobSlots(TARGET_A, 1);
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
+
+    transcodeExecutor.markDead(switching.sessionId(), "1080p");
+    transcodeExecutor.awaitStartedTargetCount(1);
+
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_B);
+    assertThat(runningVariants(switching.session())).containsExactly("480p", "1080p");
+    deliverSwitch(switching);
+  }
+
+  // TARGET_A is full and runs another stream session's left variant. TARGET_B is full and runs the
+  // recovering stream session's left variant, and its send fails once that left variant stops.
+  @Test
+  @DisplayName(
+      "Should stop only a stream session's own left variant in a recovery pass when the replacement's send fails after every worker refused as full")
+  void shouldStopOnlyItsOwnLeftVariantWhenTheReplacementsSendFailsAfterEveryWorkerRefusedAsFull()
+      throws Exception {
+    rebuildRig(10, new MutexFactory<>());
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
+    var other = switchingLadderSession();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
+    var failing = switchingLadderSession();
+    transcodeExecutor.limitJobSlots(TARGET_A, 2);
+    transcodeExecutor.limitJobSlots(TARGET_B, 1);
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
+    transcodeExecutor.failNextSend(TARGET_B);
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+
+    transcodeExecutor.markDead(failing.sessionId(), "1080p");
+
+    assertThat(failing.switched().get(2, TimeUnit.SECONDS))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(startedSince(startedBefore)).isEmpty();
+    assertThat(runningVariants(failing.session())).isEmpty();
+    assertThat(runningVariants(other.session())).containsExactly("480p", "1080p");
+    deliverSwitch(other);
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"480p/segment0.m4s", "480p/init.mp4"})
   @DisplayName(
