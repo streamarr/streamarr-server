@@ -50,7 +50,7 @@ class JobAttemptRoute {
   }
 
   final ExecutionTargetId executionTargetId() {
-    return new ExecutionTargetId(workerSessionId.toString());
+    return ExecutionTargetId.forWorkerSession(workerSessionId);
   }
 
   final boolean isThisWorkerSession(Uuid namedSessionId, WorkerIdentity namedWorker) {

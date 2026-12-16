@@ -1,5 +1,6 @@
 package com.streamarr.server.domain.streaming;
 
+import java.util.UUID;
 import lombok.NonNull;
 
 /**
@@ -16,4 +17,9 @@ public record ExecutionTargetId(@NonNull String value) {
   }
 
   public static final ExecutionTargetId LOCAL = new ExecutionTargetId("local");
+
+  /** The target of one live worker connection, named by its worker session id. */
+  public static ExecutionTargetId forWorkerSession(@NonNull UUID workerSessionId) {
+    return new ExecutionTargetId(workerSessionId.toString());
+  }
 }

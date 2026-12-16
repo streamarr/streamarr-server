@@ -542,8 +542,7 @@ class LiveWorkerConnectionRegistryTest {
     try (var sending = BoundedTask.start(() -> sessions.dispatch(job, Optional.empty()))) {
       assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
       try (var replacing =
-          BoundedTask.start(
-              () -> ReportingWorker.connectDuringDispatch(listener, hardware, replacement))) {
+          BoundedTask.start(() -> ReportingWorker.connect(listener, hardware, replacement))) {
         try {
           assertThat(replacement.acceptanceReached.await(5, TimeUnit.SECONDS)).isTrue();
           observer.dispatchRelease.countDown();
@@ -875,8 +874,7 @@ class LiveWorkerConnectionRegistryTest {
       var pending = executor.submit(() -> sessions.dispatchTo(old, job, Optional.empty()));
       assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
       var reconnect =
-          executor.submit(
-              () -> ReportingWorker.connectDuringDispatch(listener, registration(), replacement));
+          executor.submit(() -> ReportingWorker.connect(listener, registration(), replacement));
       try {
         assertThat(replacement.acceptanceReached.await(5, TimeUnit.SECONDS)).isTrue();
         var listed =
@@ -942,8 +940,7 @@ class LiveWorkerConnectionRegistryTest {
       try {
         assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
         BoundedTask.runWithin(bound, oldWorker::disconnect);
-        ReportingWorker.connectDuringDispatch(
-            listener, registration, collecting(new ArrayList<>()));
+        ReportingWorker.connect(listener, registration);
         assertThat(wake.await(Duration.ZERO)).isFalse();
       } finally {
         observer.dispatchRelease.countDown();

@@ -3,6 +3,7 @@ package com.streamarr.server.domain.streaming;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,15 @@ class ExecutionTargetIdTest {
   void shouldCarryItsValueWhenTheValueNamesATarget() {
     assertThat(new ExecutionTargetId("worker-a").value()).isEqualTo("worker-a");
     assertThat(ExecutionTargetId.LOCAL.value()).isEqualTo("local");
+  }
+
+  @Test
+  @DisplayName("Should name the worker session by its id when built for a worker session")
+  void shouldNameTheWorkerSessionByItsIdWhenBuiltForAWorkerSession() {
+    var workerSessionId = UUID.randomUUID();
+
+    assertThat(ExecutionTargetId.forWorkerSession(workerSessionId).value())
+        .isEqualTo(workerSessionId.toString());
   }
 
   @Test
