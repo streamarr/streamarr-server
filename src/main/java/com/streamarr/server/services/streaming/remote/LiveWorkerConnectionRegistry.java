@@ -2,7 +2,9 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
+import com.streamarr.server.services.streaming.remote.JobAttempts.FailureReport;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.WorkerIdentity;
@@ -14,7 +16,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -56,12 +57,25 @@ final class LiveWorkerConnectionRegistry {
 
   // Failure recording and stream destruction must be ordered with registration and
   // disconnect. Timeout eviction can still detach without waiting on this monitor.
-  synchronized <T> T withRegistryLock(@NonNull Supplier<T> operation) {
-    return operation.get();
+  synchronized FailureReport failJobAttempt(
+      UUID workerId, UUID workerSessionId, JobAttemptFailed failed) {
+    return currentConnection(workerId, workerSessionId)
+        .map(connection -> jobAttempts.failJobAttempt(connection, failed))
+        .orElseGet(() -> new FailureReport.Ignored(new ReportedJobAttemptEnd.Unknown()));
   }
 
-  synchronized void withRegistryLock(@NonNull Runnable operation) {
-    operation.run();
+  synchronized void destroyStreamSession(UUID streamSessionId) {
+    try {
+      stopStreamSession(streamSessionId);
+    } finally {
+      jobAttempts.forgetFailures(streamSessionId);
+    }
+  }
+
+  void stopStreamSession(UUID streamSessionId) {
+    connections
+        .values()
+        .forEach(connection -> jobAttempts.stopStreamSession(connection, streamSessionId));
   }
 
   synchronized UUID register(

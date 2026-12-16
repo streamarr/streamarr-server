@@ -42,9 +42,7 @@ final class PlaybackControl {
   }
 
   void stopStreamSession(UUID streamSessionId) {
-    registry
-        .all()
-        .forEach(connection -> jobAttempts.stopStreamSession(connection, streamSessionId));
+    registry.stopStreamSession(streamSessionId);
   }
 
   void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
@@ -66,15 +64,7 @@ final class PlaybackControl {
   }
 
   void destroyStreamSession(UUID streamSessionId) {
-    registry.withRegistryLock(() -> stopAndForget(streamSessionId));
-  }
-
-  private void stopAndForget(UUID streamSessionId) {
-    try {
-      stopStreamSession(streamSessionId);
-    } finally {
-      jobAttempts.forgetFailures(streamSessionId);
-    }
+    registry.destroyStreamSession(streamSessionId);
   }
 
   boolean isRunning(UUID streamSessionId, String variantLabel) {

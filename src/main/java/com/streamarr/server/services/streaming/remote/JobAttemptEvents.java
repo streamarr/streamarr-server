@@ -69,7 +69,7 @@ final class JobAttemptEvents {
 
   ReportedJobAttemptEnd failJobAttempt(
       UUID workerId, UUID workerSessionId, JobAttemptFailed failed) {
-    var report = acceptJobAttemptFailure(workerId, workerSessionId, failed);
+    var report = registry.failJobAttempt(workerId, workerSessionId, failed);
     countIfUnknown(report.end());
     if (report instanceof FailureReport.Released(var end, var failure)) {
       publishFailure(end.job(), failure);
@@ -139,16 +139,6 @@ final class JobAttemptEvents {
                   .failure(reason)
                   .build());
     }
-  }
-
-  private FailureReport acceptJobAttemptFailure(
-      UUID workerId, UUID workerSessionId, JobAttemptFailed failed) {
-    return registry.withRegistryLock(
-        () ->
-            registry
-                .currentConnection(workerId, workerSessionId)
-                .map(connection -> jobAttempts.failJobAttempt(connection, failed))
-                .orElseGet(() -> new FailureReport.Ignored(new ReportedJobAttemptEnd.Unknown())));
   }
 
   /**
