@@ -134,6 +134,7 @@ class ProbeVersion8FactsIT extends AbstractIntegrationTest {
       sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
+              .sessions(sessions)
               .port(server.port())
               .probeVersion(VERSION_8)
               .availableSlots(1)

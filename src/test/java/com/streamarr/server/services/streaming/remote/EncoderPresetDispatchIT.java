@@ -75,8 +75,7 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
             .build();
     sessions.start();
     channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
-    worker = LoopbackWorker.register(channel);
-    assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
+    worker = LoopbackWorker.registrar(sessions).register(channel);
     registry = new FakeRuntimeStreamSessionRegistry();
     lifecycle =
         StreamingRigFixture.streamingRigBuilder()

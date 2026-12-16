@@ -154,7 +154,7 @@ class RemoteSubtitleExtractorTest {
       var extractor = extractor(sessions);
 
       assertThat(extractor.hasFreeCapacity()).isFalse();
-      try (var _ = extractingWorker(server)) {
+      try (var _ = extractingWorker(server, sessions)) {
         assertThat(extractor.hasFreeCapacity()).isTrue();
       }
     }
@@ -168,7 +168,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
-      try (var _ = probeOnlyWorker(server)) {
+      try (var _ = probeOnlyWorker(server, sessions)) {
         assertThat(extractor(sessions).hasFreeCapacity()).isFalse();
       }
     }
@@ -183,7 +183,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
-      try (var _ = extractingWorker(server)) {
+      try (var _ = extractingWorker(server, sessions)) {
         assertThat(extractor(sessions).hasFreeCapacity()).isTrue();
       }
     }
@@ -220,7 +220,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
-      try (var worker = extractingWorker(server)) {
+      try (var worker = extractingWorker(server, sessions)) {
         var extractor = extractor(sessions);
         var attempt = attempt();
 
@@ -256,7 +256,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
-      try (var worker = extractingWorker(server)) {
+      try (var worker = extractingWorker(server, sessions)) {
         var extractor = extractor(sessions);
         var subtitleFile = FilepathCodec.encode(sourceRoot().resolve("film.fr.srt"));
         var attempt =
@@ -297,6 +297,7 @@ class RemoteSubtitleExtractorTest {
       try (var worker =
           extractingWorker(
               server,
+              sessions,
               List.of(
                   SubtitleExtractionVersion.TEXT_SUBTITLES, SubtitleExtractionVersion.CAPTIONS))) {
         var extractor = extractor(sessions);
@@ -335,6 +336,7 @@ class RemoteSubtitleExtractorTest {
       try (var worker =
           extractingWorker(
               server,
+              sessions,
               List.of(
                   SubtitleExtractionVersion.TEXT_SUBTITLES,
                   SubtitleExtractionVersion.CAPTIONS,
@@ -373,6 +375,7 @@ class RemoteSubtitleExtractorTest {
       try (var worker =
           extractingWorker(
               server,
+              sessions,
               List.of(
                   SubtitleExtractionVersion.TEXT_SUBTITLES, SubtitleExtractionVersion.CAPTIONS))) {
         var extractor = extractor(sessions);
@@ -397,7 +400,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
-      try (var worker = extractingWorker(server)) {
+      try (var worker = extractingWorker(server, sessions)) {
         var extractor = extractor(sessions);
         var attempt =
             attemptReading(tracksUnder.apply(sourceRoot()).toArray(SubtitleExtractionTrack[]::new));
@@ -452,7 +455,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
-      try (var worker = extractingWorker(server)) {
+      try (var worker = extractingWorker(server, sessions)) {
         var extractor = extractor(sessions);
         var attempt = attempt();
 
@@ -475,7 +478,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
-      try (var worker = extractingWorker(server)) {
+      try (var worker = extractingWorker(server, sessions)) {
         var extractor = extractor(sessions);
         var attempt = attempt();
 
@@ -501,7 +504,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
-      try (var worker = extractingWorker(server)) {
+      try (var worker = extractingWorker(server, sessions)) {
         var extractor = extractor(sessions);
         var attempt = attempt();
 
@@ -529,7 +532,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(configuration);
     try (var sessions = sessions(server, configuration)) {
       sessions.start();
-      try (var worker = extractingWorker(server)) {
+      try (var worker = extractingWorker(server, sessions)) {
         var extractor = extractor(sessions);
         var attempt = attempt();
 
@@ -557,7 +560,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(configuration);
     try (var sessions = sessions(server, configuration)) {
       sessions.start();
-      try (var worker = extractingWorker(server)) {
+      try (var worker = extractingWorker(server, sessions)) {
         var extractor = extractor(sessions);
         var attempt = attempt();
         try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
@@ -593,7 +596,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
-      try (var worker = extractingWorker(server)) {
+      try (var worker = extractingWorker(server, sessions)) {
         var extractor = extractor(sessions);
         var attempt = attempt();
 
@@ -616,7 +619,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
-      try (var worker = extractingWorker(server)) {
+      try (var worker = extractingWorker(server, sessions)) {
         var extractor = extractor(sessions);
         var attempt = attempt();
 
@@ -637,7 +640,7 @@ class RemoteSubtitleExtractorTest {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
-      try (var worker = extractingWorker(server)) {
+      try (var worker = extractingWorker(server, sessions)) {
         var extractor = extractor(sessions);
         var running = attempt();
 
@@ -670,13 +673,16 @@ class RemoteSubtitleExtractorTest {
         .build();
   }
 
-  private static LoopbackProbeWorker extractingWorker(WorkerSessionServer server) throws Exception {
-    return extractingWorker(server, List.of(SubtitleExtractionVersion.TEXT_SUBTITLES));
+  private static LoopbackProbeWorker extractingWorker(
+      WorkerSessionServer server, WorkerSessions sessions) throws Exception {
+    return extractingWorker(server, sessions, List.of(SubtitleExtractionVersion.TEXT_SUBTITLES));
   }
 
   private static LoopbackProbeWorker extractingWorker(
-      WorkerSessionServer server, List<Integer> subtitleExtractionVersions) throws Exception {
+      WorkerSessionServer server, WorkerSessions sessions, List<Integer> subtitleExtractionVersions)
+      throws Exception {
     return LoopbackProbeWorker.builder()
+        .sessions(sessions)
         .port(server.port())
         .probeVersion(ProbeVersion.CURRENT)
         .backgroundProbeCapacity(1)
@@ -685,8 +691,10 @@ class RemoteSubtitleExtractorTest {
         .build();
   }
 
-  private static LoopbackProbeWorker probeOnlyWorker(WorkerSessionServer server) throws Exception {
+  private static LoopbackProbeWorker probeOnlyWorker(
+      WorkerSessionServer server, WorkerSessions sessions) throws Exception {
     return LoopbackProbeWorker.builder()
+        .sessions(sessions)
         .port(server.port())
         .probeVersion(ProbeVersion.CURRENT)
         .backgroundProbeCapacity(1)

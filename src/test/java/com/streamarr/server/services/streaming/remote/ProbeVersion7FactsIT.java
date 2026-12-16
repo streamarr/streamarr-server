@@ -190,6 +190,7 @@ class ProbeVersion7FactsIT extends AbstractIntegrationTest {
       sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
+              .sessions(sessions)
               .port(server.port())
               .probeVersion(VERSION_7)
               .availableSlots(1)

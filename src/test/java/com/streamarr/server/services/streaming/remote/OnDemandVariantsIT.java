@@ -262,8 +262,7 @@ class OnDemandVariantsIT {
   }
 
   private void registerWorker(int availableSlots) throws InterruptedException {
-    worker = LoopbackWorker.register(channel, availableSlots);
-    assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
+    worker = LoopbackWorker.registrar(sessions).register(channel, availableSlots);
   }
 
   private StreamSession startedSession() {

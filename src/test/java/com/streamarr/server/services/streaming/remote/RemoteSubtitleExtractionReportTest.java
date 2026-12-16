@@ -1083,7 +1083,7 @@ class RemoteSubtitleExtractionReportTest {
         running.worker.endSession();
         assertThat(running.worker.terminated()).succeedsWithin(BOUND).isEqualTo(Status.OK);
 
-        try (var other = BoundedTask.start(() -> anotherWorker(running.server))) {
+        try (var other = BoundedTask.start(() -> anotherWorker(running.server, running.sessions))) {
           other.await(BOUND).close();
         }
 
@@ -1098,8 +1098,10 @@ class RemoteSubtitleExtractionReportTest {
     }
   }
 
-  private static LoopbackProbeWorker anotherWorker(WorkerSessionServer server) throws Exception {
+  private static LoopbackProbeWorker anotherWorker(
+      WorkerSessionServer server, WorkerSessions sessions) throws Exception {
     return LoopbackProbeWorker.builder()
+        .sessions(sessions)
         .port(server.port())
         .workerId(UUID.randomUUID())
         .probeVersion(ProbeVersion.CURRENT)
@@ -1431,6 +1433,7 @@ class RemoteSubtitleExtractionReportTest {
       this.documents = documents;
       worker =
           LoopbackProbeWorker.builder()
+              .sessions(sessions)
               .port(server.port())
               .probeVersion(ProbeVersion.CURRENT)
               .backgroundProbeCapacity(1)

@@ -1,7 +1,10 @@
 package com.streamarr.server.fixtures;
 
+import static org.awaitility.Awaitility.await;
+
 import com.streamarr.server.services.streaming.remote.ProbeDispatch;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.protocol.WorkerIdentityMetadata;
 import com.streamarr.transcode.v1.EncoderKind;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
@@ -12,6 +15,7 @@ import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import io.grpc.Metadata;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.stub.MetadataUtils;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.Future;
 
@@ -63,6 +67,21 @@ public final class RemoteWorkerFixtures {
     return NettyChannelBuilder.forAddress("127.0.0.1", port)
         .usePlaintext()
         .intercept(MetadataUtils.newAttachHeadersInterceptor(headers));
+  }
+
+  /**
+   * Waits until the sessions expose the accepted worker in the namespace. Acceptance does not
+   * promise exposure, and the server answers no worker message that could mark the moment.
+   */
+  public static void awaitExposedWorker(
+      WorkerSessions sessions, UUID sourceNamespaceId, UUID workerId) {
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .pollDelay(Duration.ZERO)
+        .until(
+            () ->
+                sessions.verifiedVideoCodecFamiliesByWorker(sourceNamespaceId).stream()
+                    .anyMatch(worker -> worker.workerId().equals(workerId)));
   }
 
   public static Future<ProbeAttemptReport> dispatched(ProbeDispatch dispatch) {

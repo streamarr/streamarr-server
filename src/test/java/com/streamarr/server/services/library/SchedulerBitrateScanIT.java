@@ -619,7 +619,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
             .meterRegistry(meterRegistry)
             .build()) {
       sessions.start();
-      try (var firstWorker = scanWorker(server.port())) {
+      try (var firstWorker = scanWorker(server.port(), sessions)) {
         var scanner = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, tempDir);
         startScanScheduler(scanner::scanBitrateScanChunk, Clock.systemUTC());
         try {
@@ -636,7 +636,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
           assertThat(failed.getResult()).isEqualTo(ExecutionComplete.Result.FAILED);
           assertThat(storedChunks(request)).isOne();
           assertThat(pendingScan().failedAttempts()).isZero();
-          try (var replacement = scanWorker(server.port())) {
+          try (var replacement = scanWorker(server.port(), sessions)) {
             retryPendingScansNow();
             var retried = replacement.nextResponse().getStartProbe().getRequest();
             assertThat(retried.getBitrateScanChunk()).isEqualTo(unfinished.getBitrateScanChunk());
@@ -663,8 +663,10 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     }
   }
 
-  private static LoopbackProbeWorker scanWorker(int port) throws Exception {
+  private static LoopbackProbeWorker scanWorker(int port, WorkerSessions sessions)
+      throws Exception {
     return LoopbackProbeWorker.builder()
+        .sessions(sessions)
         .port(port)
         .workerId(UUID.randomUUID())
         .probeVersion(ProbeVersion.CURRENT)

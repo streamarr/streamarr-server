@@ -2,10 +2,12 @@ package com.streamarr.server.fixtures;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -35,6 +37,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import lombok.Builder;
+import lombok.NonNull;
 import lombok.Singular;
 
 /**
@@ -55,13 +58,14 @@ public final class LoopbackProbeWorker implements AutoCloseable {
   private volatile boolean sessionEnded;
 
   /**
-   * Registers a worker session that advertises the probe version, the slots and the capacities, as
-   * {@code WORKER_ID} unless the test names another worker. Unset, the playback probe capacity is
-   * 2, the packet scan capacity is 1, and no measurement or subtitle extraction version is listed.
+   * Registers a session advertising the probe version, slots and capacities, as {@code WORKER_ID}
+   * unless named otherwise, and returns once the sessions expose it. Unset: playback probe capacity
+   * 2, packet scan capacity 1, and no measurement or subtitle extraction version.
    */
   @Builder
   @SuppressWarnings("java:S107") // The builder names each argument at the call site.
   private LoopbackProbeWorker(
+      @NonNull WorkerSessions sessions,
       int port,
       int probeVersion,
       int availableSlots,
@@ -135,6 +139,7 @@ public final class LoopbackProbeWorker implements AutoCloseable {
     var first = nextResponse();
     assertThat(first.hasSessionAccepted()).isTrue();
     accepted = first.getSessionAccepted();
+    awaitExposedWorker(sessions, SOURCE_NAMESPACE_ID, worker);
     reporter =
         WorkerProbeReporter.builder()
             .channel(channel)

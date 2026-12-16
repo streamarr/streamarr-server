@@ -2,11 +2,14 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.ByteString;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -39,11 +42,12 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import lombok.NonNull;
 
 /**
  * A worker that registers over a real worker session with eight job slots, or the job slots that
  * the test chooses, and, unless the test names other encoders, one libx264 encoder. The test reads
- * the commands that the server sends and reports job attempt outcomes.
+ * the commands that the server sends after the acceptance and reports job attempt outcomes.
  */
 final class LoopbackWorker implements AutoCloseable {
 
@@ -53,63 +57,78 @@ final class LoopbackWorker implements AutoCloseable {
   private final ManagedChannel channel;
   private final WorkerIdentity identity;
   private final StreamObserver<EstablishWorkerSessionRequest> requests;
-  private final BlockingQueue<EstablishWorkerSessionResponse> responses;
+  private final BlockingQueue<EstablishWorkerSessionResponse> responses =
+      new LinkedBlockingQueue<>();
   private final Map<Uuid, VariantJob> runningJobs = new LinkedHashMap<>();
-  // Known once the test reads the server's acceptance of the worker session.
-  private Uuid workerSessionId;
+  private final Uuid workerSessionId;
   private boolean closed;
 
   private LoopbackWorker(
-      ManagedChannel channel,
-      WorkerRegistration registration,
-      BlockingQueue<EstablishWorkerSessionResponse> responses) {
+      ManagedChannel channel, WorkerRegistration registration, WorkerSessions sessions)
+      throws InterruptedException {
     this.channel = channel;
     identity = registration.getWorker();
-    this.responses = responses;
     requests =
         TranscodeWorkerServiceGrpc.newStub(channel)
             .establishWorkerSession(new QueueingObserver(responses));
     requests.onNext(
         EstablishWorkerSessionRequest.newBuilder().setRegistration(registration).build());
+    var first = nextResponse();
+    assertThat(first.hasSessionAccepted()).as("the server accepts the worker session").isTrue();
+    workerSessionId = first.getSessionAccepted().getWorkerSessionId();
+    awaitExposedWorker(sessions, SOURCE_NAMESPACE_ID, fromProto(identity.getWorkerId()));
   }
 
-  static LoopbackWorker register(ManagedChannel channel) {
-    return register(channel, DEFAULT_AVAILABLE_SLOTS);
+  /** Registers workers with the sessions. Each register returns once the sessions expose it. */
+  static Registrar registrar(@NonNull WorkerSessions sessions) {
+    return new Registrar(sessions);
   }
 
-  static LoopbackWorker register(ManagedChannel channel, int availableSlots) {
-    return register(
-        channel,
-        registration(
-            WORKER_ID,
-            availableSlots,
-            softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264")));
+  record Registrar(WorkerSessions sessions) {
+
+    LoopbackWorker register(ManagedChannel channel) throws InterruptedException {
+      return register(channel, DEFAULT_AVAILABLE_SLOTS);
+    }
+
+    LoopbackWorker register(ManagedChannel channel, int availableSlots)
+        throws InterruptedException {
+      return register(channel, WORKER_ID, availableSlots);
+    }
+
+    LoopbackWorker register(ManagedChannel channel, UUID workerId, int availableSlots)
+        throws InterruptedException {
+      return register(
+          channel,
+          registration(
+              workerId,
+              availableSlots,
+              softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264")));
+    }
+
+    LoopbackWorker register(
+        ManagedChannel channel, UUID workerId, WorkerVerifiedVideoEncoder... encoders)
+        throws InterruptedException {
+      return register(channel, registration(workerId, DEFAULT_AVAILABLE_SLOTS, encoders));
+    }
+
+    /** A worker without encoders that lists the copy support's rewrites and copy features. */
+    LoopbackWorker register(
+        ManagedChannel channel, UUID workerId, WorkerCapabilities.Builder copySupport)
+        throws InterruptedException {
+      var registration = registration(workerId, DEFAULT_AVAILABLE_SLOTS).toBuilder();
+      registration.getCapabilitiesBuilder().mergeFrom(copySupport.build());
+      return register(channel, registration.build());
+    }
+
+    private LoopbackWorker register(ManagedChannel channel, WorkerRegistration registration)
+        throws InterruptedException {
+      return new LoopbackWorker(channel, registration, sessions);
+    }
   }
 
-  static LoopbackWorker register(ManagedChannel channel, UUID workerId, int availableSlots) {
-    return register(
-        channel,
-        registration(
-            workerId,
-            availableSlots,
-            softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264")));
-  }
-
-  static LoopbackWorker register(
-      ManagedChannel channel, UUID workerId, WorkerVerifiedVideoEncoder... encoders) {
-    return register(channel, registration(workerId, DEFAULT_AVAILABLE_SLOTS, encoders));
-  }
-
-  /** A worker without encoders that lists the copy support's rewrites and copy features. */
-  static LoopbackWorker register(
-      ManagedChannel channel, UUID workerId, WorkerCapabilities.Builder copySupport) {
-    var registration = registration(workerId, DEFAULT_AVAILABLE_SLOTS).toBuilder();
-    registration.getCapabilitiesBuilder().mergeFrom(copySupport.build());
-    return register(channel, registration.build());
-  }
-
-  private static LoopbackWorker register(ManagedChannel channel, WorkerRegistration registration) {
-    return new LoopbackWorker(channel, registration, new LinkedBlockingQueue<>());
+  /** The execution target that names this worker's session. */
+  ExecutionTargetId target() {
+    return ExecutionTargetId.forWorkerSession(fromProto(workerSessionId));
   }
 
   private static WorkerRegistration registration(
@@ -130,10 +149,6 @@ final class LoopbackWorker implements AutoCloseable {
   EstablishWorkerSessionResponse nextResponse() throws InterruptedException {
     var response = responses.poll(RESPONSE_TIMEOUT.toNanos(), TimeUnit.NANOSECONDS);
     assertThat(response).as("worker session response must arrive").isNotNull();
-    if (response.hasSessionAccepted()) {
-      workerSessionId = response.getSessionAccepted().getWorkerSessionId();
-    }
-
     return response;
   }
 
@@ -142,7 +157,6 @@ final class LoopbackWorker implements AutoCloseable {
    * future completes with the server's answer, or fails with its refusal.
    */
   CompletableFuture<UploadSegmentResponse> uploadMediaSegment(VariantJob job, int index) {
-    assertThat(workerSessionId).as("the server accepted the worker session").isNotNull();
     var segmentName = SegmentNames.mediaSegmentName(index);
     var data = new byte[] {1};
     var answer = new CompletableFuture<UploadSegmentResponse>();

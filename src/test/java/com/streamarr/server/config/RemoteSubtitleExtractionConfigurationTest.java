@@ -11,6 +11,7 @@ import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
@@ -59,6 +60,7 @@ class RemoteSubtitleExtractionConfigurationTest {
               var port = context.getBean(WorkerSessionServer.class).port();
               try (var _ =
                   LoopbackProbeWorker.builder()
+                      .sessions(context.getBean(WorkerSessions.class))
                       .port(port)
                       .probeVersion(ProbeVersion.CURRENT)
                       .subtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)

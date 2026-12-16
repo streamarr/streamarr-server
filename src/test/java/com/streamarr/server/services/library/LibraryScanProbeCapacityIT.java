@@ -118,6 +118,7 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
 
     try (var worker =
         LoopbackProbeWorker.builder()
+            .sessions(workerSessions)
             .port(workerSessionServer.port())
             .probeVersion(ProbeVersion.CURRENT)
             .availableSlots(1)

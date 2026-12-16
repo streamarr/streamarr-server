@@ -206,6 +206,7 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
       sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
+              .sessions(sessions)
               .port(server.port())
               .probeVersion(ProbeVersion.CURRENT)
               .availableSlots(1)

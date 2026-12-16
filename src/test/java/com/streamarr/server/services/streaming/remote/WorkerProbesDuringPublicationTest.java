@@ -66,7 +66,7 @@ class WorkerProbesDuringPublicationTest {
       shouldApplyACapacityChangeAndTheCancelAcknowledgementAndKeepTheWorkerWhenPublicationIsPaused()
           throws Exception {
     try (var sessions = startedSessions();
-        var worker = probeWorker(server);
+        var worker = probeWorker(server, sessions);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var start = startVariant(sessions, worker);
       var request = probeRequest(ProbePriority.PROBE_PRIORITY_BACKGROUND);
@@ -112,7 +112,7 @@ class WorkerProbesDuringPublicationTest {
   void shouldReadTheProbeCapacityAndDispatchAProbeWithoutWaitingWhenAPublicationIsPaused(
       ProbePriority priority) throws Exception {
     try (var sessions = startedSessions();
-        var worker = probeWorker(server);
+        var worker = probeWorker(server, sessions);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var start = startVariant(sessions, worker);
       var request = probeRequest(priority);
@@ -145,8 +145,10 @@ class WorkerProbesDuringPublicationTest {
     return sessions;
   }
 
-  private static LoopbackProbeWorker probeWorker(WorkerSessionServer server) throws Exception {
+  private static LoopbackProbeWorker probeWorker(
+      WorkerSessionServer server, WorkerSessions sessions) throws Exception {
     return LoopbackProbeWorker.builder()
+        .sessions(sessions)
         .port(server.port())
         .probeVersion(PROBE_VERSION)
         .availableSlots(1)
