@@ -8,6 +8,8 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessi
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static com.streamarr.server.fixtures.StreamSessionFixture.withActiveVariantHandles;
+import static com.streamarr.server.support.StreamPaths.STREAM_SESSION;
+import static com.streamarr.server.support.StreamPaths.resourceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Named.named;
@@ -220,8 +222,7 @@ class StreamControllerTest {
     var result =
         mockMvc
             .perform(
-                get("/api/stream/{sessionId}/multivariant.m3u8", SESSION_ID)
-                    .param("t", "unit-token"))
+                get(STREAM_SESSION + "/multivariant.m3u8", SESSION_ID).param("t", "unit-token"))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -238,7 +239,7 @@ class StreamControllerTest {
     streamingService.setSession(buildSession());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/master.m3u8", SESSION_ID).param("t", "unit-token"))
+        .perform(get(STREAM_SESSION + "/master.m3u8", SESSION_ID).param("t", "unit-token"))
         .andExpect(status().isNotFound());
   }
 
@@ -252,7 +253,7 @@ class StreamControllerTest {
 
     var result =
         mockMvc
-            .perform(get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", SPOOFED_PARAM))
+            .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", SPOOFED_PARAM))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -268,7 +269,7 @@ class StreamControllerTest {
     var result =
         mockMvc
             .perform(
-                get("/api/stream/{sessionId}/{variantLabel}/stream.m3u8", SESSION_ID, "720p")
+                get(STREAM_SESSION + "/{variantLabel}/stream.m3u8", SESSION_ID, "720p")
                     .param("t", SPOOFED_PARAM))
             .andExpect(status().isOk())
             .andReturn();
@@ -304,7 +305,7 @@ class StreamControllerTest {
     assertThatThrownBy(
             () ->
                 mockMvc.perform(
-                    get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", "unit-token")))
+                    get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token")))
         .hasCauseInstanceOf(AccessDeniedException.class);
   }
 
@@ -331,7 +332,7 @@ class StreamControllerTest {
     var missingId = UUID.randomUUID();
     boundStreamSession.set(missingId);
     mockMvc
-        .perform(get("/api/stream/{sessionId}/" + path, missingId).param("t", "unit-token"))
+        .perform(get(STREAM_SESSION + "/" + path, missingId).param("t", "unit-token"))
         .andExpect(status().isNotFound());
   }
 
@@ -342,8 +343,7 @@ class StreamControllerTest {
 
     var result =
         mockMvc
-            .perform(
-                get("/api/stream/{sessionId}/stream.m3u8", SESSION_ID).param("t", "unit-token"))
+            .perform(get(STREAM_SESSION + "/stream.m3u8", SESSION_ID).param("t", "unit-token"))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -361,7 +361,7 @@ class StreamControllerTest {
     segmentStore.addSegment(SESSION_ID, segmentName, new byte[] {0x47, 0x00, 0x11, 0x10});
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/" + segmentName, SESSION_ID))
+        .perform(get(STREAM_SESSION + "/" + segmentName, SESSION_ID))
         .andExpect(status().isNotFound());
   }
 
@@ -374,7 +374,7 @@ class StreamControllerTest {
 
     var result =
         mockMvc
-            .perform(get("/api/stream/{sessionId}/segment0.m4s", SESSION_ID))
+            .perform(get(STREAM_SESSION + "/segment0.m4s", SESSION_ID))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -388,7 +388,7 @@ class StreamControllerTest {
   void shouldCloseOpenedSegmentWhenItsAnswerEnds(SegmentAnswer expected) throws Exception {
     streamingService.setSession(buildSession());
     segmentStore.addSegment(SESSION_ID, "segment0.m4s", SEGMENT_BYTES);
-    var request = get("/api/stream/{sessionId}/segment0.m4s", SESSION_ID);
+    var request = get(STREAM_SESSION + "/segment0.m4s", SESSION_ID);
     if (expected.range() != null) {
       request.header(HttpHeaders.RANGE, expected.range());
     }
@@ -433,7 +433,7 @@ class StreamControllerTest {
     streamingService.setSession(buildSession());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/segment0.m4s", SESSION_ID))
+        .perform(get(STREAM_SESSION + "/segment0.m4s", SESSION_ID))
         .andExpect(status().isNotFound());
   }
 
@@ -456,9 +456,7 @@ class StreamControllerTest {
     session.setHandle(handle);
     runtimeRegistry.save(session);
 
-    mockMvc
-        .perform(get("/api/stream/{sessionId}/foo.m4s", SESSION_ID))
-        .andExpect(status().isNotFound());
+    mockMvc.perform(get(STREAM_SESSION + "/foo.m4s", SESSION_ID)).andExpect(status().isNotFound());
 
     assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
     assertThat(transcodeExecutor.isRunning(SESSION_ID, StreamSession.defaultVariant())).isTrue();
@@ -496,7 +494,7 @@ class StreamControllerTest {
     runtimeRegistry.save(session);
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/segment99999999999999999999.m4s", SESSION_ID))
+        .perform(get(STREAM_SESSION + "/segment99999999999999999999.m4s", SESSION_ID))
         .andExpect(status().isNotFound());
   }
 
@@ -517,7 +515,7 @@ class StreamControllerTest {
     streamingService.failAccess(SESSION_ID, new AuthorizationUnavailableException());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", "unit-token"))
+        .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
         .andExpect(status().isServiceUnavailable());
   }
 
@@ -532,7 +530,7 @@ class StreamControllerTest {
 
     var result =
         mockMvc
-            .perform(get("/api/stream/{sessionId}/segment0.m4s", SESSION_ID))
+            .perform(get(STREAM_SESSION + "/segment0.m4s", SESSION_ID))
             .andExpect(status().isServiceUnavailable())
             .andReturn();
 
@@ -549,7 +547,7 @@ class StreamControllerTest {
 
     var result =
         mockMvc
-            .perform(get("/api/stream/{sessionId}/init.mp4", SESSION_ID))
+            .perform(get(STREAM_SESSION + "/init.mp4", SESSION_ID))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -591,12 +589,12 @@ class StreamControllerTest {
 
     var init =
         mockMvc
-            .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/init.mp4", SESSION_ID, 2))
+            .perform(get(STREAM_SESSION + "/audio/{streamIndex}/init.mp4", SESSION_ID, 2))
             .andExpect(status().isOk())
             .andReturn();
     var media =
         mockMvc
-            .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/segment0.m4s", SESSION_ID, 2))
+            .perform(get(STREAM_SESSION + "/audio/{streamIndex}/segment0.m4s", SESSION_ID, 2))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -614,7 +612,7 @@ class StreamControllerTest {
     segmentStore.addSegment(SESSION_ID, "audio/2/segment0.m4s", SEGMENT_BYTES);
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/segment0.m4s", SESSION_ID, 2))
+        .perform(get(STREAM_SESSION + "/audio/{streamIndex}/segment0.m4s", SESSION_ID, 2))
         .andExpect(status().isNotFound());
   }
 
@@ -628,7 +626,7 @@ class StreamControllerTest {
     segmentStore.addSegment(SESSION_ID, "audio/3/init.mp4", SEGMENT_BYTES);
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/init.mp4", SESSION_ID, 3))
+        .perform(get(STREAM_SESSION + "/audio/{streamIndex}/init.mp4", SESSION_ID, 3))
         .andExpect(status().isNotFound());
   }
 
@@ -643,7 +641,7 @@ class StreamControllerTest {
     var result =
         mockMvc
             .perform(
-                get("/api/stream/{sessionId}/audio/{streamIndex}/stream.m3u8", SESSION_ID, 2)
+                get(STREAM_SESSION + "/audio/{streamIndex}/stream.m3u8", SESSION_ID, 2)
                     .param("t", SPOOFED_PARAM))
             .andExpect(status().isOk())
             .andReturn();
@@ -663,7 +661,7 @@ class StreamControllerTest {
     streamingService.setSession(buildAbrSession());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/stream.m3u8", SESSION_ID, 2))
+        .perform(get(STREAM_SESSION + "/audio/{streamIndex}/stream.m3u8", SESSION_ID, 2))
         .andExpect(status().isNotFound());
   }
 
@@ -676,7 +674,7 @@ class StreamControllerTest {
     streamingService.setSession(buildRenditionsSession());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/stream.m3u8", SESSION_ID, 3))
+        .perform(get(STREAM_SESSION + "/audio/{streamIndex}/stream.m3u8", SESSION_ID, 3))
         .andExpect(status().isNotFound());
   }
 
@@ -698,7 +696,7 @@ class StreamControllerTest {
         .complete();
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/segment3.m4s", SESSION_ID, 2))
+        .perform(get(STREAM_SESSION + "/audio/{streamIndex}/segment3.m4s", SESSION_ID, 2))
         .andExpect(status().isNotFound());
 
     assertThat(
@@ -747,7 +745,7 @@ class StreamControllerTest {
     var result =
         mockMvc
             .perform(
-                get("/api/stream/{sessionId}/subtitles/{trackNumber}/stream.m3u8", SESSION_ID, 0)
+                get(STREAM_SESSION + "/subtitles/{trackNumber}/stream.m3u8", SESSION_ID, 0)
                     .param("t", SPOOFED_PARAM))
             .andExpect(status().isOk())
             .andReturn();
@@ -766,7 +764,7 @@ class StreamControllerTest {
     var result =
         mockMvc
             .perform(
-                get("/api/stream/{sessionId}/subtitles/{trackNumber}/segment0.vtt", SESSION_ID, 0)
+                get(STREAM_SESSION + "/subtitles/{trackNumber}/segment0.vtt", SESSION_ID, 0)
                     .param("t", "unit-token"))
             .andExpect(status().isOk())
             .andReturn();
@@ -793,7 +791,7 @@ class StreamControllerTest {
     streamingService.setSession(buildSubtitledSession());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", "unit-token"))
+        .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
         .andExpect(status().isNotFound());
   }
 
@@ -808,7 +806,7 @@ class StreamControllerTest {
             .build());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", "unit-token"))
+        .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
         .andExpect(status().isNotFound());
   }
 
@@ -858,10 +856,7 @@ class StreamControllerTest {
     var answer =
         mockMvc
             .perform(
-                get(
-                        "/api/stream/{sessionId}/subtitles/{trackNumber}/original",
-                        SESSION_ID,
-                        trackNumber)
+                get(STREAM_SESSION + "/subtitles/{trackNumber}/original", SESSION_ID, trackNumber)
                     .param("t", "unit-token"))
             .andExpect(status().isOk())
             .andReturn()
@@ -1174,7 +1169,7 @@ class StreamControllerTest {
   }
 
   private static MockHttpServletRequestBuilder headRequest(LayerFile file) {
-    return request(HttpMethod.HEAD, "/api/stream/{sessionId}/" + file.path(), SESSION_ID)
+    return request(HttpMethod.HEAD, STREAM_SESSION + "/" + file.path(), SESSION_ID)
         .param("t", "unit-token");
   }
 
@@ -1215,7 +1210,7 @@ class StreamControllerTest {
     startSessionServingOriginalsAndAFont(delivery, Optional.of("font/otf"));
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", "unit-token"))
+        .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
         .andExpect(status().isNotFound());
   }
 
@@ -1234,17 +1229,17 @@ class StreamControllerTest {
     streamingService.setSession(sessionBuilderOf(delivery).sessionId(SESSION_ID).build());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", "unit-token"))
+        .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
         .andExpect(status().isNotFound());
   }
 
   private static MockHttpServletRequestBuilder supRequest() {
-    return get("/api/stream/{sessionId}/subtitles/{trackNumber}/original", SESSION_ID, PGS_TRACK)
+    return get(STREAM_SESSION + "/subtitles/{trackNumber}/original", SESSION_ID, PGS_TRACK)
         .param("t", "unit-token");
   }
 
   private static MockHttpServletRequestBuilder fontRequest() {
-    return get("/api/stream/{sessionId}/fonts/{attachmentIndex}", SESSION_ID, FONT_STREAM)
+    return get(STREAM_SESSION + "/fonts/{attachmentIndex}", SESSION_ID, FONT_STREAM)
         .param("t", "unit-token");
   }
 
@@ -1330,7 +1325,7 @@ class StreamControllerTest {
     var result =
         mockMvc
             .perform(
-                get("/api/stream/{sessionId}/{variantLabel}/stream.m3u8", SESSION_ID, "720p")
+                get(STREAM_SESSION + "/{variantLabel}/stream.m3u8", SESSION_ID, "720p")
                     .param("t", "unit-token"))
             .andExpect(status().isOk())
             .andReturn();
@@ -1347,7 +1342,7 @@ class StreamControllerTest {
 
     mockMvc
         .perform(
-            get("/api/stream/{sessionId}/{variantLabel}/stream.m3u8", SESSION_ID, "360p")
+            get(STREAM_SESSION + "/{variantLabel}/stream.m3u8", SESSION_ID, "360p")
                 .param("t", "unit-token"))
         .andExpect(status().isNotFound());
   }
@@ -1361,7 +1356,7 @@ class StreamControllerTest {
 
     var result =
         mockMvc
-            .perform(get("/api/stream/{sessionId}/{variantLabel}/segment0.m4s", SESSION_ID, "720p"))
+            .perform(get(STREAM_SESSION + "/{variantLabel}/segment0.m4s", SESSION_ID, "720p"))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -1375,7 +1370,7 @@ class StreamControllerTest {
     streamingService.setSession(buildAbrSession());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/{variantLabel}/segment0.m4s", SESSION_ID, "360p"))
+        .perform(get(STREAM_SESSION + "/{variantLabel}/segment0.m4s", SESSION_ID, "360p"))
         .andExpect(status().isNotFound());
   }
 
@@ -1388,7 +1383,7 @@ class StreamControllerTest {
 
     var result =
         mockMvc
-            .perform(get("/api/stream/{sessionId}/segment0.m4s", SESSION_ID))
+            .perform(get(STREAM_SESSION + "/segment0.m4s", SESSION_ID))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -1407,7 +1402,7 @@ class StreamControllerTest {
     // The names under which the worker's uploads store the default variant's segments.
     segmentStore.addSegment(SESSION_ID, "init.mp4", initData);
     segmentStore.addSegment(SESSION_ID, "segment0.m4s", segmentData);
-    var multivariantUri = URI.create("/api/stream/" + SESSION_ID + "/multivariant.m3u8");
+    var multivariantUri = URI.create(resourceOf(SESSION_ID, "multivariant.m3u8"));
 
     var mediaPlaylistUri = multivariantUri.resolve(firstUriLine(fetchText(multivariantUri)));
     var mediaPlaylist = fetchText(mediaPlaylistUri);
@@ -1471,7 +1466,7 @@ class StreamControllerTest {
     streamingService.setSession(buildSession());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/{segmentName}", SESSION_ID, "..segment0.m4s"))
+        .perform(get(STREAM_SESSION + "/{segmentName}", SESSION_ID, "..segment0.m4s"))
         .andExpect(status().isBadRequest());
   }
 
@@ -1485,7 +1480,7 @@ class StreamControllerTest {
 
     var result =
         mockMvc
-            .perform(get("/api/stream/{sessionId}/{variantLabel}/init.mp4", SESSION_ID, "1080p"))
+            .perform(get(STREAM_SESSION + "/{variantLabel}/init.mp4", SESSION_ID, "1080p"))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -1501,7 +1496,7 @@ class StreamControllerTest {
     streamingService.setSession(buildAbrSession());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/{variantLabel}/init.mp4", SESSION_ID, "360p"))
+        .perform(get(STREAM_SESSION + "/{variantLabel}/init.mp4", SESSION_ID, "360p"))
         .andExpect(status().isNotFound());
   }
 
@@ -1511,7 +1506,7 @@ class StreamControllerTest {
     streamingService.setSession(buildAbrSession());
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/{variantLabel}/segment0.m4s", SESSION_ID, "..720p"))
+        .perform(get(STREAM_SESSION + "/{variantLabel}/segment0.m4s", SESSION_ID, "..720p"))
         .andExpect(status().isBadRequest());
   }
 
@@ -1529,11 +1524,7 @@ class StreamControllerTest {
       String method, String resource, String range, int expectedStatus) throws Exception {
     startDirectPlay();
     var request =
-        request(
-                HttpMethod.valueOf(method),
-                "/api/stream/{sessionId}/{resource}",
-                SESSION_ID,
-                resource)
+        request(HttpMethod.valueOf(method), STREAM_SESSION + "/{resource}", SESSION_ID, resource)
             .param("t", "unit-token");
     if (range != null) {
       request.header(HttpHeaders.RANGE, range);
@@ -1556,7 +1547,7 @@ class StreamControllerTest {
     startDirectPlay();
 
     mockMvc
-        .perform(get("/api/stream/{sessionId}/source.mp4", SESSION_ID).param("t", "unit-token"))
+        .perform(get(STREAM_SESSION + "/source.mp4", SESSION_ID).param("t", "unit-token"))
         .andExpect(status().isOk());
 
     assertThat(meterRegistry.get("streamarr.streaming.direct_play_bytes_served").counter().count())
@@ -1655,7 +1646,7 @@ class StreamControllerTest {
     var result =
         overStore(store)
             .perform(
-                request(HttpMethod.HEAD, "/api/stream/{sessionId}/segment0.m4s", SESSION_ID)
+                request(HttpMethod.HEAD, STREAM_SESSION + "/segment0.m4s", SESSION_ID)
                     .requestAttr(Globals.SENDFILE_SUPPORTED_ATTR, true))
             .andExpect(status().isOk())
             .andReturn();
@@ -1754,7 +1745,7 @@ class StreamControllerTest {
   }
 
   private static MockHttpServletRequestBuilder segmentRequest() {
-    return get("/api/stream/{sessionId}/segment0.m4s", SESSION_ID);
+    return get(STREAM_SESSION + "/segment0.m4s", SESSION_ID);
   }
 
   private LocalSegmentStore storeSegmentLocally(Path segmentFolder, byte[] segmentData) {

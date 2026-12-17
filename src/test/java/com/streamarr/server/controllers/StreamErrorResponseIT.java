@@ -1,5 +1,6 @@
 package com.streamarr.server.controllers;
 
+import static com.streamarr.server.support.StreamPaths.resourceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -80,7 +81,7 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
     STUB_SERVICE.addSession(session);
     var token = playbackToken(session.getSessionId());
 
-    var response = get("/api/stream/%s/segment0.m4s".formatted(session.getSessionId()), token);
+    var response = get(resourceOf(session.getSessionId(), "segment0.m4s"), token);
 
     assertServerErrorWithoutDetail(response, token);
   }
@@ -94,7 +95,7 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
     STUB_SERVICE.addSession(session);
     var token = playbackToken(session.getSessionId());
 
-    var response = get("/api/stream/%s/init.mp4".formatted(session.getSessionId()), token);
+    var response = get(resourceOf(session.getSessionId(), "init.mp4"), token);
 
     assertServerErrorWithoutDetail(response, token);
   }
@@ -106,7 +107,7 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
     STUB_SERVICE.failAccess(sessionId, new IllegalStateException(FAILURE_DETAIL));
     var token = playbackToken(sessionId);
 
-    var response = get("/api/stream/%s/multivariant.m3u8".formatted(sessionId), token);
+    var response = get(resourceOf(sessionId, "multivariant.m3u8"), token);
 
     assertServerErrorWithoutDetail(response, token);
   }
@@ -119,7 +120,7 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
 
     var response =
         get(
-            "/api/stream/%s/master.m3u8".formatted(session.getSessionId()),
+            resourceOf(session.getSessionId(), "master.m3u8"),
             playbackToken(session.getSessionId()));
 
     assertThat(response.statusCode()).isEqualTo(404);
