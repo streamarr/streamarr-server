@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.CompletedJobAttempt;
+import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
@@ -24,6 +25,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -52,6 +54,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -3626,8 +3629,8 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   // TARGET_A runs only libx264 with one job slot, and TARGET_B only h264_nvenc with the given job
-  // slots. The stream session plays 480p on TARGET_A, then switches to 1080p, which finds TARGET_A
-  // full and starts on TARGET_B. Once 1080p delivers, 480p stops, pinned to libx264.
+  // slots. The stream session chose libx264 for 480p and h264_nvenc for 1080p. It plays 480p on
+  // TARGET_A, then switches to 1080p on TARGET_B. Once 1080p delivers, 480p stops.
   private StreamSession sessionPlaying1080pOnTargetBWith480pPinnedToTargetA(int targetBJobSlots)
       throws Exception {
     rebuildRig(10, new MutexFactory<>());
@@ -3636,7 +3639,15 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.setTargetEncoders(TARGET_B, List.of(h264Nvenc()));
     transcodeExecutor.limitJobSlots(TARGET_A, 1);
     transcodeExecutor.limitJobSlots(TARGET_B, targetBJobSlots);
-    var session = ladderSessionPlayingFirstListedVariant(3);
+    var chosen =
+        Map.of(
+            "480p",
+            new VariantEncoder(libx264(), EncoderPreset.FASTER),
+            "1080p",
+            new VariantEncoder(h264Nvenc(), EncoderPreset.FASTER));
+    var session =
+        playingFirstListedVariant(
+            started(defaultLadderSessionBuilder().variantEncoders(chosen).build()), 3);
     var sessionId = session.getSessionId();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
     var switched = deliverAsync(sessionId, "1080p", "1080p/segment3.m4s");
@@ -3645,7 +3656,6 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(runningVariants(session)).containsExactly("1080p");
     assertThat(transcodeExecutor.runningExecutionTarget(sessionId, "1080p")).contains(TARGET_B);
-    assertThat(session.getPinnedEncoder("480p")).contains(libx264());
     return session;
   }
 

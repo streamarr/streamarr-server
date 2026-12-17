@@ -576,7 +576,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
         .width(probe.displayedSize().width())
         .height(probe.displayedSize().height())
         .bitrate(1_000_000)
-        .encoderPreset(EncoderPreset.FASTER)
+        .encoderPreset(Optional.of(EncoderPreset.FASTER))
         .transcodeDecision(
             TranscodeDecision.builder()
                 .transcodeMode(TranscodeMode.VIDEO_TRANSCODE)

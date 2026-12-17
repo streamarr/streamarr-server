@@ -11,7 +11,6 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
-import com.streamarr.server.fixtures.ServerSettingsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import java.time.Duration;
@@ -91,7 +90,6 @@ class ProducerLifecycleDestroyRaceTest {
                 .build())
         .runtimeRegistry(runtimeRegistry)
         .sessionMutex(sessionMutex)
-        .serverSettings(ServerSettingsFixture.defaultServerSettings())
         .seekPriority(
             seekPriorityBuilder()
                 .transcodeExecutor(transcodeExecutor)

@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -14,6 +15,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
@@ -32,6 +34,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -120,7 +123,6 @@ class EncoderPresetSmokeTest {
                     .build())
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
-            .serverSettings(serverSettings)
             .seekPriority(seekPriority)
             .build();
     workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
@@ -190,7 +192,20 @@ class EncoderPresetSmokeTest {
     accepted(serverSettings.changeEncoderPreset(serverAdmin, choice.name()));
   }
 
+  // As a stream session starts, it chooses the worker's encoder and the preset of the setting.
   private StreamSession startedVideoTranscode(String videoCodecFamily) {
+    var decision =
+        TranscodeDecision.builder()
+            .transcodeMode(TranscodeMode.VIDEO_TRANSCODE)
+            .videoCodecFamily(videoCodecFamily)
+            .audioDecision(AudioDecision.none())
+            .subtitleDecision(SubtitleDecision.exclude())
+            .videoSource(defaultProbeBuilder().build().videoPlaybackFacts())
+            .build();
+    var chosen =
+        new VariantEncoder(
+            transcodeExecutor.encoders(FREE_NOW).preferredFor(decision).orElseThrow(),
+            serverSettings.resolveEncoderPreset(videoCodecFamily));
     var session =
         defaultSessionBuilder()
             .sourcePath(testVideo)
@@ -202,14 +217,8 @@ class EncoderPresetSmokeTest {
                     .height(180)
                     .bitrate(500_000)
                     .build())
-            .transcodeDecision(
-                TranscodeDecision.builder()
-                    .transcodeMode(TranscodeMode.VIDEO_TRANSCODE)
-                    .videoCodecFamily(videoCodecFamily)
-                    .audioDecision(AudioDecision.none())
-                    .subtitleDecision(SubtitleDecision.exclude())
-                    .videoSource(defaultProbeBuilder().build().videoPlaybackFacts())
-                    .build())
+            .transcodeDecision(decision)
+            .variantEncoders(Map.of(StreamSession.defaultVariant(), chosen))
             .build();
     runtimeRegistry.save(session);
     lifecycle.startFirstListedVariant(session);

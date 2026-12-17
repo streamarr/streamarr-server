@@ -23,8 +23,7 @@ public interface TranscodeExecutor {
 
   /**
    * Starts on the first execution target that can run the request; a pinned encoder starts only
-   * where the same backend is advertised with the same keyframe-verified flag. The handle carries
-   * the original pin on continuation and the accepting worker's encoder on the first encode.
+   * where the same backend is advertised with the same keyframe-verified flag.
    */
   TranscodeHandle start(TranscodeRequest request);
 

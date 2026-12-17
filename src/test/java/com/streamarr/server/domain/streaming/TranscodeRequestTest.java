@@ -20,28 +20,20 @@ class TranscodeRequestTest {
 
   @Test
   @DisplayName(
-      "Should leave the frame rate and the pinned encoder empty when the builder omits them")
-  void shouldLeaveFrameRateAndPinnedEncoderEmptyWhenBuilderOmitsThem() {
-    var request = requestWithoutEncoderPreset().encoderPreset(EncoderPreset.FASTER).build();
+      "Should leave the frame rate, the pinned encoder and the encoder preset empty when the"
+          + " builder omits them")
+  void shouldLeaveFrameRatePinnedEncoderAndEncoderPresetEmptyWhenBuilderOmitsThem() {
+    var request = requestBuilder().build();
 
     assertThat(request.outputFrameRate()).isEmpty();
     assertThat(request.pinnedEncoder()).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should reject construction when the encoder preset is missing")
-  void shouldRejectConstructionWhenTheEncoderPresetIsMissing() {
-    var builder = requestWithoutEncoderPreset();
-
-    assertThatThrownBy(builder::build)
-        .isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("encoderPreset");
+    assertThat(request.encoderPreset()).isEmpty();
   }
 
   @Test
   @DisplayName("Should carry no keyframe seek position when the builder sets none")
   void shouldCarryNoKeyframeSeekPositionWhenTheBuilderSetsNone() {
-    var request = requestWithoutEncoderPreset().encoderPreset(EncoderPreset.FAST).build();
+    var request = requestBuilder().build();
 
     assertThat(request.keyframeSeekPosition()).isEmpty();
   }
@@ -49,7 +41,7 @@ class TranscodeRequestTest {
   @Test
   @DisplayName("Should reject a null keyframe seek position when the builder receives one")
   void shouldRejectANullKeyframeSeekPositionWhenTheBuilderReceivesOne() {
-    var builder = requestWithoutEncoderPreset().encoderPreset(EncoderPreset.FAST);
+    var builder = requestBuilder();
 
     assertThatThrownBy(() -> builder.keyframeSeekPosition(null))
         .isInstanceOf(NullPointerException.class)
@@ -62,8 +54,7 @@ class TranscodeRequestTest {
           + " encoded attempt carries both")
   void shouldKeepTheStoredKeyframesSeekPositionBesideTheKeyframeReadTimeWhenAnAttemptCarriesBoth() {
     var request =
-        requestWithoutEncoderPreset()
-            .encoderPreset(EncoderPreset.FAST)
+        requestBuilder()
             .keyframeSeekPosition(Optional.of(Duration.ofSeconds(12)))
             .readFromLastKeyframePresentingAtOrBefore(Optional.of(Duration.ofMillis(17_500)))
             .build();
@@ -76,7 +67,7 @@ class TranscodeRequestTest {
   @Test
   @DisplayName("Should reject construction when the pinned encoder is missing")
   void shouldRejectConstructionWhenThePinnedEncoderIsMissing() {
-    var request = requestWithoutEncoderPreset().encoderPreset(EncoderPreset.FASTER).build();
+    var request = requestBuilder().build();
 
     assertThatThrownBy(() -> withoutPinnedEncoder(request))
         .isInstanceOf(NullPointerException.class)
@@ -125,8 +116,7 @@ class TranscodeRequestTest {
             .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(rate))
             .build();
     var request =
-        requestWithoutEncoderPreset()
-            .encoderPreset(EncoderPreset.FASTER)
+        requestBuilder()
             .width(7502)
             .height(4042)
             .bitrate(5_000_000L)
@@ -172,7 +162,7 @@ class TranscodeRequestTest {
   @Test
   @DisplayName("Should refuse to plan the encode when the source has no playback facts")
   void shouldRefuseToPlanTheEncodeWhenTheSourceHasNoPlaybackFacts() {
-    var request = requestWithoutEncoderPreset().encoderPreset(EncoderPreset.FASTER).build();
+    var request = requestBuilder().build();
 
     assertThatThrownBy(request::videoEncodeDecision)
         .isInstanceOf(UnsupportedVideoEncodeException.class)
@@ -180,8 +170,7 @@ class TranscodeRequestTest {
   }
 
   private static TranscodeRequest.TranscodeRequestBuilder attemptOf(TranscodeMode mode) {
-    return requestWithoutEncoderPreset()
-        .encoderPreset(EncoderPreset.FASTER)
+    return requestBuilder()
         .width(1920)
         .height(1080)
         .bitrate(5_000_000L)
@@ -226,7 +215,7 @@ class TranscodeRequestTest {
         request.advertisedEnd());
   }
 
-  private static TranscodeRequest.TranscodeRequestBuilder requestWithoutEncoderPreset() {
+  private static TranscodeRequest.TranscodeRequestBuilder requestBuilder() {
     return TranscodeRequest.builder()
         .sessionId(UUID.randomUUID())
         .sourcePath(Path.of("/media/movies/movie.mkv"))

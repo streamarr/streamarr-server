@@ -135,9 +135,6 @@ class RemoteTranscodeExecutorTest {
 
         var handle = executor.start(av1EncodeRequestBuilder().build());
 
-        assertThat(handle.encoder())
-            .map(encoder -> encoder.backend().encoder())
-            .contains("av1_nvenc");
         assertThat(hardwareWorker.nextJobs(1))
             .singleElement()
             .extracting(job -> fromProto(job.getJobAttemptId()))
@@ -281,9 +278,8 @@ class RemoteTranscodeExecutorTest {
   }
 
   @Test
-  @DisplayName(
-      "Should keep the original pin on the handle when the replacement offers extra features")
-  void shouldKeepTheOriginalPinOnTheHandleWhenTheReplacementOffersExtraFeatures() throws Exception {
+  @DisplayName("Should start a pinned attempt when the worker's offer lists extra features")
+  void shouldStartAPinnedAttemptWhenTheWorkersOfferListsExtraFeatures() throws Exception {
     var offer =
         softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1").toBuilder()
             .setKeyframeVerified(true)
@@ -302,10 +298,7 @@ class RemoteTranscodeExecutorTest {
 
         var start = executor.start(request, target);
 
-        assertThat(start)
-            .isInstanceOfSatisfying(
-                TargetedStart.Accepted.class,
-                accepted -> assertThat(accepted.handle().encoder()).contains(pin));
+        assertThat(start).isInstanceOf(TargetedStart.Accepted.class);
         assertThat(executor.availableSlots(requirements)).isEqualTo(free - 1);
         assertThat(worker.nextJobs(1).getFirst().getDecision().getVideo().getSoftwareEncoder())
             .isTrue();
@@ -360,7 +353,7 @@ class RemoteTranscodeExecutorTest {
         .sessionId(UUID.randomUUID())
         .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
         .transcodeDecision(StreamSessionFixture.fullTranscodeDecision("av1"))
-        .encoderPreset(EncoderPreset.FASTER);
+        .encoderPreset(Optional.of(EncoderPreset.FASTER));
   }
 
   private WorkerSessions sessions() {

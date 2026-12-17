@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming;
 
-import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.abrSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
@@ -34,6 +33,7 @@ import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
@@ -46,14 +46,13 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.exceptions.TranscodeLimitReachedException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
-import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
-import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.ProbeFixture;
@@ -61,9 +60,7 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.concurrency.MutexFactory;
-import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
@@ -86,6 +83,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.assertj.core.api.SoftAssertions;
@@ -122,16 +120,11 @@ class ProducerLifecycleServiceTest {
   private SegmentDeliveryCoordinator coordinator;
   private MutableClock clock;
   private final CapturingEventPublisher events = new CapturingEventPublisher();
-  private final AuthenticatedIdentity serverAdmin = accountScopedBuilder().build();
-  private ServerSettingsService serverSettings;
   private SimpleMeterRegistry meters;
 
   @BeforeEach
   void setUp() {
     clock = new MutableClock();
-    serverSettings =
-        new ServerSettingsService(
-            new FakeAuthorizationService(serverAdmin), new FakeServerSettingsRepository());
     transcodeExecutor = new FakeTranscodeExecutor();
     segmentStore = new FakeSegmentStore();
     runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
@@ -149,7 +142,6 @@ class ProducerLifecycleServiceTest {
                     .build())
             .clock(clock)
             .runtimeRegistry(runtimeRegistry)
-            .serverSettings(serverSettings)
             .eventPublisher(events)
             .build();
     lifecycle = rig.lifecycle();
@@ -664,7 +656,15 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.setExecutionTargets(List.of(LIBX264_WORKER, NVENC_WORKER));
     transcodeExecutor.limitJobSlots(LIBX264_WORKER, 1);
     transcodeExecutor.limitJobSlots(NVENC_WORKER, 1);
-    var session = defaultLadderSessionBuilder().build();
+    var session =
+        defaultLadderSessionBuilder()
+            .variantEncoders(
+                Map.of(
+                    "480p",
+                    new VariantEncoder(libx264(), EncoderPreset.FASTER),
+                    "1080p",
+                    new VariantEncoder(h264Nvenc(), EncoderPreset.FASTER)))
+            .build();
     var sessionId = session.getSessionId();
     lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
@@ -733,7 +733,6 @@ class ProducerLifecycleServiceTest {
                 .build())
         .clock(clock)
         .runtimeRegistry(runtimeRegistry)
-        .serverSettings(serverSettings)
         .sessionMutex(sessionMutex)
         .build()
         .lifecycle();
@@ -2100,7 +2099,7 @@ class ProducerLifecycleServiceTest {
                     .attemptId(newer)
                     .sourcePath(session.getSourcePath())
                     .transcodeDecision(session.getTranscodeDecision())
-                    .encoderPreset(EncoderPreset.FASTER)
+                    .encoderPreset(Optional.of(EncoderPreset.FASTER))
                     .build();
             session.setVariantHandle(label, start(replacement));
             super.stopVariant(sessionId, label, attemptId);
@@ -2800,50 +2799,10 @@ class ProducerLifecycleServiceTest {
         .isFalse();
   }
 
-  private StreamSession startedTranscodeSession(String videoCodecFamily) {
-    var session =
-        abrSessionBuilder().transcodeDecision(fullTranscodeDecision(videoCodecFamily)).build();
-    lifecycle.registerHls(session);
-    lifecycle.startFirstListedVariant(session);
-    return session;
-  }
-
   @Test
-  @DisplayName("Should carry the faster preset when an H.264 variant job starts")
-  void shouldCarryFasterPresetWhenH264VariantJobStarts() {
-    startedTranscodeSession("h264");
-
-    assertThat(transcodeExecutor.getStartedRequests())
-        .extracting(TranscodeRequest::encoderPreset)
-        .containsOnly(EncoderPreset.FASTER);
-  }
-
-  @Test
-  @DisplayName("Should carry the fast preset when an AV1 variant job starts")
-  void shouldCarryFastPresetWhenAv1VariantJobStarts() {
-    startedTranscodeSession("av1");
-
-    assertThat(transcodeExecutor.getStartedRequests())
-        .extracting(TranscodeRequest::encoderPreset)
-        .containsOnly(EncoderPreset.FAST);
-  }
-
-  @Test
-  @DisplayName("Should carry the veryfast preset when an HEVC variant job starts")
-  void shouldCarryVeryfastPresetWhenHevcVariantJobStarts() {
-    startedTranscodeSession("hevc");
-
-    assertThat(transcodeExecutor.getStartedRequests())
-        .extracting(TranscodeRequest::encoderPreset)
-        .containsOnly(EncoderPreset.VERYFAST);
-  }
-
-  @Test
-  @DisplayName("Should carry the first attempt's preset when a suspended session resumes")
-  void shouldCarryTheFirstAttemptsPresetWhenSuspendedSessionResumes() {
-    var session = startedTranscodeSession("hevc");
-    var firstAttemptPreset = transcodeExecutor.getStartedRequests().getFirst().encoderPreset();
-    serverSettings.changeEncoderPreset(serverAdmin, "SLOWER");
+  @DisplayName("Should carry the chosen encoder and preset when a suspended stream session resumes")
+  void shouldCarryTheChosenEncoderAndPresetWhenASuspendedStreamSessionResumes() {
+    var session = sessionChoosingLibx264(abrSessionBuilder());
     lifecycle.suspend(session.getSessionId());
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -2851,53 +2810,45 @@ class ProducerLifecycleServiceTest {
 
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .extracting(TranscodeRequest::encoderPreset)
-        .isEqualTo(firstAttemptPreset);
+        .extracting(TranscodeRequest::pinnedEncoder, TranscodeRequest::encoderPreset)
+        .containsExactly(Optional.of(libx264()), Optional.of(EncoderPreset.SLOWER));
   }
 
   @Test
-  @DisplayName(
-      "Should pin only the first-listed variant to the encoder backend of its first job attempt when a stream session starts")
-  void
-      shouldPinOnlyTheFirstListedVariantToTheEncoderBackendOfItsFirstJobAttemptWhenAStreamSessionStarts() {
-    var session = sessionPinnedToLibx264(abrSessionBuilder());
-
-    assertThat(session.getPinnedEncoder("1080p")).contains(libx264());
-    assertThat(session.getPinnedEncoder("1080p").orElseThrow().keyframeVerified()).isTrue();
-    assertThat(session.getPinnedEncoder("720p")).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should pin no encoder backend when the variant copies the video")
-  void shouldPinNoEncoderBackendWhenVariantCopiesTheVideo() {
+  @DisplayName("Should carry no encoder and no preset when the variant copies the video")
+  void shouldCarryNoEncoderAndNoPresetWhenTheVariantCopiesTheVideo() {
     transcodeExecutor.setTargetEncoders(LIBX264_WORKER, List.of(libx264()));
     transcodeExecutor.setExecutionTargets(List.of(LIBX264_WORKER));
 
-    var session = startedSession();
+    startedSession();
 
-    assertThat(session.getPinnedEncoder(StreamSession.defaultVariant())).isEmpty();
+    assertThat(transcodeExecutor.getStartedRequests())
+        .singleElement()
+        .extracting(TranscodeRequest::pinnedEncoder, TranscodeRequest::encoderPreset)
+        .containsExactly(Optional.empty(), Optional.empty());
   }
 
   @Test
   @DisplayName(
-      "Should run a replacement attempt only on a worker with the pinned encoder backend when recovering a dead producer")
-  void shouldRunReplacementAttemptOnlyOnWorkerWithPinnedEncoderBackendWhenRecoveringDeadProducer() {
-    var session = sessionPinnedToLibx264(defaultSessionBuilder());
+      "Should run a replacement attempt only on a worker with the chosen encoder backend when recovering a dead producer")
+  void shouldRunReplacementAttemptOnlyOnWorkerWithChosenEncoderBackendWhenRecoveringDeadProducer() {
+    var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
     transcodeExecutor.markDead(session.getSessionId());
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
 
     assertThat(transcodeExecutor.getStartedTargets()).containsExactly(LIBX264_WORKER);
-    assertThat(session.getHandle().orElseThrow().encoder()).contains(libx264());
+    assertThat(transcodeExecutor.getStartedRequests().getLast().pinnedEncoder())
+        .contains(libx264());
   }
 
   @Test
   @DisplayName(
-      "Should run a replacement attempt only on a keyframe-verified worker when the pinned encoder is keyframe-verified")
+      "Should run a replacement attempt only on a keyframe-verified worker when the chosen encoder is keyframe-verified")
   void
-      shouldRunReplacementAttemptOnlyOnKeyframeVerifiedWorkerWhenPinnedEncoderIsKeyframeVerified() {
-    var session = sessionPinnedToLibx264(defaultSessionBuilder());
+      shouldRunReplacementAttemptOnlyOnKeyframeVerifiedWorkerWhenChosenEncoderIsKeyframeVerified() {
+    var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setTargetEncoders(
         UNVERIFIED_LIBX264_WORKER, List.of(libx264NotKeyframeVerified()));
     transcodeExecutor.setExecutionTargets(List.of(UNVERIFIED_LIBX264_WORKER, LIBX264_WORKER));
@@ -2906,15 +2857,15 @@ class ProducerLifecycleServiceTest {
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
 
     assertThat(transcodeExecutor.getStartedTargets()).containsExactly(LIBX264_WORKER);
-    assertThat(session.getHandle().orElseThrow().encoder()).contains(libx264());
-    assertThat(session.getPinnedEncoder(StreamSession.defaultVariant())).contains(libx264());
+    assertThat(transcodeExecutor.getStartedRequests().getLast().pinnedEncoder())
+        .contains(libx264());
   }
 
   @Test
   @DisplayName(
-      "Should exhaust recovery when only a worker without keyframe verification has the pinned encoder backend")
-  void shouldExhaustRecoveryWhenOnlyWorkerWithoutKeyframeVerificationHasPinnedEncoderBackend() {
-    var session = sessionPinnedToLibx264(defaultSessionBuilder());
+      "Should exhaust recovery when only a worker without keyframe verification has the chosen encoder backend")
+  void shouldExhaustRecoveryWhenOnlyWorkerWithoutKeyframeVerificationHasChosenEncoderBackend() {
+    var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setTargetEncoders(
         UNVERIFIED_LIBX264_WORKER, List.of(libx264NotKeyframeVerified()));
     transcodeExecutor.setExecutionTargets(List.of(UNVERIFIED_LIBX264_WORKER));
@@ -2927,9 +2878,9 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should exhaust recovery without starting an attempt when no worker has the pinned encoder backend")
-  void shouldExhaustRecoveryWithoutStartingAttemptWhenNoWorkerHasPinnedEncoderBackend() {
-    var session = sessionPinnedToLibx264(defaultSessionBuilder());
+      "Should exhaust recovery without starting an attempt when no worker has the chosen encoder backend")
+  void shouldExhaustRecoveryWithoutStartingAttemptWhenNoWorkerHasChosenEncoderBackend() {
+    var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER));
     transcodeExecutor.markDead(session.getSessionId());
 
@@ -2941,9 +2892,9 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should keep an exhausted variant exhausted when only a worker without the pinned encoder backend joins")
-  void shouldKeepExhaustedVariantExhaustedWhenOnlyWorkerWithoutPinnedEncoderBackendJoins() {
-    var session = sessionPinnedToLibx264(defaultSessionBuilder());
+      "Should keep an exhausted variant exhausted when only a worker without the chosen encoder backend joins")
+  void shouldKeepExhaustedVariantExhaustedWhenOnlyWorkerWithoutChosenEncoderBackendJoins() {
+    var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setExecutionTargets(List.of());
     transcodeExecutor.markDead(session.getSessionId());
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
@@ -2956,9 +2907,9 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should relocate a variant onto its pinned encoder backend when another backend is listed first")
-  void shouldRelocateAVariantOntoItsPinnedEncoderBackendWhenAnotherBackendIsListedFirst() {
-    var session = sessionPinnedToLibx264(defaultSessionBuilder());
+      "Should relocate a variant onto its chosen encoder backend when another backend is listed first")
+  void shouldRelocateAVariantOntoItsChosenEncoderBackendWhenAnotherBackendIsListedFirst() {
+    var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -2968,13 +2919,16 @@ class ProducerLifecycleServiceTest {
         .singleElement()
         .extracting(TranscodeRequest::pinnedEncoder)
         .isEqualTo(Optional.of(libx264()));
-    assertThat(session.getHandle().orElseThrow().encoder()).contains(libx264());
+    assertThat(
+            transcodeExecutor.runningExecutionTarget(
+                session.getSessionId(), StreamSession.defaultVariant()))
+        .contains(LIBX264_WORKER);
   }
 
   @Test
-  @DisplayName("Should start no relocation when no worker has the pinned encoder backend")
-  void shouldStartNoRelocationWhenNoWorkerHasPinnedEncoderBackend() {
-    var session = sessionPinnedToLibx264(defaultSessionBuilder());
+  @DisplayName("Should start no relocation when no worker has the chosen encoder backend")
+  void shouldStartNoRelocationWhenNoWorkerHasChosenEncoderBackend() {
+    var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER));
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -2987,23 +2941,26 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should resume a suspended variant on its pinned encoder backend when another backend is listed first")
-  void shouldResumeASuspendedVariantOnItsPinnedEncoderBackendWhenAnotherBackendIsListedFirst() {
-    var session = sessionPinnedToLibx264(defaultSessionBuilder());
+      "Should resume a suspended variant on its chosen encoder backend when another backend is listed first")
+  void shouldResumeASuspendedVariantOnItsChosenEncoderBackendWhenAnotherBackendIsListedFirst() {
+    var session = sessionChoosingLibx264(defaultSessionBuilder());
     lifecycle.suspend(session.getSessionId());
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
 
     recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
-    assertThat(session.getHandle().orElseThrow().encoder()).contains(libx264());
+    assertThat(
+            transcodeExecutor.runningExecutionTarget(
+                session.getSessionId(), StreamSession.defaultVariant()))
+        .contains(LIBX264_WORKER);
   }
 
   @Test
   @DisplayName(
-      "Should exhaust recovery of a suspended variant when no worker has its pinned encoder backend")
-  void shouldExhaustRecoveryOfSuspendedVariantWhenNoWorkerHasItsPinnedEncoderBackend() {
-    var session = sessionPinnedToLibx264(defaultSessionBuilder());
+      "Should exhaust recovery of a suspended variant when no worker has its chosen encoder backend")
+  void shouldExhaustRecoveryOfSuspendedVariantWhenNoWorkerHasItsChosenEncoderBackend() {
+    var session = sessionChoosingLibx264(defaultSessionBuilder());
     lifecycle.suspend(session.getSessionId());
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER));
 
@@ -3013,54 +2970,10 @@ class ProducerLifecycleServiceTest {
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.FAILED);
   }
 
-  private StreamSession sessionPinnedToLibx264(StreamSession.StreamSessionBuilder session) {
-    var started = session.transcodeDecision(fullTranscodeDecision("h264")).build();
-    transcodeExecutor.setTargetEncoders(LIBX264_WORKER, List.of(libx264()));
-    transcodeExecutor.setTargetEncoders(NVENC_WORKER, List.of(h264Nvenc()));
-    transcodeExecutor.setExecutionTargets(List.of(LIBX264_WORKER));
-    lifecycle.registerHls(started);
-    lifecycle.startFirstListedVariant(started);
-    return started;
-  }
-
   @Test
-  @DisplayName(
-      "Should carry medium when a ServerAdmin sets medium before the next variant job starts")
-  void shouldCarryMediumWhenServerAdminSetsMediumBeforeNextVariantJob() {
-    serverSettings.changeEncoderPreset(serverAdmin, "MEDIUM");
-
-    startedTranscodeSession("h264");
-
-    assertThat(transcodeExecutor.getStartedRequests())
-        .isNotEmpty()
-        .extracting(TranscodeRequest::encoderPreset)
-        .containsOnly(EncoderPreset.MEDIUM);
-  }
-
-  @Test
-  @DisplayName("Should keep the first preset when a worker refuses the first dispatch")
-  void shouldKeepTheFirstPresetWhenAWorkerRefusesTheFirstDispatch() {
-    var session = defaultLadderSessionBuilder().build();
-    lifecycle.registerHls(session);
-    transcodeExecutor.limitJobSlots(0);
-
-    assertThatThrownBy(() -> lifecycle.startFirstListedVariant(session))
-        .isInstanceOf(TranscodeException.class);
-    serverSettings.changeEncoderPreset(serverAdmin, "SLOWER");
-    transcodeExecutor.limitJobSlots(1);
-    lifecycle.startFirstListedVariant(session);
-
-    assertThat(transcodeExecutor.getStartedRequests())
-        .singleElement()
-        .extracting(TranscodeRequest::encoderPreset)
-        .isEqualTo(EncoderPreset.FASTER);
-  }
-
-  @Test
-  @DisplayName("Should keep the first preset when a replacement attempt starts after a change")
-  void shouldKeepFirstPresetWhenReplacementAttemptStartsAfterChange() {
-    var session = startedTranscodeSession("h264");
-    serverSettings.changeEncoderPreset(serverAdmin, "SLOWER");
+  @DisplayName("Should carry the chosen preset when replacement attempts start for a dead producer")
+  void shouldCarryTheChosenPresetWhenReplacementAttemptsStartForADeadProducer() {
+    var session = sessionChoosingLibx264(abrSessionBuilder());
     transcodeExecutor.markDead(session.getSessionId(), "1080p");
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -3075,47 +2988,37 @@ class ProducerLifecycleServiceTest {
     assertThat(startedSince(startedBefore))
         .hasSize(2)
         .extracting(TranscodeRequest::encoderPreset)
-        .containsOnly(EncoderPreset.FASTER);
+        .containsOnly(Optional.of(EncoderPreset.SLOWER));
     assertThat(transcodeExecutor.getStartedRequests())
         .extracting(TranscodeRequest::attemptId)
         .doesNotHaveDuplicates();
   }
 
   @Test
-  @DisplayName("Should carry the new preset when a variant starts after a change")
-  void shouldCarryNewPresetWhenVariantStartsAfterChange() {
-    startedTranscodeSession("h264");
-    serverSettings.changeEncoderPreset(serverAdmin, "SLOWER");
-    var startedBefore = transcodeExecutor.getStartedRequests().size();
-
-    startedTranscodeSession("h264");
-
-    assertThat(startedSince(startedBefore))
-        .isNotEmpty()
-        .extracting(TranscodeRequest::encoderPreset)
-        .containsOnly(EncoderPreset.SLOWER);
-  }
-
-  @Test
   @DisplayName(
-      "Should pin a later variant at its own first job attempt when the player switches to it")
-  void shouldPinALaterVariantAtItsOwnFirstJobAttemptWhenThePlayerSwitchesToIt() {
-    var session = ladderSessionPinnedToLibx264ThenSlower();
+      "Should run a later variant's first job attempt on its chosen encoder when the player switches to it")
+  void shouldRunALaterVariantsFirstJobAttemptOnItsChosenEncoderWhenThePlayerSwitchesToIt() {
+    var session = sessionChoosingLibx264(defaultLadderSessionBuilder());
+    transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
 
     lifecycle.prepareRequestedVariant(session.getSessionId(), "720p", "720p/segment3.m4s");
 
     assertThat(transcodeExecutor.getStartedRequests().getLast())
-        .extracting(TranscodeRequest::variantLabel, TranscodeRequest::encoderPreset)
-        .containsExactly("720p", EncoderPreset.SLOWER);
-    assertThat(session.getPinnedEncoder("720p")).contains(h264Nvenc());
-    assertThat(session.getPinnedEncoder("480p")).contains(libx264());
+        .extracting(
+            TranscodeRequest::variantLabel,
+            TranscodeRequest::pinnedEncoder,
+            TranscodeRequest::encoderPreset)
+        .containsExactly("720p", Optional.of(libx264()), Optional.of(EncoderPreset.SLOWER));
+    assertThat(transcodeExecutor.runningExecutionTarget(session.getSessionId(), "720p"))
+        .contains(LIBX264_WORKER);
   }
 
   @Test
-  @DisplayName("Should reuse a stopped variant's pin when the variant starts again")
-  void shouldReuseAStoppedVariantsPinWhenTheVariantStartsAgain() {
-    var session = ladderSessionPinnedToLibx264ThenSlower();
+  @DisplayName("Should run a stopped variant's chosen encoder when the variant starts again")
+  void shouldRunAStoppedVariantsChosenEncoderWhenTheVariantStartsAgain() {
+    var session = sessionChoosingLibx264(defaultLadderSessionBuilder());
     var sessionId = session.getSessionId();
+    transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
     lifecycle.prepareRequestedVariant(sessionId, "720p", "720p/segment3.m4s");
     assertThat(session.getVariantHandles()).containsOnlyKeys("720p");
 
@@ -3124,22 +3027,31 @@ class ProducerLifecycleServiceTest {
     assertThat(transcodeExecutor.getStartedRequests().getLast())
         .extracting(
             TranscodeRequest::variantLabel,
-            TranscodeRequest::encoderPreset,
-            TranscodeRequest::pinnedEncoder)
-        .containsExactly("480p", EncoderPreset.FASTER, Optional.of(libx264()));
+            TranscodeRequest::pinnedEncoder,
+            TranscodeRequest::encoderPreset)
+        .containsExactly("480p", Optional.of(libx264()), Optional.of(EncoderPreset.SLOWER));
   }
 
-  // 480p starts on the libx264 worker with the FASTER preset. Then the preset changes to SLOWER and
-  // the NVENC worker, listed first, joins.
-  private StreamSession ladderSessionPinnedToLibx264ThenSlower() {
+  // Every variant of the session chose libx264 at the slower preset, and its first-listed variant
+  // runs on the libx264 worker. The NVENC worker advertises h264_nvenc.
+  private StreamSession sessionChoosingLibx264(StreamSession.StreamSessionBuilder builder) {
+    var draft = builder.build();
+    var chosen = new VariantEncoder(libx264(), EncoderPreset.SLOWER);
+    var labels =
+        draft.getVariants().isEmpty()
+            ? List.of(StreamSession.defaultVariant())
+            : draft.getVariants().stream().map(QualityVariant::label).toList();
+    var session =
+        builder
+            .transcodeDecision(fullTranscodeDecision("h264"))
+            .variantEncoders(
+                labels.stream().collect(Collectors.toUnmodifiableMap(label -> label, _ -> chosen)))
+            .build();
     transcodeExecutor.setTargetEncoders(LIBX264_WORKER, List.of(libx264()));
     transcodeExecutor.setTargetEncoders(NVENC_WORKER, List.of(h264Nvenc()));
     transcodeExecutor.setExecutionTargets(List.of(LIBX264_WORKER));
-    var session = defaultLadderSessionBuilder().build();
     lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
-    serverSettings.changeEncoderPreset(serverAdmin, "SLOWER");
-    transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
     return session;
   }
 

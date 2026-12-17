@@ -14,7 +14,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import lombok.Builder;
 import lombok.Getter;
@@ -58,13 +57,11 @@ public class StreamSession {
   @Builder.Default
   private final Map<String, TranscodeHandle> variantHandles = new ConcurrentHashMap<>();
 
-  @Getter(lombok.AccessLevel.NONE)
-  @Builder.Default
-  private final Map<String, WorkerVerifiedEncoder> pinnedEncoders = new ConcurrentHashMap<>();
-
-  @Getter(lombok.AccessLevel.NONE)
-  @Builder.Default
-  private final Map<String, EncoderPreset> variantEncoderPresets = new ConcurrentHashMap<>();
+  /**
+   * The encoder of each encoded variant, by label, which the server chooses when the stream session
+   * starts (ADR 0098). A copy has none.
+   */
+  @NonNull @Builder.Default private final Map<String, VariantEncoder> variantEncoders = Map.of();
 
   @Builder.Default private final List<QualityVariant> variants = Collections.emptyList();
 
@@ -289,12 +286,11 @@ public class StreamSession {
     variantHandles.remove(variantLabel);
   }
 
-  /** Each accepted attempt sets the fallback segment. The first reported encoder stays pinned. */
+  /** Each accepted attempt sets the fallback segment. */
   public void installAcceptedAttempt(
       @NonNull String variantLabel, @NonNull TranscodeHandle handle) {
     setVariantHandle(variantLabel, handle);
     setCurrentSegment(handle.startSequenceNumber());
-    handle.encoder().ifPresent(encoder -> pinEncoder(variantLabel, encoder));
   }
 
   public void suspendActiveVariants() {
@@ -345,26 +341,9 @@ public class StreamSession {
     currentSegment.set(mediaSegmentIndex);
   }
 
-  /**
-   * Pins the variant to the worker-verified encoder of its first job attempt: the encoder backend
-   * and whether it is keyframe-verified. Every later job attempt of the variant must run on that
-   * encoder, so a later pin never replaces the first.
-   */
-  public void pinEncoder(@NonNull String variantLabel, @NonNull WorkerVerifiedEncoder encoder) {
-    pinnedEncoders.putIfAbsent(variantLabel, encoder);
-  }
-
-  public Optional<WorkerVerifiedEncoder> getPinnedEncoder(String variantLabel) {
-    return Optional.ofNullable(pinnedEncoders.get(variantLabel));
-  }
-
-  /**
-   * The variant's preset: the first call fixes it from {@code firstAttemptPreset}, and every later
-   * job attempt of the variant reuses it (ADR 0044).
-   */
-  public EncoderPreset pinEncoderPreset(
-      @NonNull String variantLabel, @NonNull Supplier<EncoderPreset> firstAttemptPreset) {
-    return variantEncoderPresets.computeIfAbsent(variantLabel, _ -> firstAttemptPreset.get());
+  /** The encoder that every job attempt of the variant runs; empty for a copy. */
+  public Optional<VariantEncoder> getVariantEncoder(String variantLabel) {
+    return Optional.ofNullable(variantEncoders.get(variantLabel));
   }
 
   public boolean isSuspended() {

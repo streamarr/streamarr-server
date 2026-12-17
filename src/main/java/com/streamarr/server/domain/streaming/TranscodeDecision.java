@@ -3,6 +3,7 @@ package com.streamarr.server.domain.streaming;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
@@ -194,6 +195,19 @@ public record TranscodeDecision(
     return videoDolbyVisionOutput
         .flatMap(DolbyVisionOutput::codecs)
         .or(() -> videoSource.flatMap(VideoPlaybackFacts::codecString));
+  }
+
+  /**
+   * What the encoder of the video must list beyond 8-bit SDR: its format's features and the burn-in
+   * of its image subtitle (#397).
+   */
+  public Set<VideoEncodeFeature> videoEncodeFeatures() {
+    var sourceBase =
+        videoSource
+            .map(facts -> facts.dynamicRange().compatibleBase())
+            .orElse(CompatibleBase.UNSPECIFIED);
+    return videoEncodeFormat.encodeFeaturesFrom(
+        sourceBase, burnedInSubtitle.map(BurnedInSubtitle::format));
   }
 
   /**

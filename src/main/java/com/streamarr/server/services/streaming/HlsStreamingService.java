@@ -6,12 +6,14 @@ import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIF
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
@@ -20,6 +22,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.decision.DirectPlayChoice;
 import com.streamarr.server.services.streaming.decision.DirectPlayRequest;
 import com.streamarr.server.services.streaming.decision.QualityLadder;
@@ -40,10 +43,12 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -68,6 +73,7 @@ public class HlsStreamingService implements StreamingService {
   private final ProducerLifecycleService producerLifecycle;
   private final SessionDeliveryCleanup deliveryCoordinator;
   private final MeterRegistry meterRegistry;
+  @NonNull private final ServerSettingsService serverSettings;
   @NonNull private final UnservedSegments unservedSegments;
   @NonNull private final SessionMedia.Chooser sessionMedia;
 
@@ -224,12 +230,18 @@ public class HlsStreamingService implements StreamingService {
       @NonNull Admission admission) {
     var decision = admission.decision();
     var variants = admission.variants();
+    var encoders = chooseVariantEncoders(request, decision, variants);
+    if (encoders.isEmpty()) {
+      return Outcome.rejected(unavailableVideoFormat(request));
+    }
+
     var session =
         builder
             .mediaProbe(request.source())
             .fixedMediaEnd(fixedMediaEndFor(request, decision))
             .transcodeDecision(decision)
             .variants(variants)
+            .variantEncoders(encoders.get())
             .build();
     var sessionId = session.getSessionId();
     var mediaFileId = session.getMediaFileId();
@@ -263,6 +275,26 @@ public class HlsStreamingService implements StreamingService {
         variants.size());
 
     return Outcome.accepted(session);
+  }
+
+  // Every variant of an encode's ladder runs the encoder that a new variant would run now: a free
+  // worker's first, else one that the decision read. The setting gives the preset (ADR 0098).
+  private Optional<Map<String, VariantEncoder>> chooseVariantEncoders(
+      TranscodeDecisionRequest request, TranscodeDecision decision, List<QualityVariant> variants) {
+    if (variants.isEmpty()) {
+      return Optional.of(Map.of());
+    }
+
+    var preset = serverSettings.resolveEncoderPreset(decision.videoCodecFamily());
+    return transcodeExecutor
+        .encoders(FREE_NOW)
+        .preferredFor(decision)
+        .or(() -> EncoderInventory.preferredAmong(request.verifiedVideoEncoders(), decision))
+        .map(encoder -> new VariantEncoder(encoder, preset))
+        .map(
+            chosen ->
+                variants.stream()
+                    .collect(Collectors.toUnmodifiableMap(QualityVariant::label, _ -> chosen)));
   }
 
   // A playing encode can hold the only slot. Read worker-verified encoders without freeing a slot

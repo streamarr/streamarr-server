@@ -111,7 +111,7 @@ class RemoteVariantJobMapperTest {
                     .videoSource(
                         Optional.of(VideoPlaybackFactsFixture.sdrH264FactsBuilder().build()))
                     .build())
-            .encoderPreset(EncoderPreset.FASTER)
+            .encoderPreset(Optional.of(EncoderPreset.FASTER))
             .build();
 
     var job = mapper.map(request);
@@ -192,7 +192,7 @@ class RemoteVariantJobMapperTest {
                 .subtitleDecision(SubtitleDecision.exclude())
                 .videoSource(Optional.of(VideoPlaybackFactsFixture.sdrH264FactsBuilder().build()))
                 .build())
-        .encoderPreset(EncoderPreset.FASTER)
+        .encoderPreset(Optional.of(EncoderPreset.FASTER))
         .build();
   }
 
@@ -229,7 +229,7 @@ class RemoteVariantJobMapperTest {
                                     VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
                                 .build()))
                     .build())
-            .encoderPreset(preset)
+            .encoderPreset(Optional.of(preset))
             .build();
 
     var job = mapper.map(request);
@@ -2158,7 +2158,7 @@ class RemoteVariantJobMapperTest {
                                 VideoPlaybackFactsFixture.declaredRateRule(new Fraction(60, 1)))
                             .build()))
                 .build())
-        .encoderPreset(EncoderPreset.FASTER);
+        .encoderPreset(Optional.of(EncoderPreset.FASTER));
   }
 
   // A 1080p60 AV1 encode of a 10-bit HEVC source with the probed static HDR values.
@@ -2219,7 +2219,7 @@ class RemoteVariantJobMapperTest {
         .startSequenceNumber(100)
         .mediaSegmentCount(1_200)
         .transcodeDecision(copyDecisionBuilder().build())
-        .encoderPreset(EncoderPreset.FASTER);
+        .encoderPreset(Optional.of(EncoderPreset.FASTER));
   }
 
   private static TranscodeDecision.TranscodeDecisionBuilder copyDecisionBuilder() {

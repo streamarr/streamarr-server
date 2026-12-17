@@ -110,7 +110,6 @@ public class StreamingConfig {
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
       MutexFactoryProvider mutexFactoryProvider,
-      ServerSettingsService serverSettingsService,
       ApplicationEventPublisher eventPublisher,
       SeekPriority seekPriority) {
     return ProducerLifecycleService.builder()
@@ -119,7 +118,6 @@ public class StreamingConfig {
         .properties(properties)
         .runtimeRegistry(runtimeRegistry)
         .sessionMutex(mutexFactoryProvider.getMutexFactory())
-        .serverSettings(serverSettingsService)
         .eventPublisher(eventPublisher)
         .seekPriority(seekPriority)
         .build();
@@ -191,6 +189,7 @@ public class StreamingConfig {
       ProducerLifecycleService producerLifecycleService,
       SegmentDeliveryCoordinator segmentDeliveryCoordinator,
       MeterRegistry meterRegistry,
+      ServerSettingsService serverSettingsService,
       UnservedSegments unservedSegments,
       SessionMediaChooser sessionMedia) {
     return HlsStreamingService.builder()
@@ -206,6 +205,7 @@ public class StreamingConfig {
         .producerLifecycle(producerLifecycleService)
         .deliveryCoordinator(segmentDeliveryCoordinator)
         .meterRegistry(meterRegistry)
+        .serverSettings(serverSettingsService)
         .unservedSegments(unservedSegments)
         .sessionMedia(sessionMedia)
         .build();

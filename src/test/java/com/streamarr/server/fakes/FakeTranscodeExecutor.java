@@ -1,7 +1,5 @@
 package com.streamarr.server.fakes;
 
-import com.streamarr.server.domain.streaming.BurnedInSubtitle;
-import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
@@ -27,6 +25,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -119,22 +118,21 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
     // A start that no target advertises an encoder for runs on an eligible target.
     var runningTarget = accepting.or(() -> firstWithFreeJobSlot(candidateTargets(request)));
-    var handle =
-        switch (doStart(request, runningTarget)) {
-          case TargetedStart.Accepted(var accepted) -> accepted;
-          case TargetedStart.Refused(var reason) -> throw untargetedRefusal(reason);
-        };
-    return accepting
-        .flatMap(target -> advertisedEncoder(target, request.transcodeDecision()))
-        .map(handle::withEncoder)
-        .orElse(handle);
+    return switch (doStart(request, runningTarget)) {
+      case TargetedStart.Accepted(var accepted) -> accepted;
+      case TargetedStart.Refused(var reason) -> throw untargetedRefusal(reason);
+    };
   }
 
-  // The first target, in failover order, that advertises an encoder the request can run on.
+  // The first target, in failover order, that runs the pinned encoder or advertises an encoder the
+  // request can run on.
   private Optional<ExecutionTargetId> acceptingTarget(TranscodeRequest request) {
+    var pinned = request.pinnedEncoder().isPresent();
     return firstWithFreeJobSlot(
         candidateTargets(request).stream()
-            .filter(target -> advertisedEncoder(target, request.transcodeDecision()).isPresent())
+            .filter(
+                target ->
+                    pinned || advertisedEncoder(target, request.transcodeDecision()).isPresent())
             .toList());
   }
 
@@ -180,14 +178,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     }
 
     signalObservation();
-    if (!(start instanceof TargetedStart.Accepted(var handle))) {
-      return start;
-    }
-
-    return new TargetedStart.Accepted(
-        advertisedEncoder(target, request.transcodeDecision())
-            .map(handle::withEncoder)
-            .orElse(handle));
+    return start;
   }
 
   private Optional<WorkerVerifiedEncoder> advertisedEncoder(
@@ -649,15 +640,15 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   // As a worker does, the target runs the pinned backend with the same keyframe verification,
-  // whatever encode features its encoder lists.
+  // whatever encode features its encoder lists. A target that lists none runs the implicit one.
   private boolean advertises(ExecutionTargetId target, WorkerVerifiedEncoder pinnedEncoder) {
-    return Optional.ofNullable(
-            encodersByTarget
-                .getOrDefault(target, Map.of())
-                .get(pinnedEncoder.backend().codecFamily()))
+    var family = pinnedEncoder.backend().codecFamily();
+    var listed = encodersByTarget.getOrDefault(target, Map.of()).get(family);
+    var counted = listed == null ? encoderForFamily(family) : listed;
+    return Stream.of(counted, softwareEncodersByTarget.getOrDefault(target, Map.of()).get(family))
+        .filter(Objects::nonNull)
         .filter(encoder -> encoder.backend().equals(pinnedEncoder.backend()))
-        .filter(encoder -> encoder.keyframeVerified() == pinnedEncoder.keyframeVerified())
-        .isPresent();
+        .anyMatch(encoder -> encoder.keyframeVerified() == pinnedEncoder.keyframeVerified());
   }
 
   /**
@@ -711,13 +702,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   // A target's advertised encoder must list every encode feature that the planned output needs. As
   // a worker does, a target runs a software encode only on a software encoder of its codec family.
   private boolean writesThePlannedOutput(ExecutionTargetId target, TranscodeDecision decision) {
-    var sourceBase =
-        decision
-            .videoSource()
-            .map(facts -> facts.dynamicRange().compatibleBase())
-            .orElse(CompatibleBase.UNSPECIFIED);
-    var burnIn = decision.burnedInSubtitle().map(BurnedInSubtitle::format);
-    var needed = decision.videoEncodeFormat().encodeFeaturesFrom(sourceBase, burnIn);
+    var needed = decision.videoEncodeFeatures();
     return advertisedEncoder(target, decision)
         .map(encoder -> encoder.encodeFeatures().containsAll(needed))
         .orElse(needed.isEmpty() && !decision.softwareEncoder());

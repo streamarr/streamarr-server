@@ -1,11 +1,10 @@
 package com.streamarr.server.services.streaming;
 
-import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
 import java.time.Duration;
 import java.util.List;
@@ -18,15 +17,13 @@ import lombok.RequiredArgsConstructor;
 final class VariantJobRequests {
 
   private final Function<StreamSession, MediaSegmentTimeline> timelineOf;
-  private final Function<TranscodeDecision, EncoderPreset> presetFor;
 
-  /** Pins the variant's preset before dispatch, even if the worker subsequently refuses the job. */
+  /** Every job attempt of a variant runs the encoder that its stream session chose at start. */
   TranscodeRequest create(StreamSession session, String variantLabel, int startSequenceNumber) {
     var request = baseRequest(session, variantLabel, startSequenceNumber);
-    var preset =
-        session.pinEncoderPreset(
-            variantLabel, () -> presetFor.apply(session.getTranscodeDecision()));
-    request.encoderPreset(preset);
+    var chosen = session.getVariantEncoder(variantLabel);
+    request.pinnedEncoder(chosen.map(VariantEncoder::encoder));
+    request.encoderPreset(chosen.map(VariantEncoder::preset));
 
     var variant =
         session.getVariants().stream()
@@ -57,7 +54,6 @@ final class VariantJobRequests {
     return TranscodeRequest.builder()
         .sessionId(session.getSessionId())
         .variantLabel(variantLabel)
-        .pinnedEncoder(session.getPinnedEncoder(variantLabel))
         .sourcePath(session.getSourcePath())
         .keyframeSeekPosition(timeline.keyframeSeekPosition(startSequenceNumber))
         .readFromLastKeyframePresentingAtOrBefore(readTime)

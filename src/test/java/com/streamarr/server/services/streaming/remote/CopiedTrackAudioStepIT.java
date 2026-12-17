@@ -43,6 +43,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -267,7 +268,7 @@ class CopiedTrackAudioStepIT {
             .width(probe.width())
             .height(probe.height())
             .bitrate(probe.bitrate())
-            .encoderPreset(EncoderPreset.FASTER)
+            .encoderPreset(Optional.of(EncoderPreset.FASTER))
             .build());
     await()
         .atMost(Duration.ofSeconds(60))

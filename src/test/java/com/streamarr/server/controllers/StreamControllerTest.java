@@ -451,7 +451,7 @@ class StreamControllerTest {
                 .sessionId(SESSION_ID)
                 .sourcePath(session.getSourcePath())
                 .transcodeDecision(session.getTranscodeDecision())
-                .encoderPreset(EncoderPreset.FASTER)
+                .encoderPreset(Optional.of(EncoderPreset.FASTER))
                 .build());
     session.setHandle(handle);
     runtimeRegistry.save(session);

@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
@@ -13,6 +14,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -27,6 +29,7 @@ import io.grpc.ManagedChannel;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.jooq.DSLContext;
@@ -57,6 +60,7 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
   private ManagedChannel channel;
   private LoopbackWorker worker;
   private FakeRuntimeStreamSessionRegistry registry;
+  private RemoteTranscodeExecutor executor;
   private ProducerLifecycleService lifecycle;
 
   @BeforeEach
@@ -77,15 +81,14 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
     channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
     worker = LoopbackWorker.registrar(sessions).register(channel);
     registry = new FakeRuntimeStreamSessionRegistry();
+    executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
     lifecycle =
         StreamingRigFixture.streamingRigBuilder()
-            .transcodeExecutor(
-                new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT))
+            .transcodeExecutor(executor)
             .segmentStore(segmentStore)
             .properties(
                 StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build())
             .runtimeRegistry(registry)
-            .serverSettings(serverSettingsService)
             .build()
             .lifecycle();
   }
@@ -112,8 +115,8 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should keep the first preset for a replacement attempt and send the new preset to a variant that starts later when the setting changes")
-  void shouldKeepFirstPresetForReplacementAndSendNewPresetToLaterVariantWhenSettingChanges()
+      "Should send the preset chosen at session start to a replacement attempt and to a variant that starts later when the setting changes")
+  void shouldSendTheChosenPresetToReplacementAndToLaterVariantWhenSettingChanges()
       throws Exception {
     var running = startedSession();
     var firstJob = worker.nextJobs(1).getFirst();
@@ -146,15 +149,22 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
     var later = worker.nextJobs(1).getFirst();
     assertThat(later.getVariant().getVariantLabel()).isEqualTo("720p");
     assertThat(later.getVariant().getEncoderPreset())
-        .isEqualTo(EncoderPreset.ENCODER_PRESET_MEDIUM);
+        .isEqualTo(EncoderPreset.ENCODER_PRESET_FASTER);
   }
 
+  // The stream session chooses the worker's encoder and the preset of the setting as it starts.
   private StreamSession startedSession() {
+    var decision = fullTranscodeDecision("h264");
+    var chosen =
+        new VariantEncoder(
+            executor.encoders(FREE_NOW).preferredFor(decision).orElseThrow(),
+            serverSettingsService.resolveEncoderPreset(decision.videoCodecFamily()));
     var session =
         abrSessionBuilder()
             .sessionId(UUID.randomUUID())
             .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
-            .transcodeDecision(fullTranscodeDecision("h264"))
+            .transcodeDecision(decision)
+            .variantEncoders(Map.of("1080p", chosen, "720p", chosen))
             .build();
     registry.save(session);
     lifecycle.startFirstListedVariant(session);

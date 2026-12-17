@@ -371,7 +371,8 @@ Each verified encoder lists the outputs beyond 8-bit 4:2:0 SDR that passed the w
 An HEVC or AV1 encode keeps a PQ or HLG source's range, at 10 bits, when the client's entry declares that range and 10 bits, the playback choice permits HDR, and one encoder of that codec family on a worker with a free slot lists the feature; a PQ encode carries the source's static HDR metadata, then the content light level of a Dolby Vision source's level 6 RPU metadata, or the fixed P3 D65 display and an unknown content light level.
 Dolby Vision profiles 5 and 10.0 encode to HDR10 the same way when the encoder also lists the Dolby Vision reshape.
 The fastest frame rate still comes first; at the same frame rate an HDR encode beats an SDR encode, also in a codec family after H.264, and a 10-bit SDR source keeps 10 bits in such a codec family.
-A later job attempt of a pinned variant may run on any worker with the pinned backend whose encoder lists the features that the attempt's output needs.
+When a stream session starts, the server chooses each encoded variant's encoder backend and preset: a hardware backend that lists every needed feature first, on a worker with a free slot first (#1211).
+Every job attempt of the variant may run on any worker with that backend whose encoder lists the features that the attempt's output needs.
 H.264 encodes stay 8-bit SDR, and every encode is 4:2:0.
 A stream session request can carry the viewer's HDR choice, and only a fixed quality takes it: SDR plays an HDR source as an SDR encode, and the decision names the choice (https://github.com/streamarr/streamarr-adr/blob/main/adr/0013-stream-decision-architecture.adoc#hdr-choice[ADR 0013]).
 

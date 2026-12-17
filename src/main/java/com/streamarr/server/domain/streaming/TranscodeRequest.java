@@ -27,7 +27,7 @@ public record TranscodeRequest(
     String variantLabel,
     int startSequenceNumber,
     int mediaSegmentCount,
-    @NonNull EncoderPreset encoderPreset,
+    @NonNull Optional<EncoderPreset> encoderPreset,
     @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder,
     @NonNull Optional<Duration> advertisedEnd) {
 
@@ -91,6 +91,7 @@ public record TranscodeRequest(
         .audioStreamEnds(List.of())
         .exactSegmentStarts(Optional.empty())
         .outputFrameRate(Optional.empty())
+        .encoderPreset(Optional.empty())
         .pinnedEncoder(Optional.empty())
         .advertisedEnd(Optional.empty());
   }

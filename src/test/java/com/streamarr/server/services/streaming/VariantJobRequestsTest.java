@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
 import java.time.Duration;
@@ -36,8 +37,7 @@ class VariantJobRequestsTest {
   private final StreamingProperties properties =
       StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
   private final VariantJobRequests requests =
-      new VariantJobRequests(
-          session -> MediaSegmentTimelines.of(session, properties), _ -> EncoderPreset.FAST);
+      new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
 
   @Test
   @DisplayName("Should keep the advertised end when the video ends before the last segment")
@@ -51,13 +51,14 @@ class VariantJobRequestsTest {
         defaultLadderSessionBuilder()
             .mediaProbe(probe)
             .fixedMediaEnd(Optional.of(Duration.ofSeconds(13)))
+            .variantEncoders(Map.of("480p", new VariantEncoder(libx264(), EncoderPreset.FAST)))
             .build();
-    session.pinEncoder("480p", libx264());
 
     var job = requests.create(session, "480p", 1);
 
     assertThat(job.startSequenceNumber()).isOne();
     assertThat(job.pinnedEncoder()).contains(libx264());
+    assertThat(job.encoderPreset()).contains(EncoderPreset.FAST);
     assertThat(job.keyframeSeekPosition()).contains(Duration.ofSeconds(4));
     assertThat(job.readFromLastKeyframePresentingAtOrBefore()).contains(Duration.ofMillis(5500));
     assertThat(job.videoEnd()).contains(Duration.ofSeconds(5));
@@ -70,7 +71,8 @@ class VariantJobRequestsTest {
   @Test
   @DisplayName("Should create a fresh job with the same output when retrying the same segment")
   void shouldCreateAFreshJobWithTheSameOutputWhenRetryingTheSameSegment() {
-    var session = defaultLadderSessionBuilder().build();
+    var chosen = new VariantEncoder(libx264(), EncoderPreset.SLOWER);
+    var session = defaultLadderSessionBuilder().variantEncoders(Map.of("720p", chosen)).build();
 
     var first = requests.create(session, "720p", 0);
     var retry = requests.create(session, "720p", 0);
@@ -83,7 +85,8 @@ class VariantJobRequestsTest {
               assertThat(job.height()).isEqualTo(720);
               assertThat(job.bitrate()).isEqualTo(3_000_000L);
               assertThat(job.outputFrameRate()).contains(new Fraction(24, 1));
-              assertThat(job.encoderPreset()).isEqualTo(EncoderPreset.FAST);
+              assertThat(job.pinnedEncoder()).contains(chosen.encoder());
+              assertThat(job.encoderPreset()).contains(EncoderPreset.SLOWER);
               assertThat(job.videoEnd()).isEmpty();
             });
   }
@@ -142,6 +145,8 @@ class VariantJobRequestsTest {
     assertThat(job.height()).isEqualTo(1920);
     assertThat(job.bitrate()).isEqualTo(5_000_000L);
     assertThat(job.outputFrameRate()).isEmpty();
+    assertThat(job.pinnedEncoder()).isEmpty();
+    assertThat(job.encoderPreset()).isEmpty();
     assertThat(job.keyframeSeekPosition()).contains(Duration.ofSeconds(6));
     assertThat(job.readFromLastKeyframePresentingAtOrBefore()).isEmpty();
     assertThat(job.exactSegmentStarts())
@@ -149,17 +154,14 @@ class VariantJobRequestsTest {
   }
 
   @Test
-  @DisplayName("Should leave the preset unpinned when the copy has no usable timeline")
-  void shouldLeaveThePresetUnpinnedWhenTheCopyHasNoUsableTimeline() {
+  @DisplayName("Should refuse the job when the copy has no usable timeline")
+  void shouldRefuseTheJobWhenTheCopyHasNoUsableTimeline() {
     var probe = defaultProbeBuilder().keyframes(new KeyframeKnowledge.NotReported()).build();
     var session = copySessionBuilder(probe).build();
     var label = StreamSession.defaultVariant();
 
     assertThatThrownBy(() -> requests.create(session, label, 0))
         .isInstanceOf(IllegalStateException.class);
-
-    assertThat(session.pinEncoderPreset(label, () -> EncoderPreset.SLOW))
-        .isEqualTo(EncoderPreset.SLOW);
   }
 
   @Test

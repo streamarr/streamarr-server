@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -103,31 +104,24 @@ class StreamSessionTest {
   }
 
   @Test
-  @DisplayName(
-      "Should update the fallback and keep the first reported encoder when a variant restarts")
-  void shouldUpdateTheFallbackAndKeepTheFirstReportedEncoderWhenAVariantRestarts() {
-    var session = abrSessionBuilder().build();
+  @DisplayName("Should update the fallback and keep the chosen encoder when a variant restarts")
+  void shouldUpdateTheFallbackAndKeepTheChosenEncoderWhenAVariantRestarts() {
+    var chosen = new VariantEncoder(libx264(), EncoderPreset.FASTER);
+    var session = abrSessionBuilder().variantEncoders(Map.of("720p", chosen)).build();
     var handles = session.getVariantHandles();
     var first = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 7);
     session.installAcceptedAttempt("720p", first);
     assertThat(handles).containsEntry("720p", first);
     assertThat(session.getCurrentSegment()).isEqualTo(7);
-    assertThat(session.getPinnedEncoder("720p")).isEmpty();
 
-    session.installAcceptedAttempt(
-        "720p", mintHandle(8L, TranscodeStatus.ACTIVE).withEncoder(libx264()));
     session.removeVariantHandle("720p");
     assertThat(handles).isEmpty();
-    assertThat(session.getPinnedEncoder("720p")).contains(libx264());
-
-    var restarted =
-        TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 42)
-            .withEncoder(h264Nvenc());
+    var restarted = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 42);
     session.installAcceptedAttempt("720p", restarted);
 
     assertThat(handles).containsEntry("720p", restarted);
     assertThat(session.getCurrentSegment()).isEqualTo(42);
-    assertThat(session.getPinnedEncoder("720p")).contains(libx264());
+    assertThat(session.getVariantEncoder("720p")).contains(chosen);
   }
 
   @Test
@@ -153,9 +147,7 @@ class StreamSessionTest {
   @DisplayName("Should suspend only active attempts when variant statuses differ")
   void shouldSuspendOnlyActiveAttemptsWhenVariantStatusesDiffer(TranscodeStatus status) {
     var session = abrSessionBuilder().build();
-    var active =
-        TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 12)
-            .withEncoder(libx264());
+    var active = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 12);
     var other = mintHandle(2L, status);
     session.installAcceptedAttempt("720p", active);
     session.setVariantHandle("1080p", other);
@@ -166,7 +158,6 @@ class StreamSessionTest {
     assertThat(handles).containsEntry("720p", active.withStatus(TranscodeStatus.SUSPENDED));
     assertThat(handles.get("1080p")).isSameAs(other);
     assertThat(session.getCurrentSegment()).isEqualTo(12);
-    assertThat(session.getPinnedEncoder("720p")).contains(libx264());
   }
 
   @Test
@@ -204,35 +195,14 @@ class StreamSessionTest {
   }
 
   @Test
-  @DisplayName("Should reject a pin when its variant label is missing")
-  void shouldRejectPinWhenItsVariantLabelIsMissing() {
-    var session = buildActiveSession();
-    var encoder = libx264();
+  @DisplayName("Should hold no encoder for a variant when the stream session chose none for it")
+  void shouldHoldNoEncoderForAVariantWhenTheStreamSessionChoseNoneForIt() {
+    var session =
+        abrSessionBuilder()
+            .variantEncoders(Map.of("720p", new VariantEncoder(h264Nvenc(), EncoderPreset.FAST)))
+            .build();
 
-    assertThatNullPointerException()
-        .isThrownBy(() -> session.pinEncoder(null, encoder))
-        .withMessageContaining("variantLabel");
-  }
-
-  @Test
-  @DisplayName("Should reject a pin when its encoder is missing")
-  void shouldRejectPinWhenItsEncoderIsMissing() {
-    var session = buildActiveSession();
-
-    assertThatNullPointerException()
-        .isThrownBy(() -> session.pinEncoder("720p", null))
-        .withMessageContaining("encoder");
-  }
-
-  @Test
-  @DisplayName("Should keep the first pinned encoder when a later attempt reports another")
-  void shouldKeepTheFirstPinnedEncoderWhenLaterAttemptReportsAnother() {
-    var session = buildActiveSession();
-
-    session.pinEncoder("720p", libx264());
-    session.pinEncoder("720p", h264Nvenc());
-
-    assertThat(session.getPinnedEncoder("720p")).contains(libx264());
-    assertThat(session.getPinnedEncoder("1080p")).isEmpty();
+    assertThat(session.getVariantEncoder("1080p")).isEmpty();
+    assertThat(defaultSessionBuilder().build().getVariantEncoder("720p")).isEmpty();
   }
 }

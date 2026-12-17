@@ -468,14 +468,19 @@ final class RemoteVariantJobMapper {
     return subtitle.build();
   }
 
+  // A worker runs a copy without a preset.
   private static VariantSpec variant(TranscodeRequest request) {
-    return VariantSpec.newBuilder()
-        .setVariantLabel(request.variantLabel())
-        .setWidth(request.width())
-        .setHeight(request.height())
-        .setBitrateBitsPerSecond(request.bitrate())
-        .setEncoderPreset(encoderPreset(request.encoderPreset()))
-        .build();
+    var variant =
+        VariantSpec.newBuilder()
+            .setVariantLabel(request.variantLabel())
+            .setWidth(request.width())
+            .setHeight(request.height())
+            .setBitrateBitsPerSecond(request.bitrate());
+    request
+        .encoderPreset()
+        .map(RemoteVariantJobMapper::encoderPreset)
+        .ifPresent(variant::setEncoderPreset);
+    return variant.build();
   }
 
   private static TranscodeExecution execution(TranscodeRequest request) {

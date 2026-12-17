@@ -34,6 +34,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayDeque;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
@@ -420,7 +421,7 @@ class SessionReaperTest {
             .height(1080)
             .bitrate(5_000_000)
             .variantLabel("1080p")
-            .encoderPreset(EncoderPreset.FASTER)
+            .encoderPreset(Optional.of(EncoderPreset.FASTER))
             .build());
 
     streamingService.addSession(session);
@@ -484,7 +485,7 @@ class SessionReaperTest {
             .height(1080)
             .bitrate(5_000_000)
             .variantLabel("1080p")
-            .encoderPreset(EncoderPreset.FASTER)
+            .encoderPreset(Optional.of(EncoderPreset.FASTER))
             .build());
     executor.start(
         TranscodeRequest.builder()
@@ -496,7 +497,7 @@ class SessionReaperTest {
             .height(720)
             .bitrate(3_000_000)
             .variantLabel("720p")
-            .encoderPreset(EncoderPreset.FASTER)
+            .encoderPreset(Optional.of(EncoderPreset.FASTER))
             .build());
 
     return session;

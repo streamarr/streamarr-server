@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -19,6 +20,7 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.Fmp4Fixture;
@@ -40,6 +42,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.UUID;
@@ -415,8 +418,15 @@ class RemoteRecoveryIT {
       HeldSegmentRequests heldRequests,
       RemoteTranscodeExecutor executor) {}
 
+  // As its stream session starts, an encode chooses the worker image's libx264 for its variant.
   private RecoveryRig recoveryRig(RecoveryRigConfiguration configuration) {
     var initialAttempt = configuration.initialAttempt();
+    var variantEncoders =
+        initialAttempt.videoEncodeDecision().isPresent()
+            ? Map.of(
+                StreamSession.defaultVariant(),
+                new VariantEncoder(libx264(), initialAttempt.encoderPreset().orElseThrow()))
+            : Map.<String, VariantEncoder>of();
     var session =
         StreamSession.builder()
             .sessionId(initialAttempt.sessionId())
@@ -432,6 +442,7 @@ class RemoteRecoveryIT {
                     .videoPlaybackFacts(initialAttempt.transcodeDecision().videoSource())
                     .build())
             .transcodeDecision(initialAttempt.transcodeDecision())
+            .variantEncoders(variantEncoders)
             .build();
     var registry = new FakeRuntimeStreamSessionRegistry();
     registry.save(session);
@@ -490,7 +501,7 @@ class RemoteRecoveryIT {
         .height(36)
         .bitrate(12_000)
         .variantLabel(StreamSession.defaultVariant())
-        .encoderPreset(EncoderPreset.FASTER)
+        .encoderPreset(Optional.of(EncoderPreset.FASTER))
         .build();
   }
 

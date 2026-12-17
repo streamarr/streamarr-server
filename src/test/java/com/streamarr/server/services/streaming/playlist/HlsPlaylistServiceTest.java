@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.ContainerCropping;
 import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
+import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.FrameRateRule;
 import com.streamarr.server.domain.streaming.FrameRateRuleInputs;
@@ -40,6 +41,7 @@ import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
@@ -54,6 +56,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
@@ -1315,10 +1318,16 @@ class HlsPlaylistServiceTest {
 
     private static final String INDEPENDENT_SEGMENTS = "#EXT-X-INDEPENDENT-SEGMENTS";
 
-    private StreamSession encodedLadder(String videoCodecFamily) {
+    private StreamSession encodedLadder(
+        String videoCodecFamily, WorkerVerifiedEncoder for1080p, WorkerVerifiedEncoder for720p) {
       return StreamSessionFixture.abrSessionBuilder()
           .transcodeDecision(StreamSessionFixture.fullTranscodeDecision(videoCodecFamily))
+          .variantEncoders(Map.of("1080p", chosen(for1080p), "720p", chosen(for720p)))
           .build();
+    }
+
+    private static VariantEncoder chosen(WorkerVerifiedEncoder encoder) {
+      return new VariantEncoder(encoder, EncoderPreset.FASTER);
     }
 
     private String mediaPlaylist(StreamSession session, String variantLabel) {
@@ -1332,9 +1341,7 @@ class HlsPlaylistServiceTest {
             + " keyframe-verified encoder")
     void shouldWriteTagInMultivariantPlaylistWhenEveryVideoVariantComesFromKeyframeVerifiedEncoder(
         String videoCodecFamily, WorkerVerifiedEncoder encoder) {
-      var session = encodedLadder(videoCodecFamily);
-      session.pinEncoder("1080p", encoder);
-      session.pinEncoder("720p", encoder);
+      var session = encodedLadder(videoCodecFamily, encoder, encoder);
 
       var playlist = service.generateMultivariantPlaylist(session, "test-token");
 
@@ -1346,9 +1353,11 @@ class HlsPlaylistServiceTest {
         "Should leave the tag out of every media playlist when the multivariant playlist carries"
             + " it")
     void shouldLeaveTagOutOfEveryMediaPlaylistWhenMultivariantPlaylistCarriesIt() {
-      var session = encodedLadder("h264");
-      session.pinEncoder("1080p", WorkerVerifiedEncoderFixture.libx264());
-      session.pinEncoder("720p", WorkerVerifiedEncoderFixture.libx264());
+      var session =
+          encodedLadder(
+              "h264",
+              WorkerVerifiedEncoderFixture.libx264(),
+              WorkerVerifiedEncoderFixture.libx264());
 
       assertThat(service.generateMultivariantPlaylist(session, "test-token").lines())
           .contains(INDEPENDENT_SEGMENTS);
@@ -1368,8 +1377,14 @@ class HlsPlaylistServiceTest {
             + " keyframe-verified encoder")
     void
         shouldWriteTagInMultivariantPlaylistWhenOnlyVideoVariantComesFromKeyframeVerifiedEncoder() {
-      var session = createSession(TranscodeMode.FULL_TRANSCODE, 120);
-      session.pinEncoder(StreamSession.defaultVariant(), WorkerVerifiedEncoderFixture.libx264());
+      var session =
+          StreamSessionFixture.defaultSessionBuilder()
+              .transcodeDecision(StreamSessionFixture.fullTranscodeDecision("h264"))
+              .variantEncoders(
+                  Map.of(
+                      StreamSession.defaultVariant(),
+                      chosen(WorkerVerifiedEncoderFixture.libx264())))
+              .build();
 
       var playlist = service.generateMultivariantPlaylist(session, "test-token");
 
@@ -1381,24 +1396,11 @@ class HlsPlaylistServiceTest {
         "Should write the tag only in the keyframe-verified variant's media playlist when the"
             + " ladder mixes encoders")
     void shouldWriteTagOnlyInKeyframeVerifiedVariantsMediaPlaylistWhenLadderMixesEncoders() {
-      var session = encodedLadder("h264");
-      session.pinEncoder("1080p", WorkerVerifiedEncoderFixture.libx264());
-      session.pinEncoder("720p", WorkerVerifiedEncoderFixture.h264Nvenc());
-
-      assertThat(service.generateMultivariantPlaylist(session, "test-token").lines())
-          .doesNotContain(INDEPENDENT_SEGMENTS);
-      assertThat(mediaPlaylist(session, "1080p").lines()).contains(INDEPENDENT_SEGMENTS);
-      assertThat(mediaPlaylist(session, "720p").lines()).doesNotContain(INDEPENDENT_SEGMENTS);
-    }
-
-    @Test
-    @DisplayName(
-        "Should write the tag only in the pinned variant's media playlist when another variant has"
-            + " no pinned encoder backend")
-    void
-        shouldWriteTagOnlyInPinnedVariantsMediaPlaylistWhenAnotherVariantHasNoPinnedEncoderBackend() {
-      var session = encodedLadder("h264");
-      session.pinEncoder("1080p", WorkerVerifiedEncoderFixture.libx264());
+      var session =
+          encodedLadder(
+              "h264",
+              WorkerVerifiedEncoderFixture.libx264(),
+              WorkerVerifiedEncoderFixture.h264Nvenc());
 
       assertThat(service.generateMultivariantPlaylist(session, "test-token").lines())
           .doesNotContain(INDEPENDENT_SEGMENTS);
@@ -1409,9 +1411,11 @@ class HlsPlaylistServiceTest {
     @Test
     @DisplayName("Should write no tag when no variant comes from a keyframe-verified encoder")
     void shouldWriteNoTagWhenNoVariantComesFromKeyframeVerifiedEncoder() {
-      var session = encodedLadder("h264");
-      session.pinEncoder("1080p", WorkerVerifiedEncoderFixture.h264Nvenc());
-      session.pinEncoder("720p", WorkerVerifiedEncoderFixture.h264Nvenc());
+      var session =
+          encodedLadder(
+              "h264",
+              WorkerVerifiedEncoderFixture.h264Nvenc(),
+              WorkerVerifiedEncoderFixture.h264Nvenc());
 
       assertThat(service.generateMultivariantPlaylist(session, "test-token").lines())
           .doesNotContain(INDEPENDENT_SEGMENTS);

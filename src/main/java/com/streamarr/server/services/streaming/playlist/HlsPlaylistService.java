@@ -17,7 +17,6 @@ import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoEncodeDecision;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.VideoStreamCopy;
-import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.properties.StreamingProperties;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -242,12 +241,12 @@ public class HlsPlaylistService {
     return session.getTranscodeDecision().copyCodecString().orElseThrow();
   }
 
-  // ADR 0037: the tag is true only for a variant pinned to a keyframe-verified encoder backend. A
-  // stream copy and a variant without a pinned backend never qualify.
+  // ADR 0037: the tag is true only for a variant whose chosen encoder is keyframe-verified. A
+  // stream copy chooses no encoder.
   private static boolean isKeyframeVerified(StreamSession session, String variantLabel) {
     return session
-        .getPinnedEncoder(variantLabel)
-        .map(WorkerVerifiedEncoder::keyframeVerified)
+        .getVariantEncoder(variantLabel)
+        .map(chosen -> chosen.encoder().keyframeVerified())
         .orElse(false);
   }
 
