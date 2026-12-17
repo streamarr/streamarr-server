@@ -296,14 +296,14 @@ class RemoteTranscodeExecutorTest {
       sessions.start();
       var hardwareChannel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
       var renditionsChannel = plaintextChannelBuilder(server.port(), renditionsWorkerId).build();
-      try (var hardwareWorker =
+      try (var _ =
               LoopbackWorker.registrar(sessions)
                   .register(
                       hardwareChannel,
                       WORKER_ID,
                       keyframeVerifiedHardwareEncoder(
                           VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "h264_nvenc"));
-          var renditionsWorker =
+          var _ =
               LoopbackWorker.registrar(sessions)
                   .register(
                       renditionsChannel,
