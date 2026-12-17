@@ -11,6 +11,7 @@ import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
+import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -139,6 +140,26 @@ class AudioRenditionDecisionTest {
                 .runningExecutionTarget(
                     session.getSessionId(), session.getVariants().getFirst().label()))
         .contains(RENDITIONS_WORKER);
+  }
+
+  // A start whose free eligible worker left runs no job on an encoder that eligibility excluded.
+  @Test
+  @DisplayName(
+      "Should refuse the stream session for lack of capacity when the only worker that delivers its"
+          + " audio renditions leaves before the encoder choice")
+  void
+      shouldRefuseTheStreamSessionForLackOfCapacityWhenTheOnlyWorkerThatDeliversItsAudioRenditionsLeaves() {
+    useAHardwareWorkerWithoutAudioRenditionsBeforeALibx264WorkerWithThem();
+    var executor = rig.transcodeExecutor();
+    executor.runBeforeNextDecisionEncoderRead(
+        () -> executor.setExecutionTargets(List.of(NVENC_WORKER)));
+
+    var outcome = rig.requestSession(encodedRenditionsSession());
+
+    assertThat(rejectionOf(outcome))
+        .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
+    assertThat(executor.getStartedRequests()).isEmpty();
+    assertThat(rig.runtimeRegistry().findAll()).isEmpty();
   }
 
   @Test

@@ -196,7 +196,8 @@ public class HlsStreamingService implements StreamingService {
                 sessionFor(command, mediaFile, media)
                     .startingSubtitleRendition(media.startingSubtitleRendition()),
                 request,
-                plan),
+                plan,
+                resumesPastMediaEnd(command, request, plan.decision())),
         Outcome::rejected);
   }
 
@@ -227,10 +228,11 @@ public class HlsStreamingService implements StreamingService {
   private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
       @NonNull StreamSession.StreamSessionBuilder builder,
       @NonNull TranscodeDecisionRequest request,
-      @NonNull Admission admission) {
+      @NonNull Admission admission,
+      boolean startsNoJob) {
     var decision = admission.decision();
     var variants = admission.variants();
-    var encoders = chooseVariantEncoders(request, decision, variants);
+    var encoders = chooseVariantEncoders(request, decision, variants, startsNoJob);
     if (encoders.isEmpty()) {
       return Outcome.rejected(unavailableVideoFormat(request));
     }
@@ -277,22 +279,29 @@ public class HlsStreamingService implements StreamingService {
     return Outcome.accepted(session);
   }
 
-  // Every ladder variant runs the encoder a new variant would run now on a worker that can run the
-  // session: a free worker's first, then a busy one's, else one the decision read. The setting
-  // gives the preset (ADR 0098).
+  // Every ladder variant runs the encoder a new variant would run now on a free worker that can run
+  // the session. A resume past the media end starts no job (ADR 0064), so a busy such worker's or
+  // one the decision read also serves. The setting gives the preset (ADR 0098).
   private Optional<Map<String, VariantEncoder>> chooseVariantEncoders(
-      TranscodeDecisionRequest request, TranscodeDecision decision, List<QualityVariant> variants) {
+      TranscodeDecisionRequest request,
+      TranscodeDecision decision,
+      List<QualityVariant> variants,
+      boolean startsNoJob) {
     if (variants.isEmpty()) {
       return Optional.of(Map.of());
     }
 
+    var encoder = transcodeExecutor.encoders(FREE_NOW, decision).preferredFor(decision);
+    if (startsNoJob) {
+      encoder =
+          encoder
+              .or(() -> transcodeExecutor.encoders(VERIFIED, decision).preferredFor(decision))
+              .or(() -> EncoderInventory.preferredAmong(request.verifiedVideoEncoders(), decision));
+    }
+
     var preset = serverSettings.resolveEncoderPreset(decision.videoCodecFamily());
-    return transcodeExecutor
-        .encoders(FREE_NOW, decision)
-        .preferredFor(decision)
-        .or(() -> transcodeExecutor.encoders(VERIFIED, decision).preferredFor(decision))
-        .or(() -> EncoderInventory.preferredAmong(request.verifiedVideoEncoders(), decision))
-        .map(encoder -> new VariantEncoder(encoder, preset))
+    return encoder
+        .map(chosen -> new VariantEncoder(chosen, preset))
         .map(
             chosen ->
                 variants.stream()

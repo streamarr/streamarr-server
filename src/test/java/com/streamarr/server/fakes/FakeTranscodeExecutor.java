@@ -96,6 +96,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private final AtomicReference<Runnable> beforeNextRunningExecutionTargetRead =
       new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
+  private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
   private volatile List<WorkerVerifiedCodecFamilies> listedWorkers;
@@ -793,7 +794,16 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   // A family that no target lists still counts its implicit encoder.
   @Override
   public EncoderInventory encoders(EncoderInventory.Scope scope, TranscodeDecision decision) {
+    Optional.ofNullable(beforeNextDecisionEncoderRead.getAndSet(null)).ifPresent(Runnable::run);
     return encoders(scope, target -> canRun(target, decision));
+  }
+
+  /**
+   * Runs the action just before the next read of the encoders on targets that can run a decision,
+   * as a worker that leaves after the stream session's admission would.
+   */
+  public void runBeforeNextDecisionEncoderRead(Runnable action) {
+    beforeNextDecisionEncoderRead.set(action);
   }
 
   private EncoderInventory encoders(
