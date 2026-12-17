@@ -27,6 +27,7 @@ import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.PostgresLockTestSupport;
 import com.streamarr.server.support.PostgresLockTestSupport.HeldRowLock;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
+import com.streamarr.server.support.StoredLibraryOperations;
 import com.streamarr.server.support.security.SignedInAccount;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -48,6 +49,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
 
 @Tag("IntegrationTest")
 @DisplayName("Library operation service integration tests")
@@ -67,6 +69,7 @@ class LibraryOperationServiceIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private DataSource dataSource;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   private AuthTestSupport.TestIdentity admin;
   private AuthenticatedIdentity identity;
@@ -415,7 +418,8 @@ class LibraryOperationServiceIT extends AbstractIntegrationTest {
   }
 
   private void deleteLibraryOperations() {
-    jdbcTemplate.update("DELETE FROM library_operation");
+    new StoredLibraryOperations(libraryOperations, transactionManager)
+        .endEveryOperationAsSystemActor(jdbcTemplate);
     jdbcTemplate.update("DELETE FROM " + LibraryOperationScheduler.TABLE_NAME);
   }
 

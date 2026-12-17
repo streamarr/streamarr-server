@@ -22,6 +22,7 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.fakes.FakeFfprobeService;
+import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
@@ -32,6 +33,7 @@ import com.streamarr.server.services.streaming.FfprobeService;
 import com.streamarr.server.support.ArtworkSchedulerStarter;
 import com.streamarr.server.support.LibraryOperationDriver;
 import com.streamarr.server.support.LibraryOperationSchedulerStarter;
+import com.streamarr.server.support.StoredLibraryOperations;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -51,6 +53,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Runs more scans at once than the probe and artwork schedulers have threads: each scan waits on a
@@ -73,12 +76,14 @@ class LibraryScansBeyondProbeThreadsIT extends AbstractScanningIntegrationTest {
   @Autowired private LibraryOperationService libraryOperationService;
   @Autowired private LibraryOperationDriver libraryOperationDriver;
   @Autowired private LibraryRepository libraryRepository;
+  @Autowired private LibraryOperationRepository libraryOperations;
   @Autowired private MovieRepository movieRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
   @Autowired private PersistedProbeReader probeReader;
   @Autowired private ProbeExecution probeExecution;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private ApplicationContext applicationContext;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   @TempDir Path tempDir;
 
@@ -302,7 +307,8 @@ class LibraryScansBeyondProbeThreadsIT extends AbstractScanningIntegrationTest {
   private void deleteScheduledTasks() {
     jdbcTemplate.update("DELETE FROM scheduled_tasks");
     jdbcTemplate.update("DELETE FROM " + ArtworkSchedulerStarter.PRIMARY_TABLE);
-    jdbcTemplate.update("DELETE FROM library_operation");
+    new StoredLibraryOperations(libraryOperations, transactionManager)
+        .endEveryOperationAsSystemActor(jdbcTemplate);
     jdbcTemplate.update("DELETE FROM " + LibraryOperationScheduler.TABLE_NAME);
   }
 }

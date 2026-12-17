@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -53,5 +54,14 @@ public final class StoredLibraryOperations {
                 new TransactionTemplate(transactionManager)
                     .execute(_ -> libraryOperations.tryEndLibraryOperation(end))));
     return ended.get();
+  }
+
+  /**
+   * Ends every stored operation as finished, as the System actor. Deleting the rows instead would
+   * leave their libraries busy without the operation that their next start reads.
+   */
+  public void endEveryOperationAsSystemActor(JdbcOperations jdbc) {
+    jdbc.queryForList("SELECT id FROM library_operation", UUID.class)
+        .forEach(this::endAsSystemActor);
   }
 }

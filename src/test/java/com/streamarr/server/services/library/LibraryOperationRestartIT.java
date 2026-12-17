@@ -46,6 +46,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.ArtworkSchedulerStarter;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.LibraryOperationSchedulerStarter;
+import com.streamarr.server.support.StoredLibraryOperations;
 import com.streamarr.server.support.security.SignedInAccount;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
@@ -100,6 +101,7 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private ArtworkPrioritySchedulers artworkPrioritySchedulers;
   @Autowired private LibraryCountsService libraryCounts;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   @TempDir Path tempDir;
 
@@ -654,7 +656,8 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
   }
 
   private void deleteLibraryOperations() {
-    jdbcTemplate.update("DELETE FROM library_operation");
+    new StoredLibraryOperations(libraryOperations, transactionManager)
+        .endEveryOperationAsSystemActor(jdbcTemplate);
     jdbcTemplate.update("DELETE FROM " + LibraryOperationScheduler.TABLE_NAME);
   }
 
