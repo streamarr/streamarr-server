@@ -11,9 +11,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -64,6 +66,14 @@ class HardwareEncoderFailureRegistryTest {
           .build();
   private static final WorkerVerifiedVideoEncoder LIBSVTAV1 =
       softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1");
+
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static final com.streamarr.server.domain.streaming.TranscodeDecision SOFTWARE_H264 =
+      StreamSessionFixture.fullTranscodeDecision("h264").toBuilder()
+          .encodeCodecProfile(Optional.of(EncodeCodecProfile.H264_HIGH))
+          .softwareEncoder(true)
+          .build();
+
   private static final WorkerVerifiedEncoder PINNED_LIBX264 =
       WorkerVerifiedEncoder.builder()
           .backend(
@@ -172,15 +182,15 @@ class HardwareEncoderFailureRegistryTest {
         .isFalse();
   }
 
+  // Only the failed worker lists a keyframe-verified libx264, so the encoder that a new stream
+  // session chooses from the other worker's offer would keep the continuation off it.
   @ParameterizedTest
   @ValueSource(ints = {0, 1})
   @DisplayName(
-      "Should send the software continuation to the worker whose hardware encoder"
-          + " failed when both workers have room")
-  void
-      shouldSendTheSoftwareContinuationToTheWorkerWhoseHardwareEncoderFailedWhenBothWorkersHaveRoom(
-          int failing) {
-    var workerIds = List.of(UUID.randomUUID(), UUID.randomUUID());
+      "Should send the software continuation on the encoder a stream session chooses to the worker"
+          + " whose hardware encoder failed when both workers have room")
+  void shouldSendTheSoftwareContinuationOnTheChosenEncoderToTheWorkerWhoseHardwareEncoderFailed(
+      int failing) {
     var responses =
         List.of(
             new CopyOnWriteArrayList<EstablishWorkerSessionResponse>(),
@@ -188,16 +198,26 @@ class HardwareEncoderFailureRegistryTest {
     var workers =
         List.of(
             ReportingWorker.connect(
-                listener, nvencWorker(workerIds.get(0), 2), collecting(responses.get(0))),
+                listener,
+                nvencWorker(UUID.randomUUID(), libx264VerifiedOnlyOn(failing == 0)),
+                collecting(responses.get(0))),
             ReportingWorker.connect(
-                listener, nvencWorker(workerIds.get(1), 2), collecting(responses.get(1))));
+                listener,
+                nvencWorker(UUID.randomUUID(), libx264VerifiedOnlyOn(failing == 1)),
+                collecting(responses.get(1))));
     var failed = h264Encode(false);
     sessions.dispatchTo(workers.get(failing).executionTarget(), failed, Optional.empty());
     workers.get(failing).reportFailed(hardwareFailure(failed));
     responses.forEach(List::clear);
+    var continuation = h264Encode(true);
+    var chosen =
+        sessions
+            .encoders(SOURCE_NAMESPACE_ID, FREE_NOW, continuation.getDecision())
+            .preferredFor(SOFTWARE_H264);
 
-    sessions.dispatch(h264Encode(true), Optional.empty());
+    sessions.dispatch(continuation, chosen);
 
+    assertThat(chosen).map(WorkerVerifiedEncoder::keyframeVerified).contains(true);
     assertThat(responses.get(failing)).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(responses.get(1 - failing))
         .noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
@@ -456,6 +476,19 @@ class HardwareEncoderFailureRegistryTest {
         .setJobAttemptId(job.getJobAttemptId())
         .setEncoderBackend(encoder.getBackend())
         .build();
+  }
+
+  private static WorkerRegistration nvencWorker(UUID workerId, WorkerVerifiedVideoEncoder libx264) {
+    var registration = nvencWorker(workerId, 2).toBuilder();
+    registration
+        .getCapabilitiesBuilder()
+        .clearSoftwareVideoEncoders()
+        .addSoftwareVideoEncoders(libx264);
+    return registration.build();
+  }
+
+  private static WorkerVerifiedVideoEncoder libx264VerifiedOnlyOn(boolean thisWorker) {
+    return LIBX264.toBuilder().setKeyframeVerified(thisWorker).build();
   }
 
   private static WorkerRegistration nvencWorker(UUID workerId, int slots) {

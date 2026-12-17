@@ -154,12 +154,14 @@ final class WorkerPlacement {
     return encoders(connectionsFor(sourceNamespaceId), scope);
   }
 
-  // Only a worker that could run the decision's job attempt, whatever its pin, counts.
+  // Only a worker that could run the decision's job attempt, whatever its pin, counts, in the order
+  // that unpinned placement tries such workers.
   EncoderInventory encoders(
       UUID sourceNamespaceId,
       @NonNull EncoderInventory.Scope scope,
       @NonNull TranscodeDecision decision) {
-    return encoders(eligibleConnections(sourceNamespaceId, decision, Optional.empty()), scope);
+    var eligible = eligibleConnections(sourceNamespaceId, decision, Optional.empty());
+    return encoders(preferredWorkersFirst(eligible, decision), scope);
   }
 
   private static EncoderInventory encoders(
