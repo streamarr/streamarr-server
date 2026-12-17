@@ -26,7 +26,6 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fixtures.Fmp4Fixture;
-import com.streamarr.server.fixtures.ServerSettingsFixture;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
@@ -219,7 +218,6 @@ class HlsCopySeekSmokeTest {
             .properties(properties)
             .runtimeRegistry(sessionRegistry)
             .sessionMutex(new MutexFactory<>())
-            .serverSettings(ServerSettingsFixture.defaultServerSettings())
             .seekPriority(seekPriority)
             .build();
     workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));

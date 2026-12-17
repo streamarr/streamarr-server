@@ -4,7 +4,6 @@ import com.streamarr.server.config.StreamingConfig;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
-import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
@@ -36,7 +35,6 @@ public final class StreamingRigFixture {
       Clock clock,
       Clock seekPriorityClock,
       HeldSegmentRequests heldRequests,
-      ServerSettingsService serverSettings,
       MutexFactory<UUID> sessionMutex,
       ApplicationEventPublisher eventPublisher,
       MeterRegistry meterRegistry) {
@@ -66,10 +64,6 @@ public final class StreamingRigFixture {
             .eventPublisher(eventPublisher == null ? new CapturingEventPublisher() : eventPublisher)
             .sessionMutex(sessionMutex == null ? new MutexFactory<>() : sessionMutex)
             .clock(clock == null ? Clock.systemUTC() : clock)
-            .serverSettings(
-                serverSettings == null
-                    ? ServerSettingsFixture.defaultServerSettings()
-                    : serverSettings)
             .seekPriority(seekPriority)
             .build();
     var passedOverAudioSegments = new PassedOverAudioSegments(runtimeRegistry);

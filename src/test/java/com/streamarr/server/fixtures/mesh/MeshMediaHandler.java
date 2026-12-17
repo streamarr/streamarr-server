@@ -114,7 +114,7 @@ final class MeshMediaHandler implements HttpHandler {
             .width(320)
             .height(180)
             .bitrate(400_000)
-            .encoderPreset(EncoderPreset.VERYFAST)
+            .encoderPreset(Optional.of(EncoderPreset.VERYFAST))
             .targetSegmentDuration(FIXTURE_TIMELINE.targetSegmentDurationSeconds())
             .mediaSegmentCount(FIXTURE_TIMELINE.mediaSegmentCount())
             .exactSegmentStarts(FIXTURE_TIMELINE.exactStarts())

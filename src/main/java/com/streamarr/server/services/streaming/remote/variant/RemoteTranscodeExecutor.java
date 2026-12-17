@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote.variant;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -13,7 +14,6 @@ import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.remote.JobDispatch;
-import com.streamarr.server.services.streaming.remote.VariantDispatch;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -41,7 +41,7 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
     var job = jobMapper.map(request);
     return sessions
         .dispatch(job, request.pinnedEncoder())
-        .map(dispatch -> handleFor(request, dispatch))
+        .map(_ -> handleFor(request))
         .orElseThrow(
             () -> new TranscodeException("No connected transcode worker can run this variant"));
   }
@@ -50,20 +50,14 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
     var job = jobMapper.map(request);
     return switch (sessions.dispatchTo(target, job, request.pinnedEncoder())) {
-      case JobDispatch.Dispatched(var dispatch) ->
-          new TargetedStart.Accepted(handleFor(request, dispatch));
+      case JobDispatch.Dispatched _ -> new TargetedStart.Accepted(handleFor(request));
       case JobDispatch.Refused(var reason) -> new TargetedStart.Refused(reason);
     };
   }
 
-  private static TranscodeHandle handleFor(TranscodeRequest request, VariantDispatch dispatch) {
-    var handle =
-        TranscodeHandle.remoteDispatch(
-            request.attemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
-    return switch (dispatch) {
-      case VariantDispatch.Encode(var encoder) -> handle.withEncoder(encoder);
-      case VariantDispatch.Copy _, VariantDispatch.UnknownMode _ -> handle;
-    };
+  private static TranscodeHandle handleFor(TranscodeRequest request) {
+    return TranscodeHandle.remoteDispatch(
+        request.attemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
   }
 
   @Override
@@ -149,6 +143,12 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   @Override
   public EncoderInventory encoders(@NonNull EncoderInventory.Scope scope) {
     return sessions.encoders(sourceNamespaceId, scope);
+  }
+
+  @Override
+  public EncoderInventory encoders(
+      @NonNull EncoderInventory.Scope scope, @NonNull TranscodeDecision decision) {
+    return sessions.encoders(sourceNamespaceId, scope, RemoteVariantJobMapper.decision(decision));
   }
 
   @Override

@@ -679,7 +679,7 @@ class RemoteFormatFailureIT {
           .transcodeDecision(session.getTranscodeDecision())
           .targetSegmentDuration(6)
           .mediaSegmentCount(1200)
-          .encoderPreset(EncoderPreset.FASTER)
+          .encoderPreset(Optional.of(EncoderPreset.FASTER))
           .width(1920)
           .height(1080)
           .bitrate(5_000_000);

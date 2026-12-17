@@ -305,7 +305,7 @@ class RemotePlaybackIT {
         .startSequenceNumber(3)
         .mediaSegmentCount(6)
         .variantLabel(StreamSession.defaultVariant())
-        .encoderPreset(EncoderPreset.FASTER);
+        .encoderPreset(Optional.of(EncoderPreset.FASTER));
   }
 
   private static SharedWorker commandCapturingWorker() throws IOException {
@@ -423,22 +423,23 @@ class RemotePlaybackIT {
         .as("the codec families that the worker image advertises")
         .containsExactlyInAnyOrder("h264", "hevc", "av1");
     assertThat(decision.videoCodecFamily()).isEqualTo("av1");
-    var handle =
-        executor.start(
-            TranscodeRequest.builder()
-                .sessionId(streamSessionId)
-                .sourcePath(mediaFile)
-                .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
-                .mediaSegmentCount(timeline.mediaSegmentCount())
-                .transcodeDecision(decision)
-                .width(mediaProbe.width())
-                .height(mediaProbe.height())
-                .bitrate(1_000_000)
-                .encoderPreset(EncoderPreset.FASTER)
-                .build());
+    var chosen = free.preferredFor(decision);
+    executor.start(
+        TranscodeRequest.builder()
+            .sessionId(streamSessionId)
+            .sourcePath(mediaFile)
+            .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
+            .mediaSegmentCount(timeline.mediaSegmentCount())
+            .transcodeDecision(decision)
+            .width(mediaProbe.width())
+            .height(mediaProbe.height())
+            .bitrate(1_000_000)
+            .pinnedEncoder(chosen)
+            .encoderPreset(Optional.of(EncoderPreset.FASTER))
+            .build());
 
-    assertThat(handle.encoder())
-        .as("the encoder backend that the variant is pinned to")
+    assertThat(chosen)
+        .as("the encoder backend that a stream session chooses for the variant")
         .hasValueSatisfying(
             encoder -> {
               assertThat(encoder.backend().encoder()).isEqualTo("libsvtav1");
@@ -525,7 +526,7 @@ class RemotePlaybackIT {
             .width(mediaProbe.width())
             .height(mediaProbe.height())
             .bitrate(mediaProbe.bitrate())
-            .encoderPreset(EncoderPreset.FASTER)
+            .encoderPreset(Optional.of(EncoderPreset.FASTER))
             .build());
 
     assertThat(segmentStore.publication(streamSessionId, "segment0.m4s"))
@@ -753,7 +754,7 @@ class RemotePlaybackIT {
         .height(36)
         .bitrate(12_000)
         .variantLabel(StreamSession.defaultVariant())
-        .encoderPreset(EncoderPreset.FASTER)
+        .encoderPreset(Optional.of(EncoderPreset.FASTER))
         .build();
   }
 

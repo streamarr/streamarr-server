@@ -151,9 +151,24 @@ final class WorkerPlacement {
   }
 
   EncoderInventory encoders(UUID sourceNamespaceId, @NonNull EncoderInventory.Scope scope) {
+    return encoders(connectionsFor(sourceNamespaceId), scope);
+  }
+
+  // Only a worker that could run the decision's job attempt, whatever its pin, counts, in the order
+  // that unpinned placement tries such workers.
+  EncoderInventory encoders(
+      UUID sourceNamespaceId,
+      @NonNull EncoderInventory.Scope scope,
+      @NonNull TranscodeDecision decision) {
+    var eligible = eligibleConnections(sourceNamespaceId, decision, Optional.empty());
+    return encoders(preferredWorkersFirst(eligible, decision), scope);
+  }
+
+  private static EncoderInventory encoders(
+      Stream<WorkerConnection> connections, EncoderInventory.Scope scope) {
     var advertised = new ArrayList<WorkerVerifiedEncoder>();
     var software = new ArrayList<WorkerVerifiedEncoder>();
-    connectionsFor(sourceNamespaceId)
+    connections
         .filter(
             connection ->
                 scope == EncoderInventory.Scope.VERIFIED || connection.availableSlots() > 0)

@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -11,6 +12,7 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
@@ -18,10 +20,10 @@ import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.Fmp4Fixture;
-import com.streamarr.server.fixtures.ServerSettingsFixture;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
@@ -44,6 +46,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -122,7 +125,6 @@ class HlsEncodedEndSmokeTest {
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
-            .serverSettings(ServerSettingsFixture.defaultServerSettings())
             .seekPriority(seekPriority)
             .build();
     workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
@@ -521,13 +523,20 @@ class HlsEncodedEndSmokeTest {
     return startedEncode(source, probe(source), decision);
   }
 
+  // As a stream session starts, it chooses the worker's encoder for the encode.
   private StreamSession startedEncode(
       Path source, MediaProbe probe, TranscodeDecision.TranscodeDecisionBuilder decision) {
+    var encode = decision.videoSource(probe.videoPlaybackFacts()).build();
+    var chosen =
+        new VariantEncoder(
+            transcodeExecutor.encoders(FREE_NOW).preferredFor(encode).orElseThrow(),
+            EncoderPreset.FASTER);
     var session =
         defaultSessionBuilder()
             .sourcePath(source)
             .mediaProbe(probe)
-            .transcodeDecision(decision.videoSource(probe.videoPlaybackFacts()).build())
+            .transcodeDecision(encode)
+            .variantEncoders(Map.of(StreamSession.defaultVariant(), chosen))
             .build();
     runtimeRegistry.save(session);
     lifecycle.startFirstListedVariant(session);

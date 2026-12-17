@@ -36,6 +36,7 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.exceptions.TranscodeException;
@@ -1051,7 +1052,7 @@ class WorkerSessionServerIT {
     return TranscodeRequest.builder()
         .sessionId(UUID.randomUUID())
         .sourcePath(Path.of("/media/movie.mkv"))
-        .encoderPreset(EncoderPreset.FASTER)
+        .encoderPreset(Optional.of(EncoderPreset.FASTER))
         .transcodeDecision(
             StreamSessionFixture.remuxDecisionBuilder()
                 .videoCodecFamily("av1")
@@ -1082,7 +1083,7 @@ class WorkerSessionServerIT {
             .sessionId(UUID.randomUUID())
             .sourcePath(Path.of("/media/movie.mkv"))
             .transcodeDecision(decision)
-            .encoderPreset(EncoderPreset.FASTER)
+            .encoderPreset(Optional.of(EncoderPreset.FASTER))
             .build();
 
     var dispatched = dispatchThroughRemoteExecutor(request);
@@ -1110,7 +1111,7 @@ class WorkerSessionServerIT {
             .targetSegmentDuration(6)
             .startSequenceNumber(2)
             .mediaSegmentCount(1200)
-            .encoderPreset(EncoderPreset.FASTER)
+            .encoderPreset(Optional.of(EncoderPreset.FASTER))
             .build();
 
     var execution = dispatchThroughRemoteExecutor(request).job().getExecution();
@@ -1260,9 +1261,9 @@ class WorkerSessionServerIT {
 
   @Test
   @DisplayName(
-      "Should keep a replacement attempt on the pinned encoder backend when another worker advertises a different H.264 backend")
+      "Should keep a replacement attempt on the chosen encoder backend when another worker advertises a different H.264 backend")
   void
-      shouldKeepReplacementAttemptOnPinnedEncoderBackendWhenAnotherWorkerAdvertisesDifferentH264Backend()
+      shouldKeepReplacementAttemptOnChosenEncoderBackendWhenAnotherWorkerAdvertisesDifferentH264Backend()
           throws Exception {
     var nvencWorkerId = UUID.randomUUID();
     var nvencCapabilities =
@@ -1282,9 +1283,15 @@ class WorkerSessionServerIT {
         var executor =
             new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
         var runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
+        var decision = StreamSessionFixture.fullTranscodeDecision("h264");
+        var chosen =
+            new VariantEncoder(
+                executor.encoders(FREE_NOW).preferredFor(decision).orElseThrow(),
+                EncoderPreset.FASTER);
         var session =
             StreamSessionFixture.defaultSessionBuilder()
-                .transcodeDecision(StreamSessionFixture.fullTranscodeDecision("h264"))
+                .transcodeDecision(decision)
+                .variantEncoders(Map.of(StreamSession.defaultVariant(), chosen))
                 .build();
         runtimeRegistry.save(session);
         var lifecycle =
@@ -1332,9 +1339,6 @@ class WorkerSessionServerIT {
           assertThat(replacement.getJobAttemptId()).isNotEqualTo(initial.getJobAttemptId());
           assertThat(fromProto(replacement.getJobAttemptId()))
               .isEqualTo(session.getHandle().orElseThrow().attemptId());
-          assertThat(session.getPinnedEncoder(StreamSession.defaultVariant()))
-              .map(pin -> pin.backend().encoder())
-              .contains("libx264");
 
           lifecycle
               .recoverResolved(
@@ -1392,7 +1396,7 @@ class WorkerSessionServerIT {
                 .sessionId(UUID.randomUUID())
                 .sourcePath(Path.of("/media/movie.mkv"))
                 .transcodeDecision(fullTranscodeH264Decision().build())
-                .encoderPreset(EncoderPreset.FASTER)
+                .encoderPreset(Optional.of(EncoderPreset.FASTER))
                 .pinnedEncoder(Optional.of(WorkerVerifiedEncoderFixture.libx264()))
                 .build();
         var nvencTarget =
@@ -1417,7 +1421,7 @@ class WorkerSessionServerIT {
         .sessionId(UUID.randomUUID())
         .sourcePath(Path.of("/media/movie.mkv"))
         .transcodeDecision(decision.build())
-        .encoderPreset(EncoderPreset.FASTER)
+        .encoderPreset(Optional.of(EncoderPreset.FASTER))
         .build();
   }
 
@@ -2237,7 +2241,7 @@ class WorkerSessionServerIT {
             .height(1080)
             .bitrate(5_000_000)
             .variantLabel("720p")
-            .encoderPreset(EncoderPreset.FASTER)
+            .encoderPreset(Optional.of(EncoderPreset.FASTER))
             .build();
 
     var dispatched = dispatchThroughRemoteExecutor(request);

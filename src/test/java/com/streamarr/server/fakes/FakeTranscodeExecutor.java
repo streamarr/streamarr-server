@@ -1,7 +1,5 @@
 package com.streamarr.server.fakes;
 
-import com.streamarr.server.domain.streaming.BurnedInSubtitle;
-import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
@@ -27,6 +25,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -87,6 +86,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private volatile int jobSlots = TranscodeExecutor.UNBOUNDED_SLOTS;
   private final Map<ExecutionTargetId, Integer> jobSlotsByTarget = new ConcurrentHashMap<>();
   private final Map<ExecutionTargetId, Integer> copiesByTarget = new ConcurrentHashMap<>();
+  private final Set<ExecutionTargetId> targetsWithoutAudioRenditions =
+      ConcurrentHashMap.newKeySet();
   private final Map<UUID, RefusedCopyStart> refusedCopyStarts = new ConcurrentHashMap<>();
   private final Map<String, Integer> encodeSlotsByVideoCodecFamily =
       new ConcurrentHashMap<>(unboundedEncodeSlots(Set.of("h264", "hevc", "av1")));
@@ -95,6 +96,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private final AtomicReference<Runnable> beforeNextRunningExecutionTargetRead =
       new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
+  private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
   private volatile List<WorkerVerifiedCodecFamilies> listedWorkers;
@@ -119,22 +121,21 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
     // A start that no target advertises an encoder for runs on an eligible target.
     var runningTarget = accepting.or(() -> firstWithFreeJobSlot(candidateTargets(request)));
-    var handle =
-        switch (doStart(request, runningTarget)) {
-          case TargetedStart.Accepted(var accepted) -> accepted;
-          case TargetedStart.Refused(var reason) -> throw untargetedRefusal(reason);
-        };
-    return accepting
-        .flatMap(target -> advertisedEncoder(target, request.transcodeDecision()))
-        .map(handle::withEncoder)
-        .orElse(handle);
+    return switch (doStart(request, runningTarget)) {
+      case TargetedStart.Accepted(var accepted) -> accepted;
+      case TargetedStart.Refused(var reason) -> throw untargetedRefusal(reason);
+    };
   }
 
-  // The first target, in failover order, that advertises an encoder the request can run on.
+  // The first target, in failover order, that runs the pinned encoder or advertises an encoder the
+  // request can run on.
   private Optional<ExecutionTargetId> acceptingTarget(TranscodeRequest request) {
+    var pinned = request.pinnedEncoder().isPresent();
     return firstWithFreeJobSlot(
         candidateTargets(request).stream()
-            .filter(target -> advertisedEncoder(target, request.transcodeDecision()).isPresent())
+            .filter(
+                target ->
+                    pinned || advertisedEncoder(target, request.transcodeDecision()).isPresent())
             .toList());
   }
 
@@ -180,14 +181,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     }
 
     signalObservation();
-    if (!(start instanceof TargetedStart.Accepted(var handle))) {
-      return start;
-    }
-
-    return new TargetedStart.Accepted(
-        advertisedEncoder(target, request.transcodeDecision())
-            .map(handle::withEncoder)
-            .orElse(handle));
+    return start;
   }
 
   private Optional<WorkerVerifiedEncoder> advertisedEncoder(
@@ -649,15 +643,15 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   // As a worker does, the target runs the pinned backend with the same keyframe verification,
-  // whatever encode features its encoder lists.
+  // whatever encode features its encoder lists. A target that lists none runs the implicit one.
   private boolean advertises(ExecutionTargetId target, WorkerVerifiedEncoder pinnedEncoder) {
-    return Optional.ofNullable(
-            encodersByTarget
-                .getOrDefault(target, Map.of())
-                .get(pinnedEncoder.backend().codecFamily()))
+    var family = pinnedEncoder.backend().codecFamily();
+    var listed = encodersByTarget.getOrDefault(target, Map.of()).get(family);
+    var counted = listed == null ? encoderForFamily(family) : listed;
+    return Stream.of(counted, softwareEncodersByTarget.getOrDefault(target, Map.of()).get(family))
+        .filter(Objects::nonNull)
         .filter(encoder -> encoder.backend().equals(pinnedEncoder.backend()))
-        .filter(encoder -> encoder.keyframeVerified() == pinnedEncoder.keyframeVerified())
-        .isPresent();
+        .anyMatch(encoder -> encoder.keyframeVerified() == pinnedEncoder.keyframeVerified());
   }
 
   /**
@@ -701,7 +695,20 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     encodableVideoCodecFamiliesByTarget.put(target, Set.copyOf(families));
   }
 
+  /**
+   * The target lists no audio renditions, as a worker from before ADR 0043, and refuses a job that
+   * delivers them (#1025).
+   */
+  public void refuseAudioRenditions(ExecutionTargetId target) {
+    targetsWithoutAudioRenditions.add(target);
+  }
+
   private boolean canRun(ExecutionTargetId target, TranscodeDecision decision) {
+    if (!decision.audioRenditionStreamIndexes().isEmpty()
+        && targetsWithoutAudioRenditions.contains(target)) {
+      return false;
+    }
+
     var families = encodableVideoCodecFamiliesByTarget.get(target);
     return !encodesVideo(decision)
         || (families == null || families.contains(decision.videoCodecFamily()))
@@ -711,13 +718,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   // A target's advertised encoder must list every encode feature that the planned output needs. As
   // a worker does, a target runs a software encode only on a software encoder of its codec family.
   private boolean writesThePlannedOutput(ExecutionTargetId target, TranscodeDecision decision) {
-    var sourceBase =
-        decision
-            .videoSource()
-            .map(facts -> facts.dynamicRange().compatibleBase())
-            .orElse(CompatibleBase.UNSPECIFIED);
-    var burnIn = decision.burnedInSubtitle().map(BurnedInSubtitle::format);
-    var needed = decision.videoEncodeFormat().encodeFeaturesFrom(sourceBase, burnIn);
+    var needed = decision.videoEncodeFeatures();
     return advertisedEncoder(target, decision)
         .map(encoder -> encoder.encodeFeatures().containsAll(needed))
         .orElse(needed.isEmpty() && !decision.softwareEncoder());
@@ -787,18 +788,39 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public EncoderInventory encoders(EncoderInventory.Scope scope) {
+    return encoders(scope, _ -> true);
+  }
+
+  // A family that no target lists still counts its implicit encoder.
+  @Override
+  public EncoderInventory encoders(EncoderInventory.Scope scope, TranscodeDecision decision) {
+    Optional.ofNullable(beforeNextDecisionEncoderRead.getAndSet(null)).ifPresent(Runnable::run);
+    return encoders(scope, target -> canRun(target, decision));
+  }
+
+  /**
+   * Runs the action just before the next read of the encoders on targets that can run a decision,
+   * as a worker that leaves after the stream session's admission would.
+   */
+  public void runBeforeNextDecisionEncoderRead(Runnable action) {
+    beforeNextDecisionEncoderRead.set(action);
+  }
+
+  private EncoderInventory encoders(
+      EncoderInventory.Scope scope, Predicate<ExecutionTargetId> runsTheJob) {
     var verified = scope == EncoderInventory.Scope.VERIFIED;
     Predicate<ExecutionTargetId> included = target -> verified || freeJobSlotsOn(target) > 0;
     var families = verified ? verifiedVideoCodecFamilies() : familiesWithFreeSlots();
+    var implicit = new LinkedHashSet<>(families);
+    advertisedEncoders(encodersByTarget, included)
+        .forEach(encoder -> implicit.remove(encoder.backend().codecFamily()));
     var advertised =
-        advertisedEncoders(encodersByTarget, included).stream()
+        advertisedEncoders(encodersByTarget, included.and(runsTheJob)).stream()
             .filter(encoder -> families.contains(encoder.backend().codecFamily()))
             .toList();
-    var implicit = new LinkedHashSet<>(families);
-    advertised.forEach(encoder -> implicit.remove(encoder.backend().codecFamily()));
     return new EncoderInventory(
         Stream.concat(advertised.stream(), implicit.stream().map(this::encoderForFamily)).toList(),
-        advertisedEncoders(softwareEncodersByTarget, included));
+        advertisedEncoders(softwareEncodersByTarget, included.and(runsTheJob)));
   }
 
   // A test may specify just the slots for a family without naming a target or any features.

@@ -1,6 +1,8 @@
 package com.streamarr.server.domain.streaming;
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -37,6 +39,30 @@ public record EncoderInventory(
         .filter(backend -> backend.kind() == EncoderBackend.Kind.HARDWARE)
         .map(EncoderBackend::codecFamily)
         .collect(Collectors.toUnmodifiableSet());
+  }
+
+  /**
+   * The offer of this inventory that a new variant of {@code decision} runs. A software encode runs
+   * only on a software offer (ADR 0100).
+   */
+  public Optional<WorkerVerifiedEncoder> preferredFor(@NonNull TranscodeDecision decision) {
+    return preferredAmong(offersFor(_ -> decision.softwareEncoder()), decision);
+  }
+
+  /**
+   * The offer that a new variant of {@code decision} runs: one of its codec family that lists every
+   * feature its output needs, a hardware encoder backend first (ADR 0009).
+   */
+  public static Optional<WorkerVerifiedEncoder> preferredAmong(
+      @NonNull List<WorkerVerifiedEncoder> offers, @NonNull TranscodeDecision decision) {
+    var needed = decision.videoEncodeFeatures();
+    return offers.stream()
+        .filter(encoder -> encoder.backend().codecFamily().equals(decision.videoCodecFamily()))
+        .filter(encoder -> encoder.encodeFeatures().containsAll(needed))
+        .sorted(
+            Comparator.comparing(
+                encoder -> encoder.backend().kind() != EncoderBackend.Kind.HARDWARE))
+        .findFirst();
   }
 
   /** A family that must encode in software can use only the features of its software offers. */

@@ -12,9 +12,12 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.EncoderPreset;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -35,6 +38,7 @@ import com.streamarr.transcode.v1.VideoEncodeFeature;
 import com.streamarr.transcode.v1.WorkerCapabilities;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -135,9 +139,6 @@ class RemoteTranscodeExecutorTest {
 
         var handle = executor.start(av1EncodeRequestBuilder().build());
 
-        assertThat(handle.encoder())
-            .map(encoder -> encoder.backend().encoder())
-            .contains("av1_nvenc");
         assertThat(hardwareWorker.nextJobs(1))
             .singleElement()
             .extracting(job -> fromProto(job.getJobAttemptId()))
@@ -280,10 +281,54 @@ class RemoteTranscodeExecutorTest {
     }
   }
 
+  // A worker that lists no audio renditions refuses a job that delivers them (#1025), so a session
+  // that delivers them chooses among the encoders of the other workers (#1211).
   @Test
   @DisplayName(
-      "Should keep the original pin on the handle when the replacement offers extra features")
-  void shouldKeepTheOriginalPinOnTheHandleWhenTheReplacementOffersExtraFeatures() throws Exception {
+      "Should offer a decision only the encoders of workers that deliver its audio renditions when a"
+          + " hardware worker lists none")
+  void
+      shouldOfferADecisionOnlyTheEncodersOfWorkersThatDeliverItsAudioRenditionsWhenAHardwareWorkerListsNone()
+          throws Exception {
+    var renditionsWorkerId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    var decision = h264EncodeWithAudioRenditions();
+    try (var sessions = sessions()) {
+      sessions.start();
+      var hardwareChannel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
+      var renditionsChannel = plaintextChannelBuilder(server.port(), renditionsWorkerId).build();
+      try (var _ =
+              LoopbackWorker.registrar(sessions)
+                  .register(
+                      hardwareChannel,
+                      WORKER_ID,
+                      keyframeVerifiedHardwareEncoder(
+                          VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "h264_nvenc"));
+          var _ =
+              LoopbackWorker.registrar(sessions)
+                  .register(
+                      renditionsChannel,
+                      renditionsWorkerId,
+                      WorkerCapabilities.newBuilder()
+                          .addVideoEncoders(
+                              softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264"))
+                          .addAudioFeatures(AudioFeature.AUDIO_FEATURE_RENDITIONS))) {
+        var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+
+        assertThat(chosenEncoder(executor.encoders(FREE_NOW), decision)).contains("h264_nvenc");
+        assertThat(chosenEncoder(executor.encoders(FREE_NOW, decision), decision))
+            .contains("libx264");
+        assertThat(chosenEncoder(executor.encoders(VERIFIED, decision), decision))
+            .contains("libx264");
+      } finally {
+        hardwareChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+        renditionsChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("Should start a pinned attempt when the worker's offer lists extra features")
+  void shouldStartAPinnedAttemptWhenTheWorkersOfferListsExtraFeatures() throws Exception {
     var offer =
         softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1").toBuilder()
             .setKeyframeVerified(true)
@@ -302,10 +347,7 @@ class RemoteTranscodeExecutorTest {
 
         var start = executor.start(request, target);
 
-        assertThat(start)
-            .isInstanceOfSatisfying(
-                TargetedStart.Accepted.class,
-                accepted -> assertThat(accepted.handle().encoder()).contains(pin));
+        assertThat(start).isInstanceOf(TargetedStart.Accepted.class);
         assertThat(executor.availableSlots(requirements)).isEqualTo(free - 1);
         assertThat(worker.nextJobs(1).getFirst().getDecision().getVideo().getSoftwareEncoder())
             .isTrue();
@@ -355,12 +397,29 @@ class RemoteTranscodeExecutorTest {
         .build();
   }
 
+  private static TranscodeDecision h264EncodeWithAudioRenditions() {
+    var decision = StreamSessionFixture.fullTranscodeDecision("h264");
+    return decision.toBuilder()
+        .audioDelivery(
+            SessionAudioDelivery.Renditions.builder()
+                .defaultTrackStreamIndex(1)
+                .renditions(List.of(new AudioRendition(1, decision.audioDecision())))
+                .replacementAudioTrackStreamIndexes(List.of())
+                .build())
+        .build();
+  }
+
+  private static Optional<String> chosenEncoder(
+      EncoderInventory inventory, TranscodeDecision decision) {
+    return inventory.preferredFor(decision).map(encoder -> encoder.backend().encoder());
+  }
+
   private static TranscodeRequest.TranscodeRequestBuilder av1EncodeRequestBuilder() {
     return TranscodeRequest.builder()
         .sessionId(UUID.randomUUID())
         .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
         .transcodeDecision(StreamSessionFixture.fullTranscodeDecision("av1"))
-        .encoderPreset(EncoderPreset.FASTER);
+        .encoderPreset(Optional.of(EncoderPreset.FASTER));
   }
 
   private WorkerSessions sessions() {

@@ -45,6 +45,7 @@ import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEv
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.stream.Collectors;
@@ -411,7 +412,7 @@ class ActiveStreamServiceTest {
                 .sessionId(session.getSessionId())
                 .sourcePath(session.getSourcePath())
                 .transcodeDecision(session.getTranscodeDecision())
-                .encoderPreset(EncoderPreset.FASTER)
+                .encoderPreset(Optional.of(EncoderPreset.FASTER))
                 .build(),
             target);
     assertThat(start).isInstanceOf(TargetedStart.Accepted.class);

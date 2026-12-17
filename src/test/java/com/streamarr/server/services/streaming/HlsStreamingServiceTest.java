@@ -26,6 +26,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.av1Nvenc;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.hevcNvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libsvtav1;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
@@ -71,6 +72,7 @@ import com.streamarr.server.domain.streaming.DolbyVisionProfileCapability;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderInventory;
+import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ExactSegmentStarts;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.FieldOrder;
@@ -104,6 +106,7 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
 import com.streamarr.server.domain.streaming.VideoCodecTier;
@@ -133,6 +136,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeSeriesRepository;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.HardwareEncodedFamiliesAndExpectedEncode;
@@ -147,6 +151,7 @@ import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.language.LanguagePreferenceService;
 import com.streamarr.server.services.language.SetLanguageOverrideCommand;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
@@ -217,6 +222,7 @@ class HlsStreamingServiceTest {
 
   private static final ExecutionTargetId AV1_WORKER = new ExecutionTargetId("av1-worker");
   private static final ExecutionTargetId H264_WORKER = new ExecutionTargetId("h264-worker");
+  private static final ExecutionTargetId NVENC_WORKER = new ExecutionTargetId("nvenc-worker");
 
   private FakeMediaFileRepository mediaFileRepository;
   private FakeTranscodeExecutor transcodeExecutor;
@@ -233,6 +239,9 @@ class HlsStreamingServiceTest {
   private SimpleMeterRegistry meters;
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private MutexFactory<UUID> sessionMutex = new MutexFactory<>();
+  private final AuthenticatedIdentity serverAdmin =
+      AuthenticatedIdentityFixture.accountScopedBuilder().build();
+  private ServerSettingsService serverSettings;
 
   @Test
   @DisplayName("Should reject session creation when the media file has no persisted probe outcome")
@@ -3698,6 +3707,244 @@ class HlsStreamingServiceTest {
     }
   }
 
+  @Nested
+  @DisplayName("Encoder choice when a stream session starts")
+  class EncoderChoiceWhenAStreamSessionStarts {
+
+    @Test
+    @DisplayName(
+        "Should hold a chosen encoder backend and preset for every ladder variant when only the"
+            + " first-listed variant has a job attempt")
+    void
+        shouldHoldAChosenEncoderBackendAndPresetForEveryLadderVariantWhenOnlyTheFirstListedHasAJob() {
+      useAnHevcSourceThatTheLadderEncodes();
+      useWorkers(Map.entry(H264_WORKER, libx264()));
+
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      var labels = session.getVariants().stream().map(QualityVariant::label).toList();
+      assertThat(labels).hasSizeGreaterThan(1);
+      assertThat(session.getVariantEncoders())
+          .containsOnlyKeys(labels)
+          .allSatisfy(
+              (_, chosen) ->
+                  assertThat(chosen)
+                      .isEqualTo(new VariantEncoder(libx264(), EncoderPreset.FASTER)));
+      assertThat(transcodeExecutor.getStartedRequests())
+          .singleElement()
+          .extracting(
+              TranscodeRequest::variantLabel,
+              TranscodeRequest::pinnedEncoder,
+              TranscodeRequest::encoderPreset)
+          .containsExactly(
+              labels.getFirst(), Optional.of(libx264()), Optional.of(EncoderPreset.FASTER));
+    }
+
+    @Test
+    @DisplayName(
+        "Should run a later variant's first job attempt on its chosen backend and preset when a"
+            + " hardware worker joins and the preset setting changes after the session starts")
+    void
+        shouldRunALaterVariantsFirstJobAttemptOnItsChosenBackendAndPresetWhenWorkersAndSettingChange() {
+      useAnHevcSourceThatTheLadderEncodes();
+      useWorkers(Map.entry(H264_WORKER, libx264()));
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+      transcodeExecutor.setTargetEncoders(NVENC_WORKER, List.of(h264Nvenc()));
+      transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, H264_WORKER));
+      accepted(serverSettings.changeEncoderPreset(serverAdmin, "SLOWER"));
+
+      producerLifecycle.prepareRequestedVariant(
+          session.getSessionId(), "1080p", "1080p/segment1.m4s");
+
+      assertThat(transcodeExecutor.getStartedRequests().getLast())
+          .extracting(
+              TranscodeRequest::variantLabel,
+              TranscodeRequest::pinnedEncoder,
+              TranscodeRequest::encoderPreset)
+          .containsExactly("1080p", Optional.of(libx264()), Optional.of(EncoderPreset.FASTER));
+      assertThat(transcodeExecutor.runningExecutionTarget(session.getSessionId(), "1080p"))
+          .contains(H264_WORKER);
+    }
+
+    @Test
+    @DisplayName(
+        "Should choose the hardware backend for every variant when a worker with a free job slot"
+            + " offers it after a software one")
+    void shouldChooseTheHardwareBackendForEveryVariantWhenAFreeWorkerOffersItAfterASoftwareOne() {
+      useAnHevcSourceThatTheLadderEncodes();
+      useWorkers(Map.entry(H264_WORKER, libx264()), Map.entry(NVENC_WORKER, h264Nvenc()));
+
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(session.getVariantEncoders().values())
+          .extracting(VariantEncoder::encoder)
+          .containsOnly(h264Nvenc());
+      assertThat(transcodeExecutor.runningExecutionTarget(session.getSessionId(), "480p"))
+          .contains(NVENC_WORKER);
+    }
+
+    @Test
+    @DisplayName(
+        "Should choose the software backend for every variant when the hardware worker has no free"
+            + " job slot")
+    void shouldChooseTheSoftwareBackendForEveryVariantWhenTheHardwareWorkerHasNoFreeJobSlot() {
+      useAnHevcSourceThatTheLadderEncodes();
+      useWorkers(Map.entry(NVENC_WORKER, h264Nvenc()), Map.entry(H264_WORKER, libx264()));
+      transcodeExecutor.limitJobSlots(NVENC_WORKER, 0);
+
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(session.getVariantEncoders().values())
+          .extracting(VariantEncoder::encoder)
+          .containsOnly(libx264());
+      assertThat(transcodeExecutor.runningExecutionTarget(session.getSessionId(), "480p"))
+          .contains(H264_WORKER);
+    }
+
+    @Test
+    @DisplayName(
+        "Should choose the software backend that lists 10 bits when the hardware backend of the"
+            + " codec family lacks it")
+    void shouldChooseTheSoftwareBackendThatListsTenBitsWhenTheHardwareBackendLacksIt() {
+      var tenBit = libsvtav1().withWorkerFeatures(Set.of(VideoEncodeFeature.TEN_BIT));
+      useWorkers(Map.entry(NVENC_WORKER, av1Nvenc()), Map.entry(AV1_WORKER, tenBit));
+      probeResults.setDefaultProbe(
+          hevcMain10Probe(
+              new VideoDynamicRange(
+                  CompatibleBase.SDR, Presence.ABSENT, new DolbyVision.Absent())));
+
+      var session = createSession(seedMediaFile().getId(), av1AndH264Declaration());
+
+      assertThat(session.getTranscodeDecision().videoEncodeFormat())
+          .isEqualTo(EncodeFormat.SDR_10_BIT);
+      assertThat(session.getVariantEncoders().values())
+          .extracting(VariantEncoder::encoder)
+          .containsOnly(tenBit);
+    }
+
+    @Test
+    @DisplayName(
+        "Should choose the preset that a ServerAdmin set for every variant when a stream session"
+            + " starts")
+    void shouldChooseThePresetThatAServerAdminSetForEveryVariantWhenAStreamSessionStarts() {
+      useAnHevcSourceThatTheLadderEncodes();
+      accepted(serverSettings.changeEncoderPreset(serverAdmin, "MEDIUM"));
+
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(session.getVariantEncoders().values())
+          .isNotEmpty()
+          .extracting(VariantEncoder::preset)
+          .containsOnly(EncoderPreset.MEDIUM);
+      assertThat(transcodeExecutor.getStartedRequests())
+          .extracting(TranscodeRequest::encoderPreset)
+          .containsOnly(Optional.of(EncoderPreset.MEDIUM));
+    }
+
+    // ADR 0098: Automatic runs libx264 at faster, libx265 at veryfast and libsvtav1 at fast.
+    @ParameterizedTest
+    @MethodSource("automaticPresets")
+    @DisplayName(
+        "Should choose the Automatic preset of the decision's codec family for every variant when a"
+            + " stream session starts")
+    void shouldChooseTheAutomaticPresetOfTheDecisionsCodecFamilyForEveryVariantWhenASessionStarts(
+        AutomaticPreset automatic) {
+      transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, automatic.encoders());
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder()
+              .framerate(OptionalDouble.of(23.976))
+              .videoCodec(automatic.sourceCodec())
+              .bitrate(8_000_000L)
+              .build());
+
+      var session = createSession(seedMediaFile().getId(), automatic.declaration());
+
+      assertThat(session.getTranscodeDecision().videoCodecFamily())
+          .isEqualTo(automatic.codecFamily());
+      assertThat(session.getVariantEncoders().values())
+          .isNotEmpty()
+          .extracting(VariantEncoder::preset)
+          .containsOnly(automatic.preset());
+      assertThat(transcodeExecutor.getStartedRequests())
+          .first()
+          .extracting(TranscodeRequest::encoderPreset)
+          .isEqualTo(Optional.of(automatic.preset()));
+    }
+
+    static Stream<AutomaticPreset> automaticPresets() {
+      return Stream.of(
+          AutomaticPreset.builder()
+              .codecFamily("h264")
+              .sourceCodec("hevc")
+              .declaration(declarationBuilderFor(H264).build())
+              .encoders(List.of(libx264()))
+              .preset(EncoderPreset.FASTER)
+              .build(),
+          AutomaticPreset.builder()
+              .codecFamily("hevc")
+              .sourceCodec("h264")
+              .declaration(declarationBuilderFor(HEVC).build())
+              .encoders(List.of(libx264(), libx265()))
+              .preset(EncoderPreset.VERYFAST)
+              .build(),
+          AutomaticPreset.builder()
+              .codecFamily("av1")
+              .sourceCodec("hevc")
+              .declaration(declarationBuilderFor(AV1).build())
+              .encoders(List.of(libsvtav1()))
+              .preset(EncoderPreset.FAST)
+              .build());
+    }
+
+    @Builder
+    record AutomaticPreset(
+        String codecFamily,
+        String sourceCodec,
+        ClientCapabilityDeclaration declaration,
+        List<WorkerVerifiedEncoder> encoders,
+        EncoderPreset preset) {
+
+      @Override
+      public String toString() {
+        return codecFamily;
+      }
+    }
+
+    @Test
+    @DisplayName("Should choose no encoder when the stream session copies the video")
+    void shouldChooseNoEncoderWhenTheStreamSessionCopiesTheVideo() {
+      useWorkers(Map.entry(H264_WORKER, libx264()));
+
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+      assertThat(session.getVariantEncoders()).isEmpty();
+      assertThat(transcodeExecutor.getStartedRequests())
+          .singleElement()
+          .extracting(TranscodeRequest::pinnedEncoder, TranscodeRequest::encoderPreset)
+          .containsExactly(Optional.empty(), Optional.empty());
+    }
+
+    private void useAnHevcSourceThatTheLadderEncodes() {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder()
+              .framerate(OptionalDouble.of(23.976))
+              .videoCodec("hevc")
+              .bitrate(8_000_000L)
+              .build());
+    }
+
+    // The workers in failover order, each with the one encoder that it advertises.
+    @SafeVarargs
+    private void useWorkers(Map.Entry<ExecutionTargetId, WorkerVerifiedEncoder>... workers) {
+      for (var worker : workers) {
+        transcodeExecutor.setTargetEncoders(worker.getKey(), List.of(worker.getValue()));
+      }
+
+      transcodeExecutor.setExecutionTargets(Stream.of(workers).map(Map.Entry::getKey).toList());
+    }
+  }
+
   @BeforeEach
   void setUp() {
     mediaFileRepository = new FakeMediaFileRepository();
@@ -3711,6 +3958,9 @@ class HlsStreamingServiceTest {
     authorityGate = new FakePlaybackAuthorityGate();
     runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
     meters = new SimpleMeterRegistry();
+    serverSettings =
+        new ServerSettingsService(
+            new FakeAuthorizationService(serverAdmin), new FakeServerSettingsRepository());
     service = serviceWith(transcodeExecutor, runtimeRegistry);
   }
 
@@ -3755,6 +4005,7 @@ class HlsStreamingServiceTest {
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
+        .serverSettings(serverSettings)
         .sessionMedia(
             new SessionMediaChooser(
                 (profileId, file) -> languagePreferences.languagePreferenceFor(profileId, file),
@@ -8209,7 +8460,9 @@ class HlsStreamingServiceTest {
     assertThat(stored.getHandle()).isPresent();
     assertThat(created.getHandle()).isEqualTo(stored.getHandle());
     assertThat(stored.getCurrentSegment()).isEqualTo(created.getCurrentSegment());
-    assertThat(stored.getPinnedEncoder(StreamSession.defaultVariant())).contains(libx264());
+    assertThat(stored.getVariantEncoder(StreamSession.defaultVariant()))
+        .map(VariantEncoder::encoder)
+        .contains(libx264());
   }
 
   @Test
@@ -8267,15 +8520,10 @@ class HlsStreamingServiceTest {
             .options(source.getOptions())
             .createdAt(source.getCreatedAt())
             .variants(source.getVariants())
+            .variantEncoders(source.getVariantEncoders())
             .build();
     copy.setCurrentSegment(source.getCurrentSegment());
-    source
-        .getVariantHandles()
-        .forEach(
-            (label, handle) -> {
-              copy.setVariantHandle(label, handle);
-              source.getPinnedEncoder(label).ifPresent(encoder -> copy.pinEncoder(label, encoder));
-            });
+    source.getVariantHandles().forEach(copy::setVariantHandle);
     return copy;
   }
 
@@ -9039,6 +9287,14 @@ class HlsStreamingServiceTest {
     assertThat(session.getTranscodeDecision().videoEncodeFormat())
         .isEqualTo(EncodeFormat.SDR_8_BIT);
     assertThat(session.getTranscodeDecision().softwareEncoder()).isTrue();
+    assertThat(session.getVariantEncoders().values())
+        .isNotEmpty()
+        .extracting(VariantEncoder::encoder)
+        .containsOnly(libsvtav1());
+    assertThat(transcodeExecutor.getStartedRequests())
+        .first()
+        .extracting(TranscodeRequest::pinnedEncoder)
+        .isEqualTo(Optional.of(libsvtav1()));
   }
 
   // The decision after the stop reads the freed worker's encoders again, and the hardware encoder

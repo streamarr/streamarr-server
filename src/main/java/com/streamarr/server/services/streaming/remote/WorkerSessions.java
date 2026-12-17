@@ -319,6 +319,15 @@ public final class WorkerSessions
     return placement.encoders(sourceNamespaceId, scope);
   }
 
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  public synchronized EncoderInventory encoders(
+      UUID sourceNamespaceId,
+      @NonNull EncoderInventory.Scope scope,
+      @NonNull com.streamarr.transcode.v1.TranscodeDecision decision) {
+    requireStarted();
+    return placement.encoders(sourceNamespaceId, scope, decision);
+  }
+
   /** Whether a connected worker can read the source namespace and probe at the version. */
   public synchronized boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
     requireStarted();

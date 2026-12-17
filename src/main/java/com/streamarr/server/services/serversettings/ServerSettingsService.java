@@ -44,8 +44,8 @@ public class ServerSettingsService {
   }
 
   /**
-   * The preset a new variant of this video codec family runs. Dispatch reads the setting for the
-   * system, not for a caller, so this read is not authorized.
+   * The preset that the variants of a new stream session in this video codec family run. The stream
+   * session reads the setting for the system, not for a caller, so this read is not authorized.
    */
   public EncoderPreset resolveEncoderPreset(@NonNull String videoCodecFamily) {
     return storedSettings().getEncoderPreset().resolveFor(videoCodecFamily);

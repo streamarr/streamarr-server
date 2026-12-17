@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.properties.StreamingProperties;
 import java.util.Optional;
@@ -40,7 +41,9 @@ final class VariantDispatcher {
   }
 
   static VariantRequirements requirements(StreamSession session, String label) {
-    return new VariantRequirements(session.getTranscodeDecision(), session.getPinnedEncoder(label));
+    return new VariantRequirements(
+        session.getTranscodeDecision(),
+        session.getVariantEncoder(label).map(VariantEncoder::encoder));
   }
 
   Set<ExecutionTargetId> targets(VariantMedia media) {

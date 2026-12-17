@@ -13,7 +13,6 @@ import com.streamarr.server.exceptions.TranscodeLimitReachedException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
-import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
@@ -60,7 +59,6 @@ public class ProducerLifecycleService {
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
       MutexFactory<UUID> sessionMutex,
-      ServerSettingsService serverSettings,
       @NonNull ApplicationEventPublisher eventPublisher,
       @NonNull SeekPriority seekPriority,
       Clock clock) {
@@ -70,10 +68,7 @@ public class ProducerLifecycleService {
     this.seekPriority = seekPriority;
     this.clock = clock == null ? Clock.systemUTC() : clock;
     this.media = new VariantMedia.Source(segmentStore, properties, seekPriority);
-    var requests =
-        new VariantJobRequests(
-            session -> MediaSegmentTimelines.of(session, properties),
-            decision -> serverSettings.resolveEncoderPreset(decision.videoCodecFamily()));
+    var requests = new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
     this.dispatch =
         VariantDispatcher.builder()
             .executor(transcodeExecutor)
