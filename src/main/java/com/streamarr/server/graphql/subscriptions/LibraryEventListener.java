@@ -41,20 +41,20 @@ public class LibraryEventListener {
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void onLibraryAdded(LibraryAddedEvent event) {
-    publishAddition(event.libraryId());
+    publishLibraryAdded(event.libraryId());
   }
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void onLibraryRemoved(LibraryRemovedEvent event) {
-    publishRemoval(event.libraryId());
+    publishLibraryRemoved(event.libraryId());
   }
 
-  void publishAddition(UUID libraryId) {
+  void publishLibraryAdded(UUID libraryId) {
     var additions = broadcasters.getAdditions();
     publish(additions, () -> currentLibrary(libraryId).ifPresent(additions::broadcast));
   }
 
-  void publishRemoval(UUID libraryId) {
+  void publishLibraryRemoved(UUID libraryId) {
     var removedLibraries = broadcasters.getRemovedLibraries();
     publish(removedLibraries, () -> removedLibraries.broadcast(new RemovedLibrary(libraryId)));
   }
