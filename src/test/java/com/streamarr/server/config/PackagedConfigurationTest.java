@@ -169,6 +169,22 @@ class PackagedConfigurationTest {
   }
 
   @Test
+  @DisplayName("Should switch Docker to its classic image store when Pack builds an image")
+  void shouldSwitchDockerToItsClassicImageStoreWhenPackBuildsAnImage() throws IOException {
+    var action = yaml(".github/actions/pack-build/action.yml");
+    var steps = listOfMaps(map(action.get("runs")).get("steps"));
+    var switchStep = stepNamed(steps, "Use Docker's classic image store");
+
+    assertThat(steps.stream().map(step -> step.get("name")).toList())
+        .startsWith("Use Docker's classic image store", "Install pack CLI", "Build with pack CLI");
+    assertThat(switchStep.get("run").toString().strip())
+        .isEqualTo("\"${ACTION_PATH}/use-classic-image-store.sh\" /etc/docker/daemon.json");
+    assertThat(map(switchStep.get("env")))
+        .containsEntry("ACTION_PATH", "${{ github.action_path }}");
+    assertThat(Path.of(".github/actions/pack-build/use-classic-image-store.sh")).isExecutable();
+  }
+
+  @Test
   @DisplayName("Should rebuild package images when Maven or wrapper inputs change")
   void shouldRebuildPackageImagesWhenMavenOrWrapperInputsChange() throws IOException {
     var workflow = yaml(".github/workflows/ci.yml");
@@ -273,8 +289,8 @@ class PackagedConfigurationTest {
     assertThat(packageImage).containsEntry("runs-on", "${{ matrix.runner }}");
     assertThat(architectures)
         .containsExactlyInAnyOrder(
-            Map.of("architecture", "amd64", "runner", "ubuntu-24.04"),
-            Map.of("architecture", "arm64", "runner", "ubuntu-24.04-arm"));
+            Map.of("architecture", "amd64", "runner", "ubuntu-26.04"),
+            Map.of("architecture", "arm64", "runner", "ubuntu-26.04-arm"));
     assertThat(map(packStep.get("with")))
         .containsEntry("image-version", "${{ needs.changes.outputs.version }}");
     assertThat(steps.stream().map(step -> step.get("name")).toList())
@@ -370,8 +386,8 @@ class PackagedConfigurationTest {
     assertThat(buildReleaseImages).containsEntry("runs-on", "${{ matrix.runner }}");
     assertThat(architectures)
         .containsExactlyInAnyOrder(
-            Map.of("architecture", "amd64", "runner", "ubuntu-24.04"),
-            Map.of("architecture", "arm64", "runner", "ubuntu-24.04-arm"));
+            Map.of("architecture", "amd64", "runner", "ubuntu-26.04"),
+            Map.of("architecture", "arm64", "runner", "ubuntu-26.04-arm"));
     assertThat(map(buildStep.get("with")))
         .containsEntry("image-version", "${{ needs.validate_release.outputs.version }}");
     var setup = stepNamed(listOfMaps(buildReleaseImages.get("steps")), "Set up JDK 25");

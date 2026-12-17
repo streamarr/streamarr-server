@@ -13,7 +13,6 @@ jobs:
       github.event.issue.pull_request
       && github.event.comment.body == '/deploy-preview'
       && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
-    # Pack cannot read base layers from Docker's containerd image store, which ubuntu-26.04 uses.
     runs-on: ubuntu-26.04
     permissions:
       contents: read

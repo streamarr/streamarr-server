@@ -13,6 +13,13 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Use Docker's classic image store
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        "${ACTION_PATH}/use-classic-image-store.sh" /etc/docker/daemon.json
+
     - name: Install pack CLI
       uses: buildpacks/github-actions/setup-pack@7078125d8e32d4e192e8d06eefc2fc3a76eb16ad # v6.2.5
 
