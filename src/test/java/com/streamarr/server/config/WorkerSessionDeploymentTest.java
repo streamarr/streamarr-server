@@ -103,6 +103,36 @@ class WorkerSessionDeploymentTest {
 
   @Test
   @DisplayName(
+      "Should mount the token signing key at the server's config tree when Kubernetes starts the"
+          + " server")
+  void shouldMountTokenSigningKeyAtServersConfigTreeWhenKubernetesStartsServer()
+      throws IOException {
+    var pod = kubernetesDeployments().get("streamarr-server").at("/spec/template/spec");
+    var configTree = importedConfigTree();
+
+    var mount =
+        pod.at("/containers/0/volumeMounts").values().stream()
+            .filter(candidate -> configTree.equals(Path.of(candidate.path("mountPath").asString())))
+            .findFirst()
+            .orElseThrow();
+    var secret =
+        pod.path("volumes").values().stream()
+            .filter(candidate -> candidate.path("name").equals(mount.required("name")))
+            .findFirst()
+            .orElseThrow()
+            .path("secret");
+
+    var items = secret.path("items").values();
+    var defaultMode = secret.path("defaultMode").asInt(Integer.parseInt("644", 8));
+    assertThat(items.stream().map(item -> item.path("path").asString()))
+        .containsExactly("AUTH_TOKEN_SIGNING_KEY");
+    assertThat(items.stream().map(item -> item.path("mode").asInt(defaultMode)))
+        .allSatisfy(
+            mode -> assertThat(mode & Integer.parseInt("7", 8)).as("other users' access").isZero());
+  }
+
+  @Test
+  @DisplayName(
       "Should delegate transport protection when Kubernetes workers connect through the Service")
   void shouldDelegateTransportProtectionWhenKubernetesWorkersConnectThroughService()
       throws IOException {
@@ -153,6 +183,15 @@ class WorkerSessionDeploymentTest {
   private Map<String, String> composeEnvironment(JsonNode service) {
     return service.path("environment").properties().stream()
         .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().asString()));
+  }
+
+  private Path importedConfigTree() throws IOException {
+    var application =
+        new ObjectMapper()
+            .valueToTree(
+                new Yaml().load(Files.readString(Path.of("src/main/resources/application.yml"))));
+    var location = application.at("/spring/config/import").asString();
+    return Path.of(location.substring("optional:configtree:".length()));
   }
 
   private Map<String, JsonNode> kubernetesDeployments() throws IOException {

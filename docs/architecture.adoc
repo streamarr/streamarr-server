@@ -406,18 +406,23 @@ so no CORS configuration exists and none should be added (recorded as a rejected
 ADR 0016).
 
 Tokens are signed with an EC P-256 key (`AUTH_TOKEN_SIGNING_KEY`, base64 PKCS#8; generate with
-`openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -outform DER |
-base64`). Only the media server holds the private key; verifiers need public keys only, chosen
-by the RFC 7638 thumbprint each token carries as `kid`. Rotation is two-phase so an HTTP cache
+`openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt
+-outform DER | openssl base64 -A`). Only the media server holds the private key; verifiers need
+public keys only, chosen by the RFC 7638 thumbprint each token carries as `kid`. [[token-signing-key-rotation]]Rotation is two-phase so an HTTP cache
 can never hide the incoming key: first add the new public key (base64 SPKI) to
 `AUTH_TOKEN_VERIFICATION_KEYS` and restart -- it is prepublished in JWKS while the old key
 keeps signing; then, after at least the JWKS `Cache-Control` window (5 minutes), configure the
 new private key, replace the prepublished entry with the old public key, and restart --
 outstanding tokens keep verifying until they expire. Skipping the prepublish wait risks
 verifiers behind a shared cache rejecting newly signed tokens for up to the cache window,
-because a refetch on unknown `kid` can be answered with the cached pre-rotation key set. A
-blank signing key generates an ephemeral key pair at startup (tokens die on restart; sessions
-recover through refresh).
+because a refetch on unknown `kid` can be answered with the cached pre-rotation key set.
+
+The server imports the key from a Spring Boot config tree at `/etc/streamarr/secrets/`: a mounted
+file named `AUTH_TOKEN_SIGNING_KEY` holds it, and the environment variable of the same name
+overrides the file. Docker Compose creates the file on first start, and the Kubernetes manifest
+mounts it from a Secret, so tokens stay valid across restarts. Outside the `dev` profile the
+server refuses to start without a key. The `dev` profile generates an ephemeral key pair instead
+(tokens die on restart; sessions recover through refresh).
 
 ES256 exists because of the transcode split: horizontally scaled transcode workers running
 FFmpeg are the most exposed tier and must never hold a token-minting secret. Signature

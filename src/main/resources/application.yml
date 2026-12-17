@@ -1,4 +1,8 @@
 spring:
+  # Deployments mount the token signing key here as a file named AUTH_TOKEN_SIGNING_KEY. The
+  # variable of the same name still wins: the environment outranks the config tree.
+  config:
+    import: optional:configtree:/etc/streamarr/secrets/
   # The OpenTelemetry starter owns the OpenTelemetry SDK: spans and logs. Spring Boot's own SDK
   # would compete with it for the OpenTelemetry bean. Spring Boot's OpenTelemetry module stays on
   # the classpath only for its OTLP meter registry.

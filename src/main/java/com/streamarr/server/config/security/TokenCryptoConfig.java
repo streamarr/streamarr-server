@@ -30,10 +30,12 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.bouncycastle.jce.ECNamedCurveTable;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
@@ -42,26 +44,36 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.util.StringUtils;
 
 /**
  * ES256 token crypto: only the media server holds the private key, and each key's RFC 7638
  * thumbprint is its kid. Signing-key rotation is two-phase; see the runbook in architecture.adoc.
+ * Only the dev profile starts without a key: the key it generates dies with the process.
  */
 @Slf4j
 @Configuration
 public class TokenCryptoConfig {
 
   @Bean
+  @Profile("!dev")
   public TokenSigningKeys tokenSigningKeys(AuthTokenProperties properties) {
-    var signingKey = loadOrGenerateSigningKey(properties.signingKey());
+    var signingKey =
+        configuredSigningKey(properties)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "AUTH_TOKEN_SIGNING_KEY is not set. Mount the token signing key file or"
+                            + " set the variable; only the dev profile generates a key."));
+    return signingKeys(signingKey, properties);
+  }
 
-    var verificationKeys = new ArrayList<JWK>();
-    verificationKeys.add(signingKey.toPublicJWK());
-    for (var retired : retiredKeys(properties)) {
-      verificationKeys.add(retiredPublicKey(retired));
-    }
-
-    return new TokenSigningKeys(signingKey, new JWKSet(verificationKeys));
+  @Bean
+  @Profile("dev")
+  TokenSigningKeys developmentTokenSigningKeys(AuthTokenProperties properties) {
+    var signingKey =
+        configuredSigningKey(properties).orElseGet(TokenCryptoConfig::generateDevelopmentKey);
+    return signingKeys(signingKey, properties);
   }
 
   @Bean
@@ -103,15 +115,23 @@ public class TokenCryptoConfig {
     return decoder;
   }
 
-  private ECKey loadOrGenerateSigningKey(String configured) {
-    if (configured == null || configured.isBlank()) {
-      log.warn(
-          "AUTH_TOKEN_SIGNING_KEY is not set; generated an ephemeral signing key pair. Outstanding"
-              + " access and playback tokens are invalidated on restart; sessions recover through"
-              + " refresh.");
-      return generateEphemeralKey();
+  private static TokenSigningKeys signingKeys(ECKey signingKey, AuthTokenProperties properties) {
+    var verificationKeys = new ArrayList<JWK>();
+    verificationKeys.add(signingKey.toPublicJWK());
+    for (var retired : retiredKeys(properties)) {
+      verificationKeys.add(retiredPublicKey(retired));
     }
 
+    return new TokenSigningKeys(signingKey, new JWKSet(verificationKeys));
+  }
+
+  private static Optional<ECKey> configuredSigningKey(AuthTokenProperties properties) {
+    return Optional.ofNullable(properties.signingKey())
+        .filter(StringUtils::hasText)
+        .map(TokenCryptoConfig::parseSigningKey);
+  }
+
+  private static ECKey parseSigningKey(String configured) {
     var privateKey = parsePrivateKey(decode(configured, "AUTH_TOKEN_SIGNING_KEY"));
     requireP256(privateKey.getParams(), "AUTH_TOKEN_SIGNING_KEY");
 
@@ -127,7 +147,11 @@ public class TokenCryptoConfig {
     }
   }
 
-  private ECKey generateEphemeralKey() {
+  private static ECKey generateDevelopmentKey() {
+    log.warn(
+        "AUTH_TOKEN_SIGNING_KEY is not set; the dev profile generated an ephemeral signing key"
+            + " pair. Outstanding access and playback tokens are invalidated on restart; sessions"
+            + " recover through refresh.");
     try {
       return new ECKeyGenerator(Curve.P_256)
           .keyUse(KeyUse.SIGNATURE)

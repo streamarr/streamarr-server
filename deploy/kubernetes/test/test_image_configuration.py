@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import shlex
 import subprocess
@@ -220,6 +221,7 @@ services:
     depends_on:
       postgres: !reset null
       prometheus: !reset null
+      prepare-signing-key: !reset null
 """)
             environment = docker_environment(
                 STREAMARR_MEDIA_PATH=directory, STREAMARR_DATA_PATH="",
@@ -236,6 +238,75 @@ services:
                     cwd=REPOSITORY, env=environment, capture_output=True, text=True, timeout=90, check=False,
                 )
                 self.assertEqual(result.returncode, 0, "The isolated first write failed")
+            finally:
+                subprocess.run([*compose, "down", "--volumes"], cwd=REPOSITORY, env=environment,
+                               capture_output=True, timeout=30, check=True)
+
+    def test_compose_passes_token_key_settings_to_the_server_only_when_set(self):
+        names = ("AUTH_TOKEN_SIGNING_KEY", "AUTH_TOKEN_VERIFICATION_KEYS")
+        configured = {name: uuid4().hex for name in names}
+        for variables in (configured, {}):
+            with self.subTest(configured=bool(variables)):
+                result = compose_config_with_example_environment(variables)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                services = json.loads(result.stdout)["services"]
+                for service, settings in services.items():
+                    environment = settings.get("environment") or {}
+                    for name in names:
+                        expected = variables.get(name) if service == "streamarr-server" else None
+                        self.assertEqual(environment.get(name), expected, f"{service} {name}")
+
+    def test_compose_creates_the_signing_key_once_where_the_server_reads_it(self):
+        config_tree = re.search(r"optional:configtree:(\S+)",
+                                (REPOSITORY / "src/main/resources/application.yml").read_text()).group(1)
+        with tempfile.TemporaryDirectory(prefix="streamarr-signing-key-") as directory:
+            root = Path(directory)
+            override = root / "probe.yml"
+            override.write_text("""\
+services:
+  streamarr-server:
+    depends_on:
+      postgres: !reset null
+      prometheus: !reset null
+""")
+            # The server image adds the JVM and the application to this run image, which supplies
+            # the Bash and OpenSSL that create the key.
+            environment = docker_environment(
+                STREAMARR_MEDIA_PATH=directory, STREAMARR_DATA_PATH="",
+                STREAMARR_SERVER_IMAGE="paketobuildpacks/ubuntu-noble-run:0.0.177@sha256:"
+                                       "c78684132265317344c0813c18dd7a7b0563a23560c8e0c57b1df14009d8b35f",
+            )
+            compose = ["docker", "compose", "-p", root.name, "-f", "docker-compose.yml",
+                       "-f", str(override), "--env-file", "worker-image.env", "--env-file", ".env.example"]
+            key_file = config_tree + "AUTH_TOKEN_SIGNING_KEY"
+
+            def run(*arguments):
+                return subprocess.run([*compose, "run", "--rm", "-T", *arguments], cwd=REPOSITORY,
+                                      env=environment, capture_output=True, text=True, timeout=90, check=False)
+
+            def as_server(script):
+                return run("--user", "1002:1001", "--entrypoint", "bash", "streamarr-server",
+                           "-euo", "pipefail", "-c", script, "key", key_file)
+
+            read_key = ('base64 -d "$1" | openssl pkcs8 -inform DER -nocrypt | openssl pkey -noout -text'
+                        ' | grep "NIST CURVE: P-256" >/dev/null; sha256sum "$1"')
+            try:
+                created = as_server(read_key)
+                self.assertEqual(created.returncode, 0, created.stderr)
+
+                rerun = run("prepare-signing-key")
+                self.assertEqual(rerun.returncode, 0, rerun.stderr)
+                kept = as_server(read_key)
+                self.assertEqual(kept.returncode, 0, kept.stderr)
+                self.assertEqual(kept.stdout, created.stdout, "A later start replaced the signing key")
+
+                blanked = run("--entrypoint", "bash", "prepare-signing-key",
+                              "-c", ": > /token-signing-key/AUTH_TOKEN_SIGNING_KEY")
+                self.assertEqual(blanked.returncode, 0, blanked.stderr)
+                rerun = run("prepare-signing-key")
+                self.assertEqual(rerun.returncode, 0, rerun.stderr)
+                still_blank = as_server('[[ -e $1 && ! -s $1 ]]')
+                self.assertEqual(still_blank.returncode, 0, "A later start replaced a blank signing key")
             finally:
                 subprocess.run([*compose, "down", "--volumes"], cwd=REPOSITORY, env=environment,
                                capture_output=True, timeout=30, check=True)
