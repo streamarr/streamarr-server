@@ -304,11 +304,10 @@ class ProfileSharingServiceTest {
       "Should require reauthentication when ending a share administratively with stale credentials")
   void shouldRequireReauthenticationWhenAdministrativelyEndCeremonyIsStale() {
     var active = activeShare();
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.AdministrativelyEndProfileShare
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : allowed());
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.AdministrativelyEndProfileShare
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : allowed());
 
     assertThat(
             rejectionOf(
@@ -322,11 +321,10 @@ class ProfileSharingServiceTest {
     var active = activeShare();
     var identity = identity();
     var shareId = active.getId();
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.EndProfileShare
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : allowed());
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.EndProfileShare
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : allowed());
 
     assertThatThrownBy(() -> service.endProfileShare(identity, shareId))
         .isInstanceOf(AuthorizationUnavailableException.class);
@@ -336,11 +334,10 @@ class ProfileSharingServiceTest {
   @DisplayName("Should answer the membership refusal when a viewer ends a structural share")
   void shouldAnswerMembershipRefusalWhenViewerEndsStructuralShare() {
     var structural = shares.share(profile.getId(), household.getId(), true);
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.EndProfileShare
-                ? new Decision.Denied<>(Decision.DenialReason.POLICY)
-                : allowed());
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.EndProfileShare
+            ? new Decision.Denied<>(Decision.DenialReason.POLICY)
+            : allowed());
 
     assertThat(rejectionOf(service.endProfileShare(identity(), structural.getId())))
         .isInstanceOf(ShareRejections.StructuralShareCannotEnd.class);

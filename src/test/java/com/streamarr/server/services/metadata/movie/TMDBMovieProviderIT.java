@@ -782,16 +782,14 @@ class TMDBMovieProviderIT {
 
     assertThat(result.imageSources()).hasSize(2);
     assertThat(result.imageSources())
-        .anyMatch(
-            s ->
-                s instanceof TmdbImageSource t
-                    && t.imageType() == ImageType.POSTER
-                    && "/oYuLEt3zVCKq57qu2F8dT7NIa6f.jpg".equals(t.pathFragment()))
-        .anyMatch(
-            s ->
-                s instanceof TmdbImageSource t
-                    && t.imageType() == ImageType.BACKDROP
-                    && "/s3TBrRGB1iav7gFOCNx3H31MoES.jpg".equals(t.pathFragment()));
+        .anyMatch(s ->
+            s instanceof TmdbImageSource t
+                && t.imageType() == ImageType.POSTER
+                && "/oYuLEt3zVCKq57qu2F8dT7NIa6f.jpg".equals(t.pathFragment()))
+        .anyMatch(s ->
+            s instanceof TmdbImageSource t
+                && t.imageType() == ImageType.BACKDROP
+                && "/s3TBrRGB1iav7gFOCNx3H31MoES.jpg".equals(t.pathFragment()));
   }
 
   // --- Helpers ---

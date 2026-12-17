@@ -35,9 +35,8 @@ public record EncodedVideoOutput(
     /** An encode runs at the probed frame rate, so a source without one has no planned output. */
     public EncodedVideoOutputBuilder probedFrameRate(@NonNull Optional<Fraction> probedFrameRate) {
       return frameRate(
-          probedFrameRate.orElseThrow(
-              () ->
-                  new UnsupportedVideoEncodeException("An encode needs the source's frame rate")));
+          probedFrameRate.orElseThrow(() ->
+              new UnsupportedVideoEncodeException("An encode needs the source's frame rate")));
     }
   }
 

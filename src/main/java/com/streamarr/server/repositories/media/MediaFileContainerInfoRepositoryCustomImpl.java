@@ -84,9 +84,8 @@ public class MediaFileContainerInfoRepositoryCustomImpl
     }
 
     if (requestedInputs(publication.mediaFileId())
-        .filter(
-            inputs ->
-                !inputs.equals(new ProbeInputs(publication.snapshot(), publication.probeVersion())))
+        .filter(inputs ->
+            !inputs.equals(new ProbeInputs(publication.snapshot(), publication.probeVersion())))
         .isPresent()) {
       return false;
     }
@@ -108,10 +107,9 @@ public class MediaFileContainerInfoRepositoryCustomImpl
     scannedStreamEndRows.replaceWith(publication);
     publication
         .streamMeasurements()
-        .ifPresent(
-            measured ->
-                measurementRows.replace(
-                    publication.mediaFileId(), snapshotMatches(publication.snapshot()), measured));
+        .ifPresent(measured ->
+            measurementRows.replace(
+                publication.mediaFileId(), snapshotMatches(publication.snapshot()), measured));
     return true;
   }
 
@@ -192,10 +190,8 @@ public class MediaFileContainerInfoRepositoryCustomImpl
         .from(MEDIA_FILE_CONTAINER_INFO)
         .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(mediaFileId))
         .and(needsPacketScan())
-        .fetchOptional(
-            row ->
-                inputs(
-                    row.value1(), Instant.ofEpochSecond(row.value2(), row.value3()), row.value4()));
+        .fetchOptional(row ->
+            inputs(row.value1(), Instant.ofEpochSecond(row.value2(), row.value3()), row.value4()));
   }
 
   private static Condition needsPacketScan() {
@@ -395,9 +391,8 @@ public class MediaFileContainerInfoRepositoryCustomImpl
     }
 
     var knowledge = new LinkedHashMap<UUID, ChapterKnowledge>();
-    statuses.forEach(
-        (mediaFileId, status) ->
-            knowledge.put(mediaFileId, toChapterKnowledge(status, chapters.get(mediaFileId))));
+    statuses.forEach((mediaFileId, status) ->
+        knowledge.put(mediaFileId, toChapterKnowledge(status, chapters.get(mediaFileId))));
     return knowledge;
   }
 
@@ -692,10 +687,8 @@ public class MediaFileContainerInfoRepositoryCustomImpl
       dsl.batchInsert(toChapterRows(mediaFileId, chapters)).execute();
     }
 
-    measurements.ifPresent(
-        measured ->
-            measurementRows.replace(
-                mediaFileId, snapshotMatches(publication.snapshot()), measured));
+    measurements.ifPresent(measured ->
+        measurementRows.replace(mediaFileId, snapshotMatches(publication.snapshot()), measured));
   }
 
   // Scanned positions outlive a new probe of the unchanged source until its own scan stores new
@@ -726,10 +719,9 @@ public class MediaFileContainerInfoRepositoryCustomImpl
             MEDIA_FILE_KEYFRAME_POSITIONS.STREAM_INDEX.eq(
                 success.chosenVideoStream().get().streamIndex()))
         .fetchOptional()
-        .filter(
-            row ->
-                ProbeVersion.isOnCurrentKeyframeTimeline(
-                    row.get(MEDIA_FILE_CONTAINER_INFO.PROBE_VERSION)))
+        .filter(row ->
+            ProbeVersion.isOnCurrentKeyframeTimeline(
+                row.get(MEDIA_FILE_CONTAINER_INFO.PROBE_VERSION)))
         .flatMap(MediaFileContainerInfoRepositoryCustomImpl::decodablePositions);
   }
 

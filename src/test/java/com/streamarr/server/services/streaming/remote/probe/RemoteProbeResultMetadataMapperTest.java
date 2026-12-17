@@ -121,11 +121,10 @@ class RemoteProbeResultMetadataMapperTest {
 
     assertThat(stored.streamTitlesOmitted()).contains(true);
     assertThat(stored.streams())
-        .allSatisfy(
-            stream -> {
-              assertThat(stream.title()).isEmpty();
-              assertThat(stream.handlerName()).isEmpty();
-            });
+        .allSatisfy(stream -> {
+          assertThat(stream.title()).isEmpty();
+          assertThat(stream.handlerName()).isEmpty();
+        });
   }
 
   @Test
@@ -147,15 +146,14 @@ class RemoteProbeResultMetadataMapperTest {
 
     assertThat(stored.streamTitlesOmitted()).isEmpty();
     assertThat(stored.streams())
-        .allSatisfy(
-            stream -> {
-              assertThat(stream.endTime()).isEmpty();
-              assertThat(stream.masteringDisplay()).isEmpty();
-              assertThat(stream.contentLightLevel()).isEmpty();
-              assertThat(stream.title()).isEmpty();
-              assertThat(stream.handlerName()).isEmpty();
-              assertThat(stream.hearingImpaired()).isEmpty();
-            });
+        .allSatisfy(stream -> {
+          assertThat(stream.endTime()).isEmpty();
+          assertThat(stream.masteringDisplay()).isEmpty();
+          assertThat(stream.contentLightLevel()).isEmpty();
+          assertThat(stream.title()).isEmpty();
+          assertThat(stream.handlerName()).isEmpty();
+          assertThat(stream.hearingImpaired()).isEmpty();
+        });
   }
 
   private ProbeOutcome.Success success(ProbeAttemptReport report) {

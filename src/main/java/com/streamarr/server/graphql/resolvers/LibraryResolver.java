@@ -215,11 +215,10 @@ public class LibraryResolver {
     DataLoader<UUID, Counts> loader = dfe.getDataLoader("libraryItemCount");
     return loader
         .load(library.getId())
-        .thenApply(
-            counts ->
-                counts.alphabetIndex().stream()
-                    .map(m -> new AlphabetIndexDto(m.getLetter(), m.getItemCount()))
-                    .toList());
+        .thenApply(counts ->
+            counts.alphabetIndex().stream()
+                .map(m -> new AlphabetIndexDto(m.getLetter(), m.getItemCount()))
+                .toList());
   }
 
   /** LibraryAdministration reads its fields from the library itself. */

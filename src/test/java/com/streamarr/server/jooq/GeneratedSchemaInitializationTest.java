@@ -91,12 +91,10 @@ class GeneratedSchemaInitializationTest {
 
   private static boolean isInsideStaticInitializerOf(String className) {
     return StackWalker.getInstance()
-        .walk(
-            frames ->
-                frames.anyMatch(
-                    frame ->
-                        frame.getMethodName().equals("<clinit>")
-                            && frame.getClassName().equals(className)));
+        .walk(frames ->
+            frames.anyMatch(frame ->
+                frame.getMethodName().equals("<clinit>")
+                    && frame.getClassName().equals(className)));
   }
 
   private static void awaitWithinBound(CountDownLatch latch) {

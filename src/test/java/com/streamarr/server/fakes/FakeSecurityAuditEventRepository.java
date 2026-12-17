@@ -38,11 +38,9 @@ public class FakeSecurityAuditEventRepository implements SecurityAuditEventRepos
   public List<Row<SecurityAuditEventRecordView>> rowsBeyond(Seek seek) {
     return InMemoryKeyset.rowsBeyond(
         records.stream()
-            .map(
-                event ->
-                    new Row<>(
-                        event,
-                        new Position(new SortValue.OfInstant(event.occurredAt()), event.id())))
+            .map(event ->
+                new Row<>(
+                    event, new Position(new SortValue.OfInstant(event.occurredAt()), event.id())))
             .toList(),
         seek);
   }

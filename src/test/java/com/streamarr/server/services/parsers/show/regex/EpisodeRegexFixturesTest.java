@@ -18,13 +18,12 @@ class EpisodeRegexFixturesTest {
   Stream<DynamicTest> dynamicTestsForStandardEpisodeRegex() {
 
     return episodeRegexFixtures.getStandardRegexContainerList().stream()
-        .map(
-            regexContainer ->
-                DynamicTest.dynamicTest(
-                    "testing example: " + regexContainer.exampleMatch(),
-                    () -> {
-                      assertTrue(
-                          regexContainer.regex().matcher(regexContainer.exampleMatch()).matches());
-                    }));
+        .map(regexContainer ->
+            DynamicTest.dynamicTest(
+                "testing example: " + regexContainer.exampleMatch(),
+                () -> {
+                  assertTrue(
+                      regexContainer.regex().matcher(regexContainer.exampleMatch()).matches());
+                }));
   }
 }

@@ -77,10 +77,9 @@ class ComposeMetricsExportIT extends AbstractIntegrationTest {
   void shouldStoreTheServersMetersInPrometheusWhenItRunsWithTheComposeSettings() {
     await()
         .atMost(STORAGE_WAIT)
-        .untilAsserted(
-            () ->
-                assertThat(storedMetricNames())
-                    .contains("streamarr_probes_waiting", "hikaricp_connections_active"));
+        .untilAsserted(() ->
+            assertThat(storedMetricNames())
+                .contains("streamarr_probes_waiting", "hikaricp_connections_active"));
   }
 
   @Test

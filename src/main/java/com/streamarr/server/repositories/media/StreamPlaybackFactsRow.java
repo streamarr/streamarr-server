@@ -30,13 +30,12 @@ final class StreamPlaybackFactsRow {
     row.setRotationDegrees(nullable(stream.rotationDegrees()));
     stream
         .containerCropping()
-        .ifPresent(
-            crop -> {
-              row.setCropTop(crop.top());
-              row.setCropBottom(crop.bottom());
-              row.setCropLeft(crop.left());
-              row.setCropRight(crop.right());
-            });
+        .ifPresent(crop -> {
+          row.setCropTop(crop.top());
+          row.setCropBottom(crop.bottom());
+          row.setCropLeft(crop.left());
+          row.setCropRight(crop.right());
+        });
     row.setCodecString(stream.codecString().orElse(null));
     row.setSampleRateHz(nullable(stream.sampleRate()));
     row.setAudioProfile(stream.audioProfile().orElse(null));
@@ -132,11 +131,10 @@ final class StreamPlaybackFactsRow {
 
     present
         .rpuContentLightLevel()
-        .ifPresent(
-            level -> {
-              row.setRpuMaxContentLightLevel(level.maxContentLightLevel());
-              row.setRpuMaxFrameAverageLightLevel(level.maxFrameAverageLightLevel());
-            });
+        .ifPresent(level -> {
+          row.setRpuMaxContentLightLevel(level.maxContentLightLevel());
+          row.setRpuMaxFrameAverageLightLevel(level.maxFrameAverageLightLevel());
+        });
   }
 
   private static void setFirstRpuHeader(

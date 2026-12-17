@@ -261,13 +261,12 @@ class MutationContractTest {
   void shouldRequireUniqueMemberTypesWhenMutationErrorUnionsAreDeclared() {
     var duplicateMemberUnions =
         errorUnions(SCHEMA).stream()
-            .filter(
-                union ->
-                    union.getMemberTypes().stream()
-                            .map(type -> ((TypeName) type).getName())
-                            .distinct()
-                            .count()
-                        != union.getMemberTypes().size())
+            .filter(union ->
+                union.getMemberTypes().stream()
+                        .map(type -> ((TypeName) type).getName())
+                        .distinct()
+                        .count()
+                    != union.getMemberTypes().size())
             .map(UnionTypeDefinition::getName)
             .toList();
 
@@ -603,11 +602,11 @@ class MutationContractTest {
 
   private static String conformingPayloadDefinition() {
     return """
-        type ExamplePayload {
-          result: String
-          userErrors: [ExampleError!]!
-        }
-        """;
+    type ExamplePayload {
+      result: String
+      userErrors: [ExampleError!]!
+    }
+    """;
   }
 
   private static FieldDefinition fixtureMutation(TypeDefinitionRegistry fixture) {

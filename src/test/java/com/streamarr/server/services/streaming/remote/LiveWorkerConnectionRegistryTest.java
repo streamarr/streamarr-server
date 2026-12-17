@@ -198,12 +198,11 @@ class LiveWorkerConnectionRegistryTest {
     var listener =
         InProcessListener.serving(
             InProcessListener.defaultSessions()
-                .eventPublisher(
-                    event -> {
-                      if (event instanceof JobAttemptProgressedEvent) {
-                        wokenAtPublish.add(hasFired(wake.get()));
-                      }
-                    }));
+                .eventPublisher(event -> {
+                  if (event instanceof JobAttemptProgressedEvent) {
+                    wokenAtPublish.add(hasFired(wake.get()));
+                  }
+                }));
     var sessions = listener.sessions();
     wake.set(
         sessions
@@ -449,12 +448,11 @@ class LiveWorkerConnectionRegistryTest {
     var attempt = fromProto(job.getJobAttemptId());
     var publishing = new CountDownLatch(1);
     var release = new Semaphore(0);
-    store.publishNextAs(
-        () -> {
-          publishing.countDown();
-          release.acquireUninterruptibly();
-          return SegmentPublication.PUBLISHED;
-        });
+    store.publishNextAs(() -> {
+      publishing.countDown();
+      release.acquireUninterruptibly();
+      return SegmentPublication.PUBLISHED;
+    });
 
     try (var upload =
         BoundedTask.start(
@@ -499,11 +497,10 @@ class LiveWorkerConnectionRegistryTest {
 
     try (var sending = BoundedTask.start(() -> sessions.dispatchTo(target, job, Optional.empty()));
         var competing =
-            BoundedTask.start(
-                () -> {
-                  assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
-                  return sessions.dispatchTo(other, job, Optional.empty());
-                })) {
+            BoundedTask.start(() -> {
+              assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+              return sessions.dispatchTo(other, job, Optional.empty());
+            })) {
       try {
         assertThat(competing.await(Duration.ofSeconds(3)))
             .isEqualTo(new JobDispatch.Refused(StartRefusal.SEND_FAILED));
@@ -817,10 +814,8 @@ class LiveWorkerConnectionRegistryTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var replacement =
-          executor.submit(
-              () ->
-                  ReportingWorker.connect(
-                      listener, registration(), collecting(replacementResponses)));
+          executor.submit(() ->
+              ReportingWorker.connect(listener, registration(), collecting(replacementResponses)));
       assertThat(replacementClosing.await(5, TimeUnit.SECONDS)).isTrue();
       assertThat(replacement).isNotDone();
 
@@ -1559,9 +1554,8 @@ class LiveWorkerConnectionRegistryTest {
     var standard =
         Av1EncodeCase.encodes()
             .filter(encode -> !encode.features().isEmpty())
-            .map(
-                encode ->
-                    Arguments.of(encode.source().toString(), videoFor(encode), encode.features()));
+            .map(encode ->
+                Arguments.of(encode.source().toString(), videoFor(encode), encode.features()));
     var unknown = sdrRange().toBuilder().setCompatibleBaseValue(99).build();
     var other =
         Stream.of(
@@ -2330,23 +2324,21 @@ class LiveWorkerConnectionRegistryTest {
 
     var inPublish = new CountDownLatch(1);
     var releasePublish = new CountDownLatch(1);
-    store.publishNextAs(
-        () -> {
-          inPublish.countDown();
-          try {
-            if (!releasePublish.await(5, TimeUnit.SECONDS)) {
-              throw new AssertionError("Timed out waiting to release segment publication");
-            }
-          } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
-          }
+    store.publishNextAs(() -> {
+      inPublish.countDown();
+      try {
+        if (!releasePublish.await(5, TimeUnit.SECONDS)) {
+          throw new AssertionError("Timed out waiting to release segment publication");
+        }
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
 
-          return SegmentPublication.PUBLISHED;
-        });
-    store.publishNextAs(
-        () -> {
-          throw new AssertionError("Published a queued upload after disconnect");
-        });
+      return SegmentPublication.PUBLISHED;
+    });
+    store.publishNextAs(() -> {
+      throw new AssertionError("Published a queued upload after disconnect");
+    });
     var segment = worker.segmentOf(job, SegmentNames.mediaSegmentName(0));
     var publishingUpload = worker.startUpload(segment);
     publishingUpload.sendData();
@@ -2385,11 +2377,10 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
 
     // The disconnect drains the attempt while the refused upload holds the connection monitor.
-    store.publishNextAs(
-        () -> {
-          worker.disconnect();
-          return SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS;
-        });
+    store.publishNextAs(() -> {
+      worker.disconnect();
+      return SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS;
+    });
     var outcome = worker.upload(worker.segmentOf(job, SegmentNames.INITIALIZATION_SEGMENT_NAME));
 
     assertThat(outcome.getCode()).isEqualTo(Status.Code.FAILED_PRECONDITION);
@@ -2714,11 +2705,10 @@ class LiveWorkerConnectionRegistryTest {
         ReportingWorker.connect(listener, registration(), collecting(new CopyOnWriteArrayList<>()));
     var job = variantJob();
     assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
-    store.publishNextAs(
-        () -> {
-          worker.disconnect();
-          return SegmentPublication.PUBLISHED;
-        });
+    store.publishNextAs(() -> {
+      worker.disconnect();
+      return SegmentPublication.PUBLISHED;
+    });
 
     var outcome = worker.upload(timedSegmentOf(worker, job));
 
@@ -2932,13 +2922,11 @@ class LiveWorkerConnectionRegistryTest {
 
     assertThat(sessions.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised())
         .singleElement()
-        .satisfies(
-            encoder -> {
-              assertThat(encoder.backend().encoder()).isEqualTo("libx264");
-              assertThat(encoder.encodeFeatures())
-                  .containsExactly(
-                      com.streamarr.server.domain.streaming.VideoEncodeFeature.TEN_BIT);
-            });
+        .satisfies(encoder -> {
+          assertThat(encoder.backend().encoder()).isEqualTo("libx264");
+          assertThat(encoder.encodeFeatures())
+              .containsExactly(com.streamarr.server.domain.streaming.VideoEncodeFeature.TEN_BIT);
+        });
   }
 
   @Test
@@ -3325,13 +3313,11 @@ class LiveWorkerConnectionRegistryTest {
       var failed = mock(JobAttemptFailed.class);
       when(failed.getJobAttemptId()).thenReturn(job.getJobAttemptId());
       when(failed.getFailure())
-          .thenAnswer(
-              _ -> {
-                assertThat(publication.await(bound).getCode())
-                    .isEqualTo(Status.Code.PERMISSION_DENIED);
-                assertThat(wake.await(Duration.ZERO)).isFalse();
-                throw failure;
-              });
+          .thenAnswer(_ -> {
+            assertThat(publication.await(bound).getCode()).isEqualTo(Status.Code.PERMISSION_DENIED);
+            assertThat(wake.await(Duration.ZERO)).isFalse();
+            throw failure;
+          });
 
       assertThatThrownBy(() -> encode.worker().reportFailed(failed)).isSameAs(failure);
       assertThat(wake.await(Duration.ZERO)).isTrue();
@@ -3483,11 +3469,10 @@ class LiveWorkerConnectionRegistryTest {
 
     /** Sends the initialization segment's bytes; completing the upload publishes into the flag. */
     private ReportingWorker.SegmentUpload uploadInitializationSegment(AtomicBoolean published) {
-      store.publishNextAs(
-          () -> {
-            published.set(true);
-            return SegmentPublication.PUBLISHED;
-          });
+      store.publishNextAs(() -> {
+        published.set(true);
+        return SegmentPublication.PUBLISHED;
+      });
       var upload =
           worker.startUpload(worker.segmentOf(job, SegmentNames.INITIALIZATION_SEGMENT_NAME));
       upload.sendData();

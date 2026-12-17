@@ -49,15 +49,12 @@ public class PersistedProbeFixture {
             .streamTitlesOmitted(success.flatMap(ProbeOutcome.Success::streamTitlesOmitted))
             .probeError(row.getProbeError().orElse(null))
             .build());
-    success.ifPresent(
-        stored ->
-            stored
-                .streams()
-                .forEach(
-                    stream ->
-                        entityManager.persist(
-                            MediaFileStreamInfo.builder().stream(row.getMediaFileId(), stream)
-                                .build())));
+    success.ifPresent(stored ->
+        stored
+            .streams()
+            .forEach(stream ->
+                entityManager.persist(
+                    MediaFileStreamInfo.builder().stream(row.getMediaFileId(), stream).build())));
 
     entityManager.flush();
     entityManager.clear();

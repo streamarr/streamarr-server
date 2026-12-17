@@ -120,11 +120,10 @@ class ImageEnrichmentIT extends AbstractWireMockIntegrationTest {
           HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(imageData));
       assertThat(imageRepository.findByEntityIdAndEntityType(entityId, ImageEntityType.MOVIE))
           .hasSize(ImageSize.values().length)
-          .allSatisfy(
-              image -> {
-                assertThat(image.getKey()).isEqualTo(sourceKey);
-                assertThat(image.getContentSha256()).isEqualTo(expectedContentSha256);
-              });
+          .allSatisfy(image -> {
+            assertThat(image.getKey()).isEqualTo(sourceKey);
+            assertThat(image.getContentSha256()).isEqualTo(expectedContentSha256);
+          });
     } finally {
       movieService.tryDeleteMovieById(entityId);
       imageService.deleteFiles(processed.writtenFiles());
@@ -171,22 +170,19 @@ class ImageEnrichmentIT extends AbstractWireMockIntegrationTest {
           imageRepository.findByEntityIdAndEntityType(entityId, ImageEntityType.MOVIE);
       assertThat(replacements)
           .hasSize(ImageSize.values().length)
-          .allSatisfy(
-              image -> {
-                assertThat(image.getKey()).isEqualTo(newKey);
-                assertThat(image.getContentSha256()).isEqualTo(expectedContentSha256);
-              })
+          .allSatisfy(image -> {
+            assertThat(image.getKey()).isEqualTo(newKey);
+            assertThat(image.getContentSha256()).isEqualTo(expectedContentSha256);
+          })
           .extracting(Image::getId)
           .doesNotContainAnyElementsOf(originalIds);
       assertThat(replacements)
           .filteredOn(image -> image.getVariant() == ImageSize.SMALL)
           .singleElement()
-          .satisfies(
-              newSmall -> {
-                assertThat(newSmall.getBlurHash()).isNotEqualTo(originalSmall.getBlurHash());
-                assertThat(newSmall.getAmbientColors())
-                    .isNotEqualTo(originalSmall.getAmbientColors());
-              });
+          .satisfies(newSmall -> {
+            assertThat(newSmall.getBlurHash()).isNotEqualTo(originalSmall.getBlurHash());
+            assertThat(newSmall.getAmbientColors()).isNotEqualTo(originalSmall.getAmbientColors());
+          });
       assertThatThrownBy(() -> imageService.readImageFile(originalSmall))
           .isInstanceOf(IOException.class);
     } finally {
@@ -254,10 +250,9 @@ class ImageEnrichmentIT extends AbstractWireMockIntegrationTest {
     var attempt = attemptFor(entityId);
 
     try {
-      assertThatThrownBy(
-              () ->
-                  transactionTemplate.executeWithoutResult(
-                      _ -> imageRepository.insertAllIfAbsent(invalidImages, attempt)))
+      assertThatThrownBy(() ->
+              transactionTemplate.executeWithoutResult(
+                  _ -> imageRepository.insertAllIfAbsent(invalidImages, attempt)))
           .isInstanceOf(DataIntegrityViolationException.class)
           .hasMessageContaining("image_content_sha256_format_check");
     } finally {
@@ -318,20 +313,18 @@ class ImageEnrichmentIT extends AbstractWireMockIntegrationTest {
         try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
           try {
             var cyan =
-                executor.submit(
-                    () -> {
-                      imageService.replaceImages(cyanReplacement, attempt);
-                      return null;
-                    });
+                executor.submit(() -> {
+                  imageService.replaceImages(cyanReplacement, attempt);
+                  return null;
+                });
             var cyanPid = awaitBlockedBackendPid(rowLockConnection, rowLockerPid, null);
             assertThat(cyan.isDone()).isFalse();
 
             var magenta =
-                executor.submit(
-                    () -> {
-                      imageService.replaceImages(magentaReplacement, attempt);
-                      return null;
-                    });
+                executor.submit(() -> {
+                  imageService.replaceImages(magentaReplacement, attempt);
+                  return null;
+                });
             var magentaPid = awaitBlockedBackendPid(rowLockConnection, cyanPid, "advisory");
             assertThat(magentaPid).isNotEqualTo(cyanPid);
             assertThat(magenta.isDone()).isFalse();
@@ -371,16 +364,15 @@ class ImageEnrichmentIT extends AbstractWireMockIntegrationTest {
             .targetType(ImageEntityType.MOVIE)
             .sources(List.of(new TmdbImageSource(ImageType.POSTER, posterKey)))
             .build();
-    return transactionTemplate.execute(
-        _ ->
-            requests
-                .saveRequest(
-                    NewArtworkRequest.builder()
-                        .artwork(artwork)
-                        .refreshMode(ImageRefreshMode.PRESERVE)
-                        .requestedAt(ATTEMPTED_AT)
-                        .build())
-                .generation());
+    return transactionTemplate.execute(_ ->
+        requests
+            .saveRequest(
+                NewArtworkRequest.builder()
+                    .artwork(artwork)
+                    .refreshMode(ImageRefreshMode.PRESERVE)
+                    .requestedAt(ATTEMPTED_AT)
+                    .build())
+            .generation());
   }
 
   private ArtworkStepsAttempt attemptFor(UUID entityId) {

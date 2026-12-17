@@ -32,12 +32,10 @@ public final class InMemoryKeyset {
       Collection<E> entities, Seek seek) {
     return rowsBeyond(
         entities.stream()
-            .map(
-                entity ->
-                    new Row<>(
-                        entity,
-                        new Position(
-                            new SortValue.OfInstant(entity.getCreatedOn()), entity.getId())))
+            .map(entity ->
+                new Row<>(
+                    entity,
+                    new Position(new SortValue.OfInstant(entity.getCreatedOn()), entity.getId())))
             .toList(),
         seek);
   }

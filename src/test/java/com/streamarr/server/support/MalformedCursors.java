@@ -110,12 +110,11 @@ public final class MalformedCursors {
   private static Stream<byte[]> randomBytes() {
     var random = new Random(20261020L);
     return IntStream.range(0, RANDOM_CURSORS)
-        .mapToObj(
-            _ -> {
-              var bytes = new byte[random.nextInt(1, 96)];
-              random.nextBytes(bytes);
-              return bytes;
-            });
+        .mapToObj(_ -> {
+          var bytes = new byte[random.nextInt(1, 96)];
+          random.nextBytes(bytes);
+          return bytes;
+        });
   }
 
   private static String encode(byte[] payload) {

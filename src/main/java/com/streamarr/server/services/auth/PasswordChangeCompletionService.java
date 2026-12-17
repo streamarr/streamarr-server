@@ -44,12 +44,11 @@ public class PasswordChangeCompletionService {
     var changedAt = clock.instant();
     sessionRepository
         .findByAccountId(account.getId())
-        .forEach(
-            session -> {
-              sessionRepository.revoke(
-                  session.getId(), SessionRevocationReason.PASSWORD_CHANGE, changedAt);
-              tokenRepository.revokeAllForSession(session.getId());
-            });
+        .forEach(session -> {
+          sessionRepository.revoke(
+              session.getId(), SessionRevocationReason.PASSWORD_CHANGE, changedAt);
+          tokenRepository.revokeAllForSession(session.getId());
+        });
 
     var issued =
         refreshTokenService.createSession(

@@ -234,11 +234,10 @@ class ProfileSelectionServiceTest {
     failPin(personal);
     service.selectProfile(identity(), command(personal.getId(), "4242"));
     assertThat(credentialAttempts.attempts())
-        .allSatisfy(
-            attempt -> {
-              assertThat(attempt.metadata().accountId()).isEqualTo(account.getId());
-              assertThat(attempt.metadata().profileId()).isEqualTo(personal.getId());
-            })
+        .allSatisfy(attempt -> {
+          assertThat(attempt.metadata().accountId()).isEqualTo(account.getId());
+          assertThat(attempt.metadata().profileId()).isEqualTo(personal.getId());
+        })
         .extracting(FakeCredentialAttemptRepository.AttemptSnapshot::result)
         .containsExactly(
             CredentialAttemptResult.FAILED,
@@ -391,15 +390,14 @@ class ProfileSelectionServiceTest {
     assertThat(sessions.findById(session.getId()).orElseThrow().getSelectedProfileId()).isNull();
     assertThat(credentialAttempts.attempts())
         .hasSize(5)
-        .allSatisfy(
-            attempt ->
-                assertThat(attempt.metadata())
-                    .isEqualTo(
-                        CredentialAttemptMetadata.builder()
-                            .kind(CredentialKind.PROFILE_PIN)
-                            .accountId(account.getId())
-                            .profileId(personal.getId())
-                            .ipAddress("192.0.2.24")
-                            .build()));
+        .allSatisfy(attempt ->
+            assertThat(attempt.metadata())
+                .isEqualTo(
+                    CredentialAttemptMetadata.builder()
+                        .kind(CredentialKind.PROFILE_PIN)
+                        .accountId(account.getId())
+                        .profileId(personal.getId())
+                        .ipAddress("192.0.2.24")
+                        .build()));
   }
 }

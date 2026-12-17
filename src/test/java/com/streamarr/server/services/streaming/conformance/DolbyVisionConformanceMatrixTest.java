@@ -42,13 +42,10 @@ class DolbyVisionConformanceMatrixTest {
 
   static Stream<Arguments> cells() {
     return ConformanceRows.all().stream()
-        .flatMap(
-            row ->
-                Arrays.stream(ConformanceClient.values())
-                    .map(
-                        client ->
-                            Arguments.of(
-                                Named.of(row.title() + " to " + client.getTitle(), row), client)));
+        .flatMap(row ->
+            Arrays.stream(ConformanceClient.values())
+                .map(client ->
+                    Arguments.of(Named.of(row.title() + " to " + client.getTitle(), row), client)));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -81,25 +78,19 @@ class DolbyVisionConformanceMatrixTest {
 
     assertThat(cell.streamInfs()).as("the variants of the multivariant playlist").isNotEmpty();
     assertThat(cell.attribute("CODECS"))
-        .allSatisfy(
-            codecs ->
-                assertThat(codecs)
-                    .hasValueSatisfying(
-                        value ->
-                            assertThat(value)
-                                .matches(videoCodecsPattern(row, expected) + AUDIO_CODECS)));
+        .allSatisfy(codecs ->
+            assertThat(codecs)
+                .hasValueSatisfying(value ->
+                    assertThat(value).matches(videoCodecsPattern(row, expected) + AUDIO_CODECS)));
     if (expected.kind() == OutputKind.ENCODE) {
       var decision = cell.decision().orElseThrow();
       assertThat(cell.attribute("CODECS"))
           .as(
               "each variant's CODECS, under the codec profile and bit depth that the decision plans")
-          .allSatisfy(
-              codecs ->
-                  assertThat(codecs)
-                      .hasValueSatisfying(
-                          value ->
-                              assertThat(value)
-                                  .matches(encodedCodecsPattern(decision) + AUDIO_CODECS)));
+          .allSatisfy(codecs ->
+              assertThat(codecs)
+                  .hasValueSatisfying(value ->
+                      assertThat(value).matches(encodedCodecsPattern(decision) + AUDIO_CODECS)));
     }
 
     assertThat(cell.attribute("SUPPLEMENTAL-CODECS")).containsOnly(supplementalCodecsOf(expected));
@@ -114,10 +105,9 @@ class DolbyVisionConformanceMatrixTest {
   void shouldMatchTheCommittedMatrixDocumentWhenEveryCellIsRendered() throws IOException {
     var cells =
         ConformanceRows.all().stream()
-            .flatMap(
-                row ->
-                    Arrays.stream(ConformanceClient.values())
-                        .map(client -> ConformanceCell.run(row, client)))
+            .flatMap(row ->
+                Arrays.stream(ConformanceClient.values())
+                    .map(client -> ConformanceCell.run(row, client)))
             .toList();
     var rendered = ConformanceMatrixDocument.render(cells);
     if (Boolean.getBoolean(WRITE_PROPERTY)) {
@@ -180,15 +170,14 @@ class DolbyVisionConformanceMatrixTest {
     var level = ConformanceRows.DOLBY_VISION_LEVEL;
     return expected
         .profile()
-        .flatMap(
-            profile ->
-                switch (profile) {
-                  case PROFILE_8_1 -> Optional.of("dvh1.08.0" + level + "/db1p");
-                  case PROFILE_8_4 -> Optional.of("dvh1.08.0" + level + "/db4h");
-                  case PROFILE_10_1 -> Optional.of("dav1.10.0" + level + "/db1p");
-                  case PROFILE_10_4 -> Optional.of("dav1.10.0" + level + "/db4h");
-                  case PROFILE_5, PROFILE_10_0 -> Optional.empty();
-                });
+        .flatMap(profile ->
+            switch (profile) {
+              case PROFILE_8_1 -> Optional.of("dvh1.08.0" + level + "/db1p");
+              case PROFILE_8_4 -> Optional.of("dvh1.08.0" + level + "/db4h");
+              case PROFILE_10_1 -> Optional.of("dav1.10.0" + level + "/db1p");
+              case PROFILE_10_4 -> Optional.of("dav1.10.0" + level + "/db4h");
+              case PROFILE_5, PROFILE_10_0 -> Optional.empty();
+            });
   }
 
   // ADR 0013 and ADR 0036: the playlist names a PQ or HLG output's range. An SDR copy that keeps

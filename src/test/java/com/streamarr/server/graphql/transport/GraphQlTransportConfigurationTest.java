@@ -61,15 +61,14 @@ class GraphQlTransportConfigurationTest {
   void shouldFailStartupNamingKeepAliveSettingWhenKeepAliveIsMissing() {
     contextRunner
         .withPropertyValues(KEEP_ALIVE + "=")
-        .run(
-            context -> {
-              assertThat(context).hasFailed();
-              assertThat(context.getStartupFailure())
-                  .rootCause()
-                  .isInstanceOfSatisfying(
-                      InvalidConfigurationPropertyValueException.class,
-                      invalid -> assertThat(invalid.getName()).isEqualTo(KEEP_ALIVE));
-            });
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .rootCause()
+              .isInstanceOfSatisfying(
+                  InvalidConfigurationPropertyValueException.class,
+                  invalid -> assertThat(invalid.getName()).isEqualTo(KEEP_ALIVE));
+        });
   }
 
   @Configuration(proxyBeanMethods = false)

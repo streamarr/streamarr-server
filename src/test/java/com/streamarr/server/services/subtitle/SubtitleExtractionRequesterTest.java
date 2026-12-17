@@ -237,10 +237,9 @@ class SubtitleExtractionRequesterTest {
     var current = inputs.inputsOf(mediaFileId, FILEPATH_URI).orElseThrow();
     var results =
         current.tracks().stream()
-            .map(
-                track ->
-                    new SubtitleTrackResult(
-                        track, SubtitleTrackOutcome.Extracted.builder().cueCount(1).build()))
+            .map(track ->
+                new SubtitleTrackResult(
+                    track, SubtitleTrackOutcome.Extracted.builder().cueCount(1).build()))
             .toList();
     return SubtitleExtraction.builder()
         .mediaFileId(mediaFileId)

@@ -276,21 +276,19 @@ class RemotePlaybackIT {
     var mediaFile = copyTestClip(shared.mediaRoot().resolve("movie.mkv"));
     var requests =
         supportedTranscodeDecisions().stream()
-            .map(
-                decision ->
-                    executableRequestBuilder(shared, mediaFile)
-                        .transcodeDecision(decision)
-                        .readFromLastKeyframePresentingAtOrBefore(
-                            decision.transcodeMode().copiesVideo()
-                                ? Optional.empty()
-                                : Optional.of(Duration.ofMillis(11_500)))
-                        .build())
+            .map(decision ->
+                executableRequestBuilder(shared, mediaFile)
+                    .transcodeDecision(decision)
+                    .readFromLastKeyframePresentingAtOrBefore(
+                        decision.transcodeMode().copiesVideo()
+                            ? Optional.empty()
+                            : Optional.of(Duration.ofMillis(11_500)))
+                    .build())
             .toList();
 
     launchedCommands(shared, requests)
-        .forEach(
-            (request, command) ->
-                assertCommandPreservesDecision(command, request.transcodeDecision()));
+        .forEach((request, command) ->
+            assertCommandPreservesDecision(command, request.transcodeDecision()));
   }
 
   private TranscodeRequest.TranscodeRequestBuilder executableRequestBuilder(
@@ -440,11 +438,10 @@ class RemotePlaybackIT {
 
     assertThat(chosen)
         .as("the encoder backend that a stream session chooses for the variant")
-        .hasValueSatisfying(
-            encoder -> {
-              assertThat(encoder.backend().encoder()).isEqualTo("libsvtav1");
-              assertThat(encoder.keyframeVerified()).isTrue();
-            });
+        .hasValueSatisfying(encoder -> {
+          assertThat(encoder.backend().encoder()).isEqualTo("libsvtav1");
+          assertThat(encoder.keyframeVerified()).isTrue();
+        });
     assertThat(segmentStore.publication(streamSessionId, "segment0.m4s"))
         .as("the first media segment of the AV1 encode")
         .succeedsWithin(Duration.ofSeconds(60));

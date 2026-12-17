@@ -36,14 +36,13 @@ public class LibraryItemChangeListener {
   private void publishUpdates(Collection<UUID> itemIds, LibraryItemAudience audience) {
     scopes
         .findItems(itemIds)
-        .forEach(
-            item ->
-                events.publishEvent(
-                    LibraryItemUpdatedEvent.builder()
-                        .libraryId(item.libraryId())
-                        .itemId(item.id())
-                        .kind(item.kind())
-                        .audience(audience)
-                        .build()));
+        .forEach(item ->
+            events.publishEvent(
+                LibraryItemUpdatedEvent.builder()
+                    .libraryId(item.libraryId())
+                    .itemId(item.id())
+                    .kind(item.kind())
+                    .audience(audience)
+                    .build()));
   }
 }

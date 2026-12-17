@@ -77,12 +77,11 @@ class HomeFailureIsolationTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getPath()).containsExactly("libraries", 1, "items");
-              assertThat(error.getMessage()).isEqualTo("The request could not be completed.");
-              assertThat(error.getExtensions()).containsEntry("code", "INTERNAL");
-            });
+        .satisfies(error -> {
+          assertThat(error.getPath()).containsExactly("libraries", 1, "items");
+          assertThat(error.getMessage()).isEqualTo("The request could not be completed.");
+          assertThat(error.getExtensions()).containsEntry("code", "INTERNAL");
+        });
     assertThat(JSON.<JsonNode>valueToTree(result.getData()))
         .isEqualTo(
             JSON.readTree(
@@ -110,12 +109,11 @@ class HomeFailureIsolationTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getPath()).containsExactly("libraries");
-              assertThat(error.getMessage()).isEqualTo("Not allowed.");
-              assertThat(error.getExtensions()).containsEntry("code", "FORBIDDEN");
-            });
+        .satisfies(error -> {
+          assertThat(error.getPath()).containsExactly("libraries");
+          assertThat(error.getMessage()).isEqualTo("Not allowed.");
+          assertThat(error.getExtensions()).containsEntry("code", "FORBIDDEN");
+        });
     assertThat(result.<Map<String, Object>>getData())
         .containsEntry("continueWatching", shelf("cw1"))
         .containsEntry("libraries", null);

@@ -41,11 +41,10 @@ class WorkerSessionDeploymentTest {
             .toList();
 
     assertThat(patterns)
-        .anyMatch(
-            pattern ->
-                FileSystems.getDefault()
-                    .getPathMatcher("glob:" + pattern)
-                    .matches(Path.of("worker-image.env")));
+        .anyMatch(pattern ->
+            FileSystems.getDefault()
+                .getPathMatcher("glob:" + pattern)
+                .matches(Path.of("worker-image.env")));
   }
 
   @Test
@@ -88,14 +87,12 @@ class WorkerSessionDeploymentTest {
             "Compose transcode-worker",
             composeEnvironment(composeServices.path("transcode-worker")));
 
-    assertSoftly(
-        softly ->
-            environments.forEach(
-                (process, environment) ->
-                    softly
-                        .assertThat(environment.keySet())
-                        .as(process)
-                        .doesNotContain("LC_ALL", "LC_CTYPE", "LANG")));
+    assertSoftly(softly ->
+        environments.forEach((process, environment) ->
+            softly
+                .assertThat(environment.keySet())
+                .as(process)
+                .doesNotContain("LC_ALL", "LC_CTYPE", "LANG")));
   }
 
   private Map<String, String> composeEnvironment(JsonNode service) {

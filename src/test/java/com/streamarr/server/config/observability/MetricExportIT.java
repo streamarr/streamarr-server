@@ -208,12 +208,11 @@ class MetricExportIT extends AbstractObservabilityProfileIntegrationTest {
 
     // A command line can carry credentials, such as a -D system property naming a token.
     assertThat(List.of(spanResource, metricResource))
-        .allSatisfy(
-            resource ->
-                assertThat(resource.getAttributesList())
-                    .extracting(KeyValue::getKey)
-                    .contains("process.executable.path")
-                    .doesNotContain("process.command_args", "process.command_line"));
+        .allSatisfy(resource ->
+            assertThat(resource.getAttributesList())
+                .extracting(KeyValue::getKey)
+                .contains("process.executable.path")
+                .doesNotContain("process.command_args", "process.command_line"));
   }
 
   @Test
@@ -316,11 +315,10 @@ class MetricExportIT extends AbstractObservabilityProfileIntegrationTest {
       List<ExportLogsServiceRequest> exports, String message) {
     return exports.stream()
         .flatMap(export -> export.getResourceLogsList().stream())
-        .filter(
-            resource ->
-                resource.getScopeLogsList().stream()
-                    .flatMap(scope -> scope.getLogRecordsList().stream())
-                    .anyMatch(logRecord -> logRecord.getBody().getStringValue().equals(message)))
+        .filter(resource ->
+            resource.getScopeLogsList().stream()
+                .flatMap(scope -> scope.getLogRecordsList().stream())
+                .anyMatch(logRecord -> logRecord.getBody().getStringValue().equals(message)))
         .map(ResourceLogs::getResource)
         .toList();
   }

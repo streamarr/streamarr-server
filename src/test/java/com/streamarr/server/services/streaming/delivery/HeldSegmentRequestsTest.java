@@ -141,13 +141,12 @@ class HeldSegmentRequestsTest {
       var spinning = new CountDownLatch(1);
       var waking =
           Thread.ofVirtual()
-              .start(
-                  () -> {
-                    while (!stop.get()) {
-                      heldRequests.wakeVariant(racing, "720p");
-                      spinning.countDown();
-                    }
-                  });
+              .start(() -> {
+                while (!stop.get()) {
+                  heldRequests.wakeVariant(racing, "720p");
+                  spinning.countDown();
+                }
+              });
       assertThat(spinning.await(BOUNDED_WAIT.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
 
       try (var wake = heldRequests.nextAudioRenditionWake(racing, 2)) {
@@ -172,14 +171,13 @@ class HeldSegmentRequestsTest {
       var spinning = new CountDownLatch(1);
       var other =
           Thread.ofVirtual()
-              .start(
-                  () -> {
-                    while (!stop.get()) {
-                      heldRequests.holdRenditionDemand(racing, "720p");
-                      spinning.countDown();
-                      heldRequests.releaseRenditionDemand(racing, "720p");
-                    }
-                  });
+              .start(() -> {
+                while (!stop.get()) {
+                  heldRequests.holdRenditionDemand(racing, "720p");
+                  spinning.countDown();
+                  heldRequests.releaseRenditionDemand(racing, "720p");
+                }
+              });
       assertThat(spinning.await(BOUNDED_WAIT.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
 
       heldRequests.holdRenditionDemand(racing, "720p");

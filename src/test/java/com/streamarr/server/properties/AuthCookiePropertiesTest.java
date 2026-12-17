@@ -39,11 +39,10 @@ class AuthCookiePropertiesTest {
   void shouldBindAllowInsecureWhenDocumentedEnvironmentVariableIsTrue() {
     CONTEXT_RUNNER
         .withSystemProperties("AUTH_COOKIES_ALLOW_INSECURE=true")
-        .run(
-            context -> {
-              assertThat(context).hasNotFailed();
-              assertThat(context.getBean(AuthCookieProperties.class).allowInsecure()).isTrue();
-            });
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context.getBean(AuthCookieProperties.class).allowInsecure()).isTrue();
+        });
   }
 
   @Test

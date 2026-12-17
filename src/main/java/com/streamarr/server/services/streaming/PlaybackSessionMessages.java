@@ -84,16 +84,14 @@ public final class PlaybackSessionMessages {
             .addAllDecisions(each(details.decisions(), PlaybackDecisionMessages::toMessage));
     details
         .formatChange()
-        .ifPresent(
-            change ->
-                message.setFormatChange(
-                    toProtobuf(change, PlaybackSessionProto.PlaybackFormatChange.class)));
+        .ifPresent(change ->
+            message.setFormatChange(
+                toProtobuf(change, PlaybackSessionProto.PlaybackFormatChange.class)));
     details
         .trackSwitchFailure()
-        .ifPresent(
-            track ->
-                message.setTrackSwitchFailure(
-                    toProtobuf(track, PlaybackSessionProto.SwitchedTrack.class)));
+        .ifPresent(track ->
+            message.setTrackSwitchFailure(
+                toProtobuf(track, PlaybackSessionProto.SwitchedTrack.class)));
     var withAttempt =
         switch (details.currentFormatAttempt()) {
           case PlaybackSessionDetails.FormatAttempt.Pending(var streamSessionId) ->
@@ -364,10 +362,9 @@ public final class PlaybackSessionMessages {
     track.language().ifPresent(message::setLanguage);
     track
         .originalDocument()
-        .ifPresent(
-            format ->
-                message.setOriginalDocument(
-                    toProtobuf(format, PlaybackSessionProto.OriginalDocumentFormat.class)));
+        .ifPresent(format ->
+            message.setOriginalDocument(
+                toProtobuf(format, PlaybackSessionProto.OriginalDocumentFormat.class)));
     return message.build();
   }
 

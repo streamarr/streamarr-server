@@ -138,13 +138,12 @@ class RemotePackageArchitectureTest {
                 RemoteSessionFixture.class, ProtocolBackEdge.class, WorkerSessions.class);
 
     assertThat(acyclicRemotePackages.evaluate(classes).getFailureReport().getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(
-                        "Cycle detected",
-                        RemoteSessionFixture.class.getName(),
-                        ProtocolBackEdge.class.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail)
+                .contains(
+                    "Cycle detected",
+                    RemoteSessionFixture.class.getName(),
+                    ProtocolBackEdge.class.getName()));
   }
 
   @Test
@@ -154,10 +153,9 @@ class RemotePackageArchitectureTest {
         new ClassFileImporter().importClasses(ProtocolBackEdge.class, WorkerSessions.class);
 
     assertThat(protocolCannotDependOnAdapters.evaluate(classes).getFailureReport().getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(ProtocolBackEdge.class.getName(), WorkerSessions.class.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail)
+                .contains(ProtocolBackEdge.class.getName(), WorkerSessions.class.getName()));
   }
 
   @ParameterizedTest
@@ -168,10 +166,8 @@ class RemotePackageArchitectureTest {
     var classes = new ClassFileImporter().importClasses(origin, RemoteTranscodeExecutor.class);
 
     assertThat(remoteCannotDependOnVariant.evaluate(classes).getFailureReport().getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(origin.getName(), RemoteTranscodeExecutor.class.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail).contains(origin.getName(), RemoteTranscodeExecutor.class.getName()));
   }
 
   @ParameterizedTest
@@ -183,10 +179,8 @@ class RemotePackageArchitectureTest {
     var classes = new ClassFileImporter().importClasses(origin, RemoteFfprobeService.class);
 
     assertThat(remoteCannotDependOnProbe.evaluate(classes).getFailureReport().getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(origin.getName(), RemoteFfprobeService.class.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail).contains(origin.getName(), RemoteFfprobeService.class.getName()));
   }
 
   @ParameterizedTest
@@ -201,10 +195,8 @@ class RemotePackageArchitectureTest {
                 .evaluate(classes)
                 .getFailureReport()
                 .getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(SubtitleSessionBackEdge.class.getName(), target.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail).contains(SubtitleSessionBackEdge.class.getName(), target.getName()));
   }
 
   @ParameterizedTest
@@ -215,10 +207,8 @@ class RemotePackageArchitectureTest {
     var classes = new ClassFileImporter().importClasses(UploadSessionBackEdge.class, target);
 
     assertThat(uploadsCanOnlyUseRemoteProtocol.evaluate(classes).getFailureReport().getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(UploadSessionBackEdge.class.getName(), target.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail).contains(UploadSessionBackEdge.class.getName(), target.getName()));
   }
 
   @Test

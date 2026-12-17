@@ -39,44 +39,39 @@ public class SecurityConfig {
   SecurityFilterChain securityFilterChain(HttpSecurity http) {
     http.removeConfigurer(CsrfConfigurer.class);
     return http.addFilterAfter(cookieScopedCsrfFilter(), HeaderWriterFilter.class)
-        .authorizeHttpRequests(
-            authorize ->
-                authorize
-                    // Judging the container's error forward by the error page's path would turn a
-                    // failed stream request into a 403. The forward renders only Boot's error
-                    // page; a direct request to that page still falls to anyRequest().
-                    .dispatcherTypeMatchers(DispatcherType.ERROR)
-                    .permitAll()
-                    .requestMatchers(
-                        StreamarrBearerTokenResolver.UNAUTHENTICATED_PATHS.toArray(String[]::new))
-                    .permitAll()
-                    .requestMatchers("/actuator/health/**", "/actuator/health")
-                    .permitAll()
-                    // The OpenAPI document is served only where springdoc.api-docs.enabled is
-                    // true (dev and test); in production this matcher has nothing to match.
-                    .requestMatchers("/v3/api-docs/**")
-                    .permitAll()
-                    .requestMatchers("/actuator/**")
-                    .denyAll()
-                    .requestMatchers(SecurityRequestMatchers.STREAM_PATHS)
-                    .hasAuthority(TokenScope.PLAYBACK.authority())
-                    .requestMatchers("/api/images/**")
-                    .hasAuthority(TokenScope.PROFILE.authority())
-                    .anyRequest()
-                    .hasAuthority(TokenScope.ACCOUNT.authority()))
-        .oauth2ResourceServer(
-            oauth2 ->
-                oauth2
-                    .bearerTokenResolver(new StreamarrBearerTokenResolver())
-                    .authenticationEntryPoint(authenticationEntryPoint)
-                    .jwt(
-                        jwt ->
-                            jwt.decoder(jwtDecoder).jwtAuthenticationConverter(identityConverter)))
-        .exceptionHandling(
-            exceptions ->
-                exceptions
-                    .authenticationEntryPoint(authenticationEntryPoint)
-                    .accessDeniedHandler(accessDeniedHandler))
+        .authorizeHttpRequests(authorize ->
+            authorize
+                // Judging the container's error forward by the error page's path would turn a
+                // failed stream request into a 403. The forward renders only Boot's error
+                // page; a direct request to that page still falls to anyRequest().
+                .dispatcherTypeMatchers(DispatcherType.ERROR)
+                .permitAll()
+                .requestMatchers(
+                    StreamarrBearerTokenResolver.UNAUTHENTICATED_PATHS.toArray(String[]::new))
+                .permitAll()
+                .requestMatchers("/actuator/health/**", "/actuator/health")
+                .permitAll()
+                // The OpenAPI document is served only where springdoc.api-docs.enabled is
+                // true (dev and test); in production this matcher has nothing to match.
+                .requestMatchers("/v3/api-docs/**")
+                .permitAll()
+                .requestMatchers("/actuator/**")
+                .denyAll()
+                .requestMatchers(SecurityRequestMatchers.STREAM_PATHS)
+                .hasAuthority(TokenScope.PLAYBACK.authority())
+                .requestMatchers("/api/images/**")
+                .hasAuthority(TokenScope.PROFILE.authority())
+                .anyRequest()
+                .hasAuthority(TokenScope.ACCOUNT.authority()))
+        .oauth2ResourceServer(oauth2 ->
+            oauth2
+                .bearerTokenResolver(new StreamarrBearerTokenResolver())
+                .authenticationEntryPoint(authenticationEntryPoint)
+                .jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(identityConverter)))
+        .exceptionHandling(exceptions ->
+            exceptions
+                .authenticationEntryPoint(authenticationEntryPoint)
+                .accessDeniedHandler(accessDeniedHandler))
         // Streamarr revokes refresh families through POST /api/auth/refresh/revoke; expose no
         // framework logout endpoint that could imply revocation without performing it.
         .logout(AbstractHttpConfigurer::disable)

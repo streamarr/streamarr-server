@@ -142,10 +142,9 @@ class SubtitleExtractionQueueTest {
     void shouldEndTheBackfillAsFailedWhenAPageOfProbedFilesCannotBeRead() {
       replaceQueue(
           queueBuilder()
-              .probedFiles(
-                  (_, _) -> {
-                    throw new IllegalStateException("The database refused the read");
-                  }));
+              .probedFiles((_, _) -> {
+                throw new IllegalStateException("The database refused the read");
+              }));
 
       queue.backfill();
       meters.awaitCounted("failed");
@@ -164,12 +163,11 @@ class SubtitleExtractionQueueTest {
       replaceQueue(
           queueBuilder()
               .requester(
-                  requesterWith(
-                      (request, _) -> {
-                        requested.add(request.mediaFileId());
-                        requesting.countDown();
-                        awaitInterrupt();
-                      })));
+                  requesterWith((request, _) -> {
+                    requested.add(request.mediaFileId());
+                    requesting.countDown();
+                    awaitInterrupt();
+                  })));
 
       queue.backfill();
       await(requesting);
@@ -189,12 +187,11 @@ class SubtitleExtractionQueueTest {
       var reading = new CountDownLatch(1);
       replaceQueue(
           queueBuilder()
-              .probedFiles(
-                  (_, _) -> {
-                    reading.countDown();
-                    awaitInterrupt();
-                    throw new IllegalStateException("The read ended at the interrupt");
-                  }));
+              .probedFiles((_, _) -> {
+                reading.countDown();
+                awaitInterrupt();
+                throw new IllegalStateException("The read ended at the interrupt");
+              }));
 
       queue.backfill();
       await(reading);
@@ -246,10 +243,9 @@ class SubtitleExtractionQueueTest {
       replaceQueue(
           queueBuilder()
               .requester(
-                  requesterWith(
-                      (_, _) -> {
-                        throw new IllegalStateException("The scheduler table is unavailable");
-                      })));
+                  requesterWith((_, _) -> {
+                    throw new IllegalStateException("The scheduler table is unavailable");
+                  })));
 
       queue.onProbeOutcomeStored(probeOutcomeStored(file));
       meters.awaitCounted("failed");
@@ -336,10 +332,9 @@ class SubtitleExtractionQueueTest {
       var file = probedFile();
       replaceQueue(
           queueBuilder()
-              .priorities(
-                  (_, _) -> {
-                    throw new IllegalStateException("The scheduler table is unavailable");
-                  }));
+              .priorities((_, _) -> {
+                throw new IllegalStateException("The scheduler table is unavailable");
+              }));
 
       queue.onPlayableMediaFileRequested(new PlayableMediaFileRequestedEvent(file.mediaFileId()));
       meters.awaitCounted("failed");
@@ -481,10 +476,9 @@ class SubtitleExtractionQueueTest {
       replaceQueue(
           queueBuilder()
               .requester(
-                  requesterWith(
-                      (_, _) -> {
-                        throw new IllegalStateException("The scheduler table is unavailable");
-                      })));
+                  requesterWith((_, _) -> {
+                    throw new IllegalStateException("The scheduler table is unavailable");
+                  })));
 
       var uri = FilepathCodec.encode(subtitleFile);
 
@@ -553,10 +547,9 @@ class SubtitleExtractionQueueTest {
       replaceQueue(
           queueBuilder()
               .requester(
-                  requesterWith(
-                      (_, _) -> {
-                        throw new IllegalStateException("The scheduler table is unavailable");
-                      })));
+                  requesterWith((_, _) -> {
+                    throw new IllegalStateException("The scheduler table is unavailable");
+                  })));
 
       queue.onSubtitleExtractionFinished(finished(file));
       meters.awaitCounted("failed");

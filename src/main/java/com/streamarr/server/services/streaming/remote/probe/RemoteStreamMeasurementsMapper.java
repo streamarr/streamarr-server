@@ -49,15 +49,13 @@ final class RemoteStreamMeasurementsMapper {
     var measuredIndexes = new HashSet<Integer>();
     var streams =
         reported.getStreamsList().stream()
-            .map(
-                stream -> {
-                  if (!measuredIndexes.add(stream.getStreamIndex())) {
-                    throw violation("Worker probe measured one stream twice");
-                  }
+            .map(stream -> {
+              if (!measuredIndexes.add(stream.getStreamIndex())) {
+                throw violation("Worker probe measured one stream twice");
+              }
 
-                  return measuredStream(
-                      media, stream, intervalsByStream, positions.keyframes().size());
-                })
+              return measuredStream(media, stream, intervalsByStream, positions.keyframes().size());
+            })
             .toList();
     if (!measuredIndexes.contains(positions.streamIndex())) {
       throw violation("Worker probe measurement leaves out the chosen video stream");
@@ -144,11 +142,10 @@ final class RemoteStreamMeasurementsMapper {
 
   private static boolean isVideoOrAudioStream(ProbeMediaInfo media, int streamIndex) {
     return media.getStreamsList().stream()
-        .anyMatch(
-            stream ->
-                stream.getIndex() == streamIndex
-                    && ("video".equals(stream.getCodecType())
-                        || "audio".equals(stream.getCodecType())));
+        .anyMatch(stream ->
+            stream.getIndex() == streamIndex
+                && ("video".equals(stream.getCodecType())
+                    || "audio".equals(stream.getCodecType())));
   }
 
   private static StreamMeasurementSource source(StreamMeasurementsOrBuilder reported) {

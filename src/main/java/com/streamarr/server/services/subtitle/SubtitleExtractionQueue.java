@@ -167,12 +167,11 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   private boolean requestBeside(String subtitleFileUri) {
     var requests =
         mediaFilesBeside(subtitleFileUri).stream()
-            .map(
-                mediaFile ->
-                    requester.requestIfNeeded(
-                        mediaFile.getId(),
-                        mediaFile.getFilepathUri(),
-                        SubtitleExtractionPriority.PROBED))
+            .map(mediaFile ->
+                requester.requestIfNeeded(
+                    mediaFile.getId(),
+                    mediaFile.getFilepathUri(),
+                    SubtitleExtractionPriority.PROBED))
             .toList();
     return requests.contains(true);
   }

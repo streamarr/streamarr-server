@@ -165,10 +165,9 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
             MEDIA_FILE_CONTAINER_INFO.SOURCE_MODIFIED_NANOS)
         .from(MEDIA_FILE_CONTAINER_INFO)
         .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(mediaFileId))
-        .fetchOptional(
-            row ->
-                new SourceFileSnapshot(
-                    row.value1(), Instant.ofEpochSecond(row.value2(), row.value3())));
+        .fetchOptional(row ->
+            new SourceFileSnapshot(
+                row.value1(), Instant.ofEpochSecond(row.value2(), row.value3())));
   }
 
   private boolean lockMediaFile(UUID mediaFileId) {
@@ -272,15 +271,14 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
     }
 
     return extracted.lostLines().entrySet().stream()
-        .map(
-            lost -> {
-              var row = dsl.newRecord(SUBTITLE_EXTRACTION_LOST_LINES);
-              row.setMediaFileId(mediaFileId);
-              row.setTrackNumber(result.track().trackNumber());
-              row.setReason(lost.getKey().name());
-              row.setLineCount(lost.getValue());
-              return row;
-            });
+        .map(lost -> {
+          var row = dsl.newRecord(SUBTITLE_EXTRACTION_LOST_LINES);
+          row.setMediaFileId(mediaFileId);
+          row.setTrackNumber(result.track().trackNumber());
+          row.setReason(lost.getKey().name());
+          row.setLineCount(lost.getValue());
+          return row;
+        });
   }
 
   private void insertFonts(UUID mediaFileId, List<SubtitleFont> fonts) {

@@ -88,9 +88,8 @@ final class StreamSessionDecisions {
         .burnedInSubtitle(
             decision
                 .burnedInSubtitle()
-                .map(
-                    burnedIn ->
-                        new SignedDecisions.BurnedIn(burnedIn.streamIndex(), burnedIn.format())))
+                .map(burnedIn ->
+                    new SignedDecisions.BurnedIn(burnedIn.streamIndex(), burnedIn.format())))
         .encoder(ladderEncoderOf(session))
         .ladder(session.getVariants().stream().map(StreamSessionDecisions::variantOf).toList())
         .segments(segmentsOf(session, properties))
@@ -130,10 +129,8 @@ final class StreamSessionDecisions {
         .writtenSamples(
             decision
                 .writtenSamples()
-                .map(
-                    samples ->
-                        new SignedDecisions.WrittenSamples(
-                            samples.sampleRateHz(), samples.bitDepth())))
+                .map(samples ->
+                    new SignedDecisions.WrittenSamples(samples.sampleRateHz(), samples.bitDepth())))
         .build();
   }
 

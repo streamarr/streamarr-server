@@ -120,10 +120,8 @@ class EncodingResolverTest {
             """);
 
     assertThat(List.of(read, change))
-        .allSatisfy(
-            response ->
-                assertThat(response.at("/errors/0/extensions/code").asString())
-                    .isEqualTo("FORBIDDEN"));
+        .allSatisfy(response ->
+            assertThat(response.at("/errors/0/extensions/code").asString()).isEqualTo("FORBIDDEN"));
   }
 
   private JsonNode change(String preset) {

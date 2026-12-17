@@ -92,12 +92,11 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
     var inFileTracks = probe.subtitleTracksInStreamOrder();
     var beyondTheProbe = tracksBeyondTheProbeOf(results);
     return IntStream.range(0, kept.size())
-        .mapToObj(
-            index ->
-                renditionOf(
-                    kept.get(index),
-                    names.get(index),
-                    positionOf(kept.get(index), inFileTracks, beyondTheProbe)))
+        .mapToObj(index ->
+            renditionOf(
+                kept.get(index),
+                names.get(index),
+                positionOf(kept.get(index), inFileTracks, beyondTheProbe)))
         .toList();
   }
 
@@ -172,10 +171,9 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
     return probe.streams().stream()
         .filter(candidate -> candidate.index() == streamIndex)
         .findFirst()
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "The probe lacks stream " + streamIndex + ", which the extraction read"));
+        .orElseThrow(() ->
+            new IllegalStateException(
+                "The probe lacks stream " + streamIndex + ", which the extraction read"));
   }
 
   // The extraction listed the subtitle file because its name belongs to the media file, whose path

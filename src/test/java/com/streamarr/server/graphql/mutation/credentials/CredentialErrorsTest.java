@@ -34,16 +34,14 @@ class CredentialErrorsTest {
         .isInstanceOf(RestrictedHouseholdAdminError.class);
     assertThat(CredentialErrors.toIssueError(new CredentialRejections.LocalManagerRequired()))
         .isInstanceOf(EligibleProfileManagerRequiredError.class)
-        .satisfies(
-            error ->
-                assertThat(((InputMutationError) error).inputPath())
-                    .containsExactly("profileManagerAccountId"));
+        .satisfies(error ->
+            assertThat(((InputMutationError) error).inputPath())
+                .containsExactly("profileManagerAccountId"));
     assertThat(CredentialErrors.toIssueError(new CredentialRejections.ProfileManagerNotEligible()))
         .isInstanceOf(ProfileManagerNotEligibleError.class)
-        .satisfies(
-            error ->
-                assertThat(((InputMutationError) error).inputPath())
-                    .containsExactly("profileManagerAccountId"));
+        .satisfies(error ->
+            assertThat(((InputMutationError) error).inputPath())
+                .containsExactly("profileManagerAccountId"));
     assertThat(
             CredentialErrors.toIssueError(
                 new CredentialRejections.MaximumAllowedRatingAgeInvalid()))

@@ -39,13 +39,12 @@ class ArtworkRequestLockPropertiesTest {
   void shouldUseTheEnvironmentsLockTimeoutWhenThePackagedConfigurationReadsIt() {
     PACKAGED_CONFIGURATION
         .withPropertyValues("ARTWORK_LOCK_TIMEOUT=250ms")
-        .run(
-            context ->
-                assertThat(context.getBean(ArtworkRequestLockProperties.class))
-                    .isEqualTo(
-                        ArtworkRequestLockProperties.builder()
-                            .timeout(Duration.ofMillis(250))
-                            .build()));
+        .run(context ->
+            assertThat(context.getBean(ArtworkRequestLockProperties.class))
+                .isEqualTo(
+                    ArtworkRequestLockProperties.builder()
+                        .timeout(Duration.ofMillis(250))
+                        .build()));
   }
 
   @Test

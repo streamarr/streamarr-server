@@ -117,9 +117,8 @@ class LibraryScansBeyondProbeThreadsIT extends AbstractScanningIntegrationTest {
     }
 
     deleteScheduledTasks();
-    libraries.forEach(
-        library ->
-            mediaFileRepository.deleteAll(mediaFileRepository.findByLibraryId(library.getId())));
+    libraries.forEach(library ->
+        mediaFileRepository.deleteAll(mediaFileRepository.findByLibraryId(library.getId())));
     movieRepository.deleteAll();
     libraryRepository.deleteAll(libraries);
     artworkPrioritySchedulers.start();
@@ -157,11 +156,10 @@ class LibraryScansBeyondProbeThreadsIT extends AbstractScanningIntegrationTest {
           .isEqualTo(LibraryStatus.HEALTHY);
       assertThat(mediaFileRepository.findByLibraryId(library.getId()))
           .singleElement()
-          .satisfies(
-              file -> {
-                assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
-                assertThat(probeReader.find(file.getId())).isPresent();
-              });
+          .satisfies(file -> {
+            assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+            assertThat(probeReader.find(file.getId())).isPresent();
+          });
       assertThat(savedPrimaryImagesOf(library)).isEqualTo(2);
     }
   }

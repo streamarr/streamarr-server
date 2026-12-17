@@ -114,9 +114,8 @@ public final class FilepathCodec {
 
   public static String filenameOf(String filepathUri) {
     return nameAbove(filepathUri, 0)
-        .orElseThrow(
-            () ->
-                new IllegalArgumentException("Filepath URI has no final segment: " + filepathUri));
+        .orElseThrow(() ->
+            new IllegalArgumentException("Filepath URI has no final segment: " + filepathUri));
   }
 
   public static Optional<String> parentNameOf(String filepathUri) {

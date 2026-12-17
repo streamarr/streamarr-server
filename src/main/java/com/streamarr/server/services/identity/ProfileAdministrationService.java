@@ -477,10 +477,9 @@ public class ProfileAdministrationService {
 
     userAccountRepository
         .findByPersonalProfileId(profileId)
-        .ifPresent(
-            linked ->
-                profileManagerInvitationRepository.invalidatePendingByRecipientAccountId(
-                    linked.getId(), "recipient became ineligible", clock.instant()));
+        .ifPresent(linked ->
+            profileManagerInvitationRepository.invalidatePendingByRecipientAccountId(
+                linked.getId(), "recipient became ineligible", clock.instant()));
   }
 
   private ProfilePolicyTransition decideTransition(

@@ -52,18 +52,16 @@ public record ArtworkPlan(@NonNull List<PlannedImage> images) {
       @NonNull ImageRefreshMode refreshMode) {
     var withoutSource =
         artwork.missingImageTypes().stream()
-            .map(
-                imageType ->
-                    planWithoutSource(
-                        imageType, storedImagesByType.containsKey(imageType), refreshMode));
+            .map(imageType ->
+                planWithoutSource(
+                    imageType, storedImagesByType.containsKey(imageType), refreshMode));
     var withSource =
         artwork.sources().stream()
-            .map(
-                source ->
-                    planWithSource(
-                        source,
-                        storedImagesByType.getOrDefault(source.imageType(), List.of()),
-                        refreshMode));
+            .map(source ->
+                planWithSource(
+                    source,
+                    storedImagesByType.getOrDefault(source.imageType(), List.of()),
+                    refreshMode));
     return new ArtworkPlan(Stream.concat(withoutSource, withSource).toList());
   }
 

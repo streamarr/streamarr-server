@@ -156,13 +156,12 @@ class RemoteProbeResultPlaybackFactsMapperTest {
         com.streamarr.transcode.v1.VideoDynamicRange reported, DolbyVision expected) {
       var stream =
           streamsOf(
-                  result(
-                      media ->
-                          media.setStreams(
-                              0,
-                              ProbeStreamInfo.newBuilder()
-                                  .setCodecType("video")
-                                  .setDynamicRange(reported))))
+                  result(media ->
+                      media.setStreams(
+                          0,
+                          ProbeStreamInfo.newBuilder()
+                              .setCodecType("video")
+                              .setDynamicRange(reported))))
               .getFirst();
 
       assertThat(stream.dynamicRange()).map(VideoDynamicRange::dolbyVision).contains(expected);
@@ -256,25 +255,24 @@ class RemoteProbeResultPlaybackFactsMapperTest {
           (ProbeOutcome.Success)
               mapper.map(
                   report(
-                      result(
-                          media ->
-                              media
-                                  .setStreams(
-                                      0,
-                                      ProbeStreamInfo.newBuilder()
-                                          .setIndex(0)
-                                          .setCodecType("video")
-                                          .setCodec("mjpeg")
-                                          .setWidth(600)
-                                          .setHeight(600))
-                                  .addStreams(
-                                      ProbeStreamInfo.newBuilder()
-                                          .setIndex(1)
-                                          .setCodecType("video")
-                                          .setCodec("h264")
-                                          .setWidth(1920)
-                                          .setHeight(1080))
-                                  .setChosenVideoStreamIndex(1))));
+                      result(media ->
+                          media
+                              .setStreams(
+                                  0,
+                                  ProbeStreamInfo.newBuilder()
+                                      .setIndex(0)
+                                      .setCodecType("video")
+                                      .setCodec("mjpeg")
+                                      .setWidth(600)
+                                      .setHeight(600))
+                              .addStreams(
+                                  ProbeStreamInfo.newBuilder()
+                                      .setIndex(1)
+                                      .setCodecType("video")
+                                      .setCodec("h264")
+                                      .setWidth(1920)
+                                      .setHeight(1080))
+                              .setChosenVideoStreamIndex(1))));
 
       var probe = outcome.mediaProbe();
 
@@ -383,22 +381,21 @@ class RemoteProbeResultPlaybackFactsMapperTest {
     // Cover art at stream 0 and the chosen video stream at stream 1.
     private static ProbeAttemptReport keyframesReport(int keyframeStreamIndex) {
       var result =
-          result(
-              media ->
-                  media
-                      .addStreams(ProbeStreamInfo.newBuilder().setIndex(1).setCodecType("video"))
-                      .setChosenVideoStreamIndex(1)
-                      .setKeyframes(
-                          ProbeKeyframes.newBuilder()
-                              .setPositions(
-                                  KeyframePositions.newBuilder()
-                                      .setStreamIndex(keyframeStreamIndex)
-                                      .setTimeBaseNumerator(1)
-                                      .setTimeBaseDenominator(90_000)
-                                      .setSource(
-                                          KeyframePositionSource
-                                              .KEYFRAME_POSITION_SOURCE_CONTAINER_INDEX)
-                                      .setKeyframeCount(1))));
+          result(media ->
+              media
+                  .addStreams(ProbeStreamInfo.newBuilder().setIndex(1).setCodecType("video"))
+                  .setChosenVideoStreamIndex(1)
+                  .setKeyframes(
+                      ProbeKeyframes.newBuilder()
+                          .setPositions(
+                              KeyframePositions.newBuilder()
+                                  .setStreamIndex(keyframeStreamIndex)
+                                  .setTimeBaseNumerator(1)
+                                  .setTimeBaseDenominator(90_000)
+                                  .setSource(
+                                      KeyframePositionSource
+                                          .KEYFRAME_POSITION_SOURCE_CONTAINER_INDEX)
+                                  .setKeyframeCount(1))));
       return ProbeAttemptReport.newBuilder()
           .setResult(result)
           .addKeyframePresentationTimeDeltas(0)

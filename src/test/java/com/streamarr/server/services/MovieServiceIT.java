@@ -529,13 +529,12 @@ class MovieServiceIT extends AbstractIntegrationTest {
       var library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
       movieRepository.saveAllAndFlush(
           Stream.of("Beta", "alpha")
-              .map(
-                  title ->
-                      Movie.builder()
-                          .title(title)
-                          .titleSort(TitleSortUtil.computeTitleSort(title))
-                          .library(library)
-                          .build())
+              .map(title ->
+                  Movie.builder()
+                      .title(title)
+                      .titleSort(TitleSortUtil.computeTitleSort(title))
+                      .library(library)
+                      .build())
               .toList());
       var filter =
           MediaFilter.builder().libraryId(library.getId()).startLetter(AlphabetLetter.B).build();
@@ -1827,14 +1826,13 @@ class MovieServiceIT extends AbstractIntegrationTest {
 
       // Insert an orphaned external_identifier with NULL entity_id.
       // This simulates real-world data that breaks NOT IN due to SQL three-valued logic.
-      transactionTemplate.executeWithoutResult(
-          _ ->
-              jdbcTemplate.update(
-                  """
-                  INSERT INTO external_identifier (id, external_source_type, external_id, entity_id)
-                  VALUES (gen_random_uuid(), 'TMDB', ?, NULL)
-                  """,
-                  "orphan-" + library.getId()));
+      transactionTemplate.executeWithoutResult(_ ->
+          jdbcTemplate.update(
+              """
+              INSERT INTO external_identifier (id, external_source_type, external_id, entity_id)
+              VALUES (gen_random_uuid(), 'TMDB', ?, NULL)
+              """,
+              "orphan-" + library.getId()));
 
       var filter = MediaFilter.builder().libraryId(library.getId()).unmatched(true).build();
 

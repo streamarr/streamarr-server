@@ -28,16 +28,15 @@ public final class AnalyzedSelects {
     var previousListeners = dsl.configuration().visitListenerProviders();
     dsl.configuration()
         .set(
-            VisitListener.onVisitStart(
-                context -> {
-                  if (Thread.currentThread() != caller) {
-                    return;
-                  }
+            VisitListener.onVisitStart(context -> {
+              if (Thread.currentThread() != caller) {
+                return;
+              }
 
-                  if (context.queryPartsLength() == 1 && context.queryPart() instanceof Select<?>) {
-                    statements.add(DSL.using(dsl.dialect()).renderInlined(context.queryPart()));
-                  }
-                }));
+              if (context.queryPartsLength() == 1 && context.queryPart() instanceof Select<?>) {
+                statements.add(DSL.using(dsl.dialect()).renderInlined(context.queryPart()));
+              }
+            }));
     try {
       work.run();
     } finally {
@@ -45,11 +44,9 @@ public final class AnalyzedSelects {
     }
 
     return statements.stream()
-        .map(
-            statement ->
-                json.readTree(
-                    jdbc.queryForObject(
-                        "EXPLAIN (ANALYZE, FORMAT JSON) " + statement, String.class)))
+        .map(statement ->
+            json.readTree(
+                jdbc.queryForObject("EXPLAIN (ANALYZE, FORMAT JSON) " + statement, String.class)))
         .toList();
   }
 }

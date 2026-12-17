@@ -27,15 +27,14 @@ class ProbeOutcomePlaybackFactsTest {
 
     assertThat(probe.width()).isEqualTo(1920);
     assertThat(probe.videoPlaybackFacts())
-        .hasValueSatisfying(
-            facts -> {
-              assertThat(facts.streamIndex()).isEqualTo(1);
-              assertThat(facts.codecFamily()).contains(ProbedCodecFamily.H264);
-              assertThat(facts.codecString()).contains("avc1.640028");
-              assertThat(facts.rotationDegrees()).hasValue(-90);
-              assertThat(facts.containerCropping()).contains(LETTERBOX);
-              assertThat(facts.frameRateRule()).isEqualTo(rule);
-            });
+        .hasValueSatisfying(facts -> {
+          assertThat(facts.streamIndex()).isEqualTo(1);
+          assertThat(facts.codecFamily()).contains(ProbedCodecFamily.H264);
+          assertThat(facts.codecString()).contains("avc1.640028");
+          assertThat(facts.rotationDegrees()).hasValue(-90);
+          assertThat(facts.containerCropping()).contains(LETTERBOX);
+          assertThat(facts.frameRateRule()).isEqualTo(rule);
+        });
   }
 
   // Direct play reads the sample entry of the stream that it would play (ADR 0045).
@@ -105,11 +104,10 @@ class ProbeOutcomePlaybackFactsTest {
     var probe = outcome.mediaProbe();
 
     assertThat(probe.videoPlaybackFacts())
-        .hasValueSatisfying(
-            facts -> {
-              assertThat(facts.masteringDisplay()).contains(display);
-              assertThat(facts.contentLightLevel()).contains(lightLevel);
-            });
+        .hasValueSatisfying(facts -> {
+          assertThat(facts.masteringDisplay()).contains(display);
+          assertThat(facts.contentLightLevel()).contains(lightLevel);
+        });
   }
 
   @Test
@@ -120,11 +118,10 @@ class ProbeOutcomePlaybackFactsTest {
             .mediaProbe();
 
     assertThat(probe.videoPlaybackFacts())
-        .hasValueSatisfying(
-            facts -> {
-              assertThat(facts.masteringDisplay()).isEmpty();
-              assertThat(facts.contentLightLevel()).isEmpty();
-            });
+        .hasValueSatisfying(facts -> {
+          assertThat(facts.masteringDisplay()).isEmpty();
+          assertThat(facts.contentLightLevel()).isEmpty();
+        });
   }
 
   @Test

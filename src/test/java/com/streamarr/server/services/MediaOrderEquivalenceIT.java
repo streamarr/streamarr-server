@@ -129,20 +129,17 @@ class MediaOrderEquivalenceIT extends AbstractIntegrationTest {
     assertThat(expectedIds).hasSize(20);
     var orders =
         page.rows().stream()
-            .map(
-                item ->
-                    MediaOrder.at(filter.getSortBy(), filter.getSortDirection(), item.position()))
+            .map(item ->
+                MediaOrder.at(filter.getSortBy(), filter.getSortDirection(), item.position()))
             .collect(Collectors.toSet());
     var queryKeys = keysById(orders);
     var positions =
         page.rows().stream()
-            .map(
-                item -> {
-                  var change = changeFor(item.item());
-                  var row = contents.findMatchingRow(change, filter).orElseThrow();
-                  return MediaOrder.at(
-                      filter.getSortBy(), filter.getSortDirection(), row.position());
-                })
+            .map(item -> {
+              var change = changeFor(item.item());
+              var row = contents.findMatchingRow(change, filter).orElseThrow();
+              return MediaOrder.at(filter.getSortBy(), filter.getSortDirection(), row.position());
+            })
             .collect(Collectors.toSet());
     assertThat(keysById(positions))
         .as("placement keys for %s %s", kind, filter.getSortBy())

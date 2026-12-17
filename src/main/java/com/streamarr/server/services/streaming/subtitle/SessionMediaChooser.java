@@ -66,11 +66,10 @@ public class SessionMediaChooser implements SessionMedia.Chooser {
     var admitted =
         command
             .chosenRendition()
-            .flatMap(
-                rendition ->
-                    probe.audioStreams().stream()
-                        .filter(stream -> stream.index() == rendition.streamIndex())
-                        .findFirst());
+            .flatMap(rendition ->
+                probe.audioStreams().stream()
+                    .filter(stream -> stream.index() == rendition.streamIndex())
+                    .findFirst());
     if (admitted.isPresent()) {
       return probe.withSessionAudioStream(admitted.get());
     }

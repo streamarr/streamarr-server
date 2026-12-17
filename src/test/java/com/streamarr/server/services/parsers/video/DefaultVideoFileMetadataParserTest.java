@@ -290,16 +290,15 @@ class DefaultVideoFileMetadataParserTest {
                   .year("2009")
                   .filename("3 Anchors - (2009) - [Bluray-1080p][DTS-HD MA 5.1].mkv")
                   .build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result = defaultVideoFileMetadataParser.parse(testCase.filename());
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result = defaultVideoFileMetadataParser.parse(testCase.filename());
 
-                        assertThat(result.orElseThrow().title()).isEqualTo(testCase.title());
-                        assertThat(result.orElseThrow().year()).isEqualTo(testCase.year());
-                      }));
+                    assertThat(result.orElseThrow().title()).isEqualTo(testCase.title());
+                    assertThat(result.orElseThrow().year()).isEqualTo(testCase.year());
+                  }));
     }
   }
 
@@ -331,16 +330,15 @@ class DefaultVideoFileMetadataParserTest {
               new TestCase("Known.Exclusion", "Known.Exclusion.BDrip"),
               new TestCase("Known.Exclusion", "Known.Exclusion.BDrip-HDC"),
               new TestCase("Known.Exclusion", "Known.Exclusion.4K.UltraHD.HDR.BDrip-HDC"))
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result = defaultVideoFileMetadataParser.parse(testCase.filename());
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result = defaultVideoFileMetadataParser.parse(testCase.filename());
 
-                        assertThat(result.orElseThrow().title()).isEqualTo(testCase.title());
-                        assertThat(result.orElseThrow().year()).isNull();
-                      }));
+                    assertThat(result.orElseThrow().title()).isEqualTo(testCase.title());
+                    assertThat(result.orElseThrow().year()).isNull();
+                  }));
     }
   }
 
@@ -403,16 +401,15 @@ class DefaultVideoFileMetadataParserTest {
                   .year("2015")
                   .filename("Clémentine Harvest (2015)")
                   .build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result = defaultVideoFileMetadataParser.parse(testCase.filename());
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result = defaultVideoFileMetadataParser.parse(testCase.filename());
 
-                        assertThat(result.orElseThrow().title()).isEqualTo(testCase.title());
-                        assertThat(result.orElseThrow().year()).isEqualTo(testCase.year());
-                      }));
+                    assertThat(result.orElseThrow().title()).isEqualTo(testCase.title());
+                    assertThat(result.orElseThrow().year()).isEqualTo(testCase.year());
+                  }));
     }
   }
 
@@ -434,15 +431,14 @@ class DefaultVideoFileMetadataParserTest {
               testCase().name("when given null input").input(null).build(),
               testCase().name("when given empty input").input("").build(),
               testCase().name("when given blank input").input(" ").build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.name(),
-                      () -> {
-                        var result = defaultVideoFileMetadataParser.parse(testCase.input());
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.name(),
+                  () -> {
+                    var result = defaultVideoFileMetadataParser.parse(testCase.input());
 
-                        assertTrue(result.isEmpty());
-                      }));
+                    assertTrue(result.isEmpty());
+                  }));
     }
   }
 }

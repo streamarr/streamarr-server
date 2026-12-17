@@ -107,11 +107,10 @@ class LoginJournalCompletionIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should hold no transaction or database connection when verifying a login password")
   void shouldHoldNoTransactionOrDatabaseConnectionWhenVerifyingLoginPassword() {
-    passwordEncoder.afterNextMatch(
-        () -> {
-          assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
-          assertThat(TransactionSynchronizationManager.hasResource(dataSource)).isFalse();
-        });
+    passwordEncoder.afterNextMatch(() -> {
+      assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+      assertThat(TransactionSynchronizationManager.hasResource(dataSource)).isFalse();
+    });
 
     var result =
         loginService.login(

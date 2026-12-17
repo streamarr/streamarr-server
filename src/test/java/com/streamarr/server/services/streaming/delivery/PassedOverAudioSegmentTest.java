@@ -403,11 +403,10 @@ class PassedOverAudioSegmentTest {
   void shouldServeAnAudioSegmentWhenItAndALaterOneAreStoredRightAfterTheRequestLooked()
       throws Exception {
     var sessionId = startedRenditionsSession().getSessionId();
-    segmentStore.afterNextMiss(
-        () -> {
-          uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 3);
-          uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 4);
-        });
+    segmentStore.afterNextMiss(() -> {
+      uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 3);
+      uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 4);
+    });
 
     var delivery = answer(audio(sessionId, OTHER_TRACK, 3));
 
@@ -422,11 +421,10 @@ class PassedOverAudioSegmentTest {
   void shouldAnswerAnAudioSegmentAsPassedOverWhenALaterOneAndATerminalFailureLandDuringRecovery()
       throws Exception {
     var sessionId = startedRenditionsSession().getSessionId();
-    transcodeExecutor.beforeNextTerminalFailureRead(
-        () -> {
-          uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
-          transcodeExecutor.failTerminally(sessionId, TranscodeFailure.OUTPUT_MISMATCH);
-        });
+    transcodeExecutor.beforeNextTerminalFailureRead(() -> {
+      uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
+      transcodeExecutor.failTerminally(sessionId, TranscodeFailure.OUTPUT_MISMATCH);
+    });
 
     var delivery = answer(audio(sessionId, OTHER_TRACK, 3));
 
@@ -442,11 +440,10 @@ class PassedOverAudioSegmentTest {
   void shouldAnswerAnAudioSegmentAsPassedOverWhenALaterOneAndAnEncoderFailureLandDuringRecovery()
       throws Exception {
     var sessionId = startedRenditionsSession().getSessionId();
-    transcodeExecutor.beforeNextTerminalFailureRead(
-        () -> {
-          uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
-          transcodeExecutor.failHardwareEncoder(sessionId, VARIANT);
-        });
+    transcodeExecutor.beforeNextTerminalFailureRead(() -> {
+      uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
+      transcodeExecutor.failHardwareEncoder(sessionId, VARIANT);
+    });
 
     var delivery = answer(audio(sessionId, OTHER_TRACK, 3));
 
@@ -491,10 +488,9 @@ class PassedOverAudioSegmentTest {
     completeTheCopy(sessionId, shortCopyReport(true));
 
     try (var pastTheEnd =
-        BoundedTask.start(
-            () ->
-                coordinator.deliverAudioRendition(
-                    sessionId, OTHER_TRACK, SegmentNames.mediaSegmentName(5)))) {
+        BoundedTask.start(() ->
+            coordinator.deliverAudioRendition(
+                sessionId, OTHER_TRACK, SegmentNames.mediaSegmentName(5)))) {
       awaitWaitWithoutDeadline(pastTheEnd);
 
       assertThat(registered(sessionId).getNormalEnd()).isPresent();

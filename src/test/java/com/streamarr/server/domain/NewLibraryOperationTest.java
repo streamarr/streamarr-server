@@ -56,10 +56,8 @@ class NewLibraryOperationTest {
     var noImageRefreshMode = Optional.<ImageRefreshMode>empty();
 
     assertThatIllegalArgumentException()
-        .isThrownBy(
-            () ->
-                new NewLibraryOperation(
-                    LIBRARY_ID, LibraryOperationKind.REFRESH, noImageRefreshMode));
+        .isThrownBy(() ->
+            new NewLibraryOperation(LIBRARY_ID, LibraryOperationKind.REFRESH, noImageRefreshMode));
   }
 
   @Test

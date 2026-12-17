@@ -84,13 +84,12 @@ class MutationTransactionsTest {
   @Test
   @DisplayName("Should propagate a constraint violation when the constraint is unmapped")
   void shouldPropagateConstraintViolationWhenConstraintIsUnmapped() {
-    assertThatThrownBy(
-            () ->
-                transactions.<String, String>write(
-                    () -> {
-                      throw violation("fk_other");
-                    },
-                    _ -> Optional.empty()))
+    assertThatThrownBy(() ->
+            transactions.<String, String>write(
+                () -> {
+                  throw violation("fk_other");
+                },
+                _ -> Optional.empty()))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThat(transactionManager.rollbacks()).isEqualTo(1);
   }
@@ -98,13 +97,12 @@ class MutationTransactionsTest {
   @Test
   @DisplayName("Should propagate a violation when the constraint name is missing")
   void shouldPropagateViolationWhenConstraintNameIsMissing() {
-    assertThatThrownBy(
-            () ->
-                transactions.<String, String>write(
-                    () -> {
-                      throw new DataIntegrityViolationException("no constraint here");
-                    },
-                    _ -> Optional.of("never")))
+    assertThatThrownBy(() ->
+            transactions.<String, String>write(
+                () -> {
+                  throw new DataIntegrityViolationException("no constraint here");
+                },
+                _ -> Optional.of("never")))
         .isInstanceOf(DataIntegrityViolationException.class);
   }
 
@@ -113,13 +111,12 @@ class MutationTransactionsTest {
   void shouldAnswerResourceBusyWhenBoundedLockWaitRunsOutInsideWrite() {
     var lockTimeout = new CannotAcquireLockException("canceling statement due to lock timeout");
 
-    assertThatThrownBy(
-            () ->
-                transactions.<String, String>write(
-                    () -> {
-                      throw lockTimeout;
-                    },
-                    _ -> Optional.empty()))
+    assertThatThrownBy(() ->
+            transactions.<String, String>write(
+                () -> {
+                  throw lockTimeout;
+                },
+                _ -> Optional.empty()))
         .isInstanceOf(ResourceBusyException.class)
         .hasCause(lockTimeout);
     assertThat(transactionManager.rollbacks()).isEqualTo(1);
@@ -130,15 +127,13 @@ class MutationTransactionsTest {
   void shouldRejectWriteWhenCallerAlreadyOwnsTransaction() {
     var outerTransaction = new TransactionTemplate(transactionManager);
 
-    assertThatThrownBy(
-            () ->
-                outerTransaction.execute(
-                    _ ->
-                        transactions.<String, String>write(
-                            () -> {
-                              throw violation("uq_thing");
-                            },
-                            _ -> Optional.of("taken"))))
+    assertThatThrownBy(() ->
+            outerTransaction.execute(_ ->
+                transactions.<String, String>write(
+                    () -> {
+                      throw violation("uq_thing");
+                    },
+                    _ -> Optional.of("taken"))))
         .isInstanceOf(IllegalTransactionStateException.class);
   }
 

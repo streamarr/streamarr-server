@@ -66,11 +66,11 @@ class WatchStateFailureIsolationTest {
     var result =
         graphQl.execute(
             """
-        subscription { event: watchStateChanged {
-          items { ... on Movie { id } }
-          shelf: continueWatching { itemId }
-        } }
-        """);
+            subscription { event: watchStateChanged {
+              items { ... on Movie { id } }
+              shelf: continueWatching { itemId }
+            } }
+            """);
     assertThat(result.getErrors()).isEmpty();
     Publisher<ExecutionResult> stream = result.getData();
     var events = Flux.from(stream).collectList().block(Duration.ofSeconds(5));

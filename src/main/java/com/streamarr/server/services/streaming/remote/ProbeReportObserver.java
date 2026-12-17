@@ -79,11 +79,10 @@ final class ProbeReportObserver implements StreamObserver<ReportProbeAttemptRequ
             .orTimeout(limits.idleTimeout().toNanos(), TimeUnit.NANOSECONDS);
     idleTimer = timer;
     // Never run transport callbacks on CompletableFuture's shared timeout thread.
-    timer.exceptionally(
-        _ -> {
-          Thread.ofVirtual().name("probe-report-idle").start(() -> endIfStillIdle(timer));
-          return null;
-        });
+    timer.exceptionally(_ -> {
+      Thread.ofVirtual().name("probe-report-idle").start(() -> endIfStillIdle(timer));
+      return null;
+    });
     call.request(1);
   }
 

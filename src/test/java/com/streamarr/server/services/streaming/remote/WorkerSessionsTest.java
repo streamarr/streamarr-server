@@ -49,15 +49,14 @@ class WorkerSessionsTest {
     var meterRegistry = new SimpleMeterRegistry();
 
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                WorkerSessions.builder()
-                    .eventPublisher(new CapturingEventPublisher())
-                    .configuration(null)
-                    .listener(listener)
-                    .segmentStore(segmentStore)
-                    .meterRegistry(meterRegistry)
-                    .build())
+        .isThrownBy(() ->
+            WorkerSessions.builder()
+                .eventPublisher(new CapturingEventPublisher())
+                .configuration(null)
+                .listener(listener)
+                .segmentStore(segmentStore)
+                .meterRegistry(meterRegistry)
+                .build())
         .withMessageContaining("configuration");
   }
 
@@ -69,15 +68,14 @@ class WorkerSessionsTest {
     var meterRegistry = new SimpleMeterRegistry();
 
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                WorkerSessions.builder()
-                    .eventPublisher(new CapturingEventPublisher())
-                    .configuration(configuration)
-                    .listener(listener)
-                    .segmentStore(null)
-                    .meterRegistry(meterRegistry)
-                    .build())
+        .isThrownBy(() ->
+            WorkerSessions.builder()
+                .eventPublisher(new CapturingEventPublisher())
+                .configuration(configuration)
+                .listener(listener)
+                .segmentStore(null)
+                .meterRegistry(meterRegistry)
+                .build())
         .withMessageContaining("segmentStore");
   }
 
@@ -89,15 +87,14 @@ class WorkerSessionsTest {
     var segmentStore = new FakeSegmentStore();
 
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                WorkerSessions.builder()
-                    .eventPublisher(new CapturingEventPublisher())
-                    .configuration(configuration)
-                    .listener(listener)
-                    .segmentStore(segmentStore)
-                    .meterRegistry(null)
-                    .build())
+        .isThrownBy(() ->
+            WorkerSessions.builder()
+                .eventPublisher(new CapturingEventPublisher())
+                .configuration(configuration)
+                .listener(listener)
+                .segmentStore(segmentStore)
+                .meterRegistry(null)
+                .build())
         .withMessageContaining("meterRegistry");
   }
 
@@ -128,14 +125,13 @@ class WorkerSessionsTest {
     var meters = new SimpleMeterRegistry();
 
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                WorkerSessions.builder()
-                    .configuration(configuration)
-                    .listener(listener)
-                    .segmentStore(segmentStore)
-                    .meterRegistry(meters)
-                    .build())
+        .isThrownBy(() ->
+            WorkerSessions.builder()
+                .configuration(configuration)
+                .listener(listener)
+                .segmentStore(segmentStore)
+                .meterRegistry(meters)
+                .build())
         .withMessageContaining("eventPublisher");
   }
 
@@ -147,14 +143,13 @@ class WorkerSessionsTest {
     var meters = new SimpleMeterRegistry();
 
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                WorkerSessions.builder()
-                    .eventPublisher(new CapturingEventPublisher())
-                    .configuration(configuration)
-                    .segmentStore(segmentStore)
-                    .meterRegistry(meters)
-                    .build())
+        .isThrownBy(() ->
+            WorkerSessions.builder()
+                .eventPublisher(new CapturingEventPublisher())
+                .configuration(configuration)
+                .segmentStore(segmentStore)
+                .meterRegistry(meters)
+                .build())
         .withMessageContaining("listener");
   }
 
@@ -179,14 +174,12 @@ class WorkerSessionsTest {
 
     assertNotStarted(
         () -> sessions.eligibleWorkers(sourceNamespaceId, streamCopyDecision(), Optional.empty()));
-    assertNotStarted(
-        () ->
-            sessions.eligibleWorkers(
-                sourceNamespaceId, streamCopyDecision(), Optional.of(pinnedEncoder)));
-    assertNotStarted(
-        () ->
-            sessions.availableSlots(
-                sourceNamespaceId, streamCopyDecision(), Optional.of(pinnedEncoder)));
+    assertNotStarted(() ->
+        sessions.eligibleWorkers(
+            sourceNamespaceId, streamCopyDecision(), Optional.of(pinnedEncoder)));
+    assertNotStarted(() ->
+        sessions.availableSlots(
+            sourceNamespaceId, streamCopyDecision(), Optional.of(pinnedEncoder)));
     assertNotStarted(() -> sessions.dispatch(job, Optional.of(pinnedEncoder)));
     assertNotStarted(() -> sessions.hasConnectedWorker(sourceNamespaceId));
     assertNotStarted(() -> sessions.encoders(sourceNamespaceId, FREE_NOW));
@@ -257,11 +250,10 @@ class WorkerSessionsTest {
     var sessions = unstartedSessions();
 
     assertThatNoException()
-        .isThrownBy(
-            () -> {
-              sessions.close();
-              sessions.close();
-            });
+        .isThrownBy(() -> {
+          sessions.close();
+          sessions.close();
+        });
   }
 
   enum DispatchKind {
@@ -324,14 +316,13 @@ class WorkerSessionsTest {
 
     close.get(5, TimeUnit.SECONDS);
     assertThat(queued)
-        .allSatisfy(
-            late ->
-                assertThat(late)
-                    .failsWithin(Duration.ofSeconds(5))
-                    .withThrowableOfType(ExecutionException.class)
-                    .havingCause()
-                    .isInstanceOf(IllegalStateException.class)
-                    .withMessageContaining("not started"));
+        .allSatisfy(late ->
+            assertThat(late)
+                .failsWithin(Duration.ofSeconds(5))
+                .withThrowableOfType(ExecutionException.class)
+                .havingCause()
+                .isInstanceOf(IllegalStateException.class)
+                .withMessageContaining("not started"));
     assertNotStarted(() -> sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID));
   }
 }

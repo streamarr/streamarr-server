@@ -175,15 +175,14 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
 
       assertThat(userAccountRepository.findById(doomed.account().getId()))
           .get()
-          .satisfies(
-              account -> {
-                assertThat(account.getHouseholdId()).isEqualTo(destination.getId());
-                assertThat(account.getHouseholdRole())
-                    .isEqualTo(
-                        disposition == FinalDisposition.TRANSFER_TO_EMPTY
-                            ? HouseholdRole.ADMIN
-                            : HouseholdRole.MEMBER);
-              });
+          .satisfies(account -> {
+            assertThat(account.getHouseholdId()).isEqualTo(destination.getId());
+            assertThat(account.getHouseholdRole())
+                .isEqualTo(
+                    disposition == FinalDisposition.TRANSFER_TO_EMPTY
+                        ? HouseholdRole.ADMIN
+                        : HouseholdRole.MEMBER);
+          });
       assertRetainedProfile(viewing, destination.getId());
       assertThat(
               shareRepository.findByProfileIdAndHouseholdIdAndStatus(
@@ -193,12 +192,11 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
           .isEqualTo(true);
       assertThat(authSessionRepository.findById(doomed.session().getId()))
           .get()
-          .satisfies(
-              session -> {
-                assertThat(session.getRevokedAt()).isNull();
-                assertThat(session.getContextHouseholdId()).isNull();
-                assertThat(session.getSelectedProfileId()).isNull();
-              });
+          .satisfies(session -> {
+            assertThat(session.getRevokedAt()).isNull();
+            assertThat(session.getContextHouseholdId()).isNull();
+            assertThat(session.getSelectedProfileId()).isNull();
+          });
     } finally {
       if (disposition == FinalDisposition.TRANSFER_TO_EMPTY) {
         authTestSupport.deleteIdentity(doomed);
@@ -223,16 +221,15 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
                     authTestSupport.freshIdentityOf(admin), PaginationFixture.firstRows(10))
                 .rows())
         .singleElement()
-        .satisfies(
-            item -> {
-              assertThat(item.item().operation()).isEqualTo(disposition.operation);
-              assertThat(item.item().actorAccountId()).isEqualTo(admin.account().getId());
-              assertThat(item.item().reason()).isEqualTo("closing");
-              assertThat(item.item().outcome()).isEqualTo("SUCCESS");
-              assertThat(item.item().resources())
-                  .isEqualTo("{\"householdId\": \"" + doomed.household().getId() + "\"}");
-              assertThat(item.item().occurredAt()).isBetween(before, databaseNow());
-            });
+        .satisfies(item -> {
+          assertThat(item.item().operation()).isEqualTo(disposition.operation);
+          assertThat(item.item().actorAccountId()).isEqualTo(admin.account().getId());
+          assertThat(item.item().reason()).isEqualTo("closing");
+          assertThat(item.item().outcome()).isEqualTo("SUCCESS");
+          assertThat(item.item().resources())
+              .isEqualTo("{\"householdId\": \"" + doomed.household().getId() + "\"}");
+          assertThat(item.item().occurredAt()).isBetween(before, databaseNow());
+        });
   }
 
   private void performDisposition(FinalDisposition disposition, UUID destinationId) {
@@ -269,11 +266,10 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
         .isEqualTo(destinationId);
     assertThat(sessionProgressRepository.findById(viewing.progress().getId()))
         .get()
-        .satisfies(
-            saved -> {
-              assertThat(saved.getProfileId()).isEqualTo(doomed.profile().getId());
-              assertThat(saved.getPositionSeconds()).isEqualTo(120);
-            });
+        .satisfies(saved -> {
+          assertThat(saved.getProfileId()).isEqualTo(doomed.profile().getId());
+          assertThat(saved.getPositionSeconds()).isEqualTo(120);
+        });
     assertThat(watchHistory.findById(viewing.watched().getId()))
         .get()
         .extracting(WatchHistory::getWatchedAt)
@@ -335,11 +331,10 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
       names = {"DELETE", "PRESERVE"})
   @DisplayName("Should roll back deletion when it would delete the last enabled ServerAdmin")
   void shouldRollBackDeletionWhenItWouldDeleteLastEnabledServerAdmin(FinalDisposition disposition) {
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            dsl.insertInto(SERVER_BOOTSTRAP)
-                .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, admin.account().getId())
-                .execute());
+    transactionTemplate.executeWithoutResult(_ ->
+        dsl.insertInto(SERVER_BOOTSTRAP)
+            .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, admin.account().getId())
+            .execute());
 
     var identity = authTestSupport.freshIdentityOf(admin);
     var outcome =
@@ -391,21 +386,20 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
     var visitorHistory =
         watchHistory.saveAndFlush(viewingHistory().profileId(admin.profile().getId()).build());
     var unrelatedProfile =
-        transactionTemplate.execute(
-            _ -> {
-              var profile =
-                  profileRepository.saveAndFlush(
-                      ProfileFixture.defaultProfileBuilder()
-                          .householdId(admin.household().getId())
-                          .name("Unrelated unlinked Profile")
-                          .build());
-              profileManagerRepository.saveAndFlush(
-                  ProfileManager.builder()
-                      .profileId(profile.getId())
-                      .accountId(admin.account().getId())
+        transactionTemplate.execute(_ -> {
+          var profile =
+              profileRepository.saveAndFlush(
+                  ProfileFixture.defaultProfileBuilder()
+                      .householdId(admin.household().getId())
+                      .name("Unrelated unlinked Profile")
                       .build());
-              return profile;
-            });
+          profileManagerRepository.saveAndFlush(
+              ProfileManager.builder()
+                  .profileId(profile.getId())
+                  .accountId(admin.account().getId())
+                  .build());
+          return profile;
+        });
     var unrelatedHistory =
         watchHistory.saveAndFlush(viewingHistory().profileId(unrelatedProfile.getId()).build());
 
@@ -455,11 +449,10 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
         .isEqualTo(AccountInvitationStatus.INVALIDATED);
     assertThat(accountInvitationRepository.findById(terminal.getId()))
         .get()
-        .satisfies(
-            saved -> {
-              assertThat(saved.getStatus()).isEqualTo(AccountInvitationStatus.CANCELED);
-              assertThat(saved.getDecidedAt()).isEqualTo(terminal.getDecidedAt());
-            });
+        .satisfies(saved -> {
+          assertThat(saved.getStatus()).isEqualTo(AccountInvitationStatus.CANCELED);
+          assertThat(saved.getDecidedAt()).isEqualTo(terminal.getDecidedAt());
+        });
     assertThat(accountInvitationRepository.findById(unrelated.getId()))
         .get()
         .extracting(saved -> saved.getStatus())
@@ -495,32 +488,31 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
                 .selectedProfileId(admin.profile().getId())
                 .build());
     var artifacts =
-        transactionTemplate.execute(
-            _ -> {
-              shareRepository.saveAndFlush(
-                  ProfileHouseholdShare.builder()
-                      .profileId(doomed.profile().getId())
+        transactionTemplate.execute(_ -> {
+          shareRepository.saveAndFlush(
+              ProfileHouseholdShare.builder()
+                  .profileId(doomed.profile().getId())
+                  .householdId(admin.household().getId())
+                  .status(ProfileShareStatus.ACTIVE)
+                  .build());
+          var registration =
+              registrationRepository.saveAndFlush(
+                  DeviceRegistration.builder()
+                      .esn("remote-final-account")
+                      .displayName("Remote TV")
                       .householdId(admin.household().getId())
-                      .status(ProfileShareStatus.ACTIVE)
+                      .authorizingAccountId(doomed.account().getId())
                       .build());
-              var registration =
-                  registrationRepository.saveAndFlush(
-                      DeviceRegistration.builder()
-                          .esn("remote-final-account")
-                          .displayName("Remote TV")
-                          .householdId(admin.household().getId())
-                          .authorizingAccountId(doomed.account().getId())
-                          .build());
-              var session =
-                  authSessionRepository.saveAndFlush(
-                      AuthSession.builder()
-                          .accountId(admin.account().getId())
-                          .deviceName("Remote TV")
-                          .registrationId(registration.getId())
-                          .contextHouseholdId(admin.household().getId())
-                          .build());
-              return new RemoteRegistrationArtifacts(registration.getId(), session.getId());
-            });
+          var session =
+              authSessionRepository.saveAndFlush(
+                  AuthSession.builder()
+                      .accountId(admin.account().getId())
+                      .deviceName("Remote TV")
+                      .registrationId(registration.getId())
+                      .contextHouseholdId(admin.household().getId())
+                      .build());
+          return new RemoteRegistrationArtifacts(registration.getId(), session.getId());
+        });
 
     assertThat(
             service.deleteLastAccountAndHousehold(
@@ -543,12 +535,11 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
         .isEqualTo(DeviceRegistrationStatus.ACTIVE);
     assertThat(authSessionRepository.findById(unrelatedSession.getId()))
         .get()
-        .satisfies(
-            session -> {
-              assertThat(session.getRevokedAt()).isNull();
-              assertThat(session.getContextHouseholdId()).isEqualTo(admin.household().getId());
-              assertThat(session.getSelectedProfileId()).isEqualTo(admin.profile().getId());
-            });
+        .satisfies(session -> {
+          assertThat(session.getRevokedAt()).isNull();
+          assertThat(session.getContextHouseholdId()).isEqualTo(admin.household().getId());
+          assertThat(session.getSelectedProfileId()).isEqualTo(admin.profile().getId());
+        });
   }
 
   @Test
@@ -569,20 +560,18 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
 
     assertThat(authSessionRepository.findById(browser.getId()))
         .get()
-        .satisfies(
-            session -> {
-              assertThat(session.getContextHouseholdId()).isNull();
-              assertThat(session.getSelectedProfileId()).isNull();
-              assertThat(session.getRevokedAt()).isNull();
-            });
+        .satisfies(session -> {
+          assertThat(session.getContextHouseholdId()).isNull();
+          assertThat(session.getSelectedProfileId()).isNull();
+          assertThat(session.getRevokedAt()).isNull();
+        });
     assertThat(authSessionRepository.findById(unrelated.getId()))
         .get()
-        .satisfies(
-            session -> {
-              assertThat(session.getContextHouseholdId()).isEqualTo(admin.household().getId());
-              assertThat(session.getSelectedProfileId()).isEqualTo(admin.profile().getId());
-              assertThat(session.getRevokedAt()).isNull();
-            });
+        .satisfies(session -> {
+          assertThat(session.getContextHouseholdId()).isEqualTo(admin.household().getId());
+          assertThat(session.getSelectedProfileId()).isEqualTo(admin.profile().getId());
+          assertThat(session.getRevokedAt()).isNull();
+        });
   }
 
   @Test
@@ -955,69 +944,65 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
 
     assertThat(authSessionRepository.findById(target.getId()))
         .get()
-        .satisfies(
-            session -> {
-              assertThat(session.getSelectedProfileId()).isNull();
-              assertThat(session.getRevokedAt()).isEqualTo(target.getRevokedAt());
-            });
+        .satisfies(session -> {
+          assertThat(session.getSelectedProfileId()).isNull();
+          assertThat(session.getRevokedAt()).isEqualTo(target.getRevokedAt());
+        });
     assertThat(authSessionRepository.findById(unrelated.getId()))
         .get()
-        .satisfies(
-            session -> {
-              assertThat(session.getSelectedProfileId()).isEqualTo(admin.profile().getId());
-              assertThat(session.getRevokedAt()).isNull();
-            });
+        .satisfies(session -> {
+          assertThat(session.getSelectedProfileId()).isEqualTo(admin.profile().getId());
+          assertThat(session.getRevokedAt()).isNull();
+        });
   }
 
   private Profile createSourceProfile() {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(doomed.household().getId())
-                      .name("Pending Profile")
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(doomed.account().getId())
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
+                  .householdId(doomed.household().getId())
+                  .name("Pending Profile")
                   .build());
-          return profile;
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(doomed.account().getId())
+              .profileId(profile.getId())
+              .build());
+      return profile;
+    });
   }
 
   private DeletionArtifacts seedDeletionArtifacts() {
-    return transactionTemplate.execute(
-        _ -> {
-          var orphan =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(doomed.household().getId())
-                      .name("Orphan")
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(doomed.account().getId())
-                  .profileId(orphan.getId())
+    return transactionTemplate.execute(_ -> {
+      var orphan =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
+                  .householdId(doomed.household().getId())
+                  .name("Orphan")
                   .build());
-          var visit =
-              shareRepository.saveAndFlush(
-                  ProfileHouseholdShare.builder()
-                      .profileId(admin.account().getPersonalProfileId())
-                      .householdId(doomed.household().getId())
-                      .status(ProfileShareStatus.ACTIVE)
-                      .build());
-          var registration =
-              registrationRepository.saveAndFlush(
-                  DeviceRegistration.builder()
-                      .esn("esn-doomed")
-                      .displayName("TV")
-                      .householdId(doomed.household().getId())
-                      .authorizingAccountId(admin.account().getId())
-                      .build());
-          return new DeletionArtifacts(orphan.getId(), visit.getId(), registration.getId());
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(doomed.account().getId())
+              .profileId(orphan.getId())
+              .build());
+      var visit =
+          shareRepository.saveAndFlush(
+              ProfileHouseholdShare.builder()
+                  .profileId(admin.account().getPersonalProfileId())
+                  .householdId(doomed.household().getId())
+                  .status(ProfileShareStatus.ACTIVE)
+                  .build());
+      var registration =
+          registrationRepository.saveAndFlush(
+              DeviceRegistration.builder()
+                  .esn("esn-doomed")
+                  .displayName("TV")
+                  .householdId(doomed.household().getId())
+                  .authorizingAccountId(admin.account().getId())
+                  .build());
+      return new DeletionArtifacts(orphan.getId(), visit.getId(), registration.getId());
+    });
   }
 
   private void performSuccessfulTransferAndDeletion() {

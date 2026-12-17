@@ -381,10 +381,9 @@ class CreditServiceTest {
   void shouldRejectAMissingArtworkRunWhenBuildingACreditsRequest() {
     var metadataResult = new MetadataResult<>(Movie.builder().build(), List.of(), null, null);
 
-    assertThatThrownBy(
-            () ->
-                MediaTitleCreditsRequest.fromMetadataResult(
-                    metadataResult, ImageRefreshMode.PRESERVE, null))
+    assertThatThrownBy(() ->
+            MediaTitleCreditsRequest.fromMetadataResult(
+                metadataResult, ImageRefreshMode.PRESERVE, null))
         .isInstanceOf(NullPointerException.class);
   }
 

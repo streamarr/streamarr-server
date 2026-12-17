@@ -242,15 +242,14 @@ class LibraryRefreshServiceTest {
       saveMovieWithTmdbId("Interstellar", "157336", library);
       var inFlightAtEachFetch = new CopyOnWriteArrayList<Double>();
       when(movieProviderResolver.getMetadata(any(), eq(library)))
-          .thenAnswer(
-              invocation -> {
-                inFlightAtEachFetch.add(refreshTasksInFlight());
-                var tmdbId = invocation.getArgument(0, RemoteSearchResult.class).externalId();
-                return new MetadataFetchOutcome.Found<>(
-                    MetadataFixture.<Movie>metadataResultBuilder()
-                        .entity(Movie.builder().title("Refreshed " + tmdbId).build())
-                        .build());
-              });
+          .thenAnswer(invocation -> {
+            inFlightAtEachFetch.add(refreshTasksInFlight());
+            var tmdbId = invocation.getArgument(0, RemoteSearchResult.class).externalId();
+            return new MetadataFetchOutcome.Found<>(
+                MetadataFixture.<Movie>metadataResultBuilder()
+                    .entity(Movie.builder().title("Refreshed " + tmdbId).build())
+                    .build());
+          });
       var service = refreshServiceWith(artwork, admissionsWith(new FixedLimitAdmissions(1)));
 
       service.refreshLibrary(library, refreshOf(library), neverReached());
@@ -267,15 +266,14 @@ class LibraryRefreshServiceTest {
       saveSeriesWithTmdbId("Better Call Saul", "60059", library);
       var inFlightAtEachFetch = new CopyOnWriteArrayList<Double>();
       when(seriesProviderResolver.getMetadata(any(), eq(library)))
-          .thenAnswer(
-              invocation -> {
-                inFlightAtEachFetch.add(refreshTasksInFlight());
-                var tmdbId = invocation.getArgument(0, RemoteSearchResult.class).externalId();
-                return new MetadataFetchOutcome.Found<>(
-                    MetadataFixture.<Series>metadataResultBuilder()
-                        .entity(Series.builder().title("Refreshed " + tmdbId).build())
-                        .build());
-              });
+          .thenAnswer(invocation -> {
+            inFlightAtEachFetch.add(refreshTasksInFlight());
+            var tmdbId = invocation.getArgument(0, RemoteSearchResult.class).externalId();
+            return new MetadataFetchOutcome.Found<>(
+                MetadataFixture.<Series>metadataResultBuilder()
+                    .entity(Series.builder().title("Refreshed " + tmdbId).build())
+                    .build());
+          });
       when(seriesProviderResolver.getAvailableSeasonNumbers(any(), any()))
           .thenReturn(new MetadataFetchOutcome.Found<>(List.of()));
       var service = refreshServiceWith(artwork, admissionsWith(new FixedLimitAdmissions(1)));
@@ -301,11 +299,10 @@ class LibraryRefreshServiceTest {
               .build();
       heldArtwork.scheduling().holdScheduledSteps();
       var inFlightWhilePosterPending = new AtomicReference<Double>();
-      resultCheckSleeper.onSleep(
-          _ -> {
-            inFlightWhilePosterPending.compareAndSet(null, refreshTasksInFlight());
-            heldArtwork.scheduling().runPendingSteps();
-          });
+      resultCheckSleeper.onSleep(_ -> {
+        inFlightWhilePosterPending.compareAndSet(null, refreshTasksInFlight());
+        heldArtwork.scheduling().runPendingSteps();
+      });
       var service = refreshServiceWith(heldArtwork, admissionsWith(new AdaptiveAdmissions()));
 
       BoundedTask.runWithin(
@@ -349,11 +346,10 @@ class LibraryRefreshServiceTest {
       saveMovieWithTmdbId("Interstellar", "157336", library);
       var fetches = new AtomicInteger();
       when(movieProviderResolver.getMetadata(any(), eq(library)))
-          .thenAnswer(
-              _ -> {
-                fetches.incrementAndGet();
-                return new MetadataFetchOutcome.NotFound<>();
-              });
+          .thenAnswer(_ -> {
+            fetches.incrementAndGet();
+            return new MetadataFetchOutcome.NotFound<>();
+          });
       var failure = new DataAccessResourceFailureException("database unavailable");
       itemResults.failWritesWith(failure);
       var service = refreshServiceWith(artwork, admissionsWith(new FixedLimitAdmissions(1)));
@@ -543,15 +539,13 @@ class LibraryRefreshServiceTest {
     refreshService.refreshLibrary(library, operation, neverReached());
 
     assertThat(seasonRepository.findBySeriesIdOrderBySeasonNumber(series.getId()))
-        .allSatisfy(
-            season ->
-                assertThat(itemResults.find(season.getId(), ItemStep.METADATA, null))
-                    .hasValueSatisfying(
-                        result -> {
-                          assertThat(result.itemType()).isEqualTo(ImageEntityType.SEASON);
-                          assertThat(result.outcome()).isEqualTo(new ItemOutcome.Succeeded());
-                          assertThat(result.libraryOperationId()).contains(operation.id());
-                        }))
+        .allSatisfy(season ->
+            assertThat(itemResults.find(season.getId(), ItemStep.METADATA, null))
+                .hasValueSatisfying(result -> {
+                  assertThat(result.itemType()).isEqualTo(ImageEntityType.SEASON);
+                  assertThat(result.outcome()).isEqualTo(new ItemOutcome.Succeeded());
+                  assertThat(result.libraryOperationId()).contains(operation.id());
+                }))
         .hasSize(2);
   }
 
@@ -833,22 +827,21 @@ class LibraryRefreshServiceTest {
 
     await()
         .atMost(Duration.ofSeconds(5))
-        .untilAsserted(
-            () -> {
-              assertThat(imagesOf(series.getId(), ImageEntityType.SERIES))
-                  .extracting(Image::getKey)
-                  .containsOnly("/series.jpg");
-              var season =
-                  seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), 1).orElseThrow();
-              assertThat(imagesOf(season.getId(), ImageEntityType.SEASON))
-                  .extracting(Image::getKey)
-                  .containsOnly("/season.jpg");
-              var episode =
-                  episodeRepository.findBySeasonIdAndEpisodeNumber(season.getId(), 1).orElseThrow();
-              assertThat(imagesOf(episode.getId(), ImageEntityType.EPISODE))
-                  .extracting(Image::getKey)
-                  .containsOnly("/episode.jpg");
-            });
+        .untilAsserted(() -> {
+          assertThat(imagesOf(series.getId(), ImageEntityType.SERIES))
+              .extracting(Image::getKey)
+              .containsOnly("/series.jpg");
+          var season =
+              seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), 1).orElseThrow();
+          assertThat(imagesOf(season.getId(), ImageEntityType.SEASON))
+              .extracting(Image::getKey)
+              .containsOnly("/season.jpg");
+          var episode =
+              episodeRepository.findBySeasonIdAndEpisodeNumber(season.getId(), 1).orElseThrow();
+          assertThat(imagesOf(episode.getId(), ImageEntityType.EPISODE))
+              .extracting(Image::getKey)
+              .containsOnly("/episode.jpg");
+        });
   }
 
   @Test
@@ -860,11 +853,10 @@ class LibraryRefreshServiceTest {
     imageDownloader.holdPathsStartingWith("/poster");
 
     try (var refresh =
-        BoundedTask.start(
-            () -> {
-              refreshService.refreshLibrary(library, refreshOf(library), neverReached());
-              return !imagesOf(movie.getId(), ImageEntityType.MOVIE).isEmpty();
-            })) {
+        BoundedTask.start(() -> {
+          refreshService.refreshLibrary(library, refreshOf(library), neverReached());
+          return !imagesOf(movie.getId(), ImageEntityType.MOVIE).isEmpty();
+        })) {
       imageDownloader.awaitHeldDownloads(1, Duration.ofSeconds(5));
       imageDownloader.releaseHeldDownloads();
 
@@ -888,14 +880,13 @@ class LibraryRefreshServiceTest {
         new DataAccessResourceFailureException("database unavailable"), 1);
 
     try (var refresh =
-        BoundedTask.start(
-            () -> {
-              refreshService.refreshLibrary(library, refreshOf(library), neverReached());
-              return artworkResults.findByItem(movie.getId(), ImageEntityType.MOVIE).stream()
-                  .filter(result -> result.step() == ItemStep.ARTWORK)
-                  .map(ItemResult::outcome)
-                  .toList();
-            })) {
+        BoundedTask.start(() -> {
+          refreshService.refreshLibrary(library, refreshOf(library), neverReached());
+          return artworkResults.findByItem(movie.getId(), ImageEntityType.MOVIE).stream()
+              .filter(result -> result.step() == ItemStep.ARTWORK)
+              .map(ItemResult::outcome)
+              .toList();
+        })) {
       artwork.scheduling().awaitUnfinishedAttempt(Duration.ofSeconds(5));
       artwork.scheduling().runPendingSteps();
 
@@ -971,12 +962,11 @@ class LibraryRefreshServiceTest {
             tuple(ImageEntityType.COMPANY, new ItemOutcome.Succeeded()));
     await()
         .atMost(Duration.ofSeconds(5))
-        .untilAsserted(
-            () ->
-                assertThat(imagesOf(movie.getId(), ImageEntityType.MOVIE))
-                    .extracting(Image::getId)
-                    .isNotEmpty()
-                    .doesNotContain(stored.getId()));
+        .untilAsserted(() ->
+            assertThat(imagesOf(movie.getId(), ImageEntityType.MOVIE))
+                .extracting(Image::getId)
+                .isNotEmpty()
+                .doesNotContain(stored.getId()));
   }
 
   @Test
@@ -1017,15 +1007,14 @@ class LibraryRefreshServiceTest {
       downloader.awaitHeldDownloads(1, Duration.ofSeconds(5));
       // The refresh checks for results only after it requested the movie's artwork, so the older
       // attempt finishes after the refresh started.
-      resultCheckSleeper.onSleep(
-          sleeps -> {
-            if (sleeps == 1) {
-              downloader.releaseHeldDownloads();
-              awaitWithin(olderAttempt);
-            }
+      resultCheckSleeper.onSleep(sleeps -> {
+        if (sleeps == 1) {
+          downloader.releaseHeldDownloads();
+          awaitWithin(olderAttempt);
+        }
 
-            heldArtwork.scheduling().runPendingSteps();
-          });
+        heldArtwork.scheduling().runPendingSteps();
+      });
 
       BoundedTask.runWithin(
           Duration.ofSeconds(5), () -> service.refreshLibrary(library, refresh, neverReached()));
@@ -1034,19 +1023,17 @@ class LibraryRefreshServiceTest {
     }
 
     assertThat(itemResults.find(movie.getId(), ItemStep.METADATA, null))
-        .hasValueSatisfying(
-            result -> {
-              assertThat(result.outcome()).isEqualTo(new ItemOutcome.Succeeded());
-              assertThat(result.libraryOperationId()).contains(refresh.id());
-            });
+        .hasValueSatisfying(result -> {
+          assertThat(result.outcome()).isEqualTo(new ItemOutcome.Succeeded());
+          assertThat(result.libraryOperationId()).contains(refresh.id());
+        });
     assertThat(artworkResults.findByItem(movie.getId(), ImageEntityType.MOVIE))
         .filteredOn(result -> result.step() == ItemStep.ARTWORK)
         .isNotEmpty()
-        .allSatisfy(
-            result -> {
-              assertThat(result.artworkGeneration()).isGreaterThan(olderGeneration);
-              assertThat(result.libraryOperationId()).contains(refresh.id());
-            });
+        .allSatisfy(result -> {
+          assertThat(result.artworkGeneration()).isGreaterThan(olderGeneration);
+          assertThat(result.libraryOperationId()).contains(refresh.id());
+        });
     assertThat(imagesOf(movie.getId(), ImageEntityType.MOVIE))
         .extracting(Image::getImageType)
         .isNotEmpty()
@@ -1256,11 +1243,10 @@ class LibraryRefreshServiceTest {
       var series = saveSeriesWithTmdbId("Old Title", "1399", library);
       var fetches = new AtomicInteger();
       when(seriesProviderResolver.getMetadata(any(), eq(library)))
-          .thenAnswer(
-              _ -> {
-                fetches.incrementAndGet();
-                return new MetadataFetchOutcome.NotFound<>();
-              });
+          .thenAnswer(_ -> {
+            fetches.incrementAndGet();
+            return new MetadataFetchOutcome.NotFound<>();
+          });
       var operation = refreshOf(library);
       saveSucceededMetadataResult(series.getId(), ImageEntityType.SERIES, operation.id());
 
@@ -1296,11 +1282,10 @@ class LibraryRefreshServiceTest {
       refreshService.refreshLibrary(library, operation, neverReached());
       var fetches = new AtomicInteger();
       when(seriesProviderResolver.getMetadata(any(), eq(library)))
-          .thenAnswer(
-              _ -> {
-                fetches.incrementAndGet();
-                return new MetadataFetchOutcome.NotFound<>();
-              });
+          .thenAnswer(_ -> {
+            fetches.incrementAndGet();
+            return new MetadataFetchOutcome.NotFound<>();
+          });
 
       refreshService.refreshLibrary(library, operation, neverReached());
 
@@ -1383,11 +1368,10 @@ class LibraryRefreshServiceTest {
                 fetchedSeasonNumbers.add(2);
                 return interruptedFetch();
               })
-          .doAnswer(
-              _ -> {
-                fetchedSeasonNumbers.add(2);
-                return new MetadataFetchOutcome.Found<>(seasonDetails(2));
-              })
+          .doAnswer(_ -> {
+            fetchedSeasonNumbers.add(2);
+            return new MetadataFetchOutcome.Found<>(seasonDetails(2));
+          })
           .when(seriesProviderResolver)
           .getSeasonDetails(library, "1396", 2);
       var operation = refreshOf(library);
@@ -1429,12 +1413,10 @@ class LibraryRefreshServiceTest {
     private List<String> stubEveryMovieFetch(Library library) {
       var fetchedTmdbIds = new CopyOnWriteArrayList<String>();
       when(movieProviderResolver.getMetadata(any(), eq(library)))
-          .thenAnswer(
-              invocation -> {
-                fetchedTmdbIds.add(
-                    invocation.getArgument(0, RemoteSearchResult.class).externalId());
-                return new MetadataFetchOutcome.NotFound<>();
-              });
+          .thenAnswer(invocation -> {
+            fetchedTmdbIds.add(invocation.getArgument(0, RemoteSearchResult.class).externalId());
+            return new MetadataFetchOutcome.NotFound<>();
+          });
       return fetchedTmdbIds;
     }
 
@@ -1541,11 +1523,10 @@ class LibraryRefreshServiceTest {
     var fetchedSeasonNumbers = new CopyOnWriteArrayList<Integer>();
     for (var seasonNumber : seasonNumbers) {
       when(seriesProviderResolver.getSeasonDetails(library, tmdbId, seasonNumber))
-          .thenAnswer(
-              _ -> {
-                fetchedSeasonNumbers.add(seasonNumber);
-                return new MetadataFetchOutcome.Found<>(seasonDetails(seasonNumber));
-              });
+          .thenAnswer(_ -> {
+            fetchedSeasonNumbers.add(seasonNumber);
+            return new MetadataFetchOutcome.Found<>(seasonDetails(seasonNumber));
+          });
     }
 
     return fetchedSeasonNumbers;
@@ -1570,13 +1551,12 @@ class LibraryRefreshServiceTest {
   }
 
   private static <T> T argThatHasExternalId(String externalId) {
-    return argThat(
-        arg -> {
-          if (arg instanceof RemoteSearchResult rsr) {
-            return externalId.equals(rsr.externalId());
-          }
-          return false;
-        });
+    return argThat(arg -> {
+      if (arg instanceof RemoteSearchResult rsr) {
+        return externalId.equals(rsr.externalId());
+      }
+      return false;
+    });
   }
 
   private static LibraryOperation refreshOf(Library library) {

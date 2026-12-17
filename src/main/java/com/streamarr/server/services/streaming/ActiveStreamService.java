@@ -105,11 +105,8 @@ public class ActiveStreamService {
   public Optional<MediaTimeRange> producedRange(@NonNull UUID playbackSessionId) {
     return localActivity(playbackSessionId)
         .map(activity -> readySession(activity).flatMap(this::producedRangeOf))
-        .orElseGet(
-            () ->
-                snapshots
-                    .activeStream(playbackSessionId)
-                    .flatMap(ActiveStreamState::producedRange));
+        .orElseGet(() ->
+            snapshots.activeStream(playbackSessionId).flatMap(ActiveStreamState::producedRange));
   }
 
   private List<PlaybackSessionActivity> localActivity() {

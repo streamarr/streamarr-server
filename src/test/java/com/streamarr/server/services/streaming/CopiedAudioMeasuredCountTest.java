@@ -268,11 +268,10 @@ class CopiedAudioMeasuredCountTest {
         .contains(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);
     assertThat(session.getVariants()).extracting(QualityVariant::label).contains("720p");
     assertThat(session.getVariants())
-        .allSatisfy(
-            variant ->
-                assertThat(variant.videoBitrate() + 448_000L)
-                    .as("video and audio of the %s variant", variant.label())
-                    .isLessThanOrEqualTo(5_000_000L));
+        .allSatisfy(variant ->
+            assertThat(variant.videoBitrate() + 448_000L)
+                .as("video and audio of the %s variant", variant.label())
+                .isLessThanOrEqualTo(5_000_000L));
   }
 
   @Test
@@ -333,11 +332,10 @@ class CopiedAudioMeasuredCountTest {
         .contains(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);
     assertThat(session.getVariants())
         .isNotEmpty()
-        .allSatisfy(
-            variant ->
-                assertThat(variant.videoBitrate() + 448_000L)
-                    .as("video and audio of the %s variant", variant.label())
-                    .isLessThanOrEqualTo(2_000_000L));
+        .allSatisfy(variant ->
+            assertThat(variant.videoBitrate() + 448_000L)
+                .as("video and audio of the %s variant", variant.label())
+                .isLessThanOrEqualTo(2_000_000L));
     assertThat(session.getVariants()).extracting(QualityVariant::label).contains("360p");
   }
 

@@ -195,10 +195,9 @@ class LastWatchedSortIT extends AbstractIntegrationTest {
 
     assertThat(page.rows())
         .hasSize(3)
-        .allSatisfy(
-            item ->
-                assertThat(item.position().value())
-                    .isEqualTo(SortValue.of(fieldValues.get(item.item().getId()))));
+        .allSatisfy(item ->
+            assertThat(item.position().value())
+                .isEqualTo(SortValue.of(fieldValues.get(item.item().getId()))));
     assertThat(fieldValues)
         .containsOnly(entry(rewatched.getId(), minute(3)), entry(finished.getId(), minute(2)));
   }
@@ -218,10 +217,9 @@ class LastWatchedSortIT extends AbstractIntegrationTest {
         watchStatusService.getLastWatchedAtForItems(profileId, CollectableScope.SERIES, seriesIds);
 
     assertThat(page.rows())
-        .allSatisfy(
-            item ->
-                assertThat(item.position().value())
-                    .isEqualTo(SortValue.of(fieldValues.get(item.item().getId()))));
+        .allSatisfy(item ->
+            assertThat(item.position().value())
+                .isEqualTo(SortValue.of(fieldValues.get(item.item().getId()))));
     assertThat(fieldValues.values()).containsExactlyInAnyOrder(minute(4), minute(2));
   }
 

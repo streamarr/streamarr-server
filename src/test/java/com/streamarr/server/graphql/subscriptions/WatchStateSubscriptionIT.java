@@ -225,16 +225,15 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
     var items = itemsById(nextChange(subscriber));
     assertThat(items.values())
         .hasSize(3)
-        .allSatisfy(
-            item -> {
-              assertThat(item.at("/selectedProfileState/watchState/watchStatus").asString())
-                  .isEqualTo("IN_PROGRESS");
-              assertThat(
-                      item.at("/selectedProfileState/watchState/watchProgress")
-                          .path("positionSeconds")
-                          .asInt())
-                  .isEqualTo(PAUSED_POSITION_SECONDS);
-            });
+        .allSatisfy(item -> {
+          assertThat(item.at("/selectedProfileState/watchState/watchStatus").asString())
+              .isEqualTo("IN_PROGRESS");
+          assertThat(
+                  item.at("/selectedProfileState/watchState/watchProgress")
+                      .path("positionSeconds")
+                      .asInt())
+              .isEqualTo(PAUSED_POSITION_SECONDS);
+        });
     assertThat(
             items
                 .get(episode.getId().toString())
@@ -335,10 +334,9 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
             secondSeason.getId().toString(),
             series.getId().toString());
     assertThat(items.values())
-        .allSatisfy(
-            item ->
-                assertThat(item.at("/selectedProfileState/watchState/watchStatus").asString())
-                    .isEqualTo("WATCHED"));
+        .allSatisfy(item ->
+            assertThat(item.at("/selectedProfileState/watchState/watchStatus").asString())
+                .isEqualTo("WATCHED"));
   }
 
   @Test
@@ -436,12 +434,11 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
     var bearer = authTestSupport.profileBearer(identity);
     var subscriber = subscribedSocket(bearer);
 
-    transactionTemplate.executeWithoutResult(
-        status -> {
-          watchStatusService.markWatched(
-              authTestSupport.profileIdentityOf(identity), rolledBack.getId());
-          status.setRollbackOnly();
-        });
+    transactionTemplate.executeWithoutResult(status -> {
+      watchStatusService.markWatched(
+          authTestSupport.profileIdentityOf(identity), rolledBack.getId());
+      status.setRollbackOnly();
+    });
     markWatched(bearer, committed.getId());
 
     assertThat(itemsById(nextChange(subscriber))).containsOnlyKeys(committed.getId().toString());

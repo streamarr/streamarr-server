@@ -18,10 +18,9 @@ class TransactionalLibraryMutation implements LibraryMutationTransaction {
   @Override
   public <T> T execute(
       AuthenticatedIdentity identity, Intent.UnitIntent intent, Supplier<T> libraryMutation) {
-    return transactionTemplate.execute(
-        _ -> {
-          authorizationService.requireAllowed(identity, intent);
-          return libraryMutation.get();
-        });
+    return transactionTemplate.execute(_ -> {
+      authorizationService.requireAllowed(identity, intent);
+      return libraryMutation.get();
+    });
   }
 }

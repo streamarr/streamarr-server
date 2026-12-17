@@ -63,16 +63,15 @@ class PasswordResetLockTimeoutIT extends AbstractIntegrationTest {
       lockAccountRow(holder, account.getId());
 
       var redemption =
-          executor.submit(
-              () -> {
-                passwordResetService.redeem(
-                    RedeemPasswordResetCommand.builder()
-                        .code(issued.code())
-                        .newPassword("a new passphrase")
-                        .ipAddress("192.0.2.30")
-                        .build());
-                return null;
-              });
+          executor.submit(() -> {
+            passwordResetService.redeem(
+                RedeemPasswordResetCommand.builder()
+                    .code(issued.code())
+                    .newPassword("a new passphrase")
+                    .ipAddress("192.0.2.30")
+                    .build());
+            return null;
+          });
       // Longer than the configured 500 ms lock timeout and shorter than the 5 s default. The
       // message names the canceled statement and the relation of the row PostgreSQL waited for.
       assertThatThrownBy(() -> redemption.get(3, TimeUnit.SECONDS))

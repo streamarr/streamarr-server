@@ -321,14 +321,13 @@ class PasswordChangeServiceTest {
         .isEqualTo(originalPasswordHash);
     assertThat(credentialAttempts.attempts())
         .hasSize(5)
-        .allSatisfy(
-            attempt ->
-                assertThat(attempt.metadata())
-                    .isEqualTo(
-                        CredentialAttemptMetadata.builder()
-                            .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
-                            .accountId(account.getId())
-                            .ipAddress("192.0.2.22")
-                            .build()));
+        .allSatisfy(attempt ->
+            assertThat(attempt.metadata())
+                .isEqualTo(
+                    CredentialAttemptMetadata.builder()
+                        .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
+                        .accountId(account.getId())
+                        .ipAddress("192.0.2.22")
+                        .build()));
   }
 }

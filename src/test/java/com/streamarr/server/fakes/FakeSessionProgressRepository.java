@@ -33,13 +33,11 @@ public class FakeSessionProgressRepository extends FakeJpaRepository<SessionProg
     return InMemoryKeyset.rowsBeyond(
         database.values().stream()
             .filter(progress -> profileId.equals(progress.getProfileId()))
-            .map(
-                progress ->
-                    new Row<>(
-                        progress,
-                        new Position(
-                            new SortValue.OfInstant(progress.getLastModifiedOn()),
-                            progress.getId())))
+            .map(progress ->
+                new Row<>(
+                    progress,
+                    new Position(
+                        new SortValue.OfInstant(progress.getLastModifiedOn()), progress.getId())))
             .toList(),
         seek);
   }
@@ -60,10 +58,9 @@ public class FakeSessionProgressRepository extends FakeJpaRepository<SessionProg
 
   @Override
   public int deleteByProfileIdAndMediaFileIds(UUID profileId, Collection<UUID> mediaFileIds) {
-    return removeWhere(
-        progress ->
-            profileId.equals(progress.getProfileId())
-                && mediaFileIds.contains(progress.getMediaFileId()));
+    return removeWhere(progress ->
+        profileId.equals(progress.getProfileId())
+            && mediaFileIds.contains(progress.getMediaFileId()));
   }
 
   @Override

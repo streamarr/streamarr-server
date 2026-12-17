@@ -46,18 +46,18 @@ class LanguageSchemaTest {
             .map(language -> "    \"%s\"%n    %s%n".formatted(language.tag(), language.name()))
             .collect(Collectors.joining());
     return """
-        # Generated from the server's Language table by LanguageSchemaTest. Do not edit by hand.
-        # Refresh: %s
+    # Generated from the server's Language table by LanguageSchemaTest. Do not edit by hand.
+    # Refresh: %s
 
-        \"""
-        A language that a Profile's language preferences name (ADR 0043). Each value's description is
-        its BCP 47 tag. The server maps each value to the codes that files tag a stream with, such as
-        fr, fra and fre for FR. A tag with a region or script that has no value of its own, such as
-        pt-PT, reads as its base language.
-        \"""
-        enum Language {
-        %s}
-        """
+    \"""
+    A language that a Profile's language preferences name (ADR 0043). Each value's description is
+    its BCP 47 tag. The server maps each value to the codes that files tag a stream with, such as
+    fr, fra and fre for FR. A tag with a region or script that has no value of its own, such as
+    pt-PT, reads as its base language.
+    \"""
+    enum Language {
+    %s}
+    """
         .formatted(REFRESH_COMMAND, values);
   }
 }

@@ -142,19 +142,17 @@ class ProbeEventBridgeIT extends AbstractProbeSchedulerIntegrationTest {
             .scheduler();
     var requestThread = new AtomicReference<Thread>();
     try (var playback =
-        Executors.newSingleThreadExecutor(
-            task -> {
-              requestThread.set(new Thread(task));
-              return requestThread.get();
-            })) {
+        Executors.newSingleThreadExecutor(task -> {
+          requestThread.set(new Thread(task));
+          return requestThread.get();
+        })) {
       var request = playback.submit(() -> playbackProbes.read(mediaFileId));
       // The request waits for the attempt's end only after it read no stored probe.
       await()
           .atMost(NatsTraffic.BOUND)
-          .until(
-              () ->
-                  waitingRequests() == 1
-                      && requestThread.get().getState() == Thread.State.TIMED_WAITING);
+          .until(() ->
+              waitingRequests() == 1
+                  && requestThread.get().getState() == Thread.State.TIMED_WAITING);
 
       heldWorker.countDown();
 

@@ -100,19 +100,17 @@ enum QualityTier {
     }
 
     return fastestEncodeCodecProfiles(fitting).stream()
-        .flatMap(
-            codecProfile ->
-                TranscodeDecisionService.fastestEncodeFormats(fitting, codecProfile).stream()
-                    .map(
-                        format ->
-                            EncodedVariantRequest.builder()
-                                .codecProfile(codecProfile)
-                                .format(format)
-                                .source(picture)
-                                .bounds(box.orientedLike(picture))
-                                .frameRate(frameRate.get())
-                                .bitrate(videoBitrate(codecProfile))
-                                .build()))
+        .flatMap(codecProfile ->
+            TranscodeDecisionService.fastestEncodeFormats(fitting, codecProfile).stream()
+                .map(format ->
+                    EncodedVariantRequest.builder()
+                        .codecProfile(codecProfile)
+                        .format(format)
+                        .source(picture)
+                        .bounds(box.orientedLike(picture))
+                        .frameRate(frameRate.get())
+                        .bitrate(videoBitrate(codecProfile))
+                        .build()))
         .map(fitting.declaration()::fitHlsEncode)
         .flatMap(Optional::stream)
         .anyMatch(output -> containing(new PictureSize(output.width(), output.height())) == this);
@@ -128,10 +126,9 @@ enum QualityTier {
             .flatMapToDouble(OptionalDouble::stream)
             .max();
     return Arrays.stream(EncodeCodecProfile.values())
-        .filter(
-            profile ->
-                fastest.isPresent()
-                    && TranscodeDecisionService.encodedFrameRate(fitting, profile).equals(fastest))
+        .filter(profile ->
+            fastest.isPresent()
+                && TranscodeDecisionService.encodedFrameRate(fitting, profile).equals(fastest))
         .toList();
   }
 

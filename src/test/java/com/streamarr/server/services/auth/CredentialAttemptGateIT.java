@@ -154,10 +154,9 @@ class CredentialAttemptGateIT extends AbstractIntegrationTest {
             .ipAddress(IP_ADDRESS)
             .build();
 
-    whileJournalTableIsLocked(
-        () ->
-            assertThatThrownBy(() -> gate.reserve(metadata))
-                .isInstanceOf(CredentialAttemptUnavailableException.class));
+    whileJournalTableIsLocked(() ->
+        assertThatThrownBy(() -> gate.reserve(metadata))
+            .isInstanceOf(CredentialAttemptUnavailableException.class));
 
     assertThat(
             jdbcTemplate.queryForObject(
@@ -180,10 +179,9 @@ class CredentialAttemptGateIT extends AbstractIntegrationTest {
                 .ipAddress(IP_ADDRESS)
                 .build());
 
-    whileJournalTableIsLocked(
-        () ->
-            assertThatThrownBy(() -> gate.complete(reservation, CredentialAttemptResult.FAILED))
-                .isInstanceOf(CredentialAttemptUnavailableException.class));
+    whileJournalTableIsLocked(() ->
+        assertThatThrownBy(() -> gate.complete(reservation, CredentialAttemptResult.FAILED))
+            .isInstanceOf(CredentialAttemptUnavailableException.class));
   }
 
   @Test

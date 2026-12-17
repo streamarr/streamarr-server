@@ -73,14 +73,13 @@ public class FakeItemResultRepository implements ItemResultRepository {
    */
   public void takeOverFinalArtworkResults(
       ArtworkTarget target, long generation, UUID libraryOperationId) {
-    results.replaceAll(
-        (key, result) -> {
-          if (!isFinalArtworkResultOf(target, generation, result)) {
-            return result;
-          }
+    results.replaceAll((key, result) -> {
+      if (!isFinalArtworkResultOf(target, generation, result)) {
+        return result;
+      }
 
-          return result.toBuilder().libraryOperationId(Optional.of(libraryOperationId)).build();
-        });
+      return result.toBuilder().libraryOperationId(Optional.of(libraryOperationId)).build();
+    });
   }
 
   private static boolean isFinalArtworkResultOf(
@@ -204,12 +203,11 @@ public class FakeItemResultRepository implements ItemResultRepository {
     results.values().stream()
         .filter(result -> result.step() == ItemStep.ARTWORK)
         .filter(result -> !recordedAt.getOrDefault(keyOf(result), Instant.MIN).isBefore(since))
-        .forEach(
-            result ->
-                resultCounts.merge(
-                    result.itemType(),
-                    resultCountsOf(result.outcome()),
-                    FakeItemResultRepository::add));
+        .forEach(result ->
+            resultCounts.merge(
+                result.itemType(),
+                resultCountsOf(result.outcome()),
+                FakeItemResultRepository::add));
     return resultCounts;
   }
 

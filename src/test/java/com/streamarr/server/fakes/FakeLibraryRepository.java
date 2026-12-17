@@ -16,10 +16,9 @@ public class FakeLibraryRepository extends FakeJpaRepository<Library> implements
     // Mirrors library_filepath_uri_idx (V035).
     var duplicatePath =
         database.values().stream()
-            .anyMatch(
-                library ->
-                    !library.getId().equals(entity.getId())
-                        && library.getFilepathUri().equals(entity.getFilepathUri()));
+            .anyMatch(library ->
+                !library.getId().equals(entity.getId())
+                    && library.getFilepathUri().equals(entity.getFilepathUri()));
     if (duplicatePath) {
       // Mirrors Spring's Hibernate translation: the constraint name rides the cause chain.
       var message = "duplicate key value violates unique constraint \"library_filepath_uri_idx\"";

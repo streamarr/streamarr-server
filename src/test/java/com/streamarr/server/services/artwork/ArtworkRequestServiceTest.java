@@ -747,13 +747,12 @@ class ArtworkRequestServiceTest {
 
       assertThat(reports)
           .singleElement()
-          .satisfies(
-              report -> {
-                assertThat(report.isFinished()).isTrue();
-                assertThat(report.elapsed()).isEqualTo(Duration.ofSeconds(4));
-                assertThat(report.counts())
-                    .isEqualTo(FinishedImageCounts.builder().saved(1).unavailable(1).build());
-              });
+          .satisfies(report -> {
+            assertThat(report.isFinished()).isTrue();
+            assertThat(report.elapsed()).isEqualTo(Duration.ofSeconds(4));
+            assertThat(report.counts())
+                .isEqualTo(FinishedImageCounts.builder().saved(1).unavailable(1).build());
+          });
       assertThat(artwork.progressReporter().reportProgress()).isEmpty();
     }
 
@@ -938,12 +937,10 @@ class ArtworkRequestServiceTest {
               .openLibraryOperationRun("scan", ImageRefreshMode.PRESERVE, UUID.randomUUID())
               .openTaskRun();
 
-      transactionTemplate.executeWithoutResult(
-          status -> {
-            status.setRollbackOnly();
-            artworkRequestService.requestPrimaryArtwork(
-                task, movieArtwork(UUID.randomUUID(), POSTER));
-          });
+      transactionTemplate.executeWithoutResult(status -> {
+        status.setRollbackOnly();
+        artworkRequestService.requestPrimaryArtwork(task, movieArtwork(UUID.randomUUID(), POSTER));
+      });
       task.close();
 
       BoundedTask.runWithin(BOUND, () -> artwork.artworkRunWaiter().tryAwaitTaskResults(task));
@@ -969,12 +966,11 @@ class ArtworkRequestServiceTest {
               .path("movie/b")
               .build());
 
-      transactionTemplate.executeWithoutResult(
-          status -> {
-            status.setRollbackOnly();
-            artworkRequestService.requestPrimaryArtwork(
-                task, movieArtwork(keptMovieId, POSTER, BACKDROP));
-          });
+      transactionTemplate.executeWithoutResult(status -> {
+        status.setRollbackOnly();
+        artworkRequestService.requestPrimaryArtwork(
+            task, movieArtwork(keptMovieId, POSTER, BACKDROP));
+      });
       task.close();
 
       assertThat(artwork.closeAndAwait(operation).counts()).isEqualTo(FinishedImageCounts.NONE);
@@ -1215,11 +1211,10 @@ class ArtworkRequestServiceTest {
       var waiting =
           ArtworkFixture.builder()
               .imageRepository(imageRepository)
-              .imageDownloader(
-                  path -> {
-                    downloadedPaths.add(path);
-                    return createTestImage(600, 900);
-                  })
+              .imageDownloader(path -> {
+                downloadedPaths.add(path);
+                return createTestImage(600, 900);
+              })
               .itemResults(itemResults)
               .clock(clock)
               .sleeper(sleeper)
@@ -1393,10 +1388,9 @@ class ArtworkRequestServiceTest {
           artworkRequestService.openLibraryOperationRun(
               "scan", ImageRefreshMode.PRESERVE, UUID.randomUUID());
 
-      transactionTemplate.executeWithoutResult(
-          _ ->
-              artworkRequestService.requestPrimaryArtwork(
-                  run, movieArtwork(UUID.randomUUID(), POSTER, BACKDROP)));
+      transactionTemplate.executeWithoutResult(_ ->
+          artworkRequestService.requestPrimaryArtwork(
+              run, movieArtwork(UUID.randomUUID(), POSTER, BACKDROP)));
 
       assertThat(artwork.closeAndAwait(run).counts().saved()).isEqualTo(2);
     }
@@ -1409,12 +1403,10 @@ class ArtworkRequestServiceTest {
           artworkRequestService.openLibraryOperationRun(
               "scan", ImageRefreshMode.PRESERVE, UUID.randomUUID());
 
-      transactionTemplate.executeWithoutResult(
-          status -> {
-            status.setRollbackOnly();
-            artworkRequestService.requestPrimaryArtwork(
-                run, movieArtwork(UUID.randomUUID(), POSTER));
-          });
+      transactionTemplate.executeWithoutResult(status -> {
+        status.setRollbackOnly();
+        artworkRequestService.requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+      });
       run.close();
 
       BoundedTask.runWithin(BOUND, () -> artwork.artworkRunWaiter().tryAwaitTaskResults(run));

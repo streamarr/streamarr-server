@@ -406,12 +406,11 @@ class HlsStreamingSmokeTest {
     var audio = renditionsOf(session).defaultTrackStreamIndex();
     await()
         .atMost(Duration.ofSeconds(30))
-        .until(
-            () ->
-                segmentStore.segmentExists(session.getSessionId(), segments.getLast())
-                    && segmentStore.segmentExists(
-                        session.getSessionId(),
-                        SegmentNames.storedAudioRenditionSegmentName(audio, segments.getLast())));
+        .until(() ->
+            segmentStore.segmentExists(session.getSessionId(), segments.getLast())
+                && segmentStore.segmentExists(
+                    session.getSessionId(),
+                    SegmentNames.storedAudioRenditionSegmentName(audio, segments.getLast())));
 
     // RFC 8216 4.3.4.2: BANDWIDTH bounds the variant's segment with the audio rendition's.
     long highestDeliveredBitrate = 0;
@@ -528,10 +527,9 @@ class HlsStreamingSmokeTest {
     var segmentLines =
         playlist
             .lines()
-            .filter(
-                l ->
-                    l.startsWith("segment")
-                        && l.endsWith(".m4s?" + streamUrlQuery(session, "smoke-token")))
+            .filter(l ->
+                l.startsWith("segment")
+                    && l.endsWith(".m4s?" + streamUrlQuery(session, "smoke-token")))
             .toList();
     assertThat(segmentLines).hasSizeGreaterThan(1);
     assertThat(segmentLines.getFirst())
@@ -569,14 +567,13 @@ class HlsStreamingSmokeTest {
     assertThat(handle.startSequenceNumber()).isEqualTo(expectedFirstSegment);
     await()
         .atMost(Duration.ofSeconds(30))
-        .untilAsserted(
-            () -> {
-              assertThat(
-                      segmentStore.segmentExists(
-                          sessionId, SegmentNames.mediaSegmentName(expectedFirstSegment)))
-                  .isTrue();
-              assertThat(workerFixture.worker().processRunning(handle.attemptId())).isFalse();
-            });
+        .untilAsserted(() -> {
+          assertThat(
+                  segmentStore.segmentExists(
+                      sessionId, SegmentNames.mediaSegmentName(expectedFirstSegment)))
+              .isTrue();
+          assertThat(workerFixture.worker().processRunning(handle.attemptId())).isFalse();
+        });
     assertThat(segmentStore.segmentExists(sessionId, "segment0.m4s")).isFalse();
   }
 
@@ -649,14 +646,11 @@ class HlsStreamingSmokeTest {
 
     await()
         .atMost(Duration.ofSeconds(30))
-        .untilAsserted(
-            () -> {
-              assertThat(segmentStore.segmentExists(session.getSessionId(), "segment0.m4s"))
-                  .isTrue();
-              assertThat(segmentStore.segmentExists(session.getSessionId(), "segment1.m4s"))
-                  .isTrue();
-              assertThat(workerFixture.worker().processRunning(attemptId)).isFalse();
-            });
+        .untilAsserted(() -> {
+          assertThat(segmentStore.segmentExists(session.getSessionId(), "segment0.m4s")).isTrue();
+          assertThat(segmentStore.segmentExists(session.getSessionId(), "segment1.m4s")).isTrue();
+          assertThat(workerFixture.worker().processRunning(attemptId)).isFalse();
+        });
   }
 
   @Test
@@ -750,10 +744,9 @@ class HlsStreamingSmokeTest {
 
   private byte[] requestAudio(UUID sessionId, int streamIndex, String segment) throws Exception {
     try (var request =
-        BoundedTask.start(
-            () ->
-                StoredSegments.bytes(
-                    rig.coordinator().deliverAudioRendition(sessionId, streamIndex, segment)))) {
+        BoundedTask.start(() ->
+            StoredSegments.bytes(
+                rig.coordinator().deliverAudioRendition(sessionId, streamIndex, segment)))) {
       return request.await(Duration.ofSeconds(30));
     }
   }

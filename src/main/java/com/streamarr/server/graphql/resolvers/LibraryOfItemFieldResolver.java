@@ -33,9 +33,8 @@ public class LibraryOfItemFieldResolver {
     DataLoader<UUID, Library> loader = dfe.getDataLoader(LIBRARY_LOADER);
     return loader
         .load(libraryId)
-        .thenApply(
-            library ->
-                Optional.ofNullable(library)
-                    .orElseThrow(() -> new LibraryNotFoundException(libraryId)));
+        .thenApply(library ->
+            Optional.ofNullable(library)
+                .orElseThrow(() -> new LibraryNotFoundException(libraryId)));
   }
 }

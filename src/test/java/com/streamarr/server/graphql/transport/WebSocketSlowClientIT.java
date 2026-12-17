@@ -162,13 +162,11 @@ class WebSocketSlowClientIT extends AbstractIntegrationTest {
         assertThat(current.valueStream())
             .filteredOn(node -> scanned.getId().toString().equals(node.path("id").asString()))
             .singleElement()
-            .satisfies(
-                node -> {
-                  assertThat(node.path("administration").path("status").asString())
-                      .isEqualTo("HEALTHY");
-                  assertThat(node.path("administration").path("scanCompletedOn").isNull())
-                      .isFalse();
-                });
+            .satisfies(node -> {
+              assertThat(node.path("administration").path("status").asString())
+                  .isEqualTo("HEALTHY");
+              assertThat(node.path("administration").path("scanCompletedOn").isNull()).isFalse();
+            });
       }
     }
   }

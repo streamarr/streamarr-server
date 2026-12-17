@@ -47,11 +47,10 @@ public class LibraryItemScopeRepository {
         .on(SERIES.ID.eq(root.ID))
         .where(BASE_COLLECTABLE.ID.in(collectableIds))
         .and(MOVIE.ID.isNotNull().or(SERIES.ID.isNotNull()))
-        .fetch(
-            row ->
-                new Item(
-                    row.value1(),
-                    row.value2(),
-                    row.value3() == null ? MediaType.SERIES : MediaType.MOVIE));
+        .fetch(row ->
+            new Item(
+                row.value1(),
+                row.value2(),
+                row.value3() == null ? MediaType.SERIES : MediaType.MOVIE));
   }
 }

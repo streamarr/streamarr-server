@@ -61,10 +61,9 @@ public class SubtitleLayerFiles {
     return session
         .findSubtitleRendition(trackNumber)
         .flatMap(SubtitleRendition::originalDocument)
-        .flatMap(
-            format ->
-                open(session, new SubtitleAttemptFile.OriginalDocument(trackNumber, format))
-                    .map(file -> new OpenedOriginalDocument(format, file)));
+        .flatMap(format ->
+            open(session, new SubtitleAttemptFile.OriginalDocument(trackNumber, format))
+                .map(file -> new OpenedOriginalDocument(format, file)));
   }
 
   // A PGS track keeps its SUP document but no rendition, so the session's kept documents name it.
@@ -72,10 +71,9 @@ public class SubtitleLayerFiles {
     return session
         .getSubtitles()
         .findPgsDocument(trackNumber)
-        .map(
-            document ->
-                new SubtitleAttemptFile.OriginalDocument(
-                    document.trackNumber(), OriginalDocumentFormat.PGS))
+        .map(document ->
+            new SubtitleAttemptFile.OriginalDocument(
+                document.trackNumber(), OriginalDocumentFormat.PGS))
         .flatMap(document -> open(session, document))
         .map(file -> new OpenedOriginalDocument(OriginalDocumentFormat.PGS, file));
   }
@@ -84,10 +82,9 @@ public class SubtitleLayerFiles {
     return session
         .getSubtitles()
         .findFont(attachmentIndex)
-        .flatMap(
-            font ->
-                open(session, new SubtitleAttemptFile.Font(attachmentIndex))
-                    .map(file -> new OpenedFont(font.mediaType(), file)));
+        .flatMap(font ->
+            open(session, new SubtitleAttemptFile.Font(attachmentIndex))
+                .map(file -> new OpenedFont(font.mediaType(), file)));
   }
 
   // The file comes from the folder of the attempt that the stream session started with.
@@ -104,13 +101,12 @@ public class SubtitleLayerFiles {
   private Optional<StreamSession> accessSession(
       UUID streamSessionId, AuthenticatedIdentity identity) {
     return Stream.of(StreamDelivery.values())
-        .map(
-            delivery ->
-                PlaybackRequest.builder()
-                    .streamSessionId(streamSessionId)
-                    .identity(identity)
-                    .delivery(delivery)
-                    .build())
+        .map(delivery ->
+            PlaybackRequest.builder()
+                .streamSessionId(streamSessionId)
+                .identity(identity)
+                .delivery(delivery)
+                .build())
         .flatMap(request -> streamingService.accessSession(request).stream())
         .findFirst();
   }

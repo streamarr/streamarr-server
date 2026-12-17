@@ -181,19 +181,18 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
                 .build()));
 
     assertThat(repository.findBitrateScanInputs(mediaFileId))
-        .hasValueSatisfying(
-            inputs -> {
-              assertThat(inputs.key())
-                  .isEqualTo(
-                      new BitrateScanKey(
-                          SNAPSHOT,
-                          inputs.key().keyframePositionsDigest(),
-                          StreamMeasurements.CURRENT_VERSION));
-              assertThat(inputs.positions()).isEqualTo(positions(90_000));
-              assertThat(inputs.containerDuration()).contains(Duration.ofMillis(2_500));
-              assertThat(inputs.audioStreamIndexes()).containsExactly(1, 3);
-              assertThat(inputs.chosenVideoHasProbedBitrate()).isTrue();
-            });
+        .hasValueSatisfying(inputs -> {
+          assertThat(inputs.key())
+              .isEqualTo(
+                  new BitrateScanKey(
+                      SNAPSHOT,
+                      inputs.key().keyframePositionsDigest(),
+                      StreamMeasurements.CURRENT_VERSION));
+          assertThat(inputs.positions()).isEqualTo(positions(90_000));
+          assertThat(inputs.containerDuration()).contains(Duration.ofMillis(2_500));
+          assertThat(inputs.audioStreamIndexes()).containsExactly(1, 3);
+          assertThat(inputs.chosenVideoHasProbedBitrate()).isTrue();
+        });
   }
 
   @Test

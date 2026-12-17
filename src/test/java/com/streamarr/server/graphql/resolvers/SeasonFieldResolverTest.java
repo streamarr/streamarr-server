@@ -194,11 +194,10 @@ class SeasonFieldResolverTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(
-            error ->
-                assertThat(error.getMessage())
-                    .contains("Series not found: " + seriesId)
-                    .contains(seasonId.toString()));
+        .satisfies(error ->
+            assertThat(error.getMessage())
+                .contains("Series not found: " + seriesId)
+                .contains(seasonId.toString()));
   }
 
   private static Series seriesTitled(String title) {

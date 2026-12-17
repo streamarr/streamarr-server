@@ -228,11 +228,10 @@ class HdrStreamCopySmokeTest {
     var session = sessionFor(hdr10Source(), hevcEntryBuilder().compatibleBases(hdrBases()).build());
 
     assertThat(plannedCopy(session))
-        .satisfies(
-            copy -> {
-              assertThat(copy.masteringDisplay()).contains(MASTERING_DISPLAY);
-              assertThat(copy.contentLightLevel()).contains(CONTENT_LIGHT_LEVEL);
-            });
+        .satisfies(copy -> {
+          assertThat(copy.masteringDisplay()).contains(MASTERING_DISPLAY);
+          assertThat(copy.contentLightLevel()).contains(CONTENT_LIGHT_LEVEL);
+        });
     assertThat(Fmp4Fixture.hvccSeiMessages(deliveredInitializationSegment(session)))
         .containsExactly(
             List.of(
@@ -316,11 +315,10 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredSamples(session))
         .as("each source frame's sample: its picture, then its RPU as the last NAL unit")
         .hasSize(SOURCE_FRAMES)
-        .allSatisfy(
-            types -> {
-              assertThat(types).filteredOn(type -> type < FIRST_NON_PICTURE_TYPE).hasSize(1);
-              assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE);
-            });
+        .allSatisfy(types -> {
+          assertThat(types).filteredOn(type -> type < FIRST_NON_PICTURE_TYPE).hasSize(1);
+          assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE);
+        });
     assertThat(deliveredRpus(session, RPU_TYPE))
         .as("each delivered picture's RPU, as the source wrote it behind that picture")
         .containsExactlyElementsOf(eachPicturesOwnRpu(synthetic::rpuHexOf));
@@ -578,12 +576,11 @@ class HdrStreamCopySmokeTest {
             Fmp4Fixture.HvccArray::unitsHex)
         .containsExactlyInAnyOrderElementsOf(
             PARAMETER_SET_TYPES.stream()
-                .map(
-                    type ->
-                        tuple(
-                            type,
-                            true,
-                            sourceSets.stream().filter(set -> nalUnitTypeOf(set) == type).toList()))
+                .map(type ->
+                    tuple(
+                        type,
+                        true,
+                        sourceSets.stream().filter(set -> nalUnitTypeOf(set) == type).toList()))
                 .toList());
     assertThat(Fmp4Fixture.dolbyVisionRecords(initialization))
         .containsExactly(
@@ -598,11 +595,10 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredSamples(session))
         .as("each source frame's sample: its picture, then its RPU as the last NAL unit")
         .hasSize(SOURCE_FRAMES)
-        .allSatisfy(
-            types -> {
-              assertThat(types).filteredOn(type -> type < FIRST_NON_PICTURE_TYPE).hasSize(1);
-              assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE);
-            });
+        .allSatisfy(types -> {
+          assertThat(types).filteredOn(type -> type < FIRST_NON_PICTURE_TYPE).hasSize(1);
+          assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE);
+        });
     assertThat(deliveredRpus(session, RPU_TYPE))
         .as("each delivered picture's RPU, as the source wrote it behind that picture")
         .containsExactlyElementsOf(eachPicturesOwnRpu(synthetic::rpuHexOf));
@@ -807,11 +803,10 @@ class HdrStreamCopySmokeTest {
       assertThat(temporalUnits)
           .as("each delivered temporal unit's OBUs")
           .isNotEmpty()
-          .allSatisfy(
-              obus ->
-                  assertThat(obus)
-                      .anyMatch(HdrStreamCopySmokeTest::isFrame)
-                      .noneMatch(HdrStreamCopySmokeTest::isT35Metadata));
+          .allSatisfy(obus ->
+              assertThat(obus)
+                  .anyMatch(HdrStreamCopySmokeTest::isFrame)
+                  .noneMatch(HdrStreamCopySmokeTest::isT35Metadata));
       assertEachSampleDecodesToAFrame(session, delivered, temporalUnits.size());
       return;
     }
@@ -820,11 +815,10 @@ class HdrStreamCopySmokeTest {
     assertThat(samples)
         .as("each delivered picture's NAL unit types")
         .isNotEmpty()
-        .allSatisfy(
-            types ->
-                assertThat(types)
-                    .anyMatch(type -> type < FIRST_NON_PICTURE_TYPE)
-                    .doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+        .allSatisfy(types ->
+            assertThat(types)
+                .anyMatch(type -> type < FIRST_NON_PICTURE_TYPE)
+                .doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
     assertEachSampleDecodesToAFrame(session, delivered, samples.size());
     assertThat(Fmp4Fixture.sampleSeiMessages(initialization, delivered.playable()))
         .as("each delivered picture's SEI messages")
@@ -968,11 +962,10 @@ class HdrStreamCopySmokeTest {
     assertThat(streamInfs(session))
         .as("the variants of the multivariant playlist")
         .isNotEmpty()
-        .allSatisfy(
-            streamInf -> {
-              assertThat(attribute(streamInf, "VIDEO-RANGE")).isEmpty();
-              assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS")).isEmpty();
-            });
+        .allSatisfy(streamInf -> {
+          assertThat(attribute(streamInf, "VIDEO-RANGE")).isEmpty();
+          assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS")).isEmpty();
+        });
     var initialization = firstEncodedSegment(session).initialization();
     assertThat(Fmp4Fixture.colourDescription(initialization).transfer())
         .as("the colr box's transfer characteristics")
@@ -1055,11 +1048,10 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
         .hasSize(SOURCE_FRAMES)
-        .allSatisfy(
-            types ->
-                assertThat(types)
-                    .anyMatch(type -> type < FIRST_NON_PICTURE_TYPE)
-                    .doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+        .allSatisfy(types ->
+            assertThat(types)
+                .anyMatch(type -> type < FIRST_NON_PICTURE_TYPE)
+                .doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
     assertEachSampleHoldsItsOwnPicture(session, synthetic);
   }
 
@@ -1087,11 +1079,10 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
         .hasSize(SOURCE_FRAMES)
-        .allSatisfy(
-            types ->
-                assertThat(types)
-                    .anyMatch(type -> type < FIRST_NON_PICTURE_TYPE)
-                    .doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+        .allSatisfy(types ->
+            assertThat(types)
+                .anyMatch(type -> type < FIRST_NON_PICTURE_TYPE)
+                .doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
     assertEachSampleHoldsItsOwnPicture(session, synthetic);
   }
 
@@ -1177,11 +1168,10 @@ class HdrStreamCopySmokeTest {
     var streamInfs = streamInfs(session);
     assertThat(streamInfs)
         .isNotEmpty()
-        .allSatisfy(
-            streamInf -> {
-              assertThat(attribute(streamInf, "VIDEO-RANGE")).isEmpty();
-              assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS")).isEmpty();
-            });
+        .allSatisfy(streamInf -> {
+          assertThat(attribute(streamInf, "VIDEO-RANGE")).isEmpty();
+          assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS")).isEmpty();
+        });
     var delivered = firstEncodedSegment(session);
     assertThat(attribute(streamInfs.getFirst(), "CODECS"))
         .hasValueSatisfying(
@@ -1233,19 +1223,16 @@ class HdrStreamCopySmokeTest {
     var first = SegmentNames.mediaSegmentName(0);
     await("the encode's first media segment")
         .atMost(DELIVERY_LIMIT)
-        .until(
-            () ->
-                labels.stream()
-                    .anyMatch(
-                        label ->
-                            segmentStore.segmentExists(
-                                sessionId, SegmentNames.storedSegmentName(label, first))));
+        .until(() ->
+            labels.stream()
+                .anyMatch(label ->
+                    segmentStore.segmentExists(
+                        sessionId, SegmentNames.storedSegmentName(label, first))));
     var label =
         labels.stream()
-            .filter(
-                candidate ->
-                    segmentStore.segmentExists(
-                        sessionId, SegmentNames.storedSegmentName(candidate, first)))
+            .filter(candidate ->
+                segmentStore.segmentExists(
+                    sessionId, SegmentNames.storedSegmentName(candidate, first)))
             .findFirst()
             .orElseThrow();
     var initialization =
@@ -1302,10 +1289,9 @@ class HdrStreamCopySmokeTest {
     @Override
     public String toString() {
       return sourceRecord
-          .map(
-              box ->
-                  "%s on a %s base from compatibility %d and compression %d"
-                      .formatted(name, base, box.compatibilityId(), box.compression()))
+          .map(box ->
+              "%s on a %s base from compatibility %d and compression %d"
+                  .formatted(name, base, box.compatibilityId(), box.compression()))
           .orElse("%s on a %s base".formatted(name, base));
     }
   }
@@ -1509,13 +1495,12 @@ class HdrStreamCopySmokeTest {
     var initialization = deliveredInitializationSegment(session);
     return IntStream.range(0, mediaSegmentCount(session))
         .boxed()
-        .flatMap(
-            segment ->
-                Fmp4Fixture.sampleObus(
-                    initialization,
-                    StoredSegments.bytes(
-                        segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
-                    .stream())
+        .flatMap(segment ->
+            Fmp4Fixture.sampleObus(
+                initialization,
+                StoredSegments.bytes(
+                    segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
+                .stream())
         .toList();
   }
 
@@ -1649,11 +1634,10 @@ class HdrStreamCopySmokeTest {
     assertThat(segmentSamples(session, segment))
         .as("the NAL unit types of each sample of media segment %d", segment)
         .isNotEmpty()
-        .allSatisfy(
-            types ->
-                assertThat(types)
-                    .anyMatch(type -> type < FIRST_NON_PICTURE_TYPE)
-                    .doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+        .allSatisfy(types ->
+            assertThat(types)
+                .anyMatch(type -> type < FIRST_NON_PICTURE_TYPE)
+                .doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
   }
 
   private List<List<Integer>> deliveredSamples(StreamSession session) {
@@ -1669,13 +1653,12 @@ class HdrStreamCopySmokeTest {
     var initialization = deliveredInitializationSegment(session);
     return IntStream.range(0, mediaSegmentCount(session))
         .boxed()
-        .flatMap(
-            segment ->
-                Fmp4Fixture.sampleSeiMessages(
-                    initialization,
-                    StoredSegments.bytes(
-                        segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
-                    .stream())
+        .flatMap(segment ->
+            Fmp4Fixture.sampleSeiMessages(
+                initialization,
+                StoredSegments.bytes(
+                    segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
+                .stream())
         .toList();
   }
 
@@ -1686,14 +1669,13 @@ class HdrStreamCopySmokeTest {
     var initialization = deliveredInitializationSegment(session);
     return IntStream.range(0, mediaSegmentCount(session))
         .boxed()
-        .flatMap(
-            segment ->
-                Fmp4Fixture.sampleNalUnitsOfType(
-                    initialization,
-                    StoredSegments.bytes(
-                        segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)),
-                    rpuType)
-                    .stream())
+        .flatMap(segment ->
+            Fmp4Fixture.sampleNalUnitsOfType(
+                initialization,
+                StoredSegments.bytes(
+                    segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)),
+                rpuType)
+                .stream())
         .toList();
   }
 
@@ -1702,13 +1684,12 @@ class HdrStreamCopySmokeTest {
     var initialization = deliveredInitializationSegment(session);
     return IntStream.range(0, mediaSegmentCount(session))
         .boxed()
-        .flatMap(
-            segment ->
-                Fmp4Fixture.sampleNalUnitsHex(
-                    initialization,
-                    StoredSegments.bytes(
-                        segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
-                    .stream())
+        .flatMap(segment ->
+            Fmp4Fixture.sampleNalUnitsHex(
+                initialization,
+                StoredSegments.bytes(
+                    segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
+                .stream())
         .toList();
   }
 

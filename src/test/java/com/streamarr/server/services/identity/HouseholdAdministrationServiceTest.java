@@ -117,11 +117,10 @@ class HouseholdAdministrationServiceTest {
     var householdId = household.getId();
     var originalName = household.getName();
 
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.RenameHousehold
-                ? new Decision.Denied<>(Decision.DenialReason.POLICY)
-                : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.RenameHousehold
+            ? new Decision.Denied<>(Decision.DenialReason.POLICY)
+            : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
     assertThatThrownBy(() -> service.renameHousehold(identity, householdId, "New Name"))
         .isInstanceOf(AccessDeniedException.class);
     assertThat(households.findById(householdId).orElseThrow().getName()).isEqualTo(originalName);
@@ -134,11 +133,10 @@ class HouseholdAdministrationServiceTest {
     var identity = authorization.currentIdentity();
     var householdId = household.getId();
     var originalName = household.getName();
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.RenameHousehold
-                ? new Decision.Denied<>(Decision.DenialReason.POLICY)
-                : new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.RenameHousehold
+            ? new Decision.Denied<>(Decision.DenialReason.POLICY)
+            : new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
 
     assertThatThrownBy(() -> service.renameHousehold(identity, householdId, "New Name"))
         .isInstanceOf(AuthorizationUnavailableException.class);
@@ -178,11 +176,10 @@ class HouseholdAdministrationServiceTest {
     var household = households.save(HouseholdFixture.defaultHouseholdBuilder().build());
     var identity = authorization.currentIdentity();
     var householdId = household.getId();
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.RenameHousehold
-                ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
-                : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.RenameHousehold
+            ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
+            : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
 
     assertThatThrownBy(() -> service.renameHousehold(identity, householdId, "New Name"))
         .isInstanceOf(AuthorizationUnavailableException.class);

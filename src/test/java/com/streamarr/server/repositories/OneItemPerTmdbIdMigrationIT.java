@@ -128,13 +128,12 @@ class OneItemPerTmdbIdMigrationIT extends AbstractIntegrationTest {
   void shouldRejectASecondItemsTmdbIdInTheSameLibraryWhenTheSchemaIsUpgraded() throws SQLException {
     upgradeTheSchema();
 
-    assertThatThrownBy(
-            () ->
-                executeInSchema(
-                    "INSERT INTO external_identifier (created_on, external_source_type,"
-                        + " external_id, entity_id) VALUES (now(), 'TMDB', '27205', '"
-                        + ITEM_LINKED_LATER
-                        + "')"))
+    assertThatThrownBy(() ->
+            executeInSchema(
+                "INSERT INTO external_identifier (created_on, external_source_type,"
+                    + " external_id, entity_id) VALUES (now(), 'TMDB', '27205', '"
+                    + ITEM_LINKED_LATER
+                    + "')"))
         .isInstanceOfSatisfying(
             SQLException.class,
             failure -> assertThat(failure.getSQLState()).isEqualTo(UNIQUE_VIOLATION));

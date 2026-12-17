@@ -56,11 +56,10 @@ public final class NatsTraffic<T extends Message> {
   public static void publishUntil(Runnable publish, Callable<Boolean> received) {
     await()
         .atMost(CONNECT_BOUND)
-        .until(
-            () -> {
-              publish.run();
-              return received.call();
-            });
+        .until(() -> {
+          publish.run();
+          return received.call();
+        });
   }
 
   /** A field that this version of a contract does not know, carrying a message of a known kind. */

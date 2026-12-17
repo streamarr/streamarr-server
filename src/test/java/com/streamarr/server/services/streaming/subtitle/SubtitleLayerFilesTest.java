@@ -675,10 +675,9 @@ class SubtitleLayerFilesTest {
     return layerFiles
         .openOriginalDocument(
             session.getSessionId(), identityFor(session.getAuthority()), trackNumber)
-        .map(
-            opened ->
-                new ReadDocument(
-                    opened.format(), new String(bytesOf(opened.file()), StandardCharsets.UTF_8)));
+        .map(opened ->
+            new ReadDocument(
+                opened.format(), new String(bytesOf(opened.file()), StandardCharsets.UTF_8)));
   }
 
   private Optional<ReadBytes> readOriginalBytes(StreamSession session, int trackNumber) {

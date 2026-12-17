@@ -83,11 +83,10 @@ public class FakeImageRepository extends FakeJpaRepository<Image> implements Ima
 
   private boolean isDuplicate(Image image) {
     return database.values().stream()
-        .anyMatch(
-            existing ->
-                existing.getEntityId().equals(image.getEntityId())
-                    && existing.getImageType() == image.getImageType()
-                    && existing.getVariant() == image.getVariant());
+        .anyMatch(existing ->
+            existing.getEntityId().equals(image.getEntityId())
+                && existing.getImageType() == image.getImageType()
+                && existing.getVariant() == image.getVariant());
   }
 
   @Override

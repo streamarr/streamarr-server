@@ -70,10 +70,9 @@ class RenovateConfigurationTest {
             .matcher(pom)
             .results()
             .map(property -> property.group("name"))
-            .filter(
-                name ->
-                    !pom.contains("${" + name + "}")
-                        || (outsideCoordinates.contains(name) && !inCoordinates.contains(name)))
+            .filter(name ->
+                !pom.contains("${" + name + "}")
+                    || (outsideCoordinates.contains(name) && !inCoordinates.contains(name)))
             .toList();
     var annotated =
         ANNOTATED_VERSION_PROPERTY

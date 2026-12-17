@@ -180,24 +180,22 @@ class CredentialAttemptGateTest {
     assertThat(verified).isEqualTo("session");
     assertThat(repository.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata()).isEqualTo(LOGIN_METADATA);
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
-              assertThat(attempt.completedAt()).isEqualTo(NOW);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata()).isEqualTo(LOGIN_METADATA);
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
+          assertThat(attempt.completedAt()).isEqualTo(NOW);
+        });
   }
 
   @Test
   @DisplayName("Should journal a failure and rethrow when the verifier refuses the credential")
   void shouldJournalFailureAndRethrowWhenVerifierRefusesCredential() {
-    assertThatThrownBy(
-            () ->
-                gate.attempt(
-                    LOGIN_METADATA,
-                    () -> {
-                      throw new InvalidCredentialsException();
-                    }))
+    assertThatThrownBy(() ->
+            gate.attempt(
+                LOGIN_METADATA,
+                () -> {
+                  throw new InvalidCredentialsException();
+                }))
         .isInstanceOf(InvalidCredentialsException.class);
 
     assertThat(repository.attempts())
@@ -212,14 +210,13 @@ class CredentialAttemptGateTest {
     var refused = new InvalidCredentialsException();
     var outage = new DataAccessResourceFailureException("journal unavailable");
 
-    assertThatThrownBy(
-            () ->
-                gate.attempt(
-                    LOGIN_METADATA,
-                    () -> {
-                      repository.failWith(outage);
-                      throw refused;
-                    }))
+    assertThatThrownBy(() ->
+            gate.attempt(
+                LOGIN_METADATA,
+                () -> {
+                  repository.failWith(outage);
+                  throw refused;
+                }))
         .isInstanceOf(CredentialAttemptUnavailableException.class)
         .hasCause(outage)
         .hasSuppressedException(refused);
@@ -231,23 +228,21 @@ class CredentialAttemptGateTest {
           + " fails unexpectedly")
   void shouldLeaveReservationPendingWithoutLoggingClientAddressWhenVerifierFailsUnexpectedly() {
     try (var logs = LogCapture.forClass(CredentialAttemptGate.class)) {
-      assertThatThrownBy(
-              () ->
-                  gate.attempt(
-                      LOGIN_METADATA,
-                      () -> {
-                        throw new IllegalStateException("encoder misconfigured");
-                      }))
+      assertThatThrownBy(() ->
+              gate.attempt(
+                  LOGIN_METADATA,
+                  () -> {
+                    throw new IllegalStateException("encoder misconfigured");
+                  }))
           .isInstanceOf(IllegalStateException.class)
           .hasMessage("encoder misconfigured");
 
       assertThat(repository.attempts())
           .singleElement()
-          .satisfies(
-              attempt -> {
-                assertThat(attempt.result()).isNull();
-                assertThat(attempt.completedAt()).isNull();
-              });
+          .satisfies(attempt -> {
+            assertThat(attempt.result()).isNull();
+            assertThat(attempt.completedAt()).isNull();
+          });
       assertThat(logs.renderedEvents())
           .isNotEmpty()
           .allSatisfy(event -> assertThat(event).doesNotContain(CLIENT_ADDRESS));
@@ -259,13 +254,12 @@ class CredentialAttemptGateTest {
   void shouldRefuseWithoutRunningVerifierWhenTargetIsBlocked() {
     repository.rejectReservations(Duration.ofSeconds(42));
 
-    assertThatThrownBy(
-            () ->
-                gate.attempt(
-                    LOGIN_METADATA,
-                    () -> {
-                      throw new AssertionError("Blocked attempt reached verification");
-                    }))
+    assertThatThrownBy(() ->
+            gate.attempt(
+                LOGIN_METADATA,
+                () -> {
+                  throw new AssertionError("Blocked attempt reached verification");
+                }))
         .isInstanceOf(TooManyLoginAttemptsException.class);
 
     assertThat(repository.attempts()).isEmpty();

@@ -87,19 +87,16 @@ class ProfileManagerInvitationRepositoryCustomImplIT extends AbstractIntegration
     var expiredInvitation = saveInvitation(inviter, recipient, now.minusSeconds(1));
 
     try {
-      transactionTemplate.executeWithoutResult(
-          _ ->
-              invitationRepository.invalidatePendingByProfileIdAndRecipientAccountId(
-                  inviter.profile().getId(), recipient.account().getId(), "replaced", now));
+      transactionTemplate.executeWithoutResult(_ ->
+          invitationRepository.invalidatePendingByProfileIdAndRecipientAccountId(
+              inviter.profile().getId(), recipient.account().getId(), "replaced", now));
 
       assertThat(invitationRepository.findById(expiredInvitation.getId()).orElseThrow())
-          .satisfies(
-              invitation -> {
-                assertThat(invitation.getStatus())
-                    .isEqualTo(ProfileManagerInvitationStatus.EXPIRED);
-                assertThat(invitation.getDecidedAt()).isEqualTo(now);
-                assertThat(invitation.getInvalidationReason()).isNull();
-              });
+          .satisfies(invitation -> {
+            assertThat(invitation.getStatus()).isEqualTo(ProfileManagerInvitationStatus.EXPIRED);
+            assertThat(invitation.getDecidedAt()).isEqualTo(now);
+            assertThat(invitation.getInvalidationReason()).isNull();
+          });
     } finally {
       invitationRepository.deleteById(expiredInvitation.getId());
       authTestSupport.deleteIdentity(recipient);
@@ -165,14 +162,12 @@ class ProfileManagerInvitationRepositoryCustomImplIT extends AbstractIntegration
       clearRequiredParty(expiredInvitation.getId(), RequiredParty.PROFILE);
 
       assertThat(invitationRepository.findById(expiredInvitation.getId()).orElseThrow())
-          .satisfies(
-              invitation -> {
-                assertThat(invitation.getStatus())
-                    .isEqualTo(ProfileManagerInvitationStatus.EXPIRED);
-                assertThat(invitation.getDecidedAt()).isNotNull();
-                assertThat(invitation.getInvalidationReason()).isNull();
-                assertThat(invitation.getProfileId()).isNull();
-              });
+          .satisfies(invitation -> {
+            assertThat(invitation.getStatus()).isEqualTo(ProfileManagerInvitationStatus.EXPIRED);
+            assertThat(invitation.getDecidedAt()).isNotNull();
+            assertThat(invitation.getInvalidationReason()).isNull();
+            assertThat(invitation.getProfileId()).isNull();
+          });
     } finally {
       invitationRepository.deleteById(expiredInvitation.getId());
       authTestSupport.deleteIdentity(recipient);

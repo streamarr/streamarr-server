@@ -56,13 +56,12 @@ class StreamSessionSubtitleAttemptsTest {
   private static StreamSession sessionServing(SubtitleAttemptFolder folder, int... trackNumbers) {
     var renditions =
         Arrays.stream(trackNumbers)
-            .mapToObj(
-                trackNumber ->
-                    SubtitleRendition.builder()
-                        .trackNumber(trackNumber)
-                        .name(new RenditionName("Track " + trackNumber, Set.of()))
-                        .languageTag(Optional.empty())
-                        .build())
+            .mapToObj(trackNumber ->
+                SubtitleRendition.builder()
+                    .trackNumber(trackNumber)
+                    .name(new RenditionName("Track " + trackNumber, Set.of()))
+                    .languageTag(Optional.empty())
+                    .build())
             .toList();
     return StreamSessionFixture.defaultSessionBuilder()
         .mediaFileId(folder.mediaFileId())

@@ -84,10 +84,9 @@ class ProbeSourceFactsInvariantsIT extends AbstractIntegrationTest {
   void shouldRefuseAStoredRowWhenItsSourceFactBreaksAnInvariant(BrokenSourceFact broken) {
     var mediaFileId = publishMp4Outcome();
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> broken.update().apply(dsl, mediaFileId).execute()))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(
+                _ -> broken.update().apply(dsl, mediaFileId).execute()))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo(broken.constraint());
@@ -110,9 +109,8 @@ class ProbeSourceFactsInvariantsIT extends AbstractIntegrationTest {
     assertThat(validated)
         .containsExactlyInAnyOrderElementsOf(
             V113_CONSTRAINTS.entrySet().stream()
-                .map(
-                    constraint ->
-                        List.<Object>of(constraint.getKey(), constraint.getValue(), false))
+                .map(constraint ->
+                    List.<Object>of(constraint.getKey(), constraint.getValue(), false))
                 .toList());
   }
 

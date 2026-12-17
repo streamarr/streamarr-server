@@ -67,11 +67,10 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
     flushAndClear();
 
     assertThat(repository.findByMediaFileId(file.getId()))
-        .hasValueSatisfying(
-            outcome -> {
-              assertThat(outcome.getSnapshot()).isEqualTo(snapshot);
-              assertThat(outcome.getProbeVersion()).isEqualTo(1);
-            });
+        .hasValueSatisfying(outcome -> {
+          assertThat(outcome.getSnapshot()).isEqualTo(snapshot);
+          assertThat(outcome.getProbeVersion()).isEqualTo(1);
+        });
   }
 
   private MediaFile createMediaFile() {
@@ -114,11 +113,10 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
     flushAndClear();
 
     assertThat(repository.findByMediaFileId(file.getId()))
-        .hasValueSatisfying(
-            outcome -> {
-              assertThat(outcome.getProbeError()).contains(ProbeError.INVALID_MEDIA);
-              assertThat(outcome.getContainer()).isEqualTo(ProbeContainer.builder().build());
-            });
+        .hasValueSatisfying(outcome -> {
+          assertThat(outcome.getProbeError()).contains(ProbeError.INVALID_MEDIA);
+          assertThat(outcome.getContainer()).isEqualTo(ProbeContainer.builder().build());
+        });
     assertThat(mediaFileRepository.findById(file.getId()))
         .hasValueSatisfying(
             mediaFile -> assertThat(mediaFile.getStatus()).isEqualTo(MediaFileStatus.MATCHED));
@@ -192,10 +190,9 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
     entityManager.persist(outcomeBuilder(file.getId()).container(container).build());
     streams
         .reversed()
-        .forEach(
-            stream ->
-                entityManager.persist(
-                    MediaFileStreamInfo.builder().stream(file.getId(), stream).build()));
+        .forEach(stream ->
+            entityManager.persist(
+                MediaFileStreamInfo.builder().stream(file.getId(), stream).build()));
     flushAndClear();
 
     var outcome =

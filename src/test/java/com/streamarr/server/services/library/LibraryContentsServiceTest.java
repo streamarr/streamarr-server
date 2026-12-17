@@ -34,11 +34,10 @@ class LibraryContentsServiceTest {
   @DisplayName("Should return the selected Profile when viewing its activity is allowed")
   void shouldReturnSelectedProfileWhenViewingItsActivityIsAllowed() {
     var identity = profileScopedBuilder().build();
-    authorization.decideUnitWith(
-        intent ->
-            intent.equals(new Intent.ViewProfileActivity(identity.profileId()))
-                ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
-                : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    authorization.decideUnitWith(intent ->
+        intent.equals(new Intent.ViewProfileActivity(identity.profileId()))
+            ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
 
     assertThat(service.requireSubscriptionProfile(identity)).isEqualTo(identity.profileId());
   }

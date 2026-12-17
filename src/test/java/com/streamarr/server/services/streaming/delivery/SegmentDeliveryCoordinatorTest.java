@@ -351,21 +351,19 @@ class SegmentDeliveryCoordinatorTest {
     var sessionId = session.getSessionId();
     runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
-    destroyRaceRegistry.destroyAfterNextLookup(
-        () -> {
-          runtimeRegistry.removeById(sessionId);
-          rig.coordinator().forgetSession(sessionId);
-        });
+    destroyRaceRegistry.destroyAfterNextLookup(() -> {
+      runtimeRegistry.removeById(sessionId);
+      rig.coordinator().forgetSession(sessionId);
+    });
 
     var outcome = new AtomicReference<SegmentDelivery>();
     var delivery =
         Thread.ofVirtual()
             .name("delivery-destroy-race")
-            .start(
-                () ->
-                    outcome.set(
-                        rig.coordinator()
-                            .deliver(sessionId, StreamSession.defaultVariant(), "segment0.m4s")));
+            .start(() ->
+                outcome.set(
+                    rig.coordinator()
+                        .deliver(sessionId, StreamSession.defaultVariant(), "segment0.m4s")));
 
     try {
       delivery.join(2000);
@@ -711,10 +709,8 @@ class SegmentDeliveryCoordinatorTest {
     segmentStore.addSegment(sessionId, "segment0.m4s", new byte[] {1});
 
     var delivery =
-        CompletableFuture.supplyAsync(
-            () ->
-                rig.coordinator()
-                    .deliver(sessionId, StreamSession.defaultVariant(), "segment1.m4s"));
+        CompletableFuture.supplyAsync(() ->
+            rig.coordinator().deliver(sessionId, StreamSession.defaultVariant(), "segment1.m4s"));
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
     upload(sessionId, "segment1.m4s", new byte[] {1});
 
@@ -758,11 +754,10 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startsBefore))
         .singleElement()
-        .satisfies(
-            replacement -> {
-              assertThat(replacement.variantLabel()).isEqualTo("480p");
-              assertThat(replacement.width()).isEqualTo(854);
-            });
+        .satisfies(replacement -> {
+          assertThat(replacement.variantLabel()).isEqualTo("480p");
+          assertThat(replacement.width()).isEqualTo(854);
+        });
     assertThat(session.getVariantHandle("480p").orElseThrow().status())
         .isEqualTo(TranscodeStatus.ACTIVE);
   }
@@ -1339,13 +1334,12 @@ class SegmentDeliveryCoordinatorTest {
     var outcome = new AtomicReference<SegmentDelivery>();
     var interruptRestored = new AtomicBoolean();
     var waiter =
-        new Thread(
-            () -> {
-              outcome.set(
-                  coordinator.deliver(
-                      session.getSessionId(), StreamSession.defaultVariant(), "segment1.m4s"));
-              interruptRestored.set(Thread.currentThread().isInterrupted());
-            });
+        new Thread(() -> {
+          outcome.set(
+              coordinator.deliver(
+                  session.getSessionId(), StreamSession.defaultVariant(), "segment1.m4s"));
+          interruptRestored.set(Thread.currentThread().isInterrupted());
+        });
     var looks = transcodeExecutor.livenessChecks();
     waiter.start();
     // The waiter is in or near its wait for a wake once it has run a liveness check; interrupting
@@ -1477,10 +1471,8 @@ class SegmentDeliveryCoordinatorTest {
     var targetedStartsBefore = transcodeExecutor.getStartedTargets().size();
 
     var recovered =
-        CompletableFuture.supplyAsync(
-            () ->
-                rig.coordinator()
-                    .deliver(sessionId, StreamSession.defaultVariant(), "segment50.m4s"));
+        CompletableFuture.supplyAsync(() ->
+            rig.coordinator().deliver(sessionId, StreamSession.defaultVariant(), "segment50.m4s"));
     transcodeExecutor.awaitStartedTargetCount(targetedStartsBefore + 1);
     trapStore.addSegment(sessionId, "segment50.m4s", new byte[] {1});
     heldRequests().wakeVariant(sessionId, StreamSession.defaultVariant());
@@ -1514,15 +1506,14 @@ class SegmentDeliveryCoordinatorTest {
 
     gatingExecutor.holdTargetedStarts();
     var replace =
-        CompletableFuture.supplyAsync(
-            () ->
-                rig.lifecycle()
-                    .recoverResolved(
-                        earliestArrivingSegmentRequestBuilder()
-                            .sessionId(sessionId)
-                            .segmentName("segment1.m4s")
-                            .build())
-                    .result());
+        CompletableFuture.supplyAsync(() ->
+            rig.lifecycle()
+                .recoverResolved(
+                    earliestArrivingSegmentRequestBuilder()
+                        .sessionId(sessionId)
+                        .segmentName("segment1.m4s")
+                        .build())
+                .result());
     gatingExecutor.awaitTargetedStartEntered();
 
     // The replace's dispatch holds the session mutex, so the destroy waits for it there.
@@ -1586,12 +1577,11 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.variantLabel()).isEqualTo("720p");
-              assertThat(request.startSequenceNumber()).isEqualTo(7);
-              assertThat(request.width()).isEqualTo(1280);
-            });
+        .satisfies(request -> {
+          assertThat(request.variantLabel()).isEqualTo("720p");
+          assertThat(request.startSequenceNumber()).isEqualTo(7);
+          assertThat(request.width()).isEqualTo(1280);
+        });
     assertThat(runningVariants(session)).containsExactly("720p");
   }
 
@@ -1614,11 +1604,10 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(2))
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.variantLabel()).isEqualTo("1080p");
-              assertThat(request.startSequenceNumber()).isEqualTo(21);
-            });
+        .satisfies(request -> {
+          assertThat(request.variantLabel()).isEqualTo("1080p");
+          assertThat(request.startSequenceNumber()).isEqualTo(21);
+        });
     assertThat(runningVariants(session)).containsExactlyInAnyOrder("480p", "1080p");
   }
 
@@ -1648,11 +1637,10 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.variantLabel()).isEqualTo("1080p");
-              assertThat(request.startSequenceNumber()).isEqualTo(10);
-            });
+        .satisfies(request -> {
+          assertThat(request.variantLabel()).isEqualTo("1080p");
+          assertThat(request.startSequenceNumber()).isEqualTo(10);
+        });
   }
 
   @Test
@@ -1681,11 +1669,10 @@ class SegmentDeliveryCoordinatorTest {
         .isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.variantLabel()).isEqualTo("360p");
-              assertThat(request.startSequenceNumber()).isEqualTo(9);
-            });
+        .satisfies(request -> {
+          assertThat(request.variantLabel()).isEqualTo("360p");
+          assertThat(request.startSequenceNumber()).isEqualTo(9);
+        });
   }
 
   @Test
@@ -1743,11 +1730,10 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.variantLabel()).isEqualTo("1080p");
-              assertThat(request.startSequenceNumber()).isEqualTo(4);
-            });
+        .satisfies(request -> {
+          assertThat(request.variantLabel()).isEqualTo("1080p");
+          assertThat(request.startSequenceNumber()).isEqualTo(4);
+        });
     assertThat(session.getVariantHandles()).containsOnlyKeys("1080p");
     assertThat(session.isSuspended()).isFalse();
   }
@@ -1765,11 +1751,10 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.variantLabel()).isEqualTo("480p");
-              assertThat(request.startSequenceNumber()).isEqualTo(100);
-            });
+        .satisfies(request -> {
+          assertThat(request.variantLabel()).isEqualTo("480p");
+          assertThat(request.startSequenceNumber()).isEqualTo(100);
+        });
     assertThat(runningVariants(session)).containsExactly("480p");
   }
 
@@ -1982,10 +1967,9 @@ class SegmentDeliveryCoordinatorTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var switchTo720p =
-          executor.submit(
-              () ->
-                  gate.gateCurrentThread(
-                      () -> rig.coordinator().deliver(sessionId, "720p", "720p/segment5.m4s")));
+          executor.submit(() ->
+              gate.gateCurrentThread(
+                  () -> rig.coordinator().deliver(sessionId, "720p", "720p/segment5.m4s")));
       gate.awaitGatedOrStarted(transcodeExecutor, 2);
       var startedBefore = transcodeExecutor.getStartedRequests().size();
       var switchTo1080p =
@@ -2146,11 +2130,10 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.variantLabel()).isEqualTo("1080p");
-              assertThat(request.startSequenceNumber()).isEqualTo(3);
-            });
+        .satisfies(request -> {
+          assertThat(request.variantLabel()).isEqualTo("1080p");
+          assertThat(request.startSequenceNumber()).isEqualTo(3);
+        });
   }
 
   @Test
@@ -2222,11 +2205,10 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(next.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.variantLabel()).isEqualTo("1080p");
-              assertThat(request.startSequenceNumber()).isEqualTo(3);
-            });
+        .satisfies(request -> {
+          assertThat(request.variantLabel()).isEqualTo("1080p");
+          assertThat(request.startSequenceNumber()).isEqualTo(3);
+        });
   }
 
   @Test
@@ -2295,10 +2277,9 @@ class SegmentDeliveryCoordinatorTest {
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var looks = transcodeExecutor.livenessChecks(sessionId, "1080p");
       var olderSwitch =
-          executor.submit(
-              () ->
-                  gate.gateCurrentThread(
-                      () -> coordinator.deliver(sessionId, "1080p", "1080p/segment3.m4s")));
+          executor.submit(() ->
+              gate.gateCurrentThread(
+                  () -> coordinator.deliver(sessionId, "1080p", "1080p/segment3.m4s")));
       transcodeExecutor.awaitLivenessCheckCount(sessionId, "1080p", looks + 1);
       upload(sessionId, "1080p/segment3.m4s", new byte[] {3});
       gate.awaitGatedOrStarted(transcodeExecutor, Integer.MAX_VALUE);
@@ -2393,10 +2374,9 @@ class SegmentDeliveryCoordinatorTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var delivery =
-          executor.submit(
-              () ->
-                  gate.gateCurrentThread(
-                      () -> coordinator.deliver(requestingId, "1080p", "1080p/segment0.m4s")));
+          executor.submit(() ->
+              gate.gateCurrentThread(
+                  () -> coordinator.deliver(requestingId, "1080p", "1080p/segment0.m4s")));
       gate.awaitGatedOrStarted(transcodeExecutor, Integer.MAX_VALUE);
       transcodeExecutor.markDead(freeing.getSessionId(), "480p");
       gate.releaseAndAwaitHeldStep();

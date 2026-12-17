@@ -78,9 +78,8 @@ public class AccessTokenIssuer {
         .ifPresent(profileId -> claims.claim(TokenClaims.PROFILE_ID, profileId.toString()));
     context
         .reauthenticatedAt()
-        .ifPresent(
-            reauthenticatedAt ->
-                claims.claim(TokenClaims.REAUTHENTICATED_AT, reauthenticatedAt.getEpochSecond()));
+        .ifPresent(reauthenticatedAt ->
+            claims.claim(TokenClaims.REAUTHENTICATED_AT, reauthenticatedAt.getEpochSecond()));
     context
         .registrationId()
         .ifPresent(

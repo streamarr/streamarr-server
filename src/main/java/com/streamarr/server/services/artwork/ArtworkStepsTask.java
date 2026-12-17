@@ -17,10 +17,8 @@ public final class ArtworkStepsTask {
       @NonNull ArtworkStepsTaskCompletion completion) {
     return Tasks.custom(name, ArtworkTarget.class)
         .onFailure(completion.failureHandler())
-        .execute(
-            (instance, _) ->
-                completion.handlerFor(
-                    instance.getData(), stepsRunner.runSteps(instance.getData())));
+        .execute((instance, _) ->
+            completion.handlerFor(instance.getData(), stepsRunner.runSteps(instance.getData())));
   }
 
   /** The id of the target's scheduled task instance. */

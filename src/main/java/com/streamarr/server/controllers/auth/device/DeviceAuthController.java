@@ -110,10 +110,9 @@ public class DeviceAuthController {
                 .requestedAt(view.requestedAt())
                 .households(
                     lookup.households().stream()
-                        .map(
-                            household ->
-                                new DeviceAuthorizationResponse.EligibleHousehold(
-                                    household.id().toString(), household.name()))
+                        .map(household ->
+                            new DeviceAuthorizationResponse.EligibleHousehold(
+                                household.id().toString(), household.name()))
                         .toList())
                 .build());
   }

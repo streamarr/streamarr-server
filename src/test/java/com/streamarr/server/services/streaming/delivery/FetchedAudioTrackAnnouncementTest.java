@@ -78,11 +78,10 @@ class FetchedAudioTrackAnnouncementTest {
   @AfterEach
   void tearDown() {
     events.releaseHeldAnnouncement();
-    sessionIds.forEach(
-        sessionId -> {
-          runtimeRegistry.removeById(sessionId);
-          coordinator.forgetSession(sessionId);
-        });
+    sessionIds.forEach(sessionId -> {
+      runtimeRegistry.removeById(sessionId);
+      coordinator.forgetSession(sessionId);
+    });
     requests.forEach(BoundedTask::close);
   }
 

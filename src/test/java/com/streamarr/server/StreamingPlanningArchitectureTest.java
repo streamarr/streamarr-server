@@ -63,13 +63,12 @@ class StreamingPlanningArchitectureTest {
                 .evaluate(classes)
                 .getFailureReport()
                 .getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(
-                        origin.getName(),
-                        RemoteDependency.class.getName(),
-                        AllowedWorkerProtocolFixture.class.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail)
+                .contains(
+                    origin.getName(),
+                    RemoteDependency.class.getName(),
+                    AllowedWorkerProtocolFixture.class.getName()));
   }
 
   @Test
@@ -80,12 +79,11 @@ class StreamingPlanningArchitectureTest {
             .importClasses(PlaylistFixture.ReverseDependency.class, DecisionFixture.class);
 
     assertThat(playlistsCannotDependOnDecisions.evaluate(classes).getFailureReport().getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(
-                        PlaylistFixture.ReverseDependency.class.getName(),
-                        DecisionFixture.class.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail)
+                .contains(
+                    PlaylistFixture.ReverseDependency.class.getName(),
+                    DecisionFixture.class.getName()));
   }
 
   @Test

@@ -169,17 +169,16 @@ class NightlyComposeTest {
     await()
         .atMost(DEPLOYMENT_BOUND)
         .pollInterval(Duration.ofSeconds(1))
-        .until(
-            () -> {
-              var restarted = restart.isDone();
-              var response = player.nextSegment();
-              responses.add(response);
-              if (!isDeliveredOrRetried(response)) {
-                return true;
-              }
+        .until(() -> {
+          var restarted = restart.isDone();
+          var response = player.nextSegment();
+          responses.add(response);
+          if (!isDeliveredOrRetried(response)) {
+            return true;
+          }
 
-              return restarted && response instanceof StreamResponse.Delivered;
-            });
+          return restarted && response instanceof StreamResponse.Delivered;
+        });
     restart.join();
 
     assertThat(responses)
@@ -210,11 +209,10 @@ class NightlyComposeTest {
         .atMost(OUTAGE.plus(DEPLOYMENT_BOUND))
         .pollDelay(Duration.ZERO)
         .pollInterval(Duration.ofSeconds(1))
-        .until(
-            () -> {
-              var ended = outage.isDone();
-              return player.nextSegment() instanceof StreamResponse.Delivered && ended;
-            });
+        .until(() -> {
+          var ended = outage.isDone();
+          return player.nextSegment() instanceof StreamResponse.Delivered && ended;
+        });
     outage.join();
 
     assertThat(jobAttemptProcesses())
@@ -243,13 +241,12 @@ class NightlyComposeTest {
             .atMost(OUTAGE.plus(DEPLOYMENT_BOUND))
             .pollDelay(Duration.ZERO)
             .pollInterval(SEGMENT_DURATION)
-            .until(
-                () -> {
-                  assertThat(player.nextSegment())
-                      .as("segment response while NATS is stopped")
-                      .isInstanceOf(StreamResponse.Delivered.class);
-                  return !Instant.now().isBefore(natsReturns);
-                });
+            .until(() -> {
+              assertThat(player.nextSegment())
+                  .as("segment response while NATS is stopped")
+                  .isInstanceOf(StreamResponse.Delivered.class);
+              return !Instant.now().isBefore(natsReturns);
+            });
         assertThat(endedOperations(socket))
             .as("subscriptions that ended before NATS returned")
             .isEmpty();
@@ -265,11 +262,10 @@ class NightlyComposeTest {
       await()
           .atMost(DEPLOYMENT_BOUND)
           .pollInterval(Duration.ofSeconds(2))
-          .until(
-              () -> {
-                client.startLibraryScan(moviesLibraryId);
-                return received(socket, "status again");
-              });
+          .until(() -> {
+            client.startLibraryScan(moviesLibraryId);
+            return received(socket, "status again");
+          });
       assertThat(
               socket
                   .nextMessageFor("status again")
@@ -356,9 +352,8 @@ class NightlyComposeTest {
 
   private static boolean received(GraphQlTransportWsTestClient socket, String operationId) {
     return socket.receivedMessages().stream()
-        .anyMatch(
-            message ->
-                message.path("id").asString().equals(operationId)
-                    && message.path("type").asString().equals("next"));
+        .anyMatch(message ->
+            message.path("id").asString().equals(operationId)
+                && message.path("type").asString().equals("next"));
   }
 }

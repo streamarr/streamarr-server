@@ -161,9 +161,8 @@ class FinishingStepsDiskSweepIT extends AbstractIntegrationTest {
 
   private LibraryOperation storeScan() {
     var outcome =
-        transactionTemplate.execute(
-            _ ->
-                libraryOperations.storeLibraryOperation(NewLibraryOperation.scan(library.getId())));
+        transactionTemplate.execute(_ ->
+            libraryOperations.storeLibraryOperation(NewLibraryOperation.scan(library.getId())));
     assertThat(outcome).isInstanceOf(StoreOutcome.Stored.class);
     return ((StoreOutcome.Stored) outcome).libraryOperation();
   }

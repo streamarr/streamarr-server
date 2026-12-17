@@ -154,18 +154,16 @@ class IdleSegmentRetentionSettingIT extends AbstractIntegrationTest {
     var presetChange = new TransactionTemplate(transactionManager);
     presetChange.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
-    retentionChange.executeWithoutResult(
-        _ -> {
-          var settings = serverSettingsRepository.findAll().getFirst();
-          settings.setIdleSegmentRetentionMinutes(30);
-          presetChange.executeWithoutResult(
-              _ -> {
-                var concurrent = serverSettingsRepository.findAll().getFirst();
-                concurrent.setEncoderPreset(EncoderPresetChoice.MEDIUM);
-                serverSettingsRepository.save(concurrent);
-              });
-          serverSettingsRepository.save(settings);
-        });
+    retentionChange.executeWithoutResult(_ -> {
+      var settings = serverSettingsRepository.findAll().getFirst();
+      settings.setIdleSegmentRetentionMinutes(30);
+      presetChange.executeWithoutResult(_ -> {
+        var concurrent = serverSettingsRepository.findAll().getFirst();
+        concurrent.setEncoderPreset(EncoderPresetChoice.MEDIUM);
+        serverSettingsRepository.save(concurrent);
+      });
+      serverSettingsRepository.save(settings);
+    });
 
     var stored = dsl.selectFrom(SERVER_SETTINGS).fetchSingle();
     assertThat(stored.getIdleSegmentRetentionMinutes()).isEqualTo(30);

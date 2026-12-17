@@ -143,10 +143,9 @@ class AccountRemoval {
     shareRepository.invalidatePendingByProfileId(profileId, PROFILE_DELETED, now);
     shareRepository
         .findByProfileIdAndStatus(profileId, ProfileShareStatus.ACTIVE)
-        .forEach(
-            share ->
-                authSessionRepository.clearProfileSelectionFromLiveSessions(
-                    profileId, share.getHouseholdId()));
+        .forEach(share ->
+            authSessionRepository.clearProfileSelectionFromLiveSessions(
+                profileId, share.getHouseholdId()));
     profileRepository.deleteById(profileId);
     profileRepository.flush();
   }

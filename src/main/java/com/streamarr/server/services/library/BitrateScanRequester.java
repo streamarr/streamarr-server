@@ -30,16 +30,15 @@ public class BitrateScanRequester {
   public void requestIfNeeded(UUID mediaFileId, String filepathUri) {
     scans
         .findBitrateScanInputs(mediaFileId)
-        .ifPresent(
-            inputs ->
-                requests.request(
-                    BitrateScanTaskRequest.builder()
-                        .mediaFileId(mediaFileId)
-                        .filepathUri(filepathUri)
-                        .snapshot(inputs.key().snapshot())
-                        .keyframePositionsDigest(inputs.key().keyframePositionsDigest())
-                        .measurementVersion(inputs.key().measurementVersion())
-                        .build(),
-                    BitrateScanPriority.of(inputs.chosenVideoHasProbedBitrate())));
+        .ifPresent(inputs ->
+            requests.request(
+                BitrateScanTaskRequest.builder()
+                    .mediaFileId(mediaFileId)
+                    .filepathUri(filepathUri)
+                    .snapshot(inputs.key().snapshot())
+                    .keyframePositionsDigest(inputs.key().keyframePositionsDigest())
+                    .measurementVersion(inputs.key().measurementVersion())
+                    .build(),
+                BitrateScanPriority.of(inputs.chosenVideoHasProbedBitrate())));
   }
 }

@@ -138,11 +138,10 @@ class SeriesResolverTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getErrorType()).hasToString("FIELD_NOT_FOUND");
-              assertThat(error.getMessage()).contains("filepathUri");
-            });
+        .satisfies(error -> {
+          assertThat(error.getErrorType()).hasToString("FIELD_NOT_FOUND");
+          assertThat(error.getMessage()).contains("filepathUri");
+        });
   }
 
   @Test

@@ -190,10 +190,9 @@ public class LanguagePreferenceService implements PlaybackLanguagePreferences {
         .map(movie -> new FoundTitle(movie, TitleKind.MOVIE))
         .or(() -> seriesRepository.findById(itemId).map(s -> new FoundTitle(s, TitleKind.SERIES)))
         .or(() -> seasonRepository.findById(itemId).map(s -> new FoundTitle(s, TitleKind.SEASON)))
-        .or(
-            () ->
-                episodeRepository
-                    .findById(itemId)
-                    .map(episode -> new FoundTitle(episode, TitleKind.EPISODE)));
+        .or(() ->
+            episodeRepository
+                .findById(itemId)
+                .map(episode -> new FoundTitle(episode, TitleKind.EPISODE)));
   }
 }

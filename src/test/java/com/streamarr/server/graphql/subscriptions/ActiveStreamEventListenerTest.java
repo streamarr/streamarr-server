@@ -150,10 +150,9 @@ class ActiveStreamEventListenerTest {
     var delivered = subscribe();
     var playback = acceptedPlayback(playbackSessions.start(startPlaybackBuilder().build()));
 
-    assertThatCode(
-            () ->
-                listener.onPlaybackSessionChanged(
-                    new PlaybackSessionChangedEvent(playback.playbackSessionId())))
+    assertThatCode(() ->
+            listener.onPlaybackSessionChanged(
+                new PlaybackSessionChangedEvent(playback.playbackSessionId())))
         .doesNotThrowAnyException();
 
     assertThat(delivered).isEmpty();
@@ -186,13 +185,12 @@ class ActiveStreamEventListenerTest {
       broadcaster
           .getChanges()
           .register()
-          .subscribe(
-              change -> {
-                delivered.add(change);
-                if (change.activeStream() == null) {
-                  ended.countDown();
-                }
-              });
+          .subscribe(change -> {
+            delivered.add(change);
+            if (change.activeStream() == null) {
+              ended.countDown();
+            }
+          });
       var command = startPlaybackBuilder().build();
       var playback = acceptedPlayback(playbackSessions.start(command));
       var event = new PlaybackSessionChangedEvent(playback.playbackSessionId());
@@ -236,13 +234,12 @@ class ActiveStreamEventListenerTest {
       broadcaster
           .getChanges()
           .register()
-          .subscribe(
-              change -> {
-                delivered.add(change);
-                if (change.activeStream() == null) {
-                  ended.countDown();
-                }
-              });
+          .subscribe(change -> {
+            delivered.add(change);
+            if (change.activeStream() == null) {
+              ended.countDown();
+            }
+          });
       mediaFiles.release.countDown();
       awaitLatch(ended);
 

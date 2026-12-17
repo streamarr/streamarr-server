@@ -165,11 +165,10 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     events.publishEvent(
         new PlaybackSessionChangedEvent(
             playbackSessionId, PlaybackSessionChangedEvent.Change.TIMELINE));
-    transactions.executeWithoutResult(
-        transaction -> {
-          events.publishEvent(new PlaybackSessionChangedEvent(playbackSessionId));
-          transaction.setRollbackOnly();
-        });
+    transactions.executeWithoutResult(transaction -> {
+      events.publishEvent(new PlaybackSessionChangedEvent(playbackSessionId));
+      transaction.setRollbackOnly();
+    });
     fail(UUID.fromString(stream.getReady().getId()));
 
     var first = parse(nextMessageOf(published, playbackId).getData());
@@ -341,8 +340,8 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
 
   private static String changes(UUID playbackSessionId) {
     return """
-        subscription { playbackSessionChanged(playbackSessionId: "%s") { %s } }
-        """
+    subscription { playbackSessionChanged(playbackSessionId: "%s") { %s } }
+    """
         .formatted(playbackSessionId, STATE);
   }
 

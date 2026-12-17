@@ -95,18 +95,17 @@ class SeasonPathMetadataParserTest {
 
               // A bare numeric folder is trusted as a season, even when it looks like a year.
               testCase().folderName("2009").seasonNumber(2009).isSeasonDirectory(true).build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.folderName(),
-                      () -> {
-                        var result =
-                            seasonPathMetadataParser.parse(testCase.folderName()).orElseThrow();
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.folderName(),
+                  () -> {
+                    var result =
+                        seasonPathMetadataParser.parse(testCase.folderName()).orElseThrow();
 
-                        assertThat(result.seasonNumber().orElseThrow())
-                            .isEqualTo(testCase.seasonNumber());
-                        assertThat(result.isSeasonFolder()).isEqualTo(testCase.isSeasonDirectory());
-                      }));
+                    assertThat(result.seasonNumber().orElseThrow())
+                        .isEqualTo(testCase.seasonNumber());
+                    assertThat(result.isSeasonFolder()).isEqualTo(testCase.isSeasonDirectory());
+                  }));
     }
   }
 
@@ -132,17 +131,16 @@ class SeasonPathMetadataParserTest {
                   .folderName("The.Ballad.of.Marble.Wrens.2017.V2.web-dl.1080p.h264.aac-hdctv")
                   .isSeasonDirectory(false)
                   .build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.folderName(),
-                      () -> {
-                        var result =
-                            seasonPathMetadataParser.parse(testCase.folderName()).orElseThrow();
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.folderName(),
+                  () -> {
+                    var result =
+                        seasonPathMetadataParser.parse(testCase.folderName()).orElseThrow();
 
-                        assertThat(result.seasonNumber()).isEmpty();
-                        assertThat(result.isSeasonFolder()).isEqualTo(testCase.isSeasonDirectory());
-                      }));
+                    assertThat(result.seasonNumber()).isEmpty();
+                    assertThat(result.isSeasonFolder()).isEqualTo(testCase.isSeasonDirectory());
+                  }));
     }
   }
 }

@@ -40,10 +40,9 @@ class FilepathNameNormalizerTest {
           Files.createFile(Files.createDirectory(fileSystem.getPath("/media")).resolve("Feature"));
       Files.createLink(fileSystem.getPath("/media/Trailer"), feature);
 
-      assertThatThrownBy(
-              () ->
-                  FilepathNameNormalizer.normalizeToFileSystemNames(
-                      fileSystem.getPath("/media/FEATURE")))
+      assertThatThrownBy(() ->
+              FilepathNameNormalizer.normalizeToFileSystemNames(
+                  fileSystem.getPath("/media/FEATURE")))
           .isInstanceOf(IOException.class);
     }
   }
@@ -55,10 +54,9 @@ class FilepathNameNormalizerTest {
       Files.createDirectories(jimfs.getPath("/media/Movies"));
       var fileSystem = SecurityExceptionFileSystem.failingAttributesOf(jimfs, "Movies");
 
-      assertThatThrownBy(
-              () ->
-                  FilepathNameNormalizer.normalizeToFileSystemNames(
-                      fileSystem.getPath("/media/movies")))
+      assertThatThrownBy(() ->
+              FilepathNameNormalizer.normalizeToFileSystemNames(
+                  fileSystem.getPath("/media/movies")))
           .isInstanceOf(IOException.class);
     }
   }
@@ -72,10 +70,9 @@ class FilepathNameNormalizerTest {
           ThrowingFileSystemWrapper.failingBeforeTheFirstEntry(
               jimfs, () -> new DirectoryIteratorException(new IOException("mount went away")));
 
-      assertThatThrownBy(
-              () ->
-                  FilepathNameNormalizer.normalizeToFileSystemNames(
-                      fileSystem.getPath("/media/movies")))
+      assertThatThrownBy(() ->
+              FilepathNameNormalizer.normalizeToFileSystemNames(
+                  fileSystem.getPath("/media/movies")))
           .isInstanceOf(IOException.class)
           .hasMessage("mount went away");
     }

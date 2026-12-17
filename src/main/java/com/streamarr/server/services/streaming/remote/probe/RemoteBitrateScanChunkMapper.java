@@ -42,11 +42,10 @@ final class RemoteBitrateScanChunkMapper {
 
     request
         .end()
-        .ifPresent(
-            end ->
-                chunk
-                    .setEndPresentationTime(end.presentationTime())
-                    .setEndDecodeTime(end.decodeTime()));
+        .ifPresent(end ->
+            chunk
+                .setEndPresentationTime(end.presentationTime())
+                .setEndDecodeTime(end.decodeTime()));
     return chunk.build();
   }
 
@@ -95,19 +94,18 @@ final class RemoteBitrateScanChunkMapper {
     var measuredIndexes = new HashSet<Integer>();
     var streams =
         result.getMeasured().getStreamsList().stream()
-            .map(
-                stream -> {
-                  if (!requested.contains(stream.getStreamIndex())) {
-                    throw violation(
-                        "Worker bitrate scan chunk names a stream it was not asked to measure");
-                  }
+            .map(stream -> {
+              if (!requested.contains(stream.getStreamIndex())) {
+                throw violation(
+                    "Worker bitrate scan chunk names a stream it was not asked to measure");
+              }
 
-                  if (!measuredIndexes.add(stream.getStreamIndex())) {
-                    throw violation("Worker bitrate scan chunk measured one stream twice");
-                  }
+              if (!measuredIndexes.add(stream.getStreamIndex())) {
+                throw violation("Worker bitrate scan chunk measured one stream twice");
+              }
 
-                  return measuredStream(chunk, stream, intervalsByStream);
-                })
+              return measuredStream(chunk, stream, intervalsByStream);
+            })
             .toList();
     if (!measuredIndexes.equals(requested)) {
       throw violation("Worker bitrate scan chunk leaves out a stream it was asked to measure");

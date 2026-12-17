@@ -267,10 +267,8 @@ class SessionProgressServiceTest {
     void shouldThrowWhenSessionNotFound() {
       var unknownId = UUID.randomUUID();
 
-      assertThatThrownBy(
-              () ->
-                  service.reportStreamSessionTimeline(
-                      IDENTITY, unknownId, 300, PlaybackState.PLAYING))
+      assertThatThrownBy(() ->
+              service.reportStreamSessionTimeline(IDENTITY, unknownId, 300, PlaybackState.PLAYING))
           .isInstanceOf(SessionNotFoundException.class);
     }
 
@@ -281,10 +279,9 @@ class SessionProgressServiceTest {
       var sessionId = session.getSessionId();
       var otherProfile = AuthenticatedIdentityFixture.profileScopedBuilder().build();
 
-      assertThatThrownBy(
-              () ->
-                  service.reportStreamSessionTimeline(
-                      otherProfile, sessionId, 300, PlaybackState.PLAYING))
+      assertThatThrownBy(() ->
+              service.reportStreamSessionTimeline(
+                  otherProfile, sessionId, 300, PlaybackState.PLAYING))
           .isInstanceOf(SessionNotFoundException.class);
 
       assertThat(sessionProgressRepository.count()).isZero();
@@ -301,10 +298,9 @@ class SessionProgressServiceTest {
       // ownership were not enforced
       var sessionId = session.getSessionId();
       var otherProfile = AuthenticatedIdentityFixture.profileScopedBuilder().build();
-      assertThatThrownBy(
-              () ->
-                  service.reportStreamSessionTimeline(
-                      otherProfile, sessionId, 72, PlaybackState.STOPPED))
+      assertThatThrownBy(() ->
+              service.reportStreamSessionTimeline(
+                  otherProfile, sessionId, 72, PlaybackState.STOPPED))
           .isInstanceOf(SessionNotFoundException.class);
 
       assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isPresent();
@@ -320,10 +316,9 @@ class SessionProgressServiceTest {
 
       var sessionId = session.getSessionId();
       var otherProfile = AuthenticatedIdentityFixture.profileScopedBuilder().build();
-      assertThatThrownBy(
-              () ->
-                  service.reportStreamSessionTimeline(
-                      otherProfile, sessionId, 6840, PlaybackState.STOPPED))
+      assertThatThrownBy(() ->
+              service.reportStreamSessionTimeline(
+                  otherProfile, sessionId, 6840, PlaybackState.STOPPED))
           .isInstanceOf(SessionNotFoundException.class);
 
       assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isPresent();
@@ -339,10 +334,8 @@ class SessionProgressServiceTest {
       saveMediaFileForSession(session);
 
       var sessionId = session.getSessionId();
-      assertThatThrownBy(
-              () ->
-                  service.reportStreamSessionTimeline(
-                      IDENTITY, sessionId, 6840, PlaybackState.STOPPED))
+      assertThatThrownBy(() ->
+              service.reportStreamSessionTimeline(IDENTITY, sessionId, 6840, PlaybackState.STOPPED))
           .isInstanceOf(SessionNotFoundException.class);
 
       assertThat(sessionProgressRepository.count()).isZero();
@@ -447,11 +440,10 @@ class SessionProgressServiceTest {
           mediaFileRepository.findById(session.getMediaFileId()).orElseThrow().getMediaId();
       assertThat(watchHistoryRepository.findAll())
           .singleElement()
-          .satisfies(
-              completion -> {
-                assertThat(completion.getProfileId()).isEqualTo(PROFILE_ID);
-                assertThat(completion.getCollectableId()).isEqualTo(collectableId);
-              });
+          .satisfies(completion -> {
+            assertThat(completion.getProfileId()).isEqualTo(PROFILE_ID);
+            assertThat(completion.getCollectableId()).isEqualTo(collectableId);
+          });
     }
 
     static Stream<Arguments> markWatchedThresholdCases() {

@@ -228,10 +228,10 @@ class HouseholdDeletionResolverTest {
     var response =
         query(
             """
-        query { householdDeletionPreview(householdId: "%s") {
-          accountCount profilesToDelete { id name } visitingProfileCount
-        } }
-        """
+            query { householdDeletionPreview(householdId: "%s") {
+              accountCount profilesToDelete { id name } visitingProfileCount
+            } }
+            """
                 .formatted(SOURCE));
     assertThat(response.has("errors")).isFalse();
     var node = response.at("/data/householdDeletionPreview");
@@ -277,11 +277,11 @@ class HouseholdDeletionResolverTest {
     var response =
         query(
             """
-        query { profileActivity(profileId: "%s", first: 2) {
-          edges { cursor node { id mediaFileId positionSeconds percentComplete durationSeconds watchedAt } }
-          pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
-        } }
-        """
+            query { profileActivity(profileId: "%s", first: 2) {
+              edges { cursor node { id mediaFileId positionSeconds percentComplete durationSeconds watchedAt } }
+              pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+            } }
+            """
                 .formatted(SOURCE));
 
     assertThat(response.has("errors")).isFalse();
@@ -325,10 +325,10 @@ class HouseholdDeletionResolverTest {
     var response =
         query(
             """
-        query { profileActivity(profileId: "%s", first: 2) {
-          edges { node { id } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
-        } }
-        """
+            query { profileActivity(profileId: "%s", first: 2) {
+              edges { node { id } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+            } }
+            """
                 .formatted(SOURCE));
     assertThat(response.has("errors")).isFalse();
     assertThat(response.at("/data/profileActivity/edges").size()).isZero();
@@ -376,11 +376,11 @@ class HouseholdDeletionResolverTest {
     var response =
         query(
             """
-        query { securityAuditEvents(last: 2, before: "%s") {
-          edges { cursor node { id occurredAt actorAccountId operation outcome reason resources } }
-          pageInfo { hasNextPage hasPreviousPage }
-        } }
-        """
+            query { securityAuditEvents(last: 2, before: "%s") {
+              edges { cursor node { id occurredAt actorAccountId operation outcome reason resources } }
+              pageInfo { hasNextPage hasPreviousPage }
+            } }
+            """
                 .formatted(positionCursors.encode(SECURITY_AUDIT, before).getValue()));
 
     assertThat(response.has("errors")).isFalse();
@@ -423,8 +423,8 @@ class HouseholdDeletionResolverTest {
     var response =
         query(
             """
-        query { securityAuditEvents(first: 2, after: "%s") { edges { node { id } } } }
-        """
+            query { securityAuditEvents(first: 2, after: "%s") { edges { node { id } } } }
+            """
                 .formatted(cursor));
     assertThat(response.path("errors").size()).isEqualTo(1);
     assertThat(response.at("/errors/0/extensions/code").asString()).isEqualTo("INVALID_CURSOR");
@@ -619,17 +619,17 @@ class HouseholdDeletionResolverTest {
     var result =
         executor.execute(
             """
-        mutation($input: %s!) {
-          %s(input: $input) {
-            deletedHouseholdId
-            userErrors {
-              __typename
-              ... on MutationError { message }
-              ... on InputMutationError { inputPath }
+            mutation($input: %s!) {
+              %s(input: $input) {
+                deletedHouseholdId
+                userErrors {
+                  __typename
+                  ... on MutationError { message }
+                  ... on InputMutationError { inputPath }
+                }
+              }
             }
-          }
-        }
-        """
+            """
                 .formatted(action.inputType, action.operation),
             Map.of("input", input));
     return mapper.valueToTree(result.toSpecification());

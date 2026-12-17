@@ -142,11 +142,10 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     var request = requestFor(createMediaFile());
 
     new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            status -> {
-              scheduling.request(request);
-              status.setRollbackOnly();
-            });
+        .executeWithoutResult(status -> {
+          scheduling.request(request);
+          status.setRollbackOnly();
+        });
 
     assertThat(client.getScheduledExecution(instanceOf(request))).isEmpty();
     assertThat(outcomes.findProbeStates(List.of(request.mediaFileId())))
@@ -163,11 +162,10 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     scheduling.request(request);
 
     assertThat(client.getScheduledExecution(instanceOf(request)))
-        .hasValueSatisfying(
-            execution -> {
-              assertThat(execution.getData()).isEqualTo(request);
-              assertThat(execution.isPicked()).isFalse();
-            });
+        .hasValueSatisfying(execution -> {
+          assertThat(execution.getData()).isEqualTo(request);
+          assertThat(execution.isPicked()).isFalse();
+        });
     assertThat(dsl.fetchCount(DSL.table("scheduled_tasks"))).isEqualTo(1);
   }
 
@@ -246,13 +244,12 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     scheduling.requestRetryingFailure(request);
 
     assertThat(client.getScheduledExecution(instanceOf(request)))
-        .hasValueSatisfying(
-            pending -> {
-              assertThat(pending.getExecutionTime())
-                  .isAfterOrEqualTo(requestedAt)
-                  .isBeforeOrEqualTo(Instant.now());
-              assertThat(pending.getData()).isEqualTo(request);
-            });
+        .hasValueSatisfying(pending -> {
+          assertThat(pending.getExecutionTime())
+              .isAfterOrEqualTo(requestedAt)
+              .isBeforeOrEqualTo(Instant.now());
+          assertThat(pending.getData()).isEqualTo(request);
+        });
   }
 
   @Test
@@ -270,13 +267,12 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     scheduling.requestRetryingFailure(changed);
 
     assertThat(client.getScheduledExecution(instanceOf(request)))
-        .hasValueSatisfying(
-            pending -> {
-              assertThat(pending.getExecutionTime())
-                  .isAfterOrEqualTo(requestedAt)
-                  .isBeforeOrEqualTo(Instant.now());
-              assertThat(pending.getData()).isEqualTo(changed);
-            });
+        .hasValueSatisfying(pending -> {
+          assertThat(pending.getExecutionTime())
+              .isAfterOrEqualTo(requestedAt)
+              .isBeforeOrEqualTo(Instant.now());
+          assertThat(pending.getData()).isEqualTo(changed);
+        });
   }
 
   @Test
@@ -323,11 +319,10 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     scheduling.requestAheadOfQueuedProbes(request);
 
     assertThat(client.getScheduledExecution(instanceOf(request)))
-        .hasValueSatisfying(
-            pending -> {
-              assertThat(pending.getExecutionTime()).isEqualTo(retryAt);
-              assertThat(pending.getConsecutiveFailures()).isEqualTo(2);
-            });
+        .hasValueSatisfying(pending -> {
+          assertThat(pending.getExecutionTime()).isEqualTo(retryAt);
+          assertThat(pending.getConsecutiveFailures()).isEqualTo(2);
+        });
   }
 
   @Test
@@ -380,11 +375,10 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     var queued = requestFor(createMediaFile());
     var probing = new CountDownLatch(1);
     var release = new CompletableFuture<Void>();
-    producer.runDuringProbe(
-        () -> {
-          probing.countDown();
-          release.orTimeout(15, TimeUnit.SECONDS).join();
-        });
+    producer.runDuringProbe(() -> {
+      probing.countDown();
+      release.orTimeout(15, TimeUnit.SECONDS).join();
+    });
     scheduling.request(running);
     startScheduler();
     assertThat(probing.await(15, TimeUnit.SECONDS)).isTrue();
@@ -430,12 +424,11 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
 
     assertThat(firstExecutionFinished.await(15, TimeUnit.SECONDS)).isTrue();
     assertThat(client.getScheduledExecution(instanceOf(request)))
-        .hasValueSatisfying(
-            execution -> {
-              assertThat(execution.getConsecutiveFailures()).isEqualTo(1);
-              assertThat(execution.isPicked()).isFalse();
-              assertThat(execution.getExecutionTime()).isAfterOrEqualTo(requestedAt.plusSeconds(4));
-            });
+        .hasValueSatisfying(execution -> {
+          assertThat(execution.getConsecutiveFailures()).isEqualTo(1);
+          assertThat(execution.isPicked()).isFalse();
+          assertThat(execution.getExecutionTime()).isAfterOrEqualTo(requestedAt.plusSeconds(4));
+        });
     assertThat(reader.find(file.getId())).isEmpty();
   }
 
@@ -456,14 +449,13 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
 
     assertThat(firstExecutionFinished.await(15, TimeUnit.SECONDS)).isTrue();
     assertThat(client.getScheduledExecution(instanceOf(original)))
-        .hasValueSatisfying(
-            retry -> {
-              assertThat(retry.getData()).isEqualTo(changed);
-              assertThat(retry.isPicked()).isFalse();
-              assertThat(retry.getExecutionTime())
-                  .isAfterOrEqualTo(
-                      observedAt.plusSeconds(watcherProperties.stabilizationPeriodSeconds()));
-            });
+        .hasValueSatisfying(retry -> {
+          assertThat(retry.getData()).isEqualTo(changed);
+          assertThat(retry.isPicked()).isFalse();
+          assertThat(retry.getExecutionTime())
+              .isAfterOrEqualTo(
+                  observedAt.plusSeconds(watcherProperties.stabilizationPeriodSeconds()));
+        });
     assertThat(producer.probeCount()).isZero();
     assertThat(reader.find(file.getId())).isEmpty();
   }

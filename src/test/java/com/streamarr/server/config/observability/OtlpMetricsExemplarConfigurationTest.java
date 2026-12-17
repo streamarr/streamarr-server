@@ -59,47 +59,41 @@ class OtlpMetricsExemplarConfigurationTest {
   @Test
   @DisplayName("Should give the current span's IDs when a sampled span is current")
   void shouldGiveTheCurrentSpansIdsWhenASampledSpanIsCurrent() {
-    CONTEXT_RUNNER.run(
-        context ->
-            assertThat(
-                    exemplarContextWithin(context, spanContext(TRACE_ID, TraceFlags.getSampled())))
-                .get()
-                .satisfies(
-                    exemplar -> assertThat(exemplar.getTraceId()).isEqualTo(TRACE_ID),
-                    exemplar -> assertThat(exemplar.getSpanId()).isEqualTo(SPAN_ID)));
+    CONTEXT_RUNNER.run(context ->
+        assertThat(exemplarContextWithin(context, spanContext(TRACE_ID, TraceFlags.getSampled())))
+            .get()
+            .satisfies(
+                exemplar -> assertThat(exemplar.getTraceId()).isEqualTo(TRACE_ID),
+                exemplar -> assertThat(exemplar.getSpanId()).isEqualTo(SPAN_ID)));
   }
 
   @Test
   @DisplayName("Should give no exemplar context when the current span is not sampled")
   void shouldGiveNoExemplarContextWhenTheCurrentSpanIsNotSampled() {
-    CONTEXT_RUNNER.run(
-        context ->
-            assertThat(
-                    exemplarContextWithin(context, spanContext(TRACE_ID, TraceFlags.getDefault())))
-                .isEmpty());
+    CONTEXT_RUNNER.run(context ->
+        assertThat(exemplarContextWithin(context, spanContext(TRACE_ID, TraceFlags.getDefault())))
+            .isEmpty());
   }
 
   @Test
   @DisplayName("Should give no exemplar context when the current span's IDs are invalid")
   void shouldGiveNoExemplarContextWhenTheCurrentSpansIdsAreInvalid() {
     // Trace context accepts a sampled flag on an all-zero trace ID, which names no trace.
-    CONTEXT_RUNNER.run(
-        context ->
-            assertThat(
-                    exemplarContextWithin(
-                        context, spanContext(TraceId.getInvalid(), TraceFlags.getSampled())))
-                .isEmpty());
+    CONTEXT_RUNNER.run(context ->
+        assertThat(
+                exemplarContextWithin(
+                    context, spanContext(TraceId.getInvalid(), TraceFlags.getSampled())))
+            .isEmpty());
   }
 
   @Test
   @DisplayName("Should give no exemplar context when no span is current")
   void shouldGiveNoExemplarContextWhenNoSpanIsCurrent() {
-    CONTEXT_RUNNER.run(
-        context ->
-            assertThat(
-                    Optional.ofNullable(
-                        context.getBean(ExemplarContextProvider.class).getExemplarContext()))
-                .isEmpty());
+    CONTEXT_RUNNER.run(context ->
+        assertThat(
+                Optional.ofNullable(
+                    context.getBean(ExemplarContextProvider.class).getExemplarContext()))
+            .isEmpty());
   }
 
   @Test
@@ -120,41 +114,36 @@ class OtlpMetricsExemplarConfigurationTest {
         request -> sent.add(ExportMetricsServiceRequest.parseFrom(request.getMetricsData()));
     METRICS_RUNNER
         .withBean(OtlpMetricsSender.class, () -> sender)
-        .run(
-            context -> {
-              var observation =
-                  Observation.createNotStarted(
-                      OBSERVATION, context.getBean(ObservationRegistry.class));
-              try (var _ =
-                  Span.wrap(spanContext(TRACE_ID, TraceFlags.getSampled())).makeCurrent()) {
-                observation.start();
-              }
+        .run(context -> {
+          var observation =
+              Observation.createNotStarted(OBSERVATION, context.getBean(ObservationRegistry.class));
+          try (var _ = Span.wrap(spanContext(TRACE_ID, TraceFlags.getSampled())).makeCurrent()) {
+            observation.start();
+          }
 
-              // An asynchronous request's observation stops after the server span's scope closes.
-              observation.stop();
-              // Closing the registry sends its last export.
-              context.getBean(OtlpMeterRegistry.class).close();
+          // An asynchronous request's observation stops after the server span's scope closes.
+          observation.stop();
+          // Closing the registry sends its last export.
+          context.getBean(OtlpMeterRegistry.class).close();
 
-              assertThat(histogramExemplars(sent, OBSERVATION))
-                  .extracting(
-                      exemplar -> hex(exemplar.getTraceId()), exemplar -> hex(exemplar.getSpanId()))
-                  .containsExactly(tuple(TRACE_ID, SPAN_ID));
-            });
+          assertThat(histogramExemplars(sent, OBSERVATION))
+              .extracting(
+                  exemplar -> hex(exemplar.getTraceId()), exemplar -> hex(exemplar.getSpanId()))
+              .containsExactly(tuple(TRACE_ID, SPAN_ID));
+        });
   }
 
   @Test
   @DisplayName("Should count an observation's events when metric export is on")
   void shouldCountAnObservationsEventsWhenMetricExportIsOn() {
-    METRICS_RUNNER.run(
-        context -> {
-          var observation =
-              Observation.start(OBSERVATION, context.getBean(ObservationRegistry.class));
-          observation.event(Observation.Event.of("retried"));
-          observation.stop();
+    METRICS_RUNNER.run(context -> {
+      var observation = Observation.start(OBSERVATION, context.getBean(ObservationRegistry.class));
+      observation.event(Observation.Event.of("retried"));
+      observation.stop();
 
-          assertThat(context.getBean(MeterRegistry.class).counter(OBSERVATION + ".retried").count())
-              .isEqualTo(1);
-        });
+      assertThat(context.getBean(MeterRegistry.class).counter(OBSERVATION + ".retried").count())
+          .isEqualTo(1);
+    });
   }
 
   private static SpanContext spanContext(String traceId, TraceFlags flags) {

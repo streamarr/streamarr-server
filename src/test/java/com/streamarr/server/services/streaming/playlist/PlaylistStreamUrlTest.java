@@ -89,11 +89,10 @@ class PlaylistStreamUrlTest {
 
     assertThat(playlists)
         .hasSize(3)
-        .allSatisfy(
-            playlist ->
-                assertThat(urisOf(playlist))
-                    .hasSizeGreaterThan(1)
-                    .allSatisfy(uri -> assertThat(queryOf(uri)).isEqualTo(queryOf(session))));
+        .allSatisfy(playlist ->
+            assertThat(urisOf(playlist))
+                .hasSizeGreaterThan(1)
+                .allSatisfy(uri -> assertThat(queryOf(uri)).isEqualTo(queryOf(session))));
   }
 
   private static StreamSession.StreamSessionBuilder encodedLadder() {

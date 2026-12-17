@@ -291,11 +291,10 @@ class TranscodeDecisionCopyRuleTest {
         service.decide(hdrRequestBuilder(source).capabilityDeclaration(hdrDeclaration()).build());
 
     assertThat(decision)
-        .hasValueSatisfying(
-            copy -> {
-              assertThat(copy.transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-              assertThat(copy.videoRange()).isEqualTo(planned);
-            });
+        .hasValueSatisfying(copy -> {
+          assertThat(copy.transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+          assertThat(copy.videoRange()).isEqualTo(planned);
+        });
   }
 
   static Stream<Arguments> hdrSourcesWithoutDolbyVision() {

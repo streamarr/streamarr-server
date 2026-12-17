@@ -149,29 +149,27 @@ class TitleSortMigrationIT extends AbstractIntegrationTest {
   }
 
   private List<Tuple> runtimeLetterCounts() {
-    return transactionTemplate.execute(
-        status -> {
-          status.setRollbackOnly();
-          var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
-          for (var title : SAMPLE_TITLES) {
-            movies.saveAndFlush(
-                Movie.builder()
-                    .title(title)
-                    .titleSort(TitleSortUtil.computeTitleSort(title))
-                    .library(library)
-                    .build());
-          }
+    return transactionTemplate.execute(status -> {
+      status.setRollbackOnly();
+      var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+      for (var title : SAMPLE_TITLES) {
+        movies.saveAndFlush(
+            Movie.builder()
+                .title(title)
+                .titleSort(TitleSortUtil.computeTitleSort(title))
+                .library(library)
+                .build());
+      }
 
-          return counts
-              .getItemCounts(List.of(library.getId()))
-              .get(library.getId())
-              .alphabetIndex()
-              .stream()
-              .map(
-                  metadata ->
-                      tuple(metadata.getLetter().name(), String.valueOf(metadata.getItemCount())))
-              .toList();
-        });
+      return counts
+          .getItemCounts(List.of(library.getId()))
+          .get(library.getId())
+          .alphabetIndex()
+          .stream()
+          .map(metadata ->
+              tuple(metadata.getLetter().name(), String.valueOf(metadata.getItemCount())))
+          .toList();
+    });
   }
 
   private void seedSampleTitles(Connection connection) throws SQLException {

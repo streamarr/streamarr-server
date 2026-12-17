@@ -54,16 +54,14 @@ class LibraryCountsQueryIT extends AbstractIntegrationTest {
           .extracting(bucket -> bucket.path("count").asInt())
           .containsExactly(1, 1);
       assertThat(result.at("/data/libraries"))
-          .anySatisfy(
-              item -> {
-                assertThat(item.path("id").asString()).isEqualTo(empty.getId().toString());
-                assertThat(item.path("itemCount").asInt()).isZero();
-              })
-          .anySatisfy(
-              item -> {
-                assertThat(item.path("id").asString()).isEqualTo(library.getId().toString());
-                assertThat(item.path("itemCount").asInt()).isEqualTo(2);
-              });
+          .anySatisfy(item -> {
+            assertThat(item.path("id").asString()).isEqualTo(empty.getId().toString());
+            assertThat(item.path("itemCount").asInt()).isZero();
+          })
+          .anySatisfy(item -> {
+            assertThat(item.path("id").asString()).isEqualTo(library.getId().toString());
+            assertThat(item.path("itemCount").asInt()).isEqualTo(2);
+          });
     } finally {
       auth.deleteIdentity(identity);
     }

@@ -312,17 +312,16 @@ class DevicePairingServiceTest {
 
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata())
-                  .isEqualTo(
-                      CredentialAttemptMetadata.builder()
-                          .kind(CredentialKind.DEVICE_PAIRING_CODE)
-                          .accountId(approver.getId())
-                          .ipAddress("192.0.2.30")
-                          .build());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata())
+              .isEqualTo(
+                  CredentialAttemptMetadata.builder()
+                      .kind(CredentialKind.DEVICE_PAIRING_CODE)
+                      .accountId(approver.getId())
+                      .ipAddress("192.0.2.30")
+                      .build());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
+        });
   }
 
   @Test
@@ -335,10 +334,9 @@ class DevicePairingServiceTest {
     // resolveForDecision journals the submission; the decision write records nothing more.
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata().accountId()).isEqualTo(approver.getId());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata().accountId()).isEqualTo(approver.getId());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
+        });
   }
 }

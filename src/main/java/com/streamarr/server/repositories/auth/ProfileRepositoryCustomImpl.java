@@ -76,10 +76,9 @@ public class ProfileRepositoryCustomImpl implements ProfileRepositoryCustom {
         .where(PROFILE.ID.eq(profileId))
         .forUpdate()
         .of(PROFILE)
-        .fetchOptional(
-            row ->
-                new ProfilePolicySnapshot(
-                    ProfileKind.valueOf(row.value1().name()), row.value2(), row.value3()));
+        .fetchOptional(row ->
+            new ProfilePolicySnapshot(
+                ProfileKind.valueOf(row.value1().name()), row.value2(), row.value3()));
   }
 
   @Override

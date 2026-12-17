@@ -107,12 +107,11 @@ class SetupServiceTest {
     // The structural share: the Personal Profile is available in the Account's own Household.
     assertThat(shareRepository.findAll())
         .singleElement()
-        .satisfies(
-            share -> {
-              assertThat(share.getProfileId()).isEqualTo(profile.getId());
-              assertThat(share.getHouseholdId()).isEqualTo(household.getId());
-              assertThat(share.isStructural()).isTrue();
-            });
+        .satisfies(share -> {
+          assertThat(share.getProfileId()).isEqualTo(profile.getId());
+          assertThat(share.getHouseholdId()).isEqualTo(household.getId());
+          assertThat(share.isStructural()).isTrue();
+        });
     assertThat(userAccountRepository.mayUseHousehold(admin.getId(), household.getId())).isTrue();
 
     assertThat(sessionProgressRepository.findAll())

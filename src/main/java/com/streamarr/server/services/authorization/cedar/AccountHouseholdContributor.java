@@ -24,11 +24,10 @@ class AccountHouseholdContributor implements FactContributor {
       AuthenticatedIdentity identity, AuthorizationCheck check, EntitySlice slice) {
     userAccountRepository
         .findById(check.resourceId())
-        .ifPresent(
-            account -> {
-              var household = CedarIds.household(account.getHouseholdId());
-              slice.resourceAttribute(MEMBERSHIP_HOUSEHOLD, household);
-              slice.reference(household);
-            });
+        .ifPresent(account -> {
+          var household = CedarIds.household(account.getHouseholdId());
+          slice.resourceAttribute(MEMBERSHIP_HOUSEHOLD, household);
+          slice.reference(household);
+        });
   }
 }

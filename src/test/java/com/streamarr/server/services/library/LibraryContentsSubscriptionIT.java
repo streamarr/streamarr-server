@@ -165,13 +165,12 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     new ActiveSubscriptions(metrics).awaitCount("libraryItemUpdated", 1);
 
     refresh(otherMovie, "Other changed");
-    transactions.executeWithoutResult(
-        status -> {
-          refresh(movie, "Rolled back");
-          assertThat(socket.receivedMessages())
-              .noneMatch(message -> message.path("id").asString().equals("updates"));
-          status.setRollbackOnly();
-        });
+    transactions.executeWithoutResult(status -> {
+      refresh(movie, "Rolled back");
+      assertThat(socket.receivedMessages())
+          .noneMatch(message -> message.path("id").asString().equals("updates"));
+      status.setRollbackOnly();
+    });
     refresh(movies.findById(movie.getId()).orElseThrow(), "Committed");
     refresh(sentinel, "Sentinel committed");
 
@@ -236,11 +235,10 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             ? () -> watchStatus.markWatched(auth.profileIdentityOf(identity), movie.getId())
             : () -> removeMissingMediaFiles(library);
 
-    transactions.executeWithoutResult(
-        status -> {
-          change.run();
-          status.setRollbackOnly();
-        });
+    transactions.executeWithoutResult(status -> {
+      change.run();
+      status.setRollbackOnly();
+    });
     refresh(sentinel, "Committed sentinel");
 
     assertThat(
@@ -449,24 +447,21 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             "itemId",
             "libraryItemCountChanged",
             "id");
-    fields.forEach(
-        (field, selection) -> {
-          socket.subscribe(
-              field,
-              "subscription { %s(libraryId: \"%s\") { %s } }"
-                  .formatted(field, library.getId(), selection));
-          new ActiveSubscriptions(metrics).awaitCount(field, 1);
-        });
+    fields.forEach((field, selection) -> {
+      socket.subscribe(
+          field,
+          "subscription { %s(libraryId: \"%s\") { %s } }"
+              .formatted(field, library.getId(), selection));
+      new ActiveSubscriptions(metrics).awaitCount(field, 1);
+    });
 
     assertThat(administration.removeLibrary(auth.identityOf(administrator), library.getId()))
         .isInstanceOf(Outcome.Accepted.class);
 
     fields
         .keySet()
-        .forEach(
-            field ->
-                assertThat(socket.nextMessageFor(field).path("type").asString())
-                    .isEqualTo("complete"));
+        .forEach(field ->
+            assertThat(socket.nextMessageFor(field).path("type").asString()).isEqualTo("complete"));
     new ActiveSubscriptions(metrics).awaitNoneActive();
     socket.subscribe(
         "late",
@@ -561,11 +556,11 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             .willReturn(
                 okJson(
                     """
-        {"id":329865,"title":"Arrival","original_title":"Arrival",
-         "release_date":"2016-11-10","runtime":116,"poster_path":"/arrival.jpg",
-         "genres":[],"production_companies":[],"credits":{"cast":[],"crew":[]},
-         "release_dates":{"results":[]}}
-        """)));
+                    {"id":329865,"title":"Arrival","original_title":"Arrival",
+                     "release_date":"2016-11-10","runtime":116,"poster_path":"/arrival.jpg",
+                     "genres":[],"production_companies":[],"credits":{"cast":[],"crew":[]},
+                     "release_dates":{"results":[]}}
+                    """)));
     wireMock.stubFor(
         get(urlPathEqualTo("/arrival.jpg"))
             .willReturn(
@@ -684,10 +679,10 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             .willReturn(
                 okJson(
                     """
-        {"page":1,"results":[{"id":123,"name":"Example","original_name":"Example",
-         "first_air_date":"2020-01-01","popularity":100,"vote_count":1000,"vote_average":8}],
-         "total_results":1,"total_pages":1}
-        """)));
+                    {"page":1,"results":[{"id":123,"name":"Example","original_name":"Example",
+                     "first_air_date":"2020-01-01","popularity":100,"vote_count":1000,"vote_average":8}],
+                     "total_results":1,"total_pages":1}
+                    """)));
     var identity = auth.createIdentity();
     identities.add(identity);
     var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(identity));
@@ -902,20 +897,20 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             .willReturn(
                 okJson(
                     """
-                {"page":1,"results":[{"id":329865,"title":"Arrival",
-                  "original_title":"Arrival","release_date":"2016-11-10",
-                  "popularity":100,"vote_count":1000,"vote_average":8}],
-                 "total_results":1,"total_pages":1}
-                """)));
+                    {"page":1,"results":[{"id":329865,"title":"Arrival",
+                      "original_title":"Arrival","release_date":"2016-11-10",
+                      "popularity":100,"vote_count":1000,"vote_average":8}],
+                     "total_results":1,"total_pages":1}
+                    """)));
     wireMock.stubFor(
         get(urlPathEqualTo("/movie/329865"))
             .willReturn(
                 okJson(
                     """
-                {"id":329865,"title":"Arrival","original_title":"Arrival",
-                 "release_date":"2016-11-10","overview":"First contact.","runtime":116,
-                 "genres":[],"production_companies":[],
-                 "credits":{"id":329865,"cast":[],"crew":[]},"release_dates":{"results":[]}}
-                """)));
+                    {"id":329865,"title":"Arrival","original_title":"Arrival",
+                     "release_date":"2016-11-10","overview":"First contact.","runtime":116,
+                     "genres":[],"production_companies":[],
+                     "credits":{"id":329865,"cast":[],"crew":[]},"release_dates":{"results":[]}}
+                    """)));
   }
 }

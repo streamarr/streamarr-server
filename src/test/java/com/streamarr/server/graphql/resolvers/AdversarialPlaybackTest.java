@@ -160,11 +160,10 @@ class AdversarialPlaybackTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(
-            error ->
-                assertThat(error.getExtensions())
-                    .containsEntry("errorType", "BAD_REQUEST")
-                    .containsEntry("code", "INVALID_INPUT"));
+        .satisfies(error ->
+            assertThat(error.getExtensions())
+                .containsEntry("errorType", "BAD_REQUEST")
+                .containsEntry("code", "INVALID_INPUT"));
     assertThat(
             JsonPath.parse(result.toSpecification())
                 .read("data.switchPlaybackAudioTrack", Object.class))
@@ -219,18 +218,17 @@ class AdversarialPlaybackTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getMessage())
-                  .isNotBlank()
-                  .doesNotContain(source.toString(), file.getId().toString(), "Exception");
-              assertThat(error.getPath()).containsExactly("createPlaybackSession");
-              assertThat(error.getExtensions())
-                  .containsOnlyKeys("errorType", "code", "requestId")
-                  .containsEntry("errorType", "INTERNAL")
-                  .containsEntry("code", "INTERNAL");
-              assertThat(error.getExtensions().get("requestId")).asString().isNotBlank();
-            });
+        .satisfies(error -> {
+          assertThat(error.getMessage())
+              .isNotBlank()
+              .doesNotContain(source.toString(), file.getId().toString(), "Exception");
+          assertThat(error.getPath()).containsExactly("createPlaybackSession");
+          assertThat(error.getExtensions())
+              .containsOnlyKeys("errorType", "code", "requestId")
+              .containsEntry("errorType", "INTERNAL")
+              .containsEntry("code", "INTERNAL");
+          assertThat(error.getExtensions().get("requestId")).asString().isNotBlank();
+        });
     assertThat(
             JsonPath.parse(result.toSpecification())
                 .read("data.createPlaybackSession", Object.class))
@@ -249,13 +247,12 @@ class AdversarialPlaybackTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getPath()).containsExactly("createPlaybackSession");
-              assertThat(error.getExtensions())
-                  .containsEntry("errorType", "UNAVAILABLE")
-                  .containsEntry("code", "AUTHORIZATION_UNAVAILABLE");
-            });
+        .satisfies(error -> {
+          assertThat(error.getPath()).containsExactly("createPlaybackSession");
+          assertThat(error.getExtensions())
+              .containsEntry("errorType", "UNAVAILABLE")
+              .containsEntry("code", "AUTHORIZATION_UNAVAILABLE");
+        });
     assertThat(
             JsonPath.parse(result.toSpecification())
                 .read("data.createPlaybackSession", Object.class))

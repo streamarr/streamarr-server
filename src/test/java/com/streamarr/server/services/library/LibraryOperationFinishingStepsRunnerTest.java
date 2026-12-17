@@ -345,10 +345,9 @@ class LibraryOperationFinishingStepsRunnerTest {
   void shouldRemoveNoMediaFileWhenAStopIsStoredWhileTheDiskSweepRuns() throws IOException {
     var scan = storeKeptAndGoneScan();
     var sweepingRunner =
-        runnerSweepingWith(
-            () ->
-                libraryOperations.stopLibraryOperation(
-                    new LibraryOperationStop(library.getId(), LibraryOperationKind.SCAN)));
+        runnerSweepingWith(() ->
+            libraryOperations.stopLibraryOperation(
+                new LibraryOperationStop(library.getId(), LibraryOperationKind.SCAN)));
 
     var conclusion = sweepingRunner.runFinishingSteps(scan, LibraryOperationConclusion.FINISHED);
 

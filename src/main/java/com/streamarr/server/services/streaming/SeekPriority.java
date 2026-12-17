@@ -363,10 +363,9 @@ public class SeekPriority {
     var sessionId = session.getSessionId();
     return session.getVariantHandles().entrySet().stream()
         .filter(entry -> !heldRequests.holdsRequestsOn(sessionId, entry.getKey()))
-        .flatMap(
-            entry ->
-                attemptLead(session, entry.getKey(), entry.getValue(), viewerSegment.getAsInt())
-                    .stream())
+        .flatMap(entry ->
+            attemptLead(session, entry.getKey(), entry.getValue(), viewerSegment.getAsInt())
+                .stream())
         .toList();
   }
 
@@ -378,14 +377,13 @@ public class SeekPriority {
     }
 
     return ownLead(session, variantLabel, handle, viewerSegment)
-        .map(
-            lead ->
-                HoldBack.AttemptLead.builder()
-                    .attemptId(handle.attemptId())
-                    .target(target.get())
-                    .lead(lead.stored())
-                    .longestSegmentAhead(longestSegmentFrom(session, lead.nextIndex()))
-                    .build());
+        .map(lead ->
+            HoldBack.AttemptLead.builder()
+                .attemptId(handle.attemptId())
+                .target(target.get())
+                .lead(lead.stored())
+                .longestSegmentAhead(longestSegmentFrom(session, lead.nextIndex()))
+                .build());
   }
 
   // A hold delays every segment that the job attempt makes after it, and a long merged segment
@@ -505,14 +503,12 @@ public class SeekPriority {
     return session.getVariantHandles().entrySet().stream()
         .filter(entry -> !waitedOn.contains(new VariantKey(sessionId, entry.getKey())))
         .filter(entry -> !heldRequests.holdsRequestsOn(sessionId, entry.getKey()))
-        .filter(
-            entry ->
-                uploadTarget(session, entry.getKey(), entry.getValue())
-                    .filter(target::equals)
-                    .isPresent())
-        .filter(
-            entry ->
-                leadsItsViewer(session, entry.getKey(), entry.getValue(), viewerSegment.getAsInt()))
+        .filter(entry ->
+            uploadTarget(session, entry.getKey(), entry.getValue())
+                .filter(target::equals)
+                .isPresent())
+        .filter(entry ->
+            leadsItsViewer(session, entry.getKey(), entry.getValue(), viewerSegment.getAsInt()))
         .map(entry -> entry.getValue().attemptId());
   }
 
@@ -537,15 +533,14 @@ public class SeekPriority {
   private boolean leadsItsViewer(
       StreamSession session, String variantLabel, TranscodeHandle handle, int viewerSegment) {
     return ownLead(session, variantLabel, handle, viewerSegment)
-        .filter(
-            lead ->
-                lead.stored()
-                        .compareTo(
-                            properties
-                                .seekPriorityHoldLimit()
-                                .plus(longestSegmentFrom(session, lead.nextIndex()))
-                                .plus(properties.seekPriorityPositionMargin()))
-                    > 0)
+        .filter(lead ->
+            lead.stored()
+                    .compareTo(
+                        properties
+                            .seekPriorityHoldLimit()
+                            .plus(longestSegmentFrom(session, lead.nextIndex()))
+                            .plus(properties.seekPriorityPositionMargin()))
+                > 0)
         .isPresent();
   }
 

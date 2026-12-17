@@ -316,13 +316,12 @@ class LoopbackWorkerSessionIT {
                         WorkerCapabilities.newBuilder().addSourceNamespaceIds(toProto(SOURCE_ID)))
                     .setAvailableSlots(1))
             .build());
-    return response.thenApply(
-        first -> {
-          if (first.hasSessionAccepted()) {
-            awaitExposedWorker(sessions, SOURCE_ID, WORKER_ID);
-          }
+    return response.thenApply(first -> {
+      if (first.hasSessionAccepted()) {
+        awaitExposedWorker(sessions, SOURCE_ID, WORKER_ID);
+      }
 
-          return first;
-        });
+      return first;
+    });
   }
 }

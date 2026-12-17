@@ -156,11 +156,9 @@ public class StreamSession {
   public OptionalInt getBurnedInSubtitleTrackPosition() {
     var subtitleTracks = mediaProbe.subtitleTracksInStreamOrder();
     return getBurnedInSubtitle().stream()
-        .flatMapToInt(
-            burnedIn ->
-                IntStream.range(0, subtitleTracks.size())
-                    .filter(
-                        position -> subtitleTracks.get(position).index() == burnedIn.streamIndex()))
+        .flatMapToInt(burnedIn ->
+            IntStream.range(0, subtitleTracks.size())
+                .filter(position -> subtitleTracks.get(position).index() == burnedIn.streamIndex()))
         .findFirst();
   }
 

@@ -165,9 +165,8 @@ class DeviceAdministrationResolverTest {
     var householdBlock = block("household-esn", householdId);
     var serverBlock = block("server-esn", null);
     when(deviceAdministrationService.esnBlocks(any(), eq(householdId), any(PageRequest.class)))
-        .thenAnswer(
-            invocation ->
-                page(List.of(householdBlock), invocation.getArgument(2), EsnBlock::getId));
+        .thenAnswer(invocation ->
+            page(List.of(householdBlock), invocation.getArgument(2), EsnBlock::getId));
     when(deviceAdministrationService.serverEsnBlocks(any(), any(PageRequest.class)))
         .thenAnswer(
             invocation -> page(List.of(serverBlock), invocation.getArgument(1), EsnBlock::getId));
@@ -275,9 +274,8 @@ class DeviceAdministrationResolverTest {
   private void stubRegistrations(List<DeviceRegistration> registrations) {
     when(deviceAdministrationService.householdDevices(
             any(), eq(householdId), any(PageRequest.class)))
-        .thenAnswer(
-            invocation ->
-                page(registrations, invocation.getArgument(2), DeviceRegistration::getId));
+        .thenAnswer(invocation ->
+            page(registrations, invocation.getArgument(2), DeviceRegistration::getId));
   }
 
   @ParameterizedTest
@@ -320,11 +318,10 @@ class DeviceAdministrationResolverTest {
   private static <T> ListPage<T> page(List<T> values, PageRequest request, Function<T, UUID> idOf) {
     var rows =
         IntStream.range(0, values.size())
-            .mapToObj(
-                index ->
-                    new Row<>(
-                        values.get(index),
-                        new Position(new SortValue.OfNumber(index), idOf.apply(values.get(index)))))
+            .mapToObj(index ->
+                new Row<>(
+                    values.get(index),
+                    new Position(new SortValue.OfNumber(index), idOf.apply(values.get(index)))))
             .toList();
     var order =
         ListOrder.builder().valueKind(SortValueKind.NUMBER).direction(SortDirection.ASC).build();
@@ -352,11 +349,11 @@ class DeviceAdministrationResolverTest {
 
   private String householdDevicesQuery(String arguments) {
     return """
-        { householdDevices(householdId: "%s", %s) {
-            edges { cursor node { esn } }
-            pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
-          } }
-        """
+    { householdDevices(householdId: "%s", %s) {
+        edges { cursor node { esn } }
+        pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+      } }
+    """
         .formatted(householdId, arguments);
   }
 

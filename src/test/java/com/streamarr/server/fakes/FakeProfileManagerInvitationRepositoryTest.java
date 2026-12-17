@@ -50,12 +50,11 @@ class FakeProfileManagerInvitationRepositoryTest {
         profileId, recipientAccountId, "replaced", now);
 
     assertThat(expiredInvitation)
-        .satisfies(
-            invitation -> {
-              assertThat(invitation.getStatus()).isEqualTo(ProfileManagerInvitationStatus.EXPIRED);
-              assertThat(invitation.getDecidedAt()).isEqualTo(now);
-              assertThat(invitation.getInvalidationReason()).isNull();
-            });
+        .satisfies(invitation -> {
+          assertThat(invitation.getStatus()).isEqualTo(ProfileManagerInvitationStatus.EXPIRED);
+          assertThat(invitation.getDecidedAt()).isEqualTo(now);
+          assertThat(invitation.getInvalidationReason()).isNull();
+        });
   }
 
   @Test

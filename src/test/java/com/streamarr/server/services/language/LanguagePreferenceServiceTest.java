@@ -528,11 +528,10 @@ class LanguagePreferenceServiceTest {
   }
 
   private void allowOnlyLanguagePreferencesOf(UUID profileId) {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.SetLanguagePreferences(var target) && target.equals(profileId)
-                ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
-                : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.SetLanguagePreferences(var target) && target.equals(profileId)
+            ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
   }
 
   private Outcome<BaseCollectable<?>, LanguageOverrideRejection> setAudio(

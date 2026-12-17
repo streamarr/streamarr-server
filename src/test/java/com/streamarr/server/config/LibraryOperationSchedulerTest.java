@@ -74,12 +74,11 @@ class LibraryOperationSchedulerTest {
             "execution", builder -> builder.execution(execution),
             "clock", builder -> builder.clock(Clock.systemUTC()));
     var builder = LibraryOperationScheduler.builder().threads(1);
-    collaborators.forEach(
-        (name, setIt) -> {
-          if (!name.equals(missing)) {
-            setIt.accept(builder);
-          }
-        });
+    collaborators.forEach((name, setIt) -> {
+      if (!name.equals(missing)) {
+        setIt.accept(builder);
+      }
+    });
     return builder;
   }
 }

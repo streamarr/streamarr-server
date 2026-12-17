@@ -56,15 +56,14 @@ class SeekPriorityTest {
     seekPriority.seekStarted(seeking, StreamSession.defaultVariant(), 100);
     var lookupWaits = new CountDownLatch(1);
     var lookupMayAnswer = new CountDownLatch(1);
-    transcodeExecutor.runBeforeNextRunningExecutionTargetRead(
-        () -> {
-          lookupWaits.countDown();
-          try {
-            lookupMayAnswer.await();
-          } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
-          }
-        });
+    transcodeExecutor.runBeforeNextRunningExecutionTargetRead(() -> {
+      lookupWaits.countDown();
+      try {
+        lookupMayAnswer.await();
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+    });
 
     try (var change =
         BoundedTask.start(

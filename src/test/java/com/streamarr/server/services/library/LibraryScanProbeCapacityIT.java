@@ -131,11 +131,10 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
 
       var firstProbes = startedProbes(worker, PROBE_CAPACITY);
       assertThat(workerSessions.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT))
-          .satisfies(
-              capacity -> {
-                assertThat(capacity.backgroundProbeCapacity()).isEqualTo(PROBE_CAPACITY);
-                assertThat(capacity.runningProbes()).isEqualTo(PROBE_CAPACITY);
-              });
+          .satisfies(capacity -> {
+            assertThat(capacity.backgroundProbeCapacity()).isEqualTo(PROBE_CAPACITY);
+            assertThat(capacity.runningProbes()).isEqualTo(PROBE_CAPACITY);
+          });
 
       assertThat(startStreamSession()).isInstanceOf(Outcome.Accepted.class);
       assertThat(worker.nextResponse(WORKER_WAIT).getCommandCase())

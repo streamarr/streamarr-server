@@ -185,15 +185,14 @@ class ProducerLifecycleServiceTest {
     var requests = transcodeExecutor.getStartedRequests();
 
     assertThat(requests).hasSize(1);
-    SoftAssertions.assertSoftly(
-        softly -> {
-          softly.assertThat(playlist).contains(",FRAME-RATE=" + playlistRate);
-          softly.assertThat(playlist).contains("avc1.64002A");
-          softly.assertThat(requests.getFirst().outputFrameRate()).contains(rate);
-          softly
-              .assertThat(requests.getFirst().videoEncodeDecision().orElseThrow().codecString())
-              .isEqualTo("avc1.64002A");
-        });
+    SoftAssertions.assertSoftly(softly -> {
+      softly.assertThat(playlist).contains(",FRAME-RATE=" + playlistRate);
+      softly.assertThat(playlist).contains("avc1.64002A");
+      softly.assertThat(requests.getFirst().outputFrameRate()).contains(rate);
+      softly
+          .assertThat(requests.getFirst().videoEncodeDecision().orElseThrow().codecString())
+          .isEqualTo("avc1.64002A");
+    });
   }
 
   @Test
@@ -370,17 +369,15 @@ class ProducerLifecycleServiceTest {
     var resumed = startedSince(startedBefore);
     assertThat(resumed)
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.startSequenceNumber()).isEqualTo(900);
-              assertThat(request.attemptId()).isNotEqualTo(suspended.attemptId());
-            });
+        .satisfies(request -> {
+          assertThat(request.startSequenceNumber()).isEqualTo(900);
+          assertThat(request.attemptId()).isNotEqualTo(suspended.attemptId());
+        });
     assertThat(session.getHandle().orElseThrow())
-        .satisfies(
-            handle -> {
-              assertThat(handle.status()).isEqualTo(TranscodeStatus.ACTIVE);
-              assertThat(handle.attemptId()).isEqualTo(resumed.getFirst().attemptId());
-            });
+        .satisfies(handle -> {
+          assertThat(handle.status()).isEqualTo(TranscodeStatus.ACTIVE);
+          assertThat(handle.attemptId()).isEqualTo(resumed.getFirst().attemptId());
+        });
   }
 
   @Test
@@ -409,12 +406,11 @@ class ProducerLifecycleServiceTest {
 
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            resumed -> {
-              assertThat(resumed.variantLabel()).isEqualTo("480p");
-              assertThat(resumed.startSequenceNumber()).isEqualTo(5);
-              assertThat(resumed.attemptId()).isNotEqualTo(suspendedAttempt);
-            });
+        .satisfies(resumed -> {
+          assertThat(resumed.variantLabel()).isEqualTo("480p");
+          assertThat(resumed.startSequenceNumber()).isEqualTo(5);
+          assertThat(resumed.attemptId()).isNotEqualTo(suspendedAttempt);
+        });
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
     assertThat(session.getVariantHandle("480p").orElseThrow().status())
         .isEqualTo(TranscodeStatus.ACTIVE);
@@ -433,10 +429,9 @@ class ProducerLifecycleServiceTest {
 
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            relocated -> {
-              assertThat(relocated.startSequenceNumber()).isEqualTo(40);
-            });
+        .satisfies(relocated -> {
+          assertThat(relocated.startSequenceNumber()).isEqualTo(40);
+        });
   }
 
   @Test
@@ -449,11 +444,10 @@ class ProducerLifecycleServiceTest {
     recoverAt(session.getSessionId(), "480p", "480p/segment100.m4s");
     var paddingAttempt = session.getVariantHandle("480p").orElseThrow().attemptId();
     assertThat(transcodeExecutor.getStartedRequests().getLast())
-        .satisfies(
-            started -> {
-              assertThat(started.attemptId()).isEqualTo(paddingAttempt);
-              assertThat(started.startSequenceNumber()).isEqualTo(40);
-            });
+        .satisfies(started -> {
+          assertThat(started.attemptId()).isEqualTo(paddingAttempt);
+          assertThat(started.startSequenceNumber()).isEqualTo(40);
+        });
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     recoverAt(session.getSessionId(), "480p", "480p/segment110.m4s");
@@ -493,11 +487,10 @@ class ProducerLifecycleServiceTest {
 
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            started -> {
-              assertThat(started.variantLabel()).isEqualTo("720p");
-              assertThat(started.startSequenceNumber()).isEqualTo(40);
-            });
+        .satisfies(started -> {
+          assertThat(started.variantLabel()).isEqualTo("720p");
+          assertThat(started.startSequenceNumber()).isEqualTo(40);
+        });
   }
 
   // Segments 40 to 99 are stored, so a replacement that starts at segment 40 makes progress only
@@ -707,19 +700,15 @@ class ProducerLifecycleServiceTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var firstLooks =
-          executor.submit(
-              () ->
-                  sessionMutex.parkAfterTakingAnotherMutex(
-                      () ->
-                          parkingLifecycle.stopLeftVariantOfAnotherStreamSession(
-                              first.getSessionId(), first.getTranscodeDecision())));
+          executor.submit(() ->
+              sessionMutex.parkAfterTakingAnotherMutex(() ->
+                  parkingLifecycle.stopLeftVariantOfAnotherStreamSession(
+                      first.getSessionId(), first.getTranscodeDecision())));
       var secondLooks =
-          executor.submit(
-              () ->
-                  sessionMutex.parkAfterTakingAnotherMutex(
-                      () ->
-                          parkingLifecycle.stopLeftVariantOfAnotherStreamSession(
-                              second.getSessionId(), second.getTranscodeDecision())));
+          executor.submit(() ->
+              sessionMutex.parkAfterTakingAnotherMutex(() ->
+                  parkingLifecycle.stopLeftVariantOfAnotherStreamSession(
+                      second.getSessionId(), second.getTranscodeDecision())));
       sessionMutex.awaitParked();
       sessionMutex.release();
 
@@ -871,10 +860,9 @@ class ProducerLifecycleServiceTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var older =
-          executor.submit(
-              () ->
-                  mutexes.parkAfterTakingAnotherMutex(
-                      () -> lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s")));
+          executor.submit(() ->
+              mutexes.parkAfterTakingAnotherMutex(
+                  () -> lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s")));
       try {
         mutexes.awaitParked();
         executor
@@ -1341,12 +1329,11 @@ class ProducerLifecycleServiceTest {
       lifecycle.suspend(id);
     }
 
-    beforeLookup.add(
-        () -> {
-          assertThat(lifecycle.removeSession(id)).isTrue();
-          lifecycle.stopForDestroy(id);
-          lifecycle.forgetRecovery(id);
-        });
+    beforeLookup.add(() -> {
+      assertThat(lifecycle.removeSession(id)).isTrue();
+      lifecycle.stopForDestroy(id);
+      lifecycle.forgetRecovery(id);
+    });
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.SESSION_GONE);
     assertThat(runtimeRegistry.findById(id)).isEmpty();
@@ -1399,11 +1386,10 @@ class ProducerLifecycleServiceTest {
     lifecycle.completeVariantSwitch(played);
     recover(played);
     clock.advance(Duration.ofSeconds(16));
-    changes.add(
-        () -> {
-          lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
-          transcodeExecutor.limitJobSlots(1);
-        });
+    changes.add(() -> {
+      lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
+      transcodeExecutor.limitJobSlots(1);
+    });
 
     assertThat(recover(played)).isEqualTo(RecoveryResult.EXHAUSTED);
     assertThat(transcodeExecutor.isRunning(id, "1080p")).isTrue();
@@ -1954,10 +1940,9 @@ class ProducerLifecycleServiceTest {
       "Should leave a planned transition alone when status changes during target discovery")
   void shouldLeaveAPlannedTransitionAloneWhenStatusChangesDuringTargetDiscovery() {
     var session =
-        recoverStalledAttemptAfter(
-            current ->
-                current.setHandle(
-                    current.getHandle().orElseThrow().withStatus(TranscodeStatus.SEEKING)));
+        recoverStalledAttemptAfter(current ->
+            current.setHandle(
+                current.getHandle().orElseThrow().withStatus(TranscodeStatus.SEEKING)));
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SEEKING);
   }
@@ -2681,11 +2666,10 @@ class ProducerLifecycleServiceTest {
     assertThat(result).isEqualTo(RecoveryResult.WAITING);
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            replacement -> {
-              assertThat(replacement.variantLabel()).isEqualTo("1080p");
-              assertThat(replacement.startSequenceNumber()).isEqualTo(50);
-            });
+        .satisfies(replacement -> {
+          assertThat(replacement.variantLabel()).isEqualTo("1080p");
+          assertThat(replacement.startSequenceNumber()).isEqualTo(50);
+        });
   }
 
   @ParameterizedTest(name = "stored: {0}")
@@ -2707,11 +2691,10 @@ class ProducerLifecycleServiceTest {
 
     assertThat(startedSince(startedBefore))
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.variantLabel()).isEqualTo("1080p");
-              assertThat(request.startSequenceNumber()).isEqualTo(expectedStart);
-            });
+        .satisfies(request -> {
+          assertThat(request.variantLabel()).isEqualTo("1080p");
+          assertThat(request.startSequenceNumber()).isEqualTo(expectedStart);
+        });
   }
 
   @Test
@@ -3337,11 +3320,10 @@ class ProducerLifecycleServiceTest {
 
     // Segment 1, [6 s, 12 s), opens at the keyframe that presents at 10.052 s.
     assertThat(first.exactSegmentStarts())
-        .hasValueSatisfying(
-            starts -> {
-              assertThat(starts.ticks()).hasSize(first.mediaSegmentCount()).startsWith(0L, 10_052L);
-              assertThat(starts.timeBase()).isEqualTo(new Fraction(1, 1_000));
-            });
+        .hasValueSatisfying(starts -> {
+          assertThat(starts.ticks()).hasSize(first.mediaSegmentCount()).startsWith(0L, 10_052L);
+          assertThat(starts.timeBase()).isEqualTo(new Fraction(1, 1_000));
+        });
     assertThat(later.exactSegmentStarts()).isEqualTo(first.exactSegmentStarts());
   }
 

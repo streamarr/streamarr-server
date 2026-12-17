@@ -115,23 +115,19 @@ class LibraryOperationFinishingStepsRunnerIT extends AbstractIntegrationTest {
     var stepPid = new AtomicInteger();
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var step =
-          executor.submit(
-              () ->
-                  transactionTemplate.executeWithoutResult(
-                      _ -> {
-                        assertThat(libraryOperations.tryLockLibraryOperation(scan.id())).isTrue();
-                        stepPid.set(
-                            jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                        held.countDown();
-                        awaitLatch(release);
-                      }));
+          executor.submit(() ->
+              transactionTemplate.executeWithoutResult(_ -> {
+                assertThat(libraryOperations.tryLockLibraryOperation(scan.id())).isTrue();
+                stepPid.set(jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                held.countDown();
+                awaitLatch(release);
+              }));
       try {
         awaitLatch(held);
         var end =
-            executor.submit(
-                () ->
-                    transactionTemplate.execute(
-                        _ -> libraryOperations.tryEndLibraryOperation(endOf(scan))));
+            executor.submit(() ->
+                transactionTemplate.execute(
+                    _ -> libraryOperations.tryEndLibraryOperation(endOf(scan))));
         awaitWaitersBehind(jdbcTemplate, stepPid.get(), 1);
         release.countDown();
         step.get(10, TimeUnit.SECONDS);
@@ -153,25 +149,20 @@ class LibraryOperationFinishingStepsRunnerIT extends AbstractIntegrationTest {
     var release = new CountDownLatch(1);
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var step =
-          executor.submit(
-              () ->
-                  transactionTemplate.executeWithoutResult(
-                      _ -> {
-                        assertThat(libraryOperations.tryLockLibraryOperation(scan.id())).isTrue();
-                        held.countDown();
-                        awaitLatch(release);
-                      }));
+          executor.submit(() ->
+              transactionTemplate.executeWithoutResult(_ -> {
+                assertThat(libraryOperations.tryLockLibraryOperation(scan.id())).isTrue();
+                held.countDown();
+                awaitLatch(release);
+              }));
       try {
         awaitLatch(held);
 
         var stop =
-            executor.submit(
-                () ->
-                    transactionTemplate.execute(
-                        _ ->
-                            libraryOperations.stopLibraryOperation(
-                                new LibraryOperationStop(
-                                    library.getId(), LibraryOperationKind.SCAN))));
+            executor.submit(() ->
+                transactionTemplate.execute(_ ->
+                    libraryOperations.stopLibraryOperation(
+                        new LibraryOperationStop(library.getId(), LibraryOperationKind.SCAN))));
 
         assertThat(stop.get(10, TimeUnit.SECONDS))
             .isInstanceOf(LibraryOperationRepository.StopOutcome.Stored.class);
@@ -199,19 +190,15 @@ class LibraryOperationFinishingStepsRunnerIT extends AbstractIntegrationTest {
     var stepPid = new AtomicInteger();
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var step =
-          executor.submit(
-              () ->
-                  transactionTemplate.executeWithoutResult(
-                      _ -> {
-                        assertThat(libraryOperations.tryLockLibraryOperation(refresh.id()))
-                            .isTrue();
-                        movieRepository.deleteById(movie.getId());
-                        movieRepository.flush();
-                        stepPid.set(
-                            jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                        held.countDown();
-                        awaitLatch(release);
-                      }));
+          executor.submit(() ->
+              transactionTemplate.executeWithoutResult(_ -> {
+                assertThat(libraryOperations.tryLockLibraryOperation(refresh.id())).isTrue();
+                movieRepository.deleteById(movie.getId());
+                movieRepository.flush();
+                stepPid.set(jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                held.countDown();
+                awaitLatch(release);
+              }));
       try {
         awaitLatch(held);
         var execution =
@@ -233,19 +220,17 @@ class LibraryOperationFinishingStepsRunnerIT extends AbstractIntegrationTest {
 
   private LibraryOperation storeRefresh() {
     var outcome =
-        transactionTemplate.execute(
-            _ ->
-                libraryOperations.storeLibraryOperation(
-                    NewLibraryOperation.refresh(library.getId(), ImageRefreshMode.PRESERVE)));
+        transactionTemplate.execute(_ ->
+            libraryOperations.storeLibraryOperation(
+                NewLibraryOperation.refresh(library.getId(), ImageRefreshMode.PRESERVE)));
     assertThat(outcome).isInstanceOf(StoreOutcome.Stored.class);
     return ((StoreOutcome.Stored) outcome).libraryOperation();
   }
 
   private LibraryOperation storeScan() {
     var outcome =
-        transactionTemplate.execute(
-            _ ->
-                libraryOperations.storeLibraryOperation(NewLibraryOperation.scan(library.getId())));
+        transactionTemplate.execute(_ ->
+            libraryOperations.storeLibraryOperation(NewLibraryOperation.scan(library.getId())));
     assertThat(outcome).isInstanceOf(StoreOutcome.Stored.class);
     return ((StoreOutcome.Stored) outcome).libraryOperation();
   }

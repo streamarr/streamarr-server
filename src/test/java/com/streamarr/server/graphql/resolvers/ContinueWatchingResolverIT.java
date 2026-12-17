@@ -132,7 +132,8 @@ class ContinueWatchingResolverIT extends AbstractIntegrationTest {
                 .content(
                     """
                     {"query": "{ continueWatching(first: 1) { edges { node { ... on Episode { title season \
-                    { seasonNumber series { title } } } } } } }"}""")
+                    { seasonNumber series { title } } } } } } }"}\
+                    """)
                 .with(bearer(authTestSupport.profileBearer(identity))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
@@ -243,7 +244,8 @@ class ContinueWatchingResolverIT extends AbstractIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"query": "{ continueWatching(first: 1) { edges { cursor orderKey node { ... on Episode { id } } } pageInfo { hasNextPage hasPreviousPage endCursor } } }"}""")
+                    {"query": "{ continueWatching(first: 1) { edges { cursor orderKey node { ... on Episode { id } } } pageInfo { hasNextPage hasPreviousPage endCursor } } }"}\
+                    """)
                 .with(bearer(authTestSupport.profileBearer(identity))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
@@ -268,12 +270,11 @@ class ContinueWatchingResolverIT extends AbstractIntegrationTest {
             earlier, "2026-10-19T10:00:00.123100Z",
             later, "2026-10-19T10:00:00.123900Z",
             tied, "2026-10-19T10:00:00.123900Z")
-        .forEach(
-            (episode, at) ->
-                auditColumns.overwriteLastModifiedOn(
-                    SESSION_PROGRESS,
-                    SESSION_PROGRESS.MEDIA_FILE_ID.eq(episode.getFiles().iterator().next().getId()),
-                    Instant.parse(at)));
+        .forEach((episode, at) ->
+            auditColumns.overwriteLastModifiedOn(
+                SESSION_PROGRESS,
+                SESSION_PROGRESS.MEDIA_FILE_ID.eq(episode.getFiles().iterator().next().getId()),
+                Instant.parse(at)));
 
     var response =
         mockMvc
@@ -282,7 +283,8 @@ class ContinueWatchingResolverIT extends AbstractIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         """
-            {"query": "{ continueWatching(first: 12) { edges { orderKey node { ... on Episode { id } } } } }"}""")
+                        {"query": "{ continueWatching(first: 12) { edges { orderKey node { ... on Episode { id } } } } }"}\
+                        """)
                     .with(bearer(authTestSupport.profileBearer(identity))))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
@@ -329,11 +331,11 @@ class ContinueWatchingResolverIT extends AbstractIntegrationTest {
     var next =
         execute(
             """
-        { continueWatching(first: 1, after: "%s") {
-          edges { cursor node { ... on Episode { id } } }
-          pageInfo { hasNextPage hasPreviousPage }
-        } }
-        """
+            { continueWatching(first: 1, after: "%s") {
+              edges { cursor node { ... on Episode { id } } }
+              pageInfo { hasNextPage hasPreviousPage }
+            } }
+            """
                 .formatted(cursor));
     assertThat(next.at("/data/continueWatching/edges/0/node/id").asString())
         .isEqualTo(expected.get(1));

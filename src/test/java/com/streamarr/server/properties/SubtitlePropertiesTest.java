@@ -55,22 +55,7 @@ class SubtitlePropertiesTest {
   void shouldFailStartupValidationWhenTheSweepIntervalIsUnderFiveMinutes() {
     CONTEXT_RUNNER
         .withPropertyValues("subtitle.sweep-interval=PT4M59S")
-        .run(
-            context -> {
-              assertThat(context).hasFailed();
-              assertThat(context.getStartupFailure())
-                  .isInstanceOf(ConfigurationPropertiesBindException.class)
-                  .hasRootCauseInstanceOf(BindValidationException.class)
-                  .hasStackTraceContaining(
-                      "Field error in object 'subtitle' on field 'sweepInterval'");
-            });
-  }
-
-  @Test
-  @DisplayName("Should fail startup validation when no sweep interval is configured")
-  void shouldFailStartupValidationWhenNoSweepIntervalIsConfigured() {
-    CONTEXT_RUNNER.run(
-        context -> {
+        .run(context -> {
           assertThat(context).hasFailed();
           assertThat(context.getStartupFailure())
               .isInstanceOf(ConfigurationPropertiesBindException.class)
@@ -80,13 +65,24 @@ class SubtitlePropertiesTest {
   }
 
   @Test
+  @DisplayName("Should fail startup validation when no sweep interval is configured")
+  void shouldFailStartupValidationWhenNoSweepIntervalIsConfigured() {
+    CONTEXT_RUNNER.run(context -> {
+      assertThat(context).hasFailed();
+      assertThat(context.getStartupFailure())
+          .isInstanceOf(ConfigurationPropertiesBindException.class)
+          .hasRootCauseInstanceOf(BindValidationException.class)
+          .hasStackTraceContaining("Field error in object 'subtitle' on field 'sweepInterval'");
+    });
+  }
+
+  @Test
   @DisplayName("Should bind the sweep interval when it is five minutes")
   void shouldBindTheSweepIntervalWhenItIsFiveMinutes() {
     CONTEXT_RUNNER
         .withPropertyValues("subtitle.sweep-interval=5m")
-        .run(
-            context ->
-                assertThat(context.getBean(SubtitleProperties.class).sweepInterval())
-                    .isEqualTo(Duration.ofMinutes(5)));
+        .run(context ->
+            assertThat(context.getBean(SubtitleProperties.class).sweepInterval())
+                .isEqualTo(Duration.ofMinutes(5)));
   }
 }

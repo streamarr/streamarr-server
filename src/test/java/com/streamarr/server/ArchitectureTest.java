@@ -818,12 +818,11 @@ class ArchitectureTest {
     var domain = new ClassFileImporter().importClasses(ExceptionsPackageDomainFixture.class);
 
     assertThat(domainMustNotDependOnOuterLayers.evaluate(domain).getFailureReport().getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(
-                        ExceptionsPackageDomainFixture.class.getName(),
-                        InvalidIdException.class.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail)
+                .contains(
+                    ExceptionsPackageDomainFixture.class.getName(),
+                    InvalidIdException.class.getName()));
   }
 
   @ArchTest
@@ -950,10 +949,9 @@ class ArchitectureTest {
 
     assertThat(
             reactiveTypesMustStayInGraphqlLayer.evaluate(services).getFailureReport().getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(ReactiveServiceFixture.class.getName(), Flux.class.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail)
+                .contains(ReactiveServiceFixture.class.getName(), Flux.class.getName()));
   }
 
   @Test
@@ -966,12 +964,10 @@ class ArchitectureTest {
                 .evaluate(properties)
                 .getFailureReport()
                 .getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(
-                        DomainDependentPropertiesFixture.class.getName(),
-                        ImageSize.class.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail)
+                .contains(
+                    DomainDependentPropertiesFixture.class.getName(), ImageSize.class.getName()));
   }
 
   @ParameterizedTest
@@ -981,9 +977,8 @@ class ArchitectureTest {
     var classes = new ClassFileImporter().importClasses(fixture);
 
     assertThat(serverWorkerBoundary.evaluate(classes).getFailureReport().getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail).contains(fixture.getName(), ProcessBuilder.class.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail).contains(fixture.getName(), ProcessBuilder.class.getName()));
   }
 
   @ParameterizedTest
@@ -999,9 +994,8 @@ class ArchitectureTest {
 
     assertThat(serverWorkerBoundary.evaluate(classes).getFailureReport().getDetails())
         .singleElement()
-        .satisfies(
-            detail ->
-                assertThat(detail).contains(fixture.getName(), Runtime.class.getName() + ".exec("));
+        .satisfies(detail ->
+            assertThat(detail).contains(fixture.getName(), Runtime.class.getName() + ".exec("));
   }
 
   @ParameterizedTest

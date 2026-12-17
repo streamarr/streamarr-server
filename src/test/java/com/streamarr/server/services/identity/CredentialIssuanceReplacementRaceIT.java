@@ -103,10 +103,9 @@ class CredentialIssuanceReplacementRaceIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var issuanceLock = holdInvitationIssuanceLock(recipientEmail)) {
       var replacement =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.issueAccountInvitation(
-                      authTestSupport.identityOf(firstIssuer), invitationCommand(recipientEmail)));
+          executor.submit(() ->
+              credentialIssuanceService.issueAccountInvitation(
+                  authTestSupport.identityOf(firstIssuer), invitationCommand(recipientEmail)));
       var blockerPid = backendPid(issuanceLock);
       await()
           .atMost(Duration.ofSeconds(10))
@@ -127,10 +126,9 @@ class CredentialIssuanceReplacementRaceIT extends AbstractIntegrationTest {
     var accountExists = userAccountRepository.findByEmailIgnoreCase(recipientEmail).isPresent();
     var pendingInvitationExists =
         invitationRepository.findAll().stream()
-            .anyMatch(
-                invitation ->
-                    invitation.getRecipientEmail().equalsIgnoreCase(recipientEmail)
-                        && invitation.getStatus() == AccountInvitationStatus.PENDING);
+            .anyMatch(invitation ->
+                invitation.getRecipientEmail().equalsIgnoreCase(recipientEmail)
+                    && invitation.getStatus() == AccountInvitationStatus.PENDING);
     assertThat(accountExists && pendingInvitationExists).isFalse();
   }
 
@@ -147,10 +145,9 @@ class CredentialIssuanceReplacementRaceIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var issuanceLock = holdInvitationIssuanceLock(recipientEmail)) {
       var replacement =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.issueAccountInvitation(
-                      authTestSupport.identityOf(firstIssuer), invitationCommand(recipientEmail)));
+          executor.submit(() ->
+              credentialIssuanceService.issueAccountInvitation(
+                  authTestSupport.identityOf(firstIssuer), invitationCommand(recipientEmail)));
       var blockerPid = backendPid(issuanceLock);
       await()
           .atMost(Duration.ofSeconds(10))
@@ -178,12 +175,11 @@ class CredentialIssuanceReplacementRaceIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var lock = lockRow(rowLock("user_account", resetTarget.account().getId()))) {
       var replacement =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.issuePasswordReset(
-                      authTestSupport.freshIdentityOf(firstIssuer),
-                      resetTarget.account().getId(),
-                      "recover access"));
+          executor.submit(() ->
+              credentialIssuanceService.issuePasswordReset(
+                  authTestSupport.freshIdentityOf(firstIssuer),
+                  resetTarget.account().getId(),
+                  "recover access"));
       await()
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(() -> assertThat(waitingBehind(lock, ACCOUNT_LOCK)).isOne());
@@ -228,22 +224,19 @@ class CredentialIssuanceReplacementRaceIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var lock = lockRow(rowLock("account_invitation", blocker.getId()))) {
       var first =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.issueAccountInvitation(
-                      authTestSupport.identityOf(firstIssuer), invitationCommand(recipientEmail)));
+          executor.submit(() ->
+              credentialIssuanceService.issueAccountInvitation(
+                  authTestSupport.identityOf(firstIssuer), invitationCommand(recipientEmail)));
       var second =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.issueAccountInvitation(
-                      authTestSupport.identityOf(secondIssuer), invitationCommand(recipientEmail)));
+          executor.submit(() ->
+              credentialIssuanceService.issueAccountInvitation(
+                  authTestSupport.identityOf(secondIssuer), invitationCommand(recipientEmail)));
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () -> {
-                assertThat(waitingBehind(lock, RECIPIENT_UPDATE)).isOne();
-                assertThat(waitingBehind(lock, RECIPIENT_LOCK)).isOne();
-              });
+          .untilAsserted(() -> {
+            assertThat(waitingBehind(lock, RECIPIENT_UPDATE)).isOne();
+            assertThat(waitingBehind(lock, RECIPIENT_LOCK)).isOne();
+          });
       lock.release();
 
       accepted(first.get(10, TimeUnit.SECONDS));
@@ -271,26 +264,23 @@ class CredentialIssuanceReplacementRaceIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var lock = lockRow(rowLock("password_reset_code", blocker.getId()))) {
       var first =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.issuePasswordReset(
-                      authTestSupport.freshIdentityOf(firstIssuer),
-                      resetTarget.account().getId(),
-                      "recover access"));
+          executor.submit(() ->
+              credentialIssuanceService.issuePasswordReset(
+                  authTestSupport.freshIdentityOf(firstIssuer),
+                  resetTarget.account().getId(),
+                  "recover access"));
       var second =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.issuePasswordReset(
-                      authTestSupport.freshIdentityOf(secondIssuer),
-                      resetTarget.account().getId(),
-                      "recover access"));
+          executor.submit(() ->
+              credentialIssuanceService.issuePasswordReset(
+                  authTestSupport.freshIdentityOf(secondIssuer),
+                  resetTarget.account().getId(),
+                  "recover access"));
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () -> {
-                assertThat(waitingBehind(lock, RESET_CODE_UPDATE)).isOne();
-                assertThat(waitingBehind(lock, ACCOUNT_LOCK)).isOne();
-              });
+          .untilAsserted(() -> {
+            assertThat(waitingBehind(lock, RESET_CODE_UPDATE)).isOne();
+            assertThat(waitingBehind(lock, ACCOUNT_LOCK)).isOne();
+          });
       lock.release();
 
       accepted(first.get(10, TimeUnit.SECONDS));

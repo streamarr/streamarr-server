@@ -40,11 +40,9 @@ public class AdministrationAccountsDataLoader
       remaining.forEach(key -> addOrDefer(key, batch, later));
       administrationQueryService
           .accountPages(batch)
-          .forEach(
-              (householdId, page) ->
-                  pages.put(
-                      new AdministrationAccountsLoaderKey(householdId, batch.get(householdId)),
-                      page));
+          .forEach((householdId, page) ->
+              pages.put(
+                  new AdministrationAccountsLoaderKey(householdId, batch.get(householdId)), page));
       remaining = later;
     }
 

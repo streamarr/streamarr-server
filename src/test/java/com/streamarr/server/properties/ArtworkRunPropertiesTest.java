@@ -45,14 +45,13 @@ class ArtworkRunPropertiesTest {
     PACKAGED_CONFIGURATION
         .withPropertyValues(
             "ARTWORK_RESULT_CHECK_INTERVAL=500ms", "ARTWORK_TASK_RESULT_CHECK_INTERVAL=50ms")
-        .run(
-            context ->
-                assertThat(context.getBean(ArtworkRunProperties.class))
-                    .isEqualTo(
-                        ArtworkRunProperties.builder()
-                            .resultCheckInterval(Duration.ofMillis(500))
-                            .taskResultCheckInterval(Duration.ofMillis(50))
-                            .build()));
+        .run(context ->
+            assertThat(context.getBean(ArtworkRunProperties.class))
+                .isEqualTo(
+                    ArtworkRunProperties.builder()
+                        .resultCheckInterval(Duration.ofMillis(500))
+                        .taskResultCheckInterval(Duration.ofMillis(50))
+                        .build()));
   }
 
   @Test

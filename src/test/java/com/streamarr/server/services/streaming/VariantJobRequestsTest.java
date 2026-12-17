@@ -76,16 +76,15 @@ class VariantJobRequestsTest {
 
     assertThat(retry.attemptId()).isNotEqualTo(first.attemptId());
     assertThat(List.of(first, retry))
-        .allSatisfy(
-            job -> {
-              assertThat(job.width()).isEqualTo(1280);
-              assertThat(job.height()).isEqualTo(720);
-              assertThat(job.bitrate()).isEqualTo(3_000_000L);
-              assertThat(job.outputFrameRate()).contains(new Fraction(24, 1));
-              assertThat(job.pinnedEncoder()).contains(chosen.encoder());
-              assertThat(job.encoderPreset()).contains(EncoderPreset.SLOWER);
-              assertThat(job.videoEnd()).isEmpty();
-            });
+        .allSatisfy(job -> {
+          assertThat(job.width()).isEqualTo(1280);
+          assertThat(job.height()).isEqualTo(720);
+          assertThat(job.bitrate()).isEqualTo(3_000_000L);
+          assertThat(job.outputFrameRate()).contains(new Fraction(24, 1));
+          assertThat(job.pinnedEncoder()).contains(chosen.encoder());
+          assertThat(job.encoderPreset()).contains(EncoderPreset.SLOWER);
+          assertThat(job.videoEnd()).isEmpty();
+        });
   }
 
   @Test

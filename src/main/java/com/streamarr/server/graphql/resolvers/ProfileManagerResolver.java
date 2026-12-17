@@ -84,10 +84,8 @@ public class ProfileManagerResolver {
                 authorizationService.currentIdentity(),
                 Ids.parseUuid(input.profileId()),
                 Ids.parseUuid(input.recipientAccountId()))
-            .map(
-                issued ->
-                    new IssuedManagerInvitation(
-                        invitationDetails(issued.invitation()), issued.code())),
+            .map(issued ->
+                new IssuedManagerInvitation(invitationDetails(issued.invitation()), issued.code())),
         ManagerErrors::toInviteError,
         InviteProfileManagerPayload::new);
   }

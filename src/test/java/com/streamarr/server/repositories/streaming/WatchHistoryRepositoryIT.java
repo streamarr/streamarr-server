@@ -85,10 +85,9 @@ class WatchHistoryRepositoryIT extends AbstractIntegrationTest {
     var collectableId = UUID.randomUUID();
 
     var marked =
-        transactionTemplate.execute(
-            _ ->
-                watchHistoryRepository.batchInsert(
-                    profileId, List.of(collectableId, collectableId), 0));
+        transactionTemplate.execute(_ ->
+            watchHistoryRepository.batchInsert(
+                profileId, List.of(collectableId, collectableId), 0));
 
     assertThat(marked).isEqualTo(1);
     assertThat(completionsOf(collectableId)).isEqualTo(1);

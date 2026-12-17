@@ -144,10 +144,9 @@ final class WorkerPlacement {
     var sourceNamespace = toProto(sourceNamespaceId);
     return registry.all().stream()
         .filter(entry -> entry.canAccessSourceNamespace(sourceNamespace))
-        .map(
-            entry ->
-                new WorkerVerifiedCodecFamilies(
-                    entry.registeredWorkerId, entry.verifiedVideoCodecFamilies()))
+        .map(entry ->
+            new WorkerVerifiedCodecFamilies(
+                entry.registeredWorkerId, entry.verifiedVideoCodecFamilies()))
         .toList();
   }
 
@@ -180,9 +179,8 @@ final class WorkerPlacement {
     var advertised = new ArrayList<WorkerVerifiedEncoder>();
     var software = new ArrayList<WorkerVerifiedEncoder>();
     connections
-        .filter(
-            connection ->
-                scope == EncoderInventory.Scope.VERIFIED || connection.availableSlots() > 0)
+        .filter(connection ->
+            scope == EncoderInventory.Scope.VERIFIED || connection.availableSlots() > 0)
         .forEach(connection -> connection.encoders.addToInventory(advertised, software));
     return new EncoderInventory(advertised, software);
   }

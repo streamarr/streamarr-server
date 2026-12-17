@@ -139,11 +139,10 @@ class HouseholdDeletionServiceTest {
   @Test
   @DisplayName("Should fail closed when the deletion decision is unavailable")
   void shouldFailClosedWhenDeletionDecisionIsUnavailable() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.DeleteHousehold
-                ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
-                : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.DeleteHousehold
+            ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
+            : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
     assertThatThrownBy(() -> deleteEmptyHousehold("closing"))
         .isInstanceOf(AuthorizationUnavailableException.class);
     assertThat(households.findById(doomed.getId())).isPresent();
@@ -174,11 +173,10 @@ class HouseholdDeletionServiceTest {
   @DisplayName(
       "Should require reauthentication when deletion authorization requests a fresh ceremony")
   void shouldRequireReauthenticationWhenDeletionAuthorizationRequestsFreshCeremony() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.DeleteHousehold
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.DeleteHousehold
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
     assertThat(rejectionOf(deleteEmptyHousehold("dispute")))
         .isInstanceOf(HouseholdDeletionRejections.ReauthenticationRequired.class);
   }
@@ -215,11 +213,10 @@ class HouseholdDeletionServiceTest {
   @Test
   @DisplayName("Should throw access denied when policy denies a visible Household deletion")
   void shouldThrowAccessDeniedWhenPolicyDeniesVisibleHouseholdDeletion() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.ViewHouseholdAdministration
-                ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
-                : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.ViewHouseholdAdministration
+            ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
 
     assertThatThrownBy(() -> deleteEmptyHousehold("closing"))
         .isInstanceOf(AccessDeniedException.class);
@@ -395,16 +392,15 @@ class HouseholdDeletionServiceTest {
             .build());
     assertThat(service.securityAuditEvents(identity(), PaginationFixture.firstRows(10)).rows())
         .singleElement()
-        .satisfies(
-            item -> {
-              var event = item.item();
-              assertThat(event.operation()).isEqualTo("somethingAudited");
-              assertThat(event.actorAccountId()).isEqualTo(actorId);
-              assertThat(event.reason()).isEqualTo("because");
-              assertThat(event.outcome()).isEqualTo("SUCCESS");
-              assertThat(event.resources()).contains(doomed.getId().toString());
-              assertThat(event.occurredAt()).isNotNull();
-            });
+        .satisfies(item -> {
+          var event = item.item();
+          assertThat(event.operation()).isEqualTo("somethingAudited");
+          assertThat(event.actorAccountId()).isEqualTo(actorId);
+          assertThat(event.reason()).isEqualTo("because");
+          assertThat(event.outcome()).isEqualTo("SUCCESS");
+          assertThat(event.resources()).contains(doomed.getId().toString());
+          assertThat(event.occurredAt()).isNotNull();
+        });
   }
 
   @Test
@@ -473,11 +469,10 @@ class HouseholdDeletionServiceTest {
   @Test
   @DisplayName("Should fail closed when deletion visibility authorization is unavailable")
   void shouldFailClosedWhenDeletionVisibilityAuthorizationIsUnavailable() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.DeleteHousehold
-                ? new Decision.Denied<>(Decision.DenialReason.POLICY)
-                : new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.DeleteHousehold
+            ? new Decision.Denied<>(Decision.DenialReason.POLICY)
+            : new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
 
     assertThatThrownBy(() -> deleteEmptyHousehold("closing"))
         .isInstanceOf(AuthorizationUnavailableException.class);

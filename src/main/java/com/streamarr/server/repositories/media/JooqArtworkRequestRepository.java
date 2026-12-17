@@ -175,9 +175,8 @@ public class JooqArtworkRequestRepository implements ArtworkRequestRepository {
               .from(ARTWORK_REQUEST)
               .where(identifies(target))
               .forShare()
-              .fetchOptional(
-                  row ->
-                      new PendingArtworkRequest(row.value1(), Optional.ofNullable(row.value2())));
+              .fetchOptional(row ->
+                  new PendingArtworkRequest(row.value1(), Optional.ofNullable(row.value2())));
         });
   }
 
@@ -226,32 +225,28 @@ public class JooqArtworkRequestRepository implements ArtworkRequestRepository {
             ARTWORK_REQUEST.LIBRARY_OPERATION_ID)
         .from(ARTWORK_REQUEST)
         .where(ARTWORK_REQUEST.TARGET_ID.in(targetIds))
-        .forEach(
-            row ->
-                pendingRequests.put(
-                    new ArtworkTarget(row.value1(), toDomain(row.value2())),
-                    new PendingArtworkRequest(row.value3(), Optional.ofNullable(row.value4()))));
+        .forEach(row ->
+            pendingRequests.put(
+                new ArtworkTarget(row.value1(), toDomain(row.value2())),
+                new PendingArtworkRequest(row.value3(), Optional.ofNullable(row.value4()))));
     var results = new HashMap<ArtworkTarget, List<ItemResult>>();
     dsl.selectFrom(ITEM_RESULT)
         .where(ITEM_RESULT.ITEM_ID.in(targetIds))
         .and(ITEM_RESULT.STEP.eq(ItemResultStep.ARTWORK))
         .fetch(ItemResultRecords::toDomain)
-        .forEach(
-            result ->
-                results
-                    .computeIfAbsent(
-                        new ArtworkTarget(result.itemId(), result.itemType()),
-                        _ -> new ArrayList<>())
-                    .add(result));
+        .forEach(result ->
+            results
+                .computeIfAbsent(
+                    new ArtworkTarget(result.itemId(), result.itemType()), _ -> new ArrayList<>())
+                .add(result));
 
     return targets.stream()
         .distinct()
-        .map(
-            target ->
-                new ArtworkCompletionEvidence(
-                    target,
-                    Optional.ofNullable(pendingRequests.get(target)),
-                    results.getOrDefault(target, List.of())))
+        .map(target ->
+            new ArtworkCompletionEvidence(
+                target,
+                Optional.ofNullable(pendingRequests.get(target)),
+                results.getOrDefault(target, List.of())))
         .toList();
   }
 
@@ -308,11 +303,10 @@ public class JooqArtworkRequestRepository implements ArtworkRequestRepository {
             DSL.min(ARTWORK_REQUEST.REQUESTED_AT))
         .from(ARTWORK_REQUEST)
         .groupBy(ARTWORK_REQUEST.TARGET_TYPE)
-        .forEach(
-            row ->
-                backlog.put(
-                    toDomain(row.value1()),
-                    new ArtworkBacklog(row.value2().longValue(), row.value3().toInstant())));
+        .forEach(row ->
+            backlog.put(
+                toDomain(row.value1()),
+                new ArtworkBacklog(row.value2().longValue(), row.value3().toInstant())));
     return backlog;
   }
 
@@ -378,9 +372,8 @@ public class JooqArtworkRequestRepository implements ArtworkRequestRepository {
     var stored = sourcesOf(row);
     var sources =
         IntStream.range(0, stored.imageTypes().size())
-            .<ImageSource>mapToObj(
-                index ->
-                    new TmdbImageSource(stored.imageTypes().get(index), stored.keys().get(index)))
+            .<ImageSource>mapToObj(index ->
+                new TmdbImageSource(stored.imageTypes().get(index), stored.keys().get(index)))
             .toList();
     return StoredArtworkRequest.builder()
         .artwork(

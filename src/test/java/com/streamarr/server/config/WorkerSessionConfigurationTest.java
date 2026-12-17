@@ -53,14 +53,13 @@ class WorkerSessionConfigurationTest {
     contextRunner
         .withPropertyValues(
             "streaming.worker-session.port=0", "streaming.worker-session." + property + "=" + value)
-        .run(
-            context -> {
-              assertThat(context).hasFailed();
-              assertThat(context.getStartupFailure())
-                  .rootCause()
-                  .isInstanceOf(IllegalArgumentException.class)
-                  .hasMessageContaining("must be positive");
-            });
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .rootCause()
+              .isInstanceOf(IllegalArgumentException.class)
+              .hasMessageContaining("must be positive");
+        });
   }
 
   @ParameterizedTest
@@ -70,14 +69,13 @@ class WorkerSessionConfigurationTest {
     contextRunner
         .withPropertyValues(
             "streaming.worker-session.port=0", "streaming.worker-session.keepalive.time=" + time)
-        .run(
-            context -> {
-              assertThat(context).hasFailed();
-              assertThat(context.getStartupFailure())
-                  .rootCause()
-                  .isInstanceOf(IllegalArgumentException.class)
-                  .hasMessage("Worker keepalive time must be at least 10 seconds");
-            });
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .rootCause()
+              .isInstanceOf(IllegalArgumentException.class)
+              .hasMessage("Worker keepalive time must be at least 10 seconds");
+        });
   }
 
   @Test
@@ -89,11 +87,10 @@ class WorkerSessionConfigurationTest {
             "streaming.worker-session.port=0",
             "streaming.worker-session.keepalive.time=10s",
             "streaming.worker-session.keepalive.timeout=1s")
-        .run(
-            context -> {
-              assertThat(context).hasNotFailed();
-              assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
-            });
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
+        });
   }
 
   @Test
@@ -103,12 +100,11 @@ class WorkerSessionConfigurationTest {
   void shouldKeepWorkerKeepaliveAtThirtySecondsWithTenSecondTimeoutWhenNoneIsConfigured() {
     contextRunner
         .withPropertyValues("streaming.worker-session.port=0")
-        .run(
-            context ->
-                assertThat(context.getBean(WorkerSessionProperties.class).keepalive())
-                    .isEqualTo(
-                        new WorkerSessionProperties.Keepalive(
-                            Duration.ofSeconds(30), Duration.ofSeconds(10))));
+        .run(context ->
+            assertThat(context.getBean(WorkerSessionProperties.class).keepalive())
+                .isEqualTo(
+                    new WorkerSessionProperties.Keepalive(
+                        Duration.ofSeconds(30), Duration.ofSeconds(10))));
   }
 
   @ParameterizedTest(name = "{0}={1}")
@@ -135,14 +131,13 @@ class WorkerSessionConfigurationTest {
         .withPropertyValues(
             "streaming.worker-session.port=0",
             "streaming.worker-session.probe-report." + property + "=" + value)
-        .run(
-            context -> {
-              assertThat(context).hasFailed();
-              assertThat(context.getStartupFailure())
-                  .rootCause()
-                  .isInstanceOf(IllegalArgumentException.class)
-                  .hasMessage(message);
-            });
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .rootCause()
+              .isInstanceOf(IllegalArgumentException.class)
+              .hasMessage(message);
+        });
   }
 
   @Test
@@ -154,14 +149,13 @@ class WorkerSessionConfigurationTest {
         .withPropertyValues(
             "streaming.worker-session.port=0",
             "streaming.worker-session.probe-report.length-limit=131071B")
-        .run(
-            context -> {
-              assertThat(context).hasFailed();
-              assertThat(context.getStartupFailure())
-                  .rootCause()
-                  .isInstanceOf(IllegalArgumentException.class)
-                  .hasMessage("Worker probe report length limit must be at least 131072 bytes");
-            });
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .rootCause()
+              .isInstanceOf(IllegalArgumentException.class)
+              .hasMessage("Worker probe report length limit must be at least 131072 bytes");
+        });
   }
 
   @Test
@@ -172,15 +166,13 @@ class WorkerSessionConfigurationTest {
         .withPropertyValues(
             "streaming.worker-session.port=0",
             "streaming.worker-session.probe-report.result-length-limit=49151B")
-        .run(
-            context -> {
-              assertThat(context).hasFailed();
-              assertThat(context.getStartupFailure())
-                  .rootCause()
-                  .isInstanceOf(IllegalArgumentException.class)
-                  .hasMessage(
-                      "Worker probe report result length limit must be at least 49152 bytes");
-            });
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .rootCause()
+              .isInstanceOf(IllegalArgumentException.class)
+              .hasMessage("Worker probe report result length limit must be at least 49152 bytes");
+        });
   }
 
   @Test
@@ -193,16 +185,15 @@ class WorkerSessionConfigurationTest {
             "streaming.worker-session.port=0",
             "streaming.worker-session.probe-report.length-limit=1MB",
             "streaming.worker-session.probe-report.result-length-limit=1048577B")
-        .run(
-            context -> {
-              assertThat(context).hasFailed();
-              assertThat(context.getStartupFailure())
-                  .rootCause()
-                  .isInstanceOf(IllegalArgumentException.class)
-                  .hasMessage(
-                      "Worker probe report result length limit must be at most the probe report"
-                          + " length limit");
-            });
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .rootCause()
+              .isInstanceOf(IllegalArgumentException.class)
+              .hasMessage(
+                  "Worker probe report result length limit must be at most the probe report"
+                      + " length limit");
+        });
   }
 
   @Test
@@ -216,16 +207,15 @@ class WorkerSessionConfigurationTest {
             "streaming.worker-session.probe-report.length-limit=1MB",
             "streaming.worker-session.probe-report.result-length-limit=128KB",
             "streaming.worker-session.probe-report.memory-budget=1179647B")
-        .run(
-            context -> {
-              assertThat(context).hasFailed();
-              assertThat(context.getStartupFailure())
-                  .rootCause()
-                  .isInstanceOf(IllegalArgumentException.class)
-                  .hasMessage(
-                      "Worker probe report memory budget must be at least the probe report length"
-                          + " limit plus the result length limit");
-            });
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .rootCause()
+              .isInstanceOf(IllegalArgumentException.class)
+              .hasMessage(
+                  "Worker probe report memory budget must be at least the probe report length"
+                      + " limit plus the result length limit");
+        });
   }
 
   @Test
@@ -239,11 +229,10 @@ class WorkerSessionConfigurationTest {
             "streaming.worker-session.probe-report.length-limit=128KB",
             "streaming.worker-session.probe-report.result-length-limit=48KB",
             "streaming.worker-session.probe-report.memory-budget=176KB")
-        .run(
-            context -> {
-              assertThat(context).hasNotFailed();
-              assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
-            });
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
+        });
   }
 
   @Test
@@ -258,23 +247,20 @@ class WorkerSessionConfigurationTest {
             "subtitle-extraction.font-length-limit-bytes=2000",
             "subtitle-extraction.pgs-document-length-limit-bytes=3000",
             "subtitle-extraction.ass-document-length-limit-bytes=4000")
-        .run(
-            context -> {
-              var port = context.getBean(WorkerSessionServer.class).port();
-              try (var worker =
-                  LoopbackProbeWorker.builder()
-                      .sessions(context.getBean(WorkerSessions.class))
-                      .port(port)
-                      .probeVersion(ProbeVersion.CURRENT)
-                      .build()) {
-                assertThat(worker.accepted().getSubtitleDocumentLengthLimitBytes()).isEqualTo(1000);
-                assertThat(worker.accepted().getSubtitleFontLengthLimitBytes()).isEqualTo(2000);
-                assertThat(worker.accepted().getSubtitlePgsDocumentLengthLimitBytes())
-                    .isEqualTo(3000);
-                assertThat(worker.accepted().getSubtitleAssDocumentLengthLimitBytes())
-                    .isEqualTo(4000);
-              }
-            });
+        .run(context -> {
+          var port = context.getBean(WorkerSessionServer.class).port();
+          try (var worker =
+              LoopbackProbeWorker.builder()
+                  .sessions(context.getBean(WorkerSessions.class))
+                  .port(port)
+                  .probeVersion(ProbeVersion.CURRENT)
+                  .build()) {
+            assertThat(worker.accepted().getSubtitleDocumentLengthLimitBytes()).isEqualTo(1000);
+            assertThat(worker.accepted().getSubtitleFontLengthLimitBytes()).isEqualTo(2000);
+            assertThat(worker.accepted().getSubtitlePgsDocumentLengthLimitBytes()).isEqualTo(3000);
+            assertThat(worker.accepted().getSubtitleAssDocumentLengthLimitBytes()).isEqualTo(4000);
+          }
+        });
   }
 
   @ParameterizedTest
@@ -283,14 +269,13 @@ class WorkerSessionConfigurationTest {
   void shouldRejectInvalidPortWhenStartingWorkerListener(int port) {
     contextRunner
         .withPropertyValues("streaming.worker-session.port=" + port)
-        .run(
-            context -> {
-              assertThat(context).hasFailed();
-              assertThat(context.getStartupFailure())
-                  .rootCause()
-                  .isInstanceOf(IllegalArgumentException.class)
-                  .hasMessage("Worker session port must be between 0 and 65535");
-            });
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .rootCause()
+              .isInstanceOf(IllegalArgumentException.class)
+              .hasMessage("Worker session port must be between 0 and 65535");
+        });
   }
 
   @Test
@@ -302,13 +287,12 @@ class WorkerSessionConfigurationTest {
             "streaming.worker-session.port=0",
             "streaming.remote.source-namespace-id=cccccccc-cccc-cccc-cccc-cccccccccccc",
             "streaming.remote.source-root=/media")
-        .run(
-            context -> {
-              assertThat(context).hasNotFailed();
-              assertThat(context).hasSingleBean(WorkerSessionServer.class);
-              assertThat(context.getBean(TranscodeExecutor.class))
-                  .isInstanceOf(RemoteTranscodeExecutor.class);
-              assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
-            });
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context).hasSingleBean(WorkerSessionServer.class);
+          assertThat(context.getBean(TranscodeExecutor.class))
+              .isInstanceOf(RemoteTranscodeExecutor.class);
+          assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
+        });
   }
 }

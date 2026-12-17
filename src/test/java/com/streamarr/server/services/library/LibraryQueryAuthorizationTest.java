@@ -80,11 +80,10 @@ class LibraryQueryAuthorizationTest {
   void shouldAllowLibrarySubscriptionWhenSelectedProfileMayViewItsOwnActivity() {
     var identity = profileScopedBuilder().build();
     var authorization = new FakeAuthorizationService(identity);
-    authorization.decideUnitWith(
-        intent ->
-            intent.equals(new Intent.ViewProfileActivity(identity.profileId()))
-                ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
-                : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    authorization.decideUnitWith(intent ->
+        intent.equals(new Intent.ViewProfileActivity(identity.profileId()))
+            ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
     var service = LibraryQueryService.builder().authorization(authorization).build();
 
     assertThatCode(() -> service.requireSubscriptionProfile(identity)).doesNotThrowAnyException();

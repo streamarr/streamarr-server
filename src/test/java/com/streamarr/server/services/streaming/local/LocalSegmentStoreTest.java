@@ -397,11 +397,10 @@ class LocalSegmentStoreTest {
       SegmentStore store, UUID sessionId) {
     var prepared =
         IntStream.range(0, CONTENDERS)
-            .mapToObj(
-                contender ->
-                    appended(
-                        store.prepareSegment(sessionId, VARIANT_INITIALIZATION_SEGMENT),
-                        contenderInitialization(contender)))
+            .mapToObj(contender ->
+                appended(
+                    store.prepareSegment(sessionId, VARIANT_INITIALIZATION_SEGMENT),
+                    contenderInitialization(contender)))
             .toList();
     var publications = afterConcurrentPublication(prepared, Function.identity());
     return IntStream.range(0, CONTENDERS)
@@ -431,11 +430,10 @@ class LocalSegmentStoreTest {
   private List<byte[]> readsAfterConcurrentMediaPublication(UUID sessionId) {
     var prepared =
         IntStream.range(0, CONTENDERS)
-            .mapToObj(
-                contender ->
-                    appended(
-                        store.prepareSegment(sessionId, VARIANT_MEDIA_SEGMENT),
-                        ("moof mdat from encoder " + contender).getBytes()))
+            .mapToObj(contender ->
+                appended(
+                    store.prepareSegment(sessionId, VARIANT_MEDIA_SEGMENT),
+                    ("moof mdat from encoder " + contender).getBytes()))
             .toList();
     return afterConcurrentPublication(
         prepared, _ -> StoredSegments.bytes(store, sessionId, VARIANT_MEDIA_SEGMENT));
@@ -450,10 +448,9 @@ class LocalSegmentStoreTest {
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var contenders =
           prepared.stream()
-              .map(
-                  segment ->
-                      CompletableFuture.supplyAsync(
-                          () -> afterPublication.apply(publishAfter(start, segment)), executor))
+              .map(segment ->
+                  CompletableFuture.supplyAsync(
+                      () -> afterPublication.apply(publishAfter(start, segment)), executor))
               .toList();
       start.countDown();
       return contenders.stream()

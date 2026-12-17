@@ -69,12 +69,11 @@ class ProbeOutcomePublicationIT extends AbstractIntegrationTest {
 
     assertThat(published).isTrue();
     assertThat(reader.find(file.getId()))
-        .hasValueSatisfying(
-            stored -> {
-              assertThat(stored.snapshot()).isEqualTo(SNAPSHOT_A);
-              assertThat(stored.probeVersion()).isEqualTo(1);
-              assertThat(stored.outcome()).isEqualTo(outcome);
-            });
+        .hasValueSatisfying(stored -> {
+          assertThat(stored.snapshot()).isEqualTo(SNAPSHOT_A);
+          assertThat(stored.probeVersion()).isEqualTo(1);
+          assertThat(stored.outcome()).isEqualTo(outcome);
+        });
     assertThat(streamRowCount(file.getId())).isEqualTo(2);
   }
 

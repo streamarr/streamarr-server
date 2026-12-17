@@ -40,11 +40,10 @@ class PostgresLockTestSupportIT extends AbstractIntegrationTest {
           var executor = Executors.newVirtualThreadPerTaskExecutor()) {
         var contenderPid = backendPid(contender);
         var contention =
-            executor.submit(
-                () -> {
-                  lockAdvisoryKey(contender, lockKey);
-                  return null;
-                });
+            executor.submit(() -> {
+              lockAdvisoryKey(contender, lockKey);
+              return null;
+            });
 
         try {
           assertThat(awaitBlockedBackendPid(holder, holderPid, "advisory")).isEqualTo(contenderPid);

@@ -202,20 +202,19 @@ class SchedulerProbePublicationRaceIT extends AbstractIntegrationTest {
     var originalTask = task;
     task =
         Tasks.custom(MediaProbeTask.NAME, ProbeTaskRequest.class)
-            .execute(
-                (instance, context) -> {
-                  var completion = originalTask.execute(instance, context);
-                  publicationFinished.countDown();
-                  try {
-                    assertThat(allowCompletion.await(15, TimeUnit.SECONDS)).isTrue();
-                  } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    throw new AssertionError(
-                        "Interrupted before task completion was released", exception);
-                  }
+            .execute((instance, context) -> {
+              var completion = originalTask.execute(instance, context);
+              publicationFinished.countDown();
+              try {
+                assertThat(allowCompletion.await(15, TimeUnit.SECONDS)).isTrue();
+              } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(
+                    "Interrupted before task completion was released", exception);
+              }
 
-                  return completion;
-                });
+              return completion;
+            });
     var file = createMediaFile();
     var original = request(file);
     scheduling.request(original);
@@ -290,11 +289,10 @@ class SchedulerProbePublicationRaceIT extends AbstractIntegrationTest {
     assertThat(executionFinished.await(15, TimeUnit.SECONDS)).isTrue();
     var instance = TaskInstanceId.of(MediaProbeTask.NAME, file.getId().toString());
     assertThat(client.getScheduledExecution(instance))
-        .hasValueSatisfying(
-            scheduled -> {
-              assertThat(scheduled.isPicked()).isTrue();
-              assertThat(scheduled.getData()).isEqualTo(original);
-            });
+        .hasValueSatisfying(scheduled -> {
+          assertThat(scheduled.isPicked()).isTrue();
+          assertThat(scheduled.getData()).isEqualTo(original);
+        });
     var desired =
         new TransactionTemplate(transactionManager)
             .execute(_ -> outcomes.lockProbeInputs(file.getId()));
@@ -307,12 +305,11 @@ class SchedulerProbePublicationRaceIT extends AbstractIntegrationTest {
     var file = createMediaFile();
     scheduling.request(request(file));
     var changed = new AtomicReference<ProbeTaskRequest>();
-    producer.runDuringProbe(
-        () -> {
-          if (changed.get() == null) {
-            changed.set(changeSource(file));
-          }
-        });
+    producer.runDuringProbe(() -> {
+      if (changed.get() == null) {
+        changed.set(changeSource(file));
+      }
+    });
     producer.failWith(new ProbeWorkersBusyException("All compatible workers are busy"));
 
     startScheduler();
@@ -388,11 +385,10 @@ class SchedulerProbePublicationRaceIT extends AbstractIntegrationTest {
       CompletionHandler<ProbeTaskRequest> handler) {
     return (complete, operations) ->
         new TransactionTemplate(transactionManager)
-            .executeWithoutResult(
-                status -> {
-                  handler.complete(complete, operations);
-                  status.setRollbackOnly();
-                });
+            .executeWithoutResult(status -> {
+              handler.complete(complete, operations);
+              status.setRollbackOnly();
+            });
   }
 
   private enum NativeCompletion {

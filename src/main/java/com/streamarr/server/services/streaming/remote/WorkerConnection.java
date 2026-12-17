@@ -181,10 +181,8 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
   private boolean canEncodeAudioLayout(TranscodeDecision decision) {
     return !RemoteAudioChannelLayouts.needsLayoutEncodingWorker(decision)
         || probeVersions.stream()
-            .anyMatch(
-                version ->
-                    Integer.compareUnsigned(version, ProbeVersion.FIRST_TO_ENCODE_NAMED_LAYOUTS)
-                        >= 0);
+            .anyMatch(version ->
+                Integer.compareUnsigned(version, ProbeVersion.FIRST_TO_ENCODE_NAMED_LAYOUTS) >= 0);
   }
 
   boolean canAccessSourceNamespace(Uuid sourceNamespaceId) {

@@ -163,11 +163,10 @@ class MovieRepositoryIT extends AbstractIntegrationTest {
     assertThat(movies)
         .filteredOn(candidate -> candidate.getId().equals(movie.getId()))
         .singleElement()
-        .satisfies(
-            candidate ->
-                assertThat(candidate.getExternalIds())
-                    .singleElement()
-                    .extracting(ExternalIdentifier::getExternalId)
-                    .isEqualTo("eager-movie-1"));
+        .satisfies(candidate ->
+            assertThat(candidate.getExternalIds())
+                .singleElement()
+                .extracting(ExternalIdentifier::getExternalId)
+                .isEqualTo("eager-movie-1"));
   }
 }

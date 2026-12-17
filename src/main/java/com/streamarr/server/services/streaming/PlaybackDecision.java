@@ -131,13 +131,12 @@ public record PlaybackDecision(
   private static Optional<AudioFormat> trackSource(StreamInfo stream) {
     return stream
         .codec()
-        .map(
-            codec ->
-                AudioFormat.builder()
-                    .codec(codec)
-                    .channels(knownChannels(stream.channels()))
-                    .bitrate(stream.bitrate())
-                    .build());
+        .map(codec ->
+            AudioFormat.builder()
+                .codec(codec)
+                .channels(knownChannels(stream.channels()))
+                .bitrate(stream.bitrate())
+                .build());
   }
 
   // A direct-play stream session sends the source file as it is, so each output is its source.

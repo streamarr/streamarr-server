@@ -64,13 +64,11 @@ public class FakeSeriesRepository extends FakeJpaRepository<Series> implements S
     return database.values().stream()
         .filter(
             series -> series.getLibrary() != null && libraryId.equals(series.getLibrary().getId()))
-        .filter(
-            series ->
-                series.getExternalIds().stream()
-                    .anyMatch(
-                        id ->
-                            id.getExternalSourceType() == ExternalSourceType.TMDB
-                                && id.getExternalId().equals(tmdbId)))
+        .filter(series ->
+            series.getExternalIds().stream()
+                .anyMatch(id ->
+                    id.getExternalSourceType() == ExternalSourceType.TMDB
+                        && id.getExternalId().equals(tmdbId)))
         .findFirst();
   }
 
@@ -124,10 +122,9 @@ public class FakeSeriesRepository extends FakeJpaRepository<Series> implements S
     var contentRatings = filter.getContentRatings();
     if (contentRatings != null && !contentRatings.isEmpty()) {
       stream =
-          stream.filter(
-              s ->
-                  s.getContentRating() != null
-                      && contentRatings.contains(s.getContentRating().value()));
+          stream.filter(s ->
+              s.getContentRating() != null
+                  && contentRatings.contains(s.getContentRating().value()));
     }
 
     var studioIds = filter.getStudioIds();

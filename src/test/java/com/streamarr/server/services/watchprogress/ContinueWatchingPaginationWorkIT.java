@@ -94,13 +94,12 @@ class ContinueWatchingPaginationWorkIT extends AbstractIntegrationTest {
             .jdbc(jdbc)
             .json(mapper)
             .build()
-            .of(
-                () -> {
-                  var next = service.getPage(profile, rowsAfter(12, first.rows().getLast()));
-                  assertThat(next.rows()).hasSize(12).doesNotContainAnyElementsOf(first.rows());
-                  assertThat(next.hasNextPage()).isTrue();
-                  assertThat(next.hasPreviousPage()).isTrue();
-                });
+            .of(() -> {
+              var next = service.getPage(profile, rowsAfter(12, first.rows().getLast()));
+              assertThat(next.rows()).hasSize(12).doesNotContainAnyElementsOf(first.rows());
+              assertThat(next.hasNextPage()).isTrue();
+              assertThat(next.hasPreviousPage()).isTrue();
+            });
 
     assertThat(plans).hasSize(1);
     var plan = plans.getFirst();
@@ -109,10 +108,9 @@ class ContinueWatchingPaginationWorkIT extends AbstractIntegrationTest {
     assertThat(plan.findParents("Relation Name"))
         .filteredOn(node -> node.path("Relation Name").asString().equals("session_progress"))
         .isNotEmpty()
-        .allSatisfy(
-            node -> {
-              assertThat(node.path("Actual Rows").asLong()).isLessThanOrEqualTo(32);
-              assertThat(node.path("Rows Removed by Filter").asLong()).isLessThanOrEqualTo(32);
-            });
+        .allSatisfy(node -> {
+          assertThat(node.path("Actual Rows").asLong()).isLessThanOrEqualTo(32);
+          assertThat(node.path("Rows Removed by Filter").asLong()).isLessThanOrEqualTo(32);
+        });
   }
 }

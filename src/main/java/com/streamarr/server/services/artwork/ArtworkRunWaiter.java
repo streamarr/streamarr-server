@@ -44,10 +44,9 @@ public class ArtworkRunWaiter {
       throws InterruptedException {
     var libraryOperationId =
         run.libraryOperationId()
-            .orElseThrow(
-                () ->
-                    new IllegalArgumentException(
-                        "Artwork run belongs to no library operation: " + run.description()));
+            .orElseThrow(() ->
+                new IllegalArgumentException(
+                    "Artwork run belongs to no library operation: " + run.description()));
     while (requests.countPrimaryImagesAwaitingResultForLibraryOperation(libraryOperationId) > 0) {
       sleeper.sleep(properties.resultCheckInterval());
     }

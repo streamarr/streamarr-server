@@ -251,29 +251,26 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
       try (var executor = Executors.newVirtualThreadPerTaskExecutor();
           var guard = lockRow(householdGuardLock(household.getId()))) {
         var first =
-            executor.submit(
-                () ->
-                    acceptWhenStarted(
-                        concurrentAcceptanceBuilder(firstCode, "Concurrent One")
-                            .ready(ready)
-                            .start(start)
-                            .build()));
+            executor.submit(() ->
+                acceptWhenStarted(
+                    concurrentAcceptanceBuilder(firstCode, "Concurrent One")
+                        .ready(ready)
+                        .start(start)
+                        .build()));
         var second =
-            executor.submit(
-                () ->
-                    acceptWhenStarted(
-                        concurrentAcceptanceBuilder(secondCode, "Concurrent Two")
-                            .ready(ready)
-                            .start(start)
-                            .build()));
+            executor.submit(() ->
+                acceptWhenStarted(
+                    concurrentAcceptanceBuilder(secondCode, "Concurrent Two")
+                        .ready(ready)
+                        .start(start)
+                        .build()));
         assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
         start.countDown();
         await()
             .atMost(Duration.ofSeconds(10))
-            .untilAsserted(
-                () ->
-                    assertThat(waitersBehind(jdbcTemplate, guard.backendPid(), "%household_guard%"))
-                        .isEqualTo(2));
+            .untilAsserted(() ->
+                assertThat(waitersBehind(jdbcTemplate, guard.backendPid(), "%household_guard%"))
+                    .isEqualTo(2));
         guard.release();
 
         assertThat(first.get(20, TimeUnit.SECONDS)).isEqualTo(201);
@@ -775,11 +772,10 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
       assertThat(authSessionRepository.findByAccountId(locked.account().getId()))
           .hasSameSizeAs(sessionIdsBefore)
-          .allSatisfy(
-              session -> {
-                assertThat(sessionIdsBefore).contains(session.getId());
-                assertThat(session.getRevokedAt()).isNotNull();
-              });
+          .allSatisfy(session -> {
+            assertThat(sessionIdsBefore).contains(session.getId());
+            assertThat(session.getRevokedAt()).isNotNull();
+          });
 
       // Refresh authority died with the reset; the Account stays disabled for login.
       mockMvc
@@ -963,12 +959,10 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
     issueInvitation("Invitee@Example.com");
 
     assertThat(invitationRepository.findByPublicId(publicIdOf(first)).orElseThrow())
-        .satisfies(
-            replaced -> {
-              assertThat(replaced.getStatus()).isEqualTo(AccountInvitationStatus.INVALIDATED);
-              assertThat(replaced.getInvalidationReason())
-                  .isEqualTo("replaced by a newer invitation");
-            });
+        .satisfies(replaced -> {
+          assertThat(replaced.getStatus()).isEqualTo(AccountInvitationStatus.INVALIDATED);
+          assertThat(replaced.getInvalidationReason()).isEqualTo("replaced by a newer invitation");
+        });
     assertThat(invitationRepository.findAll())
         .filteredOn(invitation -> invitation.getStatus() == AccountInvitationStatus.PENDING)
         .singleElement()
@@ -1288,84 +1282,81 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
   /** An unlinked Profile managed by the admin, at home and actively visiting one Household. */
   private Profile orphanVisiting(UUID visitedHouseholdId) {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(serverAdmin.household().getId())
-                      .name("Grandpa Joe")
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(serverAdmin.account().getId())
-                  .profileId(profile.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
                   .householdId(serverAdmin.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
+                  .name("Grandpa Joe")
                   .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
-                  .householdId(visitedHouseholdId)
-                  .status(ProfileShareStatus.ACTIVE)
-                  .build());
-          return profile;
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(serverAdmin.account().getId())
+              .profileId(profile.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(serverAdmin.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(visitedHouseholdId)
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return profile;
+    });
   }
 
   private Profile restrictedOrphan() {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.kidProfileBuilder()
-                      .householdId(serverAdmin.household().getId())
-                      .name("Grandpa Joe")
-                      .picture("profile://grandpa-joe")
-                      .pinHash("stored-pin-hash")
-                      .maximumAllowedRatingAge(10)
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(serverAdmin.account().getId())
-                  .profileId(profile.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.kidProfileBuilder()
                   .householdId(serverAdmin.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
+                  .name("Grandpa Joe")
+                  .picture("profile://grandpa-joe")
+                  .pinHash("stored-pin-hash")
+                  .maximumAllowedRatingAge(10)
                   .build());
-          return profile;
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(serverAdmin.account().getId())
+              .profileId(profile.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(serverAdmin.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return profile;
+    });
   }
 
   private UserAccount residentOf(UUID householdId) {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder().householdId(householdId).build());
-          var account =
-              userAccountRepository.saveAndFlush(
-                  AccountFixture.defaultAccountBuilder()
-                      .householdId(householdId)
-                      .householdRole(HouseholdRole.ADMIN)
-                      .personalProfileId(profile.getId())
-                      .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder().householdId(householdId).build());
+      var account =
+          userAccountRepository.saveAndFlush(
+              AccountFixture.defaultAccountBuilder()
                   .householdId(householdId)
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
+                  .householdRole(HouseholdRole.ADMIN)
+                  .personalProfileId(profile.getId())
                   .build());
-          return account;
-        });
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(householdId)
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
+      return account;
+    });
   }
 
   private Movie movieWithFile(Library library) {

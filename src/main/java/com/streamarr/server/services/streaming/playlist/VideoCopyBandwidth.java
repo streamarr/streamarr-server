@@ -252,12 +252,11 @@ public final class VideoCopyBandwidth {
             .divide(BigDecimal.valueOf(Byte.SIZE));
     var estimates =
         playlist.segments().stream()
-            .map(
-                segment ->
-                    new SegmentSize(
-                        bytesPerSecond.multiply(segment.extinfSeconds()),
-                        segment.extinfSeconds(),
-                        BigInteger.ZERO))
+            .map(segment ->
+                new SegmentSize(
+                    bytesPerSecond.multiply(segment.extinfSeconds()),
+                    segment.extinfSeconds(),
+                    BigInteger.ZERO))
             .toList();
     return SegmentCap.isExceededBy(estimates, List.of());
   }
@@ -273,9 +272,8 @@ public final class VideoCopyBandwidth {
 
     return source
         .sourceSnapshot()
-        .map(
-            snapshot ->
-                averageBitRate(BigInteger.valueOf(snapshot.size()), playlist.durationSeconds()))
+        .map(snapshot ->
+            averageBitRate(BigInteger.valueOf(snapshot.size()), playlist.durationSeconds()))
         .orElse(0L);
   }
 
@@ -321,11 +319,10 @@ public final class VideoCopyBandwidth {
       case COPY -> copiedAudioPeak(source, positions, playlist);
       case TRANSCODE ->
           encodedAudioFrames(source, audio)
-              .map(
-                  encoded ->
-                      PeakSegmentBitRate.of(
-                          CopySegmentSizes.encodedAudio(encoded, audio, playlist),
-                          playlist.targetDurationSeconds()));
+              .map(encoded ->
+                  PeakSegmentBitRate.of(
+                      CopySegmentSizes.encodedAudio(encoded, audio, playlist),
+                      playlist.targetDurationSeconds()));
     };
   }
 
@@ -333,11 +330,10 @@ public final class VideoCopyBandwidth {
       MediaProbe source, KeyframePositions positions, CopyMediaPlaylist playlist) {
     return copiedAudio(source)
         .filter(copied -> followsKeyframes(copied, positions))
-        .map(
-            copied ->
-                PeakSegmentBitRate.of(
-                    CopySegmentSizes.copiedAudio(copied, positions, playlist),
-                    playlist.targetDurationSeconds()));
+        .map(copied ->
+            PeakSegmentBitRate.of(
+                CopySegmentSizes.copiedAudio(copied, positions, playlist),
+                playlist.targetDurationSeconds()));
   }
 
   private static Optional<KeyframePositions> keyframePositions(MediaProbe source) {
@@ -414,18 +410,14 @@ public final class VideoCopyBandwidth {
       case NONE -> Optional.of(averageBitRate(videoBytes, durationSeconds));
       case COPY ->
           copiedAudio(source)
-              .map(
-                  copied ->
-                      averageBitRate(
-                          videoBytes.add(trackBytes(copied, segments)), durationSeconds));
+              .map(copied ->
+                  averageBitRate(videoBytes.add(trackBytes(copied, segments)), durationSeconds));
       case TRANSCODE ->
           encodedAudioFrames(source, audio)
               .map(encoded -> encoded.over(durationSeconds, true))
-              .map(
-                  frames ->
-                      averageBitRate(
-                          videoBytes.add(SegmentFraming.trackBytes(segments, frames)),
-                          durationSeconds))
+              .map(frames ->
+                  averageBitRate(
+                      videoBytes.add(SegmentFraming.trackBytes(segments, frames)), durationSeconds))
               .map(bitRate -> saturatedSum(bitRate, audio.countedBitrate()));
     };
   }

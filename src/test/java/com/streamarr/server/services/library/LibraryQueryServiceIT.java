@@ -48,22 +48,20 @@ class LibraryQueryServiceIT extends AbstractIntegrationTest {
   void shouldReturnCommittedStatusWhenAfterCommitCallbackReadsLibraryThatItsTransactionLoaded() {
     var readAfterCommit = new AtomicReference<Optional<Library>>(Optional.empty());
 
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          assertThat(libraryRepository.findById(library.getId()))
-              .map(Library::getStatus)
-              .contains(LibraryStatus.HEALTHY);
-          // A write that bypasses the persistence context leaves its managed copy HEALTHY.
-          jdbcTemplate.update(
-              "update library set status = 'UNHEALTHY' where id = ?", library.getId());
-          TransactionSynchronizationManager.registerSynchronization(
-              new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                  readAfterCommit.set(libraryQueryService.findLatestCommitted(library.getId()));
-                }
-              });
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      assertThat(libraryRepository.findById(library.getId()))
+          .map(Library::getStatus)
+          .contains(LibraryStatus.HEALTHY);
+      // A write that bypasses the persistence context leaves its managed copy HEALTHY.
+      jdbcTemplate.update("update library set status = 'UNHEALTHY' where id = ?", library.getId());
+      TransactionSynchronizationManager.registerSynchronization(
+          new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+              readAfterCommit.set(libraryQueryService.findLatestCommitted(library.getId()));
+            }
+          });
+    });
 
     assertThat(readAfterCommit.get()).map(Library::getStatus).contains(LibraryStatus.UNHEALTHY);
   }

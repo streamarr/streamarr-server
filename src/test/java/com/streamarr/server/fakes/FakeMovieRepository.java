@@ -63,13 +63,11 @@ public class FakeMovieRepository extends FakeJpaRepository<Movie> implements Mov
   public Optional<Movie> findInLibraryByTmdbId(UUID libraryId, String tmdbId) {
     return database.values().stream()
         .filter(movie -> movie.getLibrary() != null && libraryId.equals(movie.getLibrary().getId()))
-        .filter(
-            movie ->
-                movie.getExternalIds().stream()
-                    .anyMatch(
-                        id ->
-                            id.getExternalSourceType() == ExternalSourceType.TMDB
-                                && id.getExternalId().equals(tmdbId)))
+        .filter(movie ->
+            movie.getExternalIds().stream()
+                .anyMatch(id ->
+                    id.getExternalSourceType() == ExternalSourceType.TMDB
+                        && id.getExternalId().equals(tmdbId)))
         .findFirst();
   }
 
@@ -110,10 +108,9 @@ public class FakeMovieRepository extends FakeJpaRepository<Movie> implements Mov
     var contentRatings = filter.getContentRatings();
     if (contentRatings != null && !contentRatings.isEmpty()) {
       stream =
-          stream.filter(
-              m ->
-                  m.getContentRating() != null
-                      && contentRatings.contains(m.getContentRating().value()));
+          stream.filter(m ->
+              m.getContentRating() != null
+                  && contentRatings.contains(m.getContentRating().value()));
     }
 
     var studioIds = filter.getStudioIds();

@@ -99,21 +99,18 @@ class CredentialCodeConsumptionRaceIT extends AbstractIntegrationTest {
           executor.submit(
               () -> attempt(() -> invitationService.accept(acceptCommand(issued.code()))));
       var decline =
-          executor.submit(
-              () ->
-                  attempt(
-                      () ->
-                          invitationService.decline(
-                              InvitationCodeCommand.builder()
-                                  .code(issued.code())
-                                  .ipAddress("192.0.2.30")
-                                  .build())));
+          executor.submit(() ->
+              attempt(() ->
+                  invitationService.decline(
+                      InvitationCodeCommand.builder()
+                          .code(issued.code())
+                          .ipAddress("192.0.2.30")
+                          .build())));
 
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(waitingBehind(lock.backendPid(), "account_invitation")).isEqualTo(2));
+          .untilAsserted(() ->
+              assertThat(waitingBehind(lock.backendPid(), "account_invitation")).isEqualTo(2));
       lock.release();
 
       assertOneWinner(acceptance.get(10, TimeUnit.SECONDS), decline.get(10, TimeUnit.SECONDS));
@@ -138,16 +135,14 @@ class CredentialCodeConsumptionRaceIT extends AbstractIntegrationTest {
           executor.submit(
               () -> attempt(() -> invitationService.accept(acceptCommand(issued.code()))));
       var cancellation =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.cancelAccountInvitation(
-                      authTestSupport.identityOf(identity), invitation.getId()));
+          executor.submit(() ->
+              credentialIssuanceService.cancelAccountInvitation(
+                  authTestSupport.identityOf(identity), invitation.getId()));
 
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(waitingBehind(lock.backendPid(), "account_invitation")).isEqualTo(2));
+          .untilAsserted(() ->
+              assertThat(waitingBehind(lock.backendPid(), "account_invitation")).isEqualTo(2));
       lock.release();
 
       var acceptanceAttempt = acceptance.get(10, TimeUnit.SECONDS);
@@ -188,11 +183,10 @@ class CredentialCodeConsumptionRaceIT extends AbstractIntegrationTest {
 
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () -> {
-                assertThat(waitingBehind(lock.backendPid(), "password_reset_code")).isOne();
-                assertThat(waitingBehind(lock.backendPid(), "user_account")).isOne();
-              });
+          .untilAsserted(() -> {
+            assertThat(waitingBehind(lock.backendPid(), "password_reset_code")).isOne();
+            assertThat(waitingBehind(lock.backendPid(), "user_account")).isOne();
+          });
       lock.release();
 
       assertOneWinner(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
@@ -218,11 +212,10 @@ class CredentialCodeConsumptionRaceIT extends AbstractIntegrationTest {
         .isTrue();
     assertThat(authSessionRepository.findByAccountId(identity.account().getId()))
         .hasSameSizeAs(sessionIdsBefore)
-        .allSatisfy(
-            session -> {
-              assertThat(sessionIdsBefore).contains(session.getId());
-              assertThat(session.getRevokedAt()).isNotNull();
-            });
+        .allSatisfy(session -> {
+          assertThat(sessionIdsBefore).contains(session.getId());
+          assertThat(session.getRevokedAt()).isNotNull();
+        });
   }
 
   @Test
@@ -273,10 +266,9 @@ class CredentialCodeConsumptionRaceIT extends AbstractIntegrationTest {
 
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var accountUpdate =
-          executor.submit(
-              () ->
-                  holdAccountRowAndChangeDisplayName(
-                      identity.account().getId(), rowLocked, releaseRow));
+          executor.submit(() ->
+              holdAccountRowAndChangeDisplayName(
+                  identity.account().getId(), rowLocked, releaseRow));
       var holderPid = rowLocked.get(10, TimeUnit.SECONDS);
 
       var redemption =

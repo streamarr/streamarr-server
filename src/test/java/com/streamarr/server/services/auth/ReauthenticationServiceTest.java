@@ -100,11 +100,10 @@ class ReauthenticationServiceTest {
 
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata()).isEqualTo(passwordMetadata());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata()).isEqualTo(passwordMetadata());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
+        });
   }
 
   @Test
@@ -115,11 +114,10 @@ class ReauthenticationServiceTest {
     assertThat(context.account().getId()).isEqualTo(account.getId());
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata()).isEqualTo(passwordMetadata());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata()).isEqualTo(passwordMetadata());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
+        });
   }
 
   @Test

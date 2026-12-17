@@ -133,10 +133,8 @@ class LanguagePreferenceRepositoryIT extends AbstractIntegrationTest {
     var missing = UUID.randomUUID();
 
     var stored =
-        transactions.execute(
-            _ ->
-                repository.trySetProfilePreferences(
-                    missing, ProfileLanguagePreferences.defaults()));
+        transactions.execute(_ ->
+            repository.trySetProfilePreferences(missing, ProfileLanguagePreferences.defaults()));
 
     assertThat(stored).isFalse();
     assertThat(repository.findProfilePreferences(missing)).isEmpty();
@@ -152,9 +150,8 @@ class LanguagePreferenceRepositoryIT extends AbstractIntegrationTest {
                     Language.EN, Language.FR, Language.DE, Language.ES, Language.IT, Language.JA))
             .build();
 
-    assertThatThrownBy(
-            () ->
-                transactions.execute(_ -> repository.trySetProfilePreferences(viewer.getId(), six)))
+    assertThatThrownBy(() ->
+            transactions.execute(_ -> repository.trySetProfilePreferences(viewer.getId(), six)))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("profile_audio_languages_at_most_five");
   }
@@ -240,10 +237,9 @@ class LanguagePreferenceRepositoryIT extends AbstractIntegrationTest {
     change(viewer, new OverrideScope(TitleKind.EPISODE, episode.getId()), audio(Language.FR));
     change(housemate, new OverrideScope(TitleKind.EPISODE, episode.getId()), audio(Language.DE));
 
-    transactions.executeWithoutResult(
-        _ ->
-            repository.deleteOverride(
-                viewer.getId(), new OverrideScope(TitleKind.EPISODE, episode.getId())));
+    transactions.executeWithoutResult(_ ->
+        repository.deleteOverride(
+            viewer.getId(), new OverrideScope(TitleKind.EPISODE, episode.getId())));
 
     assertThat(overridesOf(viewer)).containsOnlyKeys(series.getId());
     assertThat(overridesOf(housemate)).containsOnlyKeys(episode.getId());
@@ -297,32 +293,27 @@ class LanguagePreferenceRepositoryIT extends AbstractIntegrationTest {
     try (var executor = newExecutorRunningAsTestFixtureActor();
         var observer = dataSource.getConnection()) {
       var first =
-          executor.submit(
-              () ->
-                  transactions.executeWithoutResult(
-                      _ -> {
-                        repository.changeOverride(
-                            viewer.getId(), seriesScope(), audio(Language.JA));
-                        firstPid.set(
-                            dsl.select(DSL.field("pg_backend_pid()", Integer.class))
-                                .fetchSingle()
-                                .value1());
-                        firstWritten.countDown();
-                        awaitLatch(releaseFirst);
-                      }));
+          executor.submit(() ->
+              transactions.executeWithoutResult(_ -> {
+                repository.changeOverride(viewer.getId(), seriesScope(), audio(Language.JA));
+                firstPid.set(
+                    dsl.select(DSL.field("pg_backend_pid()", Integer.class))
+                        .fetchSingle()
+                        .value1());
+                firstWritten.countDown();
+                awaitLatch(releaseFirst);
+              }));
       awaitLatch(firstWritten);
       var second =
-          executor.submit(
-              () ->
-                  transactions.executeWithoutResult(
-                      _ ->
-                          repository.changeOverride(
-                              viewer.getId(),
-                              seriesScope(),
-                              LanguageOverrideChange.builder()
-                                  .subtitleLanguage(
-                                      OverrideFieldChange.replaceWith(Optional.of(Language.EN)))
-                                  .build())));
+          executor.submit(() ->
+              transactions.executeWithoutResult(_ ->
+                  repository.changeOverride(
+                      viewer.getId(),
+                      seriesScope(),
+                      LanguageOverrideChange.builder()
+                          .subtitleLanguage(
+                              OverrideFieldChange.replaceWith(Optional.of(Language.EN)))
+                          .build())));
 
       // The second upsert waits for the first transaction's uncommitted row before it updates it.
       awaitBlockedBackendPid(observer, firstPid.get(), "transactionid");

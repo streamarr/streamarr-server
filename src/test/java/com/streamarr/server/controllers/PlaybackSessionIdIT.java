@@ -83,7 +83,8 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
         }]
         audio: [{codec: AAC, maxChannels: 2, hls: true}]
         selectsAudioTrackInDirectPlay: false
-      }""";
+      }\
+      """;
 
   @LocalServerPort private int port;
 
@@ -212,11 +213,10 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
 
     assertThat(List.of(createdWithoutPs, createdWithPs))
         .hasSize(2)
-        .allSatisfy(
-            created -> {
-              assertThat(created.path("errors").isMissingNode()).as("%s", created).isTrue();
-              assertThat(created.at(CREATED + "/userErrors")).isEmpty();
-            });
+        .allSatisfy(created -> {
+          assertThat(created.path("errors").isMissingNode()).as("%s", created).isTrue();
+          assertThat(created.at(CREATED + "/userErrors")).isEmpty();
+        });
     assertThat(reads).hasSize(3).allSatisfy(read -> assertThat(read).isEqualTo(reads.getFirst()));
     assertThat(reads.getFirst().at("/data/playbackSession/id").asString()).isEqualTo(withPs);
     assertThat(List.of(destroyedWithPs, destroyedWithoutPs))

@@ -143,13 +143,12 @@ class PersonServiceTest {
     var requests = artwork.requests().requests();
     assertThat(requests)
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.artwork().targetId()).isEqualTo(existing.getId());
-              assertThat(request.artwork().targetType()).isEqualTo(ImageEntityType.PERSON);
-              assertThat(request.artwork().sources()).containsExactly(expectedImageSource);
-              assertThat(request.refreshMode()).isEqualTo(ImageRefreshMode.PRESERVE);
-            });
+        .satisfies(request -> {
+          assertThat(request.artwork().targetId()).isEqualTo(existing.getId());
+          assertThat(request.artwork().targetType()).isEqualTo(ImageEntityType.PERSON);
+          assertThat(request.artwork().sources()).containsExactly(expectedImageSource);
+          assertThat(request.refreshMode()).isEqualTo(ImageRefreshMode.PRESERVE);
+        });
   }
 
   @Test
@@ -188,10 +187,8 @@ class PersonServiceTest {
 
     var emptyImageSources = Map.<String, List<ImageSource>>of();
 
-    assertThatThrownBy(
-            () ->
-                personService.getOrCreatePersons(
-                    persons, emptyImageSources, ImageRefreshMode.PRESERVE))
+    assertThatThrownBy(() ->
+            personService.getOrCreatePersons(persons, emptyImageSources, ImageRefreshMode.PRESERVE))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -206,9 +203,8 @@ class PersonServiceTest {
         Map.<String, List<ImageSource>>of(
             "actor-1", List.of(new TmdbImageSource(ImageType.PROFILE, "/valid.jpg")));
 
-    assertThatThrownBy(
-            () ->
-                personService.getOrCreatePersons(persons, imageSources, ImageRefreshMode.PRESERVE))
+    assertThatThrownBy(() ->
+            personService.getOrCreatePersons(persons, imageSources, ImageRefreshMode.PRESERVE))
         .isInstanceOf(IllegalArgumentException.class);
     assertThat(personRepository.count()).isZero();
     assertThat(artwork.requests().requests()).isEmpty();

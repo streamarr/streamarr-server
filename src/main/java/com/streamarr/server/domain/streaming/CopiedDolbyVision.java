@@ -149,10 +149,8 @@ sealed interface CopiedDolbyVision {
     }
 
     return copy.decodedSize()
-        .flatMap(
-            size ->
-                copy.maximumFrameRate()
-                    .map(rate -> DolbyVisionLevelTable.lowestLevelFor(size, rate)))
+        .flatMap(size ->
+            copy.maximumFrameRate().map(rate -> DolbyVisionLevelTable.lowestLevelFor(size, rate)))
         .orElse(OptionalInt.empty());
   }
 

@@ -113,24 +113,22 @@ public class AuthTestSupport {
    * Deleting either identity deletes the whole Household.
    */
   public TestIdentity createHouseholdMemberIdentity(TestIdentity householdOf) {
-    return transactionTemplate.execute(
-        _ ->
-            saveIdentityIn(
-                householdOf.household(), account -> account.householdRole(HouseholdRole.MEMBER)));
+    return transactionTemplate.execute(_ ->
+        saveIdentityIn(
+            householdOf.household(), account -> account.householdRole(HouseholdRole.MEMBER)));
   }
 
   /** The same Account and Profile signed in once more, as on a second device: a new session. */
   public TestIdentity signInAgain(TestIdentity identity) {
     var issued =
-        transactionTemplate.execute(
-            _ ->
-                refreshTokenService.createSession(
-                    CreateAuthSessionCommand.builder()
-                        .accountId(identity.account().getId())
-                        .deviceName("auth-test-support-second-sign-in")
-                        .contextHouseholdId(identity.household().getId())
-                        .selectedProfileId(identity.profile().getId())
-                        .build()));
+        transactionTemplate.execute(_ ->
+            refreshTokenService.createSession(
+                CreateAuthSessionCommand.builder()
+                    .accountId(identity.account().getId())
+                    .deviceName("auth-test-support-second-sign-in")
+                    .contextHouseholdId(identity.household().getId())
+                    .selectedProfileId(identity.profile().getId())
+                    .build()));
     return identity.toBuilder()
         .session(issued.session())
         .rawRefreshToken(issued.rawToken())
@@ -146,32 +144,31 @@ public class AuthTestSupport {
    * session, customized by the caller. Deleting it again goes through {@link #deleteAccount}.
    */
   public UserAccount createAccount(UnaryOperator<UserAccount.UserAccountBuilder<?, ?>> customize) {
-    return transactionTemplate.execute(
-        _ -> {
-          var household =
-              householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
-          var account =
-              userAccountRepository.saveAndFlush(
-                  customize
-                      .apply(
-                          AccountFixture.defaultAccountBuilder()
-                              .householdId(household.getId())
-                              .householdRole(HouseholdRole.ADMIN)
-                              .personalProfileId(profile.getId())
-                              .passwordHash(passwordEncoder.encode(password)))
-                      .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
-                  .householdId(household.getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
+    return transactionTemplate.execute(_ -> {
+      var household =
+          householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
+      var account =
+          userAccountRepository.saveAndFlush(
+              customize
+                  .apply(
+                      AccountFixture.defaultAccountBuilder()
+                          .householdId(household.getId())
+                          .householdRole(HouseholdRole.ADMIN)
+                          .personalProfileId(profile.getId())
+                          .passwordHash(passwordEncoder.encode(password)))
                   .build());
-          return account;
-        });
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(household.getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
+      return account;
+    });
   }
 
   public UserAccount createAccount() {
@@ -184,29 +181,24 @@ public class AuthTestSupport {
    * Foreign key cascades delete manager relationships, shares, and coordination rows.
    */
   public void deleteAccount(UUID accountId) {
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            userAccountRepository
-                .findById(accountId)
-                .ifPresent(
-                    account -> {
-                      var householdId = account.getHouseholdId();
-                      userAccountRepository.deleteAll(
-                          userAccountRepository.findByHouseholdId(householdId));
-                      userAccountRepository.flush();
-                      profileRepository.deleteAll(profileRepository.findByHouseholdId(householdId));
-                      profileRepository.flush();
-                      householdRepository.deleteById(householdId);
-                    }));
+    transactionTemplate.executeWithoutResult(_ ->
+        userAccountRepository
+            .findById(accountId)
+            .ifPresent(account -> {
+              var householdId = account.getHouseholdId();
+              userAccountRepository.deleteAll(userAccountRepository.findByHouseholdId(householdId));
+              userAccountRepository.flush();
+              profileRepository.deleteAll(profileRepository.findByHouseholdId(householdId));
+              profileRepository.flush();
+              householdRepository.deleteById(householdId);
+            }));
   }
 
   private TestIdentity createIdentity(boolean serverAdmin) {
-    return transactionTemplate.execute(
-        _ ->
-            saveIdentityIn(
-                householdRepository.saveAndFlush(
-                    HouseholdFixture.defaultHouseholdBuilder().build()),
-                account -> account.serverAdmin(serverAdmin).householdRole(HouseholdRole.ADMIN)));
+    return transactionTemplate.execute(_ ->
+        saveIdentityIn(
+            householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build()),
+            account -> account.serverAdmin(serverAdmin).householdRole(HouseholdRole.ADMIN)));
   }
 
   // Saves a Personal Profile, its structural share, an Account and a session in the household, in

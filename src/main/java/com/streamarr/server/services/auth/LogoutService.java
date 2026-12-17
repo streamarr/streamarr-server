@@ -18,12 +18,11 @@ public class LogoutService {
     refreshTokenService
         .logout(rawRefreshToken)
         .filter(LoggedOutSession::deviceBound)
-        .ifPresent(
-            session ->
-                deviceRegistrationLifecycle.revoke(
-                    session.registrationId().orElseThrow(),
-                    session.accountId(),
-                    "device signed out",
-                    clock.instant()));
+        .ifPresent(session ->
+            deviceRegistrationLifecycle.revoke(
+                session.registrationId().orElseThrow(),
+                session.accountId(),
+                "device signed out",
+                clock.instant()));
   }
 }

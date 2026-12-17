@@ -159,19 +159,18 @@ final class WorkerCapacityMeters {
 
   private List<Meter> missingEncoderGauges(UUID workerId, Session session) {
     return EncodeCodecProfile.codecFamilyNames().stream()
-        .<Meter>map(
-            codecFamily ->
-                Gauge.builder(
-                        MISSING_ENCODER_METRIC,
-                        session,
-                        reported -> isMissingEncoder(workerId, reported, codecFamily) ? 1 : 0)
-                    .description(
-                        "1 while the worker has no worker-verified encoder for a codec family that"
-                            + " the server encodes, otherwise 0")
-                    .tag(WORKER_TAG, workerId.toString())
-                    .tag("codec_family", codecFamily)
-                    .strongReference(true)
-                    .register(meterRegistry))
+        .<Meter>map(codecFamily ->
+            Gauge.builder(
+                    MISSING_ENCODER_METRIC,
+                    session,
+                    reported -> isMissingEncoder(workerId, reported, codecFamily) ? 1 : 0)
+                .description(
+                    "1 while the worker has no worker-verified encoder for a codec family that"
+                        + " the server encodes, otherwise 0")
+                .tag(WORKER_TAG, workerId.toString())
+                .tag("codec_family", codecFamily)
+                .strongReference(true)
+                .register(meterRegistry))
         .toList();
   }
 

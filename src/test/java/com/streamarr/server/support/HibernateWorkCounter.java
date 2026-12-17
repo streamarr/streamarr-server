@@ -47,9 +47,8 @@ public final class HibernateWorkCounter implements StatementInspector, PostLoadE
   public void onPostLoad(PostLoadEvent event) {
     var entityType = event.getPersister().getMappedClass();
     tallyOfThisThread()
-        .ifPresent(
-            tally ->
-                tally.loadedEntities.computeIfAbsent(entityType, _ -> new LongAdder()).increment());
+        .ifPresent(tally ->
+            tally.loadedEntities.computeIfAbsent(entityType, _ -> new LongAdder()).increment());
   }
 
   private Optional<Tally> tallyOfThisThread() {

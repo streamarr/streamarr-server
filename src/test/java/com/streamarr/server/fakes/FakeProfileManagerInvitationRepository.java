@@ -126,23 +126,21 @@ public class FakeProfileManagerInvitationRepository
         .filter(invitation -> invitation.getStatus() == ProfileManagerInvitationStatus.PENDING)
         .filter(scope)
         .filter(invitation -> invitation.statusAt(now) == ProfileManagerInvitationStatus.EXPIRED)
-        .forEach(
-            invitation -> {
-              invitation.setStatus(ProfileManagerInvitationStatus.EXPIRED);
-              invitation.setDecidedAt(now);
-            });
+        .forEach(invitation -> {
+          invitation.setStatus(ProfileManagerInvitationStatus.EXPIRED);
+          invitation.setDecidedAt(now);
+        });
     var pending =
         database.values().stream()
             .filter(scope)
             .filter(
                 invitation -> invitation.statusAt(now) == ProfileManagerInvitationStatus.PENDING)
             .toList();
-    pending.forEach(
-        invitation -> {
-          invitation.setStatus(ProfileManagerInvitationStatus.INVALIDATED);
-          invitation.setInvalidationReason(reason);
-          invitation.setDecidedAt(now);
-        });
+    pending.forEach(invitation -> {
+      invitation.setStatus(ProfileManagerInvitationStatus.INVALIDATED);
+      invitation.setInvalidationReason(reason);
+      invitation.setDecidedAt(now);
+    });
     return pending.size();
   }
 }

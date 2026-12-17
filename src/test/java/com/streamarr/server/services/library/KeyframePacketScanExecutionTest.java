@@ -124,12 +124,11 @@ class KeyframePacketScanExecutionTest {
     assertThat(result).isEqualTo(new KeyframePacketScanResult.Completed());
     assertThat(scanRequests)
         .singleElement()
-        .satisfies(
-            scan -> {
-              assertThat(scan.sourcePath()).isEqualTo(source);
-              assertThat(scan.probeVersion()).isEqualTo(ProbeVersion.CURRENT);
-              assertThat(scan.attemptId()).isNotNull();
-            });
+        .satisfies(scan -> {
+          assertThat(scan.sourcePath()).isEqualTo(source);
+          assertThat(scan.probeVersion()).isEqualTo(ProbeVersion.CURRENT);
+          assertThat(scan.attemptId()).isNotNull();
+        });
     assertThat(storedKeyframes()).isEqualTo(known());
   }
 
@@ -486,11 +485,10 @@ class KeyframePacketScanExecutionTest {
       executionBuilderWithoutPublication() {
     return KeyframePacketScanExecution.builder()
         .reader(new PersistedProbeReader(outcomes))
-        .scanner(
-            request -> {
-              scanRequests.add(request);
-              return scanner.scanKeyframePackets(request);
-            })
+        .scanner(request -> {
+          scanRequests.add(request);
+          return scanner.scanKeyframePackets(request);
+        })
         .fileSystem(FileSystems.getDefault())
         .outcomes(outcomes)
         .meterRegistry(meterRegistry);

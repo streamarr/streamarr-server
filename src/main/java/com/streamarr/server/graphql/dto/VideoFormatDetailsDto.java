@@ -45,18 +45,16 @@ public record VideoFormatDetailsDto(
         .masteringDisplay(
             details
                 .masteringDisplay()
-                .map(
-                    display ->
-                        new MasteringDisplayDto(
-                            display.minLuminance() / 10_000.0, display.maxLuminance() / 10_000.0))
+                .map(display ->
+                    new MasteringDisplayDto(
+                        display.minLuminance() / 10_000.0, display.maxLuminance() / 10_000.0))
                 .orElse(null))
         .contentLightLevel(
             details
                 .contentLightLevel()
-                .map(
-                    light ->
-                        new ContentLightLevelDto(
-                            light.maxContentLightLevel(), light.maxFrameAverageLightLevel()))
+                .map(light ->
+                    new ContentLightLevelDto(
+                        light.maxContentLightLevel(), light.maxFrameAverageLightLevel()))
                 .orElse(null))
         .bitstreamRewrites(details.bitstreamRewrites().stream().map(Enum::name).toList())
         .build();

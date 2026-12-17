@@ -189,12 +189,11 @@ public final class Fmp4Fixture {
    */
   public static List<List<SeiMessage>> sampleSeiMessages(byte[] initialization, byte[] media) {
     return sampleNalUnits(initialization, media).stream()
-        .map(
-            units ->
-                units.stream()
-                    .filter(unit -> SEI_TYPES.contains(nalUnitType(unit)))
-                    .flatMap(unit -> seiMessagesOf(unit).stream())
-                    .toList())
+        .map(units ->
+            units.stream()
+                .filter(unit -> SEI_TYPES.contains(nalUnitType(unit)))
+                .flatMap(unit -> seiMessagesOf(unit).stream())
+                .toList())
         .toList();
   }
 
@@ -226,12 +225,11 @@ public final class Fmp4Fixture {
     var hex = HexFormat.of().withUpperCase();
     var avc = isAvc(videoSampleEntry(initialization));
     return sampleNalUnits(initialization, media).stream()
-        .map(
-            units ->
-                units.stream()
-                    .filter(unit -> nalUnitType(unit, avc) == type)
-                    .map(hex::formatHex)
-                    .toList())
+        .map(units ->
+            units.stream()
+                .filter(unit -> nalUnitType(unit, avc) == type)
+                .map(hex::formatHex)
+                .toList())
         .toList();
   }
 

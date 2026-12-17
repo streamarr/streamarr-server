@@ -117,11 +117,10 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
 
               var activation =
                   held.executor()
-                      .submit(
-                          () -> {
-                            accept(host, shareId);
-                            return null;
-                          });
+                      .submit(() -> {
+                        accept(host, shareId);
+                        return null;
+                      });
               awaitWaitingOn(
                   WAITING_COMMIT, "Kid share activation should wait behind the selection's guard");
 
@@ -164,25 +163,23 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
 
               var end =
                   held.executor()
-                      .submit(
-                          () ->
-                              graphql(
-                                      hostBearer,
-                                      """
-                                      mutation { endProfileShare(input: {shareId: "%s"}) {
-                                        share { status } userErrors { __typename } } }
-                                      """
-                                          .formatted(shareId))
-                                  .andExpect(status().isOk())
-                                  .andReturn()
-                                  .getResponse()
-                                  .getContentAsString());
+                      .submit(() ->
+                          graphql(
+                                  hostBearer,
+                                  """
+                                  mutation { endProfileShare(input: {shareId: "%s"}) {
+                                    share { status } userErrors { __typename } } }
+                                  """
+                                      .formatted(shareId))
+                              .andExpect(status().isOk())
+                              .andReturn()
+                              .getResponse()
+                              .getContentAsString());
               await()
                   .atMost(BOUND)
-                  .until(
-                      () ->
-                          waitingOn(WAITING_PROFILE_LOCK) >= 1
-                              || waitingOn(WAITING_SHARE_TRANSITION) >= 1);
+                  .until(() ->
+                      waitingOn(WAITING_PROFILE_LOCK) >= 1
+                          || waitingOn(WAITING_SHARE_TRANSITION) >= 1);
 
               held.release().run();
               var selectionStatus = outcomeOf(selection, "selection after release");
@@ -232,37 +229,35 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
               held -> {
                 var acceptance =
                     held.executor()
-                        .submit(
-                            () ->
-                                graphql(
-                                        hostBearer,
-                                        """
-                                        mutation { acceptProfileShare(input: {shareId: "%s"}) {
-                                          share { status } userErrors { __typename } } }
-                                        """
-                                            .formatted(shareId))
-                                    .andExpect(status().isOk())
-                                    .andReturn()
-                                    .getResponse()
-                                    .getContentAsString());
+                        .submit(() ->
+                            graphql(
+                                    hostBearer,
+                                    """
+                                    mutation { acceptProfileShare(input: {shareId: "%s"}) {
+                                      share { status } userErrors { __typename } } }
+                                    """
+                                        .formatted(shareId))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString());
                 awaitWaitingOn(
                     WAITING_SHARE_TRANSITION, "acceptance should wait on the share transition");
 
                 var disablement =
                     held.executor()
-                        .submit(
-                            () ->
-                                graphql(
-                                        disablerBearer,
-                                        """
-                                        mutation { disableAccount(input: {accountId: "%s"}) {
-                                          account { enabled } userErrors { __typename } } }
-                                        """
-                                            .formatted(offerer.account().getId()))
-                                    .andExpect(status().isOk())
-                                    .andReturn()
-                                    .getResponse()
-                                    .getContentAsString());
+                        .submit(() ->
+                            graphql(
+                                    disablerBearer,
+                                    """
+                                    mutation { disableAccount(input: {accountId: "%s"}) {
+                                      account { enabled } userErrors { __typename } } }
+                                    """
+                                        .formatted(offerer.account().getId()))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString());
                 var revokedBeforeRelease = completedWithin(disablement, Duration.ofSeconds(2));
                 if (revokedBeforeRelease) {
                   assertThat(
@@ -331,34 +326,31 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
             held -> {
               var end =
                   held.executor()
-                      .submit(
-                          () ->
-                              graphql(
-                                      hostBearer,
-                                      """
-                                      mutation { endProfileShare(input: {shareId: "%s"}) {
-                                        share { status } userErrors { __typename } } }
-                                      """
-                                          .formatted(shareId))
-                                  .andExpect(status().isOk())
-                                  .andReturn()
-                                  .getResponse()
-                                  .getContentAsString());
+                      .submit(() ->
+                          graphql(
+                                  hostBearer,
+                                  """
+                                  mutation { endProfileShare(input: {shareId: "%s"}) {
+                                    share { status } userErrors { __typename } } }
+                                  """
+                                      .formatted(shareId))
+                              .andExpect(status().isOk())
+                              .andReturn()
+                              .getResponse()
+                              .getContentAsString());
               awaitWaitingOn(
                   WAITING_SHARE_TRANSITION,
                   "share termination should wait after its authorization decision");
 
               var removal =
                   held.executor()
-                      .submit(
-                          () -> {
-                            transactionTemplate.executeWithoutResult(
-                                _ -> {
-                                  profileManagerRepository.deleteById(manager.getId());
-                                  profileManagerRepository.flush();
-                                });
-                            return null;
-                          });
+                      .submit(() -> {
+                        transactionTemplate.executeWithoutResult(_ -> {
+                          profileManagerRepository.deleteById(manager.getId());
+                          profileManagerRepository.flush();
+                        });
+                        return null;
+                      });
               var removedBeforeRelease = completedWithin(removal, Duration.ofSeconds(2));
 
               held.release().run();
@@ -401,21 +393,20 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
 
   /** An unlinked Adult Profile the owner solely manages, with no share at all. */
   private Profile unsharedManagedProfile() {
-    return transactionTemplate.execute(
-        _ -> {
-          var orphan =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(owner.household().getId())
-                      .kind(ProfileKind.ADULT)
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(owner.account().getId())
-                  .profileId(orphan.getId())
+    return transactionTemplate.execute(_ -> {
+      var orphan =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
+                  .householdId(owner.household().getId())
+                  .kind(ProfileKind.ADULT)
                   .build());
-          return orphan;
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(owner.account().getId())
+              .profileId(orphan.getId())
+              .build());
+      return orphan;
+    });
   }
 
   private <T> T whileRowLocked(String lockStatement, UUID rowId, RaceBody<T> body)
@@ -424,11 +415,10 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
     var releaseRow = new CountDownLatch(1);
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var blocker =
-          executor.submit(
-              () -> {
-                holdRowLock(lockStatement, rowId, rowLocked, releaseRow);
-                return null;
-              });
+          executor.submit(() -> {
+            holdRowLock(lockStatement, rowId, rowLocked, releaseRow);
+            return null;
+          });
       try {
         assertThat(rowLocked.await(BOUND.toSeconds(), TimeUnit.SECONDS))
             .as("row should be locked before racing")
@@ -547,68 +537,61 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
 
   /** An unlinked Adult Profile the owner solely manages, available at home. */
   private Profile managedOrphan() {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile = unsharedManagedProfile();
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
-                  .householdId(owner.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .build());
-          return profile;
-        });
+    return transactionTemplate.execute(_ -> {
+      var profile = unsharedManagedProfile();
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(owner.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return profile;
+    });
   }
 
   private Profile managedKid() {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.kidProfileBuilder()
-                      .householdId(owner.household().getId())
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(owner.account().getId())
-                  .profileId(profile.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
-                  .householdId(owner.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .build());
-          return profile;
-        });
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.kidProfileBuilder().householdId(owner.household().getId()).build());
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(owner.account().getId())
+              .profileId(profile.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(owner.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return profile;
+    });
   }
 
   private void makeHostMemberWithReplacementAdmin() {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var replacementProfile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(host.household().getId())
-                      .build());
-          userAccountRepository.saveAndFlush(
-              AccountFixture.defaultAccountBuilder()
-                  .householdId(host.household().getId())
-                  .householdRole(HouseholdRole.ADMIN)
-                  .personalProfileId(replacementProfile.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(replacementProfile.getId())
-                  .householdId(host.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
-                  .build());
+    transactionTemplate.executeWithoutResult(_ -> {
+      var replacementProfile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder().householdId(host.household().getId()).build());
+      userAccountRepository.saveAndFlush(
+          AccountFixture.defaultAccountBuilder()
+              .householdId(host.household().getId())
+              .householdRole(HouseholdRole.ADMIN)
+              .personalProfileId(replacementProfile.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(replacementProfile.getId())
+              .householdId(host.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
 
-          var liveHost = userAccountRepository.findById(host.account().getId()).orElseThrow();
-          liveHost.setHouseholdRole(HouseholdRole.MEMBER);
-          userAccountRepository.saveAndFlush(liveHost);
-        });
+      var liveHost = userAccountRepository.findById(host.account().getId()).orElseThrow();
+      liveHost.setHouseholdRole(HouseholdRole.MEMBER);
+      userAccountRepository.saveAndFlush(liveHost);
+    });
   }
 
   private ResultActions graphql(String bearer, String query) throws Exception {

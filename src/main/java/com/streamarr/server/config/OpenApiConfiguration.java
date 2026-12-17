@@ -79,10 +79,9 @@ public class OpenApiConfiguration {
     return openApi ->
         openApi
             .getPaths()
-            .forEach(
-                (path, item) ->
-                    item.readOperations()
-                        .forEach(operation -> operation.setSecurity(securityRequirements(path))));
+            .forEach((path, item) ->
+                item.readOperations()
+                    .forEach(operation -> operation.setSecurity(securityRequirements(path))));
   }
 
   private static List<SecurityRequirement> securityRequirements(String path) {

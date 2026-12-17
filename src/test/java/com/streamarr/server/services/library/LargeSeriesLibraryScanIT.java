@@ -247,15 +247,15 @@ class LargeSeriesLibraryScanIT extends AbstractScanningIntegrationTest {
     var tmdbId = FIRST_TMDB_ID + index;
     var cast =
         IntStream.range(0, CREDITS_PER_SHOW)
-            .mapToObj(
-                order ->
-                    """
-            {"id": %d, "name": "Performer %d", "character": "Role %d", "order": %d}"""
-                        .formatted(
-                            FIRST_PERSON_ID + index * CREDITS_PER_SHOW + order,
-                            index * CREDITS_PER_SHOW + order,
-                            order,
-                            order))
+            .mapToObj(order ->
+                """
+                {"id": %d, "name": "Performer %d", "character": "Role %d", "order": %d}\
+                """
+                    .formatted(
+                        FIRST_PERSON_ID + index * CREDITS_PER_SHOW + order,
+                        index * CREDITS_PER_SHOW + order,
+                        order,
+                        order))
             .collect(Collectors.joining(","));
     stubJson(
         get(urlPathEqualTo("/tv/" + tmdbId))
@@ -280,14 +280,13 @@ class LargeSeriesLibraryScanIT extends AbstractScanningIntegrationTest {
   private void stubSeason(int tmdbId, int season) {
     var episodes =
         IntStream.rangeClosed(1, EPISODES_PER_SEASON)
-            .mapToObj(
-                episode ->
-                    """
-            {"id": %d, "episode_number": %d, "season_number": %d, "name": "Episode %d",
-             "overview": "An episode in a large library.", "air_date": "2001-01-01",
-             "runtime": 45, "still_path": "/large-episode-still.jpg"}
-            """
-                        .formatted(tmdbId * 100 + season * 10 + episode, episode, season, episode))
+            .mapToObj(episode ->
+                """
+                {"id": %d, "episode_number": %d, "season_number": %d, "name": "Episode %d",
+                 "overview": "An episode in a large library.", "air_date": "2001-01-01",
+                 "runtime": 45, "still_path": "/large-episode-still.jpg"}
+                """
+                    .formatted(tmdbId * 100 + season * 10 + episode, episode, season, episode))
             .collect(Collectors.joining(","));
     stubJson(
         get(urlPathEqualTo("/tv/" + tmdbId + "/season/" + season)),

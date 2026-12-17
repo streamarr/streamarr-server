@@ -85,9 +85,8 @@ class SegmentFolderLeftoversTest {
     assertThat(fileInThatDirectory).exists();
     assertThat(fileNamedLikeAnUpload).exists();
     assertThat(segmentFolder)
-        .isDirectoryNotContaining(
-            entry ->
-                !entry.equals(directoryNamedLikeASession) && !entry.equals(fileNamedLikeAnUpload));
+        .isDirectoryNotContaining(entry ->
+            !entry.equals(directoryNamedLikeASession) && !entry.equals(fileNamedLikeAnUpload));
   }
 
   // A process that ends between creating the mark and writing it leaves an empty mark.

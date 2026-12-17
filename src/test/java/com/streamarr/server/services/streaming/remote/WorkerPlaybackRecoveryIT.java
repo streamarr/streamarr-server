@@ -517,12 +517,11 @@ class WorkerPlaybackRecoveryIT {
     }
 
     private <T> void listen(Class<T> type, Consumer<T> listener) {
-      listeners.add(
-          event -> {
-            if (type.isInstance(event)) {
-              listener.accept(type.cast(event));
-            }
-          });
+      listeners.add(event -> {
+        if (type.isInstance(event)) {
+          listener.accept(type.cast(event));
+        }
+      });
     }
 
     private <T> BlockingQueue<T> collect(Class<T> type) {

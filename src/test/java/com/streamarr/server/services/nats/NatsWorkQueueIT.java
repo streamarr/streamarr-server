@@ -119,13 +119,12 @@ class NatsWorkQueueIT {
 
       await()
           .atMost(BOUND)
-          .until(
-              () ->
-                  management
-                          .getStreamInfo(ReportingLibraryWatcher.STREAM)
-                          .getConfiguration()
-                          .getMaxMsgsPerSubject()
-                      == 1);
+          .until(() ->
+              management
+                      .getStreamInfo(ReportingLibraryWatcher.STREAM)
+                      .getConfiguration()
+                      .getMaxMsgsPerSubject()
+                  == 1);
     }
   }
 
@@ -281,9 +280,8 @@ class NatsWorkQueueIT {
   // The NATS client runs each dispatcher on a thread of its own until the dispatcher closes.
   private static long threadsRunning(Class<?> code) {
     return Thread.getAllStackTraces().values().stream()
-        .filter(
-            stack ->
-                Arrays.stream(stack).anyMatch(frame -> frame.getClassName().equals(code.getName())))
+        .filter(stack ->
+            Arrays.stream(stack).anyMatch(frame -> frame.getClassName().equals(code.getName())))
         .count();
   }
 

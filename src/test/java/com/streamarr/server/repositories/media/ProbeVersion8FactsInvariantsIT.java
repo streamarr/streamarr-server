@@ -95,10 +95,9 @@ class ProbeVersion8FactsInvariantsIT extends AbstractIntegrationTest {
   void shouldRefuseAStoredRowWhenItsProbeVersion8FactBreaksAnInvariant(BrokenFact broken) {
     var mediaFileId = publishDolbyVisionOutcome();
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> broken.update().apply(dsl, mediaFileId).execute()))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(
+                _ -> broken.update().apply(dsl, mediaFileId).execute()))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo(broken.constraint());
@@ -121,9 +120,8 @@ class ProbeVersion8FactsInvariantsIT extends AbstractIntegrationTest {
     assertThat(validated)
         .containsExactlyInAnyOrderElementsOf(
             V121_CONSTRAINTS.stream()
-                .map(
-                    constraint ->
-                        List.<Object>of(constraint, MEDIA_FILE_STREAM_INFO.getName(), false))
+                .map(constraint ->
+                    List.<Object>of(constraint, MEDIA_FILE_STREAM_INFO.getName(), false))
                 .toList());
   }
 
@@ -147,14 +145,13 @@ class ProbeVersion8FactsInvariantsIT extends AbstractIntegrationTest {
         BrokenFact.builder()
             .description("a maximum frame rate on an audio stream")
             .constraint("maximum_frame_rate_requires_video_stream")
-            .update(
-                (context, mediaFileId) ->
-                    context
-                        .update(MEDIA_FILE_STREAM_INFO)
-                        .set(MEDIA_FILE_STREAM_INFO.MAXIMUM_FRAME_RATE_NUMERATOR, DSL.val(60))
-                        .set(MEDIA_FILE_STREAM_INFO.MAXIMUM_FRAME_RATE_DENOMINATOR, DSL.val(1))
-                        .where(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(mediaFileId))
-                        .and(MEDIA_FILE_STREAM_INFO.STREAM_INDEX.eq(AUDIO)))
+            .update((context, mediaFileId) ->
+                context
+                    .update(MEDIA_FILE_STREAM_INFO)
+                    .set(MEDIA_FILE_STREAM_INFO.MAXIMUM_FRAME_RATE_NUMERATOR, DSL.val(60))
+                    .set(MEDIA_FILE_STREAM_INFO.MAXIMUM_FRAME_RATE_DENOMINATOR, DSL.val(1))
+                    .where(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(mediaFileId))
+                    .and(MEDIA_FILE_STREAM_INFO.STREAM_INDEX.eq(AUDIO)))
             .build(),
         BrokenFact.builder()
             .description("an unspecified enhancement layer, which the server stores as NULL")
@@ -184,14 +181,13 @@ class ProbeVersion8FactsInvariantsIT extends AbstractIntegrationTest {
         BrokenFact.builder()
             .description("level 6 values on a stream without Dolby Vision")
             .constraint("rpu_facts_require_dolby_vision")
-            .update(
-                (context, mediaFileId) ->
-                    context
-                        .update(MEDIA_FILE_STREAM_INFO)
-                        .set(MEDIA_FILE_STREAM_INFO.RPU_MAX_CONTENT_LIGHT_LEVEL, DSL.val(1_000))
-                        .set(MEDIA_FILE_STREAM_INFO.RPU_MAX_FRAME_AVERAGE_LIGHT_LEVEL, DSL.val(400))
-                        .where(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(mediaFileId))
-                        .and(MEDIA_FILE_STREAM_INFO.STREAM_INDEX.eq(AUDIO)))
+            .update((context, mediaFileId) ->
+                context
+                    .update(MEDIA_FILE_STREAM_INFO)
+                    .set(MEDIA_FILE_STREAM_INFO.RPU_MAX_CONTENT_LIGHT_LEVEL, DSL.val(1_000))
+                    .set(MEDIA_FILE_STREAM_INFO.RPU_MAX_FRAME_AVERAGE_LIGHT_LEVEL, DSL.val(400))
+                    .where(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(mediaFileId))
+                    .and(MEDIA_FILE_STREAM_INFO.STREAM_INDEX.eq(AUDIO)))
             .build());
   }
 

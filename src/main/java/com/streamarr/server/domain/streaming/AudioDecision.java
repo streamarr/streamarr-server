@@ -98,11 +98,10 @@ public record AudioDecision(
    */
   public OptionalLong largestLosslessFrameBytes() {
     return writtenSamples.stream()
-        .mapToLong(
-            samples ->
-                ALAC.equals(codec)
-                    ? samples.largestAlacFrameBytes(channels)
-                    : samples.largestFlacFrameBytes(channels))
+        .mapToLong(samples ->
+            ALAC.equals(codec)
+                ? samples.largestAlacFrameBytes(channels)
+                : samples.largestFlacFrameBytes(channels))
         .findFirst();
   }
 

@@ -143,26 +143,25 @@ public class ProbeExecution {
             .outcome(outcome)
             .build();
     new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            _ -> {
-              if (!outcomes.publish(publication)) {
-                return;
-              }
+        .executeWithoutResult(_ -> {
+          if (!outcomes.publish(publication)) {
+            return;
+          }
 
-              if (outcome.needsKeyframePacketScan()) {
-                packetScans.request(
-                    KeyframePacketScanTaskRequest.builder()
-                        .mediaFileId(request.mediaFileId())
-                        .filepathUri(request.filepathUri())
-                        .snapshot(observed)
-                        .probeVersion(request.probeVersion())
-                        .build());
-              }
+          if (outcome.needsKeyframePacketScan()) {
+            packetScans.request(
+                KeyframePacketScanTaskRequest.builder()
+                    .mediaFileId(request.mediaFileId())
+                    .filepathUri(request.filepathUri())
+                    .snapshot(observed)
+                    .probeVersion(request.probeVersion())
+                    .build());
+          }
 
-              bitrateScans.requestIfNeeded(request.mediaFileId(), request.filepathUri());
-              eventPublisher.publishEvent(
-                  new ProbeOutcomeStoredEvent(request.mediaFileId(), request.filepathUri()));
-            });
+          bitrateScans.requestIfNeeded(request.mediaFileId(), request.filepathUri());
+          eventPublisher.publishEvent(
+              new ProbeOutcomeStoredEvent(request.mediaFileId(), request.filepathUri()));
+        });
   }
 
   private static Optional<SourceFileSnapshot> snapshot(Path path) {

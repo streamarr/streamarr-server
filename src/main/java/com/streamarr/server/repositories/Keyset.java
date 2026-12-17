@@ -78,9 +78,8 @@ public record Keyset<V>(@NonNull Field<V> sortValue, @NonNull Field<UUID> itemId
   public <K> List<Select<Record>> rowsBeyondEach(
       DSLContext dsl, Table<?> table, Field<K> scope, Map<K, Seek> seeks) {
     var byShape = new LinkedHashMap<SeekShape, Map<K, Seek>>();
-    seeks.forEach(
-        (key, seek) ->
-            byShape.computeIfAbsent(SeekShape.of(seek), _ -> new LinkedHashMap<>()).put(key, seek));
+    seeks.forEach((key, seek) ->
+        byShape.computeIfAbsent(SeekShape.of(seek), _ -> new LinkedHashMap<>()).put(key, seek));
     return byShape.entrySet().stream()
         .map(group -> rankedRowsBeyond(dsl, table, scope, group.getKey(), group.getValue()))
         .toList();

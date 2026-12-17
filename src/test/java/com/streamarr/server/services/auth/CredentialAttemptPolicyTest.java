@@ -191,13 +191,12 @@ class CredentialAttemptPolicyTest {
   @Test
   @DisplayName("Should accept a limited policy when its bounds sit exactly on the limits")
   void shouldAcceptLimitedPolicyWhenBoundsSitExactlyOnTheLimits() {
-    assertThatCode(
-            () ->
-                STANDARD.toBuilder()
-                    .maximumFailures(1)
-                    .failureWindow(Duration.ofDays(1))
-                    .throttleDuration(Duration.ofDays(1))
-                    .build())
+    assertThatCode(() ->
+            STANDARD.toBuilder()
+                .maximumFailures(1)
+                .failureWindow(Duration.ofDays(1))
+                .throttleDuration(Duration.ofDays(1))
+                .build())
         .doesNotThrowAnyException();
   }
 }

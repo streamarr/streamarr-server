@@ -159,28 +159,23 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
           + " serves two probes")
   void shouldKeepBusyProbePendingForRetryDelayWhenOneUnitOfProbeCapacityServesTwoProbes()
       throws Exception {
-    whenOneUnitOfProbeCapacityServesTwoProbes(
-        busy -> {
-          assertThat(busy.deferred().getResult())
-              .as("A busy worker is not a failed probe")
-              .isEqualTo(ExecutionComplete.Result.OK);
-          assertThat(
-                  busy.client().getScheduledExecution(busy.deferred().getExecution().taskInstance))
-              .as("The busy probe must remain pending in db-scheduler")
-              .hasValueSatisfying(
-                  pending -> {
-                    assertThat(pending.isPicked()).isFalse();
-                    assertThat(pending.getConsecutiveFailures()).isZero();
-                    assertThat(pending.getExecutionTime())
-                        .isEqualTo(
-                            busy.deferred()
-                                .getTimeDone()
-                                .plus(probeScheduling.busyWorkerRetryDelay()));
-                  });
-          assertThat(reader.find(mediaFileIdOf(busy.deferred())))
-              .as("Releasing the scheduler slot must not record a probe outcome")
-              .isEmpty();
-        });
+    whenOneUnitOfProbeCapacityServesTwoProbes(busy -> {
+      assertThat(busy.deferred().getResult())
+          .as("A busy worker is not a failed probe")
+          .isEqualTo(ExecutionComplete.Result.OK);
+      assertThat(busy.client().getScheduledExecution(busy.deferred().getExecution().taskInstance))
+          .as("The busy probe must remain pending in db-scheduler")
+          .hasValueSatisfying(pending -> {
+            assertThat(pending.isPicked()).isFalse();
+            assertThat(pending.getConsecutiveFailures()).isZero();
+            assertThat(pending.getExecutionTime())
+                .isEqualTo(
+                    busy.deferred().getTimeDone().plus(probeScheduling.busyWorkerRetryDelay()));
+          });
+      assertThat(reader.find(mediaFileIdOf(busy.deferred())))
+          .as("Releasing the scheduler slot must not record a probe outcome")
+          .isEmpty();
+    });
   }
 
   @Test
@@ -188,47 +183,41 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
       "Should release the scheduler slot when a busy probe defers while the other probe keeps"
           + " running")
   void shouldReleaseSchedulerSlotWhenBusyProbeDefersWhileOtherProbeKeepsRunning() throws Exception {
-    whenOneUnitOfProbeCapacityServesTwoProbes(
-        busy -> {
-          advanceClock(probeScheduling.busyWorkerRetryDelay());
+    whenOneUnitOfProbeCapacityServesTwoProbes(busy -> {
+      advanceClock(probeScheduling.busyWorkerRetryDelay());
 
-          var retried = nextCompletion();
+      var retried = nextCompletion();
 
-          assertThat(
-                  busy.client().getScheduledExecution(busy.deferred().getExecution().taskInstance))
-              .as(
-                  "The running probe holds one of the two scheduler slots, so the deferred probe"
-                      + " can defer again only after running in the slot its deferral released")
-              .hasValueSatisfying(
-                  pending ->
-                      assertThat(pending.getExecutionTime())
-                          .isEqualTo(
-                              retried.getTimeDone().plus(probeScheduling.busyWorkerRetryDelay())));
-        });
+      assertThat(busy.client().getScheduledExecution(busy.deferred().getExecution().taskInstance))
+          .as(
+              "The running probe holds one of the two scheduler slots, so the deferred probe"
+                  + " can defer again only after running in the slot its deferral released")
+          .hasValueSatisfying(pending ->
+              assertThat(pending.getExecutionTime())
+                  .isEqualTo(retried.getTimeDone().plus(probeScheduling.busyWorkerRetryDelay())));
+    });
   }
 
   @Test
   @DisplayName(
       "Should store both probes when the held probe releases the only unit of probe capacity")
   void shouldStoreBothProbesWhenHeldProbeReleasesTheOnlyUnitOfProbeCapacity() throws Exception {
-    whenOneUnitOfProbeCapacityServesTwoProbes(
-        busy -> {
-          busy.worker().report(success(busy.held()));
-          var held = nextCompletion();
-          advanceClock(probeScheduling.busyWorkerRetryDelay());
-          busy.worker()
-              .report(
-                  success(busy.worker().nextResponse(WORKER_WAIT).getStartProbe().getRequest()));
-          var retried = nextCompletion();
+    whenOneUnitOfProbeCapacityServesTwoProbes(busy -> {
+      busy.worker().report(success(busy.held()));
+      var held = nextCompletion();
+      advanceClock(probeScheduling.busyWorkerRetryDelay());
+      busy.worker()
+          .report(success(busy.worker().nextResponse(WORKER_WAIT).getStartProbe().getRequest()));
+      var retried = nextCompletion();
 
-          assertThat(List.of(busy.deferred(), held, retried))
-              .extracting(ExecutionComplete::getResult)
-              .containsOnly(ExecutionComplete.Result.OK);
-          for (var request : busy.requests()) {
-            assertThat(reader.find(request.mediaFileId())).isPresent();
-            assertThat(busy.client().getScheduledExecution(instanceOf(request))).isEmpty();
-          }
-        });
+      assertThat(List.of(busy.deferred(), held, retried))
+          .extracting(ExecutionComplete::getResult)
+          .containsOnly(ExecutionComplete.Result.OK);
+      for (var request : busy.requests()) {
+        assertThat(reader.find(request.mediaFileId())).isPresent();
+        assertThat(busy.client().getScheduledExecution(instanceOf(request))).isEmpty();
+      }
+    });
   }
 
   @Test
@@ -259,12 +248,11 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     assertThat(deferred.getResult()).isEqualTo(ExecutionComplete.Result.OK);
     assertThat(client.getScheduledExecution(instanceOf(request)))
         .as("A busy deferral must neither clear nor add to the failure history")
-        .hasValueSatisfying(
-            pending -> {
-              assertThat(pending.getConsecutiveFailures()).isEqualTo(2);
-              assertThat(pending.getLastFailure()).isEqualTo(earlierFailure);
-              assertThat(pending.getLastSuccess()).isNull();
-            });
+        .hasValueSatisfying(pending -> {
+          assertThat(pending.getConsecutiveFailures()).isEqualTo(2);
+          assertThat(pending.getLastFailure()).isEqualTo(earlierFailure);
+          assertThat(pending.getLastSuccess()).isNull();
+        });
 
     advanceClock(probeScheduling.busyWorkerRetryDelay());
     var failed = nextCompletion();
@@ -272,12 +260,11 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     assertThat(failed.getResult()).isEqualTo(ExecutionComplete.Result.FAILED);
     assertThat(client.getScheduledExecution(instanceOf(request)))
         .as("The third consecutive failure backs off 20 seconds")
-        .hasValueSatisfying(
-            pending -> {
-              assertThat(pending.getConsecutiveFailures()).isEqualTo(3);
-              assertThat(pending.getExecutionTime())
-                  .isEqualTo(failed.getTimeDone().plus(Duration.ofSeconds(20)));
-            });
+        .hasValueSatisfying(pending -> {
+          assertThat(pending.getConsecutiveFailures()).isEqualTo(3);
+          assertThat(pending.getExecutionTime())
+              .isEqualTo(failed.getTimeDone().plus(Duration.ofSeconds(20)));
+        });
   }
 
   @Test
@@ -321,12 +308,11 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
             .as("A result too large for the probe report limits is not a retryable failure")
             .isEqualTo(ExecutionComplete.Result.OK);
         assertThat(reader.find(request.mediaFileId()))
-            .hasValueSatisfying(
-                stored -> {
-                  assertThat(stored.outcome())
-                      .isEqualTo(new ProbeOutcome.Failure(ProbeError.RESULT_TOO_LARGE));
-                  assertThat(stored.matches(request.snapshot(), request.probeVersion())).isTrue();
-                });
+            .hasValueSatisfying(stored -> {
+              assertThat(stored.outcome())
+                  .isEqualTo(new ProbeOutcome.Failure(ProbeError.RESULT_TOO_LARGE));
+              assertThat(stored.matches(request.snapshot(), request.probeVersion())).isTrue();
+            });
         assertThat(client.getScheduledExecution(instanceOf(request)))
             .as("The stored failure must leave no retry scheduled")
             .isEmpty();
@@ -356,12 +342,11 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
       assertThat(running.getSource().getRelativeKey()).isEqualTo("first.mkv");
       assertThat(client.getScheduledExecution(instanceOf(next)))
           .as("The next probe waits unpicked, without a failure or a later execution time")
-          .hasValueSatisfying(
-              pending -> {
-                assertThat(pending.isPicked()).isFalse();
-                assertThat(pending.getConsecutiveFailures()).isZero();
-                assertThat(pending.getExecutionTime()).isBeforeOrEqualTo(clock.instant());
-              });
+          .hasValueSatisfying(pending -> {
+            assertThat(pending.isPicked()).isFalse();
+            assertThat(pending.getConsecutiveFailures()).isZero();
+            assertThat(pending.getExecutionTime()).isBeforeOrEqualTo(clock.instant());
+          });
       var pollTime = clock.instant();
 
       worker.report(invalidMedia(running));
@@ -510,13 +495,12 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
       assertThat(deferral.getResult()).isEqualTo(ExecutionComplete.Result.OK);
       assertThat(client.getScheduledExecution(instanceOf(request)))
           .as("The refused probe waits for the busy-worker retry delay without a failure")
-          .hasValueSatisfying(
-              pending -> {
-                assertThat(pending.isPicked()).isFalse();
-                assertThat(pending.getConsecutiveFailures()).isZero();
-                assertThat(pending.getExecutionTime())
-                    .isEqualTo(deferral.getTimeDone().plus(probeScheduling.busyWorkerRetryDelay()));
-              });
+          .hasValueSatisfying(pending -> {
+            assertThat(pending.isPicked()).isFalse();
+            assertThat(pending.getConsecutiveFailures()).isZero();
+            assertThat(pending.getExecutionTime())
+                .isEqualTo(deferral.getTimeDone().plus(probeScheduling.busyWorkerRetryDelay()));
+          });
       assertThat(reader.find(request.mediaFileId())).isEmpty();
       // Only both changes together report a background probe capacity of two.
       awaitProbeCapacity(sessions, 2);
@@ -674,24 +658,22 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
   private void awaitProbeCapacity(WorkerSessions sessions, int advertised) {
     await()
         .atMost(WORKER_WAIT)
-        .until(
-            () ->
-                sessions
-                        .probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT)
-                        .backgroundProbeCapacity()
-                    == advertised);
+        .until(() ->
+            sessions
+                    .probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT)
+                    .backgroundProbeCapacity()
+                == advertised);
     scheduler.triggerCheckForDueExecutions();
   }
 
   private void assertProbePendingWithoutFailure(SchedulerClient client, ProbeTaskRequest request) {
     assertThat(client.getScheduledExecution(instanceOf(request)))
         .as("The probe waits unpicked, without a failure or a later execution time")
-        .hasValueSatisfying(
-            pending -> {
-              assertThat(pending.isPicked()).isFalse();
-              assertThat(pending.getConsecutiveFailures()).isZero();
-              assertThat(pending.getExecutionTime()).isBeforeOrEqualTo(clock.instant());
-            });
+        .hasValueSatisfying(pending -> {
+          assertThat(pending.isPicked()).isFalse();
+          assertThat(pending.getConsecutiveFailures()).isZero();
+          assertThat(pending.getExecutionTime()).isBeforeOrEqualTo(clock.instant());
+        });
     assertThat(completions).as("No probe execution ran").isEmpty();
   }
 

@@ -105,10 +105,9 @@ class AuditColumnEntityIT extends AbstractIntegrationTest {
       var parentFirstWriterPid = backendPid(parentFirstWriter);
       await()
           .atMost(Duration.ofSeconds(10))
-          .until(
-              () ->
-                  movieOnlyChange.isDone()
-                      || waitersBehind(jdbcTemplate, parentFirstWriterPid, "%") == 1);
+          .until(() ->
+              movieOnlyChange.isDone()
+                  || waitersBehind(jdbcTemplate, parentFirstWriterPid, "%") == 1);
 
       execute(parentFirstWriter, "UPDATE movie SET tagline = 'Parent first' WHERE id = ?");
       parentFirstWriter.commit();
@@ -133,24 +132,22 @@ class AuditColumnEntityIT extends AbstractIntegrationTest {
   }
 
   private ObservedAuditColumns insertMovieAndObserveIt() {
-    return transactionTemplate.execute(
-        _ -> {
-          library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
-          var movie =
-              movieRepository.saveAndFlush(
-                  Movie.builder().title("Audited").titleSort("Audited").library(library).build());
-          movieId = movie.getId();
-          return observe(movie);
-        });
+    return transactionTemplate.execute(_ -> {
+      library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+      var movie =
+          movieRepository.saveAndFlush(
+              Movie.builder().title("Audited").titleSort("Audited").library(library).build());
+      movieId = movie.getId();
+      return observe(movie);
+    });
   }
 
   private ObservedAuditColumns changeTaglineAndObserveTheMovie() {
-    return transactionTemplate.execute(
-        _ -> {
-          var movie = movieRepository.findById(movieId).orElseThrow();
-          movie.setTagline("Changed in the movie table only");
-          return observe(movieRepository.saveAndFlush(movie));
-        });
+    return transactionTemplate.execute(_ -> {
+      var movie = movieRepository.findById(movieId).orElseThrow();
+      movie.setTagline("Changed in the movie table only");
+      return observe(movieRepository.saveAndFlush(movie));
+    });
   }
 
   private ObservedAuditColumns observe(Movie movie) {

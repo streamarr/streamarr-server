@@ -155,12 +155,11 @@ class HardwareEncoderFailureRangeTest {
             Named.of("an HLG source", sourceOf(CompatibleBase.HLG)),
             Named.of("a 10-bit SDR source", sourceOf(CompatibleBase.SDR)),
             Named.of("a Dolby Vision profile 5 source", profile5Source()))
-        .flatMap(
-            source ->
-                Stream.of(
-                    Arguments.of(source, Named.of("Auto", options(VideoQuality.AUTO, null))),
-                    Arguments.of(
-                        source, Named.of("1080p", options(VideoQuality.FULL_HD_1080P, null)))));
+        .flatMap(source ->
+            Stream.of(
+                Arguments.of(source, Named.of("Auto", options(VideoQuality.AUTO, null))),
+                Arguments.of(
+                    source, Named.of("1080p", options(VideoQuality.FULL_HD_1080P, null)))));
   }
 
   // SDR is better than no video, so a fixed quality whose PQ or HLG encode cannot continue plays
@@ -476,13 +475,11 @@ class HardwareEncoderFailureRangeTest {
             Named.of(
                 "a PQ encode in Auto for a client that takes AV1 only in PQ",
                 pqEncodeInAutoBuilder().client(av1InPqAloneClient()).build()));
-    return encodes.flatMap(
-        encode ->
-            Stream.of(
-                Arguments.of(
-                    encode, Named.of("refused and still offered", HardwareEncoderFault.REFUSED)),
-                Arguments.of(
-                    encode, Named.of("failed and withdrawn", HardwareEncoderFault.FAILED))));
+    return encodes.flatMap(encode ->
+        Stream.of(
+            Arguments.of(
+                encode, Named.of("refused and still offered", HardwareEncoderFault.REFUSED)),
+            Arguments.of(encode, Named.of("failed and withdrawn", HardwareEncoderFault.FAILED))));
   }
 
   // How the hardware encoder ends its job attempt (ADR 0100).

@@ -25,10 +25,9 @@ class WorkerSessionPlaintextConfigurationTest {
         .withBean(SegmentStore.class, FakeSegmentStore::new)
         .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
         .withPropertyValues("streaming.worker-session.port=0")
-        .run(
-            context -> {
-              assertThat(context).hasNotFailed();
-              assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
-            });
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
+        });
   }
 }

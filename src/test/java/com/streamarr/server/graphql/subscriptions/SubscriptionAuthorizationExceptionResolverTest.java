@@ -34,11 +34,10 @@ class SubscriptionAuthorizationExceptionResolverTest {
 
     assertThat(errors)
         .singleElement()
-        .satisfies(
-            error ->
-                assertThat(error.getExtensions())
-                    .containsEntry("errorType", errorType)
-                    .containsEntry("code", code));
+        .satisfies(error ->
+            assertThat(error.getExtensions())
+                .containsEntry("errorType", errorType)
+                .containsEntry("code", code));
   }
 
   static Stream<Arguments> authorizationFailures() {

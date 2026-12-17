@@ -1152,12 +1152,8 @@ class TranscodeDecisionDolbyVisionCopyTest {
     private static List<DolbyVisionProfileCapability> profiles(
         int maxLevel, DolbyVisionProfile... profiles) {
       return Stream.of(profiles)
-          .map(
-              profile ->
-                  DolbyVisionProfileCapability.builder()
-                      .profile(profile)
-                      .maxLevel(maxLevel)
-                      .build())
+          .map(profile ->
+              DolbyVisionProfileCapability.builder().profile(profile).maxLevel(maxLevel).build())
           .toList();
     }
   }

@@ -86,11 +86,10 @@ class AudioRenditionDeliveryTest {
   // Destroying each session ends every request still held on it, so no request outlives its test.
   @AfterEach
   void tearDown() {
-    sessionIds.forEach(
-        sessionId -> {
-          runtimeRegistry.removeById(sessionId);
-          coordinator.forgetSession(sessionId);
-        });
+    sessionIds.forEach(sessionId -> {
+      runtimeRegistry.removeById(sessionId);
+      coordinator.forgetSession(sessionId);
+    });
     requests.forEach(BoundedTask::close);
   }
 
@@ -473,10 +472,8 @@ class AudioRenditionDeliveryTest {
     segmentStore.releaseReads(1);
     await()
         .atMost(Duration.ofSeconds(5))
-        .until(
-            () ->
-                audio.isDone()
-                    || transcodeExecutor.livenessChecks(sessionId, OTHER_VARIANT) > looks);
+        .until(() ->
+            audio.isDone() || transcodeExecutor.livenessChecks(sessionId, OTHER_VARIANT) > looks);
     uploadRendition(sessionId, OTHER_TRACK, "segment1.m4s");
 
     assertThat(StoredSegments.bytes(answer(audio))).isEqualTo("track 2 segment1.m4s".getBytes());
@@ -627,10 +624,9 @@ class AudioRenditionDeliveryTest {
     await()
         .pollInterval(Duration.ofMillis(1))
         .atMost(Duration.ofSeconds(5))
-        .until(
-            () ->
-                transcodeExecutor.heldRequestCount() == parked.size()
-                    && parked.stream().allMatch(BoundedTask::isAwaitingALatchWithDeadline));
+        .until(() ->
+            transcodeExecutor.heldRequestCount() == parked.size()
+                && parked.stream().allMatch(BoundedTask::isAwaitingALatchWithDeadline));
   }
 
   @Test

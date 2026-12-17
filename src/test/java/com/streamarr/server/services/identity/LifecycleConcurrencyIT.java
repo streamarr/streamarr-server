@@ -96,16 +96,14 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
       var transfer =
           commitCompetitorWhileOperationWaits(
               CompetitorHoldsRows.builder()
-                  .competitorWrite(
-                      () ->
-                          assertThat(
-                                  accountRepository.trySetPasswordHash(
-                                      mover.getId(), "concurrent-password"))
-                              .isTrue())
-                  .operation(
-                      () ->
-                          accountLifecycleService.transferAccount(
-                              authenticated(actor), transferTo(mover, destination)))
+                  .competitorWrite(() ->
+                      assertThat(
+                              accountRepository.trySetPasswordHash(
+                                  mover.getId(), "concurrent-password"))
+                          .isTrue())
+                  .operation(() ->
+                      accountLifecycleService.transferAccount(
+                          authenticated(actor), transferTo(mover, destination)))
                   .blockedStatement(ACCOUNT_TRANSFER)
                   .build());
 
@@ -130,15 +128,12 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
       var transfer =
           commitCompetitorWhileOperationWaits(
               CompetitorHoldsRows.builder()
-                  .competitorWrite(
-                      () ->
-                          assertThat(
-                                  accountRepository.tryRename(mover.getId(), "Concurrent rename"))
-                              .isTrue())
-                  .operation(
-                      () ->
-                          accountLifecycleService.transferAccount(
-                              authenticated(actor), transferTo(mover, destination)))
+                  .competitorWrite(() ->
+                      assertThat(accountRepository.tryRename(mover.getId(), "Concurrent rename"))
+                          .isTrue())
+                  .operation(() ->
+                      accountLifecycleService.transferAccount(
+                          authenticated(actor), transferTo(mover, destination)))
                   .blockedStatement(ACCOUNT_TRANSFER)
                   .build());
 
@@ -176,23 +171,21 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
           commitCompetitorWhileOperationWaitsOnHeldRow(
               HeldRowRace.builder()
                   .heldRow(rowOf("account_invitation", invitation.getId()))
-                  .operation(
-                      () ->
-                          accountLifecycleService.administrativelyDeleteAccount(
-                              authenticated(actor),
-                              AdministrativelyDeleteAccountCommand.builder()
-                                  .accountId(mover.getId())
-                                  .profileCleanup(ProfileCleanup.PRESERVE_PROFILE)
-                                  .replacementManagerAccountId(source.account().getId())
-                                  .reason("departed")
-                                  .build()))
+                  .operation(() ->
+                      accountLifecycleService.administrativelyDeleteAccount(
+                          authenticated(actor),
+                          AdministrativelyDeleteAccountCommand.builder()
+                              .accountId(mover.getId())
+                              .profileCleanup(ProfileCleanup.PRESERVE_PROFILE)
+                              .replacementManagerAccountId(source.account().getId())
+                              .reason("departed")
+                              .build()))
                   .blockedStatement(ISSUED_INVITATION_INVALIDATION)
-                  .competitor(
-                      () ->
-                          assertThat(
-                                  accountLifecycleService.transferAccount(
-                                      authenticated(actor), transferTo(mover, destination)))
-                              .isInstanceOf(Outcome.Accepted.class))
+                  .competitor(() ->
+                      assertThat(
+                              accountLifecycleService.transferAccount(
+                                  authenticated(actor), transferTo(mover, destination)))
+                          .isInstanceOf(Outcome.Accepted.class))
                   .build());
 
       assertThat(deletion).isInstanceOf(Outcome.Rejected.class);
@@ -322,14 +315,13 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
           commitCompetitorWhileOperationWaits(
               CompetitorHoldsRows.builder()
                   .competitorWrite(() -> linkProfile(orphan, source.household().getId()))
-                  .operation(
-                      () ->
-                          profileLifecycleService.transferProfile(
-                              authenticated(actor),
-                              transferProfileBuilder(orphan)
-                                  .destinationHouseholdId(destination.household().getId())
-                                  .localManagerAccountId(destination.account().getId())
-                                  .build()))
+                  .operation(() ->
+                      profileLifecycleService.transferProfile(
+                          authenticated(actor),
+                          transferProfileBuilder(orphan)
+                              .destinationHouseholdId(destination.household().getId())
+                              .localManagerAccountId(destination.account().getId())
+                              .build()))
                   .blockedStatement(PROFILE_ROW_LOCK)
                   .build());
 
@@ -416,10 +408,9 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
           commitCompetitorWhileOperationWaits(
               CompetitorHoldsRows.builder()
                   .competitorWrite(() -> linkProfile(orphan, home.household().getId()))
-                  .operation(
-                      () ->
-                          profileLifecycleService.administrativelyDeleteProfile(
-                              authenticated(actor), orphan.getId(), "cleanup"))
+                  .operation(() ->
+                      profileLifecycleService.administrativelyDeleteProfile(
+                          authenticated(actor), orphan.getId(), "cleanup"))
                   .blockedStatement(PROFILE_ROW_LOCK)
                   .build());
 
@@ -516,17 +507,14 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
           commitCompetitorWhileOperationWaitsOnHeldRow(
               HeldRowRace.builder()
                   .heldRow(rowOf("auth_session", household.session().getId()))
-                  .operation(
-                      () ->
-                          accountLifecycleService.deleteMyAccount(
-                              authenticated(household), "DELETE"))
+                  .operation(() ->
+                      accountLifecycleService.deleteMyAccount(authenticated(household), "DELETE"))
                   .blockedStatement(SESSION_REVOCATION)
-                  .competitor(
-                      () ->
-                          assertThat(
-                                  accountLifecycleService.administrativelyDeleteAccount(
-                                      authenticated(actor), erase(other.getId())))
-                              .isInstanceOf(Outcome.Accepted.class))
+                  .competitor(() ->
+                      assertThat(
+                              accountLifecycleService.administrativelyDeleteAccount(
+                                  authenticated(actor), erase(other.getId())))
+                          .isInstanceOf(Outcome.Accepted.class))
                   .build());
 
       assertThat(selfDeletion).isInstanceOf(Outcome.Rejected.class);
@@ -559,33 +547,28 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
     var destination = authTestSupport.createIdentity();
     var registration = registrationAuthorizedBy(self);
     try {
-      assertThatThrownBy(
-              () ->
-                  commitCompetitorWhileOperationWaitsOnHeldRow(
-                      HeldRowRace.builder()
-                          .heldRow(rowOf("device_registration", registration.getId()))
-                          .operation(
-                              () ->
-                                  accountLifecycleService.deleteMyAccount(
-                                      authenticated(self), "DELETE"))
-                          .blockedStatement(REGISTRATION_REVOCATION)
-                          .competitor(
-                              () ->
-                                  assertThat(
-                                          accountLifecycleService.transferAccount(
-                                              authenticated(actor),
-                                              // END would also wait to revoke the held
-                                              // registration.
-                                              TransferAccountCommand.builder()
-                                                  .accountId(self.account().getId())
-                                                  .destinationHouseholdId(
-                                                      destination.household().getId())
-                                                  .sourceHouseholdAccess(
-                                                      SourceHouseholdAccess.KEEP_AS_VISITOR)
-                                                  .reason("relocated")
-                                                  .build()))
-                                      .isInstanceOf(Outcome.Accepted.class))
-                          .build()))
+      assertThatThrownBy(() ->
+              commitCompetitorWhileOperationWaitsOnHeldRow(
+                  HeldRowRace.builder()
+                      .heldRow(rowOf("device_registration", registration.getId()))
+                      .operation(() ->
+                          accountLifecycleService.deleteMyAccount(authenticated(self), "DELETE"))
+                      .blockedStatement(REGISTRATION_REVOCATION)
+                      .competitor(() ->
+                          assertThat(
+                                  accountLifecycleService.transferAccount(
+                                      authenticated(actor),
+                                      // END would also wait to revoke the held
+                                      // registration.
+                                      TransferAccountCommand.builder()
+                                          .accountId(self.account().getId())
+                                          .destinationHouseholdId(destination.household().getId())
+                                          .sourceHouseholdAccess(
+                                              SourceHouseholdAccess.KEEP_AS_VISITOR)
+                                          .reason("relocated")
+                                          .build()))
+                              .isInstanceOf(Outcome.Accepted.class))
+                      .build()))
           .isInstanceOf(ExecutionException.class)
           .cause()
           .isInstanceOf(ResourceBusyException.class)
@@ -643,11 +626,10 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
       assertThat(attempts)
           .filteredOn(result -> result instanceof Outcome.Rejected<?, ?>)
           .singleElement()
-          .satisfies(
-              rejected ->
-                  assertThat(((Outcome.Rejected<?, ?>) rejected).rejections())
-                      .singleElement()
-                      .isInstanceOf(TransferRejections.FinalAccount.class));
+          .satisfies(rejected ->
+              assertThat(((Outcome.Rejected<?, ?>) rejected).rejections())
+                  .singleElement()
+                  .isInstanceOf(TransferRejections.FinalAccount.class));
       var movedAccount =
           (UserAccount)
               ((Outcome.Accepted<?, ?>)
@@ -722,11 +704,10 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
       assertThat(attempts)
           .filteredOn(result -> result instanceof Outcome.Rejected<?, ?>)
           .singleElement()
-          .satisfies(
-              rejected ->
-                  assertThat(((Outcome.Rejected<?, ?>) rejected).rejections())
-                      .singleElement()
-                      .isInstanceOf(TransferRejections.AccountNotFound.class));
+          .satisfies(rejected ->
+              assertThat(((Outcome.Rejected<?, ?>) rejected).rejections())
+                  .singleElement()
+                  .isInstanceOf(TransferRejections.AccountNotFound.class));
 
       var returnedAccount = (UserAccount) accepted.result();
       var storedAccount = accountRepository.findById(mover.getId()).orElseThrow();
@@ -758,22 +739,19 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var observer = dataSource.getConnection()) {
       var operation =
-          transactionTemplate.execute(
-              _ -> {
-                race.competitorWrite().run();
-                var competitorPid =
-                    new PostgresLockProbe(entityManager, jdbcTemplate).currentBackendPid();
-                var pending = executor.submit(race.operation());
-                await()
-                    .atMost(Duration.ofSeconds(10))
-                    .untilAsserted(
-                        () ->
-                            assertThat(
-                                    waitersBehind(observer, competitorPid, race.blockedStatement()))
-                                .as("the operation waits for the competitor's write")
-                                .isOne());
-                return pending;
-              });
+          transactionTemplate.execute(_ -> {
+            race.competitorWrite().run();
+            var competitorPid =
+                new PostgresLockProbe(entityManager, jdbcTemplate).currentBackendPid();
+            var pending = executor.submit(race.operation());
+            await()
+                .atMost(Duration.ofSeconds(10))
+                .untilAsserted(() ->
+                    assertThat(waitersBehind(observer, competitorPid, race.blockedStatement()))
+                        .as("the operation waits for the competitor's write")
+                        .isOne());
+            return pending;
+          });
       return operation.get(10, TimeUnit.SECONDS);
     }
   }
@@ -787,12 +765,10 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
       var operation = executor.submit(race.operation());
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(
-                          waitersBehind(jdbcTemplate, held.backendPid(), race.blockedStatement()))
-                      .as("the operation waits on the held row")
-                      .isOne());
+          .untilAsserted(() ->
+              assertThat(waitersBehind(jdbcTemplate, held.backendPid(), race.blockedStatement()))
+                  .as("the operation waits on the held row")
+                  .isOne());
 
       race.competitor().run();
       held.release();
@@ -812,13 +788,12 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
         attempts.add(executor.submit(contender.operation()));
         await()
             .atMost(Duration.ofSeconds(10))
-            .untilAsserted(
-                () ->
-                    assertThat(
-                            waitersBehind(
-                                jdbcTemplate, held.backendPid(), contender.blockedStatement()))
-                        .as("contender %d waits behind the held row", attempts.size())
-                        .isEqualTo(alreadyWaiting + 1));
+            .untilAsserted(() ->
+                assertThat(
+                        waitersBehind(
+                            jdbcTemplate, held.backendPid(), contender.blockedStatement()))
+                    .as("contender %d waits behind the held row", attempts.size())
+                    .isEqualTo(alreadyWaiting + 1));
       }
 
       held.release();
@@ -857,27 +832,26 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
   }
 
   private UserAccount residentOf(UUID householdId, HouseholdRole role) {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder().householdId(householdId).build());
-          var account =
-              accountRepository.saveAndFlush(
-                  AccountFixture.defaultAccountBuilder()
-                      .householdId(householdId)
-                      .householdRole(role)
-                      .personalProfileId(profile.getId())
-                      .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder().householdId(householdId).build());
+      var account =
+          accountRepository.saveAndFlush(
+              AccountFixture.defaultAccountBuilder()
                   .householdId(householdId)
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
+                  .householdRole(role)
+                  .personalProfileId(profile.getId())
                   .build());
-          return account;
-        });
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(householdId)
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
+      return account;
+    });
   }
 
   private static TransferAccountCommand transferTo(
@@ -891,26 +865,25 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
   }
 
   private Profile orphanOf(AuthTestSupport.TestIdentity manager) {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(manager.household().getId())
-                      .build());
-          managerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(manager.account().getId())
-                  .profileId(profile.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
                   .householdId(manager.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
                   .build());
-          return profile;
-        });
+      managerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(manager.account().getId())
+              .profileId(profile.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(manager.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return profile;
+    });
   }
 
   // The new Account's foreign key holds a key-share lock on the Profile row until commit.

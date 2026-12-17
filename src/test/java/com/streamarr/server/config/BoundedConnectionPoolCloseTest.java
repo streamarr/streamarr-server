@@ -56,12 +56,11 @@ class BoundedConnectionPoolCloseTest {
 
     try (var _ = silentDatabase.accept();
         var closing =
-            BoundedTask.start(
-                () -> {
-                  Thread.currentThread().interrupt();
-                  boundedClose.postProcessBeforeDestruction(pool, "dataSource");
-                  return Thread.currentThread().isInterrupted();
-                })) {
+            BoundedTask.start(() -> {
+              Thread.currentThread().interrupt();
+              boundedClose.postProcessBeforeDestruction(pool, "dataSource");
+              return Thread.currentThread().isInterrupted();
+            })) {
       assertThat(closing.await(CLOSE_WAIT)).as("The close keeps the interrupt").isTrue();
       assertThat(poolCloseEnded.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS))
           .as("The pool's own close ends at its interrupt")
@@ -77,16 +76,15 @@ class BoundedConnectionPoolCloseTest {
     new ApplicationContextRunner()
         .withUserConfiguration(ShutdownConfiguration.class)
         .withBean(HikariDataSource.class, this::poolOfTheSilentDatabase)
-        .run(
-            context -> {
-              try (var _ = silentDatabase.accept()) {
-                BoundedTask.runWithin(CONTEXT_CLOSE_BOUND, context::close);
+        .run(context -> {
+          try (var _ = silentDatabase.accept()) {
+            BoundedTask.runWithin(CONTEXT_CLOSE_BOUND, context::close);
 
-                assertThat(poolCloseEnded.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS))
-                    .as("The pool's own close ends at its interrupt, not after its login timeout")
-                    .isTrue();
-              }
-            });
+            assertThat(poolCloseEnded.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS))
+                .as("The pool's own close ends at its interrupt, not after its login timeout")
+                .isTrue();
+          }
+        });
   }
 
   @Test

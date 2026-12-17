@@ -112,12 +112,11 @@ class SchedulerProbeCapacityIT extends AbstractProbeSchedulerIntegrationTest {
       firstBatchSubmitted.get(15, TimeUnit.SECONDS);
       var firstBatch =
           requests.stream()
-              .filter(
-                  request ->
-                      client
-                          .getScheduledExecution(instanceOf(request))
-                          .filter(ScheduledExecution::isPicked)
-                          .isPresent())
+              .filter(request ->
+                  client
+                      .getScheduledExecution(instanceOf(request))
+                      .filter(ScheduledExecution::isPicked)
+                      .isPresent())
               .toList();
       assertThat(firstBatch).isNotEmpty();
       for (var request : firstBatch) {

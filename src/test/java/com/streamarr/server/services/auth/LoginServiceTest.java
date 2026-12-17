@@ -171,16 +171,15 @@ class LoginServiceTest {
 
     assertThat(credentialAttempts.attempts())
         .hasSize(6)
-        .allSatisfy(
-            recorded -> {
-              assertThat(recorded.metadata())
-                  .isEqualTo(
-                      CredentialAttemptMetadata.builder()
-                          .kind(CredentialKind.ACCOUNT_LOGIN)
-                          .ipAddress("127.0.0.1")
-                          .build());
-              assertThat(recorded.result()).isEqualTo(CredentialAttemptResult.FAILED);
-            });
+        .allSatisfy(recorded -> {
+          assertThat(recorded.metadata())
+              .isEqualTo(
+                  CredentialAttemptMetadata.builder()
+                      .kind(CredentialKind.ACCOUNT_LOGIN)
+                      .ipAddress("127.0.0.1")
+                      .build());
+          assertThat(recorded.result()).isEqualTo(CredentialAttemptResult.FAILED);
+        });
   }
 
   @Test
@@ -430,11 +429,10 @@ class LoginServiceTest {
     }
     assertThat(credentialAttempts.attempts())
         .hasSize(5)
-        .allSatisfy(
-            attempt -> {
-              assertThat(attempt.result()).isNull();
-              assertThat(attempt.completedAt()).isNull();
-            });
+        .allSatisfy(attempt -> {
+          assertThat(attempt.result()).isNull();
+          assertThat(attempt.completedAt()).isNull();
+        });
     assertThatThrownBy(() -> loginService.login(command))
         .isInstanceOf(TooManyLoginAttemptsException.class);
     assertThat(sessionRepository.findAll()).isEmpty();

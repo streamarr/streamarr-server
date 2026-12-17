@@ -46,10 +46,8 @@ public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements
   @Override
   public Optional<Episode> findBySeasonIdAndEpisodeNumber(UUID seasonId, int episodeNumber) {
     return database.values().stream()
-        .filter(
-            episode ->
-                inSeasons(episode, List.of(seasonId))
-                    && episode.getEpisodeNumber() == episodeNumber)
+        .filter(episode ->
+            inSeasons(episode, List.of(seasonId)) && episode.getEpisodeNumber() == episodeNumber)
         .findFirst();
   }
 }

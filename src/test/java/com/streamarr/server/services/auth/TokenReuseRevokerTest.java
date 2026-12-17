@@ -39,13 +39,12 @@ class TokenReuseRevokerTest {
     var template = new TransactionTemplate(new NoOpTransactionManager());
     template.setPropagationBehavior(TransactionDefinition.PROPAGATION_SUPPORTS);
 
-    template.executeWithoutResult(
-        _ -> {
-          revoker.revokeAfterCompletion(session.getId(), Instant.now());
-          // Inline, not deferred: the revocation must be visible before the scope completes.
-          assertThat(sessionRepository.findById(session.getId()).orElseThrow().getRevokedAt())
-              .isNotNull();
-        });
+    template.executeWithoutResult(_ -> {
+      revoker.revokeAfterCompletion(session.getId(), Instant.now());
+      // Inline, not deferred: the revocation must be visible before the scope completes.
+      assertThat(sessionRepository.findById(session.getId()).orElseThrow().getRevokedAt())
+          .isNotNull();
+    });
   }
 
   @Test
@@ -86,11 +85,10 @@ class TokenReuseRevokerTest {
           _ -> failingRevoker.revokeAfterCompletion(session.getId(), Instant.now()));
 
       assertThat(appender.list)
-          .anySatisfy(
-              event -> {
-                assertThat(event.getLevel()).isEqualTo(Level.ERROR);
-                assertThat(event.getFormattedMessage()).contains(session.getId().toString());
-              });
+          .anySatisfy(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+            assertThat(event.getFormattedMessage()).contains(session.getId().toString());
+          });
     } finally {
       logger.detachAppender(appender);
       appender.stop();

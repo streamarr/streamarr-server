@@ -282,10 +282,9 @@ class OnDemandVariantsIT {
   private void awaitHeldRequests(int count) {
     await()
         .atMost(Duration.ofSeconds(5))
-        .until(
-            () ->
-                meterRegistry.get("streamarr.streaming.held_segment_requests").gauge().value()
-                    == count);
+        .until(() ->
+            meterRegistry.get("streamarr.streaming.held_segment_requests").gauge().value()
+                == count);
   }
 
   private PendingRequest request(UUID sessionId, String variantLabel, String segmentName) {

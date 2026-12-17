@@ -393,10 +393,9 @@ class VideoCapabilityEntryHlsCopyTest {
       var longerMaximum = Math.max(entrySize.width(), entrySize.height());
       var shorterMaximum = Math.min(entrySize.width(), entrySize.height());
       return decodedSize
-          .filter(
-              size ->
-                  Math.max(size.width(), size.height()) <= longerMaximum
-                      && Math.min(size.width(), size.height()) <= shorterMaximum)
+          .filter(size ->
+              Math.max(size.width(), size.height()) <= longerMaximum
+                  && Math.min(size.width(), size.height()) <= shorterMaximum)
           .isPresent();
     }
 

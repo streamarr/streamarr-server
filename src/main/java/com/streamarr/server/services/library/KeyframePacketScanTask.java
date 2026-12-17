@@ -19,8 +19,7 @@ public final class KeyframePacketScanTask {
             KeyframeScanScheduledTasks.KEYFRAME_PACKET_SCAN_TASK_NAME,
             KeyframePacketScanTaskRequest.class)
         .onFailure(new CappedExponentialBackoff<>(clock))
-        .execute(
-            (instance, _) ->
-                completion.handlerFor(instance.getData(), execution.execute(instance.getData())));
+        .execute((instance, _) ->
+            completion.handlerFor(instance.getData(), execution.execute(instance.getData())));
   }
 }

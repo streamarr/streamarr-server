@@ -155,11 +155,10 @@ public record VideoCapabilityEntry(
 
   private boolean listsSampleEntry(Optional<String> sampleEntry) {
     return sampleEntry
-        .filter(
-            stored ->
-                directPlaySampleEntries.stream()
-                    .map(VideoSampleEntry::getLabel)
-                    .anyMatch(stored::equals))
+        .filter(stored ->
+            directPlaySampleEntries.stream()
+                .map(VideoSampleEntry::getLabel)
+                .anyMatch(stored::equals))
         .isPresent();
   }
 
@@ -236,16 +235,15 @@ public record VideoCapabilityEntry(
     var source = request.source();
     var bounds = request.bounds().boundedBy(maximums().orientedLike(source));
     return EncodedPictureSizes.picturesWithin(source, bounds)
-        .map(
-            size ->
-                EncodedVideoOutput.builder()
-                    .codecFamily(codecProfile.codecFamilyName())
-                    .width(size.width())
-                    .height(size.height())
-                    .frameRate(frameRate)
-                    .bitrate(bitrate)
-                    .format(request.format())
-                    .build())
+        .map(size ->
+            EncodedVideoOutput.builder()
+                .codecFamily(codecProfile.codecFamilyName())
+                .width(size.width())
+                .height(size.height())
+                .frameRate(frameRate)
+                .bitrate(bitrate)
+                .format(request.format())
+                .build())
         .filter(output -> acceptsLevel(capability, output))
         .findFirst();
   }

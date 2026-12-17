@@ -91,14 +91,13 @@ class JooqArtworkRequestRepositoryIT extends AbstractIntegrationTest {
   }
 
   private SavedArtworkRequest save(ArtworkSources artwork) {
-    return transactionTemplate.execute(
-        _ ->
-            repository.saveRequest(
-                NewArtworkRequest.builder()
-                    .artwork(artwork)
-                    .refreshMode(ImageRefreshMode.PRESERVE)
-                    .requestedAt(REQUESTED_AT)
-                    .build()));
+    return transactionTemplate.execute(_ ->
+        repository.saveRequest(
+            NewArtworkRequest.builder()
+                .artwork(artwork)
+                .refreshMode(ImageRefreshMode.PRESERVE)
+                .requestedAt(REQUESTED_AT)
+                .build()));
   }
 
   private RowLockTarget requestRow(ArtworkSources artwork) {

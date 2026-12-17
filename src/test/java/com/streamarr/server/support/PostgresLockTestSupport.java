@@ -240,12 +240,11 @@ public final class PostgresLockTestSupport {
     var blockedPid = new AtomicInteger();
     await()
         .atMost(Duration.ofSeconds(5))
-        .until(
-            () -> {
-              var candidate = blockedBackendPid(observer, wanted);
-              candidate.ifPresent(blockedPid::set);
-              return candidate.isPresent();
-            });
+        .until(() -> {
+          var candidate = blockedBackendPid(observer, wanted);
+          candidate.ifPresent(blockedPid::set);
+          return candidate.isPresent();
+        });
     return blockedPid.get();
   }
 

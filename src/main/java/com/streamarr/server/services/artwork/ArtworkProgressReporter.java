@@ -48,15 +48,12 @@ public class ArtworkProgressReporter {
     var backlogByPriority = new EnumMap<ArtworkPriority, ArtworkBacklog>(ArtworkPriority.class);
     requests
         .findArtworkBacklogByTargetType()
-        .forEach(
-            (targetType, backlog) ->
-                backlogByPriority.merge(
-                    ArtworkPriority.of(targetType), backlog, ArtworkBacklog::plus));
+        .forEach((targetType, backlog) ->
+            backlogByPriority.merge(ArtworkPriority.of(targetType), backlog, ArtworkBacklog::plus));
     var reports =
         Arrays.stream(ArtworkPriority.values())
-            .map(
-                priority ->
-                    report(priority, Optional.ofNullable(backlogByPriority.get(priority)), now))
+            .map(priority ->
+                report(priority, Optional.ofNullable(backlogByPriority.get(priority)), now))
             .flatMap(Optional::stream)
             .toList();
     reports.forEach(ArtworkProgressReporter::log);

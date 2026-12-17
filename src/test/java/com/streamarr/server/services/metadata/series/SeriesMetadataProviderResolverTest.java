@@ -187,10 +187,9 @@ class SeriesMetadataProviderResolverTest {
     public MetadataSearchOutcome search(VideoFileParserResult parserResult) {
       return Optional.ofNullable(searchResult)
           .<MetadataSearchOutcome>map(Found::new)
-          .orElseGet(
-              () ->
-                  new TemporarilyUnavailable(
-                      new IllegalStateException("No fake search result configured")));
+          .orElseGet(() ->
+              new TemporarilyUnavailable(
+                  new IllegalStateException("No fake search result configured")));
     }
 
     @Override

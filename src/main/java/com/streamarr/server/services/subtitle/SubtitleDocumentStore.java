@@ -154,26 +154,23 @@ public class SubtitleDocumentStore {
             .orElse(List.of());
     var listed =
         mediaFileFolders.stream()
-            .flatMap(
-                folder ->
-                    entriesOf(folder.path(), failures)
-                        .map(entries -> new ListedFolder(folder, entries))
-                        .stream())
+            .flatMap(folder ->
+                entriesOf(folder.path(), failures)
+                    .map(entries -> new ListedFolder(folder, entries))
+                    .stream())
             .toList();
     var attemptFolders =
         listed.stream()
-            .flatMap(
-                mediaFileFolder ->
-                    idFolders(mediaFileFolder.entries(), failures).stream()
-                        .map(attemptFolder -> storedAttemptFolder(mediaFileFolder, attemptFolder)))
+            .flatMap(mediaFileFolder ->
+                idFolders(mediaFileFolder.entries(), failures).stream()
+                    .map(attemptFolder -> storedAttemptFolder(mediaFileFolder, attemptFolder)))
             .toList();
     var emptyMediaFileFolders =
         listed.stream()
             .filter(mediaFileFolder -> mediaFileFolder.entries().isEmpty())
-            .map(
-                mediaFileFolder ->
-                    new StoredMediaFileFolder(
-                        mediaFileFolder.folder().id(), mediaFileFolder.folder().lastModified()))
+            .map(mediaFileFolder ->
+                new StoredMediaFileFolder(
+                    mediaFileFolder.folder().id(), mediaFileFolder.folder().lastModified()))
             .toList();
     return new StoredFolders(attemptFolders, emptyMediaFileFolders);
   }
@@ -234,10 +231,8 @@ public class SubtitleDocumentStore {
 
     return attributesOf(entry, failures)
         .filter(BasicFileAttributes::isDirectory)
-        .map(
-            attributes ->
-                new IdFolder(
-                    entry, UUID.fromString(name), attributes.lastModifiedTime().toInstant()));
+        .map(attributes ->
+            new IdFolder(entry, UUID.fromString(name), attributes.lastModifiedTime().toInstant()));
   }
 
   private static boolean isId(String name) {

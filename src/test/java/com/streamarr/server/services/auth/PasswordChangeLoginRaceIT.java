@@ -106,9 +106,8 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
           executor.submit(
               () -> changePassword(firstCaller.getId(), oldPassword, UUID.randomUUID().toString()));
       var second =
-          executor.submit(
-              () ->
-                  changePassword(secondCaller.getId(), oldPassword, UUID.randomUUID().toString()));
+          executor.submit(() ->
+              changePassword(secondCaller.getId(), oldPassword, UUID.randomUUID().toString()));
 
       passwordEncoder.awaitBothPasswordChangesHashed();
       passwordEncoder.releasePasswordChanges();
@@ -140,17 +139,16 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
 
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var login =
-          executor.submit(
-              () -> {
-                passwordEncoder.pauseAfterNextSuccessfulMatch();
-                return loginService.login(
-                    LoginCommand.builder()
-                        .email(account.getEmail())
-                        .password(oldPassword)
-                        .deviceName("racing-login-device")
-                        .ipAddress("127.0.0.1")
-                        .build());
-              });
+          executor.submit(() -> {
+            passwordEncoder.pauseAfterNextSuccessfulMatch();
+            return loginService.login(
+                LoginCommand.builder()
+                    .email(account.getEmail())
+                    .password(oldPassword)
+                    .deviceName("racing-login-device")
+                    .ipAddress("127.0.0.1")
+                    .build());
+          });
 
       passwordEncoder.awaitLoginVerified();
 
@@ -193,17 +191,16 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
 
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var login =
-          executor.submit(
-              () -> {
-                passwordEncoder.pauseAfterNextUpgradeCheck();
-                return loginService.login(
-                    LoginCommand.builder()
-                        .email(account.getEmail())
-                        .password(oldPassword)
-                        .deviceName("racing-login-device")
-                        .ipAddress("127.0.0.1")
-                        .build());
-              });
+          executor.submit(() -> {
+            passwordEncoder.pauseAfterNextUpgradeCheck();
+            return loginService.login(
+                LoginCommand.builder()
+                    .email(account.getEmail())
+                    .password(oldPassword)
+                    .deviceName("racing-login-device")
+                    .ipAddress("127.0.0.1")
+                    .build());
+          });
 
       passwordEncoder.awaitLoginUpgradeChecked();
 
@@ -252,40 +249,36 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
           .isTrue();
 
       var login =
-          executor.submit(
-              () ->
-                  loginService.login(
-                      LoginCommand.builder()
-                          .email(account.getEmail())
-                          .password(oldPassword)
-                          .deviceName("racing-login-device")
-                          .ipAddress("127.0.0.1")
-                          .build()));
+          executor.submit(() ->
+              loginService.login(
+                  LoginCommand.builder()
+                      .email(account.getEmail())
+                      .password(oldPassword)
+                      .deviceName("racing-login-device")
+                      .ipAddress("127.0.0.1")
+                      .build()));
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(hasWaitingAuthSessionInsert())
-                      .as("login should hold the account lock while its session insert waits")
-                      .isTrue());
+          .untilAsserted(() ->
+              assertThat(hasWaitingAuthSessionInsert())
+                  .as("login should hold the account lock while its session insert waits")
+                  .isTrue());
 
       var passwordChange =
-          executor.submit(
-              () ->
-                  passwordChangeService.changePassword(
-                      identity(caller.getId()),
-                      ChangePasswordCommand.builder()
-                          .currentPassword(oldPassword)
-                          .newPassword(newPassword)
-                          .ipAddress("192.0.2.30")
-                          .build()));
+          executor.submit(() ->
+              passwordChangeService.changePassword(
+                  identity(caller.getId()),
+                  ChangePasswordCommand.builder()
+                      .currentPassword(oldPassword)
+                      .newPassword(newPassword)
+                      .ipAddress("192.0.2.30")
+                      .build()));
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(hasPasswordChangeWaitingForAccountLock())
-                      .as("password change should wait for the login's account lock")
-                      .isTrue());
+          .untilAsserted(() ->
+              assertThat(hasPasswordChangeWaitingForAccountLock())
+                  .as("password change should wait for the login's account lock")
+                  .isTrue());
 
       releaseTable.countDown();
       var loginResult = login.get(10, TimeUnit.SECONDS);
@@ -310,20 +303,17 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
     assertThat(sessions)
         .filteredOn(session -> session.getId().equals(callerSessionId))
         .singleElement()
-        .satisfies(
-            caller -> {
-              assertThat(caller.getRevokedAt()).isNotNull();
-              assertThat(caller.getRevokedReason())
-                  .isEqualTo(SessionRevocationReason.PASSWORD_CHANGE);
-            });
+        .satisfies(caller -> {
+          assertThat(caller.getRevokedAt()).isNotNull();
+          assertThat(caller.getRevokedReason()).isEqualTo(SessionRevocationReason.PASSWORD_CHANGE);
+        });
     assertThat(sessions)
         .filteredOn(session -> session.getRevokedAt() == null)
         .singleElement()
-        .satisfies(
-            replacement -> {
-              assertThat(replacement.getId()).isEqualTo(replacementSessionId);
-              assertThat(replacement.getId()).isNotEqualTo(callerSessionId);
-            });
+        .satisfies(replacement -> {
+          assertThat(replacement.getId()).isEqualTo(replacementSessionId);
+          assertThat(replacement.getId()).isNotEqualTo(callerSessionId);
+        });
   }
 
   private PasswordChangeResult changePassword(

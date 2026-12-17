@@ -47,10 +47,9 @@ class StreamingSessionArchitectureTest {
         new ClassFileImporter().importClasses(DirectChoice.class, SessionMediaChooser.class);
 
     assertThat(sessionsMustUseRootContracts.evaluate(classes).getFailureReport().getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(DirectChoice.class.getName(), SessionMediaChooser.class.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail)
+                .contains(DirectChoice.class.getName(), SessionMediaChooser.class.getName()));
   }
 
   @Test
@@ -76,10 +75,8 @@ class StreamingSessionArchitectureTest {
     var classes = new ClassFileImporter().importClasses(DirectDelivery.class, implementation);
 
     assertThat(sessionsMustUseRootContracts.evaluate(classes).getFailureReport().getDetails())
-        .anySatisfy(
-            detail ->
-                assertThat(detail)
-                    .contains(DirectDelivery.class.getName(), implementation.getName()));
+        .anySatisfy(detail ->
+            assertThat(detail).contains(DirectDelivery.class.getName(), implementation.getName()));
   }
 
   @Test

@@ -74,11 +74,10 @@ public final class MediaSegmentTimelines {
     return probe
         .probedSessionAudioEnd()
         .filter(Duration::isPositive)
-        .map(
-            audioEnd -> {
-              var timeline = of(probe, of(probe, properties), mode);
-              return timeline.mediaSegmentEnd(timeline.mediaSegmentIndexAt(audioEnd.minusNanos(1)));
-            });
+        .map(audioEnd -> {
+          var timeline = of(probe, of(probe, properties), mode);
+          return timeline.mediaSegmentEnd(timeline.mediaSegmentIndexAt(audioEnd.minusNanos(1)));
+        });
   }
 
   /**

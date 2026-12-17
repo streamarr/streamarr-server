@@ -302,19 +302,18 @@ class VideoCapabilityEntryDirectPlayTest {
 
   static Stream<Arguments> sdrBaseDolbyVisionUnderTheBaseSampleEntry() {
     return Stream.of(SourceContainer.MP4, SourceContainer.MOV)
-        .flatMap(
-            container ->
-                Stream.of(
-                    Arguments.of(
-                        "profile 8.2 under hvc1",
-                        container,
-                        profile82StoredUnder("hvc1"),
-                        VideoSampleEntry.HVC1),
-                    Arguments.of(
-                        "profile 9 under avc1",
-                        container,
-                        profile9StoredUnder("avc1"),
-                        VideoSampleEntry.AVC1)));
+        .flatMap(container ->
+            Stream.of(
+                Arguments.of(
+                    "profile 8.2 under hvc1",
+                    container,
+                    profile82StoredUnder("hvc1"),
+                    VideoSampleEntry.HVC1),
+                Arguments.of(
+                    "profile 9 under avc1",
+                    container,
+                    profile9StoredUnder("avc1"),
+                    VideoSampleEntry.AVC1)));
   }
 
   // Under a Dolby Vision sample entry, players refuse a profile 8.2 or 9 stream rather than play
@@ -341,15 +340,14 @@ class VideoCapabilityEntryDirectPlayTest {
 
   static Stream<Arguments> sdrBaseDolbyVisionUnderAnotherSampleEntry() {
     return Stream.of(SourceContainer.MP4, SourceContainer.MOV)
-        .flatMap(
-            container ->
-                Stream.of(
-                    Arguments.of("profile 8.2 under dvh1", container, profile82StoredUnder("dvh1")),
-                    Arguments.of("profile 8.2 under dvhe", container, profile82StoredUnder("dvhe")),
-                    Arguments.of("profile 8.2 under hev1", container, profile82StoredUnder("hev1")),
-                    Arguments.of("profile 9 under dvav", container, profile9StoredUnder("dvav")),
-                    Arguments.of("profile 9 under dva1", container, profile9StoredUnder("dva1")),
-                    Arguments.of("profile 9 under avc3", container, profile9StoredUnder("avc3"))));
+        .flatMap(container ->
+            Stream.of(
+                Arguments.of("profile 8.2 under dvh1", container, profile82StoredUnder("dvh1")),
+                Arguments.of("profile 8.2 under dvhe", container, profile82StoredUnder("dvhe")),
+                Arguments.of("profile 8.2 under hev1", container, profile82StoredUnder("hev1")),
+                Arguments.of("profile 9 under dvav", container, profile9StoredUnder("dvav")),
+                Arguments.of("profile 9 under dva1", container, profile9StoredUnder("dva1")),
+                Arguments.of("profile 9 under avc3", container, profile9StoredUnder("avc3"))));
   }
 
   // An MP4 or MOV file's video stream is covered only when the entry lists its sample entry

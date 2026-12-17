@@ -23,17 +23,16 @@ final class ScannedStreamEndRows {
     var snapshot = publication.snapshot();
     var rows =
         publication.streamEnds().stream()
-            .map(
-                end ->
-                    DSL.row(
-                        publication.mediaFileId(),
-                        end.streamIndex(),
-                        snapshot.size(),
-                        snapshot.modifiedAt().getEpochSecond(),
-                        snapshot.modifiedAt().getNano(),
-                        end.endTime().getSeconds(),
-                        end.endTime().getNano(),
-                        true))
+            .map(end ->
+                DSL.row(
+                    publication.mediaFileId(),
+                    end.streamIndex(),
+                    snapshot.size(),
+                    snapshot.modifiedAt().getEpochSecond(),
+                    snapshot.modifiedAt().getNano(),
+                    end.endTime().getSeconds(),
+                    end.endTime().getNano(),
+                    true))
             .toList();
     if (rows.isEmpty()) {
       return;

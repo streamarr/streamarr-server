@@ -284,10 +284,9 @@ public class SeriesFileProcessor {
       var seasonOutcome =
           seasonOpt
               .<MetadataFetchOutcome<Season>>map(MetadataFetchOutcome.Found::new)
-              .orElseGet(
-                  () ->
-                      createSeasonWithEpisodes(
-                          discovery, searchResult.externalId(), effectiveSeasonNumber, series));
+              .orElseGet(() ->
+                  createSeasonWithEpisodes(
+                      discovery, searchResult.externalId(), effectiveSeasonNumber, series));
 
       if (!(seasonOutcome instanceof MetadataFetchOutcome.Found(var season))) {
         return new MatchingOutcome.NotMatched(matchingFailureOf(mediaFile, seasonOutcome));
@@ -329,13 +328,12 @@ public class SeriesFileProcessor {
   private Episode findOrCreateEpisode(Season season, Library library, int episodeNumber) {
     return episodeRepository
         .findBySeasonIdAndEpisodeNumber(season.getId(), episodeNumber)
-        .orElseGet(
-            () ->
-                UniqueRows.createOrUseStored(
-                    () -> createEpisode(season, library, episodeNumber),
-                    () ->
-                        episodeRepository.findBySeasonIdAndEpisodeNumber(
-                            season.getId(), episodeNumber)));
+        .orElseGet(() ->
+            UniqueRows.createOrUseStored(
+                () -> createEpisode(season, library, episodeNumber),
+                () ->
+                    episodeRepository.findBySeasonIdAndEpisodeNumber(
+                        season.getId(), episodeNumber)));
   }
 
   private Episode createEpisode(Season season, Library library, int episodeNumber) {
@@ -361,35 +359,32 @@ public class SeriesFileProcessor {
 
     return seriesMetadataProviderResolver
         .getMetadata(searchResult, discovery.library())
-        .map(
-            metadataResult ->
-                UniqueRows.createOrUseStored(
-                    () ->
-                        seriesService.createSeriesWithAssociations(
-                            metadataResult, discovery.artworkRun()),
-                    () ->
-                        seriesService.findInLibraryByTmdbId(
-                            discovery.library().getId(), searchResult.externalId())));
+        .map(metadataResult ->
+            UniqueRows.createOrUseStored(
+                () ->
+                    seriesService.createSeriesWithAssociations(
+                        metadataResult, discovery.artworkRun()),
+                () ->
+                    seriesService.findInLibraryByTmdbId(
+                        discovery.library().getId(), searchResult.externalId())));
   }
 
   private MetadataFetchOutcome<Season> createSeasonWithEpisodes(
       FileDiscovery discovery, String seriesExternalId, int seasonNumber, Series series) {
     return seriesMetadataProviderResolver
         .getSeasonDetails(discovery.library(), seriesExternalId, seasonNumber)
-        .map(
-            seasonDetails ->
-                UniqueRows.createOrUseStored(
-                    () ->
-                        seriesService.createSeasonWithEpisodes(
-                            SeasonWithEpisodesRequest.builder()
-                                .series(series)
-                                .details(seasonDetails)
-                                .library(discovery.library())
-                                .artworkRun(discovery.artworkRun())
-                                .build()),
-                    () ->
-                        seasonRepository.findBySeriesIdAndSeasonNumber(
-                            series.getId(), seasonNumber)));
+        .map(seasonDetails ->
+            UniqueRows.createOrUseStored(
+                () ->
+                    seriesService.createSeasonWithEpisodes(
+                        SeasonWithEpisodesRequest.builder()
+                            .series(series)
+                            .details(seasonDetails)
+                            .library(discovery.library())
+                            .artworkRun(discovery.artworkRun())
+                            .build()),
+                () ->
+                    seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), seasonNumber)));
   }
 
   private static MatchingFailure matchingFailureOf(

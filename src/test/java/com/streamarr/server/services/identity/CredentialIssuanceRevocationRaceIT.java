@@ -105,32 +105,28 @@ class CredentialIssuanceRevocationRaceIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var lock = lockRow(rowLock("password_reset_code", blocker.getId()))) {
       var issuance =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.issuePasswordReset(
-                      authTestSupport.freshIdentityOf(issuer),
-                      issuer.account().getId(),
-                      "recover access"));
+          executor.submit(() ->
+              credentialIssuanceService.issuePasswordReset(
+                  authTestSupport.freshIdentityOf(issuer),
+                  issuer.account().getId(),
+                  "recover access"));
       await()
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(
               () -> assertThat(waitingBehind(lock.backendPid(), RESET_CODE_UPDATE)).isOne());
 
       var revocation =
-          executor.submit(
-              () ->
-                  accountAdministrationService.revokeServerAdmin(
-                      authTestSupport.freshIdentityOf(revoker),
-                      issuer.account().getId(),
-                      "authority no longer required"));
+          executor.submit(() ->
+              accountAdministrationService.revokeServerAdmin(
+                  authTestSupport.freshIdentityOf(revoker),
+                  issuer.account().getId(),
+                  "authority no longer required"));
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(
-                          revocation.isDone()
-                              || waitingBehind(lock.backendPid(), ACCOUNT_UPDATE) == 1)
-                      .isTrue());
+          .untilAsserted(() ->
+              assertThat(
+                      revocation.isDone() || waitingBehind(lock.backendPid(), ACCOUNT_UPDATE) == 1)
+                  .isTrue());
 
       lock.release();
       var issued = accepted(issuance.get(10, TimeUnit.SECONDS));
@@ -166,10 +162,9 @@ class CredentialIssuanceRevocationRaceIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var lock = lockRow(rowLock("account_invitation", blocker.getId()))) {
       var issuance =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.issueAccountInvitation(
-                      authTestSupport.identityOf(issuer), invitationCommand(recipientEmail)));
+          executor.submit(() ->
+              credentialIssuanceService.issueAccountInvitation(
+                  authTestSupport.identityOf(issuer), invitationCommand(recipientEmail)));
       await()
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(
@@ -177,20 +172,17 @@ class CredentialIssuanceRevocationRaceIT extends AbstractIntegrationTest {
 
       var revocationStarted = new CountDownLatch(1);
       var disable =
-          executor.submit(
-              () -> {
-                revocationStarted.countDown();
-                return accountAdministrationService.disableAccount(
-                    authTestSupport.identityOf(revoker), issuer.account().getId());
-              });
+          executor.submit(() -> {
+            revocationStarted.countDown();
+            return accountAdministrationService.disableAccount(
+                authTestSupport.identityOf(revoker), issuer.account().getId());
+          });
       assertThat(revocationStarted.await(10, TimeUnit.SECONDS)).isTrue();
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(
-                          disable.isDone() || waitingBehind(lock.backendPid(), ACCOUNT_UPDATE) == 1)
-                      .isTrue());
+          .untilAsserted(() ->
+              assertThat(disable.isDone() || waitingBehind(lock.backendPid(), ACCOUNT_UPDATE) == 1)
+                  .isTrue());
 
       lock.release();
       var issued = accepted(issuance.get(10, TimeUnit.SECONDS));
@@ -219,36 +211,30 @@ class CredentialIssuanceRevocationRaceIT extends AbstractIntegrationTest {
     var releaseLock = new CountDownLatch(1);
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var blocker =
-          executor.submit(
-              () -> {
-                new TransactionTemplate(transactionManager)
-                    .executeWithoutResult(
-                        _ -> {
-                          invitationRepository.lockInvitationIssuanceForRecipientEmail(
-                              recipientEmail);
-                          lockAcquired.complete(
-                              jdbcTemplate.queryForObject(
-                                  "SELECT pg_backend_pid()", Integer.class));
-                          awaitLatch(releaseLock);
-                        });
-                return null;
-              });
+          executor.submit(() -> {
+            new TransactionTemplate(transactionManager)
+                .executeWithoutResult(_ -> {
+                  invitationRepository.lockInvitationIssuanceForRecipientEmail(recipientEmail);
+                  lockAcquired.complete(
+                      jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                  awaitLatch(releaseLock);
+                });
+            return null;
+          });
       try {
         var blockerPid = lockAcquired.get(10, TimeUnit.SECONDS);
         var issuance =
-            executor.submit(
-                () ->
-                    credentialIssuanceService.issueAccountInvitation(
-                        authTestSupport.identityOf(issuer), invitationCommand(recipientEmail)));
+            executor.submit(() ->
+                credentialIssuanceService.issueAccountInvitation(
+                    authTestSupport.identityOf(issuer), invitationCommand(recipientEmail)));
         await()
             .atMost(Duration.ofSeconds(10))
             .untilAsserted(() -> assertThat(waitingBehind(blockerPid, RECIPIENT_LOCK)).isOne());
 
         var disable =
-            executor.submit(
-                () ->
-                    accountAdministrationService.disableAccount(
-                        authTestSupport.identityOf(revoker), issuer.account().getId()));
+            executor.submit(() ->
+                accountAdministrationService.disableAccount(
+                    authTestSupport.identityOf(revoker), issuer.account().getId()));
 
         assertThat(disable.get(10, TimeUnit.SECONDS)).isInstanceOf(Outcome.Accepted.class);
         assertThat(issuance.isDone()).isFalse();
@@ -285,29 +271,27 @@ class CredentialIssuanceRevocationRaceIT extends AbstractIntegrationTest {
       var holderPid = backendPid(lockConnection);
 
       var disable =
-          executor.submit(
-              () ->
-                  accountAdministrationService.disableAccount(
-                      authTestSupport.identityOf(revoker), issuer.account().getId()));
+          executor.submit(() ->
+              accountAdministrationService.disableAccount(
+                  authTestSupport.identityOf(revoker), issuer.account().getId()));
       await()
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(() -> assertThat(waitingBehind(holderPid, ACCOUNT_ROW)).isOne());
 
       var redemption =
-          executor.submit(
-              () -> {
-                try {
-                  passwordResetService.redeem(
-                      RedeemPasswordResetCommand.builder()
-                          .code(issued.code())
-                          .newPassword("a replacement passphrase")
-                          .ipAddress("192.0.2.30")
-                          .build());
-                  return null;
-                } catch (InvalidOneTimeCodeException exception) {
-                  return exception;
-                }
-              });
+          executor.submit(() -> {
+            try {
+              passwordResetService.redeem(
+                  RedeemPasswordResetCommand.builder()
+                      .code(issued.code())
+                      .newPassword("a replacement passphrase")
+                      .ipAddress("192.0.2.30")
+                      .build());
+              return null;
+            } catch (InvalidOneTimeCodeException exception) {
+              return exception;
+            }
+          });
       try {
         await()
             .atMost(Duration.ofSeconds(10))

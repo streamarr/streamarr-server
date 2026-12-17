@@ -154,15 +154,14 @@ final class WorkerCommands {
     }
 
     var hold = HoldBackJobAttempts.newBuilder();
-    releaseAfterByJobAttempt.forEach(
-        (jobAttemptId, releaseAfter) -> {
-          var schedulableReleaseAfter = schedulable(releaseAfter);
-          hold.addJobAttemptsBuilder()
-              .setJobAttemptId(ProtoUuid.toProto(jobAttemptId))
-              .getReleaseAfterBuilder()
-              .setSeconds(schedulableReleaseAfter.getSeconds())
-              .setNanos(schedulableReleaseAfter.getNano());
-        });
+    releaseAfterByJobAttempt.forEach((jobAttemptId, releaseAfter) -> {
+      var schedulableReleaseAfter = schedulable(releaseAfter);
+      hold.addJobAttemptsBuilder()
+          .setJobAttemptId(ProtoUuid.toProto(jobAttemptId))
+          .getReleaseAfterBuilder()
+          .setSeconds(schedulableReleaseAfter.getSeconds())
+          .setNanos(schedulableReleaseAfter.getNano());
+    });
     return HoldBackCommand.newBuilder().setHold(hold);
   }
 

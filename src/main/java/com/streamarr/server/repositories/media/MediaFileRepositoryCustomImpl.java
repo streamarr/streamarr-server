@@ -100,10 +100,8 @@ public class MediaFileRepositoryCustomImpl implements MediaFileRepositoryCustom 
         .from(MEDIA_FILE)
         .where(MEDIA_FILE.ID.eq(DSL.any(mediaFileIds.toArray(UUID[]::new))))
         .groupBy(MEDIA_FILE.STATUS)
-        .forEach(
-            row ->
-                counts.put(
-                    MediaFileStatus.valueOf(row.value1().getLiteral()), (long) row.value2()));
+        .forEach(row ->
+            counts.put(MediaFileStatus.valueOf(row.value1().getLiteral()), (long) row.value2()));
     return counts;
   }
 

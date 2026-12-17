@@ -18,8 +18,7 @@ public final class SubtitleExtractionTask {
     return Tasks.custom(
             SubtitleExtractionScheduledTasks.TASK_NAME, SubtitleExtractionTaskRequest.class)
         .onFailure(new CappedExponentialBackoff<>(clock))
-        .execute(
-            (instance, _) ->
-                completion.handlerFor(instance.getData(), execution.execute(instance.getData())));
+        .execute((instance, _) ->
+            completion.handlerFor(instance.getData(), execution.execute(instance.getData())));
   }
 }

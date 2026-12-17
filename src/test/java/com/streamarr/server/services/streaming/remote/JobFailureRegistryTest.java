@@ -53,12 +53,11 @@ class JobFailureRegistryTest {
       InProcessListener.serving(
           InProcessListener.defaultSessions()
               .meterRegistry(meters)
-              .eventPublisher(
-                  event -> {
-                    events.publishEvent(event);
-                    published.complete(null);
-                    resume.orTimeout(10, TimeUnit.SECONDS).join();
-                  }));
+              .eventPublisher(event -> {
+                events.publishEvent(event);
+                published.complete(null);
+                resume.orTimeout(10, TimeUnit.SECONDS).join();
+              }));
   private final WorkerSessions sessions = listener.sessions();
   private final ReportingWorker worker =
       ReportingWorker.connect(

@@ -87,14 +87,12 @@ public class ProducerLifecycleService {
     return withSessionLock(
         id,
         () ->
-            action.apply(
-                () ->
-                    runtimeRegistry
-                        .findById(id)
-                        .map(
-                            _ ->
-                                sessions.computeIfAbsent(
-                                    id, _ -> new SessionVariants(dispatch, clock, switches)))));
+            action.apply(() ->
+                runtimeRegistry
+                    .findById(id)
+                    .map(_ ->
+                        sessions.computeIfAbsent(
+                            id, _ -> new SessionVariants(dispatch, clock, switches)))));
   }
 
   private void runWithSessionVariants(UUID id, Consumer<SessionVariantsLookup> action) {
@@ -375,10 +373,8 @@ public class ProducerLifecycleService {
     var remaining =
         runtimeRegistry
             .findById(request.sessionId())
-            .map(
-                current ->
-                    dispatch.shortage(
-                        VariantDispatcher.requirements(current, request.variantLabel())))
+            .map(current ->
+                dispatch.shortage(VariantDispatcher.requirements(current, request.variantLabel())))
             .filter(SlotShortage::any);
     return new PreparedRequest(request, remaining);
   }
@@ -392,13 +388,12 @@ public class ProducerLifecycleService {
         .selection(sessionId)
         .flatMap(VariantSwitchState::playingLabel)
         .filter(label -> !label.equals(request.variantLabel()))
-        .flatMap(
-            label ->
-                runtimeRegistry
-                    .findById(sessionId)
-                    .flatMap(session -> session.getVariantHandle(label))
-                    .filter(handle -> handle.status() == TranscodeStatus.ACTIVE)
-                    .map(handle -> new PlayedVariant(label, handle)));
+        .flatMap(label ->
+            runtimeRegistry
+                .findById(sessionId)
+                .flatMap(session -> session.getVariantHandle(label))
+                .filter(handle -> handle.status() == TranscodeStatus.ACTIVE)
+                .map(handle -> new PlayedVariant(label, handle)));
   }
 
   // A refused switch keeps the played variant it stopped as suspended, so the player resumes it

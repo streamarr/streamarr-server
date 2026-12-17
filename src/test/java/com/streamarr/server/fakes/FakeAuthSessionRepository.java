@@ -39,12 +39,11 @@ public class FakeAuthSessionRepository extends FakeJpaRepository<AuthSession>
   public boolean revoke(UUID sessionId, SessionRevocationReason reason, Instant now) {
     return findById(sessionId)
         .filter(session -> session.getRevokedAt() == null)
-        .map(
-            session -> {
-              session.setRevokedAt(now);
-              session.setRevokedReason(reason);
-              return true;
-            })
+        .map(session -> {
+          session.setRevokedAt(now);
+          session.setRevokedReason(reason);
+          return true;
+        })
         .orElse(false);
   }
 
@@ -55,11 +54,10 @@ public class FakeAuthSessionRepository extends FakeJpaRepository<AuthSession>
             .filter(session -> accountId.equals(session.getAccountId()))
             .filter(session -> session.getRevokedAt() == null)
             .toList();
-    live.forEach(
-        session -> {
-          session.setRevokedAt(now);
-          session.setRevokedReason(reason);
-        });
+    live.forEach(session -> {
+      session.setRevokedAt(now);
+      session.setRevokedReason(reason);
+    });
     return live.size();
   }
 
@@ -83,11 +81,10 @@ public class FakeAuthSessionRepository extends FakeJpaRepository<AuthSession>
             .filter(session -> householdId.equals(session.getContextHouseholdId()))
             .filter(session -> session.getRevokedAt() == null)
             .toList();
-    affected.forEach(
-        session -> {
-          session.setContextHouseholdId(null);
-          session.setSelectedProfileId(null);
-        });
+    affected.forEach(session -> {
+      session.setContextHouseholdId(null);
+      session.setSelectedProfileId(null);
+    });
     return affected.size();
   }
 
@@ -105,11 +102,10 @@ public class FakeAuthSessionRepository extends FakeJpaRepository<AuthSession>
             .filter(session -> registrationIds.contains(session.getRegistrationId()))
             .filter(session -> session.getRevokedAt() == null)
             .toList();
-    matching.forEach(
-        session -> {
-          session.setRevokedAt(now);
-          session.setRevokedReason(reason);
-        });
+    matching.forEach(session -> {
+      session.setRevokedAt(now);
+      session.setRevokedReason(reason);
+    });
     return matching.size();
   }
 
@@ -117,12 +113,11 @@ public class FakeAuthSessionRepository extends FakeJpaRepository<AuthSession>
   public boolean updateSelectionIfLive(AuthSession session) {
     return findById(session.getId())
         .filter(stored -> stored.getRevokedAt() == null)
-        .map(
-            stored -> {
-              stored.setContextHouseholdId(session.getContextHouseholdId());
-              stored.setSelectedProfileId(session.getSelectedProfileId());
-              return true;
-            })
+        .map(stored -> {
+          stored.setContextHouseholdId(session.getContextHouseholdId());
+          stored.setSelectedProfileId(session.getSelectedProfileId());
+          return true;
+        })
         .orElse(false);
   }
 }

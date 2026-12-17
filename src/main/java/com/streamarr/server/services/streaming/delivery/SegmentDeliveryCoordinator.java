@@ -151,10 +151,8 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     return switch (result) {
       case EXHAUSTED, VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
           passedOverDelivery(examined)
-              .or(
-                  () ->
-                      Optional.of(
-                          unrecoverableDelivery(examined.sessionId(), examined.segmentName())));
+              .or(() ->
+                  Optional.of(unrecoverableDelivery(examined.sessionId(), examined.segmentName())));
       case HARDWARE_ENCODER_FAILED ->
           passedOverDelivery(examined).or(() -> Optional.of(continueInSoftware(examined)));
       case SESSION_GONE, SEGMENT_NOT_ADVERTISED -> Optional.of(new SegmentDelivery.SessionEnded());

@@ -332,11 +332,10 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
   @Override
   ProbeSchedulerStarter probeSchedulerStarter() {
     return super.probeSchedulerStarter().toBuilder()
-        .probeCapacity(
-            () -> {
-              capacityReads.release();
-              return scanCapacity.get();
-            })
+        .probeCapacity(() -> {
+          capacityReads.release();
+          return scanCapacity.get();
+        })
         .build();
   }
 
@@ -377,10 +376,9 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
   private void awaitMovedBitrateScan(ProbeTaskRequest file) {
     await()
         .atMost(Duration.ofSeconds(BOUND_SECONDS))
-        .untilAsserted(
-            () ->
-                assertThat(bitrateScanPriorityOf(file))
-                    .isEqualTo(BitrateScanPriority.COPIED_BY_STREAM_SESSION.value()));
+        .untilAsserted(() ->
+            assertThat(bitrateScanPriorityOf(file))
+                .isEqualTo(BitrateScanPriority.COPIED_BY_STREAM_SESSION.value()));
   }
 
   private int bitrateScanPriorityOf(ProbeTaskRequest file) {
@@ -416,23 +414,20 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
         scanSchedulerBuilder()
             .execution(
                 keyframePacketScanExecution.toBuilder()
-                    .scanner(
-                        request -> {
-                          startedScans.add(
-                              new StartedScan(KEYFRAME_PACKET_SCAN, request.sourcePath()));
-                          return copyableOutcome(OptionalLong.empty(), ONE_CHUNK);
-                        })
+                    .scanner(request -> {
+                      startedScans.add(new StartedScan(KEYFRAME_PACKET_SCAN, request.sourcePath()));
+                      return copyableOutcome(OptionalLong.empty(), ONE_CHUNK);
+                    })
                     .meterRegistry(meters)
                     .build())
             .bitrateScanExecution(
                 BitrateScanExecution.builder()
                     .scans(bitrateScans)
-                    .scanner(
-                        chunk -> {
-                          startedScans.add(new StartedScan(BITRATE_SCAN_CHUNK, chunk.sourcePath()));
-                          duringChunk.accept(chunk);
-                          return measured(chunk, _ -> VIDEO_BYTES_PER_INTERVAL);
-                        })
+                    .scanner(chunk -> {
+                      startedScans.add(new StartedScan(BITRATE_SCAN_CHUNK, chunk.sourcePath()));
+                      duringChunk.accept(chunk);
+                      return measured(chunk, _ -> VIDEO_BYTES_PER_INTERVAL);
+                    })
                     .fileSystem(FileSystems.getDefault())
                     .meterRegistry(meters)
                     .build())
@@ -484,10 +479,9 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
                 .source(KeyframePositionSource.CONTAINER_INDEX)
                 .keyframes(
                     IntStream.range(0, keyframes)
-                        .mapToObj(
-                            index ->
-                                new KeyframePosition(
-                                    index * TICKS_PER_KEYFRAME, index * TICKS_PER_KEYFRAME))
+                        .mapToObj(index ->
+                            new KeyframePosition(
+                                index * TICKS_PER_KEYFRAME, index * TICKS_PER_KEYFRAME))
                         .toList())
                 .build()));
   }

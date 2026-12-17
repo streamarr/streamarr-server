@@ -316,14 +316,12 @@ class LanguagePreferenceResolverTest {
             Map.of("itemId", "not-a-uuid"));
 
     assertThat(List.of(set, cleared))
-        .allSatisfy(
-            payload -> {
-              assertThat(payload.path("item").isNull()).isTrue();
-              assertThat(payload.at("/userErrors/0/__typename").asString())
-                  .isEqualTo("InvalidIdError");
-              assertThat(payload.at("/userErrors/0/inputPath"))
-                  .isEqualTo(mapper.valueToTree(List.of("itemId")));
-            });
+        .allSatisfy(payload -> {
+          assertThat(payload.path("item").isNull()).isTrue();
+          assertThat(payload.at("/userErrors/0/__typename").asString()).isEqualTo("InvalidIdError");
+          assertThat(payload.at("/userErrors/0/inputPath"))
+              .isEqualTo(mapper.valueToTree(List.of("itemId")));
+        });
   }
 
   @Test

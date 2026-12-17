@@ -156,11 +156,10 @@ class NatsReconnectIT extends AbstractIntegrationTest {
     assertThat(ended.path("type").asString()).isEqualTo("error");
     assertThat(ended.at("/payload/0/extensions/code").asString())
         .isEqualTo("SUBSCRIPTION_OVERFLOW");
-    natsFed.forEach(
-        (field, operation) ->
-            assertThat(operation.awaitError())
-                .as(field)
-                .isInstanceOf(SubscriptionOverflowException.class));
+    natsFed.forEach((field, operation) ->
+        assertThat(operation.awaitError())
+            .as(field)
+            .isInstanceOf(SubscriptionOverflowException.class));
   }
 
   @Test

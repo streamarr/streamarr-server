@@ -140,12 +140,10 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
     var mediaFile = mediaFile();
 
     var movie =
-        transactionTemplate.execute(
-            status -> {
-              status.setRollbackOnly();
-              return movieService.createMovieWithAssociations(
-                  movieMetadata(), mediaFile, artworkRun);
-            });
+        transactionTemplate.execute(status -> {
+          status.setRollbackOnly();
+          return movieService.createMovieWithAssociations(movieMetadata(), mediaFile, artworkRun);
+        });
     var summary = closeAndAwait(artworkRun);
 
     assertThat(summary.counts()).isEqualTo(FinishedImageCounts.builder().build());
@@ -237,12 +235,11 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
       backlog.add(new ArtworkTarget(company.getId(), ImageEntityType.COMPANY));
     }
 
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          for (var index = 0; index < backlog.size(); index++) {
-            requestBacklogArtwork(backlog.get(index), index);
-          }
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      for (var index = 0; index < backlog.size(); index++) {
+        requestBacklogArtwork(backlog.get(index), index);
+      }
+    });
     heldResponses.awaitHeldResponses(1, Duration.ofSeconds(BOUND_SECONDS));
     var artworkRun =
         artworkRequestService.openLibraryOperationRun(
@@ -254,10 +251,8 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
     assertThat(summary.counts())
         .isEqualTo(FinishedImageCounts.builder().saved(1).unavailable(1).build());
     assertThat(backlog)
-        .allSatisfy(
-            target ->
-                assertThat(itemResults.findByItem(target.targetId(), target.targetType()))
-                    .isEmpty());
+        .allSatisfy(target ->
+            assertThat(itemResults.findByItem(target.targetId(), target.targetType())).isEmpty());
   }
 
   @Test
@@ -292,12 +287,11 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
       releases.add(backgroundRelease);
       holders.add(keepBackgroundCpuPermitOnceGranted(backgroundRelease));
       await().atMost(Duration.ofSeconds(BOUND_SECONDS)).until(() -> backgroundWaiters() == 1);
-      transactionTemplate.executeWithoutResult(
-          _ -> {
-            for (var index = 0; index < backlog.size(); index++) {
-              requestBacklogArtwork(backlog.get(index), index);
-            }
-          });
+      transactionTemplate.executeWithoutResult(_ -> {
+        for (var index = 0; index < backlog.size(); index++) {
+          requestBacklogArtwork(backlog.get(index), index);
+        }
+      });
       await().atMost(Duration.ofSeconds(BOUND_SECONDS)).until(() -> backgroundWaiters() == 3);
       var artworkRun =
           artworkRequestService.openLibraryOperationRun(
@@ -333,30 +327,28 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
   private BoundedTask<Void> holdCpuPermit(CountDownLatch release) throws InterruptedException {
     var held = new CountDownLatch(1);
     var holder =
-        BoundedTask.start(
-            () -> {
-              cpuPermits.runWithPermit(
-                  CpuPermits.Priority.PRIMARY,
-                  () -> {
-                    held.countDown();
-                    release.await();
-                    return null;
-                  });
-            });
+        BoundedTask.start(() -> {
+          cpuPermits.runWithPermit(
+              CpuPermits.Priority.PRIMARY,
+              () -> {
+                held.countDown();
+                release.await();
+                return null;
+              });
+        });
     assertThat(held.await(BOUND_SECONDS, TimeUnit.SECONDS)).isTrue();
     return holder;
   }
 
   private BoundedTask<Void> keepBackgroundCpuPermitOnceGranted(CountDownLatch release) {
-    return BoundedTask.start(
-        () -> {
-          cpuPermits.runWithPermit(
-              CpuPermits.Priority.BACKGROUND,
-              () -> {
-                release.await();
-                return null;
-              });
-        });
+    return BoundedTask.start(() -> {
+      cpuPermits.runWithPermit(
+          CpuPermits.Priority.BACKGROUND,
+          () -> {
+            release.await();
+            return null;
+          });
+    });
   }
 
   private ArtworkTarget savePerson() {

@@ -161,12 +161,11 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   void shouldExpireOlderOfferWhenExpiredOfferIsReplaced() throws Exception {
     var orphan = managedOrphan();
     var firstShareId = UUID.fromString(offer(orphan, host.household().getId()));
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var expired = shareRepository.findById(firstShareId).orElseThrow();
-          expired.setExpiresAt(Instant.now().minusSeconds(1));
-          shareRepository.saveAndFlush(expired);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var expired = shareRepository.findById(firstShareId).orElseThrow();
+      expired.setExpiresAt(Instant.now().minusSeconds(1));
+      shareRepository.saveAndFlush(expired);
+    });
 
     graphql(
             authTestSupport.accountBearer(owner),
@@ -212,13 +211,11 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                   .path("share")
                   .path("id")
                   .asString());
-      transactionTemplate.executeWithoutResult(
-          _ -> {
-            var revoked =
-                userAccountRepository.findById(serverAdmin.account().getId()).orElseThrow();
-            revoked.setServerAdmin(false);
-            userAccountRepository.saveAndFlush(revoked);
-          });
+      transactionTemplate.executeWithoutResult(_ -> {
+        var revoked = userAccountRepository.findById(serverAdmin.account().getId()).orElseThrow();
+        revoked.setServerAdmin(false);
+        userAccountRepository.saveAndFlush(revoked);
+      });
 
       graphql(
               authTestSupport.accountBearer(host),
@@ -336,12 +333,11 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                   .path("id")
                   .asString());
       expire(shareId);
-      transactionTemplate.executeWithoutResult(
-          _ -> {
-            var revoked = userAccountRepository.findById(offerer.account().getId()).orElseThrow();
-            revoked.setServerAdmin(false);
-            userAccountRepository.saveAndFlush(revoked);
-          });
+      transactionTemplate.executeWithoutResult(_ -> {
+        var revoked = userAccountRepository.findById(offerer.account().getId()).orElseThrow();
+        revoked.setServerAdmin(false);
+        userAccountRepository.saveAndFlush(revoked);
+      });
 
       graphql(
               authTestSupport.accountBearer(host),
@@ -401,27 +397,26 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should refuse activation when the Profile name conflicts in the target Household")
   void shouldRefuseActivationWhenProfileNameConflictsInTargetHousehold() throws Exception {
     var twin =
-        transactionTemplate.execute(
-            _ -> {
-              var profile =
-                  profileRepository.saveAndFlush(
-                      ProfileFixture.defaultProfileBuilder()
-                          .householdId(owner.household().getId())
-                          .name(host.profile().getName().toUpperCase())
-                          .build());
-              profileManagerRepository.saveAndFlush(
-                  ProfileManager.builder()
-                      .accountId(owner.account().getId())
-                      .profileId(profile.getId())
-                      .build());
-              shareRepository.saveAndFlush(
-                  ProfileHouseholdShare.builder()
-                      .profileId(profile.getId())
+        transactionTemplate.execute(_ -> {
+          var profile =
+              profileRepository.saveAndFlush(
+                  ProfileFixture.defaultProfileBuilder()
                       .householdId(owner.household().getId())
-                      .status(ProfileShareStatus.ACTIVE)
+                      .name(host.profile().getName().toUpperCase())
                       .build());
-              return profile;
-            });
+          profileManagerRepository.saveAndFlush(
+              ProfileManager.builder()
+                  .accountId(owner.account().getId())
+                  .profileId(profile.getId())
+                  .build());
+          shareRepository.saveAndFlush(
+              ProfileHouseholdShare.builder()
+                  .profileId(profile.getId())
+                  .householdId(owner.household().getId())
+                  .status(ProfileShareStatus.ACTIVE)
+                  .build());
+          return profile;
+        });
     var shareId = offer(twin, host.household().getId());
 
     graphql(
@@ -526,16 +521,15 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       throws Exception {
     // The owner's Personal Profile visits the host's Household.
     var visitShareId =
-        transactionTemplate.execute(
-            _ ->
-                shareRepository
-                    .saveAndFlush(
-                        ProfileHouseholdShare.builder()
-                            .profileId(owner.profile().getId())
-                            .householdId(host.household().getId())
-                            .status(ProfileShareStatus.ACTIVE)
-                            .build())
-                    .getId());
+        transactionTemplate.execute(_ ->
+            shareRepository
+                .saveAndFlush(
+                    ProfileHouseholdShare.builder()
+                        .profileId(owner.profile().getId())
+                        .householdId(host.household().getId())
+                        .status(ProfileShareStatus.ACTIVE)
+                        .build())
+                .getId());
     var session = owner.session();
     session.setContextHouseholdId(host.household().getId());
     authSessionRepository.saveAndFlush(session);
@@ -921,11 +915,10 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       try {
         var blocker =
-            executor.submit(
-                () -> {
-                  holdShareRowLock(shareId, rowLocked, releaseRow);
-                  return null;
-                });
+            executor.submit(() -> {
+              holdShareRowLock(shareId, rowLocked, releaseRow);
+              return null;
+            });
         assertThat(rowLocked.await(10, TimeUnit.SECONDS))
             .as("share row should be locked before racing mutations")
             .isTrue();
@@ -934,11 +927,10 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         var second = executor.submit(secondMutation);
         await()
             .atMost(Duration.ofSeconds(10))
-            .untilAsserted(
-                () ->
-                    assertThat(waitingProfileShareTransitions())
-                        .as("both mutations should wait on the same share transition")
-                        .isEqualTo(2));
+            .untilAsserted(() ->
+                assertThat(waitingProfileShareTransitions())
+                    .as("both mutations should wait on the same share transition")
+                    .isEqualTo(2));
 
         releaseRow.countDown();
         var responses = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
@@ -965,11 +957,10 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       var second = executor.submit(secondMutation);
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(waitersBehind(jdbcTemplate, profileLock.backendPid(), "%"))
-                      .as("both mutations should wait on the Profile coordination lock")
-                      .isEqualTo(2));
+          .untilAsserted(() ->
+              assertThat(waitersBehind(jdbcTemplate, profileLock.backendPid(), "%"))
+                  .as("both mutations should wait on the Profile coordination lock")
+                  .isEqualTo(2));
 
       profileLock.release();
       return List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
@@ -1064,24 +1055,22 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   private Profile managedProfile(Profile.ProfileBuilder<?, ?> builder) {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  builder.householdId(owner.household().getId()).build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(owner.account().getId())
-                  .profileId(profile.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
-                  .householdId(owner.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .build());
-          return profile;
-        });
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(builder.householdId(owner.household().getId()).build());
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(owner.account().getId())
+              .profileId(profile.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(owner.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return profile;
+    });
   }
 
   private ResultActions graphql(String bearer, String query) throws Exception {
@@ -1270,16 +1259,15 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should delete a Profile when its only share is an expired pending offer")
   void shouldDeleteProfileWhenItsOnlyShareIsExpiredPendingOffer() throws Exception {
     var orphan = unsharedManagedProfile();
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            shareRepository.saveAndFlush(
-                ProfileHouseholdShare.builder()
-                    .profileId(orphan.getId())
-                    .householdId(host.household().getId())
-                    .status(ProfileShareStatus.PENDING)
-                    .offeredByAccountId(owner.account().getId())
-                    .expiresAt(Instant.now().minusSeconds(1))
-                    .build()));
+    transactionTemplate.executeWithoutResult(_ ->
+        shareRepository.saveAndFlush(
+            ProfileHouseholdShare.builder()
+                .profileId(orphan.getId())
+                .householdId(host.household().getId())
+                .status(ProfileShareStatus.PENDING)
+                .offeredByAccountId(owner.account().getId())
+                .expiresAt(Instant.now().minusSeconds(1))
+                .build()));
 
     graphql(
             authTestSupport.freshAccountBearer(owner),
@@ -1298,31 +1286,29 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   private void expire(UUID shareId) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var expired = shareRepository.findById(shareId).orElseThrow();
-          expired.setExpiresAt(Instant.now().minusSeconds(1));
-          shareRepository.saveAndFlush(expired);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var expired = shareRepository.findById(shareId).orElseThrow();
+      expired.setExpiresAt(Instant.now().minusSeconds(1));
+      shareRepository.saveAndFlush(expired);
+    });
   }
 
   /** An unlinked Adult Profile the owner solely manages, with no share at all. */
   private Profile unsharedManagedProfile() {
-    return transactionTemplate.execute(
-        _ -> {
-          var orphan =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(owner.household().getId())
-                      .kind(ProfileKind.ADULT)
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(owner.account().getId())
-                  .profileId(orphan.getId())
+    return transactionTemplate.execute(_ -> {
+      var orphan =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
+                  .householdId(owner.household().getId())
+                  .kind(ProfileKind.ADULT)
                   .build());
-          return orphan;
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(owner.account().getId())
+              .profileId(orphan.getId())
+              .build());
+      return orphan;
+    });
   }
 
   // Restricting a hosted Profile without an eligible HouseholdAdmin returns a typed rejection.

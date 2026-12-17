@@ -146,14 +146,12 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
             success(
                 new KeyframeKnowledge.Unavailable(KeyframesUnavailableReason.TOO_MANY_KEYFRAMES))));
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ ->
-                        dsl.update(MEDIA_FILE_CONTAINER_INFO)
-                            .set(MEDIA_FILE_CONTAINER_INFO.KEYFRAMES_UNAVAILABLE_REASON, "UNKNOWN")
-                            .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(file.getId()))
-                            .execute()))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ ->
+                dsl.update(MEDIA_FILE_CONTAINER_INFO)
+                    .set(MEDIA_FILE_CONTAINER_INFO.KEYFRAMES_UNAVAILABLE_REASON, "UNKNOWN")
+                    .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(file.getId()))
+                    .execute()))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo(UNAVAILABLE_REASON_CHECK);
@@ -410,18 +408,17 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var read =
-          transactionTemplate.execute(
-              _ -> {
-                // The reader's first query reads the outcome row. Its keyframe read then waits for
-                // this lock until the replacement commits.
-                dsl.execute("LOCK TABLE media_file_keyframe_positions IN ACCESS EXCLUSIVE MODE");
-                repository.publish(publication(file.getId(), SNAPSHOT_A, replacement));
-                var pending = executor.submit(() -> reader.find(file.getId()));
-                await()
-                    .atMost(Duration.ofSeconds(10))
-                    .until(this::hasReaderWaitingForKeyframePositions);
-                return pending;
-              });
+          transactionTemplate.execute(_ -> {
+            // The reader's first query reads the outcome row. Its keyframe read then waits for
+            // this lock until the replacement commits.
+            dsl.execute("LOCK TABLE media_file_keyframe_positions IN ACCESS EXCLUSIVE MODE");
+            repository.publish(publication(file.getId(), SNAPSHOT_A, replacement));
+            var pending = executor.submit(() -> reader.find(file.getId()));
+            await()
+                .atMost(Duration.ofSeconds(10))
+                .until(this::hasReaderWaitingForKeyframePositions);
+            return pending;
+          });
 
       assertThat(read.get(10, TimeUnit.SECONDS))
           .hasValueSatisfying(stored -> assertThat(stored.outcome()).isEqualTo(original));
@@ -464,19 +461,17 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
     try (var writers = Executors.newVirtualThreadPerTaskExecutor();
         var fileRow = PostgresLockTestSupport.lockRow(mediaFileRow(file.getId()))) {
       var scan =
-          writers.submit(
-              () ->
-                  repository.publishKeyframePacketScan(
-                      packetScan(file.getId(), SNAPSHOT_A, scanned).toBuilder()
-                          .probeVersion(EARLIER_VERSION)
-                          .build()));
+          writers.submit(() ->
+              repository.publishKeyframePacketScan(
+                  packetScan(file.getId(), SNAPSHOT_A, scanned).toBuilder()
+                      .probeVersion(EARLIER_VERSION)
+                      .build()));
       var probe =
-          writers.submit(
-              () ->
-                  repository.publish(
-                      publicationOf(file.getId(), unscanned())
-                          .probeVersion(ProbeVersion.CURRENT)
-                          .build()));
+          writers.submit(() ->
+              repository.publish(
+                  publicationOf(file.getId(), unscanned())
+                      .probeVersion(ProbeVersion.CURRENT)
+                      .build()));
       PostgresLockTestSupport.awaitWaitersBehind(jdbc, fileRow.backendPid(), 2);
       fileRow.release();
 
@@ -518,12 +513,11 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
                           .probeVersion(ProbeVersion.CURRENT)
                           .build()),
               () ->
-                  writers.submit(
-                      () ->
-                          repository.publishKeyframePacketScan(
-                              packetScan(file.getId(), SNAPSHOT_A, scanned).toBuilder()
-                                  .probeVersion(EARLIER_VERSION)
-                                  .build())));
+                  writers.submit(() ->
+                      repository.publishKeyframePacketScan(
+                          packetScan(file.getId(), SNAPSHOT_A, scanned).toBuilder()
+                              .probeVersion(EARLIER_VERSION)
+                              .build())));
 
       assertThat(scan.get(10, TimeUnit.SECONDS)).isFalse();
     }
@@ -551,12 +545,11 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
                           .probeVersion(ProbeVersion.CURRENT)
                           .build()),
               () ->
-                  writers.submit(
-                      () ->
-                          repository.publish(
-                              publicationOf(file.getId(), unscanned())
-                                  .probeVersion(ProbeVersion.CURRENT)
-                                  .build())));
+                  writers.submit(() ->
+                      repository.publish(
+                          publicationOf(file.getId(), unscanned())
+                              .probeVersion(ProbeVersion.CURRENT)
+                              .build())));
 
       assertThat(probe.get(10, TimeUnit.SECONDS)).isTrue();
     }
@@ -589,12 +582,11 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
                           .probeVersion(ProbeVersion.CURRENT)
                           .build()),
               () ->
-                  writers.submit(
-                      () ->
-                          repository.publishKeyframePacketScan(
-                              packetScan(file.getId(), SNAPSHOT_A, rescanned).toBuilder()
-                                  .probeVersion(ProbeVersion.CURRENT)
-                                  .build())));
+                  writers.submit(() ->
+                      repository.publishKeyframePacketScan(
+                          packetScan(file.getId(), SNAPSHOT_A, rescanned).toBuilder()
+                              .probeVersion(ProbeVersion.CURRENT)
+                              .build())));
 
       assertThat(scan.get(10, TimeUnit.SECONDS)).isTrue();
     }
@@ -608,17 +600,16 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
   private Future<Boolean> publishBehindUncommitted(
       Runnable uncommitted, Supplier<Future<Boolean>> waiting) throws Exception {
     try (var observer = dataSource.getConnection()) {
-      return transactionTemplate.execute(
-          _ -> {
-            uncommitted.run();
-            var holder =
-                dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
-            var pending = waiting.get();
-            await()
-                .atMost(Duration.ofSeconds(10))
-                .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
-            return pending;
-          });
+      return transactionTemplate.execute(_ -> {
+        uncommitted.run();
+        var holder =
+            dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+        var pending = waiting.get();
+        await()
+            .atMost(Duration.ofSeconds(10))
+            .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
+        return pending;
+      });
     }
   }
 
@@ -757,12 +748,10 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
         .source(KeyframePositionSource.CONTAINER_INDEX)
         .keyframes(
             LongStream.range(0, 3_600)
-                .mapToObj(
-                    keyframe -> {
-                      var decodeTime = keyframe * 2 * TICKS_PER_SECOND - 3_750;
-                      return new KeyframePosition(
-                          decodeTime + B_FRAME_PRESENTATION_DELAY, decodeTime);
-                    })
+                .mapToObj(keyframe -> {
+                  var decodeTime = keyframe * 2 * TICKS_PER_SECOND - 3_750;
+                  return new KeyframePosition(decodeTime + B_FRAME_PRESENTATION_DELAY, decodeTime);
+                })
                 .toList())
         .build();
   }

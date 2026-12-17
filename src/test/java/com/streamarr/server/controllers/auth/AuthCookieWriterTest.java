@@ -42,11 +42,10 @@ class AuthCookieWriterTest {
 
     assertThat(cookies)
         .hasSize(4)
-        .allSatisfy(
-            cookie -> {
-              assertThat(cookie.isHttpOnly()).isTrue();
-              assertThat(cookie.getSameSite()).isEqualTo("Strict");
-            });
+        .allSatisfy(cookie -> {
+          assertThat(cookie.isHttpOnly()).isTrue();
+          assertThat(cookie.getSameSite()).isEqualTo("Strict");
+        });
   }
 
   private static List<ResponseCookie> allCookiesFrom(AuthCookieWriter writer) {

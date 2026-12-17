@@ -81,11 +81,10 @@ class ProcessTestSupportTest {
     var descendants = workspace.resolve("descendants");
     await()
         .atMost(5, TimeUnit.SECONDS)
-        .untilAsserted(
-            () -> {
-              assertThat(descendants).isRegularFile();
-              assertThat(Files.readAllLines(descendants)).hasSize(2);
-            });
+        .untilAsserted(() -> {
+          assertThat(descendants).isRegularFile();
+          assertThat(Files.readAllLines(descendants)).hasSize(2);
+        });
     processes.addAll(
         Files.readAllLines(descendants).stream()
             .map(Long::parseLong)

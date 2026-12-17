@@ -721,11 +721,10 @@ class CredentialIssuanceServiceTest {
   @Test
   @DisplayName("Should require fresh reauthentication when a password reset is issued")
   void shouldRequireFreshReauthenticationWhenPasswordResetIsIssued() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.IssuePasswordReset
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : allowed());
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.IssuePasswordReset
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : allowed());
     assertThat(
             rejectionOf(
                 service.issuePasswordReset(
@@ -750,11 +749,10 @@ class CredentialIssuanceServiceTest {
   @Test
   @DisplayName("Should forbid a password reset when issuance is denied but the Account is visible")
   void shouldForbidPasswordResetWhenIssuanceIsDeniedButAccountIsVisible() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.IssuePasswordReset
-                ? new Decision.Denied<>(Decision.DenialReason.POLICY)
-                : allowed());
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.IssuePasswordReset
+            ? new Decision.Denied<>(Decision.DenialReason.POLICY)
+            : allowed());
     var identity = authorization.currentIdentity();
     var residentId = resident.getId();
 
@@ -809,18 +807,17 @@ class CredentialIssuanceServiceTest {
   @Test
   @DisplayName("Should fail closed when Account visibility cannot be decided for reset issuance")
   void shouldFailClosedWhenAccountVisibilityCannotBeDecidedForResetIssuance() {
-    authorization.decideUnitWith(
-        intent -> {
-          if (intent instanceof Intent.IssuePasswordReset) {
-            return new Decision.Denied<>(Decision.DenialReason.POLICY);
-          }
+    authorization.decideUnitWith(intent -> {
+      if (intent instanceof Intent.IssuePasswordReset) {
+        return new Decision.Denied<>(Decision.DenialReason.POLICY);
+      }
 
-          if (intent instanceof Intent.ViewAccountAdministration) {
-            return new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE);
-          }
+      if (intent instanceof Intent.ViewAccountAdministration) {
+        return new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE);
+      }
 
-          return allowed();
-        });
+      return allowed();
+    });
     var identity = authorization.currentIdentity();
     var residentId = resident.getId();
 

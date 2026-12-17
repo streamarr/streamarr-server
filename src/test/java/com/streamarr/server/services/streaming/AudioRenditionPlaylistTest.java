@@ -100,11 +100,10 @@ class AudioRenditionPlaylistTest {
                 + "\"");
     assertThat(streamInfTags(playlist))
         .isNotEmpty()
-        .allSatisfy(
-            tag -> {
-              assertThat(tag).contains("AUDIO=\"audio\"");
-              assertThat(audioCodecsOf(tag)).containsExactly("mp4a.40.2");
-            });
+        .allSatisfy(tag -> {
+          assertThat(tag).contains("AUDIO=\"audio\"");
+          assertThat(audioCodecsOf(tag)).containsExactly("mp4a.40.2");
+        });
   }
 
   // RFC 8216 section 4.3.4.2: a variant's CODECS lists every format in any rendition it references.
@@ -166,9 +165,8 @@ class AudioRenditionPlaylistTest {
     assertThat(renditionsOf(session).defaultTrackStreamIndex()).isEqualTo(2);
     assertThat(streamInfTags(playlist))
         .singleElement()
-        .satisfies(
-            tag ->
-                assertThat(codecsOf(tag)).containsExactly(PROBED_H264, AAC_LC, HE_AAC, HE_AAC_V2));
+        .satisfies(tag ->
+            assertThat(codecsOf(tag)).containsExactly(PROBED_H264, AAC_LC, HE_AAC, HE_AAC_V2));
   }
 
   @Test
@@ -205,10 +203,8 @@ class AudioRenditionPlaylistTest {
 
     assertThat(streamInfTags(playlist))
         .isNotEmpty()
-        .allSatisfy(
-            tag ->
-                assertThat(audioCodecsOf(tag))
-                    .containsExactlyElementsOf(file.deliveredAudioCodecs()));
+        .allSatisfy(tag ->
+            assertThat(audioCodecsOf(tag)).containsExactlyElementsOf(file.deliveredAudioCodecs()));
   }
 
   static Stream<Arguments> tracksWhoseCodecNoRenditionDelivers() {
@@ -725,11 +721,10 @@ class AudioRenditionPlaylistTest {
   private static List<String> segmentLines(String mediaPlaylist) {
     return mediaPlaylist
         .lines()
-        .filter(
-            line ->
-                line.startsWith("#EXT-X-TARGETDURATION")
-                    || line.startsWith("#EXTINF")
-                    || line.startsWith("segment"))
+        .filter(line ->
+            line.startsWith("#EXT-X-TARGETDURATION")
+                || line.startsWith("#EXTINF")
+                || line.startsWith("segment"))
         .toList();
   }
 

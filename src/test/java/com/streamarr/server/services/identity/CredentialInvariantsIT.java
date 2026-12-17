@@ -342,10 +342,9 @@ class CredentialInvariantsIT extends AbstractIntegrationTest {
 
     try {
       var affected =
-          transactionTemplate.execute(
-              _ ->
-                  invitationRepository.expirePendingInvitationsForRecipientEmail(
-                      expired.getRecipientEmail(), Instant.now()));
+          transactionTemplate.execute(_ ->
+              invitationRepository.expirePendingInvitationsForRecipientEmail(
+                  expired.getRecipientEmail(), Instant.now()));
 
       assertThat(affected).isOne();
       var row = invitationRepository.findById(expired.getId()).orElseThrow();
@@ -445,20 +444,14 @@ class CredentialInvariantsIT extends AbstractIntegrationTest {
   }
 
   private Profile createManagedOrphan(UserAccount manager) {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(manager.getHouseholdId())
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(manager.getId())
-                  .profileId(profile.getId())
-                  .build());
-          return profile;
-        });
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder().householdId(manager.getHouseholdId()).build());
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder().accountId(manager.getId()).profileId(profile.getId()).build());
+      return profile;
+    });
   }
 
   private LinkProfileFixture pendingLinkInvitation(Instant expiresAt) {
@@ -474,11 +467,10 @@ class CredentialInvariantsIT extends AbstractIntegrationTest {
   }
 
   private void deleteProfile(Profile profile) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          profileRepository.deleteById(profile.getId());
-          profileRepository.flush();
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      profileRepository.deleteById(profile.getId());
+      profileRepository.flush();
+    });
   }
 
   private void delete(LinkProfileFixture fixture) {

@@ -151,10 +151,9 @@ public class AccountInvitationService {
   public void decline(InvitationCodeCommand command) {
     var invitation = resolvePending(command.code(), command.ipAddress());
     var declined =
-        transactionTemplate.execute(
-            _ ->
-                invitationRepository.markDeclinedIfPendingAndUnexpired(
-                    invitation.getId(), clock.instant()));
+        transactionTemplate.execute(_ ->
+            invitationRepository.markDeclinedIfPendingAndUnexpired(
+                invitation.getId(), clock.instant()));
     if (!Boolean.TRUE.equals(declined)) {
       throw new InvalidOneTimeCodeException();
     }

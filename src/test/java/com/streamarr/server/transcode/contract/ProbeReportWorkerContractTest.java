@@ -203,14 +203,13 @@ class ProbeReportWorkerContractTest {
   private static List<Tuple> fields(Descriptor message, String... names) {
     return Arrays.stream(names)
         .map(message::findFieldByName)
-        .map(
-            field ->
-                tuple(
-                    field.getName(),
-                    field.getNumber(),
-                    field.getType(),
-                    field.hasPresence(),
-                    field.isRepeated()))
+        .map(field ->
+            tuple(
+                field.getName(),
+                field.getNumber(),
+                field.getType(),
+                field.hasPresence(),
+                field.isRepeated()))
         .toList();
   }
 

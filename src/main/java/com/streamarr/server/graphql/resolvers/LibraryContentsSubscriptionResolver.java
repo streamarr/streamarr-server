@@ -66,12 +66,11 @@ public class LibraryContentsSubscriptionResolver {
                 .build());
     return contents
         .findMatchingRow(change, effectiveFilter)
-        .map(
-            row ->
-                connections.toEdge(
-                    row,
-                    LibraryItemCursors.listOf(effectiveFilter),
-                    LibraryItemCursors.orderOf(effectiveFilter)));
+        .map(row ->
+            connections.toEdge(
+                row,
+                LibraryItemCursors.listOf(effectiveFilter),
+                LibraryItemCursors.orderOf(effectiveFilter)));
   }
 
   @DgsSubscription

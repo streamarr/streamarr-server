@@ -562,10 +562,9 @@ class SeekPriorityIT {
         .isInstanceOf(SegmentDelivery.Ready.class);
 
     assertThat(yieldsUntilTheSteadyAttemptStops(worker, steady))
-        .allSatisfy(
-            yieldCommand ->
-                assertThat(yieldCommand.getPause().getJobAttemptIdsList())
-                    .containsExactly(steady.job().getJobAttemptId()));
+        .allSatisfy(yieldCommand ->
+            assertThat(yieldCommand.getPause().getJobAttemptIdsList())
+                .containsExactly(steady.job().getJobAttemptId()));
   }
 
   @Test
@@ -868,13 +867,12 @@ class SeekPriorityIT {
     var yields = new ArrayList<>(unreadYields);
     unreadYields.clear();
     worker
-        .responsesThrough(
-            response ->
-                response.hasStopVariant()
-                    && response
-                        .getStopVariant()
-                        .getJobAttemptId()
-                        .equals(steady.job().getJobAttemptId()))
+        .responsesThrough(response ->
+            response.hasStopVariant()
+                && response
+                    .getStopVariant()
+                    .getJobAttemptId()
+                    .equals(steady.job().getJobAttemptId()))
         .stream()
         .filter(EstablishWorkerSessionResponse::hasYieldToSeek)
         .map(EstablishWorkerSessionResponse::getYieldToSeek)
@@ -939,16 +937,15 @@ class SeekPriorityIT {
         .findById(sessionId)
         .flatMap(session -> session.getVariantHandle(variantLabel))
         .filter(_ -> target.isPresent())
-        .ifPresent(
-            handle ->
-                publications.onMediaSegmentPublished(
-                    MediaSegmentPublishedEvent.builder()
-                        .streamSessionId(sessionId)
-                        .jobAttemptId(handle.attemptId())
-                        .variantLabel(variantLabel)
-                        .segmentIndex(index)
-                        .executionTarget(target.get())
-                        .build()));
+        .ifPresent(handle ->
+            publications.onMediaSegmentPublished(
+                MediaSegmentPublishedEvent.builder()
+                    .streamSessionId(sessionId)
+                    .jobAttemptId(handle.attemptId())
+                    .variantLabel(variantLabel)
+                    .segmentIndex(index)
+                    .executionTarget(target.get())
+                    .build()));
   }
 
   // A real upload's publication reaches seek priority as the application's event does.

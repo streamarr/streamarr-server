@@ -121,11 +121,10 @@ class LibraryScanSoftLinkIT extends AbstractIntegrationTest {
 
     assertThat(skippedFiles())
         .singleElement()
-        .satisfies(
-            row -> {
-              assertThat(row.getFilepathUri()).isEqualTo(FilepathCodec.encode(keptLink));
-              assertThat(row.getLibraryOperationId()).isNotEqualTo(firstScanId);
-            });
+        .satisfies(row -> {
+          assertThat(row.getFilepathUri()).isEqualTo(FilepathCodec.encode(keptLink));
+          assertThat(row.getLibraryOperationId()).isNotEqualTo(firstScanId);
+        });
   }
 
   @Test

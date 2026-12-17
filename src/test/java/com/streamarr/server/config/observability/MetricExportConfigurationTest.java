@@ -77,15 +77,14 @@ class MetricExportConfigurationTest {
   void shouldExportMetricsToTheCollectorWhenTheObservabilityProfileIsActive() {
     CONTEXT_RUNNER
         .withPropertyValues("spring.profiles.active=observability")
-        .run(
-            context -> {
-              assertThat(context).hasSingleBean(OtlpMeterRegistry.class);
-              var config = context.getBean(OtlpConfig.class);
-              assertThat(config.url()).isEqualTo("http://otel-collector:4318/v1/metrics");
-              assertThat(config.resourceAttributes())
-                  .containsEntry("service.name", "streamarr-server")
-                  .containsEntry("deployment.environment", "dev");
-            });
+        .run(context -> {
+          assertThat(context).hasSingleBean(OtlpMeterRegistry.class);
+          var config = context.getBean(OtlpConfig.class);
+          assertThat(config.url()).isEqualTo("http://otel-collector:4318/v1/metrics");
+          assertThat(config.resourceAttributes())
+              .containsEntry("service.name", "streamarr-server")
+              .containsEntry("deployment.environment", "dev");
+        });
   }
 
   @Test
@@ -94,11 +93,10 @@ class MetricExportConfigurationTest {
   void shouldExportMetricsUnderTheSdksResourceWhenTheObservabilityProfileIsActive() {
     CONTEXT_RUNNER
         .withPropertyValues("spring.profiles.active=observability")
-        .run(
-            context ->
-                assertThat(context.getBean(OtlpConfig.class).resourceAttributes())
-                    .containsKeys("service.instance.id", "host.name", "process.pid")
-                    .doesNotContainKeys("telemetry.sdk.name", "telemetry.distro.name"));
+        .run(context ->
+            assertThat(context.getBean(OtlpConfig.class).resourceAttributes())
+                .containsKeys("service.instance.id", "host.name", "process.pid")
+                .doesNotContainKeys("telemetry.sdk.name", "telemetry.distro.name"));
   }
 
   @Test
@@ -111,19 +109,18 @@ class MetricExportConfigurationTest {
         .withBean(MeterRegistryUser.class)
         .withBean(OtlpMetricsSender.class, () -> sender)
         .withPropertyValues("spring.profiles.active=observability")
-        .run(
-            context -> {
-              var registry = context.getBean(OtlpMeterRegistry.class);
-              registry.counter("metric_export_test.counter").increment();
-              // Closing the registry sends its last export.
-              registry.close();
+        .run(context -> {
+          var registry = context.getBean(OtlpMeterRegistry.class);
+          registry.counter("metric_export_test.counter").increment();
+          // Closing the registry sends its last export.
+          registry.close();
 
-              assertThat(sent)
-                  .flatMap(ExportMetricsServiceRequest::getResourceMetricsList)
-                  .extracting(resource -> attribute(resource.getResource(), "service.instance.id"))
-                  .isNotEmpty()
-                  .allSatisfy(instance -> assertThat(instance).isPresent());
-            });
+          assertThat(sent)
+              .flatMap(ExportMetricsServiceRequest::getResourceMetricsList)
+              .extracting(resource -> attribute(resource.getResource(), "service.instance.id"))
+              .isNotEmpty()
+              .allSatisfy(instance -> assertThat(instance).isPresent());
+        });
   }
 
   @Test
@@ -140,11 +137,10 @@ class MetricExportConfigurationTest {
     CONTEXT_RUNNER
         .withBean(ResourceProvider.class, () -> listProvider)
         .withPropertyValues("spring.profiles.active=observability")
-        .run(
-            context ->
-                assertThat(context.getBean(OtlpConfig.class).resourceAttributes())
-                    .containsEntry("test.names", "[\"first\",\"quoted \\\"second\\\"\"]")
-                    .containsEntry("test.numbers", "[1,2]"));
+        .run(context ->
+            assertThat(context.getBean(OtlpConfig.class).resourceAttributes())
+                .containsEntry("test.names", "[\"first\",\"quoted \\\"second\\\"\"]")
+                .containsEntry("test.numbers", "[1,2]"));
   }
 
   @Test
@@ -152,12 +148,11 @@ class MetricExportConfigurationTest {
   void shouldExportMetricsUnderTheProfilesServiceNameWhenTheSdkIsDisabled() {
     CONTEXT_RUNNER
         .withPropertyValues("spring.profiles.active=observability", "otel.sdk.disabled=true")
-        .run(
-            context ->
-                assertThat(context.getBean(OtlpConfig.class).resourceAttributes())
-                    .containsEntry("service.name", "streamarr-server")
-                    .containsEntry("deployment.environment", "dev")
-                    .doesNotContainKey("service.instance.id"));
+        .run(context ->
+            assertThat(context.getBean(OtlpConfig.class).resourceAttributes())
+                .containsEntry("service.name", "streamarr-server")
+                .containsEntry("deployment.environment", "dev")
+                .doesNotContainKey("service.instance.id"));
   }
 
   @Test
@@ -165,10 +160,8 @@ class MetricExportConfigurationTest {
   void shouldExportMetricsOnceAMinuteWhenTheObservabilityProfileIsActive() {
     CONTEXT_RUNNER
         .withPropertyValues("spring.profiles.active=observability")
-        .run(
-            context ->
-                assertThat(context.getBean(OtlpConfig.class).step())
-                    .isEqualTo(Duration.ofMinutes(1)));
+        .run(context ->
+            assertThat(context.getBean(OtlpConfig.class).step()).isEqualTo(Duration.ofMinutes(1)));
   }
 
   @Test
@@ -176,10 +169,9 @@ class MetricExportConfigurationTest {
   void shouldExportMetricsUnderTheDeploymentEnvironmentWhenDeploymentEnvIsSet() {
     CONTEXT_RUNNER
         .withPropertyValues("spring.profiles.active=observability", "DEPLOYMENT_ENV=staging")
-        .run(
-            context ->
-                assertThat(context.getBean(OtlpConfig.class).resourceAttributes())
-                    .containsEntry("deployment.environment", "staging"));
+        .run(context ->
+            assertThat(context.getBean(OtlpConfig.class).resourceAttributes())
+                .containsEntry("deployment.environment", "staging"));
   }
 
   @Test
@@ -189,10 +181,9 @@ class MetricExportConfigurationTest {
         .withPropertyValues(
             "spring.profiles.active=observability",
             "otel.exporter.otlp.endpoint=http://collector.example:4318/")
-        .run(
-            context ->
-                assertThat(context.getBean(OtlpConfig.class).url())
-                    .isEqualTo("http://collector.example:4318/v1/metrics"));
+        .run(context ->
+            assertThat(context.getBean(OtlpConfig.class).url())
+                .isEqualTo("http://collector.example:4318/v1/metrics"));
   }
 
   @Test
@@ -203,10 +194,9 @@ class MetricExportConfigurationTest {
             "spring.profiles.active=observability",
             "otel.exporter.otlp.endpoint=http://traces.example:4318",
             "otel.exporter.otlp.metrics.endpoint=https://metrics.example:4318/custom/metrics")
-        .run(
-            context ->
-                assertThat(context.getBean(OtlpConfig.class).url())
-                    .isEqualTo("https://metrics.example:4318/custom/metrics"));
+        .run(context ->
+            assertThat(context.getBean(OtlpConfig.class).url())
+                .isEqualTo("https://metrics.example:4318/custom/metrics"));
   }
 
   @Test
@@ -217,10 +207,9 @@ class MetricExportConfigurationTest {
             "spring.profiles.active=observability",
             "otel.exporter.otlp.headers=x-shared-key=shared",
             "otel.exporter.otlp.metrics.headers=x-metrics-key=metrics%20token")
-        .run(
-            context ->
-                assertThat(context.getBean(OtlpConfig.class).headers())
-                    .containsExactlyEntriesOf(Map.of("x-metrics-key", "metrics token")));
+        .run(context ->
+            assertThat(context.getBean(OtlpConfig.class).headers())
+                .containsExactlyEntriesOf(Map.of("x-metrics-key", "metrics token")));
   }
 
   @Test
@@ -230,11 +219,10 @@ class MetricExportConfigurationTest {
         .withPropertyValues(
             "spring.profiles.active=observability",
             "otel.exporter.otlp.headers=x-shared-key=shared, x-tenant=one")
-        .run(
-            context ->
-                assertThat(context.getBean(OtlpConfig.class).headers())
-                    .containsExactlyInAnyOrderEntriesOf(
-                        Map.of("x-shared-key", "shared", "x-tenant", "one")));
+        .run(context ->
+            assertThat(context.getBean(OtlpConfig.class).headers())
+                .containsExactlyInAnyOrderEntriesOf(
+                    Map.of("x-shared-key", "shared", "x-tenant", "one")));
   }
 
   @Test
@@ -247,14 +235,13 @@ class MetricExportConfigurationTest {
         .withPropertyValues(
             "spring.profiles.active=observability",
             "management.otlp.metrics.export.ssl.bundle=collector")
-        .run(
-            context ->
-                assertThat(context.getBean(OtlpMetricsConnectionDetails.class))
-                    .satisfies(
-                        details ->
-                            assertThat(details.getUrl())
-                                .isEqualTo("http://otel-collector:4318/v1/metrics"),
-                        details -> assertThat(details.getSslBundle()).isSameAs(collectorBundle)));
+        .run(context ->
+            assertThat(context.getBean(OtlpMetricsConnectionDetails.class))
+                .satisfies(
+                    details ->
+                        assertThat(details.getUrl())
+                            .isEqualTo("http://otel-collector:4318/v1/metrics"),
+                    details -> assertThat(details.getSslBundle()).isSameAs(collectorBundle)));
   }
 
   @Test
@@ -264,15 +251,13 @@ class MetricExportConfigurationTest {
     // reads the switch that stops it from mapping them.
     CONTEXT_RUNNER
         .withPropertyValues("spring.profiles.active=observability")
-        .run(
-            context ->
-                assertThat(
-                        context
-                            .getEnvironment()
-                            .getProperty(
-                                "management.opentelemetry.map-environment-variables",
-                                Boolean.class))
-                    .isFalse());
+        .run(context ->
+            assertThat(
+                    context
+                        .getEnvironment()
+                        .getProperty(
+                            "management.opentelemetry.map-environment-variables", Boolean.class))
+                .isFalse());
   }
 
   // Spring Boot closes the meter registries as soon as the context closes, before the server stops
@@ -286,17 +271,16 @@ class MetricExportConfigurationTest {
           .withPropertyValues(
               "spring.profiles.active=observability",
               "otel.exporter.otlp.endpoint=http://127.0.0.1:" + silentStore.getLocalPort())
-          .run(
-              context -> {
-                context
-                    .getBean(OtlpMeterRegistry.class)
-                    .counter("metric_export_test.shutdown")
-                    .increment();
+          .run(context -> {
+            context
+                .getBean(OtlpMeterRegistry.class)
+                .counter("metric_export_test.shutdown")
+                .increment();
 
-                BoundedTask.runWithin(Duration.ofSeconds(2), context::close);
+            BoundedTask.runWithin(Duration.ofSeconds(2), context::close);
 
-                assertThat(context.isActive()).isFalse();
-              });
+            assertThat(context.isActive()).isFalse();
+          });
     }
   }
 
@@ -322,16 +306,15 @@ class MetricExportConfigurationTest {
           .withBean(BitrateScansWaiting.class, () -> bitrateScansWaiting)
           .withBean(OtlpMetricsSender.class, () -> store)
           .withPropertyValues("spring.profiles.active=observability")
-          .run(
-              context -> {
-                BoundedTask.runWithin(Duration.ofSeconds(2), context::close);
+          .run(context -> {
+            BoundedTask.runWithin(Duration.ofSeconds(2), context::close);
 
-                assertThat(context.isActive()).isFalse();
-                assertThat(metricsNamed(sent.getLast(), BITRATE_SCANS_WAITING))
-                    .singleElement()
-                    .extracting(metric -> metric.getGauge().getDataPoints(0).getAsDouble())
-                    .isEqualTo(Double.NaN);
-              });
+            assertThat(context.isActive()).isFalse();
+            assertThat(metricsNamed(sent.getLast(), BITRATE_SCANS_WAITING))
+                .singleElement()
+                .extracting(metric -> metric.getGauge().getDataPoints(0).getAsDouble())
+                .isEqualTo(Double.NaN);
+          });
     }
   }
 

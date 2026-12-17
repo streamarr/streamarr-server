@@ -68,14 +68,14 @@ class OpenApiContractIT extends AbstractIntegrationTest {
   @CsvSource(
       textBlock =
           """
-      /api/auth/change-password, post, SCOPE_ACCOUNT
-      /api/auth/device/authorizations/decision, post, SCOPE_ACCOUNT
-      /api/auth/device/authorizations/lookup, post, SCOPE_ACCOUNT
-      /api/auth/reauth, post, SCOPE_ACCOUNT
-      /api/auth/select-household, post, SCOPE_ACCOUNT
-      /api/auth/select-profile, post, SCOPE_ACCOUNT
-      /api/images/{imageId}, get, SCOPE_PROFILE
-      """)
+          /api/auth/change-password, post, SCOPE_ACCOUNT
+          /api/auth/device/authorizations/decision, post, SCOPE_ACCOUNT
+          /api/auth/device/authorizations/lookup, post, SCOPE_ACCOUNT
+          /api/auth/reauth, post, SCOPE_ACCOUNT
+          /api/auth/select-household, post, SCOPE_ACCOUNT
+          /api/auth/select-profile, post, SCOPE_ACCOUNT
+          /api/images/{imageId}, get, SCOPE_PROFILE
+          """)
   @DisplayName("Should require bearer or cookie credentials when an access token is needed")
   void shouldRequireBearerOrCookieCredentialsWhenAccessTokenIsNeeded(
       String path, String method, String authority) throws Exception {
@@ -95,18 +95,18 @@ class OpenApiContractIT extends AbstractIntegrationTest {
   @CsvSource(
       textBlock =
           """
-      /api/auth/status, get
-      /api/auth/setup, post
-      /api/auth/login, post
-      /api/auth/refresh, post
-      /api/auth/refresh/revoke, post
-      /api/auth/device/code, post
-      /api/auth/device/token, post
-      /api/auth/invitation/lookup, post
-      /api/auth/invitation/accept, post
-      /api/auth/invitation/decline, post
-      /api/auth/password-reset/redeem, post
-      """)
+          /api/auth/status, get
+          /api/auth/setup, post
+          /api/auth/login, post
+          /api/auth/refresh, post
+          /api/auth/refresh/revoke, post
+          /api/auth/device/code, post
+          /api/auth/device/token, post
+          /api/auth/invitation/lookup, post
+          /api/auth/invitation/accept, post
+          /api/auth/invitation/decline, post
+          /api/auth/password-reset/redeem, post
+          """)
   @DisplayName("Should declare no access token requirement when a route is public")
   void shouldDeclareNoAccessTokenRequirementWhenRouteIsPublic(String path, String method)
       throws Exception {
@@ -133,25 +133,25 @@ class OpenApiContractIT extends AbstractIntegrationTest {
   @CsvSource(
       textBlock =
           """
-      /api/images/{imageId}, 304
-      /api/images/{imageId}, 404
-      /api/images/{imageId}, 500
-      /api/stream/{sessionId}/{signedDecisions}/multivariant.m3u8, 404
-      /api/stream/{sessionId}/{signedDecisions}/stream.m3u8, 404
-      /api/stream/{sessionId}/{signedDecisions}/init.mp4, 404
-      /api/stream/{sessionId}/{signedDecisions}/init.mp4, 503
-      /api/stream/{sessionId}/{signedDecisions}/{segmentName}, 400
-      /api/stream/{sessionId}/{signedDecisions}/{segmentName}, 404
-      /api/stream/{sessionId}/{signedDecisions}/{segmentName}, 503
-      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/stream.m3u8, 400
-      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/stream.m3u8, 404
-      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, 400
-      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, 404
-      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, 503
-      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, 400
-      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, 404
-      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, 503
-      """)
+          /api/images/{imageId}, 304
+          /api/images/{imageId}, 404
+          /api/images/{imageId}, 500
+          /api/stream/{sessionId}/{signedDecisions}/multivariant.m3u8, 404
+          /api/stream/{sessionId}/{signedDecisions}/stream.m3u8, 404
+          /api/stream/{sessionId}/{signedDecisions}/init.mp4, 404
+          /api/stream/{sessionId}/{signedDecisions}/init.mp4, 503
+          /api/stream/{sessionId}/{signedDecisions}/{segmentName}, 400
+          /api/stream/{sessionId}/{signedDecisions}/{segmentName}, 404
+          /api/stream/{sessionId}/{signedDecisions}/{segmentName}, 503
+          /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/stream.m3u8, 400
+          /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/stream.m3u8, 404
+          /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, 400
+          /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, 404
+          /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, 503
+          /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, 400
+          /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, 404
+          /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, 503
+          """)
   @DisplayName("Should declare an empty body when a media response has no content")
   void shouldDeclareEmptyBodyWhenMediaResponseHasNoContent(String path, String responseCode)
       throws Exception {
@@ -183,17 +183,14 @@ class OpenApiContractIT extends AbstractIntegrationTest {
                 """));
     assertThat(operations)
         .isNotEmpty()
-        .allSatisfy(
-            operation ->
-                assertThat(operation.path("parameters").valueStream())
-                    .anySatisfy(
-                        parameter -> {
-                          assertThat(parameter.path("name").asString()).isEqualTo("t");
-                          assertThat(parameter.path("in").asString()).isEqualTo("query");
-                          assertThat(parameter.path("required").asBoolean()).isTrue();
-                          assertThat(parameter.path("schema").path("type").asString())
-                              .isEqualTo("string");
-                        }));
+        .allSatisfy(operation ->
+            assertThat(operation.path("parameters").valueStream())
+                .anySatisfy(parameter -> {
+                  assertThat(parameter.path("name").asString()).isEqualTo("t");
+                  assertThat(parameter.path("in").asString()).isEqualTo("query");
+                  assertThat(parameter.path("required").asBoolean()).isTrue();
+                  assertThat(parameter.path("schema").path("type").asString()).isEqualTo("string");
+                }));
   }
 
   @Test
@@ -211,39 +208,35 @@ class OpenApiContractIT extends AbstractIntegrationTest {
 
     assertThat(streamPaths)
         .isNotEmpty()
-        .allSatisfy(
-            path -> {
-              assertThat(path.getKey()).startsWith("/api/stream/{sessionId}/{signedDecisions}/");
-              assertThat(
-                      Stream.of("get", "head")
-                          .map(method -> path.getValue().path(method))
-                          .filter(operation -> !operation.isMissingNode()))
-                  .isNotEmpty()
-                  .allSatisfy(
-                      operation ->
-                          assertThat(operation.path("parameters").valueStream())
-                              .anySatisfy(
-                                  parameter -> {
-                                    assertThat(parameter.path("name").asString())
-                                        .isEqualTo("signedDecisions");
-                                    assertThat(parameter.path("in").asString()).isEqualTo("path");
-                                    assertThat(parameter.path("required").asBoolean()).isTrue();
-                                  }));
-            });
+        .allSatisfy(path -> {
+          assertThat(path.getKey()).startsWith("/api/stream/{sessionId}/{signedDecisions}/");
+          assertThat(
+                  Stream.of("get", "head")
+                      .map(method -> path.getValue().path(method))
+                      .filter(operation -> !operation.isMissingNode()))
+              .isNotEmpty()
+              .allSatisfy(operation ->
+                  assertThat(operation.path("parameters").valueStream())
+                      .anySatisfy(parameter -> {
+                        assertThat(parameter.path("name").asString()).isEqualTo("signedDecisions");
+                        assertThat(parameter.path("in").asString()).isEqualTo("path");
+                        assertThat(parameter.path("required").asBoolean()).isTrue();
+                      }));
+        });
   }
 
   @ParameterizedTest
   @CsvSource(
       textBlock =
           """
-      /api/images/{imageId}, image/jpeg
-      /api/images/{imageId}, image/png
-      /api/images/{imageId}, application/octet-stream
-      /api/stream/{sessionId}/{signedDecisions}/init.mp4, video/mp4
-      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, video/mp4
-      /api/stream/{sessionId}/{signedDecisions}/{segmentName}, video/mp4
-      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, video/mp4
-      """)
+          /api/images/{imageId}, image/jpeg
+          /api/images/{imageId}, image/png
+          /api/images/{imageId}, application/octet-stream
+          /api/stream/{sessionId}/{signedDecisions}/init.mp4, video/mp4
+          /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, video/mp4
+          /api/stream/{sessionId}/{signedDecisions}/{segmentName}, video/mp4
+          /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, video/mp4
+          """)
   @DisplayName("Should declare raw binary content when media bytes are served")
   void shouldDeclareRawBinaryContentWhenMediaBytesAreServed(String path, String mediaType)
       throws Exception {

@@ -95,42 +95,38 @@ class RemoteSubtitleExtractorTest {
         arguments(
             named(
                 "no worker sessions",
-                without(
-                    (_, root) ->
-                        RemoteSubtitleExtractor.builder()
-                            .sourceNamespaceId(SOURCE_NAMESPACE_ID)
-                            .sourceRoot(root)
-                            .documentStore(documentsBeside(root)))),
+                without((_, root) ->
+                    RemoteSubtitleExtractor.builder()
+                        .sourceNamespaceId(SOURCE_NAMESPACE_ID)
+                        .sourceRoot(root)
+                        .documentStore(documentsBeside(root)))),
             "sessions"),
         arguments(
             named(
                 "no source namespace",
-                without(
-                    (sessions, root) ->
-                        RemoteSubtitleExtractor.builder()
-                            .sessions(sessions)
-                            .sourceRoot(root)
-                            .documentStore(documentsBeside(root)))),
+                without((sessions, root) ->
+                    RemoteSubtitleExtractor.builder()
+                        .sessions(sessions)
+                        .sourceRoot(root)
+                        .documentStore(documentsBeside(root)))),
             "sourceNamespaceId"),
         arguments(
             named(
                 "no source root",
-                without(
-                    (sessions, root) ->
-                        RemoteSubtitleExtractor.builder()
-                            .sessions(sessions)
-                            .sourceNamespaceId(SOURCE_NAMESPACE_ID)
-                            .documentStore(documentsBeside(root)))),
+                without((sessions, root) ->
+                    RemoteSubtitleExtractor.builder()
+                        .sessions(sessions)
+                        .sourceNamespaceId(SOURCE_NAMESPACE_ID)
+                        .documentStore(documentsBeside(root)))),
             "sourceRoot"),
         arguments(
             named(
                 "no document store",
-                without(
-                    (sessions, root) ->
-                        RemoteSubtitleExtractor.builder()
-                            .sessions(sessions)
-                            .sourceNamespaceId(SOURCE_NAMESPACE_ID)
-                            .sourceRoot(root))),
+                without((sessions, root) ->
+                    RemoteSubtitleExtractor.builder()
+                        .sessions(sessions)
+                        .sourceNamespaceId(SOURCE_NAMESPACE_ID)
+                        .sourceRoot(root))),
             "documentStore"));
   }
 

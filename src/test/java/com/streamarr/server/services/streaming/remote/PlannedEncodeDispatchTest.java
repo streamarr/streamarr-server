@@ -78,13 +78,10 @@ class PlannedEncodeDispatchTest {
 
   static Stream<Arguments> withdrawnFeatures() {
     return encodes()
-        .flatMap(
-            encode ->
-                encode.features().stream()
-                    .flatMap(
-                        missing ->
-                            Stream.of(Pgs.values())
-                                .map(pgs -> Arguments.of(encode, pgs, missing))));
+        .flatMap(encode ->
+            encode.features().stream()
+                .flatMap(missing ->
+                    Stream.of(Pgs.values()).map(pgs -> Arguments.of(encode, pgs, missing))));
   }
 
   @ParameterizedTest(name = "{0}, {1}, missing {2}")

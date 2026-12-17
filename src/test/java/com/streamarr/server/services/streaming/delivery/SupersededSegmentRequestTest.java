@@ -58,11 +58,10 @@ class SupersededSegmentRequestTest {
   // Destroying each session ends every request still held on it, so no request outlives its test.
   @AfterEach
   void tearDown() throws InterruptedException {
-    sessionIds.forEach(
-        sessionId -> {
-          runtimeRegistry.removeById(sessionId);
-          coordinator.forgetSession(sessionId);
-        });
+    sessionIds.forEach(sessionId -> {
+      runtimeRegistry.removeById(sessionId);
+      coordinator.forgetSession(sessionId);
+    });
     requests.shutdownNow();
     assertThat(requests.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
   }
@@ -183,13 +182,12 @@ class SupersededSegmentRequestTest {
     var waker =
         Thread.ofPlatform()
             .daemon()
-            .start(
-                () -> {
-                  while (waking.get()) {
-                    transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, VARIANT);
-                    Thread.yield();
-                  }
-                });
+            .start(() -> {
+              while (waking.get()) {
+                transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, VARIANT);
+                Thread.yield();
+              }
+            });
     return () -> {
       waking.set(false);
       assertThat(waker.join(Duration.ofSeconds(5))).isTrue();

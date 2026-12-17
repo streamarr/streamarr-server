@@ -168,10 +168,9 @@ class SessionReaperTest {
         .iterator()
         .next()
         .setLastAccessedAt(clock.instant().minus(Duration.ofHours(25)));
-    streamingService.afterNextSnapshot(
-        () ->
-            playback.onVideoCopyOutputMismatch(
-                new VideoCopyOutputMismatchEvent(oldChildId, UUID.randomUUID(), "default")));
+    streamingService.afterNextSnapshot(() ->
+        playback.onVideoCopyOutputMismatch(
+            new VideoCopyOutputMismatchEvent(oldChildId, UUID.randomUUID(), "default")));
 
     reaperBuilder().build().reapSessions();
 
@@ -198,10 +197,9 @@ class SessionReaperTest {
         .iterator()
         .next()
         .setLastAccessedAt(clock.instant().minus(Duration.ofHours(25)));
-    streamingService.beforeNextDestroy(
-        () ->
-            playback.onVideoCopyOutputMismatch(
-                new VideoCopyOutputMismatchEvent(childId, UUID.randomUUID(), "default")));
+    streamingService.beforeNextDestroy(() ->
+        playback.onVideoCopyOutputMismatch(
+            new VideoCopyOutputMismatchEvent(childId, UUID.randomUUID(), "default")));
 
     reaper.reapSessions();
     work.forEach(Runnable::run);

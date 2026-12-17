@@ -318,15 +318,14 @@ public class PlaybackSessionService implements AutoCloseable {
         // Without the declaration, no format attempt follows, so the client starts a new playback
         // session (ADR 0119).
         .filter(playback -> !playback.startedAgain())
-        .flatMap(
-            playback -> {
-              playback
-                  .clientReportedAFormatError(
-                      new StreamSessionFailure.ClientReportedFormatError(
-                          command.streamSessionId(), command.reason()))
-                  .ifPresent(this::scheduleAfterChange);
-              return playback.snapshot();
-            });
+        .flatMap(playback -> {
+          playback
+              .clientReportedAFormatError(
+                  new StreamSessionFailure.ClientReportedFormatError(
+                      command.streamSessionId(), command.reason()))
+              .ifPresent(this::scheduleAfterChange);
+          return playback.snapshot();
+        });
   }
 
   // A rendition switch leaves the playlist's default track in the probe. A later subtitle
@@ -579,9 +578,8 @@ public class PlaybackSessionService implements AutoCloseable {
   private Optional<PlaybackSession> accessibleSession(
       UUID playbackSessionId, AuthenticatedIdentity identity) {
     var owned = ownedSession(playbackSessionId, identity);
-    owned.ifPresent(
-        playback ->
-            authorityGate.requireAllowed(identity, playback.identity().playbackAuthority()));
+    owned.ifPresent(playback ->
+        authorityGate.requireAllowed(identity, playback.identity().playbackAuthority()));
     return owned;
   }
 
@@ -1072,11 +1070,10 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onStreamSessionTimelineReported(@NonNull StreamSessionTimelineReportedEvent event) {
     streamOwners
         .ownerOf(event.streamSessionId())
-        .ifPresent(
-            playback ->
-                eventPublisher.publishEvent(
-                    new PlaybackSessionChangedEvent(
-                        playback.id(), PlaybackSessionChangedEvent.Change.TIMELINE)));
+        .ifPresent(playback ->
+            eventPublisher.publishEvent(
+                new PlaybackSessionChangedEvent(
+                    playback.id(), PlaybackSessionChangedEvent.Change.TIMELINE)));
   }
 
   /**
@@ -1126,8 +1123,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private void announceProducedRangeMayHaveMoved(UUID streamSessionId) {
     streamOwners
         .ownerOf(streamSessionId)
-        .ifPresent(
-            playback ->
-                eventPublisher.publishEvent(new ProducedRangeMayHaveMovedEvent(playback.id())));
+        .ifPresent(playback ->
+            eventPublisher.publishEvent(new ProducedRangeMayHaveMovedEvent(playback.id())));
   }
 }

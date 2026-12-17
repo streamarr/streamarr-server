@@ -68,11 +68,10 @@ public class PlaybackSessionEventBridge {
       playbackSessions
           .held(playbackSessionId)
           .map(this::changeOf)
-          .ifPresent(
-              change ->
-                  nats.publish(
-                      NatsSubject.playback(playbackSessionId),
-                      PlaybackSessionMessages.toMessage(serverInstance.id(), change)));
+          .ifPresent(change ->
+              nats.publish(
+                  NatsSubject.playback(playbackSessionId),
+                  PlaybackSessionMessages.toMessage(serverInstance.id(), change)));
     } catch (RuntimeException e) {
       // Publication never fails playback. Other server instances' operations wait for the next
       // change.

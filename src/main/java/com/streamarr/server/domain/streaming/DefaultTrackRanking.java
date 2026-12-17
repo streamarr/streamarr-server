@@ -110,9 +110,8 @@ public final class DefaultTrackRanking {
 
   private static Comparator<DefaultTrackCandidate> rankedBy(
       OptionalInt lossyEncodeChannelMaximum, Optional<StreamInfo> fileDefaultTrack) {
-    return Comparator.comparingInt(
-            (DefaultTrackCandidate candidate) ->
-                deliveryClass(candidate, lossyEncodeChannelMaximum))
+    return Comparator.comparingInt((DefaultTrackCandidate candidate) ->
+            deliveryClass(candidate, lossyEncodeChannelMaximum))
         .thenComparingInt(candidate -> isFileDefault(fileDefaultTrack, candidate) ? 0 : 1)
         .thenComparing(candidate -> channelCount(candidate.track()), Comparator.reverseOrder())
         .thenComparingInt(candidate -> candidate.track().index());

@@ -67,14 +67,12 @@ class KeysetIT extends AbstractIntegrationTest {
                 LocalDate.of(2011, 12, 31)),
             new Values<>(SortValueKind.NUMBER, Integer.class, 89, 90, 91));
     return kinds.stream()
-        .flatMap(
-            values ->
-                Stream.of(
-                    Arguments.of(values, SortDirection.ASC, PaginationDirection.FORWARD, HIGH_ID),
-                    Arguments.of(values, SortDirection.ASC, PaginationDirection.REVERSE, LOW_ID),
-                    Arguments.of(values, SortDirection.DESC, PaginationDirection.FORWARD, LOW_ID),
-                    Arguments.of(
-                        values, SortDirection.DESC, PaginationDirection.REVERSE, HIGH_ID)));
+        .flatMap(values ->
+            Stream.of(
+                Arguments.of(values, SortDirection.ASC, PaginationDirection.FORWARD, HIGH_ID),
+                Arguments.of(values, SortDirection.ASC, PaginationDirection.REVERSE, LOW_ID),
+                Arguments.of(values, SortDirection.DESC, PaginationDirection.FORWARD, LOW_ID),
+                Arguments.of(values, SortDirection.DESC, PaginationDirection.REVERSE, HIGH_ID)));
   }
 
   @ParameterizedTest(name = "{0} {1} {2}")

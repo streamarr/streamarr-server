@@ -32,17 +32,16 @@ class TmdbHealthIndicatorConfigurationTest {
             "tmdb.api.base-url=" + TMDB_API_BASE_URL,
             "tmdb.health.probe-timeout=200ms",
             "tmdb.health.cache-ttl=30s")
-        .run(
-            context -> {
-              var client = context.getBean(FakeHttpClient.class);
+        .run(context -> {
+          var client = context.getBean(FakeHttpClient.class);
 
-              context.getBean(TmdbHealthIndicator.class).health();
+          context.getBean(TmdbHealthIndicator.class).health();
 
-              assertThat(client.sentRequests())
-                  .singleElement()
-                  .extracting(HttpRequest::uri)
-                  .isEqualTo(CONFIGURATION_URI);
-            });
+          assertThat(client.sentRequests())
+              .singleElement()
+              .extracting(HttpRequest::uri)
+              .isEqualTo(CONFIGURATION_URI);
+        });
   }
 
   @Configuration(proxyBeanMethods = false)

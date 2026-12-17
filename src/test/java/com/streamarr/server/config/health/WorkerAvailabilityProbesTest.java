@@ -44,22 +44,20 @@ class WorkerAvailabilityProbesTest {
                 AvailabilityProbesAutoConfiguration.class))
         .withUserConfiguration(UnavailableWorkerConfiguration.class)
         .withPropertyValues("spring.main.cloud-platform=kubernetes")
-        .run(
-            context -> {
-              AvailabilityChangeEvent.publish(context, LivenessState.CORRECT);
-              AvailabilityChangeEvent.publish(context, ReadinessState.ACCEPTING_TRAFFIC);
-              assertThat(
-                      context.getBean(TranscodeExecutorHealthIndicator.class).health().getStatus())
-                  .isEqualTo(Status.DOWN);
-              var endpoint = context.getBean(HealthEndpoint.class);
-              var groups = context.getBean(HealthEndpointGroups.class);
+        .run(context -> {
+          AvailabilityChangeEvent.publish(context, LivenessState.CORRECT);
+          AvailabilityChangeEvent.publish(context, ReadinessState.ACCEPTING_TRAFFIC);
+          assertThat(context.getBean(TranscodeExecutorHealthIndicator.class).health().getStatus())
+              .isEqualTo(Status.DOWN);
+          var endpoint = context.getBean(HealthEndpoint.class);
+          var groups = context.getBean(HealthEndpointGroups.class);
 
-              for (var probe : List.of("liveness", "readiness")) {
-                assertThat(groups.get(probe)).isNotNull();
-                assertThat(groups.get(probe).isMember("transcodeExecutor")).isFalse();
-                assertThat(endpoint.healthForPath(probe).getStatus()).isEqualTo(Status.UP);
-              }
-            });
+          for (var probe : List.of("liveness", "readiness")) {
+            assertThat(groups.get(probe)).isNotNull();
+            assertThat(groups.get(probe).isMember("transcodeExecutor")).isFalse();
+            assertThat(endpoint.healthForPath(probe).getStatus()).isEqualTo(Status.UP);
+          }
+        });
   }
 
   @Configuration(proxyBeanMethods = false)

@@ -280,10 +280,9 @@ class SessionProgressServiceIT extends AbstractIntegrationTest {
             SESSION_PROGRESS, SESSION_PROGRESS.SESSION_ID.eq(sessionId), EARLIER_REPORT_AT);
 
         var changed =
-            transactionTemplate.execute(
-                _ ->
-                    sessionProgressRepository.upsertProgress(
-                        report.percentComplete(20.0).durationSeconds(1500).build()));
+            transactionTemplate.execute(_ ->
+                sessionProgressRepository.upsertProgress(
+                    report.percentComplete(20.0).durationSeconds(1500).build()));
 
         var progress = sessionProgressRepository.findBySessionId(sessionId).orElseThrow();
         assertThat(changed).isTrue();

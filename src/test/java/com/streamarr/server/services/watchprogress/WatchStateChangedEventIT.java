@@ -192,20 +192,19 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
     try (var executor =
         new DelegatingSecurityContextExecutorService(Executors.newVirtualThreadPerTaskExecutor())) {
       var retry =
-          transactionTemplate.execute(
-              _ -> {
-                report(session, FINISHED_POSITION_SECONDS, PlaybackState.STOPPED);
-                var completingBackendPid = currentBackendPid();
-                var pending =
-                    executor.submit(
-                        () -> report(session, FINISHED_POSITION_SECONDS, PlaybackState.STOPPED));
-                // The retry either waits behind this uncommitted completion or has already saved a
-                // second completion.
-                await()
-                    .atMost(BOUND)
-                    .until(() -> pending.isDone() || isWaitingBehind(completingBackendPid));
-                return pending;
-              });
+          transactionTemplate.execute(_ -> {
+            report(session, FINISHED_POSITION_SECONDS, PlaybackState.STOPPED);
+            var completingBackendPid = currentBackendPid();
+            var pending =
+                executor.submit(
+                    () -> report(session, FINISHED_POSITION_SECONDS, PlaybackState.STOPPED));
+            // The retry either waits behind this uncommitted completion or has already saved a
+            // second completion.
+            await()
+                .atMost(BOUND)
+                .until(() -> pending.isDone() || isWaitingBehind(completingBackendPid));
+            return pending;
+          });
 
       retry.get(BOUND.toSeconds(), TimeUnit.SECONDS);
     }
@@ -232,11 +231,10 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
   void shouldPublishNothingWhenTheTransactionRollsBackAfterMarkingWatched() {
     var movie = createMovieWithFile();
 
-    transactionTemplate.executeWithoutResult(
-        status -> {
-          watchStatusService.markWatched(profileIdentity, movie.getId());
-          status.setRollbackOnly();
-        });
+    transactionTemplate.executeWithoutResult(status -> {
+      watchStatusService.markWatched(profileIdentity, movie.getId());
+      status.setRollbackOnly();
+    });
 
     assertThat(committed.events).isEmpty();
     assertThat(completionsOf(movie.getId())).isEmpty();

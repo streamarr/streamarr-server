@@ -240,11 +240,10 @@ class NonUtf8LocaleFilenameIT {
     stdout
         .lines()
         .filter(line -> line.contains("="))
-        .forEach(
-            line -> {
-              var separator = line.indexOf('=');
-              report.put(line.substring(0, separator), decodeBase64(line.substring(separator + 1)));
-            });
+        .forEach(line -> {
+          var separator = line.indexOf('=');
+          report.put(line.substring(0, separator), decodeBase64(line.substring(separator + 1)));
+        });
 
     return report;
   }

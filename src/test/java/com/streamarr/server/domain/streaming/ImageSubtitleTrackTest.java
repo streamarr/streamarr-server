@@ -58,11 +58,10 @@ class ImageSubtitleTrackTest {
         .containsExactly(
             tuple(1, Optional.of("eng")), tuple(2, Optional.of("fra")), tuple(3, Optional.empty()));
     assertThat(tracks)
-        .allSatisfy(
-            track ->
-                assertThat(probe.subtitleTrackAt(track.position()).flatMap(BurnedInSubtitle::of))
-                    .map(BurnedInSubtitle::format)
-                    .contains(track.format()));
+        .allSatisfy(track ->
+            assertThat(probe.subtitleTrackAt(track.position()).flatMap(BurnedInSubtitle::of))
+                .map(BurnedInSubtitle::format)
+                .contains(track.format()));
   }
 
   @Test

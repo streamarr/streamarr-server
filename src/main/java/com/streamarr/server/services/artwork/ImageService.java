@@ -231,13 +231,12 @@ public class ImageService {
   private void validateArtworkIdentity(List<Image> images) {
     var identityCount =
         images.stream()
-            .map(
-                image ->
-                    new ArtworkIdentity(
-                        image.getEntityId(),
-                        image.getEntityType(),
-                        image.getImageType(),
-                        image.getKey()))
+            .map(image ->
+                new ArtworkIdentity(
+                    image.getEntityId(),
+                    image.getEntityType(),
+                    image.getImageType(),
+                    image.getKey()))
             .distinct()
             .count();
     if (identityCount != 1) {

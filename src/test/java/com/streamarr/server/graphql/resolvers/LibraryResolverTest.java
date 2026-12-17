@@ -329,11 +329,10 @@ class LibraryResolverTest {
 
       assertThat(result.getErrors())
           .singleElement()
-          .satisfies(
-              error -> {
-                assertThat(error.getErrorType()).hasToString("FIELD_NOT_FOUND");
-                assertThat(error.getMessage()).contains("lastModifiedOn");
-              });
+          .satisfies(error -> {
+            assertThat(error.getErrorType()).hasToString("FIELD_NOT_FOUND");
+            assertThat(error.getMessage()).contains("lastModifiedOn");
+          });
     }
 
     @Test
@@ -345,14 +344,13 @@ class LibraryResolverTest {
       var libraryId = UUID.randomUUID();
       when(libraryRepository.findById(libraryId))
           .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
-      authorizationDecider.decideUnitWith(
-          intent -> {
-            if (intent instanceof Intent.ViewLibraryAdministration) {
-              return new Decision.Denied<>(Decision.DenialReason.POLICY);
-            }
+      authorizationDecider.decideUnitWith(intent -> {
+        if (intent instanceof Intent.ViewLibraryAdministration) {
+          return new Decision.Denied<>(Decision.DenialReason.POLICY);
+        }
 
-            return new Decision.Allowed<>(AuthorizationUnit.INSTANCE);
-          });
+        return new Decision.Allowed<>(AuthorizationUnit.INSTANCE);
+      });
 
       try {
         var result =
@@ -367,11 +365,10 @@ class LibraryResolverTest {
             .containsEntry("administration", null);
         assertThat(result.getErrors())
             .singleElement()
-            .satisfies(
-                error -> {
-                  assertThat(error.getExtensions()).containsEntry("code", "FORBIDDEN");
-                  assertThat(error.getPath()).containsExactly("library", "administration");
-                });
+            .satisfies(error -> {
+              assertThat(error.getExtensions()).containsEntry("code", "FORBIDDEN");
+              assertThat(error.getPath()).containsExactly("library", "administration");
+            });
       } finally {
         authorizationDecider.allowAll();
       }
@@ -649,15 +646,14 @@ class LibraryResolverTest {
 
       assertThat(result.getErrors())
           .singleElement()
-          .satisfies(
-              error -> {
-                assertThat(error.getMessage())
-                    .isEqualTo("No library scan or refresh started. Try again shortly.");
-                assertThat(error.getExtensions())
-                    .containsEntry("errorType", "UNAVAILABLE")
-                    .containsEntry("code", "LIBRARY_OPERATION_NOT_STARTED")
-                    .containsOnlyKeys("errorType", "code", "requestId");
-              });
+          .satisfies(error -> {
+            assertThat(error.getMessage())
+                .isEqualTo("No library scan or refresh started. Try again shortly.");
+            assertThat(error.getExtensions())
+                .containsEntry("errorType", "UNAVAILABLE")
+                .containsEntry("code", "LIBRARY_OPERATION_NOT_STARTED")
+                .containsOnlyKeys("errorType", "code", "requestId");
+          });
       assertThat(result.<Map<String, Object>>getData()).containsEntry(mutation.fieldName(), null);
     }
 
@@ -672,13 +668,10 @@ class LibraryResolverTest {
 
       assertThat(result.getErrors())
           .singleElement()
-          .satisfies(
-              error -> {
-                assertThat(error.getExtensions())
-                    .containsEntry("code", "AUTHORIZATION_UNAVAILABLE");
-                assertThat(error.getMessage())
-                    .contains("Authorization is temporarily unavailable.");
-              });
+          .satisfies(error -> {
+            assertThat(error.getExtensions()).containsEntry("code", "AUTHORIZATION_UNAVAILABLE");
+            assertThat(error.getMessage()).contains("Authorization is temporarily unavailable.");
+          });
       assertThat(result.<Map<String, Object>>getData()).containsEntry("removeLibrary", null);
     }
 
@@ -716,14 +709,13 @@ class LibraryResolverTest {
           .containsEntry("userErrors", List.of());
       assertThat(FAKE_LIBRARY_MANAGEMENT_SERVICE.addedIdentity()).isEqualTo(expectedIdentity);
       assertThat(FAKE_LIBRARY_MANAGEMENT_SERVICE.addedLibrary())
-          .satisfies(
-              input -> {
-                assertThat(input.getName()).isEqualTo("Movies");
-                assertThat(input.getFilepathUri()).isEqualTo("/media/movies");
-                assertThat(input.getType()).isEqualTo(MediaType.MOVIE);
-                assertThat(input.getBackend()).isEqualTo(LibraryBackend.LOCAL);
-                assertThat(input.getExternalAgentStrategy()).isEqualTo(ExternalAgentStrategy.TMDB);
-              });
+          .satisfies(input -> {
+            assertThat(input.getName()).isEqualTo("Movies");
+            assertThat(input.getFilepathUri()).isEqualTo("/media/movies");
+            assertThat(input.getType()).isEqualTo(MediaType.MOVIE);
+            assertThat(input.getBackend()).isEqualTo(LibraryBackend.LOCAL);
+            assertThat(input.getExternalAgentStrategy()).isEqualTo(ExternalAgentStrategy.TMDB);
+          });
     }
 
     @Test
@@ -737,17 +729,16 @@ class LibraryResolverTest {
 
       assertThat(result.getErrors())
           .singleElement()
-          .satisfies(
-              error -> {
-                assertThat(error.getMessage()).isEqualTo("The request could not be completed.");
-                assertThat(error.getExtensions())
-                    .containsEntry("errorType", "INTERNAL")
-                    .containsEntry("code", "INTERNAL")
-                    .containsOnlyKeys("errorType", "code", "requestId");
-                assertThat((String) error.getExtensions().get("requestId"))
-                    .startsWith("req-")
-                    .hasSize(12);
-              });
+          .satisfies(error -> {
+            assertThat(error.getMessage()).isEqualTo("The request could not be completed.");
+            assertThat(error.getExtensions())
+                .containsEntry("errorType", "INTERNAL")
+                .containsEntry("code", "INTERNAL")
+                .containsOnlyKeys("errorType", "code", "requestId");
+            assertThat((String) error.getExtensions().get("requestId"))
+                .startsWith("req-")
+                .hasSize(12);
+          });
       assertThat(result.<Map<String, Object>>getData()).containsEntry("addLibrary", null);
     }
 
@@ -770,12 +761,11 @@ class LibraryResolverTest {
       var userErrors = (List<Map<String, Object>>) payload.get("userErrors");
       assertThat(userErrors)
           .singleElement()
-          .satisfies(
-              error -> {
-                assertThat(error).containsEntry("__typename", typename);
-                assertThat(error).containsEntry("inputPath", List.of(inputPath));
-                assertThat((String) error.get("message")).isNotBlank().endsWith(".");
-              });
+          .satisfies(error -> {
+            assertThat(error).containsEntry("__typename", typename);
+            assertThat(error).containsEntry("inputPath", List.of(inputPath));
+            assertThat((String) error.get("message")).isNotBlank().endsWith(".");
+          });
     }
 
     @ParameterizedTest
@@ -950,19 +940,18 @@ class LibraryResolverTest {
 
   static Stream<Arguments> overlapsForEveryMediaType() {
     return Arrays.stream(MediaType.values())
-        .flatMap(
-            type ->
-                Stream.of(
-                    Arguments.of(
-                        LibraryPathOverlap.INSIDE,
-                        type,
-                        "This folder is inside the folder of the library \"Audiobooks\""
-                            + " (/media/books). Choose a folder that no other library covers."),
-                    Arguments.of(
-                        LibraryPathOverlap.CONTAINS,
-                        type,
-                        "This folder contains the folder of the library \"Audiobooks\""
-                            + " (/media/books). Choose a folder that no other library covers.")));
+        .flatMap(type ->
+            Stream.of(
+                Arguments.of(
+                    LibraryPathOverlap.INSIDE,
+                    type,
+                    "This folder is inside the folder of the library \"Audiobooks\""
+                        + " (/media/books). Choose a folder that no other library covers."),
+                Arguments.of(
+                    LibraryPathOverlap.CONTAINS,
+                    type,
+                    "This folder contains the folder of the library \"Audiobooks\""
+                        + " (/media/books). Choose a folder that no other library covers.")));
   }
 
   private static final Path CONFLICTING_PATH = Path.of("/media/books");
@@ -986,29 +975,28 @@ class LibraryResolverTest {
             LibraryOperationMutation.START_LIBRARY_SCAN,
             LibraryOperationMutation.START_LIBRARY_REFRESH,
             LibraryOperationMutation.REMOVE_LIBRARY)
-        .flatMap(
-            mutation ->
-                Stream.of(
-                    Arguments.of(
-                        mutation,
-                        LibraryOperationKind.SCAN,
-                        LibraryStatus.SCANNING,
-                        "A library scan is already in progress."),
-                    Arguments.of(
-                        mutation,
-                        LibraryOperationKind.REFRESH,
-                        LibraryStatus.REFRESHING,
-                        "A library refresh is already in progress."),
-                    Arguments.of(
-                        mutation,
-                        LibraryOperationKind.SCAN,
-                        LibraryStatus.STOPPING,
-                        "A library scan is stopping."),
-                    Arguments.of(
-                        mutation,
-                        LibraryOperationKind.REFRESH,
-                        LibraryStatus.STOPPING,
-                        "A library refresh is stopping.")));
+        .flatMap(mutation ->
+            Stream.of(
+                Arguments.of(
+                    mutation,
+                    LibraryOperationKind.SCAN,
+                    LibraryStatus.SCANNING,
+                    "A library scan is already in progress."),
+                Arguments.of(
+                    mutation,
+                    LibraryOperationKind.REFRESH,
+                    LibraryStatus.REFRESHING,
+                    "A library refresh is already in progress."),
+                Arguments.of(
+                    mutation,
+                    LibraryOperationKind.SCAN,
+                    LibraryStatus.STOPPING,
+                    "A library scan is stopping."),
+                Arguments.of(
+                    mutation,
+                    LibraryOperationKind.REFRESH,
+                    LibraryStatus.STOPPING,
+                    "A library refresh is stopping.")));
   }
 
   static Stream<Arguments> notInProgressRefusals() {
@@ -1346,10 +1334,9 @@ class LibraryResolverTest {
       when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
 
       when(movieService.getMoviesWithFilter(
-              argThat(
-                  (MediaFilter f) ->
-                      f.getSortBy() == OrderMediaBy.ADDED
-                          && f.getSortDirection() == SortDirection.DESC),
+              argThat((MediaFilter f) ->
+                  f.getSortBy() == OrderMediaBy.ADDED
+                      && f.getSortDirection() == SortDirection.DESC),
               any(PageRequest.class)))
           .thenReturn(page);
 
@@ -1379,14 +1366,13 @@ class LibraryResolverTest {
       when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
 
       when(movieService.getMoviesWithFilter(
-              argThat(
-                  (MediaFilter f) ->
-                      f.getStartLetter() == AlphabetLetter.A
-                          && f.getYears() != null
-                          && f.getYears().contains(2024)
-                          && f.getContentRatings() != null
-                          && f.getContentRatings().contains("PG-13")
-                          && Boolean.FALSE.equals(f.getUnmatched())),
+              argThat((MediaFilter f) ->
+                  f.getStartLetter() == AlphabetLetter.A
+                      && f.getYears() != null
+                      && f.getYears().contains(2024)
+                      && f.getContentRatings() != null
+                      && f.getContentRatings().contains("PG-13")
+                      && Boolean.FALSE.equals(f.getUnmatched())),
               any(PageRequest.class)))
           .thenReturn(page);
 
@@ -1418,11 +1404,10 @@ class LibraryResolverTest {
 
       when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
       when(movieService.getMoviesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
-          .thenAnswer(
-              invocation -> {
-                capturedFilter.set(invocation.getArgument(0));
-                return page;
-              });
+          .thenAnswer(invocation -> {
+            capturedFilter.set(invocation.getArgument(0));
+            return page;
+          });
 
       String title =
           dgsQueryExecutor.executeAndExtractJsonPath(

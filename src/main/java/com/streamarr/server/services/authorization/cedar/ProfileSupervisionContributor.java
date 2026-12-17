@@ -45,12 +45,11 @@ class ProfileSupervisionContributor implements FactContributor {
     return userAccountRepository
         .findById(identity.accountId())
         .filter(account -> account.getHouseholdRole() == HouseholdRole.ADMIN)
-        .filter(
-            account ->
-                profileRepository
-                    .findById(account.getPersonalProfileId())
-                    .map(personal -> !personal.isRestricted())
-                    .orElse(false))
+        .filter(account ->
+            profileRepository
+                .findById(account.getPersonalProfileId())
+                .map(personal -> !personal.isRestricted())
+                .orElse(false))
         .map(account -> shareRepository.lockActiveShare(profileId, account.getHouseholdId()))
         .orElse(false);
   }

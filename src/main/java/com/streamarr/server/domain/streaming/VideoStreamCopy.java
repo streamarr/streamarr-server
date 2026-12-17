@@ -44,18 +44,17 @@ public record VideoStreamCopy(
     var codecFamily = ProbedCodecFamily.fromProbedName(source.videoCodec());
     return source
         .videoPlaybackFacts()
-        .map(
-            facts ->
-                VideoStreamCopy.builder()
-                    .codecFamily(codecFamily)
-                    .videoProperties(facts.videoProperties())
-                    .bitDepth(facts.bitDepth())
-                    .decodedSize(decodedSize(source))
-                    .frameRate(frameRate(facts.frameRateRule()))
-                    .maximumFrameRate(facts.maximumFrameRate())
-                    .dynamicRange(facts.dynamicRange())
-                    .sampleEntry(facts.sampleEntry())
-                    .build());
+        .map(facts ->
+            VideoStreamCopy.builder()
+                .codecFamily(codecFamily)
+                .videoProperties(facts.videoProperties())
+                .bitDepth(facts.bitDepth())
+                .decodedSize(decodedSize(source))
+                .frameRate(frameRate(facts.frameRateRule()))
+                .maximumFrameRate(facts.maximumFrameRate())
+                .dynamicRange(facts.dynamicRange())
+                .sampleEntry(facts.sampleEntry())
+                .build());
   }
 
   /**

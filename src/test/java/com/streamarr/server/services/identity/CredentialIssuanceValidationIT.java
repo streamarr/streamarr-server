@@ -82,12 +82,11 @@ class CredentialIssuanceValidationIT extends AbstractIntegrationTest {
                 supervisedInvitation().localManagerAccountId(issuer.account().getId()).build()));
 
     assertThat(invitationRepository.findById(issued.invitation().getId()).orElseThrow())
-        .satisfies(
-            invitation -> {
-              assertThat(invitation.getStatus()).isEqualTo(AccountInvitationStatus.PENDING);
-              assertThat(invitation.getProfileKind()).isEqualTo(ProfileKind.KID);
-              assertThat(invitation.getLocalManagerAccountId()).isEqualTo(issuer.account().getId());
-            });
+        .satisfies(invitation -> {
+          assertThat(invitation.getStatus()).isEqualTo(AccountInvitationStatus.PENDING);
+          assertThat(invitation.getProfileKind()).isEqualTo(ProfileKind.KID);
+          assertThat(invitation.getLocalManagerAccountId()).isEqualTo(issuer.account().getId());
+        });
   }
 
   @Test
@@ -107,12 +106,11 @@ class CredentialIssuanceValidationIT extends AbstractIntegrationTest {
                     .build()));
 
     assertThat(invitationRepository.findById(issued.invitation().getId()).orElseThrow())
-        .satisfies(
-            invitation -> {
-              assertThat(invitation.getProfileKind()).isEqualTo(ProfileKind.ADULT);
-              assertThat(invitation.getMaximumAllowedRatingAge()).isEqualTo(12);
-              assertThat(invitation.getLocalManagerAccountId()).isEqualTo(issuer.account().getId());
-            });
+        .satisfies(invitation -> {
+          assertThat(invitation.getProfileKind()).isEqualTo(ProfileKind.ADULT);
+          assertThat(invitation.getMaximumAllowedRatingAge()).isEqualTo(12);
+          assertThat(invitation.getLocalManagerAccountId()).isEqualTo(issuer.account().getId());
+        });
   }
 
   @Test
@@ -142,40 +140,38 @@ class CredentialIssuanceValidationIT extends AbstractIntegrationTest {
   }
 
   private UUID createRestrictedMemberManagedByIssuer() {
-    return transactionTemplate.execute(
-        _ -> {
-          var member = createMember(ProfileFixture.kidProfileBuilder());
-          managerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(issuer.account().getId())
-                  .profileId(member.getPersonalProfileId())
-                  .build());
-          return member.getId();
-        });
+    return transactionTemplate.execute(_ -> {
+      var member = createMember(ProfileFixture.kidProfileBuilder());
+      managerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(issuer.account().getId())
+              .profileId(member.getPersonalProfileId())
+              .build());
+      return member.getId();
+    });
   }
 
   /** A Member of the issuer's Household whose Personal Profile is the given one. */
   private UserAccount createMember(Profile.ProfileBuilder<?, ?> personalProfile) {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  personalProfile.householdId(issuer.household().getId()).build());
-          var account =
-              userAccountRepository.saveAndFlush(
-                  AccountFixture.defaultAccountBuilder()
-                      .householdId(issuer.household().getId())
-                      .householdRole(HouseholdRole.MEMBER)
-                      .personalProfileId(profile.getId())
-                      .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              personalProfile.householdId(issuer.household().getId()).build());
+      var account =
+          userAccountRepository.saveAndFlush(
+              AccountFixture.defaultAccountBuilder()
                   .householdId(issuer.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
+                  .householdRole(HouseholdRole.MEMBER)
+                  .personalProfileId(profile.getId())
                   .build());
-          return account;
-        });
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(issuer.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
+      return account;
+    });
   }
 }

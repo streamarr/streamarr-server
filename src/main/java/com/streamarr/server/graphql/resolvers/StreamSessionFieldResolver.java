@@ -19,15 +19,14 @@ public class StreamSessionFieldResolver {
       DataFetchingEnvironment environment) {
     StreamSessionDto streamSession = environment.getSource();
     return streamSession.replacementSubtitleTrackReader().get().stream()
-        .map(
-            track ->
-                StreamSessionDto.ReplacementSubtitleTrack.builder()
-                    .position(track.position())
-                    .name(track.name())
-                    .language(track.language().orElse(null))
-                    .forced(track.forced())
-                    .preferred(track.preferred())
-                    .build())
+        .map(track ->
+            StreamSessionDto.ReplacementSubtitleTrack.builder()
+                .position(track.position())
+                .name(track.name())
+                .language(track.language().orElse(null))
+                .forced(track.forced())
+                .preferred(track.preferred())
+                .build())
         .toList();
   }
 }

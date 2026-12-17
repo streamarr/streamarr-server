@@ -54,11 +54,10 @@ class WorkerCapacityMetersTest {
   void shouldReportNoProductionSpeedWhenTheWorkerReconnectsDuringTheSegmentsPublication() {
     var worker = ReportingWorker.connect(listener, registration());
     var job = dispatchedJob();
-    store.publishNextAs(
-        () -> {
-          ReportingWorker.connect(listener, registration());
-          return SegmentPublication.PUBLISHED;
-        });
+    store.publishNextAs(() -> {
+      ReportingWorker.connect(listener, registration());
+      return SegmentPublication.PUBLISHED;
+    });
 
     var outcome = worker.upload(timedSegmentOf(worker, job));
 

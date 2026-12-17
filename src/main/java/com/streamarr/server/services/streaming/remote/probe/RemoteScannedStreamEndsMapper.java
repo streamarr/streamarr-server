@@ -79,9 +79,8 @@ final class RemoteScannedStreamEndsMapper {
       ProbeMediaInfo media, KeyframePositions positions, int streamIndex) {
     return streamIndex == positions.streamIndex()
         || media.getStreamsList().stream()
-            .anyMatch(
-                stream ->
-                    stream.getIndex() == streamIndex && "audio".equals(stream.getCodecType()));
+            .anyMatch(stream ->
+                stream.getIndex() == streamIndex && "audio".equals(stream.getCodecType()));
   }
 
   // Compares without dividing by the time base, so no tick count overflows a Duration.
@@ -92,9 +91,8 @@ final class RemoteScannedStreamEndsMapper {
     var numerator = BigInteger.valueOf(positions.timeBaseNumerator());
     return positions.keyframes().stream()
         .map(keyframe -> BigInteger.valueOf(keyframe.presentationTime()).multiply(numerator))
-        .anyMatch(
-            ticksTimesNumerator ->
-                endTimesDenominator.compareTo(new BigDecimal(ticksTimesNumerator)) < 0);
+        .anyMatch(ticksTimesNumerator ->
+            endTimesDenominator.compareTo(new BigDecimal(ticksTimesNumerator)) < 0);
   }
 
   private static ProbeContractViolationException violation(String message) {

@@ -135,25 +135,22 @@ class JooqItemResultRepositoryIT extends AbstractIntegrationTest implements Artw
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var newer =
-          executor.submit(
-              () ->
-                  transactionTemplate.execute(
-                      _ -> {
-                        var recorded = itemResults.trySave(success);
-                        successWritten.countDown();
-                        awaitLatch(commitSuccess);
-                        return recorded;
-                      }));
+          executor.submit(() ->
+              transactionTemplate.execute(_ -> {
+                var recorded = itemResults.trySave(success);
+                successWritten.countDown();
+                awaitLatch(commitSuccess);
+                return recorded;
+              }));
       assertThat(successWritten.await(10, TimeUnit.SECONDS)).isTrue();
 
       var older = executor.submit(() -> itemResults.trySave(staleFailure));
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(hasWriterWaitingOnAnotherTransaction())
-                      .as("the stale failure should wait for the uncommitted success")
-                      .isTrue());
+          .untilAsserted(() ->
+              assertThat(hasWriterWaitingOnAnotherTransaction())
+                  .as("the stale failure should wait for the uncommitted success")
+                  .isTrue());
       commitSuccess.countDown();
 
       assertThat(newer.get(10, TimeUnit.SECONDS)).isTrue();
@@ -184,15 +181,13 @@ class JooqItemResultRepositoryIT extends AbstractIntegrationTest implements Artw
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var delete =
-          executor.submit(
-              () ->
-                  transactionTemplate.executeWithoutResult(
-                      _ -> {
-                        jdbcTemplate.update("DELETE FROM movie WHERE id = ?", itemId);
-                        deletePid.complete(
-                            jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                        awaitLatch(commitDelete);
-                      }));
+          executor.submit(() ->
+              transactionTemplate.executeWithoutResult(_ -> {
+                jdbcTemplate.update("DELETE FROM movie WHERE id = ?", itemId);
+                deletePid.complete(
+                    jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                awaitLatch(commitDelete);
+              }));
       var blockerPid = deletePid.get(10, TimeUnit.SECONDS);
 
       var write = executor.submit(() -> itemResults.trySave(success));
@@ -306,17 +301,16 @@ class JooqItemResultRepositoryIT extends AbstractIntegrationTest implements Artw
             .targetType(movie.targetType())
             .sources(List.of())
             .build();
-    return transactionTemplate.execute(
-        _ ->
-            artworkRequests
-                .saveRequest(
-                    NewArtworkRequest.builder()
-                        .artwork(artwork)
-                        .refreshMode(ImageRefreshMode.PRESERVE)
-                        .requestedAt(EARLIER)
-                        .libraryOperationId(Optional.of(libraryOperationId))
-                        .build())
-                .generation());
+    return transactionTemplate.execute(_ ->
+        artworkRequests
+            .saveRequest(
+                NewArtworkRequest.builder()
+                    .artwork(artwork)
+                    .refreshMode(ImageRefreshMode.PRESERVE)
+                    .requestedAt(EARLIER)
+                    .libraryOperationId(Optional.of(libraryOperationId))
+                    .build())
+            .generation());
   }
 
   @Override
@@ -327,16 +321,15 @@ class JooqItemResultRepositoryIT extends AbstractIntegrationTest implements Artw
             .targetType(movie.targetType())
             .sources(List.of())
             .build();
-    return transactionTemplate.execute(
-        _ ->
-            artworkRequests
-                .saveRequest(
-                    NewArtworkRequest.builder()
-                        .artwork(artwork)
-                        .refreshMode(ImageRefreshMode.PRESERVE)
-                        .requestedAt(EARLIER)
-                        .build())
-                .generation());
+    return transactionTemplate.execute(_ ->
+        artworkRequests
+            .saveRequest(
+                NewArtworkRequest.builder()
+                    .artwork(artwork)
+                    .refreshMode(ImageRefreshMode.PRESERVE)
+                    .requestedAt(EARLIER)
+                    .build())
+            .generation());
   }
 
   private UUID savedMovieId() {

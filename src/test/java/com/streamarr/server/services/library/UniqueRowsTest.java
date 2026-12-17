@@ -39,13 +39,12 @@ class UniqueRowsTest {
   void shouldRethrowTheViolationWhenNoStoredRowExplainsIt() {
     var violation = new DataIntegrityViolationException("not-null violation");
 
-    assertThatThrownBy(
-            () ->
-                UniqueRows.<String>createOrUseStored(
-                    () -> {
-                      throw violation;
-                    },
-                    Optional::empty))
+    assertThatThrownBy(() ->
+            UniqueRows.<String>createOrUseStored(
+                () -> {
+                  throw violation;
+                },
+                Optional::empty))
         .isSameAs(violation);
   }
 }

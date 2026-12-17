@@ -57,11 +57,11 @@ abstract class IdentityLifecycleEndpointTestSupport extends AbstractIntegrationT
           default -> resource;
         };
     return """
-        mutation { %s {
-          %s
-          userErrors { __typename ... on InputMutationError { message inputPath } }
-        } }
-        """
+    mutation { %s {
+      %s
+      userErrors { __typename ... on InputMutationError { message inputPath } }
+    } }
+    """
         .formatted(invocation, resourceSelection);
   }
 

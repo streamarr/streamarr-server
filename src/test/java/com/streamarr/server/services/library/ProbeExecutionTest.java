@@ -108,13 +108,12 @@ class ProbeExecutionTest {
     assertThat(result).isEqualTo(new ProbeExecutionResult.Completed());
     assertThat(outcomes.publications())
         .singleElement()
-        .satisfies(
-            publication -> {
-              assertThat(publication.mediaFileId()).isEqualTo(mediaFile.getId());
-              assertThat(publication.snapshot()).isEqualTo(request.snapshot());
-              assertThat(publication.probeVersion()).isEqualTo(ProbeVersion.CURRENT);
-              assertThat(publication.outcome()).isEqualTo(producer.probe(anyRequestFor(source)));
-            });
+        .satisfies(publication -> {
+          assertThat(publication.mediaFileId()).isEqualTo(mediaFile.getId());
+          assertThat(publication.snapshot()).isEqualTo(request.snapshot());
+          assertThat(publication.probeVersion()).isEqualTo(ProbeVersion.CURRENT);
+          assertThat(publication.outcome()).isEqualTo(producer.probe(anyRequestFor(source)));
+        });
   }
 
   @Test
@@ -230,13 +229,12 @@ class ProbeExecutionTest {
     producer.answerWith(
         success(
             new KeyframeKnowledge.PacketScanRequired(KeyframePacketScanReason.NO_CONTAINER_INDEX)));
-    producer.runDuringProbe(
-        () ->
-            outcomes.trySaveProbeRequest(
-                mediaFile.getId(),
-                new ProbeInputs(
-                    new SourceFileSnapshot(99, request.snapshot().modifiedAt()),
-                    ProbeVersion.CURRENT)));
+    producer.runDuringProbe(() ->
+        outcomes.trySaveProbeRequest(
+            mediaFile.getId(),
+            new ProbeInputs(
+                new SourceFileSnapshot(99, request.snapshot().modifiedAt()),
+                ProbeVersion.CURRENT)));
 
     execution().execute(request, ProbePriority.BACKGROUND);
 
@@ -273,10 +271,9 @@ class ProbeExecutionTest {
   void shouldCarryTheSourceAndRequestedVersionWithAFreshAttemptIdWhenProbing() {
     var request = request(ProbeVersion.CURRENT);
     var execution = execution();
-    producer.runDuringProbe(
-        () -> {
-          throw new ProbeExecutionException(ItemFailureReason.TEMPORARY, "worker disconnected");
-        });
+    producer.runDuringProbe(() -> {
+      throw new ProbeExecutionException(ItemFailureReason.TEMPORARY, "worker disconnected");
+    });
 
     assertThatThrownBy(() -> execution.execute(request, ProbePriority.BACKGROUND))
         .isInstanceOf(ProbeExecutionException.class)
@@ -289,25 +286,23 @@ class ProbeExecutionTest {
 
     assertThat(result).isEqualTo(new ProbeExecutionResult.Completed());
     assertThat(producer.lastRequest())
-        .hasValueSatisfying(
-            invoked -> {
-              assertThat(invoked.sourcePath()).isEqualTo(source);
-              assertThat(invoked.probeVersion()).isEqualTo(ProbeVersion.CURRENT);
-              assertThat(invoked.attemptId()).isNotNull().isNotEqualTo(failedAttempt);
-            });
+        .hasValueSatisfying(invoked -> {
+          assertThat(invoked.sourcePath()).isEqualTo(source);
+          assertThat(invoked.probeVersion()).isEqualTo(ProbeVersion.CURRENT);
+          assertThat(invoked.attemptId()).isNotNull().isNotEqualTo(failedAttempt);
+        });
     assertThat(outcomes.findByMediaFileId(mediaFile.getId()))
-        .hasValueSatisfying(
-            stored -> {
-              assertThat(stored.getSnapshot()).isEqualTo(request.snapshot());
-              assertThat(stored.getProbeVersion()).isEqualTo(ProbeVersion.CURRENT);
-              assertThat(stored.getProbeError()).isEmpty();
-              assertThat(
-                      stored.getOutcome(
-                          KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
-                  .isInstanceOfSatisfying(
-                      ProbeOutcome.Success.class,
-                      success -> assertThat(success.mediaProbe().videoCodec()).isEqualTo("h264"));
-            });
+        .hasValueSatisfying(stored -> {
+          assertThat(stored.getSnapshot()).isEqualTo(request.snapshot());
+          assertThat(stored.getProbeVersion()).isEqualTo(ProbeVersion.CURRENT);
+          assertThat(stored.getProbeError()).isEmpty();
+          assertThat(
+                  stored.getOutcome(
+                      KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
+              .isInstanceOfSatisfying(
+                  ProbeOutcome.Success.class,
+                  success -> assertThat(success.mediaProbe().videoCodec()).isEqualTo("h264"));
+        });
   }
 
   @ParameterizedTest
@@ -470,12 +465,11 @@ class ProbeExecutionTest {
     return new PersistedProbeReader(outcomes)
         .find(mediaFile.getId())
         .map(PersistedProbeOutcome::outcome)
-        .flatMap(
-            outcome ->
-                switch (outcome) {
-                  case ProbeOutcome.Success success -> success.mediaProbe().streamMeasurements();
-                  case ProbeOutcome.Failure _ -> Optional.empty();
-                });
+        .flatMap(outcome ->
+            switch (outcome) {
+              case ProbeOutcome.Success success -> success.mediaProbe().streamMeasurements();
+              case ProbeOutcome.Failure _ -> Optional.empty();
+            });
   }
 
   private ProbeExecution execution() {

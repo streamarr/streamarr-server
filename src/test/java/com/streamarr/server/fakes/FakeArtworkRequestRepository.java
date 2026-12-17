@@ -100,10 +100,9 @@ public class FakeArtworkRequestRepository implements ArtworkRequestRepository {
             .libraryOperationId(
                 request
                     .libraryOperationId()
-                    .or(
-                        () ->
-                            Optional.ofNullable(pending)
-                                .flatMap(StoredArtworkRequest::libraryOperationId)))
+                    .or(() ->
+                        Optional.ofNullable(pending)
+                            .flatMap(StoredArtworkRequest::libraryOperationId)))
             .build());
     return new SavedArtworkRequest.NewGeneration(generation);
   }
@@ -139,9 +138,8 @@ public class FakeArtworkRequestRepository implements ArtworkRequestRepository {
   @Override
   public synchronized Optional<PendingArtworkRequest> lockPendingRequest(ArtworkTarget target) {
     return findRequest(target)
-        .map(
-            request ->
-                new PendingArtworkRequest(request.generation(), request.libraryOperationId()));
+        .map(request ->
+            new PendingArtworkRequest(request.generation(), request.libraryOperationId()));
   }
 
   @Override
@@ -171,18 +169,16 @@ public class FakeArtworkRequestRepository implements ArtworkRequestRepository {
 
     return targets.stream()
         .distinct()
-        .map(
-            target ->
-                new ArtworkCompletionEvidence(
-                    target,
-                    findRequest(target)
-                        .map(
-                            request ->
-                                new PendingArtworkRequest(
-                                    request.generation(), request.libraryOperationId())),
-                    itemResults.findByItem(target.targetId(), target.targetType()).stream()
-                        .filter(result -> result.step() == ItemStep.ARTWORK)
-                        .toList()))
+        .map(target ->
+            new ArtworkCompletionEvidence(
+                target,
+                findRequest(target)
+                    .map(request ->
+                        new PendingArtworkRequest(
+                            request.generation(), request.libraryOperationId())),
+                itemResults.findByItem(target.targetId(), target.targetType()).stream()
+                    .filter(result -> result.step() == ItemStep.ARTWORK)
+                    .toList()))
         .toList();
   }
 
@@ -191,9 +187,8 @@ public class FakeArtworkRequestRepository implements ArtworkRequestRepository {
       UUID libraryOperationId) {
     return requests.values().stream()
         .filter(request -> request.libraryOperationId().equals(Optional.of(libraryOperationId)))
-        .filter(
-            request ->
-                ArtworkPriority.of(request.artwork().targetType()) == ArtworkPriority.PRIMARY)
+        .filter(request ->
+            ArtworkPriority.of(request.artwork().targetType()) == ArtworkPriority.PRIMARY)
         .mapToLong(request -> imagesAwaitingResultFor(request, libraryOperationId))
         .sum();
   }
@@ -212,12 +207,11 @@ public class FakeArtworkRequestRepository implements ArtworkRequestRepository {
   @Override
   public synchronized Map<ImageEntityType, ArtworkBacklog> findArtworkBacklogByTargetType() {
     var backlog = new EnumMap<ImageEntityType, ArtworkBacklog>(ImageEntityType.class);
-    requests.forEach(
-        (target, request) ->
-            backlog.merge(
-                target.targetType(),
-                new ArtworkBacklog(pendingImagesOf(request), firstRequestedAt.get(target)),
-                ArtworkBacklog::plus));
+    requests.forEach((target, request) ->
+        backlog.merge(
+            target.targetType(),
+            new ArtworkBacklog(pendingImagesOf(request), firstRequestedAt.get(target)),
+            ArtworkBacklog::plus));
     return backlog;
   }
 

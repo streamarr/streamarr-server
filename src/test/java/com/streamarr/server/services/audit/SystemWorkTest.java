@@ -70,19 +70,18 @@ class SystemWorkTest {
     var rejection = new AtomicReference<Throwable>();
     var transactions = new TransactionTemplate(new FakeTransactionManager());
 
-    transactions.executeWithoutResult(
-        _ ->
-            TransactionSynchronizationManager.registerSynchronization(
-                new TransactionSynchronization() {
-                  @Override
-                  public void afterCommit() {
-                    try {
-                      SystemWork.runAsSystemActor(() -> {});
-                    } catch (SystemWorkInsideTransactionException exception) {
-                      rejection.set(exception);
-                    }
-                  }
-                }));
+    transactions.executeWithoutResult(_ ->
+        TransactionSynchronizationManager.registerSynchronization(
+            new TransactionSynchronization() {
+              @Override
+              public void afterCommit() {
+                try {
+                  SystemWork.runAsSystemActor(() -> {});
+                } catch (SystemWorkInsideTransactionException exception) {
+                  rejection.set(exception);
+                }
+              }
+            }));
 
     assertThat(rejection).hasValueMatching(SystemWorkInsideTransactionException.class::isInstance);
   }
@@ -134,9 +133,8 @@ class SystemWorkTest {
       throws InterruptedException, ExecutionException, TimeoutException {
     var running = new CompletableFuture<Boolean>();
 
-    SystemWork.runAsSystemActor(
-        () ->
-            Thread.ofVirtual().start(() -> running.complete(SystemWork.isRunningAsSystemActor())));
+    SystemWork.runAsSystemActor(() ->
+        Thread.ofVirtual().start(() -> running.complete(SystemWork.isRunningAsSystemActor())));
 
     assertThat(running.get(BOUND_SECONDS, TimeUnit.SECONDS)).isFalse();
   }

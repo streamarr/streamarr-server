@@ -87,12 +87,11 @@ public class JooqItemResultRepository implements ItemResultRepository {
         .where(ITEM_RESULT.STEP.eq(ItemResultStep.ARTWORK))
         .and(ITEM_RESULT.RECORDED_AT.ge(since.atOffset(ZoneOffset.UTC)))
         .groupBy(ITEM_RESULT.ITEM_TYPE, ITEM_RESULT.OUTCOME)
-        .forEach(
-            row ->
-                counts
-                    .computeIfAbsent(
-                        toDomain(row.value1()), _ -> new EnumMap<>(ItemResultOutcome.class))
-                    .put(row.value2(), row.value3().longValue()));
+        .forEach(row ->
+            counts
+                .computeIfAbsent(
+                    toDomain(row.value1()), _ -> new EnumMap<>(ItemResultOutcome.class))
+                .put(row.value2(), row.value3().longValue()));
     var resultCounts = new EnumMap<ImageEntityType, ArtworkResultCounts>(ImageEntityType.class);
     counts.forEach(
         (itemType, byOutcome) -> resultCounts.put(itemType, artworkResultCounts(byOutcome)));

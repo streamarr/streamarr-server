@@ -27,11 +27,10 @@ public class SecurityContextGraphQlInterceptor implements WebGraphQlInterceptor 
   @Override
   public Mono<WebGraphQlResponse> intercept(WebGraphQlRequest request, Chain chain) {
     var opening = SECURITY_CONTEXT_SNAPSHOTS.captureAll();
-    request.configureExecutionInput(
-        (input, builder) -> {
-          opening.updateContext(input.getGraphQLContext());
-          return input;
-        });
+    request.configureExecutionInput((input, builder) -> {
+      opening.updateContext(input.getGraphQLContext());
+      return input;
+    });
     return chain.next(request);
   }
 }

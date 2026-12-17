@@ -82,10 +82,9 @@ public class IdentityQueryService {
       AuthenticatedIdentity identity, PageRequest request) {
     var account = requireAuthorizedAccount(identity);
     return Pager.page(usableHouseholdsList, account.getId(), request)
-        .map(
-            household ->
-                new UsableHouseholdDetails(
-                    summaryOf(household), household.getId().equals(account.getHouseholdId())));
+        .map(household ->
+            new UsableHouseholdDetails(
+                summaryOf(household), household.getId().equals(account.getHouseholdId())));
   }
 
   @Transactional(readOnly = true)

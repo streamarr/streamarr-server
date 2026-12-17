@@ -569,9 +569,7 @@ class HlsEncodedEndSmokeTest {
   }
 
   private CompletableFuture<SegmentDelivery> deliveryOf(StreamSession session, String segmentName) {
-    return CompletableFuture.supplyAsync(
-        () ->
-            coordinator.deliver(
-                session.getSessionId(), StreamSession.defaultVariant(), segmentName));
+    return CompletableFuture.supplyAsync(() ->
+        coordinator.deliver(session.getSessionId(), StreamSession.defaultVariant(), segmentName));
   }
 }

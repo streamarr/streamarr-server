@@ -110,24 +110,23 @@ public sealed interface ProbeOutcome {
           .keyframes(keyframes)
           .streamMeasurements(streamMeasurements)
           .videoPlaybackFacts(
-              chosenVideoStream.map(
-                  chosen ->
-                      VideoPlaybackFacts.builder()
-                          .streamIndex(chosen.streamIndex())
-                          .codecFamily(video.codec().map(ProbedCodecFamily::fromProbedName))
-                          .dynamicRange(video.dynamicRange().orElse(VideoDynamicRange.UNSPECIFIED))
-                          .bitDepth(video.bitDepth())
-                          .chromaSubsampling(video.chromaSubsampling())
-                          .codecString(video.codecString())
-                          .rotationDegrees(video.rotationDegrees())
-                          .containerCropping(video.containerCropping())
-                          .frameRateRule(chosen.frameRateRule())
-                          .videoProperties(video.videoProperties())
-                          .masteringDisplay(video.masteringDisplay())
-                          .contentLightLevel(video.contentLightLevel())
-                          .sampleEntry(video.sampleEntry())
-                          .maximumFrameRate(video.maximumFrameRate())
-                          .build()))
+              chosenVideoStream.map(chosen ->
+                  VideoPlaybackFacts.builder()
+                      .streamIndex(chosen.streamIndex())
+                      .codecFamily(video.codec().map(ProbedCodecFamily::fromProbedName))
+                      .dynamicRange(video.dynamicRange().orElse(VideoDynamicRange.UNSPECIFIED))
+                      .bitDepth(video.bitDepth())
+                      .chromaSubsampling(video.chromaSubsampling())
+                      .codecString(video.codecString())
+                      .rotationDegrees(video.rotationDegrees())
+                      .containerCropping(video.containerCropping())
+                      .frameRateRule(chosen.frameRateRule())
+                      .videoProperties(video.videoProperties())
+                      .masteringDisplay(video.masteringDisplay())
+                      .contentLightLevel(video.contentLightLevel())
+                      .sampleEntry(video.sampleEntry())
+                      .maximumFrameRate(video.maximumFrameRate())
+                      .build()))
           .build();
     }
 

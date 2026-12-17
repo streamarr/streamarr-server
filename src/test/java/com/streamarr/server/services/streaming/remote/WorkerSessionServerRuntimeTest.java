@@ -23,13 +23,12 @@ class WorkerSessionServerRuntimeTest {
     var runtime = runtime();
     var executor = Executors.newSingleThreadExecutor();
 
-    assertThatThrownBy(
-            () ->
-                runtime.start(
-                    executor,
-                    _ -> {
-                      throw new IOException("bind failed");
-                    }))
+    assertThatThrownBy(() ->
+            runtime.start(
+                executor,
+                _ -> {
+                  throw new IOException("bind failed");
+                }))
         .isInstanceOf(IOException.class)
         .hasMessage("bind failed");
 
@@ -42,13 +41,12 @@ class WorkerSessionServerRuntimeTest {
     var runtime = runtime();
     var executor = Executors.newSingleThreadExecutor();
 
-    assertThatThrownBy(
-            () ->
-                runtime.start(
-                    executor,
-                    _ -> {
-                      throw new AssertionError("native startup failed");
-                    }))
+    assertThatThrownBy(() ->
+            runtime.start(
+                executor,
+                _ -> {
+                  throw new AssertionError("native startup failed");
+                }))
         .isInstanceOf(AssertionError.class)
         .hasMessage("native startup failed");
 

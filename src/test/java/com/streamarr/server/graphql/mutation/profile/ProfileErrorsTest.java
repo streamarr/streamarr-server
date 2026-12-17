@@ -181,9 +181,8 @@ class ProfileErrorsTest {
 
     assertThat(named)
         .isInstanceOf(ProfilePinRequiredError.class)
-        .satisfies(
-            error ->
-                assertThat(((ProfilePinRequiredError) error).message()).contains("Beach House"));
+        .satisfies(error ->
+            assertThat(((ProfilePinRequiredError) error).message()).contains("Beach House"));
     assertThat(((ProfilePinRequiredError) unnamed).message()).doesNotContain("Beach House");
     assertThat(((ProfilePinRequiredError) unnamed).householdId()).isEqualTo(householdId);
   }

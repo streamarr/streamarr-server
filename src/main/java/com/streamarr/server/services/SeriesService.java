@@ -126,17 +126,16 @@ public class SeriesService {
 
     var episodes =
         details.episodes().stream()
-            .map(
-                ep ->
-                    Episode.builder()
-                        .title(ep.name())
-                        .episodeNumber(ep.episodeNumber())
-                        .overview(ep.overview())
-                        .airDate(ep.airDate())
-                        .runtime(ep.runtime())
-                        .season(season)
-                        .library(library)
-                        .build())
+            .map(ep ->
+                Episode.builder()
+                    .title(ep.name())
+                    .episodeNumber(ep.episodeNumber())
+                    .overview(ep.overview())
+                    .airDate(ep.airDate())
+                    .runtime(ep.runtime())
+                    .season(season)
+                    .library(library)
+                    .build())
             .toList();
 
     var savedEpisodes = episodeRepository.saveAllAndFlush(episodes);
@@ -203,23 +202,22 @@ public class SeriesService {
 
     var episodes =
         details.episodes().stream()
-            .map(
-                epDetails -> {
-                  var episode =
-                      episodeRepository
-                          .findBySeasonIdAndEpisodeNumber(
-                              savedSeason.getId(), epDetails.episodeNumber())
-                          .orElseGet(
-                              () -> Episode.builder().season(savedSeason).library(library).build());
+            .map(epDetails -> {
+              var episode =
+                  episodeRepository
+                      .findBySeasonIdAndEpisodeNumber(
+                          savedSeason.getId(), epDetails.episodeNumber())
+                      .orElseGet(
+                          () -> Episode.builder().season(savedSeason).library(library).build());
 
-                  episode.setTitle(epDetails.name());
-                  episode.setEpisodeNumber(epDetails.episodeNumber());
-                  episode.setOverview(epDetails.overview());
-                  episode.setAirDate(epDetails.airDate());
-                  episode.setRuntime(epDetails.runtime());
+              episode.setTitle(epDetails.name());
+              episode.setEpisodeNumber(epDetails.episodeNumber());
+              episode.setOverview(epDetails.overview());
+              episode.setAirDate(epDetails.airDate());
+              episode.setRuntime(epDetails.runtime());
 
-                  return episode;
-                })
+              return episode;
+            })
             .toList();
 
     var savedEpisodes = episodeRepository.saveAllAndFlush(episodes);
@@ -235,15 +233,14 @@ public class SeriesService {
       request.details().episodes().stream()
           .filter(details -> details.episodeNumber() == episode.getEpisodeNumber())
           .findFirst()
-          .ifPresent(
-              details ->
-                  artworkRequestService.requestPrimaryArtwork(
-                      request.artworkRun(),
-                      ArtworkSources.builder()
-                          .targetId(episode.getId())
-                          .targetType(ImageEntityType.EPISODE)
-                          .sources(details.imageSources())
-                          .build()));
+          .ifPresent(details ->
+              artworkRequestService.requestPrimaryArtwork(
+                  request.artworkRun(),
+                  ArtworkSources.builder()
+                      .targetId(episode.getId())
+                      .targetType(ImageEntityType.EPISODE)
+                      .sources(details.imageSources())
+                      .build()));
     }
   }
 
@@ -264,11 +261,10 @@ public class SeriesService {
   public void deleteSeriesById(UUID seriesId) {
     seriesRepository
         .findById(seriesId)
-        .ifPresent(
-            series -> {
-              deleteSeries(List.of(series));
-              events.publishEvent(LibraryItemRemovedEvent.of(series, MediaType.SERIES));
-            });
+        .ifPresent(series -> {
+          deleteSeries(List.of(series));
+          events.publishEvent(LibraryItemRemovedEvent.of(series, MediaType.SERIES));
+        });
   }
 
   private void deleteSeries(List<Series> seriesList) {

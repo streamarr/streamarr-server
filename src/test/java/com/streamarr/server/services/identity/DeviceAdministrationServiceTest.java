@@ -188,11 +188,10 @@ class DeviceAdministrationServiceTest {
   @Test
   @DisplayName("Should allow the server-wide block when reauthentication is recent")
   void shouldAllowServerWideBlockWhenFreshCeremonyComplete() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.BlockEsnServerWide
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : allowed());
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.BlockEsnServerWide
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : allowed());
     assertThat(rejectionOf(service.blockEsnServerWide(identity(), "esn-1", "stolen")))
         .isInstanceOf(DeviceRejections.ReauthenticationRequired.class);
 

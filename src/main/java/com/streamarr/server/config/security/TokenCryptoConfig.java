@@ -60,11 +60,10 @@ public class TokenCryptoConfig {
   public TokenSigningKeys tokenSigningKeys(AuthTokenProperties properties) {
     var signingKey =
         configuredSigningKey(properties)
-            .orElseThrow(
-                () ->
-                    new IllegalStateException(
-                        "AUTH_TOKEN_SIGNING_KEY is not set. Mount the token signing key file or"
-                            + " set the variable; only the dev profile generates a key."));
+            .orElseThrow(() ->
+                new IllegalStateException(
+                    "AUTH_TOKEN_SIGNING_KEY is not set. Mount the token signing key file or"
+                        + " set the variable; only the dev profile generates a key."));
     return signingKeys(signingKey, properties);
   }
 

@@ -114,13 +114,12 @@ class DecisionFactLocksIT extends AbstractIntegrationTest {
   private boolean decidedInsideTransaction(
       Intent.UnitIntent intent, BooleanSupplier rowRefusesWriters) {
     return Boolean.TRUE.equals(
-        transactionTemplate.execute(
-            status -> {
-              status.setRollbackOnly();
-              assertThat(authorizationService.decide(identity, intent))
-                  .isInstanceOf(Decision.Allowed.class);
-              return rowRefusesWriters.getAsBoolean();
-            }));
+        transactionTemplate.execute(status -> {
+          status.setRollbackOnly();
+          assertThat(authorizationService.decide(identity, intent))
+              .isInstanceOf(Decision.Allowed.class);
+          return rowRefusesWriters.getAsBoolean();
+        }));
   }
 
   private boolean refusesWriters(String lockRowSql, UUID rowId) {

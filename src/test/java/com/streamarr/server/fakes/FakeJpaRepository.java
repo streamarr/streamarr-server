@@ -40,16 +40,15 @@ public class FakeJpaRepository<L extends BaseAuditableEntity> implements JpaRepo
   public List<L> findAllById(Iterable<UUID> ids) {
     List<L> entityList = new ArrayList<>();
 
-    ids.forEach(
-        id -> {
-          var entity = findById(id);
+    ids.forEach(id -> {
+      var entity = findById(id);
 
-          if (entity.isEmpty()) {
-            return;
-          }
+      if (entity.isEmpty()) {
+        return;
+      }
 
-          entityList.add(entity.get());
-        });
+      entityList.add(entity.get());
+    });
 
     return entityList;
   }
@@ -106,10 +105,9 @@ public class FakeJpaRepository<L extends BaseAuditableEntity> implements JpaRepo
   public <S extends L> List<S> saveAll(Iterable<S> entities) {
     List<S> entityList = new ArrayList<>();
 
-    entities.forEach(
-        entity -> {
-          entityList.add(save(entity));
-        });
+    entities.forEach(entity -> {
+      entityList.add(save(entity));
+    });
 
     return entityList;
   }

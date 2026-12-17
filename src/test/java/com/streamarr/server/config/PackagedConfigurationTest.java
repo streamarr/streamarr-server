@@ -92,15 +92,14 @@ class PackagedConfigurationTest {
   void shouldLeaveHalfOfTheGraphQlRequestTimeoutForSessionStartWhenPackagedConfigurationLoads() {
     CONTEXT_RUNNER
         .withUserConfiguration(RequestTimeoutConfiguration.class)
-        .run(
-            context -> {
-              var requestTimeout =
-                  context.getBean(WebMvcProperties.class).getAsync().getRequestTimeout();
-              var probeWaitLimit = context.getBean(StreamingProperties.class).probeWaitLimit();
+        .run(context -> {
+          var requestTimeout =
+              context.getBean(WebMvcProperties.class).getAsync().getRequestTimeout();
+          var probeWaitLimit = context.getBean(StreamingProperties.class).probeWaitLimit();
 
-              assertThat(requestTimeout).isNotNull();
-              assertThat(probeWaitLimit.multipliedBy(2)).isLessThanOrEqualTo(requestTimeout);
-            });
+          assertThat(requestTimeout).isNotNull();
+          assertThat(probeWaitLimit.multipliedBy(2)).isLessThanOrEqualTo(requestTimeout);
+        });
   }
 
   @Configuration(proxyBeanMethods = false)
@@ -113,10 +112,9 @@ class PackagedConfigurationTest {
   void shouldGiveEachSubtitleExtractionAttemptSixHoursWhenPackagedConfigurationLoads() {
     CONTEXT_RUNNER
         .withUserConfiguration(SubtitleExtractionConfiguration.class)
-        .run(
-            context ->
-                assertThat(context.getBean(SubtitleExtractionProperties.class).timeout())
-                    .isEqualTo(Duration.ofHours(6)));
+        .run(context ->
+            assertThat(context.getBean(SubtitleExtractionProperties.class).timeout())
+                .isEqualTo(Duration.ofHours(6)));
   }
 
   @Configuration(proxyBeanMethods = false)
@@ -126,15 +124,14 @@ class PackagedConfigurationTest {
   @Test
   @DisplayName("Should ship Argon2 defaults that meet the OWASP floor")
   void shouldShipArgon2DefaultsThatMeetOwaspFloor() {
-    CONTEXT_RUNNER.run(
-        context -> {
-          assertThat(context).hasNotFailed();
-          var properties = context.getBean(Argon2Properties.class);
+    CONTEXT_RUNNER.run(context -> {
+      assertThat(context).hasNotFailed();
+      var properties = context.getBean(Argon2Properties.class);
 
-          assertThat(properties.memoryKib()).isGreaterThanOrEqualTo(MIN_MEMORY_KIB);
-          assertThat(properties.iterations()).isGreaterThanOrEqualTo(MIN_ITERATIONS);
-          assertThat(properties.parallelism()).isGreaterThanOrEqualTo(MIN_PARALLELISM);
-        });
+      assertThat(properties.memoryKib()).isGreaterThanOrEqualTo(MIN_MEMORY_KIB);
+      assertThat(properties.iterations()).isGreaterThanOrEqualTo(MIN_ITERATIONS);
+      assertThat(properties.parallelism()).isGreaterThanOrEqualTo(MIN_PARALLELISM);
+    });
   }
 
   @Test

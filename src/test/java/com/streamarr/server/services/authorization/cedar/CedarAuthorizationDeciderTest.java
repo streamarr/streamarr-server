@@ -153,10 +153,9 @@ class CedarAuthorizationDeciderTest {
     var malformed =
         decider(
             ENGINE,
-            contributor(
-                slice ->
-                    slice.principalAttribute(
-                        LivePrincipalAuthorityContributor.ENABLED, new PrimString("yes"))));
+            contributor(slice ->
+                slice.principalAttribute(
+                    LivePrincipalAuthorityContributor.ENABLED, new PrimString("yes"))));
     var identity = identityFor(liveAccount(true, true));
 
     assertThat(malformed.decide(identity, new Intent.AddLibrary()))
@@ -247,7 +246,7 @@ class CedarAuthorizationDeciderTest {
             """
             @id("erroring-forbid")
              forbid (principal, action, resource) when { principal.serverAdmin == false };
-             """);
+            """);
     var engine = new RewritingEngine(ENGINE, Function.identity(), erroringPolicies);
     var identity = identityFor(liveAccount(true, true));
     var noFacts = decider(engine, contributor(_ -> {}));
@@ -262,10 +261,9 @@ class CedarAuthorizationDeciderTest {
     var failing =
         decider(
             ENGINE,
-            contributor(
-                _ -> {
-                  throw new IllegalStateException("database unavailable");
-                }));
+            contributor(_ -> {
+              throw new IllegalStateException("database unavailable");
+            }));
     var identity = identityFor(liveAccount(true, true));
 
     assertThat(failing.decide(identity, new Intent.AddLibrary()))

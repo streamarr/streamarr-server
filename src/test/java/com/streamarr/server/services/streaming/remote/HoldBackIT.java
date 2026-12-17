@@ -390,13 +390,12 @@ class HoldBackIT {
     assertThat(released.getLast().getHoldBack().getActionCase())
         .isEqualTo(HoldBackCommand.ActionCase.RELEASE);
     assertThat(released)
-        .anyMatch(
-            response ->
-                response.hasStopVariant()
-                    && response
-                        .getStopVariant()
-                        .getJobAttemptId()
-                        .equals(playing.job().getJobAttemptId()));
+        .anyMatch(response ->
+            response.hasStopVariant()
+                && response
+                    .getStopVariant()
+                    .getJobAttemptId()
+                    .equals(playing.job().getJobAttemptId()));
   }
 
   // Pauses the upload of segment 12 inside its publication, holding its connection's monitor, and
@@ -474,12 +473,11 @@ class HoldBackIT {
     var playing = new Playing(session.getSessionId(), job, worker);
     var label = job.getVariant().getVariantLabel();
     var first =
-        BoundedTask.start(
-            () ->
-                coordinator.deliver(
-                    playing.sessionId(),
-                    label,
-                    SegmentNames.storedSegmentName(label, SegmentNames.mediaSegmentName(0))));
+        BoundedTask.start(() ->
+            coordinator.deliver(
+                playing.sessionId(),
+                label,
+                SegmentNames.storedSegmentName(label, SegmentNames.mediaSegmentName(0))));
     requests.add(first);
     upload(playing, 0, 0);
     assertThat(first.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);

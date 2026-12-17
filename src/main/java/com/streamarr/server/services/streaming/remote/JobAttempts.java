@@ -114,13 +114,11 @@ final class JobAttempts {
 
   void stopStreamSession(JobAttemptRoute route, UUID streamSessionId) {
     route
-        .withRegistrationLock(
-            () ->
-                on(route)
-                    .filter(
-                        attempt ->
-                            fromProto(attempt.job.getStreamSessionId()).equals(streamSessionId))
-                    .toList())
+        .withRegistrationLock(() ->
+            on(route)
+                .filter(
+                    attempt -> fromProto(attempt.job.getStreamSessionId()).equals(streamSessionId))
+                .toList())
         .forEach(this::tryStop);
   }
 
@@ -317,11 +315,10 @@ final class JobAttempts {
   }
 
   boolean authorizesUpload(JobAttemptRoute route, SegmentUploadMetadata metadata) {
-    return route.withRegistrationLock(
-        () ->
-            activeAttempt(route, fromProto(metadata.getJobAttemptId()))
-                .filter(attempt -> attempt.authorizes(metadata))
-                .isPresent());
+    return route.withRegistrationLock(() ->
+        activeAttempt(route, fromProto(metadata.getJobAttemptId()))
+            .filter(attempt -> attempt.authorizes(metadata))
+            .isPresent());
   }
 
   // One upload's publication outcome with the start of the job attempt it was authorized
@@ -383,11 +380,10 @@ final class JobAttempts {
 
   StartReportFollowUp checkReportedEncoderBackend(
       JobAttemptRoute route, JobAttemptStarted started) {
-    return route.withRegistrationLock(
-        () ->
-            activeAttempt(route, fromProto(started.getJobAttemptId()))
-                .map(attempt -> confirmEncoder(attempt, started))
-                .orElseGet(StartReportFollowUp.None::new));
+    return route.withRegistrationLock(() ->
+        activeAttempt(route, fromProto(started.getJobAttemptId()))
+            .map(attempt -> confirmEncoder(attempt, started))
+            .orElseGet(StartReportFollowUp.None::new));
   }
 
   // Dispatch sends an encode only to a worker that advertises the variant's pinned backend, so

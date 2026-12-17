@@ -45,18 +45,14 @@ public class JooqLanguagePreferenceRepository implements LanguagePreferenceRepos
     return dsl.select(PROFILE.AUDIO_LANGUAGES, PROFILE.SUBTITLE_LANGUAGE, PROFILE.SUBTITLE_MODE)
         .from(PROFILE)
         .where(PROFILE.ID.eq(profileId))
-        .fetchOptional(
-            row ->
-                ProfileLanguagePreferences.builder()
-                    .audioLanguages(
-                        Arrays.stream(row.get(PROFILE.AUDIO_LANGUAGES))
-                            .map(Language::valueOf)
-                            .toList())
-                    .subtitleLanguage(
-                        Optional.ofNullable(row.get(PROFILE.SUBTITLE_LANGUAGE))
-                            .map(Language::valueOf))
-                    .subtitleMode(SubtitlePreferenceMode.valueOf(row.get(PROFILE.SUBTITLE_MODE)))
-                    .build());
+        .fetchOptional(row ->
+            ProfileLanguagePreferences.builder()
+                .audioLanguages(
+                    Arrays.stream(row.get(PROFILE.AUDIO_LANGUAGES)).map(Language::valueOf).toList())
+                .subtitleLanguage(
+                    Optional.ofNullable(row.get(PROFILE.SUBTITLE_LANGUAGE)).map(Language::valueOf))
+                .subtitleMode(SubtitlePreferenceMode.valueOf(row.get(PROFILE.SUBTITLE_MODE)))
+                .build());
   }
 
   @Override
@@ -90,26 +86,23 @@ public class JooqLanguagePreferenceRepository implements LanguagePreferenceRepos
     dsl.select(SEASON.ID, SEASON.SERIES_ID)
         .from(SEASON)
         .where(SEASON.ID.in(titleIds))
-        .forEach(
-            row ->
-                lineages.put(
-                    row.value1(),
-                    lineage(
-                        scope(TitleKind.SEASON, row.value1()),
-                        scope(TitleKind.SERIES, row.value2()))));
+        .forEach(row ->
+            lineages.put(
+                row.value1(),
+                lineage(
+                    scope(TitleKind.SEASON, row.value1()), scope(TitleKind.SERIES, row.value2()))));
     dsl.select(EPISODE.ID, EPISODE.SEASON_ID, SEASON.SERIES_ID)
         .from(EPISODE)
         .join(SEASON)
         .on(SEASON.ID.eq(EPISODE.SEASON_ID))
         .where(EPISODE.ID.in(titleIds))
-        .forEach(
-            row ->
-                lineages.put(
-                    row.value1(),
-                    lineage(
-                        scope(TitleKind.EPISODE, row.value1()),
-                        scope(TitleKind.SEASON, row.value2()),
-                        scope(TitleKind.SERIES, row.value3()))));
+        .forEach(row ->
+            lineages.put(
+                row.value1(),
+                lineage(
+                    scope(TitleKind.EPISODE, row.value1()),
+                    scope(TitleKind.SEASON, row.value2()),
+                    scope(TitleKind.SERIES, row.value3()))));
     return lineages;
   }
 

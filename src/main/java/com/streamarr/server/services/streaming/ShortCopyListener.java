@@ -31,20 +31,18 @@ public class ShortCopyListener {
                 .variantLabel(event.variantLabel())
                 .sourceEndedEarly(event.sourceEndedEarly())
                 .build())
-        .ifPresent(
-            copy -> {
-              if (copy.everySourceStreamEnded()) {
-                eventPublisher.publishEvent(
-                    new ShortCopyEndedNormallyEvent(event.streamSessionId()));
-                return;
-              }
+        .ifPresent(copy -> {
+          if (copy.everySourceStreamEnded()) {
+            eventPublisher.publishEvent(new ShortCopyEndedNormallyEvent(event.streamSessionId()));
+            return;
+          }
 
-              eventPublisher.publishEvent(
-                  CopiedVariantRanShortEvent.builder()
-                      .streamSessionId(event.streamSessionId())
-                      .jobAttemptId(event.jobAttemptId())
-                      .variantLabel(event.variantLabel())
-                      .build());
-            });
+          eventPublisher.publishEvent(
+              CopiedVariantRanShortEvent.builder()
+                  .streamSessionId(event.streamSessionId())
+                  .jobAttemptId(event.jobAttemptId())
+                  .variantLabel(event.variantLabel())
+                  .build());
+        });
   }
 }

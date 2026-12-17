@@ -16,11 +16,8 @@ class GraphQlTransportInterceptor implements WebGraphQlInterceptor {
   @Override
   public Mono<WebGraphQlResponse> intercept(WebGraphQlRequest request, Chain chain) {
     var transport = transportOf(request);
-    request.configureExecutionInput(
-        (input, builder) ->
-            builder
-                .graphQLContext(context -> context.put(GraphQlTransport.class, transport))
-                .build());
+    request.configureExecutionInput((input, builder) ->
+        builder.graphQLContext(context -> context.put(GraphQlTransport.class, transport)).build());
     return chain.next(request);
   }
 

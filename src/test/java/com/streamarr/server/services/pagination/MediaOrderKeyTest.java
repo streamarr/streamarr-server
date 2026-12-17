@@ -23,14 +23,13 @@ class MediaOrderKeyTest {
     for (var direction : List.of(SortDirection.ASC, SortDirection.DESC)) {
       var orders =
           IntStream.range(0, titles.size())
-              .mapToObj(
-                  index ->
-                      MediaOrder.builder()
-                          .by(OrderMediaBy.TITLE)
-                          .direction(direction)
-                          .itemId(new UUID(0, index + 1))
-                          .value(titles.get(index))
-                          .build())
+              .mapToObj(index ->
+                  MediaOrder.builder()
+                      .by(OrderMediaBy.TITLE)
+                      .direction(direction)
+                      .itemId(new UUID(0, index + 1))
+                      .value(titles.get(index))
+                      .build())
               .toList();
       var sorted =
           orders.stream()

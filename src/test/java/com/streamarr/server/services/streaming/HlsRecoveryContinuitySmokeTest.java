@@ -154,10 +154,9 @@ class HlsRecoveryContinuitySmokeTest {
     var sessionId = session.getSessionId();
     await()
         .atMost(30, TimeUnit.SECONDS)
-        .until(
-            () ->
-                segmentStore.segmentExists(sessionId, "segment0.m4s")
-                    && segmentStore.segmentExists(sessionId, "segment1.m4s"));
+        .until(() ->
+            segmentStore.segmentExists(sessionId, "segment0.m4s")
+                && segmentStore.segmentExists(sessionId, "segment1.m4s"));
 
     killProducerAndDropSegmentsFrom(session, 2);
 
@@ -195,10 +194,9 @@ class HlsRecoveryContinuitySmokeTest {
     var sessionId = session.getSessionId();
     await()
         .atMost(30, TimeUnit.SECONDS)
-        .until(
-            () ->
-                segmentStore.segmentExists(sessionId, "init.mp4")
-                    && segmentStore.segmentExists(sessionId, "segment0.m4s"));
+        .until(() ->
+            segmentStore.segmentExists(sessionId, "init.mp4")
+                && segmentStore.segmentExists(sessionId, "segment0.m4s"));
     var storedInitialization = StoredSegments.bytes(segmentStore, sessionId, "init.mp4");
 
     killProducerAndDropSegmentsFrom(session, 1);
@@ -240,10 +238,8 @@ class HlsRecoveryContinuitySmokeTest {
     workerFixture.worker().killProducer(session.getHandle().orElseThrow().attemptId());
     await()
         .atMost(10, TimeUnit.SECONDS)
-        .until(
-            () ->
-                !transcodeExecutor.isRunning(
-                    session.getSessionId(), StreamSession.defaultVariant()));
+        .until(() ->
+            !transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
 
     var sessionFolder = segmentFolder.resolve(session.getSessionId().toString());
     for (var index = firstMissingIndex; index < 16; index++) {

@@ -52,10 +52,9 @@ public record DolbyVisionOutput(@NonNull DolbyVisionProfile profile, int level) 
    */
   public Optional<String> codecs() {
     return dolbyVisionSampleEntry()
-        .map(
-            entry ->
-                String.format(
-                    Locale.ROOT, "%s.%02d.%02d", entry.getLabel(), profile.profileNumber(), level));
+        .map(entry ->
+            String.format(
+                Locale.ROOT, "%s.%02d.%02d", entry.getLabel(), profile.profileNumber(), level));
   }
 
   // The level takes two digits, and the brand names the compatible base: db1p for PQ, db4h for HLG.

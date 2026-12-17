@@ -18,16 +18,15 @@ public final class ServerSettingsTestSupport {
    * actor as its last modifier.
    */
   public static void resetServerSettings(@NonNull DSLContext dsl) {
-    dsl.transaction(
-        configuration -> {
-          var transaction = DSL.using(configuration);
-          new PostgresTransactionAuditActorBinder(transaction)
-              .bindToCurrentTransaction(new AuditActor.System());
-          transaction
-              .update(SERVER_SETTINGS)
-              .set(SERVER_SETTINGS.ENCODER_PRESET, EncoderPresetChoice.AUTOMATIC.name())
-              .set(SERVER_SETTINGS.IDLE_SEGMENT_RETENTION_MINUTES, 60)
-              .execute();
-        });
+    dsl.transaction(configuration -> {
+      var transaction = DSL.using(configuration);
+      new PostgresTransactionAuditActorBinder(transaction)
+          .bindToCurrentTransaction(new AuditActor.System());
+      transaction
+          .update(SERVER_SETTINGS)
+          .set(SERVER_SETTINGS.ENCODER_PRESET, EncoderPresetChoice.AUTOMATIC.name())
+          .set(SERVER_SETTINGS.IDLE_SEGMENT_RETENTION_MINUTES, 60)
+          .execute();
+    });
   }
 }

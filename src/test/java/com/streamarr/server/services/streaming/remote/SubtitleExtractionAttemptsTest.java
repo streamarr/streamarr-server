@@ -546,11 +546,10 @@ class SubtitleExtractionAttemptsTest {
         BOUND, () -> assertThat(attempts.endWithoutReport(WORKER_SESSION_ID, attemptId)).isTrue());
 
     try (var stopping =
-        BoundedTask.start(
-            () -> {
-              running.stopWaiting();
-              return call.closed.isDone();
-            })) {
+        BoundedTask.start(() -> {
+          running.stopWaiting();
+          return call.closed.isDone();
+        })) {
       assertThat(call.awaitWaiter()).isTrue();
       call.closed.complete(null);
 
@@ -904,11 +903,10 @@ class SubtitleExtractionAttemptsTest {
   // capacity that the server offers at that moment.
   private static StreamObserver<EstablishWorkerSessionResponse> cancelledAtAcceptance(
       WorkerSessions sessions, List<SubtitleExtractionCapacity> capacityAtAcceptance) {
-    return onAcceptance(
-        () -> {
-          capacityAtAcceptance.add(capacityOf(sessions));
-          throw Status.CANCELLED.withDescription("call already cancelled").asRuntimeException();
-        });
+    return onAcceptance(() -> {
+      capacityAtAcceptance.add(capacityOf(sessions));
+      throw Status.CANCELLED.withDescription("call already cancelled").asRuntimeException();
+    });
   }
 
   // A worker's call that holds the session's acceptance until the test releases it, and receives

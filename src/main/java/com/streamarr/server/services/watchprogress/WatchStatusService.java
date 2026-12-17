@@ -164,12 +164,10 @@ public class WatchStatusService {
       UUID profileId, Collection<UUID> collectableIds) {
     var result = new HashMap<UUID, WatchProgressDto>();
     fetchItemWatchStates(profileId, collectableIds)
-        .forEach(
-            (collectableId, state) ->
-                state
-                    .resumePosition()
-                    .ifPresent(
-                        progress -> result.put(collectableId, WatchProgressDto.from(progress))));
+        .forEach((collectableId, state) ->
+            state
+                .resumePosition()
+                .ifPresent(progress -> result.put(collectableId, WatchProgressDto.from(progress))));
     return result;
   }
 
@@ -300,9 +298,8 @@ public class WatchStatusService {
       var completion = latestCompletionById.get(collectableId);
       var resumePosition =
           Optional.ofNullable(latestProgressById.get(collectableId))
-              .filter(
-                  progress ->
-                      completion == null || progress.getLastModifiedOn().isAfter(completion));
+              .filter(progress ->
+                  completion == null || progress.getLastModifiedOn().isAfter(completion));
       result.put(collectableId, new ItemWatchState(completion != null, resumePosition));
     }
     return result;

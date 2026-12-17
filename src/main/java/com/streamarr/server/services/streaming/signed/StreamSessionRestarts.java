@@ -123,16 +123,15 @@ public class StreamSessionRestarts implements MissingStreamSessions {
     }
 
     replayed(decisions, identity)
-        .ifPresent(
-            session -> {
-              session.keepSignedDecisions(url::signedDecisions);
-              playbackSessions.startAgain(
-                  StartPlaybackSessionAgainCommand.builder()
-                      .playbackSessionId(decisions.playbackSessionId())
-                      .identity(identity)
-                      .streamSession(session)
-                      .build());
-            });
+        .ifPresent(session -> {
+          session.keepSignedDecisions(url::signedDecisions);
+          playbackSessions.startAgain(
+              StartPlaybackSessionAgainCommand.builder()
+                  .playbackSessionId(decisions.playbackSessionId())
+                  .identity(identity)
+                  .streamSession(session)
+                  .build());
+        });
   }
 
   // PostgreSQL that fails after the live check delays the restart, as when it cannot decide live

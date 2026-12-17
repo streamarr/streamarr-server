@@ -109,10 +109,10 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
           http.execute(
               bearer,
               """
-          { library(id: "%s") { items(first: 10, %s) {
-            edges { cursor orderKey node { ... on Movie { id } ... on Series { id } } }
-          } } }
-          """
+              { library(id: "%s") { items(first: 10, %s) {
+                edges { cursor orderKey node { ... on Movie { id } ... on Series { id } } }
+              } } }
+              """
                   .formatted(change.libraryId(), arguments));
       assertThat(query.has("errors")).as(query.toPrettyString()).isFalse();
       assertThat(query.at("/data/library/items/edges").size()).isEqualTo(1);
@@ -202,15 +202,14 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
           """
               .formatted(library.getId(), arguments));
       new ActiveSubscriptions(metrics).awaitCount("libraryItemUpdated", 1);
-      transactions.executeWithoutResult(
-          _ ->
-              events.publishEvent(
-                  LibraryItemUpdatedEvent.builder()
-                      .audience(LibraryItemAudience.everyProfile())
-                      .libraryId(library.getId())
-                      .itemId(lettered.getId())
-                      .kind(kind)
-                      .build()));
+      transactions.executeWithoutResult(_ ->
+          events.publishEvent(
+              LibraryItemUpdatedEvent.builder()
+                  .audience(LibraryItemAudience.everyProfile())
+                  .libraryId(library.getId())
+                  .itemId(lettered.getId())
+                  .kind(kind)
+                  .build()));
 
       var message = socket.nextMessageFor("hash");
       assertThat(message.at("/payload").has("errors")).as(message.toPrettyString()).isFalse();
@@ -356,10 +355,10 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
           http.execute(
               bearer,
               """
-          { library(id: "%s") { items(first: 1, sort: {by: TITLE, direction: ASC}, filter: {unmatched: true}) {
-            edges { cursor orderKey node { ... on Movie { id } } }
-          } } }
-          """
+              { library(id: "%s") { items(first: 1, sort: {by: TITLE, direction: ASC}, filter: {unmatched: true}) {
+                edges { cursor orderKey node { ... on Movie { id } } }
+              } } }
+              """
                   .formatted(library.getId()));
       assertThat(before.has("errors")).as(before.toPrettyString()).isFalse();
       var firstKey = before.at("/data/library/items/edges/0/orderKey").asString();
@@ -398,10 +397,10 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
           http.execute(
               bearer,
               """
-          { library(id: "%s") { items(first: 1, after: "%s", sort: {by: TITLE, direction: ASC}, filter: {unmatched: true}) {
-            edges { cursor orderKey node { ... on Movie { id } } }
-          } } }
-          """
+              { library(id: "%s") { items(first: 1, after: "%s", sort: {by: TITLE, direction: ASC}, filter: {unmatched: true}) {
+                edges { cursor orderKey node { ... on Movie { id } } }
+              } } }
+              """
                   .formatted(library.getId(), edge.path("cursor").asString()));
       assertThat(after.has("errors")).as(after.toPrettyString()).isFalse();
       assertThat(after.at("/data/library/items/edges/0/node/id").asString())
@@ -412,10 +411,10 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
           http.execute(
               bearer,
               """
-          { library(id: "%s") { items(first: 10, sort: {by: TITLE, direction: ASC}, filter: {unmatched: true}) {
-            edges { cursor orderKey node { ... on Movie { id } } }
-          } } }
-          """
+              { library(id: "%s") { items(first: 10, sort: {by: TITLE, direction: ASC}, filter: {unmatched: true}) {
+                edges { cursor orderKey node { ... on Movie { id } } }
+              } } }
+              """
                   .formatted(library.getId()));
       assertThat(all.at("/data/library/items/edges/1/orderKey").asString())
           .isEqualTo(edge.path("orderKey").asString());
@@ -599,10 +598,10 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
           http.execute(
               bearer,
               """
-          { library(id: "%s") { items(first: 10, sort: {by: LAST_WATCHED, direction: DESC}, filter: {watchStatus: WATCHED}) {
-            edges { cursor orderKey node { ... on Series { id } } }
-          } } }
-          """
+              { library(id: "%s") { items(first: 10, sort: {by: LAST_WATCHED, direction: DESC}, filter: {watchStatus: WATCHED}) {
+                edges { cursor orderKey node { ... on Series { id } } }
+              } } }
+              """
                   .formatted(library.getId()));
       assertThat(query.has("errors")).as(query.toPrettyString()).isFalse();
       assertThat(query.at("/data/library/items/edges/0/node/id").asString())

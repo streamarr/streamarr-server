@@ -35,11 +35,10 @@ public final class AudioTrackMarks {
     return stream.comment().orElse(false)
         || stream
             .audioProperties()
-            .filter(
-                properties ->
-                    properties.visualImpaired()
-                        || properties.descriptions()
-                        || properties.cleanEffects())
+            .filter(properties ->
+                properties.visualImpaired()
+                    || properties.descriptions()
+                    || properties.cleanEffects())
             .isPresent();
   }
 }

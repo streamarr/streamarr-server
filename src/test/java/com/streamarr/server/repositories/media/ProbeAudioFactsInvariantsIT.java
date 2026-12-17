@@ -89,15 +89,13 @@ class ProbeAudioFactsInvariantsIT extends AbstractIntegrationTest {
   void shouldRefuseAStoredStreamWhenItsAudioFactsBreakAnInvariant(BrokenAudioFacts broken) {
     var mediaFileId = publishOutcomeWithEveryAudioFact();
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ ->
-                        dsl.update(MEDIA_FILE_STREAM_INFO)
-                            .set(broken.columns())
-                            .where(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(mediaFileId))
-                            .and(MEDIA_FILE_STREAM_INFO.STREAM_INDEX.eq(broken.streamIndex()))
-                            .execute()))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ ->
+                dsl.update(MEDIA_FILE_STREAM_INFO)
+                    .set(broken.columns())
+                    .where(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(mediaFileId))
+                    .and(MEDIA_FILE_STREAM_INFO.STREAM_INDEX.eq(broken.streamIndex()))
+                    .execute()))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo(broken.constraint());

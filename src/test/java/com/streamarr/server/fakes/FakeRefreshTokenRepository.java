@@ -23,12 +23,11 @@ public class FakeRefreshTokenRepository extends FakeJpaRepository<RefreshToken>
   @Override
   public boolean isActiveToken(UUID sessionId, String digest, Instant now) {
     return database.values().stream()
-        .anyMatch(
-            token ->
-                sessionId.equals(token.getSessionId())
-                    && digest.equals(token.getDigest())
-                    && token.getStatus() == RefreshTokenStatus.ACTIVE
-                    && token.getExpiresAt().isAfter(now));
+        .anyMatch(token ->
+            sessionId.equals(token.getSessionId())
+                && digest.equals(token.getDigest())
+                && token.getStatus() == RefreshTokenStatus.ACTIVE
+                && token.getExpiresAt().isAfter(now));
   }
 
   /** Mirrors the conditional single-statement consume contract of the jOOQ implementation. */
@@ -36,11 +35,10 @@ public class FakeRefreshTokenRepository extends FakeJpaRepository<RefreshToken>
   public synchronized int consumeActiveToken(String digest, Instant now) {
     var match =
         database.values().stream()
-            .filter(
-                token ->
-                    digest.equals(token.getDigest())
-                        && token.getStatus() == RefreshTokenStatus.ACTIVE
-                        && token.getExpiresAt().isAfter(now))
+            .filter(token ->
+                digest.equals(token.getDigest())
+                    && token.getStatus() == RefreshTokenStatus.ACTIVE
+                    && token.getExpiresAt().isAfter(now))
             .findFirst();
 
     if (match.isEmpty()) {

@@ -20,13 +20,11 @@ public class FakeAccountInvitationRepository extends FakeJpaRepository<AccountIn
   public List<Row<AccountInvitation>> rowsBeyond(Seek seek) {
     return InMemoryKeyset.rowsBeyond(
         database.values().stream()
-            .map(
-                invitation ->
-                    new Row<>(
-                        invitation,
-                        new Position(
-                            new SortValue.OfInstant(invitation.getCreatedOn()),
-                            invitation.getId())))
+            .map(invitation ->
+                new Row<>(
+                    invitation,
+                    new Position(
+                        new SortValue.OfInstant(invitation.getCreatedOn()), invitation.getId())))
             .toList(),
         seek);
   }
@@ -69,11 +67,10 @@ public class FakeAccountInvitationRepository extends FakeJpaRepository<AccountIn
         findById(invitationId)
             .filter(invitation -> invitation.getStatus() == AccountInvitationStatus.PENDING)
             .filter(invitation -> invitation.getExpiresAt().isAfter(now));
-    decided.ifPresent(
-        invitation -> {
-          invitation.setStatus(target);
-          invitation.setDecidedAt(now);
-        });
+    decided.ifPresent(invitation -> {
+      invitation.setStatus(target);
+      invitation.setDecidedAt(now);
+    });
     return decided.isPresent();
   }
 
@@ -121,11 +118,10 @@ public class FakeAccountInvitationRepository extends FakeJpaRepository<AccountIn
             .filter(invitation -> invitation.getRecipientEmail().equalsIgnoreCase(recipientEmail))
             .filter(invitation -> !invitation.getExpiresAt().isAfter(now))
             .toList();
-    expired.forEach(
-        invitation -> {
-          invitation.setStatus(AccountInvitationStatus.EXPIRED);
-          invitation.setDecidedAt(now);
-        });
+    expired.forEach(invitation -> {
+      invitation.setStatus(AccountInvitationStatus.EXPIRED);
+      invitation.setDecidedAt(now);
+    });
     return expired.size();
   }
 
@@ -135,12 +131,11 @@ public class FakeAccountInvitationRepository extends FakeJpaRepository<AccountIn
             .filter(invitation -> invitation.getStatus() == AccountInvitationStatus.PENDING)
             .filter(scope)
             .toList();
-    affected.forEach(
-        invitation -> {
-          invitation.setStatus(AccountInvitationStatus.INVALIDATED);
-          invitation.setInvalidationReason(reason);
-          invitation.setDecidedAt(now);
-        });
+    affected.forEach(invitation -> {
+      invitation.setStatus(AccountInvitationStatus.INVALIDATED);
+      invitation.setInvalidationReason(reason);
+      invitation.setDecidedAt(now);
+    });
     return affected.size();
   }
 }

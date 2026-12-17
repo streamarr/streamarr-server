@@ -51,10 +51,8 @@ public final class WebVttDocument {
     return readHeadLine(document)
         .filter(WebVttDocument::isSignatureLine)
         .map(HeadLine::end)
-        .orElseThrow(
-            () ->
-                new NotAWebVttDocumentException(
-                    "The text does not open with the WebVTT signature"));
+        .orElseThrow(() ->
+            new NotAWebVttDocumentException("The text does not open with the WebVTT signature"));
   }
 
   private static boolean isSignatureLine(HeadLine firstLine) {

@@ -95,13 +95,10 @@ class WatchStatusServiceIT extends AbstractIntegrationTest {
     var season = createSeason(series, 1);
     var episodeIds = List.of(createEpisode(season, 1).getId(), createEpisode(season, 2).getId());
 
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          watchStatusService.markWatched(
-              authTestSupport.profileIdentityOf(identity), series.getId());
-          watchStatusService.markWatched(
-              authTestSupport.profileIdentityOf(identity), series.getId());
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      watchStatusService.markWatched(authTestSupport.profileIdentityOf(identity), series.getId());
+      watchStatusService.markWatched(authTestSupport.profileIdentityOf(identity), series.getId());
+    });
 
     assertThat(watchHistoryRepository.findByProfileIdAndCollectableIdIn(profileId, episodeIds))
         .hasSize(2);
@@ -114,11 +111,10 @@ class WatchStatusServiceIT extends AbstractIntegrationTest {
     var episodeIds = List.of(createEpisode(season, 1).getId(), createEpisode(season, 2).getId());
 
     var counts =
-        transactionTemplate.execute(
-            _ ->
-                List.of(
-                    watchHistoryRepository.batchInsert(profileId, episodeIds, 0),
-                    watchHistoryRepository.batchInsert(profileId, episodeIds, 0)));
+        transactionTemplate.execute(_ ->
+            List.of(
+                watchHistoryRepository.batchInsert(profileId, episodeIds, 0),
+                watchHistoryRepository.batchInsert(profileId, episodeIds, 0)));
 
     assertThat(counts).containsExactly(2, 0);
   }
@@ -132,11 +128,10 @@ class WatchStatusServiceIT extends AbstractIntegrationTest {
         _ -> watchHistoryRepository.batchInsert(profileId, episodeIds, 0));
 
     var counts =
-        transactionTemplate.execute(
-            _ ->
-                List.of(
-                    watchHistoryRepository.dismissAll(profileId, episodeIds),
-                    watchHistoryRepository.dismissAll(profileId, episodeIds)));
+        transactionTemplate.execute(_ ->
+            List.of(
+                watchHistoryRepository.dismissAll(profileId, episodeIds),
+                watchHistoryRepository.dismissAll(profileId, episodeIds)));
 
     assertThat(counts).containsExactly(2, 0);
   }
@@ -159,20 +154,18 @@ class WatchStatusServiceIT extends AbstractIntegrationTest {
     var episode = createEpisodeWithFile(createSeason(series, 1), 1);
     var sessionId = UUID.randomUUID();
 
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          sessionProgressRepository.upsertProgress(
-              SaveWatchProgress.builder()
-                  .sessionId(sessionId)
-                  .profileId(profileId)
-                  .mediaFileId(episode.getFiles().iterator().next().getId())
-                  .positionSeconds(600)
-                  .percentComplete(25.0)
-                  .durationSeconds(2400)
-                  .build());
-          watchStatusService.markWatched(
-              authTestSupport.profileIdentityOf(identity), episode.getId());
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      sessionProgressRepository.upsertProgress(
+          SaveWatchProgress.builder()
+              .sessionId(sessionId)
+              .profileId(profileId)
+              .mediaFileId(episode.getFiles().iterator().next().getId())
+              .positionSeconds(600)
+              .percentComplete(25.0)
+              .durationSeconds(2400)
+              .build());
+      watchStatusService.markWatched(authTestSupport.profileIdentityOf(identity), episode.getId());
+    });
 
     var progress = sessionProgressRepository.findBySessionId(sessionId).orElseThrow();
     var completion =

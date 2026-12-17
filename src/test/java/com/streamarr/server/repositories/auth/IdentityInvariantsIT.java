@@ -102,10 +102,9 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
   void shouldRefuseRemovingFinalAccountWhenOutsideHouseholdDeletion() {
     var identity = create();
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> userAccountRepository.deleteById(identity.account().getId())))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(
+                _ -> userAccountRepository.deleteById(identity.account().getId())))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_household_retains_account");
@@ -157,24 +156,22 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should refuse a Personal Profile when its structural share is missing")
   void shouldRefusePersonalProfileWhenStructuralShareIsMissing() {
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> {
-                      var household =
-                          householdRepository.saveAndFlush(
-                              HouseholdFixture.defaultHouseholdBuilder().build());
-                      var profile =
-                          profileRepository.saveAndFlush(
-                              ProfileFixture.defaultProfileBuilder()
-                                  .householdId(household.getId())
-                                  .build());
-                      userAccountRepository.saveAndFlush(
-                          AccountFixture.defaultAccountBuilder()
-                              .householdId(household.getId())
-                              .personalProfileId(profile.getId())
-                              .build());
-                    }))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ -> {
+              var household =
+                  householdRepository.saveAndFlush(
+                      HouseholdFixture.defaultHouseholdBuilder().build());
+              var profile =
+                  profileRepository.saveAndFlush(
+                      ProfileFixture.defaultProfileBuilder()
+                          .householdId(household.getId())
+                          .build());
+              userAccountRepository.saveAndFlush(
+                  AccountFixture.defaultAccountBuilder()
+                      .householdId(household.getId())
+                      .personalProfileId(profile.getId())
+                      .build());
+            }))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_personal_profile_structural_share");
@@ -190,15 +187,13 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
                 identity.profile().getId(), identity.household().getId(), ProfileShareStatus.ACTIVE)
             .orElseThrow();
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> {
-                      var ending = shareRepository.findById(share.getId()).orElseThrow();
-                      ending.setStatus(ProfileShareStatus.ENDED);
-                      ending.setEndedAt(Instant.now());
-                      shareRepository.saveAndFlush(ending);
-                    }))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ -> {
+              var ending = shareRepository.findById(share.getId()).orElseThrow();
+              ending.setStatus(ProfileShareStatus.ENDED);
+              ending.setEndedAt(Instant.now());
+              shareRepository.saveAndFlush(ending);
+            }))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_structural_share_persists");
@@ -211,21 +206,17 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
       "Should refuse disabling an Account when it is the last enabled ServerAdmin after bootstrap")
   void shouldRefuseDisablingAccountWhenItIsLastEnabledServerAdminAfterBootstrap() {
     var admin = createServerAdmin();
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            dsl.insertInto(SERVER_BOOTSTRAP)
-                .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, admin.account().getId())
-                .execute());
+    transactionTemplate.executeWithoutResult(_ ->
+        dsl.insertInto(SERVER_BOOTSTRAP)
+            .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, admin.account().getId())
+            .execute());
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> {
-                      var account =
-                          userAccountRepository.findById(admin.account().getId()).orElseThrow();
-                      account.setEnabled(false);
-                      userAccountRepository.saveAndFlush(account);
-                    }))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ -> {
+              var account = userAccountRepository.findById(admin.account().getId()).orElseThrow();
+              account.setEnabled(false);
+              userAccountRepository.saveAndFlush(account);
+            }))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_enabled_server_admin_remains");
@@ -236,11 +227,10 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
   void shouldKeepOneEnabledServerAdminWhenCrossHouseholdDemotionsRace() throws Exception {
     var first = createServerAdmin();
     var second = createServerAdmin();
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            dsl.insertInto(SERVER_BOOTSTRAP)
-                .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, first.account().getId())
-                .execute());
+    transactionTemplate.executeWithoutResult(_ ->
+        dsl.insertInto(SERVER_BOOTSTRAP)
+            .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, first.account().getId())
+            .execute());
     var race =
         ServerAdminRace.builder()
             .updatesReady(new CountDownLatch(2))
@@ -258,10 +248,8 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
       race.validate().countDown();
       Awaitility.await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(blockedConstraintValidationCount("chk_user_account_invariants"))
-                      .isOne());
+          .untilAsserted(() ->
+              assertThat(blockedConstraintValidationCount("chk_user_account_invariants")).isOne());
       race.commit().countDown();
       for (var attempt : attempts) {
         awaitServerAdminOutcome(attempt);
@@ -281,14 +269,12 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
     var member = join(admin, HouseholdRole.MEMBER);
     restrictUnderSupervision(admin, member);
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> {
-                      var account = userAccountRepository.findById(member.getId()).orElseThrow();
-                      account.setHouseholdRole(HouseholdRole.ADMIN);
-                      userAccountRepository.saveAndFlush(account);
-                    }))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ -> {
+              var account = userAccountRepository.findById(member.getId()).orElseThrow();
+              account.setHouseholdRole(HouseholdRole.ADMIN);
+              userAccountRepository.saveAndFlush(account);
+            }))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_restricted_account_holds_no_authority");
@@ -309,13 +295,12 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
     var recipientHome = create();
     var recipient = join(recipientHome, HouseholdRole.MEMBER);
     var targetHome = create();
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            profileManagerRepository.saveAndFlush(
-                ProfileManager.builder()
-                    .accountId(recipientHome.account().getId())
-                    .profileId(recipient.getPersonalProfileId())
-                    .build()));
+    transactionTemplate.executeWithoutResult(_ ->
+        profileManagerRepository.saveAndFlush(
+            ProfileManager.builder()
+                .accountId(recipientHome.account().getId())
+                .profileId(recipient.getPersonalProfileId())
+                .build()));
     var race =
         RestrictedAuthorityRace.builder()
             .updatesReady(new CountDownLatch(2))
@@ -365,15 +350,12 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
     var admin = create();
     var member = join(admin, HouseholdRole.MEMBER);
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> {
-                      var profile =
-                          profileRepository.findById(member.getPersonalProfileId()).orElseThrow();
-                      profile.setMaximumAllowedRatingAge(12);
-                      profileRepository.saveAndFlush(profile);
-                    }))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ -> {
+              var profile = profileRepository.findById(member.getPersonalProfileId()).orElseThrow();
+              profile.setMaximumAllowedRatingAge(12);
+              profileRepository.saveAndFlush(profile);
+            }))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_profile_home_anchor");
@@ -387,14 +369,12 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
   void shouldRefuseKidProfileWhenEligibleHouseholdAdminManagerIsMissingAtHome() {
     var admin = create();
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ ->
-                        profileRepository.saveAndFlush(
-                            ProfileFixture.kidProfileBuilder()
-                                .householdId(admin.household().getId())
-                                .build())))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ ->
+                profileRepository.saveAndFlush(
+                    ProfileFixture.kidProfileBuilder()
+                        .householdId(admin.household().getId())
+                        .build())))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_profile_home_anchor");
@@ -415,12 +395,10 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
     var admin = create();
     var kid = createKid(admin);
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ ->
-                        profileManagerRepository.deleteAll(
-                            profileManagerRepository.findByProfileId(kid.getId()))))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ ->
+                profileManagerRepository.deleteAll(
+                    profileManagerRepository.findByProfileId(kid.getId()))))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_profile_home_anchor");
@@ -434,15 +412,12 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
     var firstKid = createKid(firstAdmin);
     var secondKid = createKid(create());
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> {
-                      var moving =
-                          profileManagerRepository.findByProfileId(firstKid.getId()).getFirst();
-                      moving.setProfileId(secondKid.getId());
-                      profileManagerRepository.saveAndFlush(moving);
-                    }))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ -> {
+              var moving = profileManagerRepository.findByProfileId(firstKid.getId()).getFirst();
+              moving.setProfileId(secondKid.getId());
+              profileManagerRepository.saveAndFlush(moving);
+            }))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_profile_home_anchor");
@@ -480,21 +455,18 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
     var identity = create();
     var visitor = create();
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> {
-                      var renamed =
-                          profileRepository.findById(visitor.profile().getId()).orElseThrow();
-                      renamed.setName(identity.profile().getName().toUpperCase());
-                      profileRepository.saveAndFlush(renamed);
-                      shareRepository.saveAndFlush(
-                          ProfileHouseholdShare.builder()
-                              .profileId(visitor.profile().getId())
-                              .householdId(identity.household().getId())
-                              .status(ProfileShareStatus.ACTIVE)
-                              .build());
-                    }))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ -> {
+              var renamed = profileRepository.findById(visitor.profile().getId()).orElseThrow();
+              renamed.setName(identity.profile().getName().toUpperCase());
+              profileRepository.saveAndFlush(renamed);
+              shareRepository.saveAndFlush(
+                  ProfileHouseholdShare.builder()
+                      .profileId(visitor.profile().getId())
+                      .householdId(identity.household().getId())
+                      .status(ProfileShareStatus.ACTIVE)
+                      .build());
+            }))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_household_profile_names_unique");
@@ -505,15 +477,12 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
   void shouldRefusePinHashWhenBlank() {
     var identity = create();
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> {
-                      var profile =
-                          profileRepository.findById(identity.profile().getId()).orElseThrow();
-                      profile.setPinHash("   ");
-                      profileRepository.saveAndFlush(profile);
-                    }))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ -> {
+              var profile = profileRepository.findById(identity.profile().getId()).orElseThrow();
+              profile.setPinHash("   ");
+              profileRepository.saveAndFlush(profile);
+            }))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_profile_pin_hash_not_blank");
@@ -526,16 +495,14 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
   void shouldRefuseActiveDeviceRegistrationWhenHouseholdMissing() {
     var identity = create();
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ ->
-                        registrationRepository.saveAndFlush(
-                            DeviceRegistration.builder()
-                                .esn("esn-missing-household")
-                                .displayName("TV")
-                                .authorizingAccountId(identity.account().getId())
-                                .build())))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ ->
+                registrationRepository.saveAndFlush(
+                    DeviceRegistration.builder()
+                        .esn("esn-missing-household")
+                        .displayName("TV")
+                        .authorizingAccountId(identity.account().getId())
+                        .build())))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_device_registration_supported");
@@ -556,13 +523,12 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
                 .authorizingAccountId(departingAdmin.getId())
                 .build());
 
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          userAccountRepository.deleteById(departingAdmin.getId());
-          userAccountRepository.flush();
-          profileRepository.deleteById(departingAdmin.getPersonalProfileId());
-          profileRepository.flush();
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      userAccountRepository.deleteById(departingAdmin.getId());
+      userAccountRepository.flush();
+      profileRepository.deleteById(departingAdmin.getPersonalProfileId());
+      profileRepository.flush();
+    });
 
     var revoked = registrationRepository.findById(registration.getId()).orElseThrow();
     assertThat(revoked.getStatus()).isEqualTo(DeviceRegistrationStatus.REVOKED);
@@ -621,16 +587,14 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
             .authorizingAccountId(identity.account().getId())
             .build());
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ ->
-                        esnBlockRepository.saveAndFlush(
-                            EsnBlock.builder()
-                                .esn("esn-active-registration")
-                                .householdId(identity.household().getId())
-                                .reason("stolen")
-                                .build())))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ ->
+                esnBlockRepository.saveAndFlush(
+                    EsnBlock.builder()
+                        .esn("esn-active-registration")
+                        .householdId(identity.household().getId())
+                        .reason("stolen")
+                        .build())))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_esn_block_leaves_no_device");
@@ -658,16 +622,14 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
     registration.setRevokedAt(Instant.now());
     registrationRepository.saveAndFlush(registration);
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ ->
-                        esnBlockRepository.saveAndFlush(
-                            EsnBlock.builder()
-                                .esn("esn-live-session")
-                                .householdId(identity.household().getId())
-                                .reason("stolen")
-                                .build())))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ ->
+                esnBlockRepository.saveAndFlush(
+                    EsnBlock.builder()
+                        .esn("esn-live-session")
+                        .householdId(identity.household().getId())
+                        .reason("stolen")
+                        .build())))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("chk_esn_block_leaves_no_device");
@@ -689,28 +651,27 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
 
   /** A second Account joining the identity's Household (deleted with the Household). */
   private UserAccount join(AuthTestSupport.TestIdentity into, HouseholdRole role) {
-    return transactionTemplate.execute(
-        _ -> {
-          var household = into.household();
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
-          var account =
-              userAccountRepository.saveAndFlush(
-                  AccountFixture.defaultAccountBuilder()
-                      .householdId(household.getId())
-                      .householdRole(role)
-                      .personalProfileId(profile.getId())
-                      .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var household = into.household();
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
+      var account =
+          userAccountRepository.saveAndFlush(
+              AccountFixture.defaultAccountBuilder()
                   .householdId(household.getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
+                  .householdRole(role)
+                  .personalProfileId(profile.getId())
                   .build());
-          return account;
-        });
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(household.getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
+      return account;
+    });
   }
 
   private UserAccount joinAsAdmin(AuthTestSupport.TestIdentity into) {
@@ -718,117 +679,108 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
   }
 
   private Profile createKid(AuthTestSupport.TestIdentity admin) {
-    return transactionTemplate.execute(
-        _ -> {
-          var kid =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.kidProfileBuilder()
-                      .householdId(admin.household().getId())
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(admin.account().getId())
-                  .profileId(kid.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(kid.getId())
-                  .householdId(admin.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .build());
-          return kid;
-        });
+    return transactionTemplate.execute(_ -> {
+      var kid =
+          profileRepository.saveAndFlush(
+              ProfileFixture.kidProfileBuilder().householdId(admin.household().getId()).build());
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(admin.account().getId())
+              .profileId(kid.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(kid.getId())
+              .householdId(admin.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return kid;
+    });
   }
 
   /** Restricts the member's Personal Profile with the admin as direct manager. */
   private void restrictUnderSupervision(AuthTestSupport.TestIdentity admin, UserAccount member) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          // A restriction means supervision: the anchor becomes the admin manager.
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(admin.account().getId())
-                  .profileId(member.getPersonalProfileId())
-                  .build());
-          var profile = profileRepository.findById(member.getPersonalProfileId()).orElseThrow();
-          profile.setMaximumAllowedRatingAge(12);
-          profileRepository.saveAndFlush(profile);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      // A restriction means supervision: the anchor becomes the admin manager.
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(admin.account().getId())
+              .profileId(member.getPersonalProfileId())
+              .build());
+      var profile = profileRepository.findById(member.getPersonalProfileId()).orElseThrow();
+      profile.setMaximumAllowedRatingAge(12);
+      profileRepository.saveAndFlush(profile);
+    });
   }
 
   private void demote(UUID accountId) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var account = userAccountRepository.findById(accountId).orElseThrow();
-          account.setHouseholdRole(HouseholdRole.MEMBER);
-          userAccountRepository.saveAndFlush(account);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var account = userAccountRepository.findById(accountId).orElseThrow();
+      account.setHouseholdRole(HouseholdRole.MEMBER);
+      userAccountRepository.saveAndFlush(account);
+    });
   }
 
   private boolean demoteAfter(HouseholdAdminRace race, UUID accountId) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var account = userAccountRepository.findById(accountId).orElseThrow();
-          account.setHouseholdRole(HouseholdRole.MEMBER);
-          userAccountRepository.saveAndFlush(account);
-          race.updatesReady().countDown();
-          try {
-            assertThat(race.commit().await(30, TimeUnit.SECONDS)).isTrue();
-          } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(interrupted);
-          }
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var account = userAccountRepository.findById(accountId).orElseThrow();
+      account.setHouseholdRole(HouseholdRole.MEMBER);
+      userAccountRepository.saveAndFlush(account);
+      race.updatesReady().countDown();
+      try {
+        assertThat(race.commit().await(30, TimeUnit.SECONDS)).isTrue();
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(interrupted);
+      }
+    });
     return true;
   }
 
   private boolean disableServerAdminAfter(ServerAdminRace race, UUID accountId) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var account = userAccountRepository.findById(accountId).orElseThrow();
-          account.setServerAdmin(false);
-          userAccountRepository.saveAndFlush(account);
-          race.updatesReady().countDown();
-          try {
-            assertThat(race.validate().await(30, TimeUnit.SECONDS)).isTrue();
-            dsl.execute("SET CONSTRAINTS chk_user_account_invariants IMMEDIATE");
-            assertThat(race.commit().await(30, TimeUnit.SECONDS)).isTrue();
-          } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(interrupted);
-          }
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var account = userAccountRepository.findById(accountId).orElseThrow();
+      account.setServerAdmin(false);
+      userAccountRepository.saveAndFlush(account);
+      race.updatesReady().countDown();
+      try {
+        assertThat(race.validate().await(30, TimeUnit.SECONDS)).isTrue();
+        dsl.execute("SET CONSTRAINTS chk_user_account_invariants IMMEDIATE");
+        assertThat(race.commit().await(30, TimeUnit.SECONDS)).isTrue();
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(interrupted);
+      }
+    });
     return true;
   }
 
   private boolean grantManagerAfter(RestrictedAuthorityRace race, UUID accountId, UUID profileId) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder().accountId(accountId).profileId(profileId).build());
-          race.updatesReady().countDown();
-          await(race.validate());
-          race.validationsStarted().countDown();
-          dsl.execute("SET CONSTRAINTS chk_profile_manager_invariants IMMEDIATE");
-          race.firstValidationReady().countDown();
-          await(race.commit());
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder().accountId(accountId).profileId(profileId).build());
+      race.updatesReady().countDown();
+      await(race.validate());
+      race.validationsStarted().countDown();
+      dsl.execute("SET CONSTRAINTS chk_profile_manager_invariants IMMEDIATE");
+      race.firstValidationReady().countDown();
+      await(race.commit());
+    });
     return true;
   }
 
   private boolean restrictPersonalProfileAfter(RestrictedAuthorityRace race, UUID profileId) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var profile = profileRepository.findById(profileId).orElseThrow();
-          profile.setMaximumAllowedRatingAge(12);
-          profileRepository.saveAndFlush(profile);
-          race.updatesReady().countDown();
-          await(race.validate());
-          race.validationsStarted().countDown();
-          dsl.execute("SET CONSTRAINTS chk_profile_invariants IMMEDIATE");
-          race.firstValidationReady().countDown();
-          await(race.commit());
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var profile = profileRepository.findById(profileId).orElseThrow();
+      profile.setMaximumAllowedRatingAge(12);
+      profileRepository.saveAndFlush(profile);
+      race.updatesReady().countDown();
+      await(race.validate());
+      race.validationsStarted().countDown();
+      dsl.execute("SET CONSTRAINTS chk_profile_invariants IMMEDIATE");
+      race.firstValidationReady().countDown();
+      await(race.commit());
+    });
     return true;
   }
 

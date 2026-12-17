@@ -103,10 +103,9 @@ class UnmeasuredCopyListenerTest {
   @DisplayName("Should count the failure when the raise fails")
   void shouldCountTheFailureWhenTheRaiseFails() {
     var listener =
-        listenerOver(
-            (_, _) -> {
-              throw new IllegalStateException("The scan table did not answer");
-            });
+        listenerOver((_, _) -> {
+          throw new IllegalStateException("The scan table did not answer");
+        });
 
     listener.onUnmeasuredCopyStarted(new UnmeasuredCopyStartedEvent(mediaFileId));
     meters.awaitCounted("failed");
@@ -146,14 +145,13 @@ class UnmeasuredCopyListenerTest {
     waitingScans.put(mediaFileId, BitrateScanPriority.UNPROBED_BITRATE);
     var scanTableAnswers = new AtomicBoolean();
     var listener =
-        listenerOver(
-            (file, priority) -> {
-              if (!scanTableAnswers.getAndSet(true)) {
-                throw new IllegalStateException("The scan table did not answer");
-              }
+        listenerOver((file, priority) -> {
+          if (!scanTableAnswers.getAndSet(true)) {
+            throw new IllegalStateException("The scan table did not answer");
+          }
 
-              return raiseWaitingScan(file, priority);
-            });
+          return raiseWaitingScan(file, priority);
+        });
     listener.onUnmeasuredCopyStarted(new UnmeasuredCopyStartedEvent(mediaFileId));
     meters.awaitCounted("failed");
 
@@ -259,12 +257,11 @@ class UnmeasuredCopyListenerTest {
     boolean closingThreadKeptItsInterrupt;
 
     try (var shutdown =
-        BoundedTask.start(
-            () -> {
-              Thread.currentThread().interrupt();
-              listener.close();
-              return Thread.currentThread().isInterrupted();
-            })) {
+        BoundedTask.start(() -> {
+          Thread.currentThread().interrupt();
+          listener.close();
+          return Thread.currentThread().isInterrupted();
+        })) {
       closingThreadKeptItsInterrupt = shutdown.await(RETURN_BOUND);
     }
 

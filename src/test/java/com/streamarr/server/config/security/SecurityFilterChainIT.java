@@ -586,7 +586,8 @@ class SecurityFilterChainIT extends AbstractIntegrationTest {
 
   private String loginBody(String email, boolean cookieMode) {
     return """
-        {"email": "%s", "password": "%s", "deviceName": "Test", "cookieMode": %s}"""
+    {"email": "%s", "password": "%s", "deviceName": "Test", "cookieMode": %s}\
+    """
         .formatted(email, authTestSupport.password(), cookieMode);
   }
 

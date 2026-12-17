@@ -197,12 +197,11 @@ public class LocalSegmentStore implements SegmentStore {
   }
 
   public void shutdown() {
-    sessionDirs.forEach(
-        (id, dir) -> {
-          if (Files.exists(dir)) {
-            deleteDirectoryRecursively(dir);
-          }
-        });
+    sessionDirs.forEach((id, dir) -> {
+      if (Files.exists(dir)) {
+        deleteDirectoryRecursively(dir);
+      }
+    });
     sessionDirs.clear();
   }
 

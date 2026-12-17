@@ -547,15 +547,15 @@ class CheckstyleConfigurationTest {
 
   private static String exampleClassWith(String runMethod) {
     return """
-        package example;
+    package example;
 
-        final class Example {
-        %s
-          private void start() {}
+    final class Example {
+    %s
+      private void start() {}
 
-          private void finish() {}
-        }
-        """
+      private void finish() {}
+    }
+    """
         .formatted(runMethod.indent(2));
   }
 
@@ -600,11 +600,10 @@ class CheckstyleConfigurationTest {
     return violationCounts.entrySet().stream()
         .filter(entry -> entry.getValue() > baseline.getOrDefault(entry.getKey(), 0))
         .sorted(Map.Entry.comparingByKey())
-        .map(
-            entry ->
-                "%s: %d violations, baseline allows %d"
-                    .formatted(
-                        entry.getKey(), entry.getValue(), baseline.getOrDefault(entry.getKey(), 0)))
+        .map(entry ->
+            "%s: %d violations, baseline allows %d"
+                .formatted(
+                    entry.getKey(), entry.getValue(), baseline.getOrDefault(entry.getKey(), 0)))
         .toList();
   }
 

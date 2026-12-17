@@ -57,19 +57,17 @@ public class BitrateScanChunkFixture {
             .orElse(chunk.keyframes().getLast().presentationTime() + TICKS_PER_KEYFRAME);
     return new BitrateScanChunkOutcome.Measured(
         chunk.measuredStreamIndexes().stream()
-            .map(
-                index ->
-                    MeasuredChunkStream.builder()
-                        .streamIndex(index)
-                        .measuredBytes(bytesPerInterval.applyAsLong(index) * intervals)
-                        .packetCount(intervals)
-                        .timeBaseNumerator(1)
-                        .timeBaseDenominator(90_000)
-                        .packetTimes(Optional.of(new MeasuredChunkStream.PacketTimes(first, end)))
-                        .keyframeIntervalBytes(
-                            repeated(bytesPerInterval.applyAsLong(index), intervals))
-                        .keyframeIntervalPacketCounts(repeated(1, intervals))
-                        .build())
+            .map(index ->
+                MeasuredChunkStream.builder()
+                    .streamIndex(index)
+                    .measuredBytes(bytesPerInterval.applyAsLong(index) * intervals)
+                    .packetCount(intervals)
+                    .timeBaseNumerator(1)
+                    .timeBaseDenominator(90_000)
+                    .packetTimes(Optional.of(new MeasuredChunkStream.PacketTimes(first, end)))
+                    .keyframeIntervalBytes(repeated(bytesPerInterval.applyAsLong(index), intervals))
+                    .keyframeIntervalPacketCounts(repeated(1, intervals))
+                    .build())
             .toList());
   }
 

@@ -79,9 +79,8 @@ class ContinueWatchingPageConsistencyIT extends AbstractIntegrationTest {
       saveProgress(profileId, newestFirst.get(age), NEWEST.minusSeconds(60L * age));
     }
 
-    repository.commitAfterOrderedRead(
-        () ->
-            movies.deleteAllById(List.of(newestFirst.get(1).getId(), newestFirst.get(2).getId())));
+    repository.commitAfterOrderedRead(() ->
+        movies.deleteAllById(List.of(newestFirst.get(1).getId(), newestFirst.get(2).getId())));
     var page = continueWatchingService.getPage(profileId, firstRows(1));
 
     assertThat(page.rows())

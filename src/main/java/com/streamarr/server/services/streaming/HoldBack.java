@@ -78,12 +78,11 @@ final class HoldBack {
   void reconsider(@NonNull UUID sessionId, @NonNull List<AttemptLead> leads) {
     var now = clock.instant();
     var targets = new HashSet<ExecutionTargetId>();
-    holds.forEach(
-        (target, held) -> {
-          if (held.values().stream().anyMatch(hold -> hold.sessionId().equals(sessionId))) {
-            targets.add(target);
-          }
-        });
+    holds.forEach((target, held) -> {
+      if (held.values().stream().anyMatch(hold -> hold.sessionId().equals(sessionId))) {
+        targets.add(target);
+      }
+    });
     leads.forEach(lead -> targets.add(lead.target()));
     for (var target : targets) {
       reconsider(target, sessionId, leads, now);
@@ -102,18 +101,16 @@ final class HoldBack {
     var lastSent = holds.getOrDefault(target, Map.of());
     var sent = liveHolds(target, now);
     var next = new HashMap<UUID, Hold>();
-    sent.forEach(
-        (attemptId, hold) -> {
-          if (!hold.sessionId().equals(sessionId)) {
-            next.put(attemptId, hold);
-          }
-        });
+    sent.forEach((attemptId, hold) -> {
+      if (!hold.sessionId().equals(sessionId)) {
+        next.put(attemptId, hold);
+      }
+    });
     leads.stream()
         .filter(lead -> lead.target().equals(target))
-        .forEach(
-            lead ->
-                releaseAt(lead, Optional.ofNullable(sent.get(lead.attemptId())), now)
-                    .ifPresent(at -> next.put(lead.attemptId(), new Hold(sessionId, at))));
+        .forEach(lead ->
+            releaseAt(lead, Optional.ofNullable(sent.get(lead.attemptId())), now)
+                .ifPresent(at -> next.put(lead.attemptId(), new Hold(sessionId, at))));
     var changed = !next.equals(lastSent);
     keep(target, next);
     if (!changed) {

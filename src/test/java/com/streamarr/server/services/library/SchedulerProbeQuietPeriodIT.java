@@ -106,13 +106,12 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
 
     await().atMost(Duration.ofSeconds(15)).until(() -> completed.size() == requests.size());
     assertThat(client.getScheduledExecution(instanceOf(changing)))
-        .hasValueSatisfying(
-            retry -> {
-              // scheduled_tasks keeps microseconds; the controlled clock can carry nanoseconds.
-              assertThat(retry.getExecutionTime())
-                  .isCloseTo(clock.instant().plus(quietPeriod), within(1, ChronoUnit.MICROS));
-              assertThat(retry.isPicked()).isFalse();
-            });
+        .hasValueSatisfying(retry -> {
+          // scheduled_tasks keeps microseconds; the controlled clock can carry nanoseconds.
+          assertThat(retry.getExecutionTime())
+              .isCloseTo(clock.instant().plus(quietPeriod), within(1, ChronoUnit.MICROS));
+          assertThat(retry.isPicked()).isFalse();
+        });
     assertThat(changingProbes).hasValue(1);
     assertPublished(requests.subList(1, requests.size()));
 
@@ -122,10 +121,9 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
 
     await()
         .atMost(Duration.ofSeconds(15))
-        .untilAsserted(
-            () ->
-                assertThat(reader.find(changing.mediaFileId()))
-                    .hasValueSatisfying(stored -> assertThat(stored.snapshot()).isEqualTo(copied)));
+        .untilAsserted(() ->
+            assertThat(reader.find(changing.mediaFileId()))
+                .hasValueSatisfying(stored -> assertThat(stored.snapshot()).isEqualTo(copied)));
     assertThat(changingProbes).hasValue(2);
   }
 
@@ -164,12 +162,11 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
 
     await().atMost(Duration.ofSeconds(15)).until(() -> !completed.isEmpty());
     assertThat(client.getScheduledExecution(instanceOf(changing)))
-        .hasValueSatisfying(
-            retry -> {
-              assertThat(retry.isPicked()).isFalse();
-              assertThat(retry.getExecutionTime())
-                  .isCloseTo(clock.instant().plus(quietPeriod), within(1, ChronoUnit.MICROS));
-            });
+        .hasValueSatisfying(retry -> {
+          assertThat(retry.isPicked()).isFalse();
+          assertThat(retry.getExecutionTime())
+              .isCloseTo(clock.instant().plus(quietPeriod), within(1, ChronoUnit.MICROS));
+        });
     assertThat(changingProbes).hasValue(1);
   }
 
@@ -205,16 +202,15 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
     assertThat(deferred.await(15, TimeUnit.SECONDS)).isTrue();
     assertThat(client.getScheduledExecution(instanceOf(changing)))
         .as("A newer request must not pull a busy-worker deferral earlier")
-        .hasValueSatisfying(
-            retry -> {
-              assertThat(retry.isPicked()).isFalse();
-              assertThat(retry.getData()).isEqualTo(scan);
-              // scheduled_tasks keeps microseconds; the controlled clock can carry nanoseconds.
-              assertThat(retry.getExecutionTime())
-                  .isCloseTo(
-                      clock.instant().plus(probeScheduling.busyWorkerRetryDelay()),
-                      within(1, ChronoUnit.MICROS));
-            });
+        .hasValueSatisfying(retry -> {
+          assertThat(retry.isPicked()).isFalse();
+          assertThat(retry.getData()).isEqualTo(scan);
+          // scheduled_tasks keeps microseconds; the controlled clock can carry nanoseconds.
+          assertThat(retry.getExecutionTime())
+              .isCloseTo(
+                  clock.instant().plus(probeScheduling.busyWorkerRetryDelay()),
+                  within(1, ChronoUnit.MICROS));
+        });
   }
 
   @Test
@@ -243,11 +239,10 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
     probeTaskRequests.request(scan);
 
     assertThat(client.getScheduledExecution(instanceOf(changing)))
-        .hasValueSatisfying(
-            retry -> {
-              assertThat(retry.getData()).isEqualTo(scan);
-              assertThat(retry.getExecutionTime()).isEqualTo(deadline.getExecutionTime());
-            });
+        .hasValueSatisfying(retry -> {
+          assertThat(retry.getData()).isEqualTo(scan);
+          assertThat(retry.getExecutionTime()).isEqualTo(deadline.getExecutionTime());
+        });
   }
 
   @Test
@@ -264,13 +259,12 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
     }
 
     assertThat(schedulerClient.getScheduledExecution(instanceOf(request)))
-        .hasValueSatisfying(
-            execution -> {
-              assertThat(execution.getData()).isEqualTo(request);
-              assertThat(execution.getExecutionTime())
-                  .as("PostgreSQL stores microseconds; a quiet period would move the request later")
-                  .isCloseTo(clock.instant(), within(1, ChronoUnit.MICROS));
-            });
+        .hasValueSatisfying(execution -> {
+          assertThat(execution.getData()).isEqualTo(request);
+          assertThat(execution.getExecutionTime())
+              .as("PostgreSQL stores microseconds; a quiet period would move the request later")
+              .isCloseTo(clock.instant(), within(1, ChronoUnit.MICROS));
+        });
   }
 
   private static AbstractSchedulerListener recordingCompletions(Set<String> completed) {

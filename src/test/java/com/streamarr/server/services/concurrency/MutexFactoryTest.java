@@ -91,16 +91,15 @@ class MutexFactoryTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var holder =
-          executor.submit(
-              () -> {
-                mutex.lock();
-                try {
-                  held.countDown();
-                  return release.await(5, TimeUnit.SECONDS);
-                } finally {
-                  mutex.unlock();
-                }
-              });
+          executor.submit(() -> {
+            mutex.lock();
+            try {
+              held.countDown();
+              return release.await(5, TimeUnit.SECONDS);
+            } finally {
+              mutex.unlock();
+            }
+          });
       assertThat(held.await(5, TimeUnit.SECONDS)).isTrue();
 
       assertThat(mutexFactory.isAnyMutexHeldByCurrentThread()).isFalse();

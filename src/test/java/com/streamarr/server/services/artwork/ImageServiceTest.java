@@ -616,11 +616,10 @@ class ImageServiceTest {
 
     assertThat(imageRepository.findByEntityIdAndEntityType(entityId, ImageEntityType.MOVIE))
         .singleElement()
-        .satisfies(
-            image -> {
-              assertThat(image.getId()).isEqualTo(existingArtwork.imageId());
-              assertThat(image.getKey()).isEqualTo("/old-poster.jpg");
-            });
+        .satisfies(image -> {
+          assertThat(image.getId()).isEqualTo(existingArtwork.imageId());
+          assertThat(image.getKey()).isEqualTo("/old-poster.jpg");
+        });
     assertThat(existingArtwork.absolutePath()).exists();
     assertThat(replacement.writtenFiles()).allSatisfy(path -> assertThat(path).doesNotExist());
   }
@@ -646,9 +645,8 @@ class ImageServiceTest {
       assertThat(replacement.writtenFiles()).allSatisfy(path -> assertThat(path).exists());
 
       TransactionSynchronizationManager.getSynchronizations()
-          .forEach(
-              synchronization ->
-                  synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+          .forEach(synchronization ->
+              synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
 
       assertThat(replacement.writtenFiles()).allSatisfy(path -> assertThat(path).doesNotExist());
     } finally {
@@ -872,10 +870,8 @@ class ImageServiceTest {
     var imageData = createTestImage(600, 900);
     fileSystem.close();
 
-    assertThatThrownBy(
-            () ->
-                imageService.processImage(
-                    imageData, ImageType.POSTER, entityId, ImageEntityType.MOVIE))
+    assertThatThrownBy(() ->
+            imageService.processImage(imageData, ImageType.POSTER, entityId, ImageEntityType.MOVIE))
         .isInstanceOf(ImageStorageException.class);
   }
 

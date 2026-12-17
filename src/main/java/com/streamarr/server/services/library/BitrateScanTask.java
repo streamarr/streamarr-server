@@ -21,8 +21,7 @@ public final class BitrateScanTask {
     return Tasks.custom(
             KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME, BitrateScanTaskRequest.class)
         .onFailure(new CappedExponentialBackoff<>(clock))
-        .execute(
-            (instance, _) ->
-                completion.handlerFor(instance.getData(), execution.execute(instance.getData())));
+        .execute((instance, _) ->
+            completion.handlerFor(instance.getData(), execution.execute(instance.getData())));
   }
 }

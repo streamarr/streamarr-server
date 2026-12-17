@@ -63,10 +63,9 @@ public class FakeSkippedFileRepository implements SkippedFileRepository {
 
     database
         .values()
-        .removeIf(
-            skippedFile ->
-                skippedFile.libraryId().equals(libraryId)
-                    && !skippedFile.libraryOperationId().equals(libraryOperationId));
+        .removeIf(skippedFile ->
+            skippedFile.libraryId().equals(libraryId)
+                && !skippedFile.libraryOperationId().equals(libraryOperationId));
   }
 
   @Override
@@ -74,12 +73,11 @@ public class FakeSkippedFileRepository implements SkippedFileRepository {
     var rows =
         database.values().stream()
             .filter(skippedFile -> skippedFile.libraryId().equals(libraryId))
-            .map(
-                skippedFile ->
-                    new Row<>(
-                        skippedFile,
-                        new Position(
-                            new SortValue.OfText(skippedFile.filepathUri()), skippedFile.id())))
+            .map(skippedFile ->
+                new Row<>(
+                    skippedFile,
+                    new Position(
+                        new SortValue.OfText(skippedFile.filepathUri()), skippedFile.id())))
             .toList();
     return InMemoryKeyset.rowsBeyond(rows, seek);
   }

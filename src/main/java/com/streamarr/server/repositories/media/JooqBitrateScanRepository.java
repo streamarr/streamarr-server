@@ -217,10 +217,9 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
 
     dsl.batchInsert(
             stored.streams().stream()
-                .map(
-                    stream ->
-                        toChunkStreamRow(
-                            publication.mediaFileId(), stored.firstKeyframeInterval(), stream))
+                .map(stream ->
+                    toChunkStreamRow(
+                        publication.mediaFileId(), stored.firstKeyframeInterval(), stream))
                 .toList())
         .execute();
     return true;
@@ -238,11 +237,10 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
     row.setTimeBaseDenominator(stream.timeBaseDenominator());
     stream
         .packetTimes()
-        .ifPresent(
-            times -> {
-              row.setFirstPresentationTime(times.firstPresentationTime());
-              row.setEndTime(times.endTime());
-            });
+        .ifPresent(times -> {
+          row.setFirstPresentationTime(times.firstPresentationTime());
+          row.setEndTime(times.endTime());
+        });
     row.setEncodedKeyframeIntervalBytes(
         KeyframeIntervalCountsCodec.encode(stream.keyframeIntervalBytes()));
     row.setEncodedKeyframeIntervalPacketCounts(
@@ -267,17 +265,16 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
             .fetch();
     // jOOQ keeps the groups in the order of the rows.
     return rows.intoGroups(chunk.FIRST_KEYFRAME_INTERVAL).entrySet().stream()
-        .map(
-            group ->
-                StoredBitrateScanChunk.builder()
-                    .firstKeyframeInterval(group.getKey())
-                    .keyframeIntervalCount(
-                        group.getValue().getFirst().get(chunk.KEYFRAME_INTERVAL_COUNT))
-                    .streams(
-                        group.getValue().stream()
-                            .map(row -> toMeasuredChunkStream(row.into(streams)))
-                            .toList())
-                    .build())
+        .map(group ->
+            StoredBitrateScanChunk.builder()
+                .firstKeyframeInterval(group.getKey())
+                .keyframeIntervalCount(
+                    group.getValue().getFirst().get(chunk.KEYFRAME_INTERVAL_COUNT))
+                .streams(
+                    group.getValue().stream()
+                        .map(row -> toMeasuredChunkStream(row.into(streams)))
+                        .toList())
+                .build())
         .toList();
   }
 

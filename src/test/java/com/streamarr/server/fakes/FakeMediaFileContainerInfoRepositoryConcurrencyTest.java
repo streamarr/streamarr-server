@@ -71,16 +71,15 @@ class FakeMediaFileContainerInfoRepositoryConcurrencyTest {
     var rejection = new IllegalStateException("probe publication rejected");
 
     try (var rejected =
-        BoundedTask.start(
-            () ->
-                repository.rollBackOnFailure(
-                    mediaFileId,
-                    () -> {
-                      assertThat(repository.publish(replacement)).isTrue();
-                      published.countDown();
-                      awaitRelease(rollBack);
-                      throw rejection;
-                    }))) {
+        BoundedTask.start(() ->
+            repository.rollBackOnFailure(
+                mediaFileId,
+                () -> {
+                  assertThat(repository.publish(replacement)).isTrue();
+                  published.countDown();
+                  awaitRelease(rollBack);
+                  throw rejection;
+                }))) {
       assertThat(published.await(5, TimeUnit.SECONDS)).isTrue();
       try (var scanned =
           BoundedTask.start(() -> publishPacketScanResult(repository, mediaFileId, scanFailed))) {
@@ -255,19 +254,17 @@ class FakeMediaFileContainerInfoRepositoryConcurrencyTest {
       throws Exception {
     var start = new CyclicBarrier(2);
     var firstExecution =
-        executor.submit(
-            () -> {
-              start.await(5, TimeUnit.SECONDS);
-              first.run();
-              return true;
-            });
+        executor.submit(() -> {
+          start.await(5, TimeUnit.SECONDS);
+          first.run();
+          return true;
+        });
     var secondExecution =
-        executor.submit(
-            () -> {
-              start.await(5, TimeUnit.SECONDS);
-              second.run();
-              return true;
-            });
+        executor.submit(() -> {
+          start.await(5, TimeUnit.SECONDS);
+          second.run();
+          return true;
+        });
     firstExecution.get(5, TimeUnit.SECONDS);
     secondExecution.get(5, TimeUnit.SECONDS);
   }

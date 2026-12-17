@@ -627,32 +627,28 @@ class AudioReplacementTrackTest {
     events.clear();
     var starting = new CompletableFuture<UUID>();
     var release = new CompletableFuture<Void>();
-    streams.shapeSessionsByCommand(
-        (creation, session) -> {
-          var shaped = playingOneTrackBesideTheOther(creation, session);
-          if (creation.audioTrackPosition().isEmpty()) {
-            starting.complete(creation.streamSessionId());
-            release.orTimeout(10, TimeUnit.SECONDS).join();
-            return shaped;
-          }
+    streams.shapeSessionsByCommand((creation, session) -> {
+      var shaped = playingOneTrackBesideTheOther(creation, session);
+      if (creation.audioTrackPosition().isEmpty()) {
+        starting.complete(creation.streamSessionId());
+        release.orTimeout(10, TimeUnit.SECONDS).join();
+        return shaped;
+      }
 
-          if (failure == FailedReplacement.TRACK_ENDED) {
-            return shaped
-                .startPosition(VIEWER_POSITION)
-                .fixedMediaEnd(Optional.of(VIEWER_POSITION));
-          }
+      if (failure == FailedReplacement.TRACK_ENDED) {
+        return shaped.startPosition(VIEWER_POSITION).fixedMediaEnd(Optional.of(VIEWER_POSITION));
+      }
 
-          return shaped;
-        });
+      return shaped;
+    });
     if (failure == FailedReplacement.REFUSED) {
       streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
     }
 
     if (failure == FailedReplacement.STARTUP_FAILURE) {
-      streams.whileNextSessionStarts(
-          () -> {
-            throw new TranscodeException("Worker unavailable");
-          });
+      streams.whileNextSessionStarts(() -> {
+        throw new TranscodeException("Worker unavailable");
+      });
     }
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -804,13 +800,11 @@ class AudioReplacementTrackTest {
           + " when a later switch's replacement returned as well")
   void shouldRefuseASwitchWhoseReplacementReturnedWhenALaterSwitchReturnedAsWell() {
     var started = acceptedPlayback(playback.start(command));
-    streams.beforeNextDestroy(
-        () -> {
-          failTheSpecificationOf(current(started));
-          var again =
-              accepted(playback.switchAudioTrack(switchTo(current(started), FRENCH).build()));
-          failTheSpecificationOf(again);
-        });
+    streams.beforeNextDestroy(() -> {
+      failTheSpecificationOf(current(started));
+      var again = accepted(playback.switchAudioTrack(switchTo(current(started), FRENCH).build()));
+      failTheSpecificationOf(again);
+    });
 
     var outcome = playback.switchAudioTrack(switchTo(started, FRENCH).build());
 
@@ -826,14 +820,12 @@ class AudioReplacementTrackTest {
   void shouldRefuseASwitchWithItsOwnFailureWhenALaterSwitchsEarlierTrackCannotStart() {
     var started = acceptedPlayback(playback.start(command));
     var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
-    streams.beforeNextDestroy(
-        () -> {
-          failTheSpecificationOf(current(started));
-          var again =
-              accepted(playback.switchAudioTrack(switchTo(current(started), FRENCH).build()));
-          streams.rejectNextCreation(noCapacity);
-          failTheSpecificationOf(again);
-        });
+    streams.beforeNextDestroy(() -> {
+      failTheSpecificationOf(current(started));
+      var again = accepted(playback.switchAudioTrack(switchTo(current(started), FRENCH).build()));
+      streams.rejectNextCreation(noCapacity);
+      failTheSpecificationOf(again);
+    });
 
     var outcome = playback.switchAudioTrack(switchTo(started, FRENCH).build());
 

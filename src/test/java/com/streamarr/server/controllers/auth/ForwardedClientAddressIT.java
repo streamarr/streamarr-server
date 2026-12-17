@@ -107,8 +107,8 @@ class ForwardedClientAddressIT extends AbstractIntegrationTest {
                             Map.of(
                                 "query",
                                 """
-                mutation { declineManagerInvitation(input: {code: "unknown.secret"}) { userErrors { __typename } } }
-                """))))
+                                mutation { declineManagerInvitation(input: {code: "unknown.secret"}) { userErrors { __typename } } }
+                                """))))
         .andExpect(status().isOk())
         .andExpect(
             jsonPath("$.data.declineManagerInvitation.userErrors[0].__typename")

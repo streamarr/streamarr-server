@@ -59,14 +59,14 @@ class RemoteWorkerCapacityIT {
                 .backgroundProbeCapacity(1)
                 .ffprobeScript(
                     """
-                for argument in "$@"; do
-                  if [[ $argument == /media/held.mkv ]]; then
-                    printf '%s' "$$" > /tmp/held-probe.tmp
-                    mv /tmp/held-probe.tmp /tmp/held-probe
-                    exec sleep 300
-                  fi
-                done
-                """)
+                    for argument in "$@"; do
+                      if [[ $argument == /media/held.mkv ]]; then
+                        printf '%s' "$$" > /tmp/held-probe.tmp
+                        mv /tmp/held-probe.tmp /tmp/held-probe
+                        exec sleep 300
+                      fi
+                    done
+                    """)
                 .build()) {
       sessions.start();
       worker.start();

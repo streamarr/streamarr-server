@@ -317,11 +317,10 @@ class ProfileLifecycleServiceTest {
   @Test
   @DisplayName("Should forbid deletion when the unauthorized Profile remains visible")
   void shouldForbidDeletionWhenUnauthorizedProfileRemainsVisible() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.ViewProfileAdministration
-                ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
-                : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.ViewProfileAdministration
+            ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
     var actor = identity();
     var profileId = orphan.getId();
 
@@ -333,11 +332,10 @@ class ProfileLifecycleServiceTest {
   @Test
   @DisplayName("Should require reauthentication when a Profile is administratively deleted")
   void shouldRequireReauthenticationWhenProfileIsAdministrativelyDeleted() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.AdministrativelyDeleteProfile
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.AdministrativelyDeleteProfile
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
 
     assertThat(
             rejectionOf(

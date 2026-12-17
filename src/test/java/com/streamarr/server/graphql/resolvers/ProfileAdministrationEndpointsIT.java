@@ -81,9 +81,9 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
         graphql(
                 authTestSupport.accountBearer(admin),
                 """
-            mutation { createProfile(input: {householdId: "%s", name: "Kai", kind: KID}) {
-              profile { id name kind restricted pinConfigured linked } userErrors { __typename } } }
-            """
+                mutation { createProfile(input: {householdId: "%s", name: "Kai", kind: KID}) {
+                  profile { id name kind restricted pinConfigured linked } userErrors { __typename } } }
+                """
                     .formatted(admin.household().getId()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
@@ -272,38 +272,35 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
 
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var transitioning =
-          executor.submit(
-              () ->
-                  transactionTemplate.executeWithoutResult(
-                      _ -> {
-                        dsl.selectOne()
-                            .from(PROFILE)
-                            .where(PROFILE.ID.eq(kid.getId()))
-                            .forUpdate()
-                            .fetchSingle();
-                        transitionBackendPid.set(
-                            jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                        dsl.update(PROFILE)
-                            .set(PROFILE.KIND, ADULT)
-                            .setNull(PROFILE.MAXIMUM_ALLOWED_RATING_AGE)
-                            .where(PROFILE.ID.eq(kid.getId()))
-                            .execute();
-                        transitionPrepared.countDown();
-                        await(commitTransition);
-                      }));
+          executor.submit(() ->
+              transactionTemplate.executeWithoutResult(_ -> {
+                dsl.selectOne()
+                    .from(PROFILE)
+                    .where(PROFILE.ID.eq(kid.getId()))
+                    .forUpdate()
+                    .fetchSingle();
+                transitionBackendPid.set(
+                    jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                dsl.update(PROFILE)
+                    .set(PROFILE.KIND, ADULT)
+                    .setNull(PROFILE.MAXIMUM_ALLOWED_RATING_AGE)
+                    .where(PROFILE.ID.eq(kid.getId()))
+                    .execute();
+                transitionPrepared.countDown();
+                await(commitTransition);
+              }));
       assertThat(transitionPrepared.await(30, TimeUnit.SECONDS)).isTrue();
 
       var changing =
-          executor.submit(
-              () ->
-                  graphql(
-                          authTestSupport.accountBearer(admin),
-                          """
-                          mutation { changeProfileKind(input: {profileId: "%s", kind: ADULT}) {
-                            profile { kind restricted } userErrors { __typename } } }
-                          """
-                              .formatted(kid.getId()))
-                      .andReturn());
+          executor.submit(() ->
+              graphql(
+                      authTestSupport.accountBearer(admin),
+                      """
+                      mutation { changeProfileKind(input: {profileId: "%s", kind: ADULT}) {
+                        profile { kind restricted } userErrors { __typename } } }
+                      """
+                          .formatted(kid.getId()))
+                  .andReturn());
       try {
         Awaitility.await()
             .atMost(Duration.ofSeconds(30))
@@ -422,12 +419,11 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
   void shouldRestrictSovereignAdultWhenAuthorityIsRemovedAndReplacementManagerExists()
       throws Exception {
     establishReplacementManagerForAdminProfile();
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var account = userAccountRepository.findById(admin.account().getId()).orElseThrow();
-          account.setHouseholdRole(HouseholdRole.MEMBER);
-          userAccountRepository.saveAndFlush(account);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var account = userAccountRepository.findById(admin.account().getId()).orElseThrow();
+      account.setHouseholdRole(HouseholdRole.MEMBER);
+      userAccountRepository.saveAndFlush(account);
+    });
 
     graphql(
             authTestSupport.freshAccountBearer(serverAdmin),
@@ -677,14 +673,13 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should reject deletion when the Profile has a pending Household share")
   void shouldRejectDeletionWhenProfileHasPendingHouseholdShare() throws Exception {
     var orphan = unsharedManagedProfile();
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            shareRepository.saveAndFlush(
-                ProfileHouseholdShare.builder()
-                    .profileId(orphan.getId())
-                    .householdId(serverAdmin.household().getId())
-                    .status(ProfileShareStatus.PENDING)
-                    .build()));
+    transactionTemplate.executeWithoutResult(_ ->
+        shareRepository.saveAndFlush(
+            ProfileHouseholdShare.builder()
+                .profileId(orphan.getId())
+                .householdId(serverAdmin.household().getId())
+                .status(ProfileShareStatus.PENDING)
+                .build()));
 
     graphql(
             authTestSupport.freshAccountBearer(admin),
@@ -717,39 +712,36 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
 
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var sharing =
-          executor.submit(
-              () ->
-                  transactionTemplate.executeWithoutResult(
-                      _ -> {
-                        dsl.selectOne()
-                            .from(PROFILE)
-                            .where(PROFILE.ID.eq(orphan.getId()))
-                            .forUpdate()
-                            .fetchSingle();
-                        sharingBackendPid.set(
-                            jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                        shareRepository.saveAndFlush(
-                            ProfileHouseholdShare.builder()
-                                .profileId(orphan.getId())
-                                .householdId(serverAdmin.household().getId())
-                                .status(ProfileShareStatus.ACTIVE)
-                                .build());
-                        sharePrepared.countDown();
-                        await(commitShare);
-                      }));
+          executor.submit(() ->
+              transactionTemplate.executeWithoutResult(_ -> {
+                dsl.selectOne()
+                    .from(PROFILE)
+                    .where(PROFILE.ID.eq(orphan.getId()))
+                    .forUpdate()
+                    .fetchSingle();
+                sharingBackendPid.set(
+                    jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                shareRepository.saveAndFlush(
+                    ProfileHouseholdShare.builder()
+                        .profileId(orphan.getId())
+                        .householdId(serverAdmin.household().getId())
+                        .status(ProfileShareStatus.ACTIVE)
+                        .build());
+                sharePrepared.countDown();
+                await(commitShare);
+              }));
       assertThat(sharePrepared.await(30, TimeUnit.SECONDS)).isTrue();
 
       var deleting =
-          executor.submit(
-              () ->
-                  graphql(
-                          authTestSupport.freshAccountBearer(admin),
-                          """
-                          mutation { deleteProfile(input: {profileId: "%s"}) {
-                            deletedProfileId userErrors { __typename } } }
-                          """
-                              .formatted(orphan.getId()))
-                      .andReturn());
+          executor.submit(() ->
+              graphql(
+                      authTestSupport.freshAccountBearer(admin),
+                      """
+                      mutation { deleteProfile(input: {profileId: "%s"}) {
+                        deletedProfileId userErrors { __typename } } }
+                      """
+                          .formatted(orphan.getId()))
+                  .andReturn());
       try {
         Awaitility.await()
             .atMost(Duration.ofSeconds(30))
@@ -837,115 +829,108 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
 
   /** A Kid Profile in the admin's Household, managed by the admin, available there. */
   private Profile kidProfile() {
-    return transactionTemplate.execute(
-        _ -> {
-          var kid =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.kidProfileBuilder()
-                      .householdId(admin.household().getId())
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(admin.account().getId())
-                  .profileId(kid.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(kid.getId())
-                  .householdId(admin.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .build());
-          return kid;
-        });
+    return transactionTemplate.execute(_ -> {
+      var kid =
+          profileRepository.saveAndFlush(
+              ProfileFixture.kidProfileBuilder().householdId(admin.household().getId()).build());
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(admin.account().getId())
+              .profileId(kid.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(kid.getId())
+              .householdId(admin.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return kid;
+    });
   }
 
   /** An unlinked Adult Profile the admin solely manages, not available anywhere. */
   private Profile unsharedManagedProfile() {
-    return transactionTemplate.execute(
-        _ -> {
-          var orphan =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(admin.household().getId())
-                      .kind(ProfileKind.ADULT)
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(admin.account().getId())
-                  .profileId(orphan.getId())
+    return transactionTemplate.execute(_ -> {
+      var orphan =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
+                  .householdId(admin.household().getId())
+                  .kind(ProfileKind.ADULT)
                   .build());
-          return orphan;
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(admin.account().getId())
+              .profileId(orphan.getId())
+              .build());
+      return orphan;
+    });
   }
 
   /** Another eligible HouseholdAdmin in the admin's Household. */
   private UserAccount joinHouseholdAsAdmin() {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(admin.household().getId())
-                      .build());
-          var account =
-              userAccountRepository.saveAndFlush(
-                  AccountFixture.defaultAccountBuilder()
-                      .householdId(admin.household().getId())
-                      .householdRole(HouseholdRole.ADMIN)
-                      .personalProfileId(profile.getId())
-                      .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
                   .householdId(admin.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
                   .build());
-          return account;
-        });
+      var account =
+          userAccountRepository.saveAndFlush(
+              AccountFixture.defaultAccountBuilder()
+                  .householdId(admin.household().getId())
+                  .householdRole(HouseholdRole.ADMIN)
+                  .personalProfileId(profile.getId())
+                  .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(admin.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
+      return account;
+    });
   }
 
   private UserAccount joinHouseholdAsRestrictedMember() {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(admin.household().getId())
-                      .maximumAllowedRatingAge(12)
-                      .build());
-          var account =
-              userAccountRepository.saveAndFlush(
-                  AccountFixture.defaultAccountBuilder()
-                      .householdId(admin.household().getId())
-                      .householdRole(HouseholdRole.MEMBER)
-                      .personalProfileId(profile.getId())
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(admin.account().getId())
-                  .profileId(profile.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
                   .householdId(admin.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
+                  .maximumAllowedRatingAge(12)
                   .build());
-          return account;
-        });
+      var account =
+          userAccountRepository.saveAndFlush(
+              AccountFixture.defaultAccountBuilder()
+                  .householdId(admin.household().getId())
+                  .householdRole(HouseholdRole.MEMBER)
+                  .personalProfileId(profile.getId())
+                  .build());
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(admin.account().getId())
+              .profileId(profile.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(admin.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
+      return account;
+    });
   }
 
   private void establishReplacementManagerForAdminProfile() {
     var replacementManager = joinHouseholdAsAdmin();
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            profileManagerRepository.saveAndFlush(
-                ProfileManager.builder()
-                    .accountId(replacementManager.getId())
-                    .profileId(admin.profile().getId())
-                    .build()));
+    transactionTemplate.executeWithoutResult(_ ->
+        profileManagerRepository.saveAndFlush(
+            ProfileManager.builder()
+                .accountId(replacementManager.getId())
+                .profileId(admin.profile().getId())
+                .build()));
   }
 
   private boolean isWaitingForBackend(int blockingBackendPid) {

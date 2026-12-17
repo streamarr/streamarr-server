@@ -287,9 +287,8 @@ public final class WorkerContainerFixture implements AutoCloseable {
             media, "a:0", List.of("-show_frames", "-show_entries", "frame=pts_time,nb_samples"))
         .stream()
         .map(line -> line.split(","))
-        .mapToDouble(
-            frame ->
-                Double.parseDouble(frame[0]) + Double.parseDouble(frame[1]) / sampleRate - start)
+        .mapToDouble(frame ->
+            Double.parseDouble(frame[0]) + Double.parseDouble(frame[1]) / sampleRate - start)
         .max()
         .orElseThrow();
   }

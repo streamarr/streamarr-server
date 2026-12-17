@@ -122,10 +122,9 @@ class StreamRequestActivityTest {
     stallTheNextLiveCheckOnPostgres();
 
     try (var request =
-        BoundedTask.start(
-            () ->
-                streamingService.accessSession(
-                    streamRequest(session, session.getAuthority().profileId())))) {
+        BoundedTask.start(() ->
+            streamingService.accessSession(
+                streamRequest(session, session.getAuthority().profileId())))) {
       assertThat(liveCheckWaitsOnPostgres.await(BOUND.toMillis(), TimeUnit.MILLISECONDS))
           .as("the stream request waits in the live check")
           .isTrue();
@@ -165,10 +164,8 @@ class StreamRequestActivityTest {
     var runningJobAttempts = worker.getRunningCount();
     answer.accept(liveCheck);
 
-    catchThrowable(
-        () ->
-            streamingService.accessSession(
-                streamRequest(session, session.getAuthority().profileId())));
+    catchThrowable(() ->
+        streamingService.accessSession(streamRequest(session, session.getAuthority().profileId())));
     reaper.reapSessions();
 
     assertThat(worker.getRunningCount())
@@ -194,15 +191,14 @@ class StreamRequestActivityTest {
 
   // The live check waits as a query on a stalled PostgreSQL does, until the test lets it answer.
   private void stallTheNextLiveCheckOnPostgres() {
-    liveCheck.onNextCheck(
-        () -> {
-          liveCheckWaitsOnPostgres.countDown();
-          try {
-            postgresAnswers.await();
-          } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
-          }
-        });
+    liveCheck.onNextCheck(() -> {
+      liveCheckWaitsOnPostgres.countDown();
+      try {
+        postgresAnswers.await();
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+    });
   }
 
   private StreamSession streamSessionLastRequestedOneSessionTimeoutAgo() {

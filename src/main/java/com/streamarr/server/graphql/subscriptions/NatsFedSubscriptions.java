@@ -29,19 +29,18 @@ class NatsFedSubscriptions {
           KeyedSubscriptionBroadcaster<
                   PlaybackSessionChanges.Audience, PlaybackSessionChanges.Notice>
               playbackSessionChangedBroadcaster) {
-    nats.whenReconnected(
-        () -> {
-          libraries.getStatusChanges().endForMissedChanges();
-          libraries.getAdditions().endForMissedChanges();
-          libraries.getRemovedLibraries().endForMissedChanges();
-          libraryContents.getAdditions().endForMissedChanges();
-          libraryContents.getUpdates().endForMissedChanges();
-          libraryContents.getRemovals().endForMissedChanges();
-          libraryContents.getItemCountChanges().endForMissedChanges();
-          watchStateChangeBroadcaster.endForMissedChanges();
-          playbackSubtitleExtractionFinishedBroadcaster.endForMissedChanges();
-          activeStreams.getChanges().endForMissedChanges();
-          playbackSessionChangedBroadcaster.endForMissedChanges();
-        });
+    nats.whenReconnected(() -> {
+      libraries.getStatusChanges().endForMissedChanges();
+      libraries.getAdditions().endForMissedChanges();
+      libraries.getRemovedLibraries().endForMissedChanges();
+      libraryContents.getAdditions().endForMissedChanges();
+      libraryContents.getUpdates().endForMissedChanges();
+      libraryContents.getRemovals().endForMissedChanges();
+      libraryContents.getItemCountChanges().endForMissedChanges();
+      watchStateChangeBroadcaster.endForMissedChanges();
+      playbackSubtitleExtractionFinishedBroadcaster.endForMissedChanges();
+      activeStreams.getChanges().endForMissedChanges();
+      playbackSessionChangedBroadcaster.endForMissedChanges();
+    });
   }
 }

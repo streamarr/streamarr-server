@@ -39,10 +39,9 @@ class ProbeSchedulingPropertiesTest {
   @DisplayName(
       "Should retry busy workers after five seconds when the packaged configuration sets no delay")
   void shouldRetryBusyWorkersAfterFiveSecondsWhenPackagedConfigurationSetsNoDelay() {
-    PACKAGED_CONFIGURATION.run(
-        context ->
-            assertThat(context.getBean(ProbeSchedulingProperties.class).busyWorkerRetryDelay())
-                .isEqualTo(Duration.ofSeconds(5)));
+    PACKAGED_CONFIGURATION.run(context ->
+        assertThat(context.getBean(ProbeSchedulingProperties.class).busyWorkerRetryDelay())
+            .isEqualTo(Duration.ofSeconds(5)));
   }
 
   @Test
@@ -52,10 +51,9 @@ class ProbeSchedulingPropertiesTest {
   void shouldRetryBusyWorkersAfterEnvironmentDelayWhenProbeBusyWorkerRetryDelayIsSet() {
     PACKAGED_CONFIGURATION
         .withPropertyValues("PROBE_BUSY_WORKER_RETRY_DELAY=250ms")
-        .run(
-            context ->
-                assertThat(context.getBean(ProbeSchedulingProperties.class).busyWorkerRetryDelay())
-                    .isEqualTo(Duration.ofMillis(250)));
+        .run(context ->
+            assertThat(context.getBean(ProbeSchedulingProperties.class).busyWorkerRetryDelay())
+                .isEqualTo(Duration.ofMillis(250)));
   }
 
   @ParameterizedTest
@@ -93,13 +91,12 @@ class ProbeSchedulingPropertiesTest {
   void shouldDefaultToSixteenScanExecutionsWhenNoSchedulerCeilingIsConfigured() {
     assertThat(new ProbeSchedulingProperties(null, null, null).keyframePacketScanSchedulerThreads())
         .isEqualTo(16);
-    PACKAGED_CONFIGURATION.run(
-        context ->
-            assertThat(
-                    context
-                        .getBean(ProbeSchedulingProperties.class)
-                        .keyframePacketScanSchedulerThreads())
-                .isEqualTo(16));
+    PACKAGED_CONFIGURATION.run(context ->
+        assertThat(
+                context
+                    .getBean(ProbeSchedulingProperties.class)
+                    .keyframePacketScanSchedulerThreads())
+            .isEqualTo(16));
   }
 
   @Test
@@ -107,13 +104,12 @@ class ProbeSchedulingPropertiesTest {
   void shouldBindScanSchedulerCeilingWhenItsEnvironmentVariableIsSet() {
     PACKAGED_CONFIGURATION
         .withPropertyValues("PROBE_KEYFRAME_PACKET_SCAN_SCHEDULER_THREADS=1")
-        .run(
-            context ->
-                assertThat(
-                        context
-                            .getBean(ProbeSchedulingProperties.class)
-                            .keyframePacketScanSchedulerThreads())
-                    .isOne());
+        .run(context ->
+            assertThat(
+                    context
+                        .getBean(ProbeSchedulingProperties.class)
+                        .keyframePacketScanSchedulerThreads())
+                .isOne());
   }
 
   @ParameterizedTest

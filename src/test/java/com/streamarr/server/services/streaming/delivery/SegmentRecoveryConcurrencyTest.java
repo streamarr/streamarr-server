@@ -165,27 +165,25 @@ class SegmentRecoveryConcurrencyTest {
     try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
       try {
         var recovery =
-            threads.submit(
-                () ->
-                    rig.lifecycle()
-                        .recoverResolved(
-                            earliestArrivingSegmentRequestBuilder()
-                                .sessionId(sessionId)
-                                .segmentName("segment0.m4s")
-                                .build())
-                        .result());
+            threads.submit(() ->
+                rig.lifecycle()
+                    .recoverResolved(
+                        earliestArrivingSegmentRequestBuilder()
+                            .sessionId(sessionId)
+                            .segmentName("segment0.m4s")
+                            .build())
+                    .result());
         await(executor.starting);
         var seek =
-            threads.submit(
-                () -> {
-                  rig.lifecycle()
-                      .recoverResolved(
-                          earliestArrivingSegmentRequestBuilder()
-                              .sessionId(sessionId)
-                              .segmentName("segment50.m4s")
-                              .build())
-                      .result();
-                });
+            threads.submit(() -> {
+              rig.lifecycle()
+                  .recoverResolved(
+                      earliestArrivingSegmentRequestBuilder()
+                          .sessionId(sessionId)
+                          .segmentName("segment50.m4s")
+                          .build())
+                  .result();
+            });
         // The replacement's dispatch holds the session mutex, so the seek waits for it there.
         await(sessionMutex.contended);
         executor.proceed.countDown();
@@ -275,24 +273,21 @@ class SegmentRecoveryConcurrencyTest {
     try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
       try {
         var first =
-            threads.submit(
-                () -> {
-                  race.first = Thread.currentThread();
-                  try {
-                    return coordinator.deliver(
-                        sessionId, StreamSession.defaultVariant(), "segment0.m4s");
-                  } finally {
-                    race.firstFinished.countDown();
-                  }
-                });
+            threads.submit(() -> {
+              race.first = Thread.currentThread();
+              try {
+                return coordinator.deliver(
+                    sessionId, StreamSession.defaultVariant(), "segment0.m4s");
+              } finally {
+                race.firstFinished.countDown();
+              }
+            });
         await(race.lookingUpTargets);
         var second =
-            threads.submit(
-                () -> {
-                  race.second = Thread.currentThread();
-                  return coordinator.deliver(
-                      sessionId, StreamSession.defaultVariant(), "segment0.m4s");
-                });
+            threads.submit(() -> {
+              race.second = Thread.currentThread();
+              return coordinator.deliver(sessionId, StreamSession.defaultVariant(), "segment0.m4s");
+            });
 
         assertThat(first.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
         assertThat(second.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);

@@ -246,11 +246,10 @@ class HlsPlaylistStructureTest {
         assertThat(streamInf.bandwidth().getAsLong()).isPositive();
         streamInf
             .averageBandwidth()
-            .ifPresent(
-                average ->
-                    assertThat(average)
-                        .as("AVERAGE-BANDWIDTH must not exceed peak BANDWIDTH")
-                        .isLessThanOrEqualTo(streamInf.bandwidth().getAsLong()));
+            .ifPresent(average ->
+                assertThat(average)
+                    .as("AVERAGE-BANDWIDTH must not exceed peak BANDWIDTH")
+                    .isLessThanOrEqualTo(streamInf.bandwidth().getAsLong()));
       }
     }
 
@@ -295,11 +294,10 @@ class HlsPlaylistStructureTest {
 
       assertThat(playlist.streamInfs())
           .singleElement()
-          .satisfies(
-              streamInf -> {
-                assertThat(streamInf.announcesHdrOrSupplementalCodec()).isTrue();
-                assertThat(streamInf.hasFrameRate()).isFalse();
-              });
+          .satisfies(streamInf -> {
+            assertThat(streamInf.announcesHdrOrSupplementalCodec()).isTrue();
+            assertThat(streamInf.hasFrameRate()).isFalse();
+          });
     }
 
     @ParameterizedTest
@@ -327,25 +325,23 @@ class HlsPlaylistStructureTest {
     static Stream<Arguments> sessionsAtAKnownFrameRate() {
       var copies =
           copiedRanges()
-              .map(
-                  copied ->
-                      Arguments.of(
-                          copied.name() + " copy at a known frame rate",
-                          copySession(
-                              copied.range(),
-                              VideoPlaybackFactsFixture.declaredRateRule(
-                                  VideoPlaybackFactsFixture.FILM_RATE))));
+              .map(copied ->
+                  Arguments.of(
+                      copied.name() + " copy at a known frame rate",
+                      copySession(
+                          copied.range(),
+                          VideoPlaybackFactsFixture.declaredRateRule(
+                              VideoPlaybackFactsFixture.FILM_RATE))));
       return Stream.concat(Stream.of(Arguments.of("encoded ladder", abrSession())), copies);
     }
 
     static Stream<Arguments> hdrCopiesWhoseFrameRateTheRuleRefused() {
       return copiedRanges()
           .filter(copied -> copied.range().compatibleBase() != CompatibleBase.SDR)
-          .map(
-              copied ->
-                  Arguments.of(
-                      copied.name() + " copy whose frame rate the rule refused",
-                      copySession(copied.range(), VideoPlaybackFactsFixture.refusedRule())));
+          .map(copied ->
+              Arguments.of(
+                  copied.name() + " copy whose frame rate the rule refused",
+                  copySession(copied.range(), VideoPlaybackFactsFixture.refusedRule())));
     }
 
     private static Stream<CopiedRange> copiedRanges() {

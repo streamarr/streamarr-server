@@ -227,11 +227,10 @@ class TenBitAndHdrEncodeTest {
     accepted(playback.start(start(options(VideoQuality.AUTO, null), hdrAv1Client())));
 
     assertThat(plannedEncode())
-        .satisfies(
-            encode -> {
-              assertThat(encode.masteringDisplay()).contains(FALLBACK_DISPLAY);
-              assertThat(encode.contentLightLevel()).contains(UNKNOWN_LIGHT_LEVEL);
-            });
+        .satisfies(encode -> {
+          assertThat(encode.masteringDisplay()).contains(FALLBACK_DISPLAY);
+          assertThat(encode.contentLightLevel()).contains(UNKNOWN_LIGHT_LEVEL);
+        });
   }
 
   @Test
@@ -244,11 +243,10 @@ class TenBitAndHdrEncodeTest {
     accepted(playback.start(start(options(VideoQuality.AUTO, null), hdrAv1Client())));
 
     assertThat(plannedEncode())
-        .satisfies(
-            encode -> {
-              assertThat(encode.masteringDisplay()).contains(FALLBACK_DISPLAY);
-              assertThat(encode.contentLightLevel()).contains(SOURCE_LIGHT_LEVEL);
-            });
+        .satisfies(encode -> {
+          assertThat(encode.masteringDisplay()).contains(FALLBACK_DISPLAY);
+          assertThat(encode.contentLightLevel()).contains(SOURCE_LIGHT_LEVEL);
+        });
   }
 
   @Test
@@ -260,13 +258,12 @@ class TenBitAndHdrEncodeTest {
     var encode = accepted(playback.start(start(options(VideoQuality.AUTO, null), hdrAv1Client())));
 
     assertThat(plannedEncode())
-        .satisfies(
-            planned -> {
-              assertThat(planned.dynamicRange()).isEqualTo(rangeOf(CompatibleBase.HLG));
-              assertThat(planned.bitDepth()).isEqualTo(10);
-              assertThat(planned.masteringDisplay()).isEmpty();
-              assertThat(planned.contentLightLevel()).isEmpty();
-            });
+        .satisfies(planned -> {
+          assertThat(planned.dynamicRange()).isEqualTo(rangeOf(CompatibleBase.HLG));
+          assertThat(planned.bitDepth()).isEqualTo(10);
+          assertThat(planned.masteringDisplay()).isEmpty();
+          assertThat(planned.contentLightLevel()).isEmpty();
+        });
     assertThat(multivariantPlaylist(encode)).contains(",VIDEO-RANGE=HLG");
   }
 
@@ -285,13 +282,12 @@ class TenBitAndHdrEncodeTest {
 
     assertThat(encode.playbackChoice()).isEqualTo(expectedChoice);
     assertThat(plannedEncode())
-        .satisfies(
-            planned -> {
-              assertThat(planned.dynamicRange()).isEqualTo(rangeOf(CompatibleBase.PQ));
-              assertThat(planned.bitDepth()).isEqualTo(10);
-              assertThat(planned.masteringDisplay()).contains(FALLBACK_DISPLAY);
-              assertThat(planned.contentLightLevel()).contains(UNKNOWN_LIGHT_LEVEL);
-            });
+        .satisfies(planned -> {
+          assertThat(planned.dynamicRange()).isEqualTo(rangeOf(CompatibleBase.PQ));
+          assertThat(planned.bitDepth()).isEqualTo(10);
+          assertThat(planned.masteringDisplay()).contains(FALLBACK_DISPLAY);
+          assertThat(planned.contentLightLevel()).contains(UNKNOWN_LIGHT_LEVEL);
+        });
     assertThat(multivariantPlaylist(encode))
         .contains(",VIDEO-RANGE=PQ")
         .doesNotContain("dvh1")
@@ -310,11 +306,10 @@ class TenBitAndHdrEncodeTest {
     accepted(playback.start(start(options(VideoQuality.AUTO, null), hdrAv1Client())));
 
     assertThat(plannedEncode())
-        .satisfies(
-            planned -> {
-              assertThat(planned.masteringDisplay()).contains(FALLBACK_DISPLAY);
-              assertThat(planned.contentLightLevel()).contains(LEVEL_6);
-            });
+        .satisfies(planned -> {
+          assertThat(planned.masteringDisplay()).contains(FALLBACK_DISPLAY);
+          assertThat(planned.contentLightLevel()).contains(LEVEL_6);
+        });
   }
 
   @Test
@@ -336,21 +331,19 @@ class TenBitAndHdrEncodeTest {
     accepted(playback.start(start(options(VideoQuality.AUTO, null), hdrAv1Client())));
 
     assertThat(plannedEncode())
-        .satisfies(
-            planned -> {
-              assertThat(planned.masteringDisplay()).contains(SOURCE_DISPLAY);
-              assertThat(planned.contentLightLevel()).contains(SOURCE_LIGHT_LEVEL);
-            });
+        .satisfies(planned -> {
+          assertThat(planned.masteringDisplay()).contains(SOURCE_DISPLAY);
+          assertThat(planned.contentLightLevel()).contains(SOURCE_LIGHT_LEVEL);
+        });
   }
 
   static Stream<Arguments> dolbyVisionWithoutACompatibleBase() {
     return Stream.of(DolbyVisionProfile.PROFILE_5, DolbyVisionProfile.PROFILE_10_0)
-        .flatMap(
-            profile ->
-                Stream.of(
-                    Arguments.of(profile, VideoQuality.AUTO, VideoQuality.AUTO),
-                    Arguments.of(profile, VideoQuality.FULL_HD_1080P, VideoQuality.FULL_HD_1080P),
-                    Arguments.of(profile, VideoQuality.ORIGINAL, VideoQuality.AUTO)));
+        .flatMap(profile ->
+            Stream.of(
+                Arguments.of(profile, VideoQuality.AUTO, VideoQuality.AUTO),
+                Arguments.of(profile, VideoQuality.FULL_HD_1080P, VideoQuality.FULL_HD_1080P),
+                Arguments.of(profile, VideoQuality.ORIGINAL, VideoQuality.AUTO)));
   }
 
   @Test
@@ -956,10 +949,9 @@ class TenBitAndHdrEncodeTest {
     return Stream.of(
             Named.of("an HDR10 source", CompatibleBase.PQ),
             Named.of("an HLG source", CompatibleBase.HLG))
-        .flatMap(
-            source ->
-                Arrays.stream(HardwareSdrEncoder.values())
-                    .map(hardware -> Arguments.of(source, hardware)));
+        .flatMap(source ->
+            Arrays.stream(HardwareSdrEncoder.values())
+                .map(hardware -> Arguments.of(source, hardware)));
   }
 
   // ADR 0013's order holds whichever codec family writes the range: here hardware AV1 writes only
@@ -1214,14 +1206,13 @@ class TenBitAndHdrEncodeTest {
     var encode = accepted(playback.start(start(options(VideoQuality.AUTO, null), hdrHevcClient())));
 
     assertThat(plannedEncode())
-        .satisfies(
-            planned -> {
-              assertThat(planned.codecProfile()).contains(EncodeCodecProfile.HEVC_MAIN_10);
-              assertThat(planned.dynamicRange()).isEqualTo(rangeOf(CompatibleBase.HLG));
-              assertThat(planned.bitDepth()).isEqualTo(10);
-              assertThat(planned.masteringDisplay()).isEmpty();
-              assertThat(planned.contentLightLevel()).isEmpty();
-            });
+        .satisfies(planned -> {
+          assertThat(planned.codecProfile()).contains(EncodeCodecProfile.HEVC_MAIN_10);
+          assertThat(planned.dynamicRange()).isEqualTo(rangeOf(CompatibleBase.HLG));
+          assertThat(planned.bitDepth()).isEqualTo(10);
+          assertThat(planned.masteringDisplay()).isEmpty();
+          assertThat(planned.contentLightLevel()).isEmpty();
+        });
     assertThat(multivariantPlaylist(encode))
         .containsPattern("CODECS=\"hvc1\\.2\\.4\\.L\\d+\\.90,")
         .contains(",VIDEO-RANGE=HLG");
@@ -1238,12 +1229,11 @@ class TenBitAndHdrEncodeTest {
     var encode = accepted(playback.start(start(options(VideoQuality.AUTO, null), hdrHevcClient())));
 
     assertThat(plannedEncode())
-        .satisfies(
-            planned -> {
-              assertThat(planned.codecProfile()).contains(EncodeCodecProfile.HEVC_MAIN_10);
-              assertThat(planned.dynamicRange()).isEqualTo(rangeOf(CompatibleBase.PQ));
-              assertThat(planned.masteringDisplay()).contains(FALLBACK_DISPLAY);
-            });
+        .satisfies(planned -> {
+          assertThat(planned.codecProfile()).contains(EncodeCodecProfile.HEVC_MAIN_10);
+          assertThat(planned.dynamicRange()).isEqualTo(rangeOf(CompatibleBase.PQ));
+          assertThat(planned.masteringDisplay()).contains(FALLBACK_DISPLAY);
+        });
     assertThat(multivariantPlaylist(encode)).contains(",VIDEO-RANGE=PQ").doesNotContain("dvh1");
   }
 
@@ -1522,12 +1512,11 @@ class TenBitAndHdrEncodeTest {
             .collect(Collectors.toUnmodifiableSet()));
     workers.setVerifiedVideoCodecFamiliesByWorker(
         Stream.of(hardwareEncoders, softwareEncoders)
-            .map(
-                encoders ->
-                    WorkerVerifiedCodecFamilies.builder()
-                        .workerId(UUID.randomUUID())
-                        .codecFamilies(codecFamiliesOf(encoders))
-                        .build())
+            .map(encoders ->
+                WorkerVerifiedCodecFamilies.builder()
+                    .workerId(UUID.randomUUID())
+                    .codecFamilies(codecFamiliesOf(encoders))
+                    .build())
             .toList());
     workers.setExecutionTargets(List.of(HARDWARE_WORKER, SOFTWARE_HDR_WORKER));
     workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of());

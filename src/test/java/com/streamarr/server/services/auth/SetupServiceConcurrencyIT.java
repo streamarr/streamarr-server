@@ -83,17 +83,16 @@ class SetupServiceConcurrencyIT extends AbstractIntegrationTest {
     var exceptions = new CopyOnWriteArrayList<Exception>();
 
     for (var command : commands) {
-      executor.submit(
-          () -> {
-            try {
-              startLatch.await();
-              completedSetups.add(setupService.setup(command));
-            } catch (Exception e) {
-              exceptions.add(e);
-            } finally {
-              doneLatch.countDown();
-            }
-          });
+      executor.submit(() -> {
+        try {
+          startLatch.await();
+          completedSetups.add(setupService.setup(command));
+        } catch (Exception e) {
+          exceptions.add(e);
+        } finally {
+          doneLatch.countDown();
+        }
+      });
     }
 
     startLatch.countDown();
@@ -138,17 +137,16 @@ class SetupServiceConcurrencyIT extends AbstractIntegrationTest {
     var exceptions = new CopyOnWriteArrayList<Exception>();
 
     for (var repeatedCommand : commands) {
-      executor.submit(
-          () -> {
-            try {
-              startLatch.await();
-              completedSetups.add(setupService.setup(repeatedCommand));
-            } catch (Exception e) {
-              exceptions.add(e);
-            } finally {
-              doneLatch.countDown();
-            }
-          });
+      executor.submit(() -> {
+        try {
+          startLatch.await();
+          completedSetups.add(setupService.setup(repeatedCommand));
+        } catch (Exception e) {
+          exceptions.add(e);
+        } finally {
+          doneLatch.countDown();
+        }
+      });
     }
 
     startLatch.countDown();
@@ -169,20 +167,19 @@ class SetupServiceConcurrencyIT extends AbstractIntegrationTest {
    * bypassing constraint checks for one statement (the container user is a superuser).
    */
   private void seedLegacyPlaceholderWatchRow() {
-    dsl.connection(
-        connection -> {
-          try (var statement = connection.createStatement()) {
-            statement.execute("SET session_replication_role = replica");
-            statement.execute(
-                "INSERT INTO watch_history (profile_id, collectable_id, watched_at,"
-                    + " duration_seconds) VALUES ('"
-                    + PLACEHOLDER_PROFILE_ID
-                    + "', '"
-                    + UUID.randomUUID()
-                    + "', now(), 3600)");
-            statement.execute("SET session_replication_role = DEFAULT");
-          }
-        });
+    dsl.connection(connection -> {
+      try (var statement = connection.createStatement()) {
+        statement.execute("SET session_replication_role = replica");
+        statement.execute(
+            "INSERT INTO watch_history (profile_id, collectable_id, watched_at,"
+                + " duration_seconds) VALUES ('"
+                + PLACEHOLDER_PROFILE_ID
+                + "', '"
+                + UUID.randomUUID()
+                + "', now(), 3600)");
+        statement.execute("SET session_replication_role = DEFAULT");
+      }
+    });
   }
 
   private SetupCommand.SetupCommandBuilder commandBuilder(String suffix, String marker) {

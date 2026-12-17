@@ -82,9 +82,8 @@ class ConcurrentMediaTitleSaveIT extends AbstractIntegrationTest {
                 .build());
 
     var movie =
-        saveWhileAnotherMediaTitleSavesTheGenresInOppositeOrder(
-            artworkRun ->
-                movieService.createMovieWithAssociations(metadata, mediaFile, artworkRun));
+        saveWhileAnotherMediaTitleSavesTheGenresInOppositeOrder(artworkRun ->
+            movieService.createMovieWithAssociations(metadata, mediaFile, artworkRun));
 
     assertSavedGenres(movieService.findGenres(movie.getId()));
   }

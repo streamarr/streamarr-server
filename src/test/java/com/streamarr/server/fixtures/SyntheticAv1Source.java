@@ -101,11 +101,10 @@ public record SyntheticAv1Source(
    */
   public List<List<Fmp4Fixture.Obu>> temporalUnitObus(Path sourceRoot) throws IOException {
     return ivfFrames(Files.readAllBytes(sourceRoot.resolve(name + "-rpus.ivf"))).stream()
-        .map(
-            frame ->
-                Fmp4Fixture.obusOf(frame.temporalUnit()).stream()
-                    .filter(obu -> obu.type() != OBU_TEMPORAL_DELIMITER)
-                    .toList())
+        .map(frame ->
+            Fmp4Fixture.obusOf(frame.temporalUnit()).stream()
+                .filter(obu -> obu.type() != OBU_TEMPORAL_DELIMITER)
+                .toList())
         .toList();
   }
 

@@ -18,12 +18,9 @@ public class StreamSessionSubtitleAttempts implements SubtitleAttemptFoldersInUs
   @Override
   public Set<SubtitleAttemptFolder> attemptFoldersInUse() {
     return registry.findAll().stream()
-        .flatMap(
-            session ->
-                session.getSubtitles().attemptId().stream()
-                    .map(
-                        attemptId ->
-                            new SubtitleAttemptFolder(session.getMediaFileId(), attemptId)))
+        .flatMap(session ->
+            session.getSubtitles().attemptId().stream()
+                .map(attemptId -> new SubtitleAttemptFolder(session.getMediaFileId(), attemptId)))
         .collect(Collectors.toUnmodifiableSet());
   }
 }

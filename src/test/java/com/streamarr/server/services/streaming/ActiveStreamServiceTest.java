@@ -120,23 +120,21 @@ class ActiveStreamServiceTest {
 
     assertThat(streamsNow)
         .singleElement()
-        .satisfies(
-            stream -> {
-              assertThat(stream.playbackSessionId()).isEqualTo(snapshot.playbackSessionId());
-              assertThat(stream.profileId()).isEqualTo(profile.getId());
-              assertThat(stream.profileName()).contains("Ava");
-              assertThat(stream.deviceName()).contains("Living Room");
-              assertThat(stream.mediaFileId()).isEqualTo(command.mediaFileId());
-              assertThat(stream.media()).containsSame(episode);
-              assertThat(stream.timeline())
-                  .hasValueSatisfying(
-                      timeline -> {
-                        assertThat(timeline.positionSeconds()).isEqualTo(42);
-                        assertThat(timeline.state()).isEqualTo(PlaybackState.PAUSED);
-                      });
-              assertThat(stream.decision()).isEqualTo(snapshot.decisions().stream().findFirst());
-              assertThat(stream.workers()).containsExactly(WORKER.value());
-            });
+        .satisfies(stream -> {
+          assertThat(stream.playbackSessionId()).isEqualTo(snapshot.playbackSessionId());
+          assertThat(stream.profileId()).isEqualTo(profile.getId());
+          assertThat(stream.profileName()).contains("Ava");
+          assertThat(stream.deviceName()).contains("Living Room");
+          assertThat(stream.mediaFileId()).isEqualTo(command.mediaFileId());
+          assertThat(stream.media()).containsSame(episode);
+          assertThat(stream.timeline())
+              .hasValueSatisfying(timeline -> {
+                assertThat(timeline.positionSeconds()).isEqualTo(42);
+                assertThat(timeline.state()).isEqualTo(PlaybackState.PAUSED);
+              });
+          assertThat(stream.decision()).isEqualTo(snapshot.decisions().stream().findFirst());
+          assertThat(stream.workers()).containsExactly(WORKER.value());
+        });
   }
 
   @Test
@@ -268,11 +266,10 @@ class ActiveStreamServiceTest {
     var stream = service.activeStream(elsewhere.playbackSessionId());
 
     assertThat(stream)
-        .hasValueSatisfying(
-            remote -> {
-              assertThat(remote.workers()).isEqualTo(elsewhere.workers());
-              assertThat(remote.timeline()).isEqualTo(elsewhere.timeline());
-            });
+        .hasValueSatisfying(remote -> {
+          assertThat(remote.workers()).isEqualTo(elsewhere.workers());
+          assertThat(remote.timeline()).isEqualTo(elsewhere.timeline());
+        });
     assertThat(service.producedRange(elsewhere.playbackSessionId()))
         .isEqualTo(elsewhere.producedRange());
   }
@@ -305,11 +302,10 @@ class ActiveStreamServiceTest {
 
     assertThat(streamsNow)
         .singleElement()
-        .satisfies(
-            stream -> {
-              assertThat(stream.playbackSessionId()).isEqualTo(playback);
-              assertThat(stream.media()).isEmpty();
-            });
+        .satisfies(stream -> {
+          assertThat(stream.playbackSessionId()).isEqualTo(playback);
+          assertThat(stream.media()).isEmpty();
+        });
   }
 
   @Test
@@ -337,14 +333,13 @@ class ActiveStreamServiceTest {
     var stream = service.activeStream(snapshot.playbackSessionId());
 
     assertThat(stream)
-        .hasValueSatisfying(
-            preparing -> {
-              assertThat(preparing.media()).containsSame(movie);
-              assertThat(preparing.timeline()).isEmpty();
-              assertThat(preparing.decision()).isEmpty();
-              assertThat(preparing.producedRange()).isEmpty();
-              assertThat(preparing.workers()).isEmpty();
-            });
+        .hasValueSatisfying(preparing -> {
+          assertThat(preparing.media()).containsSame(movie);
+          assertThat(preparing.timeline()).isEmpty();
+          assertThat(preparing.decision()).isEmpty();
+          assertThat(preparing.producedRange()).isEmpty();
+          assertThat(preparing.workers()).isEmpty();
+        });
   }
 
   @Test
@@ -407,9 +402,8 @@ class ActiveStreamServiceTest {
   @Test
   @DisplayName("Should report no produced range when the stream plays directly")
   void shouldReportNoProducedRangeWhenTheStreamPlaysDirectly() {
-    streams.shapeSessions(
-        session ->
-            session.delivery(StreamDelivery.DIRECT_PLAY).sourceContainer(SourceContainer.MP4));
+    streams.shapeSessions(session ->
+        session.delivery(StreamDelivery.DIRECT_PLAY).sourceContainer(SourceContainer.MP4));
     var snapshot = acceptedPlayback(playbackSessions.start(startPlaybackBuilder().build()));
     var session = readySession(snapshot);
     session.updatePlaybackState(40, PlaybackState.PLAYING);
@@ -467,11 +461,8 @@ class ActiveStreamServiceTest {
       "Should end the produced range at the media end when an encode stored media segments past the"
           + " advertised end")
   void shouldEndTheProducedRangeAtTheMediaEndWhenAnEncodeStoredMediaSegmentsPastTheAdvertisedEnd() {
-    streams.shapeSessions(
-        session ->
-            session
-                .mediaProbe(sixtySecondProbe())
-                .transcodeDecision(fullTranscodeDecision("h264")));
+    streams.shapeSessions(session ->
+        session.mediaProbe(sixtySecondProbe()).transcodeDecision(fullTranscodeDecision("h264")));
     var snapshot = acceptedPlayback(playbackSessions.start(startPlaybackBuilder().build()));
     var session = readySession(snapshot);
     session.updatePlaybackState(57, PlaybackState.PLAYING);

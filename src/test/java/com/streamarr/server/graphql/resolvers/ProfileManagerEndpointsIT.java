@@ -193,44 +193,43 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
   void shouldHideManagerInvitationsWhenCallerOnlySupervisesByShare() throws Exception {
     var namedRecipientId = transactionTemplate.execute(_ -> secondLocalManagerId());
     var invitation =
-        transactionTemplate.execute(
-            _ -> {
-              var kid =
-                  profileRepository.saveAndFlush(
-                      ProfileFixture.kidProfileBuilder()
-                          .householdId(owner.household().getId())
-                          .name("Visiting Kid")
-                          .build());
-              profileManagerRepository.saveAndFlush(
-                  ProfileManager.builder()
-                      .accountId(owner.account().getId())
-                      .profileId(kid.getId())
-                      .build());
-              shareRepository.saveAndFlush(
-                  ProfileHouseholdShare.builder()
-                      .profileId(kid.getId())
+        transactionTemplate.execute(_ -> {
+          var kid =
+              profileRepository.saveAndFlush(
+                  ProfileFixture.kidProfileBuilder()
                       .householdId(owner.household().getId())
-                      .status(ProfileShareStatus.ACTIVE)
+                      .name("Visiting Kid")
                       .build());
-              shareRepository.saveAndFlush(
-                  ProfileHouseholdShare.builder()
-                      .profileId(kid.getId())
-                      .householdId(recipient.household().getId())
-                      .status(ProfileShareStatus.ACTIVE)
-                      .build());
-              return invitationRepository.saveAndFlush(
-                  ProfileManagerInvitation.builder()
-                      .profileId(kid.getId())
-                      .profileName(kid.getName())
-                      .inviterAccountId(owner.account().getId())
-                      .inviterDisplayName(owner.account().getDisplayName())
-                      .recipientAccountId(namedRecipientId)
-                      .recipientEmail("named-recipient@example.com")
-                      .expiresAt(Instant.now().plusSeconds(3600))
-                      .publicId(UUID.randomUUID().toString())
-                      .secretDigest(new byte[] {1})
-                      .build());
-            });
+          profileManagerRepository.saveAndFlush(
+              ProfileManager.builder()
+                  .accountId(owner.account().getId())
+                  .profileId(kid.getId())
+                  .build());
+          shareRepository.saveAndFlush(
+              ProfileHouseholdShare.builder()
+                  .profileId(kid.getId())
+                  .householdId(owner.household().getId())
+                  .status(ProfileShareStatus.ACTIVE)
+                  .build());
+          shareRepository.saveAndFlush(
+              ProfileHouseholdShare.builder()
+                  .profileId(kid.getId())
+                  .householdId(recipient.household().getId())
+                  .status(ProfileShareStatus.ACTIVE)
+                  .build());
+          return invitationRepository.saveAndFlush(
+              ProfileManagerInvitation.builder()
+                  .profileId(kid.getId())
+                  .profileName(kid.getName())
+                  .inviterAccountId(owner.account().getId())
+                  .inviterDisplayName(owner.account().getDisplayName())
+                  .recipientAccountId(namedRecipientId)
+                  .recipientEmail("named-recipient@example.com")
+                  .expiresAt(Instant.now().plusSeconds(3600))
+                  .publicId(UUID.randomUUID().toString())
+                  .secretDigest(new byte[] {1})
+                  .build());
+        });
 
     graphql(
             authTestSupport.accountBearer(recipient),
@@ -373,13 +372,12 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should remove a direct manager when the sovereign account acts")
   void shouldRemoveDirectManagerWhenSovereignAccountActs() throws Exception {
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            profileManagerRepository.saveAndFlush(
-                ProfileManager.builder()
-                    .accountId(recipient.account().getId())
-                    .profileId(owner.account().getPersonalProfileId())
-                    .build()));
+    transactionTemplate.executeWithoutResult(_ ->
+        profileManagerRepository.saveAndFlush(
+            ProfileManager.builder()
+                .accountId(recipient.account().getId())
+                .profileId(owner.account().getPersonalProfileId())
+                .build()));
     graphql(
             authTestSupport.accountBearer(owner),
             """
@@ -467,28 +465,26 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should reject acceptance when inviter restriction commits first")
   void shouldRejectAcceptanceWhenInviterRestrictionCommitsFirst() throws Exception {
     var replacementManagerId = transactionTemplate.execute(_ -> secondLocalManagerId());
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var replacementManager =
-              userAccountRepository.findById(replacementManagerId).orElseThrow();
-          replacementManager.setHouseholdRole(HouseholdRole.ADMIN);
-          userAccountRepository.save(replacementManager);
-          profileManagerRepository.save(
-              ProfileManager.builder()
-                  .accountId(replacementManagerId)
-                  .profileId(owner.profile().getId())
-                  .build());
+    transactionTemplate.executeWithoutResult(_ -> {
+      var replacementManager = userAccountRepository.findById(replacementManagerId).orElseThrow();
+      replacementManager.setHouseholdRole(HouseholdRole.ADMIN);
+      userAccountRepository.save(replacementManager);
+      profileManagerRepository.save(
+          ProfileManager.builder()
+              .accountId(replacementManagerId)
+              .profileId(owner.profile().getId())
+              .build());
 
-          var inviter = userAccountRepository.findById(owner.account().getId()).orElseThrow();
-          inviter.setHouseholdRole(HouseholdRole.MEMBER);
-          inviter.setServerAdmin(false);
-          userAccountRepository.save(inviter);
+      var inviter = userAccountRepository.findById(owner.account().getId()).orElseThrow();
+      inviter.setHouseholdRole(HouseholdRole.MEMBER);
+      inviter.setServerAdmin(false);
+      userAccountRepository.save(inviter);
 
-          var acceptingAccount =
-              userAccountRepository.findById(recipient.account().getId()).orElseThrow();
-          acceptingAccount.setServerAdmin(true);
-          userAccountRepository.save(acceptingAccount);
-        });
+      var acceptingAccount =
+          userAccountRepository.findById(recipient.account().getId()).orElseThrow();
+      acceptingAccount.setServerAdmin(true);
+      userAccountRepository.save(acceptingAccount);
+    });
     assertThat(
             profileManagerRepository.existsByAccountIdAndProfileId(
                 owner.account().getId(), owner.profile().getId()))
@@ -515,67 +511,60 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     var acceptance = new AtomicReference<Future<JsonNode>>();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      transactionTemplate.executeWithoutResult(
-          _ -> {
-            assertThat(profileRepository.lockPolicyById(owner.profile().getId())).isPresent();
-            restriction.set(
-                executor.submit(
-                    () -> {
-                      var response =
-                          graphql(
-                                  authTestSupport.freshAccountBearer(recipient),
-                                  """
-                                  mutation { setProfileMaximumAllowedRatingAge(input: {
-                                    profileId: "%s", maximumAllowedRatingAge: 12}) {
-                                    profile { maximumAllowedRatingAge }
-                                    userErrors { __typename } } }
-                                  """
-                                      .formatted(owner.profile().getId()))
-                              .andExpect(status().isOk())
-                              .andExpect(jsonPath("$.errors").doesNotExist())
-                              .andReturn()
-                              .getResponse()
-                              .getContentAsString();
-                      return objectMapper.readTree(response);
-                    }));
-            Awaitility.await()
-                .atMost(Duration.ofSeconds(10))
-                .untilAsserted(
-                    () ->
-                        assertThat(
-                                blockedRaceRequestCount(
-                                    new GraphqlRaceLock(
-                                        RaceLockTarget.PROFILE, owner.profile().getId())))
-                            .isOne());
+      transactionTemplate.executeWithoutResult(_ -> {
+        assertThat(profileRepository.lockPolicyById(owner.profile().getId())).isPresent();
+        restriction.set(
+            executor.submit(() -> {
+              var response =
+                  graphql(
+                          authTestSupport.freshAccountBearer(recipient),
+                          """
+                          mutation { setProfileMaximumAllowedRatingAge(input: {
+                            profileId: "%s", maximumAllowedRatingAge: 12}) {
+                            profile { maximumAllowedRatingAge }
+                            userErrors { __typename } } }
+                          """
+                              .formatted(owner.profile().getId()))
+                      .andExpect(status().isOk())
+                      .andExpect(jsonPath("$.errors").doesNotExist())
+                      .andReturn()
+                      .getResponse()
+                      .getContentAsString();
+              return objectMapper.readTree(response);
+            }));
+        Awaitility.await()
+            .atMost(Duration.ofSeconds(10))
+            .untilAsserted(() ->
+                assertThat(
+                        blockedRaceRequestCount(
+                            new GraphqlRaceLock(RaceLockTarget.PROFILE, owner.profile().getId())))
+                    .isOne());
 
-            acceptance.set(
-                executor.submit(
-                    () -> {
-                      var response =
-                          graphql(
-                                  authTestSupport.accountBearer(recipient),
-                                  """
-                                  mutation { acceptManagerInvitation(input: {code: "%s"}) {
-                                    invitation { status } userErrors { __typename } } }
-                                  """
-                                      .formatted(code))
-                              .andExpect(status().isOk())
-                              .andExpect(jsonPath("$.errors").doesNotExist())
-                              .andReturn()
-                              .getResponse()
-                              .getContentAsString();
-                      return objectMapper.readTree(response);
-                    }));
-            Awaitility.await()
-                .atMost(Duration.ofSeconds(10))
-                .untilAsserted(
-                    () ->
-                        assertThat(
-                                blockedRaceRequestCount(
-                                    new GraphqlRaceLock(
-                                        RaceLockTarget.PROFILE, owner.profile().getId())))
-                            .isEqualTo(2));
-          });
+        acceptance.set(
+            executor.submit(() -> {
+              var response =
+                  graphql(
+                          authTestSupport.accountBearer(recipient),
+                          """
+                          mutation { acceptManagerInvitation(input: {code: "%s"}) {
+                            invitation { status } userErrors { __typename } } }
+                          """
+                              .formatted(code))
+                      .andExpect(status().isOk())
+                      .andExpect(jsonPath("$.errors").doesNotExist())
+                      .andReturn()
+                      .getResponse()
+                      .getContentAsString();
+              return objectMapper.readTree(response);
+            }));
+        Awaitility.await()
+            .atMost(Duration.ofSeconds(10))
+            .untilAsserted(() ->
+                assertThat(
+                        blockedRaceRequestCount(
+                            new GraphqlRaceLock(RaceLockTarget.PROFILE, owner.profile().getId())))
+                    .isEqualTo(2));
+      });
     }
 
     var restrictionOutcome = restriction.get().get(30, TimeUnit.SECONDS);
@@ -645,39 +634,36 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     var response = new AtomicReference<Future<JsonNode>>();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      transactionTemplate.executeWithoutResult(
-          _ -> {
-            assertThat(profileRepository.lockPolicyById(orphan.getId())).isPresent();
-            response.set(
-                executor.submit(
-                    () ->
-                        objectMapper.readTree(
-                            graphql(
-                                    authTestSupport.accountBearer(owner),
-                                    """
-                                    mutation { inviteProfileManager(input: {profileId: "%s",
-                                      recipientAccountId: "%s"}) {
-                                      issued { invitation { id } }
-                                      userErrors { __typename } } }
-                                    """
-                                        .formatted(orphan.getId(), recipient.account().getId()))
-                                .andExpect(status().isOk())
-                                .andReturn()
-                                .getResponse()
-                                .getContentAsString())));
-            Awaitility.await()
-                .atMost(Duration.ofSeconds(10))
-                .untilAsserted(
-                    () ->
-                        assertThat(
-                                blockedRaceRequestCount(
-                                    new GraphqlRaceLock(RaceLockTarget.PROFILE, orphan.getId())))
-                            .isOne());
-            assertThat(
-                    profileManagerRepository.tryRevokeDirectManagement(
-                        owner.account().getId(), orphan.getId()))
-                .isTrue();
-          });
+      transactionTemplate.executeWithoutResult(_ -> {
+        assertThat(profileRepository.lockPolicyById(orphan.getId())).isPresent();
+        response.set(
+            executor.submit(() ->
+                objectMapper.readTree(
+                    graphql(
+                            authTestSupport.accountBearer(owner),
+                            """
+                            mutation { inviteProfileManager(input: {profileId: "%s",
+                              recipientAccountId: "%s"}) {
+                              issued { invitation { id } }
+                              userErrors { __typename } } }
+                            """
+                                .formatted(orphan.getId(), recipient.account().getId()))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())));
+        Awaitility.await()
+            .atMost(Duration.ofSeconds(10))
+            .untilAsserted(() ->
+                assertThat(
+                        blockedRaceRequestCount(
+                            new GraphqlRaceLock(RaceLockTarget.PROFILE, orphan.getId())))
+                    .isOne());
+        assertThat(
+                profileManagerRepository.tryRevokeDirectManagement(
+                    owner.account().getId(), orphan.getId()))
+            .isTrue();
+      });
     }
 
     var outcome = response.get().get(30, TimeUnit.SECONDS);
@@ -732,13 +718,12 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should let exactly one administrative removal win when two removals race")
   void shouldLetExactlyOneAdministrativeRemovalWinWhenTwoRemovalsRace() throws Exception {
     var orphan = managedOrphan();
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            profileManagerRepository.saveAndFlush(
-                ProfileManager.builder()
-                    .accountId(recipient.account().getId())
-                    .profileId(orphan.getId())
-                    .build()));
+    transactionTemplate.executeWithoutResult(_ ->
+        profileManagerRepository.saveAndFlush(
+            ProfileManager.builder()
+                .accountId(recipient.account().getId())
+                .profileId(orphan.getId())
+                .build()));
     var bearer = authTestSupport.freshAccountBearer(owner);
     var request =
         new ConcurrentGraphqlCall(
@@ -793,13 +778,12 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
                 .value("ProfileRequiresEligibleManagerError"));
 
     // With a second eligible Profile manager in the Household, relinquishing succeeds.
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            profileManagerRepository.saveAndFlush(
-                ProfileManager.builder()
-                    .accountId(secondLocalManagerId())
-                    .profileId(orphan.getId())
-                    .build()));
+    transactionTemplate.executeWithoutResult(_ ->
+        profileManagerRepository.saveAndFlush(
+            ProfileManager.builder()
+                .accountId(secondLocalManagerId())
+                .profileId(orphan.getId())
+                .build()));
     graphql(
             authTestSupport.accountBearer(owner),
             """
@@ -894,9 +878,9 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
 
   private String grantOverrideMutation(Profile profile, String accountId) {
     return """
-           mutation { administrativelyGrantProfileManager(input: {profileId: "%s", accountId: "%s",
-             reason: "support"}) { profileId userErrors { __typename } } }
-           """
+    mutation { administrativelyGrantProfileManager(input: {profileId: "%s", accountId: "%s",
+      reason: "support"}) { profileId userErrors { __typename } } }
+    """
         .formatted(profile.getId(), accountId);
   }
 
@@ -918,40 +902,39 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
       String operation, String reason, UUID actorAccountId, UUID profileId, UUID accountId) {}
 
   private void persistPendingInvitations(int count) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          for (var index = 0; index < count; index++) {
-            var profile =
-                profileRepository.save(
-                    ProfileFixture.defaultProfileBuilder()
-                        .householdId(owner.household().getId())
-                        .name("Managed orphan " + index)
-                        .build());
-            profileManagerRepository.save(
-                ProfileManager.builder()
-                    .accountId(owner.account().getId())
-                    .profileId(profile.getId())
-                    .build());
-            shareRepository.save(
-                ProfileHouseholdShare.builder()
-                    .profileId(profile.getId())
+    transactionTemplate.executeWithoutResult(_ -> {
+      for (var index = 0; index < count; index++) {
+        var profile =
+            profileRepository.save(
+                ProfileFixture.defaultProfileBuilder()
                     .householdId(owner.household().getId())
-                    .status(ProfileShareStatus.ACTIVE)
+                    .name("Managed orphan " + index)
                     .build());
-            invitationRepository.save(
-                ProfileManagerInvitation.builder()
-                    .profileId(profile.getId())
-                    .profileName(profile.getName())
-                    .inviterAccountId(owner.account().getId())
-                    .inviterDisplayName(owner.account().getDisplayName())
-                    .recipientAccountId(recipient.account().getId())
-                    .recipientEmail(recipient.account().getEmail())
-                    .expiresAt(Instant.now().plusSeconds(3600))
-                    .publicId(UUID.randomUUID().toString())
-                    .secretDigest(UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8))
-                    .build());
-          }
-        });
+        profileManagerRepository.save(
+            ProfileManager.builder()
+                .accountId(owner.account().getId())
+                .profileId(profile.getId())
+                .build());
+        shareRepository.save(
+            ProfileHouseholdShare.builder()
+                .profileId(profile.getId())
+                .householdId(owner.household().getId())
+                .status(ProfileShareStatus.ACTIVE)
+                .build());
+        invitationRepository.save(
+            ProfileManagerInvitation.builder()
+                .profileId(profile.getId())
+                .profileName(profile.getName())
+                .inviterAccountId(owner.account().getId())
+                .inviterDisplayName(owner.account().getDisplayName())
+                .recipientAccountId(recipient.account().getId())
+                .recipientEmail(recipient.account().getEmail())
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .publicId(UUID.randomUUID().toString())
+                .secretDigest(UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8))
+                .build());
+      }
+    });
   }
 
   private List<JsonNode> raceGraphql(
@@ -963,31 +946,28 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       attempts =
           List.of(first, second).stream()
-              .map(
-                  call ->
-                      executor.submit(
-                          () -> {
-                            ready.countDown();
-                            assertThat(start.await(30, TimeUnit.SECONDS)).isTrue();
-                            var response =
-                                graphql(call.bearer(), call.query())
-                                    .andExpect(status().isOk())
-                                    .andExpect(jsonPath("$.errors").doesNotExist())
-                                    .andReturn()
-                                    .getResponse()
-                                    .getContentAsString();
-                            return objectMapper.readTree(response);
-                          }))
+              .map(call ->
+                  executor.submit(() -> {
+                    ready.countDown();
+                    assertThat(start.await(30, TimeUnit.SECONDS)).isTrue();
+                    var response =
+                        graphql(call.bearer(), call.query())
+                            .andExpect(status().isOk())
+                            .andExpect(jsonPath("$.errors").doesNotExist())
+                            .andReturn()
+                            .getResponse()
+                            .getContentAsString();
+                    return objectMapper.readTree(response);
+                  }))
               .toList();
       assertThat(ready.await(30, TimeUnit.SECONDS)).isTrue();
-      transactionTemplate.executeWithoutResult(
-          _ -> {
-            acquireRaceLock(raceLock);
-            start.countDown();
-            Awaitility.await()
-                .atMost(Duration.ofSeconds(10))
-                .untilAsserted(() -> assertThat(blockedRaceRequestCount(raceLock)).isEqualTo(2));
-          });
+      transactionTemplate.executeWithoutResult(_ -> {
+        acquireRaceLock(raceLock);
+        start.countDown();
+        Awaitility.await()
+            .atMost(Duration.ofSeconds(10))
+            .untilAsserted(() -> assertThat(blockedRaceRequestCount(raceLock)).isEqualTo(2));
+      });
       return List.of(
           attempts.getFirst().get(30, TimeUnit.SECONDS),
           attempts.getLast().get(30, TimeUnit.SECONDS));
@@ -1074,26 +1054,25 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
 
   /** An unlinked Profile the owner manages, available at home. */
   private Profile managedOrphan() {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(owner.household().getId())
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(owner.account().getId())
-                  .profileId(profile.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
                   .householdId(owner.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
                   .build());
-          return profile;
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(owner.account().getId())
+              .profileId(profile.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(owner.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return profile;
+    });
   }
 
   private IssuedManagerInvitation issueManagerInvitation(Profile profile) throws Exception {
@@ -1124,9 +1103,9 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
 
   private static String acceptManagerInvitation(String code) {
     return """
-        mutation { acceptManagerInvitation(input: {code: "%s"}) {
-          invitation { status } userErrors { __typename } } }
-        """
+    mutation { acceptManagerInvitation(input: {code: "%s"}) {
+      invitation { status } userErrors { __typename } } }
+    """
         .formatted(code);
   }
 

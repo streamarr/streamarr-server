@@ -64,14 +64,13 @@ public sealed interface SessionAudioDelivery {
       var names = groupNames(source).replacements();
       return inStreamOrder.stream()
           .filter(this::isReplacementAudioTrack)
-          .map(
-              stream ->
-                  ReplacementAudioTrack.builder()
-                      .position(inStreamOrder.indexOf(stream))
-                      .name(names.get(stream.index()).name())
-                      .languageTag(RenditionLanguage.of(stream).map(RenditionLanguage::tag))
-                      .mediaEnd(source.withSessionAudioStream(stream).mediaEnd())
-                      .build())
+          .map(stream ->
+              ReplacementAudioTrack.builder()
+                  .position(inStreamOrder.indexOf(stream))
+                  .name(names.get(stream.index()).name())
+                  .languageTag(RenditionLanguage.of(stream).map(RenditionLanguage::tag))
+                  .mediaEnd(source.withSessionAudioStream(stream).mediaEnd())
+                  .build())
           .toList();
     }
 

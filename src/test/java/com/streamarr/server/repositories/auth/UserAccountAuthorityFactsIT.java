@@ -78,15 +78,14 @@ class UserAccountAuthorityFactsIT extends AbstractIntegrationTest {
     var accountId = identity.account().getId();
 
     var facts =
-        transactionTemplate.execute(
-            _ -> {
-              // Load the entity into this transaction's persistence context first ...
-              var managed = userAccountRepository.findById(accountId).orElseThrow();
-              assertThat(managed.isServerAdmin()).isTrue();
-              // ... then revoke ServerAdmin in a separate committed transaction.
-              revokeServerAdminInNewTransaction(accountId);
-              return userAccountRepository.findAuthorityFacts(accountId);
-            });
+        transactionTemplate.execute(_ -> {
+          // Load the entity into this transaction's persistence context first ...
+          var managed = userAccountRepository.findById(accountId).orElseThrow();
+          assertThat(managed.isServerAdmin()).isTrue();
+          // ... then revoke ServerAdmin in a separate committed transaction.
+          revokeServerAdminInNewTransaction(accountId);
+          return userAccountRepository.findAuthorityFacts(accountId);
+        });
 
     assertThat(facts).contains(new AccountAuthorityFacts(true, false));
   }
@@ -116,11 +115,10 @@ class UserAccountAuthorityFactsIT extends AbstractIntegrationTest {
   private void revokeServerAdminInNewTransaction(UUID accountId) {
     var separate = new TransactionTemplate(transactionTemplate.getTransactionManager());
     separate.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
-    separate.executeWithoutResult(
-        _ -> {
-          var account = userAccountRepository.findById(accountId).orElseThrow();
-          account.setServerAdmin(false);
-          userAccountRepository.saveAndFlush(account);
-        });
+    separate.executeWithoutResult(_ -> {
+      var account = userAccountRepository.findById(accountId).orElseThrow();
+      account.setServerAdmin(false);
+      userAccountRepository.saveAndFlush(account);
+    });
   }
 }

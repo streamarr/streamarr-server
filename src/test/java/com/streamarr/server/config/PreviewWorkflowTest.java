@@ -67,11 +67,10 @@ class PreviewWorkflowTest {
         .containsOnlyKeys("pull-requests")
         .containsEntry("pull-requests", "write");
     assertThat(listOfMaps(publish.get("steps")))
-        .noneMatch(
-            step -> {
-              var action = String.valueOf(step.getOrDefault("uses", ""));
-              return action.startsWith("./") || action.startsWith("actions/checkout@");
-            });
+        .noneMatch(step -> {
+          var action = String.valueOf(step.getOrDefault("uses", ""));
+          return action.startsWith("./") || action.startsWith("actions/checkout@");
+        });
   }
 
   @Test

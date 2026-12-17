@@ -26,11 +26,9 @@ public final class MediaProbeTask {
       ProbeExecution execution, ProbeTaskCompletion completion, Clock clock) {
     return Tasks.custom(NAME, ProbeTaskRequest.class)
         .onFailure(completion.failureHandler(new CappedExponentialBackoff<>(clock)))
-        .execute(
-            (instance, _) ->
-                completion.handlerFor(
-                    instance.getData(),
-                    execution.execute(instance.getData(), priorityOf(instance))));
+        .execute((instance, _) ->
+            completion.handlerFor(
+                instance.getData(), execution.execute(instance.getData(), priorityOf(instance))));
   }
 
   // A playback request stores its probe at high priority, or raises the pending probe to it. A

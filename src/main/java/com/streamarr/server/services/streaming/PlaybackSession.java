@@ -208,26 +208,25 @@ class PlaybackSession {
    * current unless another format attempt or the close replaced it meanwhile.
    */
   Settled streamSessionStarted(StreamSession session, PlayingChoice choiceWhenEncoding) {
-    return locked(
-        () -> {
-          offerWhatTheSourceHolds(session);
-          if (!pending(session.getSessionId())) {
-            return Settled.REFUSED;
-          }
+    return locked(() -> {
+      offerWhatTheSourceHolds(session);
+      if (!pending(session.getSessionId())) {
+        return Settled.REFUSED;
+      }
 
-          // Admission can lose the padding that made the switch playable. Only this pending
-          // attempt may refuse the switch and return to the earlier choice.
-          var audioSwitch =
-              startingTrackSwitchOf(session.getSessionId())
-                  .filter(change -> change.track() instanceof ChosenTrack.Audio);
-          if (session.isFinishedResume() && audioSwitch.isPresent()) {
-            var earlier = refuse(audioSwitch.get().id(), new ReplacementFailure.AudioTrackEnded());
-            return new Settled(false, earlier);
-          }
+      // Admission can lose the padding that made the switch playable. Only this pending
+      // attempt may refuse the switch and return to the earlier choice.
+      var audioSwitch =
+          startingTrackSwitchOf(session.getSessionId())
+              .filter(change -> change.track() instanceof ChosenTrack.Audio);
+      if (session.isFinishedResume() && audioSwitch.isPresent()) {
+        var earlier = refuse(audioSwitch.get().id(), new ReplacementFailure.AudioTrackEnded());
+        return new Settled(false, earlier);
+      }
 
-          adopt(session, choiceWhenEncoding);
-          return new Settled(true, continueAfterAHardwareFailureAsItStarted(session));
-        });
+      adopt(session, choiceWhenEncoding);
+      return new Settled(true, continueAfterAHardwareFailureAsItStarted(session));
+    });
   }
 
   record Settled(boolean adopted, Optional<FormatAttemptReservation> continuation) {
@@ -278,10 +277,9 @@ class PlaybackSession {
    */
   Optional<FormatAttemptReservation> softwareContinuationRefused(
       UUID streamSessionId, CreateStreamSessionRejection rejection) {
-    return locked(
-        () ->
-            reserveAfterTheFailedContinuation(
-                streamSessionId, new PlaybackSessionFailure.CreationRejected(rejection)));
+    return locked(() ->
+        reserveAfterTheFailedContinuation(
+            streamSessionId, new PlaybackSessionFailure.CreationRejected(rejection)));
   }
 
   /**
@@ -290,10 +288,9 @@ class PlaybackSession {
    * attempt (ADR 0100). Empty for any other format attempt.
    */
   Optional<FormatAttemptReservation> softwareContinuationFailedToStart(UUID streamSessionId) {
-    return locked(
-        () ->
-            reserveAfterTheFailedContinuation(
-                streamSessionId, new PlaybackSessionFailure.StartupFailed()));
+    return locked(() ->
+        reserveAfterTheFailedContinuation(
+            streamSessionId, new PlaybackSessionFailure.StartupFailed()));
   }
 
   // An 8-bit SDR encode has no range to give up, so its failed continuation ends playback. The
@@ -438,12 +435,11 @@ class PlaybackSession {
 
   /** The command that starts {@code planned} on what the playback session holds now. */
   CreateStreamSessionCommand commandFor(PlannedStreamSession planned) {
-    return locked(
-        () -> {
-          // The retired format attempt can take a report until it is destroyed, just before this.
-          forgetTheStartPositionOncePlaybackMoved();
-          return FormatAttemptPlanner.commandFor(planned, stateOf());
-        });
+    return locked(() -> {
+      // The retired format attempt can take a report until it is destroyed, just before this.
+      forgetTheStartPositionOncePlaybackMoved();
+      return FormatAttemptPlanner.commandFor(planned, stateOf());
+    });
   }
 
   // Once the player reports that playback moved from the start position in any format attempt, the
@@ -513,41 +509,38 @@ class PlaybackSession {
 
   /** The command that starts the stream session of switch {@code id} beside the current one. */
   CreateStreamSessionCommand commandBeside(TrackSwitchId id) {
-    return locked(
-        () -> {
-          // The retired format attempt can take a report until it is destroyed, just before this.
-          forgetTheStartPositionOncePlaybackMoved();
-          var trackSwitch = trackSwitches.find(id).orElseThrow();
-          return FormatAttemptPlanner.commandForATrackSwitchBeside(
-              trackSwitch.planned(), stateOf(), trackSwitch.track());
-        });
+    return locked(() -> {
+      // The retired format attempt can take a report until it is destroyed, just before this.
+      forgetTheStartPositionOncePlaybackMoved();
+      var trackSwitch = trackSwitches.find(id).orElseThrow();
+      return FormatAttemptPlanner.commandForATrackSwitchBeside(
+          trackSwitch.planned(), stateOf(), trackSwitch.track());
+    });
   }
 
   // The encode ends even when the switch returned to the earlier choice before its start, because
   // the switch's stream session replaced that encode as the current format attempt.
   FormatAttemptReservation formatAttemptOf(TrackSwitchId id) {
-    return locked(
-        () -> {
-          var trackSwitch = trackSwitches.find(id).orElseThrow();
-          return FormatAttemptReservation.builder()
-              .playback(this)
-              .retiredStreamId(trackSwitch.replacedId())
-              .next(Optional.of(trackSwitch.planned()))
-              .trackSwitch(Optional.of(id))
-              .build();
-        });
+    return locked(() -> {
+      var trackSwitch = trackSwitches.find(id).orElseThrow();
+      return FormatAttemptReservation.builder()
+          .playback(this)
+          .retiredStreamId(trackSwitch.replacedId())
+          .next(Optional.of(trackSwitch.planned()))
+          .trackSwitch(Optional.of(id))
+          .build();
+    });
   }
 
   /** The answer of switch {@code id} after its encode ended and its stream session started. */
   Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerAfterTheEncode(TrackSwitchId id) {
-    return locked(
-        () -> {
-          if (returnsToTheEarlierChoiceWithoutTheTrack(trackSwitches.find(id).orElseThrow())) {
-            return Outcome.rejected(new ReplacementFailure.TrackNotServed());
-          }
+    return locked(() -> {
+      if (returnsToTheEarlierChoiceWithoutTheTrack(trackSwitches.find(id).orElseThrow())) {
+        return Outcome.rejected(new ReplacementFailure.TrackNotServed());
+      }
 
-          return answer(id);
-        });
+      return answer(id);
+    });
   }
 
   // The answer and the snapshot that it carries come from one critical section, so a return to
@@ -572,16 +565,15 @@ class PlaybackSession {
   }
 
   OptionalInt chosenAudioFor(StreamSession session) {
-    return locked(
-        () -> {
-          if (!closed
-              && current instanceof PlaybackFormatAttempt.Ready(var playing)
-              && playing == session) {
-            return viewerChoices.audioTrackPosition();
-          }
+    return locked(() -> {
+      if (!closed
+          && current instanceof PlaybackFormatAttempt.Ready(var playing)
+          && playing == session) {
+        return viewerChoices.audioTrackPosition();
+      }
 
-          return OptionalInt.empty();
-        });
+      return OptionalInt.empty();
+    });
   }
 
   UUID id() {
@@ -605,21 +597,20 @@ class PlaybackSession {
    * stream request starts it again.
    */
   Optional<PlaybackSessionActivity> activity() {
-    return locked(
-        () -> {
-          if (closed || awaitingItsStreamSession) {
-            return Optional.empty();
-          }
+    return locked(() -> {
+      if (closed || awaitingItsStreamSession) {
+        return Optional.empty();
+      }
 
-          return Optional.of(
-              PlaybackSessionActivity.builder()
-                  .playbackSessionId(id)
-                  .authority(identity.playbackAuthority())
-                  .mediaFileId(mediaFileId)
-                  .currentFormatAttempt(current)
-                  .decision(lastDecision())
-                  .build());
-        });
+      return Optional.of(
+          PlaybackSessionActivity.builder()
+              .playbackSessionId(id)
+              .authority(identity.playbackAuthority())
+              .mediaFileId(mediaFileId)
+              .currentFormatAttempt(current)
+              .decision(lastDecision())
+              .build());
+    });
   }
 
   // A decision belongs to the current format attempt only while that attempt is ready.
@@ -687,40 +678,37 @@ class PlaybackSession {
 
   /** Closes the playback session while {@code streamSessionId} is its current format attempt's. */
   Set<UUID> closeIfCurrent(UUID streamSessionId) {
-    return locked(
-        () -> {
-          if (!current.streamSessionId().equals(streamSessionId)) {
-            return Set.of();
-          }
+    return locked(() -> {
+      if (!current.streamSessionId().equals(streamSessionId)) {
+        return Set.of();
+      }
 
-          return closeNow();
-        });
+      return closeNow();
+    });
   }
 
   /** Closes the playback session while it plays one of {@code mediaFileIds}. */
   Set<UUID> closeIfItPlaysOneOf(Set<UUID> mediaFileIds) {
-    return locked(
-        () -> {
-          if (!mediaFileIds.contains(mediaFileId)) {
-            return Set.of();
-          }
+    return locked(() -> {
+      if (!mediaFileIds.contains(mediaFileId)) {
+        return Set.of();
+      }
 
-          return closeNow();
-        });
+      return closeNow();
+    });
   }
 
   /**
    * Closes the playback session when nothing accessed it within {@code retention} of {@code now}.
    */
   Set<UUID> closeIfInactive(Instant now, Duration retention) {
-    return locked(
-        () -> {
-          if (!lastActivity().plus(retention).isBefore(now)) {
-            return Set.of();
-          }
+    return locked(() -> {
+      if (!lastActivity().plus(retention).isBefore(now)) {
+        return Set.of();
+      }
 
-          return closeNow();
-        });
+      return closeNow();
+    });
   }
 
   private Set<UUID> closeNow() {

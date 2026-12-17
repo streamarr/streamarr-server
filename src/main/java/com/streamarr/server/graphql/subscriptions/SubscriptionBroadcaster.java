@@ -39,11 +39,10 @@ public final class SubscriptionBroadcaster<T> {
    * broadcast that finds no outstanding demand overflows the operation at once.
    */
   public Flux<T> register() {
-    return delivery.register(
-        sink -> {
-          registrations.add(sink);
-          sink.onDispose(() -> registrations.remove(sink));
-        });
+    return delivery.register(sink -> {
+      registrations.add(sink);
+      sink.onDispose(() -> registrations.remove(sink));
+    });
   }
 
   /**

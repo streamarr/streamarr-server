@@ -63,10 +63,9 @@ public class PlaybackSessionChanges {
 
     playbackSessions
         .held(playbackSessionId)
-        .ifPresent(
-            held ->
-                broadcaster.broadcast(
-                    new Audience.Owner(playbackSessionId, held.owner()), new Notice.Changed()));
+        .ifPresent(held ->
+            broadcaster.broadcast(
+                new Audience.Owner(playbackSessionId, held.owner()), new Notice.Changed()));
     bridge.publish(playbackSessionId);
   }
 

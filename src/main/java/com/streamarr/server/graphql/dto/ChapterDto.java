@@ -20,11 +20,10 @@ public record ChapterDto(Double startSeconds, Double endSeconds, String title) {
   // BigDecimal rounds the exact time once, so -0.041 s reads as -0.041 rather than as the sum of
   // -1 s and 0.959 s.
   private static Double seconds(Optional<Duration> time) {
-    return time.map(
-            duration ->
-                BigDecimal.valueOf(duration.getSeconds())
-                    .add(BigDecimal.valueOf(duration.getNano(), 9))
-                    .doubleValue())
+    return time.map(duration ->
+            BigDecimal.valueOf(duration.getSeconds())
+                .add(BigDecimal.valueOf(duration.getNano(), 9))
+                .doubleValue())
         .orElse(null);
   }
 }

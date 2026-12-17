@@ -187,11 +187,10 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
     var rolledBack = BridgedIds.random();
     var committed = BridgedIds.random();
 
-    transactions.executeWithoutResult(
-        transaction -> {
-          events.publishEvent(bridged.event().apply(rolledBack));
-          transaction.setRollbackOnly();
-        });
+    transactions.executeWithoutResult(transaction -> {
+      events.publishEvent(bridged.event().apply(rolledBack));
+      transaction.setRollbackOnly();
+    });
     transactions.executeWithoutResult(_ -> events.publishEvent(bridged.event().apply(committed)));
 
     assertThat(receiptsThrough(published, bridged.message().apply(committed)))
@@ -210,17 +209,16 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
                 LibraryItemCountChanged.newBuilder().setLibraryId(UUID.randomUUID().toString()))
             .build();
 
-    transactions.executeWithoutResult(
-        _ -> {
-          TransactionSynchronizationManager.registerSynchronization(
-              new TransactionSynchronization() {
-                @Override
-                public void beforeCompletion() {
-                  nats.publish(NatsSubject.LIBRARY_EVENTS, beforeCompletion);
-                }
-              });
-          events.publishEvent(new LibraryRemovedEvent(libraryId, Set.of()));
-        });
+    transactions.executeWithoutResult(_ -> {
+      TransactionSynchronizationManager.registerSynchronization(
+          new TransactionSynchronization() {
+            @Override
+            public void beforeCompletion() {
+              nats.publish(NatsSubject.LIBRARY_EVENTS, beforeCompletion);
+            }
+          });
+      events.publishEvent(new LibraryRemovedEvent(libraryId, Set.of()));
+    });
 
     assertThat(receiptsThrough(published, libraryRemoved(libraryId))).contains(beforeCompletion);
   }

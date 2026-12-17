@@ -58,13 +58,13 @@ class RemoteProbeDeadlineIT {
                 .sourceRoot(mediaRoot)
                 .ffprobeScript(
                     """
-                for argument in "$@"; do
-                  if [[ $argument == /media/held.mkv ]]; then
-                    printf '%s' "$$" > /tmp/held-probe
-                    exec sleep 300
-                  fi
-                done
-                """)
+                    for argument in "$@"; do
+                      if [[ $argument == /media/held.mkv ]]; then
+                        printf '%s' "$$" > /tmp/held-probe
+                        exec sleep 300
+                      fi
+                    done
+                    """)
                 .build()) {
       sessions.start();
       worker.start();
@@ -86,15 +86,14 @@ class RemoteProbeDeadlineIT {
 
       await()
           .atMost(5, TimeUnit.SECONDS)
-          .untilAsserted(
-              () -> {
-                assertThat(worker.probeRunning())
-                    .as("the worker must stop the hung native probe")
-                    .isFalse();
-                assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID))
-                    .as("the worker must stay connected with its free slot")
-                    .isEqualTo(1);
-              });
+          .untilAsserted(() -> {
+            assertThat(worker.probeRunning())
+                .as("the worker must stop the hung native probe")
+                .isFalse();
+            assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID))
+                .as("the worker must stay connected with its free slot")
+                .isEqualTo(1);
+          });
 
       var outcome = service.probe(request("next.mp4"));
       assertThat(outcome)

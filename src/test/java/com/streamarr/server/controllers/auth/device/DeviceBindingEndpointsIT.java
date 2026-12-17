@@ -241,14 +241,13 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
 
     installRegistrationRevocationFailureTrigger();
     try {
-      assertThatThrownBy(
-              () ->
-                  mockMvc.perform(
-                      post("/api/auth/refresh/revoke")
-                          .contentType(MediaType.APPLICATION_JSON)
-                          .content(
-                              "{\"refreshToken\": \"%s\", \"cookieMode\": false}"
-                                  .formatted(refreshToken))))
+      assertThatThrownBy(() ->
+              mockMvc.perform(
+                  post("/api/auth/refresh/revoke")
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(
+                          "{\"refreshToken\": \"%s\", \"cookieMode\": false}"
+                              .formatted(refreshToken))))
           .isInstanceOf(ServletException.class);
     } finally {
       removeRegistrationRevocationFailureTrigger();
@@ -498,14 +497,13 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
   /** An active visit of the approver's Personal Profile into the host's Household. */
   private ProfileHouseholdShare visit(
       AuthTestSupport.TestIdentity visitor, AuthTestSupport.TestIdentity hosting) {
-    return transactionTemplate.execute(
-        _ ->
-            shareRepository.saveAndFlush(
-                ProfileHouseholdShare.builder()
-                    .profileId(visitor.account().getPersonalProfileId())
-                    .householdId(hosting.household().getId())
-                    .status(ProfileShareStatus.ACTIVE)
-                    .build()));
+    return transactionTemplate.execute(_ ->
+        shareRepository.saveAndFlush(
+            ProfileHouseholdShare.builder()
+                .profileId(visitor.account().getPersonalProfileId())
+                .householdId(hosting.household().getId())
+                .status(ProfileShareStatus.ACTIVE)
+                .build()));
   }
 
   private JsonNode issueCode(String deviceName, String esn) throws Exception {

@@ -150,12 +150,11 @@ class MediaFileFieldResolverTest {
     movie.setId(UUID.randomUUID());
     var files =
         List.of(filenames).stream()
-            .map(
-                filename -> {
-                  var file = MediaFile.builder().filename(filename).build();
-                  file.setId(UUID.randomUUID());
-                  return file;
-                })
+            .map(filename -> {
+              var file = MediaFile.builder().filename(filename).build();
+              file.setId(UUID.randomUUID());
+              return file;
+            })
             .toList();
     when(movieService.findById(movie.getId())).thenReturn(Optional.of(movie));
     when(movieService.findMediaFiles(movie.getId())).thenReturn(files);
