@@ -31,7 +31,7 @@ public class NatsMessaging implements SmartLifecycle {
   private final List<Receiver<?>> receivers = new ArrayList<>();
   private final AtomicReference<Connection> connection = new AtomicReference<>();
   private volatile boolean running;
-  private boolean subscribed;
+  private Connection subscribedConnection;
 
   public NatsMessaging(@NonNull NatsProperties properties) {
     this.url = properties.url();
@@ -55,8 +55,8 @@ public class NatsMessaging implements SmartLifecycle {
       @NonNull NatsSubject<T> subject, @NonNull Consumer<T> receiver) {
     var subscription = new Receiver<>(subject, receiver);
     receivers.add(subscription);
-    if (subscribed) {
-      subscription.open(connection.get());
+    if (subscribedConnection != null) {
+      subscription.open(subscribedConnection);
     }
   }
 
@@ -105,13 +105,14 @@ public class NatsMessaging implements SmartLifecycle {
     }
   }
 
-  // The client subscribes again by itself after each reconnect.
+  // The client subscribes again by itself after a reconnect; a start after stop opens a new
+  // connection.
   private synchronized void openSubscriptions(Connection connected) {
-    if (subscribed) {
+    if (connected == subscribedConnection) {
       return;
     }
 
-    subscribed = true;
+    subscribedConnection = connected;
     receivers.forEach(receiver -> receiver.open(connected));
   }
 

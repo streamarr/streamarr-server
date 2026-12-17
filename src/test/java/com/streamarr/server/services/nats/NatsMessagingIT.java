@@ -94,6 +94,28 @@ class NatsMessagingIT {
   }
 
   @Test
+  @DisplayName("Should receive messages when NATS messaging starts again after it stops")
+  void shouldReceiveMessagesWhenNatsMessagingStartsAgainAfterItStops() throws InterruptedException {
+    var nats = NatsServerContainer.shared();
+    var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+    var received = receiving(messaging);
+    try (var otherProcess = nats.connect()) {
+      messaging.start();
+      awaitReceiving(otherProcess, received);
+      messaging.stop();
+      messaging.start();
+      awaitReceiving(otherProcess, received);
+      var event = libraryAdded();
+
+      otherProcess.publish(LIBRARY_EVENTS, event.toByteArray());
+
+      assertThat(take(received)).isEqualTo(event);
+    } finally {
+      messaging.stop();
+    }
+  }
+
+  @Test
   @DisplayName("Should not fail the publisher when the NATS connection has closed")
   void shouldNotFailThePublisherWhenTheNatsConnectionHasClosed() throws InterruptedException {
     var nats = NatsServerContainer.shared();
