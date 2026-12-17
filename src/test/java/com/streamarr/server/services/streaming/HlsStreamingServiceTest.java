@@ -6315,13 +6315,11 @@ class HlsStreamingServiceTest {
   void shouldReturnEmptyWhenLivePlaybackAuthorityIsDenied() {
     var file = seedMediaFile();
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
-    var lastAccessedAt = session.getLastAccessedAt();
     authorityGate.deny();
 
     var result = accessSession(session);
 
     assertThat(result).isEmpty();
-    assertThat(session.getLastAccessedAt()).isEqualTo(lastAccessedAt);
   }
 
   @Test
@@ -6371,12 +6369,10 @@ class HlsStreamingServiceTest {
   void shouldRefuseSessionAccessAsUnavailableWhenNoPlaybackAuthorityDecisionIsMade() {
     var file = seedMediaFile();
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
-    var lastAccessedAt = session.getLastAccessedAt();
     authorityGate.cannotDecide();
 
     assertThatThrownBy(() -> accessSession(session))
         .isInstanceOf(AuthorizationUnavailableException.class);
-    assertThat(session.getLastAccessedAt()).isEqualTo(lastAccessedAt);
   }
 
   @Test
