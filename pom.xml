@@ -90,6 +90,7 @@
         <grpc.version>1.85.1</grpc.version>
         <db-scheduler.version>16.12.0</db-scheduler.version>
         <protobuf-maven-plugin.version>5.1.13</protobuf-maven-plugin.version>
+        <opentelemetry-proto.version>1.10.0-alpha</opentelemetry-proto.version>
     </properties>
 
     <dependencies>
@@ -322,6 +323,15 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-opentelemetry</artifactId>
+        </dependency>
+        <!-- The observability tests import these classes, and micrometer-registry-otlp 1.18 (Spring
+             Boot 4.2) no longer brings them in. Runtime, not test: micrometer-registry-otlp 1.17
+             exports metrics with them, and a test-scoped declaration would drop them from the app. -->
+        <dependency>
+            <groupId>io.opentelemetry.proto</groupId>
+            <artifactId>opentelemetry-proto</artifactId>
+            <version>${opentelemetry-proto.version}</version>
+            <scope>runtime</scope>
         </dependency>
 
         <dependency>
