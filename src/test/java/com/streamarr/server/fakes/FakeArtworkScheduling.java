@@ -137,7 +137,7 @@ public class FakeArtworkScheduling implements ArtworkScheduling {
         .handlerFor(target, outcome)
         .complete(
             ExecutionComplete.success(execution, now, now),
-            new ExecutionOperations<>(artworkTasks, SchedulerListeners.NOOP, execution));
+            new ExecutionOperations<>(artworkTasks, SchedulerListeners.NOOP, execution, () -> now));
     if (artworkTasks.removed().size() > removedBefore) {
       return Completion.REMOVED;
     }

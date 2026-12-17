@@ -102,7 +102,8 @@ class LibraryOperationTaskDefinitionTest {
   }
 
   private ExecutionOperations<UUID> operations(Execution scheduled) {
-    return new ExecutionOperations<>(libraryOperationTasks, SchedulerListeners.NOOP, scheduled);
+    return new ExecutionOperations<>(
+        libraryOperationTasks, SchedulerListeners.NOOP, scheduled, () -> NOW);
   }
 
   private Execution scheduledExecution(int consecutiveFailures) {

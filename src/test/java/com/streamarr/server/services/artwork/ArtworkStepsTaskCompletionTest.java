@@ -265,7 +265,7 @@ class ArtworkStepsTaskCompletionTest {
   }
 
   private ExecutionOperations<ArtworkTarget> operations(Execution execution) {
-    return new ExecutionOperations<>(artworkTasks, SchedulerListeners.NOOP, execution);
+    return new ExecutionOperations<>(artworkTasks, SchedulerListeners.NOOP, execution, () -> NOW);
   }
 
   private static Execution execution(int consecutiveFailures) {
