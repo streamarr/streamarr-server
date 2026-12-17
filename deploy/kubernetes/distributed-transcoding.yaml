@@ -176,6 +176,9 @@ spec:
             - name: media
               mountPath: /media
               readOnly: true
+            - name: token-signing-key
+              mountPath: /etc/streamarr/secrets
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -184,6 +187,12 @@ spec:
           persistentVolumeClaim:
             claimName: streamarr-media
             readOnly: true
+        - name: token-signing-key
+          secret:
+            secretName: streamarr-runtime
+            items:
+              - key: token-signing-key
+                path: AUTH_TOKEN_SIGNING_KEY
 ---
 apiVersion: apps/v1
 kind: Deployment

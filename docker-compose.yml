@@ -47,6 +47,7 @@ services:
       - ${STREAMARR_MEDIA_PATH:-/srv/media}:/media:ro
       - ${STREAMARR_DATA_PATH:+${STREAMARR_DATA_PATH}/}artwork:/data/artwork
       - ${STREAMARR_DATA_PATH:+${STREAMARR_DATA_PATH}/}subtitles:/data/subtitles
+      - token-signing-key:/etc/streamarr/secrets:ro
     # Compose stops a service only after the services that depend on it. Without postgres here,
     # `docker compose down` stops PostgreSQL together with the worker, and the server's shutdown
     # then waits for connections that the pool can no longer make.
@@ -56,6 +57,8 @@ services:
       prometheus:
         condition: service_started
       prepare-storage:
+        condition: service_completed_successfully
+      prepare-signing-key:
         condition: service_completed_successfully
 
   # Docker creates these volumes as root. Only change the volume roots, never host folders.
@@ -67,6 +70,29 @@ services:
     volumes:
       - artwork:/artwork
       - subtitles:/subtitles
+
+  # Creates the token signing key on first start and keeps it afterwards, so tokens stay valid
+  # when the server restarts or updates. Deleting the volume invalidates every token.
+  prepare-signing-key:
+    image: *server-image
+    network_mode: none
+    user: "0"
+    entrypoint:
+      - /bin/bash
+      - -euo
+      - pipefail
+      - -c
+      - |
+        key=/token-signing-key/AUTH_TOKEN_SIGNING_KEY
+        if [[ ! -s $$key ]]; then
+          umask 077
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+            | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A > "$$key.new"
+          chown 1002:1001 "$$key.new"
+          mv "$$key.new" "$$key"
+        fi
+    volumes:
+      - token-signing-key:/token-signing-key
 
   prometheus:
     image: prom/prometheus:v3.13.7
@@ -121,4 +147,5 @@ volumes:
   postgres-data:
   artwork:
   subtitles:
+  token-signing-key:
   prometheus-data:

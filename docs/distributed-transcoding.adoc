@@ -333,6 +333,11 @@ By default these are named volumes. The `prepare-storage` service makes the two 
 The server keeps subtitle documents for the whole library. PGS tracks contain pictures and can take a lot of space.
 If Docker's disk fills, PostgreSQL can stop accepting writes.
 
+On first start, the `prepare-signing-key` service creates the token signing key in the `token-signing-key` volume and keeps it on later starts.
+The server reads the key from `/etc/streamarr/secrets/AUTH_TOKEN_SIGNING_KEY`, so access and playback tokens stay valid across restarts and updates.
+An `AUTH_TOKEN_SIGNING_KEY` variable overrides the file.
+Deleting the volume makes every issued token invalid; the next start creates a new key.
+
 To choose another disk, set `STREAMARR_DATA_PATH=/srv/streamarr` in `.env` with an absolute path on that disk.
 Compose uses the same three names as subfolders there. PostgreSQL manages `postgres-data`.
 Prepare the other two for the server's user on the host before the first start.
@@ -343,7 +348,7 @@ sudo install -d -m 750 -o 1002 -g 1001 /srv/streamarr/artwork /srv/streamarr/sub
 ----
 
 Changing or clearing `STREAMARR_DATA_PATH` selects different storage. Move the data first.
-Segments stay in the server container's `/tmp`. Prometheus keeps its own named volume.
+Segments stay in the server container's `/tmp`. Prometheus and the token signing key keep their own named volumes.
 
 The default worker uses `network_mode: service:streamarr-server` to reach the server over loopback.
 Load the checked-in image from `worker-image.env` and set `STREAMARR_MEDIA_PATH` to the host media directory.
@@ -451,7 +456,10 @@ It requires:
 * an installed Istio sidecar control plane with the `cluster.local` trust domain
 * a `streamarr-media` PersistentVolumeClaim in the `streamarr` namespace
 * a `streamarr-data` PersistentVolumeClaim in that namespace for artwork, subtitle documents and fonts, writable by the server's group (`1000`)
-* a `streamarr-runtime` Secret in that namespace with `datasource-url`, `datasource-username`, and `datasource-password`
+* a `streamarr-runtime` Secret in that namespace with `datasource-url`, `datasource-username`, `datasource-password`, and `token-signing-key`
+
+The server mounts `token-signing-key` as its token signing key file and refuses to start without it.
+Create the value once with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A` and keep it: replacing it makes every issued token invalid.
 
 Replace the server image placeholder with a verified immutable version.
 The renderer uses the checked-in `worker-image.env` pin unless `STREAMARR_WORKER_IMAGE` overrides it.

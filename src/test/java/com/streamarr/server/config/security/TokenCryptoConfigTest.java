@@ -1,9 +1,13 @@
 package com.streamarr.server.config.security;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
 import static com.streamarr.server.support.TokenTestSupport.TEST_SIGNING_KEY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.core.env.StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
 
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.ECDSASigner;
@@ -14,22 +18,40 @@ import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.properties.AuthTokenProperties;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.auth.TokenClaims;
 import com.streamarr.server.services.auth.TokenIdentityValidator;
 import com.streamarr.server.services.auth.TokenScope;
 import com.streamarr.server.services.auth.TokenSigningKeys;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.security.spec.ECGenParameterSpec;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
@@ -88,39 +110,6 @@ class TokenCryptoConfigTest {
     var tamperedToken = tamperSignature(token);
 
     assertThatThrownBy(() -> jwtDecoder.decode(tamperedToken)).isInstanceOf(BadJwtException.class);
-  }
-
-  @Test
-  @DisplayName("Should generate ephemeral key pair when signing key blank")
-  void shouldGenerateEphemeralKeyPairWhenSigningKeyBlank() {
-    var keys = config.tokenSigningKeys(properties("", List.of()));
-
-    assertThat(keys.signingKey().getCurve()).isEqualTo(Curve.P_256);
-    assertThat(keys.signingKey().getKeyID()).isNotBlank();
-
-    var token = mint(config.jwtEncoder(keys));
-    assertThat(decoder(keys).decode(token).getSubject()).isEqualTo(accountId.toString());
-  }
-
-  @Test
-  @DisplayName("Should generate ephemeral key pair when signing key missing")
-  void shouldGenerateEphemeralKeyPairWhenSigningKeyMissing() {
-    var keys = config.tokenSigningKeys(properties(null, List.of()));
-
-    assertThat(keys.signingKey().getCurve()).isEqualTo(Curve.P_256);
-    assertThat(keys.signingKey().getKeyID()).isNotBlank();
-
-    var token = mint(config.jwtEncoder(keys));
-    assertThat(decoder(keys).decode(token).getSubject()).isEqualTo(accountId.toString());
-  }
-
-  @Test
-  @DisplayName("Should generate distinct ephemeral key pairs when key not configured")
-  void shouldGenerateDistinctEphemeralKeyPairsWhenKeyNotConfigured() {
-    var first = config.tokenSigningKeys(properties(null, List.of()));
-    var second = config.tokenSigningKeys(properties("", List.of()));
-
-    assertThat(first.signingKey().getKeyID()).isNotEqualTo(second.signingKey().getKeyID());
   }
 
   @Test
@@ -370,6 +359,138 @@ class TokenCryptoConfigTest {
 
     // A blank env entry is configuration noise, not a key: only the current key is served.
     assertThat(keys.verificationKeys().getKeys()).hasSize(1);
+  }
+
+  @Nested
+  @DisplayName("Signing key at startup")
+  class SigningKeyAtStartup {
+
+    private static final String KEY_FILE = "AUTH_TOKEN_SIGNING_KEY";
+
+    private final UUID profileId = UUID.randomUUID();
+
+    @TempDir private Path configTree;
+
+    @Test
+    @DisplayName("Should sign with the mounted key when the config tree holds the key file")
+    void shouldSignWithMountedKeyWhenConfigTreeHoldsKeyFile() throws IOException {
+      mountKeyFile(KEY_A);
+
+      server(Map.of()).run(context -> assertThat(publicKey(context)).isEqualTo(KEY_A_PUBLIC));
+    }
+
+    @Test
+    @DisplayName("Should sign with the environment key when the variable and the key file differ")
+    void shouldSignWithEnvironmentKeyWhenVariableAndKeyFileDiffer() throws IOException {
+      mountKeyFile(KEY_B);
+
+      server(Map.of("AUTH_TOKEN_SIGNING_KEY", KEY_A))
+          .run(context -> assertThat(publicKey(context)).isEqualTo(KEY_A_PUBLIC));
+    }
+
+    @Test
+    @DisplayName("Should refuse to start when no signing key is configured outside the dev profile")
+    void shouldRefuseToStartWhenNoSigningKeyIsConfiguredOutsideDevProfile() {
+      server(Map.of())
+          .run(
+              context ->
+                  assertThat(context)
+                      .hasFailed()
+                      .getFailure()
+                      .rootCause()
+                      .isInstanceOf(IllegalStateException.class)
+                      .hasMessageContaining("AUTH_TOKEN_SIGNING_KEY"));
+    }
+
+    @Test
+    @DisplayName("Should generate a signing key when the dev profile starts without one")
+    void shouldGenerateSigningKeyWhenDevProfileStartsWithoutOne() {
+      server(Map.of())
+          .withPropertyValues("spring.profiles.active=dev")
+          .run(
+              context ->
+                  assertThat(context.getBean(TokenSigningKeys.class).signingKey().getCurve())
+                      .isEqualTo(Curve.P_256));
+    }
+
+    @Test
+    @DisplayName(
+        "Should verify a playback token issued before a restart when the key file stays mounted")
+    void shouldVerifyPlaybackTokenIssuedBeforeRestartWhenKeyFileStaysMounted() throws IOException {
+      mountKeyFile(KEY_B);
+      var streamSession =
+          defaultSessionBuilder().authority(playbackAuthorityFor(profileId)).build();
+      var token = new AtomicReference<String>();
+
+      server(Map.of())
+          .run(
+              beforeRestart ->
+                  token.set(
+                      beforeRestart
+                          .getBean(PlaybackTokenIssuer.class)
+                          .issue(profileIdentity(), streamSession, Duration.ofHours(2))
+                          .value()));
+
+      server(Map.of())
+          .run(
+              afterRestart ->
+                  assertThat(
+                          afterRestart
+                              .getBean(JwtDecoder.class)
+                              .decode(token.get())
+                              .getClaimAsString(TokenClaims.STREAM_SESSION_ID))
+                      .isEqualTo(streamSession.getSessionId().toString()));
+    }
+
+    private void mountKeyFile(String key) throws IOException {
+      Files.writeString(configTree.resolve(KEY_FILE), key);
+    }
+
+    // The map stands in for the process environment, so a developer's own
+    // AUTH_TOKEN_SIGNING_KEY cannot decide which key a test signs with.
+    private ApplicationContextRunner server(Map<String, Object> environment) {
+      return new ApplicationContextRunner()
+          .withInitializer(
+              context ->
+                  context
+                      .getEnvironment()
+                      .getPropertySources()
+                      .replace(
+                          SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+                          new SystemEnvironmentPropertySource(
+                              SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, environment)))
+          .withInitializer(new ConfigDataApplicationContextInitializer())
+          .withPropertyValues("spring.config.import=configtree:" + configTree + "/")
+          .withUserConfiguration(TokenServerConfiguration.class);
+    }
+
+    private static String publicKey(AssertableApplicationContext context) throws JOSEException {
+      var signingKey = context.getBean(TokenSigningKeys.class).signingKey();
+      return Base64.getEncoder().encodeToString(signingKey.toECPublicKey().getEncoded());
+    }
+
+    private AuthenticatedIdentity profileIdentity() {
+      return AuthenticatedIdentity.builder()
+          .accountId(accountId)
+          .authSessionId(sessionId)
+          .scope(TokenScope.PROFILE)
+          .householdId(householdId)
+          .householdRole(HouseholdRole.MEMBER)
+          .contextHouseholdId(householdId)
+          .profileId(profileId)
+          .build();
+    }
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  @EnableConfigurationProperties(AuthTokenProperties.class)
+  @Import({TokenCryptoConfig.class, TokenIdentityValidator.class, PlaybackTokenIssuer.class})
+  static class TokenServerConfiguration {
+
+    @Bean
+    Clock clock() {
+      return Clock.systemUTC();
+    }
   }
 
   private String mint(JwtEncoder encoder) {

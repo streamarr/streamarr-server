@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import shlex
 import subprocess
@@ -220,6 +221,7 @@ services:
     depends_on:
       postgres: !reset null
       prometheus: !reset null
+      prepare-signing-key: !reset null
 """)
             environment = docker_environment(
                 STREAMARR_MEDIA_PATH=directory, STREAMARR_DATA_PATH="",
@@ -236,6 +238,50 @@ services:
                     cwd=REPOSITORY, env=environment, capture_output=True, text=True, timeout=90, check=False,
                 )
                 self.assertEqual(result.returncode, 0, "The isolated first write failed")
+            finally:
+                subprocess.run([*compose, "down", "--volumes"], cwd=REPOSITORY, env=environment,
+                               capture_output=True, timeout=30, check=True)
+
+    def test_compose_creates_the_signing_key_once_where_the_server_reads_it(self):
+        config_tree = re.search(r"optional:configtree:(\S+)",
+                                (REPOSITORY / "src/main/resources/application.yml").read_text()).group(1)
+        with tempfile.TemporaryDirectory(prefix="streamarr-signing-key-") as directory:
+            root = Path(directory)
+            override = root / "probe.yml"
+            override.write_text("""\
+services:
+  streamarr-server:
+    depends_on:
+      postgres: !reset null
+      prometheus: !reset null
+""")
+            # The server image adds the JVM and the application to this run image, which supplies
+            # the Bash and OpenSSL that create the key.
+            environment = docker_environment(
+                STREAMARR_MEDIA_PATH=directory, STREAMARR_DATA_PATH="",
+                STREAMARR_SERVER_IMAGE="paketobuildpacks/ubuntu-noble-run:0.0.177@sha256:"
+                                       "c78684132265317344c0813c18dd7a7b0563a23560c8e0c57b1df14009d8b35f",
+            )
+            compose = ["docker", "compose", "-p", root.name, "-f", "docker-compose.yml",
+                       "-f", str(override), "--env-file", "worker-image.env", "--env-file", ".env.example"]
+            read_key = [*compose, "run", "--rm", "-T", "--user", "1002:1001", "--entrypoint", "bash",
+                        "streamarr-server", "-euo", "pipefail", "-c",
+                        'base64 -d "$1" | openssl pkcs8 -inform DER -nocrypt | openssl pkey -noout -text'
+                        ' | grep "NIST CURVE: P-256" >/dev/null; cat "$1"',
+                        "read-key", config_tree + "AUTH_TOKEN_SIGNING_KEY"]
+            try:
+                created = subprocess.run(read_key, cwd=REPOSITORY, env=environment, capture_output=True,
+                                         text=True, timeout=90, check=False)
+                self.assertEqual(created.returncode, 0, created.stderr)
+                self.assertTrue(created.stdout, "Compose created no signing key")
+
+                rerun = subprocess.run([*compose, "run", "--rm", "-T", "prepare-signing-key"], cwd=REPOSITORY,
+                                       env=environment, capture_output=True, text=True, timeout=90, check=False)
+                self.assertEqual(rerun.returncode, 0, rerun.stderr)
+                kept = subprocess.run(read_key, cwd=REPOSITORY, env=environment, capture_output=True,
+                                      text=True, timeout=90, check=False)
+                self.assertEqual(kept.returncode, 0, kept.stderr)
+                self.assertEqual(kept.stdout, created.stdout, "A later start replaced the signing key")
             finally:
                 subprocess.run([*compose, "down", "--volumes"], cwd=REPOSITORY, env=environment,
                                capture_output=True, timeout=30, check=True)
