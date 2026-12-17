@@ -144,6 +144,42 @@ class LibraryEventListenerTest {
   }
 
   @Test
+  @DisplayName(
+      "Should count a publication failure without throwing when the added library cannot load")
+  void shouldCountPublicationFailureWithoutThrowingWhenAddedLibraryCannotLoad() {
+    var failingListener =
+        new LibraryEventListener(
+            libraryQueries(new UnavailableLibraryRepository()), broadcasters, meterRegistry);
+
+    assertThatCode(
+            () ->
+                failingListener.onLibraryAdded(
+                    new LibraryAddedEvent(UUID.randomUUID(), "file:///added")))
+        .doesNotThrowAnyException();
+
+    assertThat(
+            meterRegistry
+                .get(LibraryEventListener.PUBLICATION_FAILURES_METRIC)
+                .tag("field", "libraryAdded")
+                .counter()
+                .count())
+        .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should broadcast nothing and count no failure when the added library no longer exists")
+  void shouldBroadcastNothingAndCountNoFailureWhenAddedLibraryNoLongerExists() {
+    var delivered = collect(broadcasters.getAdditions());
+
+    listener.onLibraryAdded(new LibraryAddedEvent(UUID.randomUUID(), "file:///added"));
+
+    assertThat(delivered).isEmpty();
+    assertThat(meterRegistry.find(LibraryEventListener.PUBLICATION_FAILURES_METRIC).counters())
+        .isEmpty();
+  }
+
+  @Test
   @DisplayName("Should broadcast the removed library's id when a library is removed")
   void shouldBroadcastRemovedLibraryIdWhenLibraryIsRemoved() {
     var libraryId = UUID.randomUUID();
