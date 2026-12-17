@@ -14,7 +14,7 @@ runs:
   using: composite
   steps:
     - name: Install pack CLI
-      uses: buildpacks/github-actions/setup-pack@0f33674a6e9aaddbdce74e58983bc1812871453e # v6.2.4
+      uses: buildpacks/github-actions/setup-pack@7078125d8e32d4e192e8d06eefc2fc3a76eb16ad # v6.2.5
 
     - name: Build with pack CLI
       id: build
@@ -31,7 +31,7 @@ runs:
         # about 333 MB, which commits on use but comes out of -Xmx.
         metaspace_class_adjustment=150
         pack_args=(
-          --builder paketobuildpacks/ubuntu-noble-builder:0.0.237
+          --builder paketobuildpacks/ubuntu-noble-builder:0.0.247
           --buildpack paketo-buildpacks/java
           --buildpack paketo-buildpacks/procfile@5.15.10
           --env BP_JVM_VERSION=25
