@@ -3,7 +3,6 @@ package com.streamarr.server.graphql.transport;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
-import lombok.Builder;
 import lombok.NonNull;
 import org.springframework.graphql.server.WebGraphQlHandler;
 import org.springframework.graphql.server.webmvc.GraphQlWebSocketHandler;
@@ -36,7 +35,7 @@ class AccessBoundGraphQlWebSocketHandler extends GraphQlWebSocketHandler {
   }
 
   // A factory method, so the null checks run before the framework's constructor.
-  @Builder
+  @lombok.Builder
   private static AccessBoundGraphQlWebSocketHandler create(
       @NonNull WebGraphQlHandler graphQlHandler,
       @NonNull HttpMessageConverter<Object> jsonConverter,
