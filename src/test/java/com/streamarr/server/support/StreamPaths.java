@@ -10,7 +10,7 @@ public final class StreamPaths {
 
   private StreamPaths() {}
 
-  /** The path of one resource of the stream session, relative to the stream session's path. */
+  /** Returns the server-root path for a session-relative resource. */
   public static String resourceOf(UUID streamSessionId, String resource) {
     return STREAM_SESSION.replace("{sessionId}", streamSessionId.toString()) + "/" + resource;
   }
