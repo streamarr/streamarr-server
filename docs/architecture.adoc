@@ -408,7 +408,7 @@ ADR 0016).
 Tokens are signed with an EC P-256 key (`AUTH_TOKEN_SIGNING_KEY`, base64 PKCS#8; generate with
 `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt
 -outform DER | openssl base64 -A`). Only the media server holds the private key; verifiers need
-public keys only, chosen by the RFC 7638 thumbprint each token carries as `kid`. Rotation is two-phase so an HTTP cache
+public keys only, chosen by the RFC 7638 thumbprint each token carries as `kid`. [[token-signing-key-rotation]]Rotation is two-phase so an HTTP cache
 can never hide the incoming key: first add the new public key (base64 SPKI) to
 `AUTH_TOKEN_VERIFICATION_KEYS` and restart -- it is prepublished in JWKS while the old key
 keeps signing; then, after at least the JWKS `Cache-Control` window (5 minutes), configure the

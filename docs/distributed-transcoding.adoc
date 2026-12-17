@@ -335,8 +335,9 @@ If Docker's disk fills, PostgreSQL can stop accepting writes.
 
 On first start, the `prepare-signing-key` service creates the token signing key in the `token-signing-key` volume and keeps it on later starts.
 The server reads the key from `/etc/streamarr/secrets/AUTH_TOKEN_SIGNING_KEY`, so access and playback tokens stay valid across restarts and updates.
-An `AUTH_TOKEN_SIGNING_KEY` variable overrides the file.
+Set `AUTH_TOKEN_SIGNING_KEY` in `.env` to override the file.
 Deleting the volume makes every issued token invalid; the next start creates a new key.
+To change the key without invalidating tokens, follow the link:architecture.adoc#token-signing-key-rotation[rotation procedure] and set its `AUTH_TOKEN_SIGNING_KEY` and `AUTH_TOKEN_VERIFICATION_KEYS` values in `.env`.
 
 To choose another disk, set `STREAMARR_DATA_PATH=/srv/streamarr` in `.env` with an absolute path on that disk.
 Compose uses the same three names as subfolders there. PostgreSQL manages `postgres-data`.
@@ -459,7 +460,8 @@ It requires:
 * a `streamarr-runtime` Secret in that namespace with `datasource-url`, `datasource-username`, `datasource-password`, and `token-signing-key`
 
 The server mounts `token-signing-key` as its token signing key file and refuses to start without it.
-Create the value once with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A` and keep it: replacing it makes every issued token invalid.
+Create the value once with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A` and put the output under the Secret's `stringData`; under `data`, Kubernetes expects it base64-encoded a second time.
+Keep the value: replacing it makes every issued token invalid unless you follow the link:architecture.adoc#token-signing-key-rotation[rotation procedure].
 
 Replace the server image placeholder with a verified immutable version.
 The renderer uses the checked-in `worker-image.env` pin unless `STREAMARR_WORKER_IMAGE` overrides it.
