@@ -6,14 +6,15 @@ import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playback
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
-import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -35,10 +36,15 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Stream Request Activity Tests")
@@ -109,17 +115,17 @@ class StreamRequestActivityTest {
 
   @Test
   @DisplayName(
-      "Should keep job attempts running when the live check of a valid stream request stalls past"
-          + " the session timeout")
-  void shouldKeepJobAttemptsRunningWhenLiveCheckOfValidStreamRequestStallsPastSessionTimeout()
-      throws Exception {
+      "Should keep job attempts running when the reaper sweeps during a valid request's live check")
+  void shouldKeepJobAttemptsRunningWhenReaperSweepsDuringValidRequestsLiveCheck() throws Exception {
     var session = streamSessionLastRequestedOneSessionTimeoutAgo();
     var runningJobAttempts = worker.getRunningCount();
     stallTheNextLiveCheckOnPostgres();
 
     try (var request =
         BoundedTask.start(
-            () -> streamingService.accessSession(streamRequest(session, session.getAuthority())))) {
+            () ->
+                streamingService.accessSession(
+                    streamRequest(session, session.getAuthority().profileId())))) {
       assertThat(liveCheckWaitsOnPostgres.await(BOUND.toMillis(), TimeUnit.MILLISECONDS))
           .as("the stream request waits in the live check")
           .isTrue();
@@ -136,15 +142,49 @@ class StreamRequestActivityTest {
         .isEqualTo(runningJobAttempts);
   }
 
+  private static Stream<Arguments> liveCheckAnswersThatServeNoMedia() {
+    return Stream.of(
+        arguments(
+            named(
+                "PostgreSQL refuses connections",
+                (Consumer<FakePlaybackAuthorityGate>) FakePlaybackAuthorityGate::cannotDecide)),
+        arguments(
+            named(
+                "live authority denies the request",
+                (Consumer<FakePlaybackAuthorityGate>) FakePlaybackAuthorityGate::deny)));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("liveCheckAnswersThatServeNoMedia")
+  @DisplayName(
+      "Should keep job attempts running when a valid request's live check answers without allowing"
+          + " it")
+  void shouldKeepJobAttemptsRunningWhenValidRequestsLiveCheckAnswersWithoutAllowingIt(
+      Consumer<FakePlaybackAuthorityGate> answer) {
+    var session = streamSessionLastRequestedOneSessionTimeoutAgo();
+    var runningJobAttempts = worker.getRunningCount();
+    answer.accept(liveCheck);
+
+    catchThrowable(
+        () ->
+            streamingService.accessSession(
+                streamRequest(session, session.getAuthority().profileId())));
+    reaper.reapSessions();
+
+    assertThat(worker.getRunningCount())
+        .as("job attempts still running after the reaper's sweep")
+        .isPositive()
+        .isEqualTo(runningJobAttempts);
+  }
+
   @Test
   @DisplayName(
       "Should suspend job attempts after the session timeout when the stream request's token names"
           + " another Profile")
   void shouldSuspendJobAttemptsAfterSessionTimeoutWhenStreamRequestsTokenNamesAnotherProfile() {
     var session = streamSessionLastRequestedOneSessionTimeoutAgo();
-    var anotherProfile = defaultPlaybackAuthorityBuilder().build();
 
-    streamingService.accessSession(streamRequest(session, anotherProfile));
+    streamingService.accessSession(streamRequest(session, UUID.randomUUID()));
     reaper.reapSessions();
 
     assertThat(worker.getRunningCount())
@@ -182,17 +222,19 @@ class StreamRequestActivityTest {
     return session;
   }
 
-  // A request whose playback token verified and names the stream session and this Profile.
-  private static PlaybackRequest streamRequest(StreamSession session, PlaybackAuthority profile) {
+  // A verified playback token for the stream session, from its owner's auth session, Account and
+  // Household, naming this Profile.
+  private static PlaybackRequest streamRequest(StreamSession session, UUID profileId) {
+    var owner = session.getAuthority();
     return PlaybackRequest.builder()
         .streamSessionId(session.getSessionId())
         .identity(
             defaultIdentityBuilder()
-                .authSessionId(profile.authSessionId())
-                .accountId(profile.accountId())
-                .householdId(profile.householdId())
-                .contextHouseholdId(profile.householdId())
-                .profileId(profile.profileId())
+                .authSessionId(owner.authSessionId())
+                .accountId(owner.accountId())
+                .householdId(owner.householdId())
+                .contextHouseholdId(owner.householdId())
+                .profileId(profileId)
                 .streamSessionId(session.getSessionId())
                 .build())
         .delivery(StreamDelivery.HLS)
