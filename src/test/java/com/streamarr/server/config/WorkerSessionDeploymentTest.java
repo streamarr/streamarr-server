@@ -122,8 +122,13 @@ class WorkerSessionDeploymentTest {
             .orElseThrow()
             .path("secret");
 
-    assertThat(secret.path("items").values().stream().map(item -> item.path("path").asString()))
+    var items = secret.path("items").values();
+    var defaultMode = secret.path("defaultMode").asInt(Integer.parseInt("644", 8));
+    assertThat(items.stream().map(item -> item.path("path").asString()))
         .containsExactly("AUTH_TOKEN_SIGNING_KEY");
+    assertThat(items.stream().map(item -> item.path("mode").asInt(defaultMode)))
+        .allSatisfy(
+            mode -> assertThat(mode & Integer.parseInt("7", 8)).as("other users' access").isZero());
   }
 
   @Test
