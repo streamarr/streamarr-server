@@ -623,11 +623,10 @@ public class HlsStreamingService implements StreamingService {
       return Optional.empty();
     }
 
+    // The live check can wait on PostgreSQL past the session timeout, so the request counts first.
+    runtimeRegistry.touch(request.streamSessionId(), Instant.now());
     return switch (authorityGate.decide(identity, authority)) {
-      case ALLOWED -> {
-        runtimeRegistry.touch(request.streamSessionId(), Instant.now());
-        yield session;
-      }
+      case ALLOWED -> session;
       case DENIED -> Optional.empty();
       case UNAVAILABLE -> throw new AuthorizationUnavailableException();
     };
