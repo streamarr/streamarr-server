@@ -414,6 +414,16 @@ class TokenCryptoConfigTest {
     }
 
     @Test
+    @DisplayName("Should sign with the mounted key when the dev profile starts with a key file")
+    void shouldSignWithMountedKeyWhenDevProfileStartsWithKeyFile() throws IOException {
+      mountKeyFile(KEY_A);
+
+      server(Map.of())
+          .withPropertyValues("spring.profiles.active=dev")
+          .run(context -> assertThat(publicKey(context)).isEqualTo(KEY_A_PUBLIC));
+    }
+
+    @Test
     @DisplayName(
         "Should verify a playback token issued before a restart when the key file stays mounted")
     void shouldVerifyPlaybackTokenIssuedBeforeRestartWhenKeyFileStaysMounted() throws IOException {
