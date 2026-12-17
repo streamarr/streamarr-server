@@ -10,6 +10,7 @@ import io.nats.client.Options;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -28,7 +29,7 @@ public class NatsMessaging implements SmartLifecycle {
 
   private final String url;
   private final List<Receiver<?>> receivers = new ArrayList<>();
-  private volatile Connection connection;
+  private final AtomicReference<Connection> connection = new AtomicReference<>();
   private volatile boolean running;
   private boolean subscribed;
 
@@ -37,7 +38,7 @@ public class NatsMessaging implements SmartLifecycle {
   }
 
   public <T extends Message> void publish(@NonNull NatsSubject<T> subject, @NonNull T message) {
-    var current = connection;
+    var current = connection.get();
     if (current == null) {
       return;
     }
@@ -55,7 +56,7 @@ public class NatsMessaging implements SmartLifecycle {
     var subscription = new Receiver<>(subject, receiver);
     receivers.add(subscription);
     if (subscribed) {
-      subscription.open(connection);
+      subscription.open(connection.get());
     }
   }
 
@@ -80,7 +81,7 @@ public class NatsMessaging implements SmartLifecycle {
   @Override
   public void stop() {
     running = false;
-    close(connection);
+    close(connection.get());
   }
 
   @Override
@@ -91,7 +92,7 @@ public class NatsMessaging implements SmartLifecycle {
   // The client hands over its connection only through these events, the first of which may come
   // after stop.
   private void onConnectionEvent(Connection eventConnection, ConnectionListener.Events event) {
-    connection = eventConnection;
+    connection.set(eventConnection);
     if (!running) {
       close(eventConnection);
       return;
