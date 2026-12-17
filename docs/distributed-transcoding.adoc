@@ -335,9 +335,11 @@ If Docker's disk fills, PostgreSQL can stop accepting writes.
 
 On first start, the `prepare-signing-key` service creates the token signing key in the `token-signing-key` volume and keeps it on later starts.
 The server reads the key from `/etc/streamarr/secrets/AUTH_TOKEN_SIGNING_KEY`, so access and playback tokens stay valid across restarts and updates.
-Set `AUTH_TOKEN_SIGNING_KEY` in `.env` to override the file.
-Deleting the volume makes every issued token invalid; the next start creates a new key.
-To change the key without invalidating tokens, follow the link:architecture.adoc#token-signing-key-rotation[rotation procedure] and set its `AUTH_TOKEN_SIGNING_KEY` and `AUTH_TOKEN_VERIFICATION_KEYS` values in `.env`.
+Deleting the volume invalidates the tokens signed with its key unless `AUTH_TOKEN_VERIFICATION_KEYS` lists its public key; the next start creates a new key.
+`AUTH_TOKEN_SIGNING_KEY` in `.env` overrides the file.
+Run `chmod 600 .env` before putting a private key there: a copy of `.env.example` is usually readable by every local user.
+To change the key without invalidating tokens, follow the link:architecture.adoc#token-signing-key-rotation[rotation procedure] with its `AUTH_TOKEN_SIGNING_KEY` and `AUTH_TOKEN_VERIFICATION_KEYS` values in `.env`.
+After each edit, run `docker compose --env-file worker-image.env --env-file .env up -d`; `docker compose restart` keeps the old values.
 
 To choose another disk, set `STREAMARR_DATA_PATH=/srv/streamarr` in `.env` with an absolute path on that disk.
 Compose uses the same three names as subfolders there. PostgreSQL manages `postgres-data`.

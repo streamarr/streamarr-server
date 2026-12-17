@@ -74,7 +74,7 @@ services:
       - subtitles:/subtitles
 
   # Creates the token signing key on first start and keeps it afterwards, so tokens stay valid
-  # when the server restarts or updates. Deleting the volume invalidates every token.
+  # when the server restarts or updates. Deleting the volume invalidates the tokens its key signed.
   prepare-signing-key:
     image: *server-image
     network_mode: none
