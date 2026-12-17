@@ -102,7 +102,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Seed Maven dependencies
-        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@e59b132c5dca9d3e6b7c65709ec0be8a32d568cd # main
+        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
         with:
           seed: 'true'
           seed-test: FilepathCodecTest
@@ -132,7 +132,7 @@ jobs:
         run: bash .github/actions/require-worker-image.sh
 
       - name: Set up JDK 25
-        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@e59b132c5dca9d3e6b7c65709ec0be8a32d568cd # main
+        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
 
       # The Prometheus Compose test checks that the Compose file's Prometheus stores the server's
       # export. Main always runs it. Other builds leave it out when their changes touch none of its
@@ -211,7 +211,7 @@ jobs:
         run: bash .github/actions/require-worker-image.sh
 
       - name: Set up JDK 25
-        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@e59b132c5dca9d3e6b7c65709ec0be8a32d568cd # main
+        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
 
       # These real-worker tests prove playback continuity across producer replacement.
       - name: Run HLS smoke tests
@@ -231,7 +231,7 @@ jobs:
 
       - name: Set up JDK 25
         id: maven
-        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@e59b132c5dca9d3e6b7c65709ec0be8a32d568cd # main
+        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
 
       - name: Download test results
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -311,7 +311,7 @@ jobs:
         run: bash .github/actions/require-worker-image.sh
 
       - name: Set up JDK 25
-        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@e59b132c5dca9d3e6b7c65709ec0be8a32d568cd # main
+        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
         with:
           seed: ${{ matrix.architecture == 'arm64' }}
           seed-test: FilepathCodecTest
@@ -355,7 +355,7 @@ jobs:
     name: Publish multi-architecture snapshot image
     needs: [ changes, build, package_image ]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    uses: streamarr/streamarr-workflows/.github/workflows/publish-image.yml@4f248f00cffecd547583dc70a0abab492775eecf # main
+    uses: streamarr/streamarr-workflows/.github/workflows/publish-image.yml@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
     with:
       image-repository: streamarr/streamarr-server
       source-revision: ${{ github.sha }}
@@ -374,7 +374,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Verify required checks
-        uses: streamarr/streamarr-workflows/.github/actions/require-jobs@76cd4dd76bce93283d0ccb7ba08429248b6f18f1 # main
+        uses: streamarr/streamarr-workflows/.github/actions/require-jobs@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
         with:
           jobs: ${{ toJSON(needs) }}
           allowed-skips: ${{ needs.changes.outputs.packaging == 'false' && 'package_image' || '' }}
