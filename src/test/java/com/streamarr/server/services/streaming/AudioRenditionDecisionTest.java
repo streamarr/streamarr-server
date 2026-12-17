@@ -2,6 +2,8 @@ package com.streamarr.server.services.streaming;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
 import static com.streamarr.server.services.streaming.AudioSessionRig.SEVEN_ONE;
 import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
 import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
@@ -18,11 +20,13 @@ import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.ChannelLayout;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.properties.StreamingProperties;
@@ -51,6 +55,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 @DisplayName("Audio Rendition Decision Tests")
 class AudioRenditionDecisionTest {
 
+  private static final ExecutionTargetId NVENC_WORKER = new ExecutionTargetId("nvenc-worker");
+  private static final ExecutionTargetId RENDITIONS_WORKER =
+      new ExecutionTargetId("renditions-worker");
   private static final TrackLayout MONO = new TrackLayout("mono", 1);
   private static final TrackLayout FOUR_POINT_ZERO = new TrackLayout("4.0", 4);
   private static final TrackLayout QUAD = new TrackLayout("quad", 4);
@@ -108,6 +115,51 @@ class AudioRenditionDecisionTest {
 
     assertThat(session.getTranscodeDecision().audioDelivery())
         .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
+  }
+
+  // A worker that lists no audio renditions refuses the session's jobs, so every variant runs the
+  // encoder of a worker that delivers them (#1211).
+  @Test
+  @DisplayName(
+      "Should choose the encoder of a worker that delivers audio renditions for every variant when a"
+          + " hardware worker that delivers none is free first")
+  void
+      shouldChooseTheEncoderOfAWorkerThatDeliversAudioRenditionsWhenAHardwareWorkerThatDeliversNoneIsFreeFirst() {
+    useAHardwareWorkerWithoutAudioRenditionsBeforeALibx264WorkerWithThem();
+
+    var session = rig.createSession(encodedRenditionsSession());
+
+    assertThat(session.getTranscodeDecision().audioRenditionStreamIndexes()).containsExactly(1, 2);
+    assertThat(session.getVariantEncoders().values())
+        .isNotEmpty()
+        .extracting(VariantEncoder::encoder)
+        .containsOnly(libx264());
+    assertThat(
+            rig.transcodeExecutor()
+                .runningExecutionTarget(
+                    session.getSessionId(), session.getVariants().getFirst().label()))
+        .contains(RENDITIONS_WORKER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should choose the encoder of a busy worker that delivers audio renditions when a resume"
+          + " past the media end starts no job and only a hardware worker that delivers none is"
+          + " free")
+  void
+      shouldChooseTheEncoderOfABusyWorkerThatDeliversAudioRenditionsWhenAResumePastTheEndStartsNoJob() {
+    useAHardwareWorkerWithoutAudioRenditionsBeforeALibx264WorkerWithThem();
+    rig.transcodeExecutor().limitJobSlots(RENDITIONS_WORKER, 0);
+
+    var session =
+        rig.createSession(
+            encodedRenditionsSession().startPosition(Optional.of(Duration.ofDays(1))));
+
+    assertThat(session.getVariantEncoders().values())
+        .isNotEmpty()
+        .extracting(VariantEncoder::encoder)
+        .containsOnly(libx264());
+    assertThat(rig.transcodeExecutor().getStartedRequests()).isEmpty();
   }
 
   @Test
@@ -1375,6 +1427,20 @@ class AudioRenditionDecisionTest {
 
   private static MediaProbe.MediaProbeBuilder endingAt(Duration duration) {
     return defaultProbeBuilder().duration(duration);
+  }
+
+  private void useAHardwareWorkerWithoutAudioRenditionsBeforeALibx264WorkerWithThem() {
+    var executor = rig.transcodeExecutor();
+    executor.setTargetEncoders(NVENC_WORKER, List.of(h264Nvenc()));
+    executor.setTargetEncoders(RENDITIONS_WORKER, List.of(libx264()));
+    executor.setExecutionTargets(List.of(NVENC_WORKER, RENDITIONS_WORKER));
+    executor.refuseAudioRenditions(NVENC_WORKER);
+  }
+
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder encodedRenditionsSession() {
+    return sessionWith(english("aac", STEREO).isDefault(true), track("fre", "aac", STEREO))
+        .declaration(declaring())
+        .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY);
   }
 
   private static StreamInfo.StreamInfoBuilder track(

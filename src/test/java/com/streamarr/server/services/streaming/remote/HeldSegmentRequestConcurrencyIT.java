@@ -635,6 +635,11 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
+    public EncoderInventory encoders(EncoderInventory.Scope scope, TranscodeDecision decision) {
+      return delegate.encoders(scope, decision);
+    }
+
+    @Override
     public List<WorkerVideoCopySupport> videoCopySupportByWorker() {
       return delegate.videoCopySupportByWorker();
     }

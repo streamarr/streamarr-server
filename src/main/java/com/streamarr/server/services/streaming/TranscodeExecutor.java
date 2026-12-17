@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -104,6 +105,12 @@ public interface TranscodeExecutor {
    * workers. FREE_NOW includes only workers with a free encode slot. Neither read reserves a slot.
    */
   EncoderInventory encoders(EncoderInventory.Scope scope);
+
+  /**
+   * The {@link #encoders(EncoderInventory.Scope)} read on only the workers that could run the
+   * decision's job attempt apart from its encoder pin, such as one that delivers its audio.
+   */
+  EncoderInventory encoders(EncoderInventory.Scope scope, TranscodeDecision decision);
 
   /**
    * Each connected, source-accessible worker, busy or not, with the codec families it encodes with

@@ -86,6 +86,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private volatile int jobSlots = TranscodeExecutor.UNBOUNDED_SLOTS;
   private final Map<ExecutionTargetId, Integer> jobSlotsByTarget = new ConcurrentHashMap<>();
   private final Map<ExecutionTargetId, Integer> copiesByTarget = new ConcurrentHashMap<>();
+  private final Set<ExecutionTargetId> targetsWithoutAudioRenditions =
+      ConcurrentHashMap.newKeySet();
   private final Map<UUID, RefusedCopyStart> refusedCopyStarts = new ConcurrentHashMap<>();
   private final Map<String, Integer> encodeSlotsByVideoCodecFamily =
       new ConcurrentHashMap<>(unboundedEncodeSlots(Set.of("h264", "hevc", "av1")));
@@ -692,7 +694,20 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     encodableVideoCodecFamiliesByTarget.put(target, Set.copyOf(families));
   }
 
+  /**
+   * The target lists no audio renditions, as a worker from before ADR 0043, and refuses a job that
+   * delivers them (#1025).
+   */
+  public void refuseAudioRenditions(ExecutionTargetId target) {
+    targetsWithoutAudioRenditions.add(target);
+  }
+
   private boolean canRun(ExecutionTargetId target, TranscodeDecision decision) {
+    if (!decision.audioRenditionStreamIndexes().isEmpty()
+        && targetsWithoutAudioRenditions.contains(target)) {
+      return false;
+    }
+
     var families = encodableVideoCodecFamiliesByTarget.get(target);
     return !encodesVideo(decision)
         || (families == null || families.contains(decision.videoCodecFamily()))
@@ -772,18 +787,30 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public EncoderInventory encoders(EncoderInventory.Scope scope) {
+    return encoders(scope, _ -> true);
+  }
+
+  // A family that no target lists still counts its implicit encoder.
+  @Override
+  public EncoderInventory encoders(EncoderInventory.Scope scope, TranscodeDecision decision) {
+    return encoders(scope, target -> canRun(target, decision));
+  }
+
+  private EncoderInventory encoders(
+      EncoderInventory.Scope scope, Predicate<ExecutionTargetId> runsTheJob) {
     var verified = scope == EncoderInventory.Scope.VERIFIED;
     Predicate<ExecutionTargetId> included = target -> verified || freeJobSlotsOn(target) > 0;
     var families = verified ? verifiedVideoCodecFamilies() : familiesWithFreeSlots();
+    var implicit = new LinkedHashSet<>(families);
+    advertisedEncoders(encodersByTarget, included)
+        .forEach(encoder -> implicit.remove(encoder.backend().codecFamily()));
     var advertised =
-        advertisedEncoders(encodersByTarget, included).stream()
+        advertisedEncoders(encodersByTarget, included.and(runsTheJob)).stream()
             .filter(encoder -> families.contains(encoder.backend().codecFamily()))
             .toList();
-    var implicit = new LinkedHashSet<>(families);
-    advertised.forEach(encoder -> implicit.remove(encoder.backend().codecFamily()));
     return new EncoderInventory(
         Stream.concat(advertised.stream(), implicit.stream().map(this::encoderForFamily)).toList(),
-        advertisedEncoders(softwareEncodersByTarget, included));
+        advertisedEncoders(softwareEncodersByTarget, included.and(runsTheJob)));
   }
 
   // A test may specify just the slots for a family without naming a target or any features.

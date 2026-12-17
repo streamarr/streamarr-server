@@ -277,8 +277,9 @@ public class HlsStreamingService implements StreamingService {
     return Outcome.accepted(session);
   }
 
-  // Every variant of an encode's ladder runs the encoder that a new variant would run now: a free
-  // worker's first, else one that the decision read. The setting gives the preset (ADR 0098).
+  // Every ladder variant runs the encoder a new variant would run now on a worker that can run the
+  // session: a free worker's first, then a busy one's, else one the decision read. The setting
+  // gives the preset (ADR 0098).
   private Optional<Map<String, VariantEncoder>> chooseVariantEncoders(
       TranscodeDecisionRequest request, TranscodeDecision decision, List<QualityVariant> variants) {
     if (variants.isEmpty()) {
@@ -287,8 +288,9 @@ public class HlsStreamingService implements StreamingService {
 
     var preset = serverSettings.resolveEncoderPreset(decision.videoCodecFamily());
     return transcodeExecutor
-        .encoders(FREE_NOW)
+        .encoders(FREE_NOW, decision)
         .preferredFor(decision)
+        .or(() -> transcodeExecutor.encoders(VERIFIED, decision).preferredFor(decision))
         .or(() -> EncoderInventory.preferredAmong(request.verifiedVideoEncoders(), decision))
         .map(encoder -> new VariantEncoder(encoder, preset))
         .map(

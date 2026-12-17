@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote.variant;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -142,6 +143,12 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   @Override
   public EncoderInventory encoders(@NonNull EncoderInventory.Scope scope) {
     return sessions.encoders(sourceNamespaceId, scope);
+  }
+
+  @Override
+  public EncoderInventory encoders(
+      @NonNull EncoderInventory.Scope scope, @NonNull TranscodeDecision decision) {
+    return sessions.encoders(sourceNamespaceId, scope, RemoteVariantJobMapper.decision(decision));
   }
 
   @Override

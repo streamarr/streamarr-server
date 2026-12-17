@@ -111,7 +111,7 @@ final class LoopbackWorker implements AutoCloseable {
       return register(channel, registration(workerId, DEFAULT_AVAILABLE_SLOTS, encoders));
     }
 
-    /** A worker without encoders that lists the copy support's rewrites and copy features. */
+    /** A worker that lists these capabilities, such as copy support, encoders or audio features. */
     LoopbackWorker register(
         ManagedChannel channel, UUID workerId, WorkerCapabilities.Builder copySupport)
         throws InterruptedException {

@@ -151,9 +151,22 @@ final class WorkerPlacement {
   }
 
   EncoderInventory encoders(UUID sourceNamespaceId, @NonNull EncoderInventory.Scope scope) {
+    return encoders(connectionsFor(sourceNamespaceId), scope);
+  }
+
+  // Only a worker that could run the decision's job attempt, whatever its pin, counts.
+  EncoderInventory encoders(
+      UUID sourceNamespaceId,
+      @NonNull EncoderInventory.Scope scope,
+      @NonNull TranscodeDecision decision) {
+    return encoders(eligibleConnections(sourceNamespaceId, decision, Optional.empty()), scope);
+  }
+
+  private static EncoderInventory encoders(
+      Stream<WorkerConnection> connections, EncoderInventory.Scope scope) {
     var advertised = new ArrayList<WorkerVerifiedEncoder>();
     var software = new ArrayList<WorkerVerifiedEncoder>();
-    connectionsFor(sourceNamespaceId)
+    connections
         .filter(
             connection ->
                 scope == EncoderInventory.Scope.VERIFIED || connection.availableSlots() > 0)
