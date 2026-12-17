@@ -327,7 +327,7 @@ Replacing the server deletes any artwork, subtitle documents and fonts in its `/
 If PostgreSQL used an anonymous volume, the new container starts with an empty database unless you migrate it.
 ====
 
-Compose keeps the database in `postgres-data`, artwork in `artwork`, and extracted subtitle documents and fonts in `subtitles`.
+Compose keeps the database in `postgres-data`, the JetStream messages of NATS in `nats-data`, artwork in `artwork`, and extracted subtitle documents and fonts in `subtitles`.
 By default these are named volumes. The `prepare-storage` service makes the two server volumes writable on startup.
 `docker compose down` keeps these volumes. `docker compose down -v` deletes them.
 The server keeps subtitle documents for the whole library. PGS tracks contain pictures and can take a lot of space.
@@ -342,7 +342,7 @@ To change the key without invalidating tokens, follow the link:architecture.adoc
 After each edit, run `docker compose --env-file worker-image.env --env-file .env up -d`; `docker compose restart` keeps the old values.
 
 To choose another disk, set `STREAMARR_DATA_PATH=/srv/streamarr` in `.env` with an absolute path on that disk.
-Compose uses the same three names as subfolders there. PostgreSQL manages `postgres-data`.
+Compose uses the same four names as subfolders there. PostgreSQL manages `postgres-data`, and NATS manages `nats-data`.
 Prepare the other two for the server's user on the host before the first start.
 
 [source,bash]
@@ -371,6 +371,12 @@ STREAMARR_MEDIA_PATH=/absolute/path/to/media docker compose \
 The worker uses its own Spring Boot image and normal entrypoint.
 The server image contains neither the worker application nor FFmpeg.
 To encode on an NVIDIA GPU, see <<_gpu_encoding>>.
+
+Compose also runs NATS, which carries events between Streamarr processes.
+Compose sets `NATS_URL` on the server, so a ServerAdmin sets nothing.
+Compose does not publish the NATS port, so only containers on the Compose network reach NATS.
+The server starts and serves without NATS and connects whenever NATS becomes available.
+During a NATS outage, the server still delivers its own events to its subscribers.
 
 Compose also runs Prometheus, which stores the server's metrics.
 Every 10 seconds, the server's Micrometer meter registry sends every meter to the OTLP receiver of Prometheus.

@@ -239,6 +239,15 @@ removeLibrary()
 
 Side effects triggered by transactional operations use `@TransactionalEventListener(AFTER_COMMIT)` to ensure they only execute after a successful commit. Non-transactional publishers use `@EventListener` for synchronous, same-thread delivery.
 
+Spring application events reach only listeners in the same server instance.
+When `NATS_URL` names a NATS server, a bridge publishes each committed library event to the `streamarr.library.events` subject after the commit.
+The message carries the identifiers of the change and the publishing server instance's random identifier.
+Each server instance skips its own messages and hands the others to the same subscription listeners that handle its local events, which read current state from PostgreSQL.
+A server instance still delivers its own events directly to its subscribers, also while NATS is unavailable.
+Only `services.nats` uses the NATS client, and it accepts and returns only protobuf messages (`ArchitectureTest`).
+Without `NATS_URL`, the server instance runs alone and exchanges no events.
+See https://github.com/streamarr/streamarr-adr/blob/main/adr/0120-streamarr-processes-exchange-protobuf-messages-through-nats-and-playback-never-depends-on-nats.adoc[ADR 0120].
+
 See https://github.com/streamarr/streamarr-adr/blob/main/adr/0010-spring-application-events.adoc[ADR 0010] for full rationale.
 
 == Streaming Pipeline

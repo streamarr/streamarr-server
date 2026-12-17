@@ -11,7 +11,7 @@ import org.yaml.snakeyaml.Yaml;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-final class ComposeFile {
+public final class ComposeFile {
 
   private static final Pattern VARIABLE_WITH_DEFAULT = Pattern.compile("\\$\\{([^:}]+):-([^}]*)}");
 
@@ -32,7 +32,7 @@ final class ComposeFile {
             });
   }
 
-  static JsonNode service(String name) {
+  public static JsonNode service(String name) {
     return read().path("services").path(name);
   }
 

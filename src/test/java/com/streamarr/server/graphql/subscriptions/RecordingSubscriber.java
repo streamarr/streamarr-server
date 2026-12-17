@@ -58,6 +58,10 @@ public final class RecordingSubscriber<T> extends BaseSubscriber<T> {
     }
   }
 
+  public boolean hasValues() {
+    return !values.isEmpty();
+  }
+
   public List<String> deliveryThreads() {
     return List.copyOf(deliveryThreads);
   }

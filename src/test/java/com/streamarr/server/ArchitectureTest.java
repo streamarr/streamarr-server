@@ -107,6 +107,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
 import com.tngtech.archunit.library.dependencies.Slices;
 import io.grpc.ManagedChannel;
+import io.nats.client.Connection;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.MappedSuperclass;
@@ -571,6 +572,29 @@ class ArchitectureTest {
           .dependOnClassesThat()
           .resideInAPackage("com.netflix.concurrency.limits..")
           .as("Only services.concurrency may use Netflix concurrency-limits");
+
+  // The server's NATS code accepts and returns only protobuf messages (ADR 0120).
+  @ArchTest
+  static final ArchRule onlyTheNatsPackageMayUseTheNatsClient =
+      noClasses()
+          .that()
+          .resideOutsideOfPackage("..services.nats..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAPackage("io.nats..")
+          .as("Only services.nats may use the NATS client");
+
+  @Test
+  @DisplayName("Should reject a NATS client dependency when code outside the NATS package uses one")
+  void shouldRejectANatsClientDependencyWhenCodeOutsideTheNatsPackageUsesOne() {
+    var outsideNatsPackage = new ClassFileImporter().importClasses(NatsClientDependency.class);
+
+    assertThatThrownBy(() -> onlyTheNatsPackageMayUseTheNatsClient.check(outsideNatsPackage))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining(Connection.class.getName());
+  }
+
+  private record NatsClientDependency(Connection connection) {}
 
   // Read models are named *Details (AccountInvitationDetails, SeasonDetails): they describe the
   // data a client shapes, not a rendered screen.

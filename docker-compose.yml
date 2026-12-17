@@ -45,6 +45,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://prometheus:9090/api/v1/otlp
       AUTH_TOKEN_SIGNING_KEY:
       AUTH_TOKEN_VERIFICATION_KEYS:
+      NATS_URL: nats://nats:4222
     volumes:
       - ${STREAMARR_MEDIA_PATH:-/srv/media}:/media:ro
       - ${STREAMARR_DATA_PATH:+${STREAMARR_DATA_PATH}/}artwork:/data/artwork
@@ -56,12 +57,23 @@ services:
     depends_on:
       postgres:
         condition: service_started
+      nats:
+        condition: service_started
       prometheus:
         condition: service_started
       prepare-storage:
         condition: service_completed_successfully
       prepare-signing-key:
         condition: service_completed_successfully
+
+  # NATS carries events between Streamarr processes, and JetStream keeps its messages on the
+  # volume. Only containers on the Compose network reach NATS, so its port stays off the host.
+  nats:
+    image: nats:2.15.4-alpine
+    restart: always
+    command: ["--jetstream", "--store_dir=/data"]
+    volumes:
+      - ${STREAMARR_DATA_PATH:+${STREAMARR_DATA_PATH}/}nats-data:/data
 
   # Docker creates these volumes as root. Only change the volume roots, never host folders.
   prepare-storage:
@@ -147,6 +159,7 @@ services:
 
 volumes:
   postgres-data:
+  nats-data:
   artwork:
   subtitles:
   token-signing-key:
