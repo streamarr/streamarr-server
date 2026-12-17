@@ -108,6 +108,89 @@ class PackBuildActionTest {
     assertThat(directory.resolve("outputs")).doesNotExist();
   }
 
+  @Test
+  @DisplayName("Should keep the runner's Docker settings when switching to the classic image store")
+  void shouldKeepTheRunnersDockerSettingsWhenSwitchingToTheClassicImageStore() throws Exception {
+    Files.createDirectories(daemonConfig().getParent());
+    Files.writeString(
+        daemonConfig(),
+        """
+        {"exec-opts": ["native.cgroupdriver=cgroupfs"], "features": {"buildkit": true}}
+        """);
+
+    var result = run(useClassicImageStore());
+
+    assertThat(result.exitCode()).as(result.output()).isZero();
+    Map<String, Object> settings = new Yaml().load(Files.readString(daemonConfig()));
+    assertThat(settings)
+        .containsOnly(
+            Map.entry("exec-opts", List.of("native.cgroupdriver=cgroupfs")),
+            Map.entry("features", Map.of("buildkit", true, "containerd-snapshotter", false)));
+    assertThat(Files.readAllLines(directory.resolve("systemctl-calls")))
+        .containsExactly("restart docker");
+  }
+
+  @Test
+  @DisplayName("Should configure the classic image store when the runner has no Docker settings")
+  void shouldConfigureTheClassicImageStoreWhenTheRunnerHasNoDockerSettings() throws Exception {
+    var result = run(useClassicImageStore());
+
+    assertThat(result.exitCode()).as(result.output()).isZero();
+    Map<String, Object> settings = new Yaml().load(Files.readString(daemonConfig()));
+    assertThat(settings)
+        .containsOnly(Map.entry("features", Map.of("containerd-snapshotter", false)));
+  }
+
+  @Test
+  @DisplayName("Should fail when Docker still stores images in containerd after restarting")
+  void shouldFailWhenDockerStillStoresImagesInContainerdAfterRestarting() throws Exception {
+    var command = useClassicImageStore();
+    command.environment().put("DOCKER_IGNORES_CONFIG", "true");
+
+    var result = run(command);
+
+    assertThat(result.exitCode()).as(result.output()).isNotZero();
+  }
+
+  // A fake Docker that reports the containerd image store until a restart finds the classic store
+  // configured, unless DOCKER_IGNORES_CONFIG makes it keep containerd.
+  private ProcessBuilder useClassicImageStore() throws Exception {
+    stub("sudo", "exec \"$@\"\n");
+    stub(
+        "systemctl",
+        """
+        printf '%s\\n' "$*" >> systemctl-calls
+        [ "${DOCKER_IGNORES_CONFIG:-false}" = false ] || exit 0
+        if jq -e '.features["containerd-snapshotter"] == false' "$DAEMON_CONFIG" >/dev/null; then
+          printf '[["Backing Filesystem","extfs"]]' > driver-status
+        fi
+        """);
+    stub(
+        "docker",
+        """
+        case "$*" in
+          *DriverStatus*) cat driver-status ;;
+          *) echo 'Docker 29.4.2 stores images with overlay2' ;;
+        esac
+        """);
+    Files.writeString(
+        directory.resolve("driver-status"), "[[\"driver-type\",\"io.containerd.snapshotter.v1\"]]");
+    var command =
+        new ProcessBuilder(
+            Path.of(".github/actions/pack-build/use-classic-image-store.sh")
+                .toAbsolutePath()
+                .toString(),
+            daemonConfig().toString());
+    command.directory(directory.toFile());
+    command.environment().put("PATH", directory + ":" + System.getenv("PATH"));
+    command.environment().put("DAEMON_CONFIG", daemonConfig().toString());
+    return command;
+  }
+
+  private Path daemonConfig() {
+    return directory.resolve("etc/docker/daemon.json");
+  }
+
   private Path mountedCache() throws Exception {
     var arguments = Files.readAllLines(directory.resolve("pack-arguments"));
     assertThat(arguments).containsOnlyOnce("--volume");
