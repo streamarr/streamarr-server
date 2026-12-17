@@ -43,6 +43,8 @@ services:
       MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"
       MANAGEMENT_OTLP_METRICS_EXPORT_STEP: 10s
       OTEL_EXPORTER_OTLP_ENDPOINT: http://prometheus:9090/api/v1/otlp
+      AUTH_TOKEN_SIGNING_KEY:
+      AUTH_TOKEN_VERIFICATION_KEYS:
     volumes:
       - ${STREAMARR_MEDIA_PATH:-/srv/media}:/media:ro
       - ${STREAMARR_DATA_PATH:+${STREAMARR_DATA_PATH}/}artwork:/data/artwork
@@ -84,7 +86,7 @@ services:
       - -c
       - |
         key=/token-signing-key/AUTH_TOKEN_SIGNING_KEY
-        if [[ ! -s $$key ]]; then
+        if [[ ! -e $$key ]]; then
           umask 077
           openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
             | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A > "$$key.new"
