@@ -67,7 +67,7 @@ class BufPublicationWorkflowTest {
     assertThat(xpath.evaluate("/project/dependencies/dependency/groupId", project))
         .isEqualTo("build.buf.gen");
     assertThat(xpath.evaluate("/project/dependencies/dependency/artifactId", project))
-        .isEqualTo("streamarr-org_transcode_grpc_java");
+        .isEqualTo("streamarr-org_contracts_grpc_java");
     assertThat(xpath.evaluate("/project/dependencies/dependency/version", project))
         .isEqualTo("${buf.sdk.version}");
     assertThat(xpath.evaluate("/project/repositories/repository/url", project))
@@ -88,7 +88,7 @@ class BufPublicationWorkflowTest {
               "modules",
               List.of(
                   Map.of(
-                      "path", "src/main/protobuf", "name", "buf.build/streamarr-org/transcode")));
+                      "path", "src/main/protobuf", "name", "buf.build/streamarr-org/contracts")));
     }
   }
 

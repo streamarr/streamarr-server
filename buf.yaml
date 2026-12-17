@@ -1,7 +1,7 @@
 version: v2
 modules:
   - path: src/main/protobuf
-    name: buf.build/streamarr-org/transcode
+    name: buf.build/streamarr-org/contracts
 lint:
   use:
     - STANDARD
