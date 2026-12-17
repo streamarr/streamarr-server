@@ -51,14 +51,11 @@ class VariantJobRequestsTest {
         defaultLadderSessionBuilder()
             .mediaProbe(probe)
             .fixedMediaEnd(Optional.of(Duration.ofSeconds(13)))
-            .variantEncoders(Map.of("480p", new VariantEncoder(libx264(), EncoderPreset.FAST)))
             .build();
 
     var job = requests.create(session, "480p", 1);
 
     assertThat(job.startSequenceNumber()).isOne();
-    assertThat(job.pinnedEncoder()).contains(libx264());
-    assertThat(job.encoderPreset()).contains(EncoderPreset.FAST);
     assertThat(job.keyframeSeekPosition()).contains(Duration.ofSeconds(4));
     assertThat(job.readFromLastKeyframePresentingAtOrBefore()).contains(Duration.ofMillis(5500));
     assertThat(job.videoEnd()).contains(Duration.ofSeconds(5));
@@ -145,8 +142,6 @@ class VariantJobRequestsTest {
     assertThat(job.height()).isEqualTo(1920);
     assertThat(job.bitrate()).isEqualTo(5_000_000L);
     assertThat(job.outputFrameRate()).isEmpty();
-    assertThat(job.pinnedEncoder()).isEmpty();
-    assertThat(job.encoderPreset()).isEmpty();
     assertThat(job.keyframeSeekPosition()).contains(Duration.ofSeconds(6));
     assertThat(job.readFromLastKeyframePresentingAtOrBefore()).isEmpty();
     assertThat(job.exactSegmentStarts())

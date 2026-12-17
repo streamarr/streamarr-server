@@ -6,7 +6,6 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
-import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -104,10 +103,9 @@ class StreamSessionTest {
   }
 
   @Test
-  @DisplayName("Should update the fallback and keep the chosen encoder when a variant restarts")
-  void shouldUpdateTheFallbackAndKeepTheChosenEncoderWhenAVariantRestarts() {
-    var chosen = new VariantEncoder(libx264(), EncoderPreset.FASTER);
-    var session = abrSessionBuilder().variantEncoders(Map.of("720p", chosen)).build();
+  @DisplayName("Should update the fallback when a variant restarts")
+  void shouldUpdateTheFallbackWhenAVariantRestarts() {
+    var session = abrSessionBuilder().build();
     var handles = session.getVariantHandles();
     var first = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 7);
     session.installAcceptedAttempt("720p", first);
@@ -121,7 +119,6 @@ class StreamSessionTest {
 
     assertThat(handles).containsEntry("720p", restarted);
     assertThat(session.getCurrentSegment()).isEqualTo(42);
-    assertThat(session.getVariantEncoder("720p")).contains(chosen);
   }
 
   @Test

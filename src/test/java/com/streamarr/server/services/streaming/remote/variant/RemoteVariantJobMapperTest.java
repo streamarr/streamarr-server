@@ -111,7 +111,6 @@ class RemoteVariantJobMapperTest {
                     .videoSource(
                         Optional.of(VideoPlaybackFactsFixture.sdrH264FactsBuilder().build()))
                     .build())
-            .encoderPreset(Optional.of(EncoderPreset.FASTER))
             .build();
 
     var job = mapper.map(request);
@@ -192,7 +191,6 @@ class RemoteVariantJobMapperTest {
                 .subtitleDecision(SubtitleDecision.exclude())
                 .videoSource(Optional.of(VideoPlaybackFactsFixture.sdrH264FactsBuilder().build()))
                 .build())
-        .encoderPreset(Optional.of(EncoderPreset.FASTER))
         .build();
   }
 
@@ -235,6 +233,16 @@ class RemoteVariantJobMapperTest {
     var job = mapper.map(request);
 
     assertThat(job.getVariant().getEncoderPreset()).isEqualTo(expected);
+  }
+
+  @Test
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  @DisplayName("Should leave the encoder preset unspecified when the job copies the video")
+  void shouldLeaveTheEncoderPresetUnspecifiedWhenTheJobCopiesTheVideo() {
+    var job = mapper.map(copyAttempt().build());
+
+    assertThat(job.getVariant().getEncoderPreset())
+        .isEqualTo(com.streamarr.transcode.v1.EncoderPreset.ENCODER_PRESET_UNSPECIFIED);
   }
 
   // ADR 0050: the job names the output layout of every audio encode, and the worker encodes with
@@ -2218,8 +2226,7 @@ class RemoteVariantJobMapperTest {
         .variantLabel(StreamSession.defaultVariant())
         .startSequenceNumber(100)
         .mediaSegmentCount(1_200)
-        .transcodeDecision(copyDecisionBuilder().build())
-        .encoderPreset(Optional.of(EncoderPreset.FASTER));
+        .transcodeDecision(copyDecisionBuilder().build());
   }
 
   private static TranscodeDecision.TranscodeDecisionBuilder copyDecisionBuilder() {

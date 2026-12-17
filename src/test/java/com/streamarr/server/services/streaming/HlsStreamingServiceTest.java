@@ -3841,6 +3841,75 @@ class HlsStreamingServiceTest {
           .containsOnly(Optional.of(EncoderPreset.MEDIUM));
     }
 
+    // ADR 0098: Automatic runs libx264 at faster, libx265 at veryfast and libsvtav1 at fast.
+    @ParameterizedTest
+    @MethodSource("automaticPresets")
+    @DisplayName(
+        "Should choose the Automatic preset of the decision's codec family for every variant when a"
+            + " stream session starts")
+    void shouldChooseTheAutomaticPresetOfTheDecisionsCodecFamilyForEveryVariantWhenASessionStarts(
+        AutomaticPreset automatic) {
+      transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, automatic.encoders());
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder()
+              .framerate(OptionalDouble.of(23.976))
+              .videoCodec(automatic.sourceCodec())
+              .bitrate(8_000_000L)
+              .build());
+
+      var session = createSession(seedMediaFile().getId(), automatic.declaration());
+
+      assertThat(session.getTranscodeDecision().videoCodecFamily())
+          .isEqualTo(automatic.codecFamily());
+      assertThat(session.getVariantEncoders().values())
+          .isNotEmpty()
+          .extracting(VariantEncoder::preset)
+          .containsOnly(automatic.preset());
+      assertThat(transcodeExecutor.getStartedRequests())
+          .first()
+          .extracting(TranscodeRequest::encoderPreset)
+          .isEqualTo(Optional.of(automatic.preset()));
+    }
+
+    static Stream<AutomaticPreset> automaticPresets() {
+      return Stream.of(
+          AutomaticPreset.builder()
+              .codecFamily("h264")
+              .sourceCodec("hevc")
+              .declaration(declarationBuilderFor(H264).build())
+              .encoders(List.of(libx264()))
+              .preset(EncoderPreset.FASTER)
+              .build(),
+          AutomaticPreset.builder()
+              .codecFamily("hevc")
+              .sourceCodec("h264")
+              .declaration(declarationBuilderFor(HEVC).build())
+              .encoders(List.of(libx264(), libx265()))
+              .preset(EncoderPreset.VERYFAST)
+              .build(),
+          AutomaticPreset.builder()
+              .codecFamily("av1")
+              .sourceCodec("hevc")
+              .declaration(declarationBuilderFor(AV1).build())
+              .encoders(List.of(libsvtav1()))
+              .preset(EncoderPreset.FAST)
+              .build());
+    }
+
+    @Builder
+    record AutomaticPreset(
+        String codecFamily,
+        String sourceCodec,
+        ClientCapabilityDeclaration declaration,
+        List<WorkerVerifiedEncoder> encoders,
+        EncoderPreset preset) {
+
+      @Override
+      public String toString() {
+        return codecFamily;
+      }
+    }
+
     @Test
     @DisplayName("Should choose no encoder when the stream session copies the video")
     void shouldChooseNoEncoderWhenTheStreamSessionCopiesTheVideo() {
@@ -9218,6 +9287,14 @@ class HlsStreamingServiceTest {
     assertThat(session.getTranscodeDecision().videoEncodeFormat())
         .isEqualTo(EncodeFormat.SDR_8_BIT);
     assertThat(session.getTranscodeDecision().softwareEncoder()).isTrue();
+    assertThat(session.getVariantEncoders().values())
+        .isNotEmpty()
+        .extracting(VariantEncoder::encoder)
+        .containsOnly(libsvtav1());
+    assertThat(transcodeExecutor.getStartedRequests())
+        .first()
+        .extracting(TranscodeRequest::pinnedEncoder)
+        .isEqualTo(Optional.of(libsvtav1()));
   }
 
   // The decision after the stop reads the freed worker's encoders again, and the hardware encoder

@@ -1,35 +1,47 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.abrSessionBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.ServerSettingsTestSupport.resetServerSettings;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.VariantEncoder;
+import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.HlsStreamingService;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.decision.QualityLadderService;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.transcode.v1.EncoderPreset;
+import com.streamarr.transcode.v1.VariantSpec;
 import io.grpc.ManagedChannel;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.Map;
+import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.jooq.DSLContext;
@@ -41,8 +53,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * Drives variant jobs through a real worker session to a loopback worker while the encoder preset
- * setting lives in PostgreSQL.
+ * Creates stream sessions whose encoder preset comes from the setting in PostgreSQL, and drives
+ * their job attempts through a real worker session to a loopback worker (ADR 0098).
  */
 @Tag("IntegrationTest")
 @DisplayName("Encoder Preset Dispatch Integration Tests")
@@ -59,9 +71,9 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
   private WorkerSessions sessions;
   private ManagedChannel channel;
   private LoopbackWorker worker;
-  private FakeRuntimeStreamSessionRegistry registry;
-  private RemoteTranscodeExecutor executor;
   private ProducerLifecycleService lifecycle;
+  private HlsStreamingService streamingService;
+  private MediaFile mediaFile;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -80,17 +92,56 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
     sessions.start();
     channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
     worker = LoopbackWorker.registrar(sessions).register(channel);
-    registry = new FakeRuntimeStreamSessionRegistry();
-    executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
-    lifecycle =
+    var properties =
+        StreamingProperties.builder()
+            .maxConcurrentTranscodes(8)
+            .targetSegmentDuration(Duration.ofSeconds(6))
+            .build();
+    var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+    var registry = new FakeRuntimeStreamSessionRegistry();
+    var rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(executor)
             .segmentStore(segmentStore)
-            .properties(
-                StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build())
+            .properties(properties)
             .runtimeRegistry(registry)
-            .build()
-            .lifecycle();
+            .heldRequests(sessions.heldSegmentRequests())
+            .build();
+    lifecycle = rig.lifecycle();
+    var mediaFiles = new FakeMediaFileRepository();
+    mediaFile =
+        mediaFiles.save(
+            MediaFile.builder()
+                .filepathUri("file:///media/movies/feature.mkv")
+                .filename("feature.mkv")
+                .status(MediaFileStatus.MATCHED)
+                .size(1_000_000L)
+                .build());
+    var probeResults = new FakeMediaFileContainerInfoRepository();
+    probeResults.setDefaultProbe(
+        defaultProbeBuilder()
+            .videoCodec("hevc")
+            .framerate(OptionalDouble.of(23.976))
+            .bitrate(8_000_000L)
+            .build());
+    streamingService =
+        hlsStreamingServiceBuilder()
+            .meterRegistry(new SimpleMeterRegistry())
+            .mediaFileRepository(mediaFiles)
+            .transcodeExecutor(executor)
+            .segmentStore(segmentStore)
+            .playbackProbeService(playbackProbeServiceBuilder(probeResults).build())
+            .transcodeDecisionService(
+                new TranscodeDecisionService(properties, new SimpleMeterRegistry()))
+            .qualityLadderService(new QualityLadderService())
+            .properties(properties)
+            .authorityGate(new FakePlaybackAuthorityGate())
+            .runtimeRegistry(registry)
+            .producerLifecycle(lifecycle)
+            .deliveryCoordinator(rig.coordinator())
+            .unservedSegments(rig.unservedSegments())
+            .serverSettings(serverSettingsService)
+            .build();
   }
 
   @AfterEach
@@ -115,59 +166,68 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should send the preset chosen at session start to a replacement attempt and to a variant that starts later when the setting changes")
-  void shouldSendTheChosenPresetToReplacementAndToLaterVariantWhenSettingChanges()
+      "Should send the preset set when the stream session started to a replacement attempt when a"
+          + " ServerAdmin changes the setting afterwards")
+  void shouldSendTheStartPresetToAReplacementAttemptWhenTheSettingChangesAfterwards()
       throws Exception {
-    var running = startedSession();
+    var session = sessionStartedAtSlow();
     var firstJob = worker.nextJobs(1).getFirst();
-    assertThat(firstJob.getVariant().getVariantLabel()).isEqualTo("1080p");
-    assertThat(firstJob.getVariant().getEncoderPreset())
-        .isEqualTo(EncoderPreset.ENCODER_PRESET_FASTER);
+    var variantLabel = firstJob.getVariant().getVariantLabel();
+    changePresetTo("MEDIUM");
 
-    serverSettingsService.changeEncoderPreset(authTestSupport.identityOf(serverAdmin), "MEDIUM");
     worker.reportFailed(firstJob);
     await()
         .atMost(Duration.ofSeconds(5))
-        .until(() -> !sessions.isRunning(running.getSessionId(), "1080p"));
+        .until(() -> !sessions.isRunning(session.getSessionId(), variantLabel));
     lifecycle
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
-                .sessionId(running.getSessionId())
-                .variantLabel("1080p")
-                .segmentName("1080p/segment2.m4s")
+                .sessionId(session.getSessionId())
+                .variantLabel(variantLabel)
+                .segmentName(variantLabel + "/segment2.m4s")
                 .build())
         .result();
 
     var replacement = worker.nextJobs(1).getFirst();
-    assertThat(replacement.getVariant().getVariantLabel()).isEqualTo("1080p");
+    assertThat(firstJob.getVariant().getEncoderPreset())
+        .isEqualTo(EncoderPreset.ENCODER_PRESET_SLOW);
     assertThat(replacement.getJobAttemptId()).isNotEqualTo(firstJob.getJobAttemptId());
-    assertThat(replacement.getVariant().getEncoderPreset())
-        .isEqualTo(EncoderPreset.ENCODER_PRESET_FASTER);
-
-    lifecycle.prepareRequestedVariant(running.getSessionId(), "720p", "720p/segment2.m4s");
-
-    var later = worker.nextJobs(1).getFirst();
-    assertThat(later.getVariant().getVariantLabel()).isEqualTo("720p");
-    assertThat(later.getVariant().getEncoderPreset())
-        .isEqualTo(EncoderPreset.ENCODER_PRESET_FASTER);
+    assertThat(replacement.getVariant())
+        .extracting(VariantSpec::getVariantLabel, VariantSpec::getEncoderPreset)
+        .containsExactly(variantLabel, EncoderPreset.ENCODER_PRESET_SLOW);
   }
 
-  // The stream session chooses the worker's encoder and the preset of the setting as it starts.
-  private StreamSession startedSession() {
-    var decision = fullTranscodeDecision("h264");
-    var chosen =
-        new VariantEncoder(
-            executor.encoders(FREE_NOW).preferredFor(decision).orElseThrow(),
-            serverSettingsService.resolveEncoderPreset(decision.videoCodecFamily()));
-    var session =
-        abrSessionBuilder()
-            .sessionId(UUID.randomUUID())
-            .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
-            .transcodeDecision(decision)
-            .variantEncoders(Map.of("1080p", chosen, "720p", chosen))
-            .build();
-    registry.save(session);
-    lifecycle.startFirstListedVariant(session);
-    return session;
+  @Test
+  @DisplayName(
+      "Should send the preset set when the stream session started to a variant that starts later"
+          + " when a ServerAdmin changes the setting afterwards")
+  void shouldSendTheStartPresetToAVariantThatStartsLaterWhenTheSettingChangesAfterwards()
+      throws Exception {
+    var session = sessionStartedAtSlow();
+    var firstJob = worker.nextJobs(1).getFirst();
+    var laterLabel = session.getVariants().getLast().label();
+    changePresetTo("MEDIUM");
+
+    lifecycle.prepareRequestedVariant(
+        session.getSessionId(), laterLabel, laterLabel + "/segment2.m4s");
+
+    var later = worker.nextJobs(1).getFirst();
+    assertThat(firstJob.getVariant().getVariantLabel()).isNotEqualTo(laterLabel);
+    assertThat(later.getVariant())
+        .extracting(VariantSpec::getVariantLabel, VariantSpec::getEncoderPreset)
+        .containsExactly(laterLabel, EncoderPreset.ENCODER_PRESET_SLOW);
+  }
+
+  private StreamSession sessionStartedAtSlow() {
+    changePresetTo("SLOW");
+    var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
+    return accepted(
+        streamingService.createSession(
+            createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
+  }
+
+  private void changePresetTo(String preset) {
+    accepted(
+        serverSettingsService.changeEncoderPreset(authTestSupport.identityOf(serverAdmin), preset));
   }
 }
