@@ -68,16 +68,21 @@ class LibraryEventBridgeIT {
   }
 
   @Test
-  @DisplayName("Should deliver the library to another server instance when a library is added")
-  void shouldDeliverTheLibraryToAnotherServerInstanceWhenALibraryIsAdded() {
+  @DisplayName("Should deliver the library to another server instance once when a library is added")
+  void shouldDeliverTheLibraryToAnotherServerInstanceOnceWhenALibraryIsAdded() {
     var library = libraryData.save(LibraryFixtureCreator.buildFakeLibrary());
+    var later = libraryData.save(LibraryFixtureCreator.buildFakeLibrary());
     var additions = recording(receiving.getBroadcasters().getAdditions().register());
 
     publishing
         .getBridge()
         .onLibraryAdded(new LibraryAddedEvent(library.getId(), library.getFilepathUri()));
+    publishing
+        .getBridge()
+        .onLibraryAdded(new LibraryAddedEvent(later.getId(), later.getFilepathUri()));
 
     assertThat(additions.take().getId()).isEqualTo(library.getId());
+    assertThat(additions.take().getId()).isEqualTo(later.getId());
   }
 
   @Test
