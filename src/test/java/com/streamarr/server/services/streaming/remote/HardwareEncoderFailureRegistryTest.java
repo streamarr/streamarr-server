@@ -67,6 +67,11 @@ class HardwareEncoderFailureRegistryTest {
   private static final WorkerVerifiedVideoEncoder LIBSVTAV1 =
       softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1");
 
+  private static final UUID VERIFIED_LIBX264_WORKER_ID =
+      UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+  private static final UUID UNVERIFIED_LIBX264_WORKER_ID =
+      UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   private static final com.streamarr.server.domain.streaming.TranscodeDecision SOFTWARE_H264 =
       StreamSessionFixture.fullTranscodeDecision("h264").toBuilder()
@@ -182,8 +187,8 @@ class HardwareEncoderFailureRegistryTest {
         .isFalse();
   }
 
-  // Only the failed worker lists a keyframe-verified libx264, so the encoder that a new stream
-  // session chooses from the other worker's offer would keep the continuation off it.
+  // The same two workers in the same order each time: only the first lists a keyframe-verified
+  // libx264, so the other worker's offer would keep the continuation off the failed worker.
   @ParameterizedTest
   @ValueSource(ints = {0, 1})
   @DisplayName(
@@ -199,11 +204,11 @@ class HardwareEncoderFailureRegistryTest {
         List.of(
             ReportingWorker.connect(
                 listener,
-                nvencWorker(UUID.randomUUID(), libx264VerifiedOnlyOn(failing == 0)),
+                nvencWorker(VERIFIED_LIBX264_WORKER_ID, libx264Verified(true)),
                 collecting(responses.get(0))),
             ReportingWorker.connect(
                 listener,
-                nvencWorker(UUID.randomUUID(), libx264VerifiedOnlyOn(failing == 1)),
+                nvencWorker(UNVERIFIED_LIBX264_WORKER_ID, libx264Verified(false)),
                 collecting(responses.get(1))));
     var failed = h264Encode(false);
     sessions.dispatchTo(workers.get(failing).executionTarget(), failed, Optional.empty());
@@ -217,7 +222,7 @@ class HardwareEncoderFailureRegistryTest {
 
     sessions.dispatch(continuation, chosen);
 
-    assertThat(chosen).map(WorkerVerifiedEncoder::keyframeVerified).contains(true);
+    assertThat(chosen).map(WorkerVerifiedEncoder::keyframeVerified).contains(failing == 0);
     assertThat(responses.get(failing)).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(responses.get(1 - failing))
         .noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
@@ -487,8 +492,8 @@ class HardwareEncoderFailureRegistryTest {
     return registration.build();
   }
 
-  private static WorkerVerifiedVideoEncoder libx264VerifiedOnlyOn(boolean thisWorker) {
-    return LIBX264.toBuilder().setKeyframeVerified(thisWorker).build();
+  private static WorkerVerifiedVideoEncoder libx264Verified(boolean keyframeVerified) {
+    return LIBX264.toBuilder().setKeyframeVerified(keyframeVerified).build();
   }
 
   private static WorkerRegistration nvencWorker(UUID workerId, int slots) {

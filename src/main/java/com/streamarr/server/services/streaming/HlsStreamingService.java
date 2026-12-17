@@ -192,12 +192,16 @@ public class HlsStreamingService implements StreamingService {
             .fold(plan -> withCapacity(command, request, plan), Outcome::rejected);
     return admitted.fold(
         plan ->
-            startHls(
-                sessionFor(command, mediaFile, media)
-                    .startingSubtitleRendition(media.startingSubtitleRendition()),
-                request,
-                plan,
-                resumesPastMediaEnd(command, request, plan.decision())),
+            chooseVariantEncoders(command, request, plan)
+                .map(
+                    encoders ->
+                        startHls(
+                            sessionFor(command, mediaFile, media)
+                                .startingSubtitleRendition(media.startingSubtitleRendition())
+                                .variantEncoders(encoders),
+                            request,
+                            plan))
+                .orElseGet(() -> Outcome.rejected(unavailableVideoFormat(request))),
         Outcome::rejected);
   }
 
@@ -228,22 +232,15 @@ public class HlsStreamingService implements StreamingService {
   private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
       @NonNull StreamSession.StreamSessionBuilder builder,
       @NonNull TranscodeDecisionRequest request,
-      @NonNull Admission admission,
-      boolean startsNoJob) {
+      @NonNull Admission admission) {
     var decision = admission.decision();
     var variants = admission.variants();
-    var encoders = chooseVariantEncoders(request, decision, variants, startsNoJob);
-    if (encoders.isEmpty()) {
-      return Outcome.rejected(unavailableVideoFormat(request));
-    }
-
     var session =
         builder
             .mediaProbe(request.source())
             .fixedMediaEnd(fixedMediaEndFor(request, decision))
             .transcodeDecision(decision)
             .variants(variants)
-            .variantEncoders(encoders.get())
             .build();
     var sessionId = session.getSessionId();
     var mediaFileId = session.getMediaFileId();
@@ -283,16 +280,15 @@ public class HlsStreamingService implements StreamingService {
   // the session. A resume past the media end starts no job (ADR 0064), so a busy such worker's or
   // one the decision read also serves. The setting gives the preset (ADR 0098).
   private Optional<Map<String, VariantEncoder>> chooseVariantEncoders(
-      TranscodeDecisionRequest request,
-      TranscodeDecision decision,
-      List<QualityVariant> variants,
-      boolean startsNoJob) {
+      CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
+    var decision = admission.decision();
+    var variants = admission.variants();
     if (variants.isEmpty()) {
       return Optional.of(Map.of());
     }
 
     var encoder = transcodeExecutor.encoders(FREE_NOW, decision).preferredFor(decision);
-    if (startsNoJob) {
+    if (resumesPastMediaEnd(command, request, decision)) {
       encoder =
           encoder
               .or(() -> transcodeExecutor.encoders(VERIFIED, decision).preferredFor(decision))
