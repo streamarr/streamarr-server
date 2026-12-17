@@ -22,7 +22,7 @@ jobs:
     name: Validate release version and revision
     permissions:
       contents: read
-    uses: streamarr/streamarr-workflows/.github/workflows/validate-release.yml@adea5cf60a91421f977012b4d37f890a6322bebd # main
+    uses: streamarr/streamarr-workflows/.github/workflows/validate-release.yml@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
     with:
       tag: ${{ inputs.tag || '' }}
 
@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 25
-        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@e59b132c5dca9d3e6b7c65709ec0be8a32d568cd # main
+        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
 
       - name: Build and verify package image
         id: package
@@ -82,7 +82,7 @@ jobs:
     needs: [validate_release, build_release_images]
     permissions:
       contents: read
-    uses: streamarr/streamarr-workflows/.github/workflows/publish-image.yml@adea5cf60a91421f977012b4d37f890a6322bebd # main
+    uses: streamarr/streamarr-workflows/.github/workflows/publish-image.yml@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
     with:
       image-repository: streamarr/streamarr-server
       source-revision: ${{ needs.validate_release.outputs.revision }}
