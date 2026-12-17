@@ -7,6 +7,7 @@ import com.github.kagkarlsson.scheduler.task.Execution;
 import com.github.kagkarlsson.scheduler.task.RescheduleUpdate;
 import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
 import com.github.kagkarlsson.scheduler.task.ScheduledTaskInstance;
+import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -97,6 +98,17 @@ public final class FakeTaskRepository implements TaskRepository {
 
   @Override
   public List<Execution> lockAndGetDue(Instant now, int limit) {
+    throw unsupported();
+  }
+
+  @Override
+  public boolean removeIfNotPicked(TaskInstanceId taskInstanceId) {
+    throw unsupported();
+  }
+
+  @Override
+  public boolean rescheduleIfNotPicked(
+      TaskInstanceId taskInstanceId, RescheduleUpdate rescheduleUpdate) {
     throw unsupported();
   }
 

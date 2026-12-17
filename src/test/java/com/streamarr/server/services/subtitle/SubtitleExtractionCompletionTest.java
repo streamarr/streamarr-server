@@ -178,7 +178,7 @@ class SubtitleExtractionCompletionTest {
         .handlerFor(request, result)
         .complete(
             ExecutionComplete.success(execution, NOW, NOW),
-            new ExecutionOperations<>(tasks, SchedulerListeners.NOOP, execution));
+            new ExecutionOperations<>(tasks, SchedulerListeners.NOOP, execution, () -> NOW));
   }
 
   private static SubtitleExtractionTaskRequest.SubtitleExtractionTaskRequestBuilder request() {
