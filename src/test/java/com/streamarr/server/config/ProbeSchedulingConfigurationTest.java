@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.streamarr.server.config.persistence.SecurityAuditActorSource;
 import com.streamarr.server.domain.audit.AuditActor;
@@ -24,10 +24,14 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import javax.sql.DataSource;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.jdbc.datasource.ConnectionHolder;
 import org.springframework.jdbc.datasource.ConnectionProxy;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -44,20 +48,22 @@ class ProbeSchedulingConfigurationTest {
 
   private final ProbeSchedulingConfiguration configuration = new ProbeSchedulingConfiguration();
 
-  @Test
-  @DisplayName("Should run scheduler executions on virtual threads when customizing db-scheduler")
-  void shouldRunSchedulerExecutionsOnVirtualThreadsWhenCustomizingDbScheduler()
+  @ParameterizedTest
+  @EnumSource(SchedulerBuilder.class)
+  @DisplayName("Should run scheduler executions on virtual threads when building a scheduler")
+  void shouldRunSchedulerExecutionsOnVirtualThreadsWhenBuildingAScheduler(SchedulerBuilder builder)
       throws InterruptedException, ExecutionException {
-    try (var executor = customizer().executorService().orElseThrow()) {
+    try (var executor = overrides(builder).executorService().orElseThrow()) {
       assertThat(executor.submit(() -> Thread.currentThread().isVirtual()).get()).isTrue();
     }
   }
 
-  @Test
-  @DisplayName("Should run scheduler executions as the System actor when customizing db-scheduler")
-  void shouldRunSchedulerExecutionsAsSystemActorWhenCustomizingDbScheduler()
+  @ParameterizedTest
+  @EnumSource(SchedulerBuilder.class)
+  @DisplayName("Should run scheduler executions as the System actor when building a scheduler")
+  void shouldRunSchedulerExecutionsAsSystemActorWhenBuildingAScheduler(SchedulerBuilder builder)
       throws InterruptedException, ExecutionException, TimeoutException {
-    try (var executor = customizer().executorService().orElseThrow()) {
+    try (var executor = overrides(builder).executorService().orElseThrow()) {
       var actor = executor.submit(() -> new SecurityAuditActorSource().currentActor());
 
       assertThat(actor.get(BOUND_SECONDS, TimeUnit.SECONDS)).contains(new AuditActor.System());
@@ -70,9 +76,9 @@ class ProbeSchedulingConfigurationTest {
       "Should keep running scheduler executions when another scheduler's executor shuts down")
   void shouldKeepRunningSchedulerExecutionsWhenAnotherSchedulersExecutorShutsDown()
       throws InterruptedException, ExecutionException, TimeoutException {
-    var customizer = customizer();
-    try (var first = customizer.executorService().orElseThrow();
-        var second = customizer.executorService().orElseThrow()) {
+    var factory = overridesFactory(new DriverManagerDataSource());
+    try (var first = factory.newOverrides().executorService().orElseThrow();
+        var second = factory.newOverrides().executorService().orElseThrow()) {
       first.shutdown();
 
       var execution = second.submit(() -> true);
@@ -81,12 +87,13 @@ class ProbeSchedulingConfigurationTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SchedulerBuilder.class)
   @DisplayName(
       "Should leave the commit to the surrounding Spring transaction when a scheduler commits"
           + " inside one")
-  void shouldLeaveTheCommitToTheSurroundingSpringTransactionWhenASchedulerCommitsInsideOne()
-      throws SQLException {
+  void shouldLeaveTheCommitToTheSurroundingSpringTransactionWhenASchedulerCommitsInsideOne(
+      SchedulerBuilder builder) throws SQLException {
     var applicationDataSource = new DriverManagerDataSource();
     var transactionConnection = mock(Connection.class);
     doThrow(new SQLException("The scheduler committed the surrounding transaction"))
@@ -95,7 +102,11 @@ class ProbeSchedulingConfigurationTest {
     TransactionSynchronizationManager.bindResource(
         applicationDataSource, new ConnectionHolder(transactionConnection));
     try (var connection =
-        customizer(applicationDataSource).dataSource().orElseThrow().getConnection()) {
+        builder
+            .overrides(overridesFactory(applicationDataSource))
+            .dataSource()
+            .orElseThrow()
+            .getConnection()) {
 
       assertThat(((ConnectionProxy) connection).getTargetConnection())
           .isSameAs(transactionConnection);
@@ -105,16 +116,39 @@ class ProbeSchedulingConfigurationTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SchedulerBuilder.class)
   @DisplayName(
-      "Should leave the scheduler name and the poll and heartbeat executors to db-scheduler when"
-          + " customizing db-scheduler")
-  void shouldLeaveTheSchedulerNameAndThePollAndHeartbeatExecutorsToDbSchedulerWhenCustomizing() {
-    var customizer = customizer();
+      "Should leave the scheduler name, the poll and heartbeat executors and the builder to"
+          + " db-scheduler when building a scheduler")
+  void shouldLeaveTheNameExecutorsAndBuilderToDbSchedulerWhenBuildingAScheduler(
+      SchedulerBuilder builder) {
+    var overrides = overrides(builder);
 
-    assertThat(customizer.schedulerName()).isEmpty();
-    assertThat(customizer.dueExecutor()).isEmpty();
-    assertThat(customizer.housekeeperExecutor()).isEmpty();
+    assertThat(overrides.schedulerName()).isEmpty();
+    assertThat(overrides.dueExecutor()).isEmpty();
+    assertThat(overrides.housekeeperExecutor()).isEmpty();
+    assertThat(overrides.builderCustomizer()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @EnumSource(SchedulerBuilder.class)
+  @DisplayName(
+      "Should give the scheduler the probe task serializer and pick probes through the probe"
+          + " capacity customization when building a scheduler")
+  void shouldGiveTheSerializerAndProbeCapacityCustomizationWhenBuildingAScheduler(
+      SchedulerBuilder builder) {
+    var serializer = configuration.probeTaskSerializer();
+    var customization = jdbcCustomization();
+    var factory =
+        configuration.schedulerOverridesFactory(
+            serializer, new DriverManagerDataSource(), customization);
+
+    var overrides = builder.overrides(factory);
+
+    assertThat(overrides.serializer()).containsSame(serializer);
+    assertThat(factory.getSerializer()).isSameAs(serializer);
+    assertThat(overrides.jdbcCustomization()).containsSame(customization);
   }
 
   @Test
@@ -134,12 +168,6 @@ class ProbeSchedulingConfigurationTest {
 
     assertThat(new JsonMapper().readTree(serializer.serialize(request)).isObject()).isTrue();
     assertThat(restored).isEqualTo(request);
-    assertThat(
-            configuration
-                .dbSchedulerCustomizer(
-                    serializer, new DriverManagerDataSource(), jdbcCustomization())
-                .serializer())
-        .contains(serializer);
   }
 
   @Test
@@ -172,22 +200,6 @@ class ProbeSchedulingConfigurationTest {
             customization.createGenericSelectForUpdateQuery(
                 KeyframeScanScheduledTasks.TABLE_NAME, 15, "", false))
         .endsWith(" LIMIT 0");
-  }
-
-  @Test
-  @DisplayName(
-      "Should pick probes through the probe capacity customization when customizing db-scheduler")
-  void shouldPickProbesThroughTheProbeCapacityCustomizationWhenCustomizingDbScheduler() {
-    var customization = jdbcCustomization();
-
-    assertThat(
-            configuration
-                .dbSchedulerCustomizer(
-                    configuration.probeTaskSerializer(),
-                    new DriverManagerDataSource(),
-                    customization)
-                .jdbcCustomization())
-        .containsSame(customization);
   }
 
   @Test
@@ -236,12 +248,12 @@ class ProbeSchedulingConfigurationTest {
         .endsWith(" LIMIT 1");
   }
 
-  private DbSchedulerCustomizer customizer() {
-    return customizer(new DriverManagerDataSource());
+  private DbSchedulerOverrides overrides(SchedulerBuilder builder) {
+    return builder.overrides(overridesFactory(new DriverManagerDataSource()));
   }
 
-  private DbSchedulerCustomizer customizer(DataSource dataSource) {
-    return configuration.dbSchedulerCustomizer(
+  private SchedulerOverridesFactory overridesFactory(DataSource dataSource) {
+    return configuration.schedulerOverridesFactory(
         configuration.probeTaskSerializer(), dataSource, jdbcCustomization());
   }
 
@@ -254,5 +266,18 @@ class ProbeSchedulingConfigurationTest {
         .scanSchedulerUpperLimit(1)
         .extractionSchedulerUpperLimit(1)
         .build();
+  }
+
+  // The db-scheduler starter builds the probe scheduler; the server builds every other scheduler.
+  @RequiredArgsConstructor
+  private enum SchedulerBuilder {
+    SERVER(SchedulerOverridesFactory::newOverrides),
+    DB_SCHEDULER_STARTER(new ProbeSchedulingConfiguration()::dbSchedulerOverrides);
+
+    private final Function<SchedulerOverridesFactory, DbSchedulerOverrides> overrides;
+
+    DbSchedulerOverrides overrides(SchedulerOverridesFactory factory) {
+      return overrides.apply(factory);
+    }
   }
 }

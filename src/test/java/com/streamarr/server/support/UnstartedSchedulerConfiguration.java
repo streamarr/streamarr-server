@@ -3,7 +3,7 @@ package com.streamarr.server.support;
 import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SystemClock;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.github.kagkarlsson.scheduler.task.Task;
@@ -25,13 +25,13 @@ public class UnstartedSchedulerConfiguration {
 
   @Bean
   Scheduler unstartedScheduler(
-      DbSchedulerCustomizer customizer,
+      DbSchedulerOverrides overrides,
       DataSource dataSource,
       List<Task<?>> tasks,
       Environment environment) {
     return DbSchedulerConfigurationSupport.buildScheduler(
         schedulerProperties(environment),
-        customizer,
+        overrides,
         StatsRegistry.NOOP,
         new SystemClock(),
         dataSource,

@@ -1,8 +1,8 @@
 package com.streamarr.server.support;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.streamarr.server.config.ArtworkScheduler;
+import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.domain.media.ArtworkPriority;
 import com.streamarr.server.repositories.media.ArtworkRequestRepository;
 import com.streamarr.server.services.artwork.ArtworkStepsRunner;
@@ -22,7 +22,7 @@ import org.springframework.transaction.PlatformTransactionManager;
  */
 @Builder(toBuilder = true)
 public record ArtworkSchedulerStarter(
-    DbSchedulerCustomizer customizer,
+    SchedulerOverridesFactory overridesFactory,
     DataSource dataSource,
     PlatformTransactionManager transactionManager,
     ArtworkStepsRunner stepsRunner,
@@ -35,7 +35,7 @@ public record ArtworkSchedulerStarter(
 
   public static ArtworkSchedulerStarter fromContext(ApplicationContext context) {
     return ArtworkSchedulerStarter.builder()
-        .customizer(context.getBean(DbSchedulerCustomizer.class))
+        .overridesFactory(context.getBean(SchedulerOverridesFactory.class))
         .dataSource(context.getBean(DataSource.class))
         .transactionManager(context.getBean(PlatformTransactionManager.class))
         .stepsRunner(context.getBean(ArtworkStepsRunner.class))
@@ -52,7 +52,7 @@ public record ArtworkSchedulerStarter(
     var scheduler =
         ArtworkScheduler.builder()
             .schedulerProperties(properties)
-            .customizer(customizer)
+            .overridesFactory(overridesFactory)
             .dataSource(dataSource)
             .transactionManager(transactionManager)
             .stepsRunner(stepsRunner)

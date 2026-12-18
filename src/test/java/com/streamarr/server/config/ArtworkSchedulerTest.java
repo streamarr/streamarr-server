@@ -2,8 +2,9 @@ package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
+import com.github.kagkarlsson.scheduler.jdbc.DefaultJdbcCustomization;
+import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fixtures.ArtworkFixture;
 import java.time.Clock;
@@ -25,7 +26,7 @@ class ArtworkSchedulerTest {
   @ValueSource(
       strings = {
         "schedulerProperties",
-        "customizer",
+        "overridesFactory",
         "dataSource",
         "transactionManager",
         "stepsRunner",
@@ -58,7 +59,14 @@ class ArtworkSchedulerTest {
         Map.<String, Consumer<ArtworkScheduler.ArtworkSchedulerBuilder>>of(
             "schedulerProperties",
                 builder -> builder.schedulerProperties(new DbSchedulerProperties()),
-            "customizer", builder -> builder.customizer(new DbSchedulerCustomizer() {}),
+            "overridesFactory",
+                builder ->
+                    builder.overridesFactory(
+                        SchedulerOverridesFactory.builder()
+                            .serializer(Serializer.DEFAULT_JAVA_SERIALIZER)
+                            .dataSource(new DriverManagerDataSource())
+                            .jdbcCustomization(new DefaultJdbcCustomization(false))
+                            .build()),
             "dataSource", builder -> builder.dataSource(new DriverManagerDataSource()),
             "transactionManager",
                 builder -> builder.transactionManager(new FakeTransactionManager()),

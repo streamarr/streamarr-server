@@ -14,13 +14,13 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.config.ProbeCapacityJdbcCustomization;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
+import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.config.SubtitleExtractionScheduler;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileContainerInfo;
@@ -105,7 +105,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   private static final Duration COMPLETION_WAIT = Duration.ofSeconds(30);
   private static final String CUE = "1\n00:00:01,000 --> 00:00:02,000\nA line\n";
 
-  @Autowired private DbSchedulerCustomizer customizer;
+  @Autowired private SchedulerOverridesFactory overridesFactory;
   @Autowired private DataSource dataSource;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private Environment environment;
@@ -727,7 +727,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
       Clock clock) {
     return SubtitleExtractionScheduler.builder()
         .schedulerProperties(UnstartedSchedulerConfiguration.schedulerProperties(environment))
-        .customizer(customizerWithFreeUnits())
+        .overridesFactory(overridesFactoryWithFreeUnits())
         .dataSource(dataSource)
         .transactionManager(transactionManager)
         .execution(execution.toBuilder().extractor(extractor).build())
@@ -799,10 +799,10 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   }
 
   // The fake extractor stands in for the workers, so every claim finds a free unit.
-  private DbSchedulerCustomizer customizerWithFreeUnits() {
+  private SchedulerOverridesFactory overridesFactoryWithFreeUnits() {
     return new ProbeSchedulingConfiguration()
-        .dbSchedulerCustomizer(
-            customizer.serializer().orElseThrow(),
+        .schedulerOverridesFactory(
+            overridesFactory.getSerializer(),
             dataSource,
             ProbeCapacityJdbcCustomization.builder()
                 .capacitySource(() -> ProbeCapacity.NONE)

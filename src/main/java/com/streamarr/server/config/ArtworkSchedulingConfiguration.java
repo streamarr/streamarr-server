@@ -1,6 +1,5 @@
 package com.streamarr.server.config;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.streamarr.server.properties.ArtworkSchedulingProperties;
 import com.streamarr.server.repositories.media.ArtworkRequestRepository;
@@ -27,7 +26,7 @@ public class ArtworkSchedulingConfiguration {
   @Bean
   @SuppressWarnings("java:S107") // Spring injects each collaborator by type.
   public ArtworkPrioritySchedulers artworkPrioritySchedulers(
-      DbSchedulerCustomizer customizer,
+      SchedulerOverridesFactory schedulerOverridesFactory,
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
       ArtworkStepsRunner stepsRunner,
@@ -40,7 +39,7 @@ public class ArtworkSchedulingConfiguration {
         () ->
             ArtworkScheduler.builder()
                 .schedulerProperties(schedulerProperties(environment))
-                .customizer(customizer)
+                .overridesFactory(schedulerOverridesFactory)
                 .dataSource(dataSource)
                 .transactionManager(transactionManager)
                 .stepsRunner(stepsRunner)

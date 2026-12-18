@@ -5,7 +5,6 @@ import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.SchedulerName;
 import com.github.kagkarlsson.scheduler.TaskResolver;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
@@ -57,14 +56,14 @@ public final class ArtworkScheduler {
 
   /**
    * Builds an artwork scheduler from the application's db-scheduler settings, overriding the table
-   * and the thread cap. Executions run on the customizer's executor, which runs them as the System
-   * actor.
+   * and the thread cap. Executions run on the executor of the factory's overrides, which runs them
+   * as the System actor.
    */
   @Builder
   @SuppressWarnings("java:S107") // The builder names each argument at the call site.
   public static ArtworkScheduler create(
       @NonNull DbSchedulerProperties schedulerProperties,
-      @NonNull DbSchedulerCustomizer customizer,
+      @NonNull SchedulerOverridesFactory overridesFactory,
       @NonNull DataSource dataSource,
       @NonNull PlatformTransactionManager transactionManager,
       @NonNull ArtworkStepsRunner stepsRunner,
@@ -75,7 +74,7 @@ public final class ArtworkScheduler {
       @NonNull Clock clock,
       @NonNull List<SchedulerListener> listeners) {
     var transactionalDataSource = new SchedulerTransactionDataSource(dataSource);
-    var serializer = customizer.serializer().orElseThrow();
+    var serializer = overridesFactory.getSerializer();
     var artworkTasks =
         new JdbcTaskRepository(
             transactionalDataSource,
@@ -107,7 +106,7 @@ public final class ArtworkScheduler {
         () ->
             DbSchedulerConfigurationSupport.buildScheduler(
                 schedulerProperties,
-                customizer,
+                overridesFactory.newOverrides(),
                 StatsRegistry.NOOP,
                 clock::instant,
                 dataSource,

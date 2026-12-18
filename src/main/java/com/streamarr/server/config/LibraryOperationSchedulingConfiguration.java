@@ -1,6 +1,5 @@
 package com.streamarr.server.config;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.streamarr.server.properties.LibraryOperationSchedulingProperties;
 import com.streamarr.server.services.library.LibraryOperationExecution;
@@ -22,7 +21,7 @@ public class LibraryOperationSchedulingConfiguration {
    */
   @Bean
   public LibraryOperationScheduler libraryOperationScheduler(
-      DbSchedulerCustomizer customizer,
+      SchedulerOverridesFactory schedulerOverridesFactory,
       DataSource dataSource,
       LibraryOperationExecution execution,
       LibraryOperationSchedulingProperties properties,
@@ -36,7 +35,7 @@ public class LibraryOperationSchedulingConfiguration {
     schedulerProperties.setShutdownMaxWait(properties.shutdownDrainTimeout());
     return LibraryOperationScheduler.builder()
         .schedulerProperties(schedulerProperties)
-        .customizer(customizer)
+        .overridesFactory(schedulerOverridesFactory)
         .dataSource(dataSource)
         .execution(execution)
         .threads(properties.threads())

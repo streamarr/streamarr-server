@@ -13,7 +13,6 @@ import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.TaskRepository;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
@@ -22,6 +21,7 @@ import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.config.ProbeCapacityJdbcCustomization;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
+import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -126,7 +126,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
   @Autowired private TaskRepository probeTasks;
   @Autowired private ProbeSchedulingProperties probeScheduling;
   @Autowired private LibraryWatcherProperties watcherProperties;
-  @Autowired private DbSchedulerCustomizer schedulerCustomizer;
+  @Autowired private SchedulerOverridesFactory schedulerOverridesFactory;
   @Autowired private Environment environment;
   @Autowired private PlaybackProbeClaims playbackProbeClaims;
 
@@ -829,7 +829,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
         };
     return startScheduler(
         new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot),
-        customizer(capacity, THREADS_BEYOND_PROBE_CAPACITY),
+        overridesFactory(capacity, THREADS_BEYOND_PROBE_CAPACITY),
         THREADS_BEYOND_PROBE_CAPACITY);
   }
 
@@ -838,14 +838,14 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
   private SchedulerClient startScheduler(FfprobeService producer) {
     return startScheduler(
         producer,
-        customizer(() -> ProbeCapacity.builder().freeBackgroundProbeUnits(2).build(), 2),
+        overridesFactory(() -> ProbeCapacity.builder().freeBackgroundProbeUnits(2).build(), 2),
         2);
   }
 
-  private DbSchedulerCustomizer customizer(ProbeCapacitySource capacity, int threads) {
+  private SchedulerOverridesFactory overridesFactory(ProbeCapacitySource capacity, int threads) {
     return new ProbeSchedulingConfiguration()
-        .dbSchedulerCustomizer(
-            schedulerCustomizer.serializer().orElseThrow(),
+        .schedulerOverridesFactory(
+            schedulerOverridesFactory.getSerializer(),
             dataSource,
             ProbeCapacityJdbcCustomization.builder()
                 .capacitySource(capacity)
@@ -859,7 +859,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
   // The scheduler and the completion read time from one clock, so a deferred probe runs again
   // only when a test advances it.
   private SchedulerClient startScheduler(
-      FfprobeService producer, DbSchedulerCustomizer customizer, int threads) {
+      FfprobeService producer, SchedulerOverridesFactory overridesFactory, int threads) {
     clock =
         new MutableClock(
             new AtomicReference<>(Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(1)));
@@ -898,7 +898,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     scheduler =
         DbSchedulerConfigurationSupport.buildScheduler(
             properties,
-            customizer,
+            overridesFactory.newOverrides(),
             StatsRegistry.NOOP,
             clock::instant,
             dataSource,
@@ -907,7 +907,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
             List.of());
     scheduler.start();
     return SchedulerClient.Builder.create(dataSource, task)
-        .serializer(schedulerCustomizer.serializer().orElseThrow())
+        .serializer(schedulerOverridesFactory.getSerializer())
         .build();
   }
 

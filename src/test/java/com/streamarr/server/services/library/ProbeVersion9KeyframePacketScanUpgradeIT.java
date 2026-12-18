@@ -3,10 +3,10 @@ package com.streamarr.server.services.library;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.streamarr.server.config.KeyframePacketScanScheduler;
+import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
@@ -146,7 +146,7 @@ class ProbeVersion9KeyframePacketScanUpgradeIT extends AbstractProbeUpgradeInteg
             .schedulerProperties(
                 UnstartedSchedulerConfiguration.schedulerProperties(
                     applicationContext.getEnvironment()))
-            .customizer(pickingCustomizer())
+            .overridesFactory(pickingOverridesFactory())
             .dataSource(applicationContext.getBean(DataSource.class))
             .transactionManager(applicationContext.getBean(PlatformTransactionManager.class))
             .execution(applicationContext.getBean(KeyframePacketScanExecution.class))
@@ -162,8 +162,8 @@ class ProbeVersion9KeyframePacketScanUpgradeIT extends AbstractProbeUpgradeInteg
     return scheduler;
   }
 
-  private DbSchedulerCustomizer pickingCustomizer() {
-    return ProbeSchedulerStarter.fromContext(applicationContext).pickingCustomizer();
+  private SchedulerOverridesFactory pickingOverridesFactory() {
+    return ProbeSchedulerStarter.fromContext(applicationContext).pickingOverridesFactory();
   }
 
   // db-scheduler calls the listener after the scan's completion handler has ended the execution.

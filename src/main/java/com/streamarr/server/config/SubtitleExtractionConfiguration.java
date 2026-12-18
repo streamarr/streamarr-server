@@ -1,6 +1,5 @@
 package com.streamarr.server.config;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
@@ -23,7 +22,7 @@ public class SubtitleExtractionConfiguration {
   @Bean
   @SuppressWarnings("java:S107") // Spring injects each collaborator by type.
   public SubtitleExtractionScheduler subtitleExtractionScheduler(
-      DbSchedulerCustomizer dbSchedulerCustomizer,
+      SchedulerOverridesFactory schedulerOverridesFactory,
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
       SubtitleExtractionExecution execution,
@@ -39,7 +38,7 @@ public class SubtitleExtractionConfiguration {
             .orElseGet(DbSchedulerProperties::new);
     return SubtitleExtractionScheduler.builder()
         .schedulerProperties(schedulerProperties)
-        .customizer(dbSchedulerCustomizer)
+        .overridesFactory(schedulerOverridesFactory)
         .dataSource(dataSource)
         .transactionManager(transactionManager)
         .execution(execution)

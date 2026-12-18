@@ -1,0 +1,38 @@
+package com.streamarr.server.config;
+
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
+import com.github.kagkarlsson.scheduler.jdbc.JdbcCustomization;
+import com.github.kagkarlsson.scheduler.serializer.Serializer;
+import com.streamarr.server.services.audit.SystemWork;
+import javax.sql.DataSource;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NonNull;
+
+/** Makes the db-scheduler overrides that every scheduler shares, with new executors each time. */
+@Builder
+public final class SchedulerOverridesFactory {
+
+  /** The task data serializer of every scheduler and of the clients on its table. */
+  @Getter @NonNull private final Serializer serializer;
+
+  @NonNull private final DataSource dataSource;
+
+  // The library's PostgreSQL claim nests its LIMIT in the UPDATE's IN subquery, and a per-row
+  // rescan of that subquery can claim every due execution. The generic claim that
+  // ProbeCapacityJdbcCustomization extends selects the limited rows first.
+  @NonNull private final JdbcCustomization jdbcCustomization;
+
+  /**
+   * Returns the overrides for one new scheduler. Its executor runs each execution, with its
+   * completion and failure handlers, as the System actor; a stopping scheduler shuts it down.
+   */
+  public DbSchedulerOverrides newOverrides() {
+    return DbSchedulerOverrides.builder()
+        .dataSource(new SchedulerTransactionDataSource(dataSource))
+        .executorService(SystemWork.newExecutorRunningAsSystemActor("scheduled-task-"))
+        .jdbcCustomization(jdbcCustomization)
+        .serializer(serializer)
+        .build();
+  }
+}
