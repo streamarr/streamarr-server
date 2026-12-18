@@ -34,11 +34,11 @@ final class Player {
         IntStream.range(0, lines.size())
             .filter(index -> lines.get(index).startsWith("#EXT-X-STREAM-INF"))
             .findFirst();
-    assertThat(streamInf).as("video variant in %s", lines).isPresent();
+    assertThat(streamInf).as("#EXT-X-STREAM-INF tag in the multivariant playlist").isPresent();
     var variant = multivariant.resolve(lines.get(streamInf.getAsInt() + 1));
     var playlist = client.text(variant);
     var map = MAP_URI.matcher(playlist);
-    assertThat(map.find()).as("initialization segment in %s", playlist).isTrue();
+    assertThat(map.find()).as("#EXT-X-MAP tag in the variant playlist").isTrue();
     var segments =
         playlist
             .lines()

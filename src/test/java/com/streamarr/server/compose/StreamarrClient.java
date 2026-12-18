@@ -64,7 +64,14 @@ final class StreamarrClient implements AutoCloseable {
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
   private String profileBearer;
 
-  record Playback(String id, String streamUrl) {}
+  record Playback(String id, String streamUrl) {
+
+    // The stream URL holds a playback token, which stays out of failure messages.
+    @Override
+    public String toString() {
+      return "Playback[id=" + id + "]";
+    }
+  }
 
   /** Whether the server answers and holds a worker session, so it can play. */
   boolean canPlay() {
@@ -209,7 +216,8 @@ final class StreamarrClient implements AutoCloseable {
   byte[] content(URI uri) {
     try {
       var response = send(HttpRequest.newBuilder(uri));
-      assertThat(response.statusCode()).as("HTTP status of %s", uri.getPath()).isEqualTo(200);
+      var file = uri.getPath().substring(uri.getPath().lastIndexOf('/') + 1);
+      assertThat(response.statusCode()).as("HTTP status of %s", file).isEqualTo(200);
       return response.body();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -250,8 +258,16 @@ final class StreamarrClient implements AutoCloseable {
     var response =
         postJson(
             "/graphql", Optional.of(bearer), Map.of("query", document, "variables", variables));
-    assertThat(response.path("errors").values()).as("GraphQL errors: %s", response).isEmpty();
+    assertThat(response.path("errors").valueStream().map(StreamarrClient::errorCode))
+        .as("GraphQL error codes")
+        .isEmpty();
     return response.path("data");
+  }
+
+  // Validation errors have a classification and no code.
+  private static String errorCode(JsonNode error) {
+    var code = error.at("/extensions/code").asString();
+    return code.isEmpty() ? error.at("/extensions/classification").asString() : code;
   }
 
   private JsonNode postJson(String path, Optional<String> bearer, Map<String, Object> body) {
@@ -263,7 +279,7 @@ final class StreamarrClient implements AutoCloseable {
     try {
       var response = send(request);
       var text = new String(response.body(), StandardCharsets.UTF_8);
-      assertThat(response.statusCode()).as("HTTP status of %s: %s", path, text).isBetween(200, 201);
+      assertThat(response.statusCode()).as("HTTP status of %s", path).isBetween(200, 201);
       return JSON.readTree(text);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
