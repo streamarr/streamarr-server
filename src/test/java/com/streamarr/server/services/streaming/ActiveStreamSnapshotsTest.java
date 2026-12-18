@@ -56,8 +56,8 @@ class ActiveStreamSnapshotsTest {
   }
 
   @Test
-  @DisplayName("Should keep a snapshot until it sees no update for three intervals")
-  void shouldKeepASnapshotUntilItSeesNoUpdateForThreeIntervals() {
+  @DisplayName("Should stop listing a snapshot when it sees no update for three intervals")
+  void shouldStopListingASnapshotWhenItSeesNoUpdateForThreeIntervals() {
     var stream = stream().build();
     snapshots.keep(serverInstance, List.of(stream));
 

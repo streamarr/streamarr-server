@@ -112,9 +112,9 @@ class ActiveStreamEventListenerTest {
 
   @Test
   @DisplayName(
-      "Should broadcast another server instance's stream while its snapshot holds it and only its"
-          + " id once it ended there")
-  void shouldBroadcastAnotherServerInstancesStreamWhileItsSnapshotHoldsItAndOnlyItsIdOnceItEnded() {
+      "Should broadcast another server instance's stream, then only its id, when its snapshot"
+          + " leaves it out")
+  void shouldBroadcastAnotherServerInstancesStreamThenOnlyItsIdWhenItsSnapshotLeavesItOut() {
     var listener = listenerReading(new FakeMediaFileRepository());
     var delivered = subscribe();
     var otherInstance = UUID.randomUUID();
