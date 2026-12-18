@@ -34,6 +34,7 @@ import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.PostgresLockTestSupport;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
+import com.streamarr.server.support.ScheduledExecutionRow;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeFailure;
 import com.streamarr.transcode.v1.ProbeRequest;
@@ -42,7 +43,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -116,8 +116,8 @@ class ServerShutdownIT extends AbstractIntegrationTest {
         server
             .getEnvironment()
             .getRequiredProperty("db-scheduler.shutdown-max-wait", Duration.class);
-    ScheduledRow probeAtStop;
-    ScheduledRow scanAtStop;
+    ScheduledExecutionRow probeAtStop;
+    ScheduledExecutionRow scanAtStop;
     try (var worker = connectedWorker(server)) {
       requestHeldWork(server, held);
       awaitStartedProbeAndScan(worker, held);
@@ -135,10 +135,10 @@ class ServerShutdownIT extends AbstractIntegrationTest {
 
     assertThat(scheduledRow(PROBE_TABLE, held.probed()))
         .as("The probe is claimable at once, at its due time, and counts no failure")
-        .isEqualTo(new ScheduledRow(false, 0, probeAtStop.executionTime()));
+        .isEqualTo(new ScheduledExecutionRow(false, 0, probeAtStop.executionTime()));
     assertThat(scheduledRow(KeyframeScanScheduledTasks.TABLE_NAME, held.scanned()))
         .as("The keyframe packet scan is claimable at once, at its due time, and counts no failure")
-        .isEqualTo(new ScheduledRow(false, 0, scanAtStop.executionTime()));
+        .isEqualTo(new ScheduledExecutionRow(false, 0, scanAtStop.executionTime()));
 
     var restarted = startServer();
     try (var worker = connectedWorker(restarted)) {
@@ -162,7 +162,7 @@ class ServerShutdownIT extends AbstractIntegrationTest {
 
     assertThat(scheduledRow(PROBE_TABLE, probed))
         .as("The probe is claimable at once, at its due time, and counts no failure")
-        .isEqualTo(new ScheduledRow(false, 0, atStart.executionTime()));
+        .isEqualTo(new ScheduledExecutionRow(false, 0, atStart.executionTime()));
   }
 
   // The worker reports a failure that the probe retries, so the probe's failure handler locks the
@@ -182,7 +182,7 @@ class ServerShutdownIT extends AbstractIntegrationTest {
 
     assertThat(scheduledRow(PROBE_TABLE, probed))
         .as("The probe stays marked as running, at its due time, and counts no failure")
-        .isEqualTo(new ScheduledRow(true, 0, atStart.executionTime()));
+        .isEqualTo(new ScheduledExecutionRow(true, 0, atStart.executionTime()));
 
     ageTheLastHeartbeat(probed);
     var restarted = startServer();
@@ -293,7 +293,7 @@ class ServerShutdownIT extends AbstractIntegrationTest {
   // The test holds the media file's row while the worker answers the started probe. The probe locks
   // that row to store the answer, so the probe waits from before the shutdown until the shutdown's
   // interrupt ends the wait. Returns the probe's scheduled row as the probe started.
-  private ScheduledRow stopTheServerWhileTheProbeWaitsForItsFileRow(
+  private ScheduledExecutionRow stopTheServerWhileTheProbeWaitsForItsFileRow(
       MediaFile probed, ProbeFailure answer) throws Exception {
     var server = startServer();
     try (var worker = connectedWorker(server)) {
@@ -382,17 +382,8 @@ class ServerShutdownIT extends AbstractIntegrationTest {
         .build();
   }
 
-  private ScheduledRow scheduledRow(String table, MediaFile file) {
-    return jdbc.queryForObject(
-        "SELECT picked, consecutive_failures, execution_time FROM "
-            + table
-            + " WHERE task_instance = ?",
-        (row, _) ->
-            new ScheduledRow(
-                row.getBoolean("picked"),
-                row.getInt("consecutive_failures"),
-                row.getTimestamp("execution_time").toInstant()),
-        file.getId().toString());
+  private ScheduledExecutionRow scheduledRow(String table, MediaFile file) {
+    return ScheduledExecutionRow.rowOf(jdbc, table, file.getId().toString());
   }
 
   // Stands in for the minute without a heartbeat after which db-scheduler finds an execution dead.
@@ -412,6 +403,4 @@ class ServerShutdownIT extends AbstractIntegrationTest {
   }
 
   private record HeldWork(MediaFile probed, MediaFile scanned) {}
-
-  private record ScheduledRow(boolean picked, int consecutiveFailures, Instant executionTime) {}
 }

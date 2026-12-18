@@ -336,7 +336,7 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
       BoundedTask.runWithin(BOUND, scheduler::stop);
     }
 
-    ScheduledExecutionRow.onlyRowOf(jdbcTemplate, tableOf(priority))
+    ScheduledExecutionRow.onlyRowOf(jdbcTemplate, ArtworkSchedulerStarter.tableOf(priority))
         .assertClaimableWithoutAFailureAt(Instant.now());
   }
 
@@ -484,13 +484,6 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
               .table(BACKGROUND_TABLE)
               .instance(TaskInstanceId.of("background-artwork-steps", instanceId))
               .build();
-    };
-  }
-
-  private static String tableOf(ArtworkPriority priority) {
-    return switch (priority) {
-      case PRIMARY -> PRIMARY_TABLE;
-      case BACKGROUND -> BACKGROUND_TABLE;
     };
   }
 
