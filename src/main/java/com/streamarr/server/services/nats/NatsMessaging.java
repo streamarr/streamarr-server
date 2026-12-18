@@ -26,6 +26,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 
@@ -141,6 +142,13 @@ public class NatsMessaging implements SmartLifecycle {
   @Override
   public boolean isRunning() {
     return current.get() != null;
+  }
+
+  // Starts before the web server takes requests and stops once the web server has stopped, so a
+  // request that ends during the web server's graceful shutdown still publishes its messages.
+  @Override
+  public int getPhase() {
+    return WebServerApplicationContext.START_STOP_LIFECYCLE_PHASE - 1;
   }
 
   private static void close(Connection closing) {

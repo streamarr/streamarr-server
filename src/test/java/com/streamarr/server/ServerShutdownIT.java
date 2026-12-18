@@ -2,7 +2,9 @@ package com.streamarr.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.awaitility.Awaitility.await;
 
+import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.server.config.ArtworkPrioritySchedulers;
 import com.streamarr.server.config.BitrateScansWaiting;
 import com.streamarr.server.config.KeyframePacketScanScheduler;
@@ -23,6 +25,7 @@ import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
+import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -31,6 +34,7 @@ import com.streamarr.server.services.library.KeyframePacketScanRequests;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
+import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.PostgresLockTestSupport;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
@@ -38,7 +42,12 @@ import com.streamarr.server.support.ScheduledExecutionRow;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeFailure;
 import com.streamarr.transcode.v1.ProbeRequest;
+import io.nats.client.Subscription;
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -47,6 +56,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -59,6 +69,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerGracefulShutdownLifecycle;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.SimpleAsyncTaskScheduler;
 
@@ -76,6 +88,10 @@ class ServerShutdownIT extends AbstractIntegrationTest {
   // Far below the 60 s after which db-scheduler finds an execution that no server holds dead.
   private static final Duration CLAIM_BOUND = Duration.ofSeconds(20);
   private static final String PROBE_TABLE = "scheduled_tasks";
+  // A new server's NATS connection and its first request can take seconds on a busy machine.
+  private static final Duration WARM_UP_BOUND = Duration.ofSeconds(30);
+  private static final Duration NATS_BOUND = Duration.ofSeconds(5);
+  private static final String LIBRARY_EVENTS = "streamarr.library.events";
 
   @TempDir Path sourceRoot;
 
@@ -84,8 +100,10 @@ class ServerShutdownIT extends AbstractIntegrationTest {
   @Autowired private MediaFileContainerInfoRepository outcomes;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private DataSource dataSource;
+  @Autowired private AuthTestSupport auth;
 
   private final List<ConfigurableApplicationContext> servers = new ArrayList<>();
+  private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
   private final List<MediaFile> createdFiles = new ArrayList<>();
   private UUID libraryId;
 
@@ -98,6 +116,7 @@ class ServerShutdownIT extends AbstractIntegrationTest {
   @AfterEach
   void tearDown() {
     servers.forEach(ConfigurableApplicationContext::close);
+    identities.forEach(auth::deleteIdentity);
     deleteScheduledWork();
     mediaFiles.deleteAll(createdFiles);
     libraries.deleteById(libraryId);
@@ -219,6 +238,50 @@ class ServerShutdownIT extends AbstractIntegrationTest {
         .containsOnly(webServerPhase);
   }
 
+  // The test holds the library's row, which the removal locks first, until the web server waits
+  // for the removal to end.
+  @Test
+  @DisplayName(
+      "Should publish a library's removal to NATS when the removal ends while the web server waits"
+          + " for its requests")
+  void shouldPublishALibrarysRemovalToNatsWhenTheRemovalEndsWhileTheWebServerWaitsForItsRequests()
+      throws Exception {
+    var administrator = auth.createAdminIdentity();
+    identities.add(administrator);
+    try (var nats = NatsServerContainer.dedicated()) {
+      nats.start();
+      var server = startServer("--nats.url=" + nats.url());
+      // The server's receivers subscribe once the server has connected.
+      await().atMost(WARM_UP_BOUND).until(() -> nats.clientSubscriptions() > 0);
+      try (var otherProcess = nats.connect();
+          var http = HttpClient.newHttpClient();
+          var held = PostgresLockTestSupport.lockRow(libraryRow());
+          var observer = dataSource.getConnection()) {
+        var libraryEvents = otherProcess.subscribe(LIBRARY_EVENTS);
+        otherProcess.flush(NATS_BOUND);
+        var removal = http.sendAsync(removeLibrary(server, administrator), BodyHandlers.ofString());
+        await()
+            .atMost(WARM_UP_BOUND)
+            .until(
+                () -> PostgresLockTestSupport.waitersBehind(observer, held.backendPid(), "%") > 0);
+        var webServer = server.getBean(WebServerGracefulShutdownLifecycle.class);
+
+        try (var stopping = BoundedTask.start(server::close)) {
+          await().atMost(STOP_BOUND).until(() -> !webServer.isRunning());
+          held.release();
+          stopping.await(STOP_BOUND);
+        }
+
+        assertThat(removal.get(STOP_BOUND.toMillis(), TimeUnit.MILLISECONDS).body())
+            .as("The ServerAdmin removes the library")
+            .contains("\"removedLibraryId\":\"" + libraryId + "\"");
+        assertThat(nextLibraryRemoval(libraryEvents))
+            .as("NATS carries the removal that ended during the web server's graceful shutdown")
+            .contains(libraryId);
+      }
+    }
+  }
+
   // A probe of one file and a keyframe packet scan of another. The scan's file holds a stored
   // outcome that needs the scan.
   private HeldWork heldWork() throws IOException {
@@ -329,20 +392,53 @@ class ServerShutdownIT extends AbstractIntegrationTest {
 
   // The server runs as a process runs it, with db-scheduler on. Spring Boot's test initializer
   // keeps the test's own configuration classes out of its component scan.
-  private ConfigurableApplicationContext startServer() {
+  private ConfigurableApplicationContext startServer(String... settings) {
+    var arguments =
+        Stream.concat(
+                Stream.of(
+                    "--spring.datasource.url=" + postgres.getJdbcUrl(),
+                    "--spring.datasource.username=" + postgres.getUsername(),
+                    "--spring.datasource.password=" + postgres.getPassword(),
+                    "--db-scheduler.enabled=true",
+                    "--server.port=0",
+                    "--streaming.remote.source-root=" + sourceRoot,
+                    "--spring.main.banner-mode=off"),
+                Stream.of(settings))
+            .toArray(String[]::new);
     var server =
         new SpringApplicationBuilder(StreamarrServerApplication.class)
             .profiles("test")
-            .run(
-                "--spring.datasource.url=" + postgres.getJdbcUrl(),
-                "--spring.datasource.username=" + postgres.getUsername(),
-                "--spring.datasource.password=" + postgres.getPassword(),
-                "--db-scheduler.enabled=true",
-                "--server.port=0",
-                "--streaming.remote.source-root=" + sourceRoot,
-                "--spring.main.banner-mode=off");
+            .run(arguments);
     servers.add(server);
     return server;
+  }
+
+  private HttpRequest removeLibrary(
+      ConfigurableApplicationContext server, AuthTestSupport.TestIdentity administrator) {
+    var port = server.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
+    var mutation =
+        """
+        {"query": "mutation { removeLibrary(input: {libraryId: \\"%s\\"}) { removedLibraryId } }"}
+        """
+            .formatted(libraryId);
+    return HttpRequest.newBuilder(URI.create("http://localhost:%d/graphql".formatted(port)))
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + auth.profileBearer(administrator))
+        .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+        .POST(HttpRequest.BodyPublishers.ofString(mutation))
+        .build();
+  }
+
+  private static Optional<UUID> nextLibraryRemoval(Subscription libraryEvents) throws Exception {
+    for (var message = libraryEvents.nextMessage(NATS_BOUND);
+        message != null;
+        message = libraryEvents.nextMessage(NATS_BOUND)) {
+      var event = LibraryEvent.parseFrom(message.getData());
+      if (event.hasLibraryRemoved()) {
+        return Optional.of(UUID.fromString(event.getLibraryRemoved().getLibraryId()));
+      }
+    }
+
+    return Optional.empty();
   }
 
   private MediaFile createMediaFile(String filename) throws IOException {
@@ -372,6 +468,10 @@ class ServerShutdownIT extends AbstractIntegrationTest {
         .table("media_file")
         .rowId(file.getId())
         .build();
+  }
+
+  private RowLockTarget libraryRow() {
+    return RowLockTarget.builder().dataSource(dataSource).table("library").rowId(libraryId).build();
   }
 
   private static ProbeAttemptResult failed(ProbeRequest request, ProbeFailure failure) {
