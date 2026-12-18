@@ -20,9 +20,28 @@ import java.util.UUID;
 /** Reads the decisions that a stream session's signed decisions record from the stream session. */
 final class StreamSessionDecisions {
 
+  // Every UUID has the same length.
+  private static final UUID ANY_SUBTITLE_EXTRACTION_ATTEMPT = new UUID(0, 0);
+
   private StreamSessionDecisions() {}
 
   static SignedDecisions of(
+      StreamSession session, UUID playbackSessionId, StreamingProperties properties) {
+    return builderOf(session, playbackSessionId, properties).build();
+  }
+
+  // A stream session that starts again in this one's place on the same choices, as after a refused
+  // switch (ADR 0106), signs where it starts and the subtitle extraction stored by then.
+  static SignedDecisions longestInItsPlace(
+      StreamSession session, UUID playbackSessionId, StreamingProperties properties) {
+    return builderOf(session, playbackSessionId, properties)
+        .startPositionNanos(OptionalLong.of(Long.MAX_VALUE))
+        .subtitleExtractionAttemptId(Optional.of(ANY_SUBTITLE_EXTRACTION_ATTEMPT))
+        .startingSubtitleTrackNumber(OptionalInt.of(Integer.MAX_VALUE))
+        .build();
+  }
+
+  private static SignedDecisions.SignedDecisionsBuilder builderOf(
       StreamSession session, UUID playbackSessionId, StreamingProperties properties) {
     var authority = session.getAuthority();
     return SignedDecisions.builder()
@@ -42,8 +61,7 @@ final class StreamSessionDecisions {
                 .getStartPosition()
                 .map(position -> OptionalLong.of(position.toNanos()))
                 .orElseGet(OptionalLong::empty))
-        .delivery(deliveryOf(session, properties))
-        .build();
+        .delivery(deliveryOf(session, properties));
   }
 
   private static SignedDecisions.Source sourceOf(SourceFileSnapshot snapshot) {

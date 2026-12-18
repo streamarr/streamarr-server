@@ -8,8 +8,8 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Admits a stream session when the requests of its stream URLs, which carry its signed decisions,
- * fit the server's request header size limit. Admitting signs the decisions for the playback.
+ * Admits a stream session when the requests of its stream URLs, and of any stream session that
+ * starts again in its place on the same choices, fit the server's request header size limit.
  */
 @RequiredArgsConstructor
 public class StreamRequestSizeLimit implements StreamUrlLimit {
@@ -22,8 +22,9 @@ public class StreamRequestSizeLimit implements StreamUrlLimit {
 
   @Override
   public boolean admits(@NonNull StreamSession session, @NonNull UUID playbackSessionId) {
-    var signed = signedDecisions.signedDecisionsOf(session, playbackSessionId);
-    var pathBytes = session.getSessionId().toString().length() + signed.length();
+    var pathBytes =
+        session.getSessionId().toString().length()
+            + signedDecisions.longestSignedDecisionsLength(session, playbackSessionId);
     return pathBytes + REQUEST_ALLOWANCE_BYTES <= maximumRequestHeaderBytes.getAsLong();
   }
 }
