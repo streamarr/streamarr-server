@@ -80,7 +80,9 @@ class ProfileActivityPagedListIT
 
   @Override
   protected void remove(Scope scope, UUID item) {
-    var outcome = watchStatus.markUnwatched(profileId(scope), scope.movieByActivity().get(item));
+    var outcome =
+        watchStatus.markUnwatched(
+            auth.profileIdentityOf(scope.admin()), scope.movieByActivity().get(item));
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
   }
 

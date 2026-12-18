@@ -235,7 +235,11 @@ class SubscriptionFieldErrorIT extends AbstractIntegrationTest {
 
   private void publishWatchStateChange(AuthTestSupport.TestIdentity identity, UUID itemId) {
     eventPublisher.publishEvent(
-        new WatchStateChangedEvent(identity.profile().getId(), Set.of(itemId)));
+        WatchStateChangedEvent.builder()
+            .accountId(identity.account().getId())
+            .profileId(identity.profile().getId())
+            .itemIds(Set.of(itemId))
+            .build());
   }
 
   // The next status change of one library, skipping changes to other libraries.

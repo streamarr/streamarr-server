@@ -62,36 +62,39 @@ public class WatchStatusService {
 
   @Transactional
   public Outcome<BaseCollectable<?>, MarkWatchedRejection> markWatched(
-      UUID profileId, UUID itemId) {
+      AuthenticatedIdentity identity, UUID itemId) {
     var item = findItem(itemId);
     if (item.isEmpty()) {
       return Outcome.rejected(new MarkWatchedRejection.ItemNotFound(itemId));
     }
 
-    markWatchedInternal(profileId, itemId, scopeOf(item.get()));
+    markWatchedInternal(identity, itemId, scopeOf(item.get()));
     return Outcome.accepted(item.get());
   }
 
-  private void markWatchedInternal(UUID profileId, UUID collectableId, CollectableScope scope) {
+  private void markWatchedInternal(
+      AuthenticatedIdentity identity, UUID collectableId, CollectableScope scope) {
     var leafIds = resolveLeafCollectableIds(collectableId, scope);
-    var stored = watchHistoryRepository.batchInsert(profileId, leafIds, 0);
+    var stored = watchHistoryRepository.batchInsert(identity.profileId(), leafIds, 0);
 
-    publishWhenChanged(profileId, leafIds, stored);
+    publishWhenChanged(identity, leafIds, stored);
   }
 
   @Transactional
   public Outcome<BaseCollectable<?>, MarkUnwatchedRejection> markUnwatched(
-      UUID profileId, UUID itemId) {
+      AuthenticatedIdentity identity, UUID itemId) {
     var item = findItem(itemId);
     if (item.isEmpty()) {
       return Outcome.rejected(new MarkUnwatchedRejection.ItemNotFound(itemId));
     }
 
-    markUnwatchedInternal(profileId, itemId, scopeOf(item.get()));
+    markUnwatchedInternal(identity, itemId, scopeOf(item.get()));
     return Outcome.accepted(item.get());
   }
 
-  private void markUnwatchedInternal(UUID profileId, UUID collectableId, CollectableScope scope) {
+  private void markUnwatchedInternal(
+      AuthenticatedIdentity identity, UUID collectableId, CollectableScope scope) {
+    var profileId = identity.profileId();
     var leafIds = resolveLeafCollectableIds(collectableId, scope);
     var dismissed = watchHistoryRepository.dismissAll(profileId, leafIds);
 
@@ -101,15 +104,21 @@ public class WatchStatusService {
       deleted = sessionProgressRepository.deleteByProfileIdAndMediaFileIds(profileId, mediaFileIds);
     }
 
-    publishWhenChanged(profileId, leafIds, dismissed + deleted);
+    publishWhenChanged(identity, leafIds, dismissed + deleted);
   }
 
-  private void publishWhenChanged(UUID profileId, Collection<UUID> leafIds, int changedRows) {
+  private void publishWhenChanged(
+      AuthenticatedIdentity identity, Collection<UUID> leafIds, int changedRows) {
     if (changedRows == 0) {
       return;
     }
 
-    eventPublisher.publishEvent(new WatchStateChangedEvent(profileId, Set.copyOf(leafIds)));
+    eventPublisher.publishEvent(
+        WatchStateChangedEvent.builder()
+            .accountId(identity.accountId())
+            .profileId(identity.profileId())
+            .itemIds(Set.copyOf(leafIds))
+            .build());
   }
 
   private Optional<BaseCollectable<?>> findItem(UUID itemId) {

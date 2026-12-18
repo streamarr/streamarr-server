@@ -36,7 +36,12 @@ class WatchStateEventListenerTest {
     var received = subscribe(profileId);
     var otherReceived = subscribe(otherProfileId);
 
-    listener.onWatchStateChanged(new WatchStateChangedEvent(profileId, itemIds));
+    listener.onWatchStateChanged(
+        WatchStateChangedEvent.builder()
+            .accountId(UUID.randomUUID())
+            .profileId(profileId)
+            .itemIds(itemIds)
+            .build());
 
     assertThat(received).containsExactly(new WatchStateChange(itemIds));
     assertThat(otherReceived).isEmpty();

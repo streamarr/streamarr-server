@@ -26,6 +26,8 @@ import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fakes.FakeSeriesRepository;
 import com.streamarr.server.fakes.FakeSessionProgressRepository;
 import com.streamarr.server.fakes.FakeWatchHistoryRepository;
+import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
@@ -57,6 +59,8 @@ class WatchStatusServiceTest {
   private WatchStatusService service;
 
   private static final UUID PROFILE_ID = UUID.randomUUID();
+  private static final AuthenticatedIdentity IDENTITY =
+      AuthenticatedIdentityFixture.profileScopedBuilder().profileId(PROFILE_ID).build();
   private static final Instant EARLIER = Instant.parse("2026-01-01T00:00:00Z");
   private static final Instant LATER = Instant.parse("2026-02-01T00:00:00Z");
 
@@ -91,11 +95,11 @@ class WatchStatusServiceTest {
     var available = saveEpisode(Episode.builder().episodeNumber(1).season(season).build());
     var missing = episodeRepository.save(Episode.builder().episodeNumber(2).season(season).build());
 
-    service.markWatched(PROFILE_ID, available.getId());
+    service.markWatched(IDENTITY, available.getId());
 
     assertThat(service.getWatchStatusForSeasons(PROFILE_ID, List.of(season.getId())))
         .containsEntry(season.getId(), WatchStatus.WATCHED);
-    service.markWatched(PROFILE_ID, season.getId());
+    service.markWatched(IDENTITY, season.getId());
     assertThat(service.getWatchStatusForMoviesAndEpisodes(PROFILE_ID, List.of(missing.getId())))
         .containsEntry(missing.getId(), WatchStatus.UNWATCHED);
   }
@@ -161,7 +165,7 @@ class WatchStatusServiceTest {
     void shouldSaveACompletionWithoutADurationWhenMarkingAMovieWatched() {
       var movieId = movieRepository.save(buildMovie()).getId();
 
-      service.markWatched(PROFILE_ID, movieId);
+      service.markWatched(IDENTITY, movieId);
 
       var history =
           watchHistoryRepository.findFirstByProfileIdAndCollectableIdOrderByWatchedAtDesc(
@@ -178,7 +182,7 @@ class WatchStatusServiceTest {
       saveEpisode(Episode.builder().episodeNumber(1).season(season).build());
       saveEpisode(Episode.builder().episodeNumber(2).season(season).build());
 
-      service.markWatched(PROFILE_ID, season.getId());
+      service.markWatched(IDENTITY, season.getId());
 
       assertThat(watchHistoryRepository.count()).isEqualTo(2);
     }
@@ -189,7 +193,7 @@ class WatchStatusServiceTest {
       var movie = movieRepository.save(buildMovie());
       mediaFileRepository.save(buildMatchedMediaFile(movie.getId()));
 
-      service.markWatched(PROFILE_ID, movie.getId());
+      service.markWatched(IDENTITY, movie.getId());
 
       var result = service.getWatchStatusForMoviesAndEpisodes(PROFILE_ID, List.of(movie.getId()));
       assertThat(result).containsEntry(movie.getId(), WatchStatus.WATCHED);
@@ -201,8 +205,8 @@ class WatchStatusServiceTest {
       var movie = movieRepository.save(buildMovie());
       mediaFileRepository.save(buildMatchedMediaFile(movie.getId()));
 
-      service.markWatched(PROFILE_ID, movie.getId());
-      service.markUnwatched(PROFILE_ID, movie.getId());
+      service.markWatched(IDENTITY, movie.getId());
+      service.markUnwatched(IDENTITY, movie.getId());
 
       var result = service.getWatchStatusForMoviesAndEpisodes(PROFILE_ID, List.of(movie.getId()));
       assertThat(result).containsEntry(movie.getId(), WatchStatus.UNWATCHED);
@@ -277,11 +281,10 @@ class WatchStatusServiceTest {
       var first = saveEpisode(Episode.builder().episodeNumber(1).season(s1).build());
       var second = saveEpisode(Episode.builder().episodeNumber(1).season(s2).build());
 
-      service.markWatched(PROFILE_ID, series.getId());
+      service.markWatched(IDENTITY, series.getId());
 
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class))
-          .containsExactly(
-              new WatchStateChangedEvent(PROFILE_ID, Set.of(first.getId(), second.getId())));
+          .containsExactly(watchStateChange(Set.of(first.getId(), second.getId())));
     }
 
     @Test
@@ -289,13 +292,13 @@ class WatchStatusServiceTest {
     void shouldPublishAChangeNamingTheMovieWhenTheMovieIsMarkedUnwatched() {
       var movie = movieRepository.save(buildMovie());
       mediaFileRepository.save(buildMatchedMediaFile(movie.getId()));
-      service.markWatched(PROFILE_ID, movie.getId());
+      service.markWatched(IDENTITY, movie.getId());
       eventPublisher.clear();
 
-      service.markUnwatched(PROFILE_ID, movie.getId());
+      service.markUnwatched(IDENTITY, movie.getId());
 
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class))
-          .containsExactly(new WatchStateChangedEvent(PROFILE_ID, Set.of(movie.getId())));
+          .containsExactly(watchStateChange(Set.of(movie.getId())));
     }
 
     @Test
@@ -305,10 +308,10 @@ class WatchStatusServiceTest {
       var file = mediaFileRepository.save(buildMatchedMediaFile(movie.getId()));
       saveProgress(file.getId(), 600, EARLIER);
 
-      service.markUnwatched(PROFILE_ID, movie.getId());
+      service.markUnwatched(IDENTITY, movie.getId());
 
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class))
-          .containsExactly(new WatchStateChangedEvent(PROFILE_ID, Set.of(movie.getId())));
+          .containsExactly(watchStateChange(Set.of(movie.getId())));
     }
 
     @Test
@@ -317,7 +320,7 @@ class WatchStatusServiceTest {
       var movie = movieRepository.save(buildMovie());
       mediaFileRepository.save(buildMatchedMediaFile(movie.getId()));
 
-      service.markUnwatched(PROFILE_ID, movie.getId());
+      service.markUnwatched(IDENTITY, movie.getId());
 
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class)).isEmpty();
     }
@@ -485,7 +488,7 @@ class WatchStatusServiceTest {
     void shouldReturnTheMovieWhenMarkingAStoredMovieWatchedById() {
       var movie = movieRepository.save(buildMovie());
 
-      var outcome = service.markWatched(PROFILE_ID, movie.getId());
+      var outcome = service.markWatched(IDENTITY, movie.getId());
 
       assertThat(outcome).isEqualTo(Outcome.accepted(movie));
       assertThat(service.getWatchStatusForMoviesAndEpisodes(PROFILE_ID, List.of(movie.getId())))
@@ -497,7 +500,7 @@ class WatchStatusServiceTest {
     void shouldRejectWithItemNotFoundWhenMarkingAnUnknownIdWatched() {
       var unknownId = UUID.randomUUID();
 
-      var outcome = service.markWatched(PROFILE_ID, unknownId);
+      var outcome = service.markWatched(IDENTITY, unknownId);
 
       assertThat(outcome)
           .isEqualTo(Outcome.rejected(new MarkWatchedRejection.ItemNotFound(unknownId)));
@@ -509,9 +512,9 @@ class WatchStatusServiceTest {
     @DisplayName("Should return the movie when marking a stored movie unwatched by ID")
     void shouldReturnTheMovieWhenMarkingAStoredMovieUnwatchedById() {
       var movie = movieRepository.save(buildMovie());
-      service.markWatched(PROFILE_ID, movie.getId());
+      service.markWatched(IDENTITY, movie.getId());
 
-      var outcome = service.markUnwatched(PROFILE_ID, movie.getId());
+      var outcome = service.markUnwatched(IDENTITY, movie.getId());
 
       assertThat(outcome).isEqualTo(Outcome.accepted(movie));
       assertThat(service.getWatchStatusForMoviesAndEpisodes(PROFILE_ID, List.of(movie.getId())))
@@ -523,7 +526,7 @@ class WatchStatusServiceTest {
     void shouldRejectWithItemNotFoundWhenMarkingAnUnknownIdUnwatched() {
       var unknownId = UUID.randomUUID();
 
-      var outcome = service.markUnwatched(PROFILE_ID, unknownId);
+      var outcome = service.markUnwatched(IDENTITY, unknownId);
 
       assertThat(outcome)
           .isEqualTo(Outcome.rejected(new MarkUnwatchedRejection.ItemNotFound(unknownId)));
@@ -538,7 +541,7 @@ class WatchStatusServiceTest {
       saveEpisode(Episode.builder().episodeNumber(1).season(season).build());
       saveEpisode(Episode.builder().episodeNumber(2).season(season).build());
 
-      var outcome = service.markWatched(PROFILE_ID, series.getId());
+      var outcome = service.markWatched(IDENTITY, series.getId());
 
       assertThat(outcome).isEqualTo(Outcome.accepted(series));
       assertThat(service.getWatchStatusForSeries(PROFILE_ID, List.of(series.getId())))
@@ -550,7 +553,7 @@ class WatchStatusServiceTest {
     void shouldWriteNoHistoryWhenMarkingASeasonWithoutEpisodesWatchedById() {
       var season = seasonRepository.save(Season.builder().seasonNumber(1).build());
 
-      var outcome = service.markWatched(PROFILE_ID, season.getId());
+      var outcome = service.markWatched(IDENTITY, season.getId());
 
       assertThat(outcome).isEqualTo(Outcome.accepted(season));
       assertThat(watchHistoryRepository.count()).isZero();
@@ -562,7 +565,7 @@ class WatchStatusServiceTest {
     void shouldWriteNoHistoryWhenMarkingASeriesWithoutSeasonsWatchedById() {
       var series = seriesRepository.save(buildSeries());
 
-      var outcome = service.markWatched(PROFILE_ID, series.getId());
+      var outcome = service.markWatched(IDENTITY, series.getId());
 
       assertThat(outcome).isEqualTo(Outcome.accepted(series));
       assertThat(watchHistoryRepository.count()).isZero();
@@ -576,7 +579,7 @@ class WatchStatusServiceTest {
       saveEpisode(Episode.builder().episodeNumber(1).season(season).build());
       saveEpisode(Episode.builder().episodeNumber(2).season(season).build());
 
-      service.markWatched(PROFILE_ID, season.getId());
+      service.markWatched(IDENTITY, season.getId());
 
       assertThat(watchHistoryRepository.count()).isEqualTo(2);
     }
@@ -587,9 +590,9 @@ class WatchStatusServiceTest {
       var season = seasonRepository.save(Season.builder().seasonNumber(1).build());
       var first = saveEpisode(Episode.builder().episodeNumber(1).season(season).build());
       var second = saveEpisode(Episode.builder().episodeNumber(2).season(season).build());
-      service.markWatched(PROFILE_ID, season.getId());
+      service.markWatched(IDENTITY, season.getId());
 
-      service.markUnwatched(PROFILE_ID, season.getId());
+      service.markUnwatched(IDENTITY, season.getId());
 
       var history =
           watchHistoryRepository.findByProfileIdAndCollectableIdIn(
@@ -615,7 +618,7 @@ class WatchStatusServiceTest {
       saveEpisode(Episode.builder().episodeNumber(1).season(s1).build());
       saveEpisode(Episode.builder().episodeNumber(1).season(s2).build());
 
-      service.markWatched(PROFILE_ID, series.getId());
+      service.markWatched(IDENTITY, series.getId());
 
       var result = service.getWatchStatusForSeries(PROFILE_ID, List.of(series.getId()));
       assertThat(result).containsEntry(series.getId(), WatchStatus.WATCHED);
@@ -629,7 +632,7 @@ class WatchStatusServiceTest {
       var watched = saveEpisode(Episode.builder().episodeNumber(1).season(season).build());
       saveEpisode(Episode.builder().episodeNumber(2).season(season).build());
 
-      service.markWatched(PROFILE_ID, watched.getId());
+      service.markWatched(IDENTITY, watched.getId());
 
       var result = service.getWatchStatusForSeries(PROFILE_ID, List.of(series.getId()));
       assertThat(result).containsEntry(series.getId(), WatchStatus.IN_PROGRESS);
@@ -812,5 +815,13 @@ class WatchStatusServiceTest {
             .watchedAt(watchedAt)
             .durationSeconds(7200)
             .build());
+  }
+
+  private static WatchStateChangedEvent watchStateChange(Set<UUID> itemIds) {
+    return WatchStateChangedEvent.builder()
+        .accountId(IDENTITY.accountId())
+        .profileId(PROFILE_ID)
+        .itemIds(itemIds)
+        .build();
   }
 }

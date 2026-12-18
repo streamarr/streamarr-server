@@ -232,7 +232,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     new ActiveSubscriptions(metrics).awaitCount("libraryItemUpdated", 1);
     Runnable change =
         watchStateChange
-            ? () -> watchStatus.markWatched(identity.profile().getId(), movie.getId())
+            ? () -> watchStatus.markWatched(auth.profileIdentityOf(identity), movie.getId())
             : () -> removeMissingMediaFiles(library);
 
     transactions.executeWithoutResult(

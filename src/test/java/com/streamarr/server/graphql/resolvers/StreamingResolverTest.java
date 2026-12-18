@@ -5319,7 +5319,7 @@ class StreamingResolverTest {
 
     @Override
     public void reportStreamSessionTimeline(
-        UUID profileId, UUID sessionId, int positionSeconds, PlaybackState state) {
+        AuthenticatedIdentity identity, UUID sessionId, int positionSeconds, PlaybackState state) {
       // no-op for test fake
     }
   }
@@ -5362,16 +5362,16 @@ class StreamingResolverTest {
 
     @Override
     public Outcome<BaseCollectable<?>, MarkWatchedRejection> markWatched(
-        UUID profileId, UUID itemId) {
-      lastMarkedProfileId = profileId;
+        AuthenticatedIdentity identity, UUID itemId) {
+      lastMarkedProfileId = identity.profileId();
       lastMarkedItemId = itemId;
       return markWatchedOutcome;
     }
 
     @Override
     public Outcome<BaseCollectable<?>, MarkUnwatchedRejection> markUnwatched(
-        UUID profileId, UUID itemId) {
-      lastMarkedProfileId = profileId;
+        AuthenticatedIdentity identity, UUID itemId) {
+      lastMarkedProfileId = identity.profileId();
       lastMarkedItemId = itemId;
       return markUnwatchedOutcome;
     }

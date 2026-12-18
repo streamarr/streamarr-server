@@ -607,19 +607,19 @@ public class StreamingResolver {
       @InputArgument int positionSeconds,
       @InputArgument PlaybackState state) {
     sessionProgressService.reportStreamSessionTimeline(
-        authorizationService.requireProfile(), parseUuid(sessionId), positionSeconds, state);
+        selectedProfileIdentity(), parseUuid(sessionId), positionSeconds, state);
 
     return true;
   }
 
   @DgsMutation
   public MarkWatchedPayload markWatched(@InputArgument MarkWatchedInput input) {
-    var profileId = authorizationService.requireProfile();
+    var identity = selectedProfileIdentity();
     return MutationPayloads.withUuid(
         input.itemId(),
         itemId ->
             MutationPayloads.payload(
-                watchStatusService.markWatched(profileId, itemId),
+                watchStatusService.markWatched(identity, itemId),
                 this::markWatchedError,
                 MarkWatchedPayload::new),
         () ->
@@ -637,12 +637,12 @@ public class StreamingResolver {
 
   @DgsMutation
   public MarkUnwatchedPayload markUnwatched(@InputArgument MarkUnwatchedInput input) {
-    var profileId = authorizationService.requireProfile();
+    var identity = selectedProfileIdentity();
     return MutationPayloads.withUuid(
         input.itemId(),
         itemId ->
             MutationPayloads.payload(
-                watchStatusService.markUnwatched(profileId, itemId),
+                watchStatusService.markUnwatched(identity, itemId),
                 this::markUnwatchedError,
                 MarkUnwatchedPayload::new),
         () ->
@@ -656,6 +656,12 @@ public class StreamingResolver {
       case MarkUnwatchedRejection.ItemNotFound _ ->
           new MarkUnwatchedError.ItemNotFoundError(ITEM_NOT_FOUND, InputPath.of(ITEM_ID));
     };
+  }
+
+  private AuthenticatedIdentity selectedProfileIdentity() {
+    var identity = authorizationService.currentIdentity();
+    authorizationService.requireProfile(identity);
+    return identity;
   }
 
   @DgsTypeResolver(name = "WatchStateItem")

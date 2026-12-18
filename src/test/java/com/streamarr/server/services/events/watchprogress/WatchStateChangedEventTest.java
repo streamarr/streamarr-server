@@ -20,18 +20,28 @@ class WatchStateChangedEventTest {
     var itemId = UUID.randomUUID();
     var itemIds = new HashSet<>(Set.of(itemId));
 
-    var event = new WatchStateChangedEvent(UUID.randomUUID(), itemIds);
+    var event = defaultEventBuilder().itemIds(itemIds).build();
     itemIds.add(UUID.randomUUID());
 
     assertThat(event.itemIds()).containsExactly(itemId);
   }
 
   @Test
+  @DisplayName("Should refuse to build when the account id is missing")
+  void shouldRefuseToBuildWhenTheAccountIdIsMissing() {
+    var builder = defaultEventBuilder();
+
+    assertThatThrownBy(() -> builder.accountId(null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageStartingWith("accountId ");
+  }
+
+  @Test
   @DisplayName("Should refuse to build when the profile id is missing")
   void shouldRefuseToBuildWhenTheProfileIdIsMissing() {
-    var itemIds = Set.of(UUID.randomUUID());
+    var builder = defaultEventBuilder();
 
-    assertThatThrownBy(() -> new WatchStateChangedEvent(null, itemIds))
+    assertThatThrownBy(() -> builder.profileId(null))
         .isInstanceOf(NullPointerException.class)
         .hasMessageStartingWith("profileId ");
   }
@@ -39,10 +49,17 @@ class WatchStateChangedEventTest {
   @Test
   @DisplayName("Should refuse to build when the item ids are missing")
   void shouldRefuseToBuildWhenTheItemIdsAreMissing() {
-    var profileId = UUID.randomUUID();
+    var builder = defaultEventBuilder();
 
-    assertThatThrownBy(() -> new WatchStateChangedEvent(profileId, null))
+    assertThatThrownBy(() -> builder.itemIds(null))
         .isInstanceOf(NullPointerException.class)
         .hasMessageStartingWith("itemIds ");
+  }
+
+  private static WatchStateChangedEvent.WatchStateChangedEventBuilder defaultEventBuilder() {
+    return WatchStateChangedEvent.builder()
+        .accountId(UUID.randomUUID())
+        .profileId(UUID.randomUUID())
+        .itemIds(Set.of(UUID.randomUUID()));
   }
 }

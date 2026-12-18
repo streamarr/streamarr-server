@@ -25,6 +25,7 @@ import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.repositories.streaming.SessionProgressRepository;
 import com.streamarr.server.repositories.streaming.WatchHistoryRepository;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.support.AuthTestSupport;
@@ -86,6 +87,7 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
   @Autowired private DSLContext dsl;
 
   private AuthTestSupport.TestIdentity identity;
+  private AuthenticatedIdentity profileIdentity;
   private UUID profileId;
   private Library library;
   private Library seriesLibrary;
@@ -94,6 +96,7 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
   void setup() {
     identity = authTestSupport.createIdentity();
     profileId = identity.profile().getId();
+    profileIdentity = authTestSupport.profileIdentityOf(identity);
     library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     seriesLibrary = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
   }
@@ -118,8 +121,7 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
 
     report(session, FINISHED_POSITION_SECONDS, PlaybackState.STOPPED);
 
-    assertThat(committed.events)
-        .containsExactly(new WatchStateChangedEvent(profileId, Set.of(movie.getId())));
+    assertThat(committed.events).containsExactly(watchStateChange(Set.of(movie.getId())));
   }
 
   @Test
@@ -134,8 +136,7 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
     report(session, FINISHED_POSITION_SECONDS, PlaybackState.STOPPED);
 
     assertThat(completionsOf(movie.getId())).hasSize(1);
-    assertThat(committed.events)
-        .containsExactly(new WatchStateChangedEvent(profileId, Set.of(movie.getId())));
+    assertThat(committed.events).containsExactly(watchStateChange(Set.of(movie.getId())));
   }
 
   @Test
@@ -166,8 +167,7 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
     }
 
     assertThat(completionsOf(movie.getId())).hasSize(1);
-    assertThat(committed.events)
-        .containsExactly(new WatchStateChangedEvent(profileId, Set.of(movie.getId())));
+    assertThat(committed.events).containsExactly(watchStateChange(Set.of(movie.getId())));
   }
 
   @Test
@@ -190,7 +190,7 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
 
     transactionTemplate.executeWithoutResult(
         status -> {
-          watchStatusService.markWatched(profileId, movie.getId());
+          watchStatusService.markWatched(profileIdentity, movie.getId());
           status.setRollbackOnly();
         });
 
@@ -229,7 +229,7 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
       EmptyContainer container) {
     var containerId = create(container);
 
-    watchStatusService.markWatched(profileId, containerId);
+    watchStatusService.markWatched(profileIdentity, containerId);
 
     assertThat(completionsOf(containerId)).isEmpty();
     assertThat(committed.events).isEmpty();
@@ -244,7 +244,7 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
       EmptyContainer container) {
     var containerId = create(container);
 
-    watchStatusService.markUnwatched(profileId, containerId);
+    watchStatusService.markUnwatched(profileIdentity, containerId);
 
     assertThat(completionsOf(containerId)).isEmpty();
     assertThat(committed.events).isEmpty();
@@ -359,7 +359,15 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
 
   private void report(StreamSession session, int positionSeconds, PlaybackState state) {
     sessionProgressService.reportStreamSessionTimeline(
-        profileId, session.getSessionId(), positionSeconds, state);
+        profileIdentity, session.getSessionId(), positionSeconds, state);
+  }
+
+  private WatchStateChangedEvent watchStateChange(Set<UUID> itemIds) {
+    return WatchStateChangedEvent.builder()
+        .accountId(profileIdentity.accountId())
+        .profileId(profileId)
+        .itemIds(itemIds)
+        .build();
   }
 
   @TestConfiguration(proxyBeanMethods = false)
