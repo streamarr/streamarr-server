@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package streamarr.library_watcher.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "LibraryListProto";
+option java_package = "com.streamarr.librarywatcher.v1";
+
+message LibraryListRequest {}
+
+message LibraryListReply {
+  repeated LibraryFolder libraries = 1;
+}
+
+message LibraryFolder {
+  string library_id = 1;
+  bytes folder = 2;
+}
