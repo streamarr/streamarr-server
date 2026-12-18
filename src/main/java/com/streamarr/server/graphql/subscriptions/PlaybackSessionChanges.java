@@ -14,8 +14,9 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
 /**
- * The playbackSessionChanged operations of this server instance. Each one follows a playback
- * session that this instance holds, or its caller's changes that the instance holding it publishes.
+ * The playbackSessionChanged operations of this server instance. Without NATS, an operation follows
+ * a playback session that this instance holds. With NATS, it follows its caller's changes wherever
+ * the playback session is held.
  */
 @Component
 @RequiredArgsConstructor
@@ -26,14 +27,19 @@ public class PlaybackSessionChanges {
   // The operations here that follow one playback session share one listen on its subject.
   private final Map<UUID, Listening> listenings = new HashMap<>();
 
+  /** Whether NATS lets another server instance hold a playback session that is followed here. */
+  public boolean crossesServerInstances() {
+    return bridges.getIfAvailable() != null;
+  }
+
   /** Registers for the changes of a playback session that this server instance holds. */
   public Flux<Notice> heldHere(@NonNull UUID playbackSessionId, @NonNull BooleanSupplier open) {
     return broadcaster.register(new Audience.HeldHere(playbackSessionId), open);
   }
 
   /**
-   * Registers for the caller's changes that the server instance holding the session publishes, and
-   * listens for them through NATS while the operation is open.
+   * Registers for the caller's changes of the playback session, and listens through NATS for the
+   * changes that another server instance publishes while the operation is open.
    */
   public Flux<PlaybackSessionChange> owned(
       @NonNull UUID playbackSessionId, @NonNull PlaybackAuthority caller) {
@@ -50,8 +56,15 @@ public class PlaybackSessionChanges {
     return Flux.using(() -> follow(bridge, playbackSessionId), _ -> changes, this::unfollow);
   }
 
+  /** Hands a change here to the operations that follow it, and to the other server instances. */
   public void changedHere(@NonNull UUID playbackSessionId) {
-    broadcaster.broadcast(new Audience.HeldHere(playbackSessionId), new Notice.Changed());
+    var bridge = bridges.getIfAvailable();
+    if (bridge == null) {
+      broadcaster.broadcast(new Audience.HeldHere(playbackSessionId), new Notice.Changed());
+      return;
+    }
+
+    bridge.publish(playbackSessionId).ifPresent(this::published);
   }
 
   public void published(@NonNull PlaybackSessionChange change) {

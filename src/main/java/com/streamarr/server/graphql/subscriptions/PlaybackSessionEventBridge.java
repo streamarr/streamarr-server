@@ -14,19 +14,17 @@ import com.streamarr.server.services.streaming.PlaybackSessionMessages;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.StreamSessionDetails;
-import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Publishes each change of a playback session that this server instance holds through NATS, and
@@ -62,29 +60,26 @@ public class PlaybackSessionEventBridge {
     this.meterRegistry = meterRegistry;
   }
 
-  // An ended playback session publishes nothing. Publication never fails playback: a failure is
-  // counted, and the other instances' operations wait for the next change.
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-  public void onPlaybackSessionChanged(PlaybackSessionChangedEvent event) {
-    if (event.change() != PlaybackSessionChangedEvent.Change.PLAYBACK) {
-      return;
-    }
-
-    var playbackSessionId = event.playbackSessionId();
+  /**
+   * Publishes the current state of a playback session that this server instance holds, and returns
+   * it for the operations here. Empty once the playback session ended or when reading it fails.
+   */
+  public Optional<PlaybackSessionChange> publish(@NonNull UUID playbackSessionId) {
     try {
-      playbackSessions
-          .held(playbackSessionId)
-          .map(this::changeOf)
-          .ifPresent(
-              change ->
-                  nats.publish(
-                      NatsSubject.playback(playbackSessionId),
-                      PlaybackSessionMessages.toMessage(serverInstance.id(), change)));
+      var change = playbackSessions.held(playbackSessionId).map(this::changeOf);
+      change.ifPresent(
+          held ->
+              nats.publish(
+                  NatsSubject.playback(playbackSessionId),
+                  PlaybackSessionMessages.toMessage(serverInstance.id(), held)));
+      return change;
     } catch (RuntimeException e) {
+      // Publication never fails playback. The operations wait for the next change.
       meterRegistry
           .counter(LibraryEventListener.PUBLICATION_FAILURES_METRIC, "field", FIELD)
           .increment();
       log.warn("Could not publish a {} change through NATS.", FIELD, e);
+      return Optional.empty();
     }
   }
 

@@ -415,7 +415,7 @@ public class StreamingResolver {
   public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSessionChanged(
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var request = playbackRequest(parseUuid(playbackSessionId));
-    if (!playbackSessions.ownsOpenSession(request)) {
+    if (!playbackSessions.ownsOpenSession(request) || playbackChanges.crossesServerInstances()) {
       return ownersChanges(request, field);
     }
 
@@ -431,8 +431,9 @@ public class StreamingResolver {
                     .ifPresentOrElse(delivery::next, delivery::complete));
   }
 
-  // Another server instance may hold the playback session. The operation starts with the next
-  // change that the holder publishes, and the service checks the caller before any token is minted.
+  // Another server instance may hold the playback session, now or after its requests move. The
+  // operation starts with the next change, and no local copy ends it. The service checks the caller
+  // before any token is minted.
   private Flux<DataFetcherResult<PlaybackSessionDto>> ownersChanges(
       PlaybackSessionRequest request, DataFetchingEnvironment field) {
     var caller = request.identity();

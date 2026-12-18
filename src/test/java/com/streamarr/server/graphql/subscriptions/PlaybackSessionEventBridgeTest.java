@@ -10,7 +10,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
-import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,9 +33,8 @@ class PlaybackSessionEventBridgeTest {
     var bridge =
         unconnectedBridgeBuilder(playbackSessions, mediaFiles).meterRegistry(meterRegistry).build();
     var playback = acceptedPlayback(playbackSessions.start(startPlaybackBuilder().build()));
-    var changed = new PlaybackSessionChangedEvent(playback.playbackSessionId());
 
-    assertThatCode(() -> bridge.onPlaybackSessionChanged(changed)).doesNotThrowAnyException();
+    assertThatCode(() -> bridge.publish(playback.playbackSessionId())).doesNotThrowAnyException();
 
     assertThat(
             meterRegistry

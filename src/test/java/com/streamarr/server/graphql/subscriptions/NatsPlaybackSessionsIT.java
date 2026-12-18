@@ -170,6 +170,19 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should deliver the change that another server instance publishes when the owner follows a"
+          + " playback session that this server instance holds")
+  void shouldDeliverThePublishedChangeWhenTheOwnerFollowsAPlaybackSessionHeldHere() {
+    var playbackSessionId = UUID.fromString(startPlayback(savedMovieFile()));
+    var socket = follow(playbackSessionId, CHANGED);
+
+    publishUntilDelivered(socket, CHANGED, messageOf(attempt(playbackSessionId, 7), owner));
+
+    assertThat(attemptCountsOf(socket, CHANGED)).contains(7);
+  }
+
+  @Test
+  @DisplayName(
       "Should deliver nothing when another sign-in of the same Profile owns the change that"
           + " another server instance publishes")
   void shouldDeliverNothingWhenAnotherSignInOfTheSameProfileOwnsThePublishedChange() {
@@ -258,16 +271,17 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   }
 
   // The listen opens after the operation starts, so the other instance publishes again until the
-  // operation has a change. NATS delivers one connection's messages in order.
+  // operation has the last message's change. NATS delivers one connection's messages in order.
   private void publishUntilDelivered(
       GraphQlTransportWsTestClient socket, String operation, PlaybackSessionChanged... messages) {
+    var last = messages[messages.length - 1].getPlaybackSession().getFormatAttemptCount();
     NatsTraffic.publishUntil(
         () -> {
           for (var message : messages) {
             otherProcess.publish(subjectOf(message), message.toByteArray());
           }
         },
-        () -> !attemptCountsOf(socket, operation).isEmpty());
+        () -> attemptCountsOf(socket, operation).contains(last));
   }
 
   private static PlaybackSessionDetails attempt(UUID playbackSessionId, int formatAttemptCount) {
