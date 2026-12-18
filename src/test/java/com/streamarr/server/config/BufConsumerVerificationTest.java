@@ -56,8 +56,8 @@ class BufConsumerVerificationTest {
   }
 
   @Test
-  @DisplayName("Should verify a separate consumer against an immutable registry commit")
-  void shouldVerifyASeparateConsumerAgainstAnImmutableRegistryCommit() throws Exception {
+  @DisplayName("Should pin the contracts SDK when the published descriptors match")
+  void shouldPinTheContractsSdkWhenThePublishedDescriptorsMatch() throws Exception {
     registry();
 
     var result = runVerifier();
