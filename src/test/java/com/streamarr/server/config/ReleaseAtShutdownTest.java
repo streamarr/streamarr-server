@@ -219,8 +219,7 @@ class ReleaseAtShutdownTest {
 
   private static Picked picked(ExecutionHandler<Void> handler) {
     var task = Tasks.custom("released", Void.class).execute(handler);
-    return new Picked(
-        task, new Execution(DUE, task.instance("1"), true, "server", null, DUE, 2, DUE, 3L));
+    return new Picked(task, new Execution(DUE, task.instance("1")).updateToPicked("server", DUE));
   }
 
   private CompletionHandler<?> executeThroughTheRelease(Picked picked) {
