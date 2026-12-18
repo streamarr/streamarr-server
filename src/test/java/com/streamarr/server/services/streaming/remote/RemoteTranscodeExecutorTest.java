@@ -401,8 +401,8 @@ class RemoteTranscodeExecutorTest {
       sessions.start();
       var channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
       var av1Channel = plaintextChannelBuilder(server.port(), av1WorkerId).build();
-      try (var worker = LoopbackWorker.registrar(sessions).register(channel, 1);
-          var av1Worker =
+      try (var _ = LoopbackWorker.registrar(sessions).register(channel, 1);
+          var _ =
               LoopbackWorker.registrar(sessions)
                   .register(
                       av1Channel,
@@ -429,7 +429,7 @@ class RemoteTranscodeExecutorTest {
     try (var sessions = sessions()) {
       sessions.start();
       var channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
-      try (var worker = LoopbackWorker.registrar(sessions).register(channel, 1)) {
+      try (var _ = LoopbackWorker.registrar(sessions).register(channel, 1)) {
         var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
         var av1 = av1EncodeRequestBuilder().build();
 

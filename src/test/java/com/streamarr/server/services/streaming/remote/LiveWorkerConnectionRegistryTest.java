@@ -1983,8 +1983,9 @@ class LiveWorkerConnectionRegistryTest {
             sessions.dispatch(
                 audioEncodeJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO), Optional.empty()))
         .isPresent();
+    var secondEncode = encodeJob("h264");
 
-    assertThatThrownBy(() -> sessions.dispatch(encodeJob("h264"), Optional.empty()))
+    assertThatThrownBy(() -> sessions.dispatch(secondEncode, Optional.empty()))
         .isInstanceOf(NoFreeJobSlotException.class);
   }
 
