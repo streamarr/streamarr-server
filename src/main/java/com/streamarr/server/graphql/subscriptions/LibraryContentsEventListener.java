@@ -1,7 +1,7 @@
 package com.streamarr.server.graphql.subscriptions;
 
-import com.streamarr.server.services.events.library.LibraryCountsChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
+import com.streamarr.server.services.events.library.LibraryItemCountChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
@@ -33,8 +33,8 @@ public class LibraryContentsEventListener {
   }
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-  public void onCountsChanged(LibraryCountsChangedEvent event) {
-    broadcasters.getCounts().broadcast(event.libraryId(), event.libraryId());
+  public void onItemCountChanged(LibraryItemCountChangedEvent event) {
+    broadcasters.getItemCountChanges().broadcast(event.libraryId(), event.libraryId());
   }
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -46,6 +46,6 @@ public class LibraryContentsEventListener {
     broadcasters.getAdditions().complete(libraryId);
     broadcasters.getUpdates().complete(libraryId);
     broadcasters.getRemovals().complete(libraryId);
-    broadcasters.getCounts().complete(libraryId);
+    broadcasters.getItemCountChanges().complete(libraryId);
   }
 }

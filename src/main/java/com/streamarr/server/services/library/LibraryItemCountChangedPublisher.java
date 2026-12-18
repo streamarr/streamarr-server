@@ -1,8 +1,8 @@
 package com.streamarr.server.services.library;
 
-import com.streamarr.server.services.events.library.LibraryCountsChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAudience;
 import com.streamarr.server.services.events.library.LibraryItemChangedEvent;
+import com.streamarr.server.services.events.library.LibraryItemCountChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import java.time.Clock;
 import java.time.Duration;
@@ -22,7 +22,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
  */
 @Component
 @RequiredArgsConstructor
-public class LibraryCountsChangedPublisher {
+public class LibraryItemCountChangedPublisher {
 
   private static final Duration PUSH_INTERVAL = Duration.ofSeconds(2);
 
@@ -57,7 +57,7 @@ public class LibraryCountsChangedPublisher {
 
   private void pushCounts(UUID libraryId) {
     pushes.put(libraryId, new Push(clock.instant().plus(PUSH_INTERVAL), false));
-    events.publishEvent(new LibraryCountsChangedEvent(libraryId));
+    events.publishEvent(new LibraryItemCountChangedEvent(libraryId));
   }
 
   private record Push(Instant nextAllowedAt, boolean scheduled) {}

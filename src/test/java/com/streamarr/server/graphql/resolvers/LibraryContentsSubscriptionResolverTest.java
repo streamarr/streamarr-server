@@ -28,9 +28,9 @@ class LibraryContentsSubscriptionResolverTest {
 
   @Test
   @DisplayName(
-      "Should fail a counts subscription when it stops requesting and more changes arrive than"
-          + " its buffer holds")
-  void shouldFailACountsSubscriptionWhenItStopsRequestingBeyondItsBuffer() {
+      "Should fail an item count subscription when it stops requesting and more changes arrive"
+          + " than its buffer holds")
+  void shouldFailAnItemCountSubscriptionWhenItStopsRequestingBeyondItsBuffer() {
     var identity = profileScopedBuilder().build();
     var authorization = new FakeAuthorizationService(identity).allowAll();
     var libraries = new FakeLibraryRepository();
@@ -52,10 +52,10 @@ class LibraryContentsSubscriptionResolverTest {
             .broadcasters(broadcasters)
             .build();
     var stalled = new RecordingSubscriber<Library>(0);
-    resolver.libraryCountsChanged(library.getId().toString()).subscribe(stalled);
+    resolver.libraryItemCountChanged(library.getId().toString()).subscribe(stalled);
 
     for (var change = 0; change <= OPERATION_BUFFER; change++) {
-      broadcasters.getCounts().broadcast(library.getId(), library.getId());
+      broadcasters.getItemCountChanges().broadcast(library.getId(), library.getId());
     }
 
     assertThat(stalled.awaitError()).isInstanceOf(SubscriptionOverflowException.class);

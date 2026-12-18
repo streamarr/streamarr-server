@@ -17,14 +17,14 @@ public class LibraryContentsBroadcasters {
   private final KeyedSubscriptionBroadcaster<UUID, LibraryItemAddedEvent> additions;
   private final KeyedSubscriptionBroadcaster<UUID, LibraryItemUpdatedEvent> updates;
   private final KeyedSubscriptionBroadcaster<UUID, LibraryItemRemovedEvent> removals;
-  private final KeyedSubscriptionBroadcaster<UUID, UUID> counts;
+  private final KeyedSubscriptionBroadcaster<UUID, UUID> itemCountChanges;
 
   public LibraryContentsBroadcasters(
       MeterRegistry registry, Scheduler scheduler, SubscriptionProperties properties) {
     additions = broadcaster("libraryItemAdded", registry, scheduler, properties);
     updates = broadcaster("libraryItemUpdated", registry, scheduler, properties);
     removals = broadcaster("libraryItemRemoved", registry, scheduler, properties);
-    counts = broadcaster("libraryCountsChanged", registry, scheduler, properties);
+    itemCountChanges = broadcaster("libraryItemCountChanged", registry, scheduler, properties);
   }
 
   private static <T> KeyedSubscriptionBroadcaster<UUID, T> broadcaster(

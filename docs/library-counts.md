@@ -26,10 +26,10 @@ a selected Profile is required. The current library queries expose every library
 to a selected Profile; this field does not introduce an administrative restriction
 or bypass a narrower query policy.
 
-`LibraryCountsChangedEvent` identifies a library whose committed counts changed.
-`LibraryCountsChangedPublisher` publishes it after the movie or series events of a
+`LibraryItemCountChangedEvent` identifies a library whose committed counts changed.
+`LibraryItemCountChangedPublisher` publishes it after the movie or series events of a
 committed transaction. Each server instance that changes a library sends at most one
-counts notice for it every two seconds: the first change after a quiet interval sends
+item count notice for it every two seconds: the first change after a quiet interval sends
 one at once, and the changes within an interval send one when it ends. A subscriber
 can receive notices from several instances, and notices can arrive close together.
 A rolled-back write publishes nothing. Watch-state changes of one Profile publish

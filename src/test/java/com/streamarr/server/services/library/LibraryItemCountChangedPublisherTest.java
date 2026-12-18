@@ -6,9 +6,9 @@ import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeTaskScheduler;
 import com.streamarr.server.fakes.MutableClock;
-import com.streamarr.server.services.events.library.LibraryCountsChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAudience;
+import com.streamarr.server.services.events.library.LibraryItemCountChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import java.time.Duration;
@@ -19,14 +19,14 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 @Tag("UnitTest")
-@DisplayName("Library counts changed publisher")
-class LibraryCountsChangedPublisherTest {
+@DisplayName("Library item count changed publisher")
+class LibraryItemCountChangedPublisherTest {
 
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final FakeTaskScheduler scheduler = new FakeTaskScheduler();
   private final MutableClock clock = new MutableClock();
-  private final LibraryCountsChangedPublisher publisher =
-      new LibraryCountsChangedPublisher(events, scheduler, clock);
+  private final LibraryItemCountChangedPublisher publisher =
+      new LibraryItemCountChangedPublisher(events, scheduler, clock);
 
   @Test
   @DisplayName("Should push the counts at once when the first item change of a library commits")
@@ -36,7 +36,7 @@ class LibraryCountsChangedPublisherTest {
     publisher.onItemChanged(added(libraryId));
     scheduler.runTasksDueAt(clock.instant());
 
-    assertThat(pushes()).containsExactly(new LibraryCountsChangedEvent(libraryId));
+    assertThat(pushes()).containsExactly(new LibraryItemCountChangedEvent(libraryId));
   }
 
   @Test
@@ -104,11 +104,11 @@ class LibraryCountsChangedPublisherTest {
 
     assertThat(pushes())
         .containsExactlyInAnyOrder(
-            new LibraryCountsChangedEvent(first), new LibraryCountsChangedEvent(second));
+            new LibraryItemCountChangedEvent(first), new LibraryItemCountChangedEvent(second));
   }
 
-  private List<LibraryCountsChangedEvent> pushes() {
-    return events.getEventsOfType(LibraryCountsChangedEvent.class);
+  private List<LibraryItemCountChangedEvent> pushes() {
+    return events.getEventsOfType(LibraryItemCountChangedEvent.class);
   }
 
   private static LibraryItemAddedEvent added(UUID libraryId) {

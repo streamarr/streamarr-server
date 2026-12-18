@@ -386,18 +386,18 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     socket.subscribe(
         "counts",
         """
-        subscription { libraryCountsChanged(libraryId: "%s") {
+        subscription { libraryItemCountChanged(libraryId: "%s") {
           id itemCount alphabetIndex { letter count }
         } }
         """
             .formatted(library.getId()));
-    new ActiveSubscriptions(metrics).awaitCount("libraryCountsChanged", 1);
+    new ActiveSubscriptions(metrics).awaitCount("libraryItemCountChanged", 1);
 
     operations.scanToEnd(library.getId());
 
     var message = socket.nextMessageFor("counts");
     assertThat(message.path("type").asString()).isEqualTo("next");
-    var aggregate = message.at("/payload/data/libraryCountsChanged");
+    var aggregate = message.at("/payload/data/libraryItemCountChanged");
     assertThat(aggregate.path("id").asString()).isEqualTo(library.getId().toString());
     assertThat(aggregate.path("itemCount").asInt()).isOne();
     assertThat(aggregate.path("alphabetIndex"))
@@ -447,7 +447,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             "itemId",
             "libraryItemRemoved",
             "itemId",
-            "libraryCountsChanged",
+            "libraryItemCountChanged",
             "id");
     fields.forEach(
         (field, selection) -> {
@@ -818,8 +818,8 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             "libraryItemAdded",
             "libraryItemUpdated",
             "libraryItemRemoved",
-            "libraryCountsChanged")) {
-      var selection = field.equals("libraryCountsChanged") ? "id" : "itemId";
+            "libraryItemCountChanged")) {
+      var selection = field.equals("libraryItemCountChanged") ? "id" : "itemId";
       socket.subscribe(
           field,
           "subscription { %s(libraryId: \"%s\") { %s } }"
@@ -847,8 +847,8 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             "libraryItemAdded",
             "libraryItemUpdated",
             "libraryItemRemoved",
-            "libraryCountsChanged")) {
-      var selection = field.equals("libraryCountsChanged") ? "id" : "itemId";
+            "libraryItemCountChanged")) {
+      var selection = field.equals("libraryItemCountChanged") ? "id" : "itemId";
       socket.subscribe(
           field,
           "subscription { %s(libraryId: \"unreadable\") { %s } }".formatted(field, selection));

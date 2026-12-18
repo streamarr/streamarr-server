@@ -27,7 +27,7 @@ class SubscriptionDeliveryLockBoundIT extends AbstractSubscriptionDeliveryLockIn
 
   private static final Duration LOCK_BOUND = Duration.ofSeconds(2);
   private static final Duration SETTLE_MARGIN = Duration.ofSeconds(10);
-  private static final String COUNTS_FIELD = "libraryCountsChanged";
+  private static final String ITEM_COUNT_FIELD = "libraryItemCountChanged";
 
   @Autowired private LibraryContentsBroadcasters contentsBroadcasters;
 
@@ -39,12 +39,12 @@ class SubscriptionDeliveryLockBoundIT extends AbstractSubscriptionDeliveryLockIn
     var socket = connect();
     socket.subscribe(
         "counts",
-        "subscription { libraryCountsChanged(libraryId: \"%s\") { id } }"
+        "subscription { libraryItemCountChanged(libraryId: \"%s\") { id } }"
             .formatted(library.getId()));
-    awaitCountsRegistered(socket);
+    awaitItemCountRegistered(socket);
     try (var held = lockTable("library");
         var observer = dataSource.getConnection()) {
-      contentsBroadcasters.getCounts().broadcast(library.getId(), library.getId());
+      contentsBroadcasters.getItemCountChanges().broadcast(library.getId(), library.getId());
       var readerPid =
           PostgresLockTestSupport.awaitBlockedBackendPid(observer, held.backendPid(), null);
       assertThat(PostgresLockTestSupport.waitersBehind(observer, held.backendPid(), "%"))
@@ -52,7 +52,7 @@ class SubscriptionDeliveryLockBoundIT extends AbstractSubscriptionDeliveryLockIn
           .isEqualTo(1);
 
       socket.close();
-      activeSubscriptions.awaitCount(COUNTS_FIELD, 0);
+      activeSubscriptions.awaitCount(ITEM_COUNT_FIELD, 0);
       assertThat(PostgresLockTestSupport.blockingPids(observer, readerPid))
           .as("the operation ended while the delivery's read still waited on the library lock")
           .contains(held.backendPid());
@@ -73,9 +73,9 @@ class SubscriptionDeliveryLockBoundIT extends AbstractSubscriptionDeliveryLockIn
   // The gauge counts a registration before the registration reads its library, so a count of one
   // does not show that the read has ended. The read runs while the server handles the subscribe,
   // so once the server has handled it the read cannot wait on the lock taken next.
-  private void awaitCountsRegistered(GraphQlTransportWsTestClient socket) {
+  private void awaitItemCountRegistered(GraphQlTransportWsTestClient socket) {
     socket.awaitSentMessagesHandled();
-    activeSubscriptions.awaitCount(COUNTS_FIELD, 1);
+    activeSubscriptions.awaitCount(ITEM_COUNT_FIELD, 1);
   }
 
   // A cancelled delivery sends the subscriber nothing, so only its backend shows that the read

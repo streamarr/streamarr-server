@@ -17,9 +17,9 @@ import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.graphql.dto.RemovedLibrary;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
-import com.streamarr.server.services.events.library.LibraryCountsChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAudience;
+import com.streamarr.server.services.events.library.LibraryItemCountChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
@@ -181,9 +181,10 @@ class LibraryEventBridgeIT {
       "Should deliver the library's counts to another server instance when its counts change")
   void shouldDeliverTheLibrarysCountsToAnotherServerInstanceWhenItsCountsChange() {
     var libraryId = UUID.randomUUID();
-    var counts = recording(receiving.getContentsBroadcasters().getCounts().register(libraryId));
+    var counts =
+        recording(receiving.getContentsBroadcasters().getItemCountChanges().register(libraryId));
 
-    publishing.getBridge().onLibraryCountsChanged(new LibraryCountsChangedEvent(libraryId));
+    publishing.getBridge().onLibraryItemCountChanged(new LibraryItemCountChangedEvent(libraryId));
 
     assertThat(counts.take()).isEqualTo(libraryId);
   }
@@ -225,8 +226,8 @@ class LibraryEventBridgeIT {
     var itemAdditions = recording(contents.getAdditions().register(libraryId));
     var itemUpdates = recording(contents.getUpdates().register(libraryId));
     var itemRemovals = recording(contents.getRemovals().register(libraryId));
-    var counts = recording(contents.getCounts().register(libraryId));
-    var markerCounts = recording(contents.getCounts().register(marker));
+    var counts = recording(contents.getItemCountChanges().register(libraryId));
+    var markerCounts = recording(contents.getItemCountChanges().register(marker));
     var newerKind =
         UnknownFieldSet.newBuilder()
             .addField(

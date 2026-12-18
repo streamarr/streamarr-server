@@ -8,7 +8,7 @@ Library queries supply initial state. Four independent operations on the shared
 | `libraryItemAdded(libraryId)` | `LibraryItemChange`: library ID, item ID, kind, selectable `Movie` or `Series`, and `edge(sort, filter)` |
 | `libraryItemUpdated(libraryId)` | The same payload, including changes to a series' seasons or episodes |
 | `libraryItemRemoved(libraryId)` | Library ID, item ID and kind, which remain meaningful after deletion |
-| `libraryCountsChanged(libraryId)` | A selectable `Library`, including authoritative `itemCount` and `alphabetIndex` |
+| `libraryItemCountChanged(libraryId)` | A selectable `Library`, including authoritative `itemCount` and `alphabetIndex` |
 
 Queries, including recovery queries, authorize the selected Profile from the signed token.
 Subscriptions check live Profile activity authority once when they open; delivery remains
