@@ -12,9 +12,11 @@ import com.streamarr.server.services.nats.ServerInstance;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.nats.client.Connection;
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
 import lombok.Getter;
-import org.springframework.util.unit.DataSize;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import reactor.core.scheduler.Schedulers;
 
 /**
@@ -25,10 +27,12 @@ import reactor.core.scheduler.Schedulers;
 final class LibrarySubscriptionsInstance implements AutoCloseable {
 
   static final Duration CONNECT_BOUND = Duration.ofSeconds(30);
-  private static final int OPERATION_BUFFER = 64;
-  private static final int MAX_OPERATIONS_PER_CONNECTION = 32;
-  private static final DataSize CONNECTION_SEND_BUFFER = DataSize.ofMegabytes(1);
-  private static final Duration DELIVERY_FETCH_TIMEOUT = Duration.ofSeconds(10);
+  private static final Map<String, String> SUBSCRIPTION_SETTINGS =
+      Map.of(
+          "graphql.subscriptions.operation-buffer", "64",
+          "graphql.subscriptions.max-operations-per-connection", "32",
+          "graphql.subscriptions.connection-send-buffer", "1MB",
+          "graphql.subscriptions.delivery-fetch-timeout", "10s");
 
   private final NatsMessaging nats;
   private final LibraryBroadcasters broadcasters;
@@ -38,11 +42,8 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
   LibrarySubscriptionsInstance(String natsUrl, LibraryQueryService libraryQueries) {
     var meterRegistry = new SimpleMeterRegistry();
     var properties =
-        new SubscriptionProperties(
-            OPERATION_BUFFER,
-            MAX_OPERATIONS_PER_CONNECTION,
-            CONNECTION_SEND_BUFFER,
-            DELIVERY_FETCH_TIMEOUT);
+        new Binder(new MapConfigurationPropertySource(SUBSCRIPTION_SETTINGS))
+            .bindOrCreate("graphql.subscriptions", SubscriptionProperties.class);
     broadcasters = new LibraryBroadcasters(meterRegistry, Schedulers.immediate(), properties);
     contentsBroadcasters =
         new LibraryContentsBroadcasters(meterRegistry, Schedulers.immediate(), properties);

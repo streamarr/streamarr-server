@@ -203,8 +203,8 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should publish a library change after its transaction commits")
-  void shouldPublishALibraryChangeAfterItsTransactionCommits() throws InterruptedException {
+  @DisplayName("Should publish only after commit when a library is removed")
+  void shouldPublishOnlyAfterCommitWhenALibraryIsRemoved() throws InterruptedException {
     var published = publishedLibraryEvents();
     var libraryId = UUID.randomUUID();
     var beforeCompletion =

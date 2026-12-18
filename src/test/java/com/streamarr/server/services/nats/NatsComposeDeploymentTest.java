@@ -3,7 +3,6 @@ package com.streamarr.server.services.nats;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.config.observability.ComposeFile;
-import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -24,7 +23,7 @@ class NatsComposeDeploymentTest {
     var url =
         ComposeFile.service("streamarr-server").path("environment").path("NATS_URL").asString();
 
-    assertThat(URI.create(url).getHost()).isEqualTo("nats");
+    assertThat(url).isEqualTo("nats://nats:4222");
     assertThat(ComposeFile.service("nats").isMissingNode()).as("the nats service").isFalse();
   }
 

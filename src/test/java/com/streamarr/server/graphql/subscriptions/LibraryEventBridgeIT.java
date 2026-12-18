@@ -36,6 +36,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Flux;
 
@@ -122,14 +123,17 @@ class LibraryEventBridgeIT {
         .containsExactly(library.getId(), LibraryStatus.SCANNING);
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = MediaType.class,
+      names = {"MOVIE", "OTHER"})
   @DisplayName("Should deliver the item to another server instance when a library item is added")
-  void shouldDeliverTheItemToAnotherServerInstanceWhenALibraryItemIsAdded() {
+  void shouldDeliverTheItemToAnotherServerInstanceWhenALibraryItemIsAdded(MediaType kind) {
     var added =
         LibraryItemAddedEvent.builder()
             .libraryId(UUID.randomUUID())
             .itemId(UUID.randomUUID())
-            .kind(MediaType.MOVIE)
+            .kind(kind)
             .build();
     var additions =
         recording(receiving.getContentsBroadcasters().getAdditions().register(added.libraryId()));
