@@ -9,7 +9,7 @@
 - `./mvnw -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true -Dit.test=OpenApiContractIT -Dopenapi.update=true verify` — refresh `docs/openapi.json`, the REST contract as OpenAPI 3.1 that clients generate types from; springdoc serves it at `/v3/api-docs` under the dev and test profiles only, and `OpenApiContractIT` fails the build when the pin drifts
 - `docs/openapi.json` is generated — never hand-edit it; change the controller or its records and refresh
 - `./mvnw generate-sources -Pgenerate-jooq-code` — regenerate jOOQ classes after adding a migration. Requires the local Postgres from `docker compose --env-file worker-image.env --env-file .env up -d`; migrates it, then generates into `src/main/java/com/streamarr/server/jooq/generated` (checked in — commit regenerated files with the migration)
-- Smoke tests (`@Tag("SmokeTest")`, e.g. `HlsStreamingSmokeTest`) are excluded from all normal builds; run with `./mvnw test -Dsurefire.excludedGroups=`
+- Smoke tests (`@Tag("SmokeTest")`, e.g. `HlsStreamingSmokeTest`) are excluded from all normal builds; run with `./mvnw test -Dsurefire.excludedGroups= -Dgroups=SmokeTest`
 - Local server: `cp .env.example .env` once (`.env` is Git-ignored and Compose fails without it), set `TMDB_API_TOKEN` for metadata enrichment, then `docker compose --env-file worker-image.env --env-file .env up -d postgres`. Host Maven does not read `.env`; from the repository root, export your trusted, shell-compatible file and map the database settings for each run:
 
   ```bash
