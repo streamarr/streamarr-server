@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 
 @Tag("UnitTest")
 @DisplayName("NATS Messaging Tests")
@@ -47,5 +48,18 @@ class NatsMessagingTest {
     var options = messaging.connectionOptions((_, _) -> {});
 
     assertThat(options.isDiscardMessagesWhenOutgoingQueueFull()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should start before the web server takes requests and stop after the web server stops"
+          + " when Spring orders the lifecycles")
+  void
+      shouldStartBeforeTheWebServerTakesRequestsAndStopAfterTheWebServerStopsWhenSpringOrdersTheLifecycles() {
+    var messaging = new NatsMessaging(new NatsProperties("nats://localhost:4222"));
+
+    assertThat(messaging.getPhase())
+        .as("Spring starts lower phases first and stops them last")
+        .isLessThan(WebServerApplicationContext.START_STOP_LIFECYCLE_PHASE);
   }
 }
