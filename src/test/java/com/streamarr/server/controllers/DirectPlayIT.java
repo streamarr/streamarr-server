@@ -27,6 +27,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification;
@@ -102,6 +103,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
   @Autowired private MediaFileRepository mediaFileRepository;
   @Autowired private MediaFileContainerInfoRepository probeResults;
   @Autowired private RuntimeStreamSessionRegistry runtimeRegistry;
+  @Autowired private StreamingService streamingService;
   @Autowired private ObjectMapper objectMapper;
   @Autowired private SignedDecisionsService signedDecisionsService;
   @Autowired private JwtDecoder jwtDecoder;
@@ -131,11 +133,12 @@ class DirectPlayIT extends AbstractIntegrationTest {
     mediaFile = probedSource("movie.mkv", h264ProbeBuilder().build());
   }
 
+  // Destroying a stream session stops its producers before it deletes its stored segments.
   @AfterEach
   void tearDown() {
     runtimeRegistry
         .findAll()
-        .forEach(session -> runtimeRegistry.removeById(session.getSessionId()));
+        .forEach(session -> streamingService.destroySession(session.getSessionId()));
     authTestSupport.deleteIdentity(identity);
     client.close();
   }
