@@ -156,7 +156,7 @@ class ProbeEventBridgeIT {
 
   // The client connects and subscribes on threads of its own, so the test publishes until an end
   // arrives.
-  private void awaitReceiving() throws InterruptedException {
+  private void awaitReceiving() {
     var probedFileId = UUID.randomUUID();
     var probe = attemptEnded(UUID.randomUUID(), probedFileId).toByteArray();
     try (var end = attemptEnds.next(probedFileId)) {
