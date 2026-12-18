@@ -1,5 +1,7 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
+import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.identity.v1.Passport;
@@ -115,19 +117,26 @@ class NatsReconnectIT extends AbstractIntegrationTest {
     socket.subscribe(LIBRARY_ADDED, "subscription { libraryAdded { id } }");
     new ActiveSubscriptions(meterRegistry).awaitCount(LIBRARY_ADDED, 1);
     var natsFed =
-        Map.of(
-            "libraryStatusChanged", operation(libraries.getStatusChanges().register()),
-            "libraryAdded", operation(libraries.getAdditions().register()),
-            "libraryRemoved", operation(libraries.getRemovedLibraries().register()),
-            "libraryItemAdded", operation(libraryContents.getAdditions().register(key())),
-            "libraryItemUpdated", operation(libraryContents.getUpdates().register(key())),
-            "libraryItemRemoved", operation(libraryContents.getRemovals().register(key())),
-            "libraryItemCountChanged",
-                operation(libraryContents.getItemCountChanges().register(key())),
-            "watchStateChanged", operation(watchStateChangeBroadcaster.register(key())),
-            "playbackSubtitleExtractionFinished",
-                operation(playbackSubtitleExtractionFinishedBroadcaster.register(key())),
-            "activeStreamsChanged", operation(activeStreams.getChanges().register()));
+        Map.ofEntries(
+            entry("libraryStatusChanged", operation(libraries.getStatusChanges().register())),
+            entry("libraryAdded", operation(libraries.getAdditions().register())),
+            entry("libraryRemoved", operation(libraries.getRemovedLibraries().register())),
+            entry("libraryItemAdded", operation(libraryContents.getAdditions().register(key()))),
+            entry("libraryItemUpdated", operation(libraryContents.getUpdates().register(key()))),
+            entry("libraryItemRemoved", operation(libraryContents.getRemovals().register(key()))),
+            entry(
+                "libraryItemCountChanged",
+                operation(libraryContents.getItemCountChanges().register(key()))),
+            entry("watchStateChanged", operation(watchStateChangeBroadcaster.register(key()))),
+            entry(
+                "playbackSubtitleExtractionFinished",
+                operation(playbackSubtitleExtractionFinishedBroadcaster.register(key()))),
+            entry("activeStreamsChanged", operation(activeStreams.getChanges().register())),
+            entry(
+                "playbackSessionChanged",
+                operation(
+                    playbackChanges.heldElsewhere(
+                        key(), defaultPlaybackAuthorityBuilder().build()))));
     var reconnected = reconnection();
 
     NATS.restartServer();
@@ -142,23 +151,6 @@ class NatsReconnectIT extends AbstractIntegrationTest {
             assertThat(operation.awaitError())
                 .as(field)
                 .isInstanceOf(SubscriptionOverflowException.class));
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep delivering each subscription that only this server instance feeds when it"
-          + " reconnects to NATS")
-  void shouldKeepDeliveringEachSubscriptionThatOnlyThisInstanceFeedsWhenItReconnectsToNats()
-      throws InterruptedException {
-    var playbackSessionId = UUID.randomUUID();
-    var heldHere = operation(playbackChanges.heldHere(playbackSessionId, () -> true));
-    var reconnected = reconnection();
-
-    NATS.restartServer();
-
-    awaitReconnection(reconnected);
-    playbackChanges.changedHere(playbackSessionId);
-    assertThat(heldHere.take()).isEqualTo(new PlaybackSessionChanges.Notice.Changed());
   }
 
   private <T> RecordingSubscriber<T> operation(Flux<T> registration) {
