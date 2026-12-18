@@ -10,10 +10,7 @@ import com.zaxxer.hikari.metrics.IMetricsTracker;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.net.Socket;
 import java.time.Duration;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -32,54 +29,20 @@ class BoundedConnectionPoolCloseTest {
   private static final Duration CONTEXT_CLOSE_BOUND = Duration.ofSeconds(2);
 
   private final BoundedConnectionPoolClose boundedClose = new BoundedConnectionPoolClose();
-  private final List<Socket> accepted = new CopyOnWriteArrayList<>();
-  private final CountDownLatch connectionOpening = new CountDownLatch(1);
   // The pool closes its metrics tracker as the last step of its close.
   private final CountDownLatch poolCloseEnded = new CountDownLatch(1);
+  // A database that accepts the pool's one connection and never answers the login.
   private ServerSocket silentDatabase;
-  private Thread accepting;
 
-  // A database that accepts a connection and never answers the login.
   @BeforeEach
   void setUp() throws IOException {
-    silentDatabase = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
-    accepting =
-        Thread.ofVirtual()
-            .start(
-                () -> {
-                  try {
-                    accepted.add(silentDatabase.accept());
-                    connectionOpening.countDown();
-                  } catch (IOException _) {
-                    // The test closed the socket.
-                  }
-                });
+    silentDatabase = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+    silentDatabase.setSoTimeout((int) CLOSE_WAIT.toMillis());
   }
 
   @AfterEach
-  void tearDown() throws Exception {
+  void tearDown() throws IOException {
     silentDatabase.close();
-    accepting.join(CLOSE_WAIT);
-    for (var socket : accepted) {
-      socket.close();
-    }
-  }
-
-  @Test
-  @DisplayName(
-      "Should stop waiting for the pool's close, and end that close, when the database does not"
-          + " answer")
-  void shouldStopWaitingForThePoolsCloseAndEndThatCloseWhenTheDatabaseDoesNotAnswer()
-      throws Exception {
-    var pool = poolOfTheSilentDatabase();
-    assertThat(connectionOpening.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
-
-    BoundedTask.runWithin(
-        CLOSE_WAIT, () -> boundedClose.postProcessBeforeDestruction(pool, "dataSource"));
-
-    assertThat(poolCloseEnded.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS))
-        .as("The pool's own close ends at its interrupt, not after its login timeout")
-        .isTrue();
   }
 
   // The context's close goes on, and the interrupt stays for whoever stops the server.
@@ -90,21 +53,20 @@ class BoundedConnectionPoolCloseTest {
   void shouldStopWaitingEndTheCloseAndKeepTheInterruptWhenTheClosingThreadIsInterrupted()
       throws Exception {
     var pool = poolOfTheSilentDatabase();
-    assertThat(connectionOpening.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
-    try (var closing =
-        BoundedTask.start(
-            () -> {
-              Thread.currentThread().interrupt();
-              boundedClose.postProcessBeforeDestruction(pool, "dataSource");
-              return Thread.currentThread().isInterrupted();
-            })) {
+    try (var _ = silentDatabase.accept();
+        var closing =
+            BoundedTask.start(
+                () -> {
+                  Thread.currentThread().interrupt();
+                  boundedClose.postProcessBeforeDestruction(pool, "dataSource");
+                  return Thread.currentThread().isInterrupted();
+                })) {
       assertThat(closing.await(CLOSE_WAIT)).as("The close keeps the interrupt").isTrue();
+      assertThat(poolCloseEnded.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS))
+          .as("The pool's own close ends at its interrupt")
+          .isTrue();
     }
-
-    assertThat(poolCloseEnded.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS))
-        .as("The pool's own close ends at its interrupt")
-        .isTrue();
   }
 
   @Test
@@ -117,10 +79,13 @@ class BoundedConnectionPoolCloseTest {
         .withBean(HikariDataSource.class, this::poolOfTheSilentDatabase)
         .run(
             context -> {
-              assertThat(connectionOpening.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS))
-                  .isTrue();
+              try (var _ = silentDatabase.accept()) {
+                BoundedTask.runWithin(CONTEXT_CLOSE_BOUND, context::close);
 
-              BoundedTask.runWithin(CONTEXT_CLOSE_BOUND, context::close);
+                assertThat(poolCloseEnded.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS))
+                    .as("The pool's own close ends at its interrupt, not after its login timeout")
+                    .isTrue();
+              }
             });
   }
 
