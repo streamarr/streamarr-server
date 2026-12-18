@@ -60,7 +60,10 @@ class SubscriptionContractTest {
     assertThat(subscriptionFields())
         .extracting(FieldDefinition::getName)
         .contains(
-            "libraryItemAdded", "libraryItemUpdated", "libraryItemRemoved", "libraryCountsChanged");
+            "libraryItemAdded",
+            "libraryItemUpdated",
+            "libraryItemRemoved",
+            "libraryItemCountChanged");
   }
 
   @ParameterizedTest

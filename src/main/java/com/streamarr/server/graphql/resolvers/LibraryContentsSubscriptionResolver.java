@@ -95,8 +95,8 @@ public class LibraryContentsSubscriptionResolver {
   }
 
   @DgsSubscription
-  public Publisher<Library> libraryCountsChanged(@InputArgument String libraryId) {
-    return register(libraryId, broadcasters.getCounts())
+  public Publisher<Library> libraryItemCountChanged(@InputArgument String libraryId) {
+    return register(libraryId, broadcasters.getItemCountChanges())
         .<Library>handle((id, sink) -> contents.findLibrary(id).ifPresent(sink::next));
   }
 

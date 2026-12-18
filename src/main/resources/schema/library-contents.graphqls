@@ -59,18 +59,18 @@ extend type Subscription {
     """
     libraryItemRemoved(libraryId: ID!): RemovedLibraryItem
     """
-    Authoritative itemCount and alphabetIndex after committed title changes, including
-    changes outside the loaded window. Each server instance that changes the library's
-    titles sends at most one counts notice every two seconds, so a subscriber can
-    receive notices from several instances, and notices can arrive close together. An
-    instance sends a notice for its first change after a quiet interval at once, and
-    each notice carries every change committed before it. Apply these values
-    independently of loaded edges.
-    Initial counts come from library or libraries queries. Uses libraryItemAdded
-    visibility, requires ViewProfileActivity for the selected Profile, and requires no
-    follow-up query.
+    After a change to a movie or series commits, subscribers can read the library's
+    current itemCount and alphabetIndex in the notice. These values can stay the same.
+    A change outside the loaded window sends a notice too. Each server instance that
+    changes the library's titles sends at most one item count notice every two seconds,
+    so a subscriber can receive notices from several instances, and notices can arrive
+    close together. An instance sends a notice for its first change after a quiet
+    interval at once. Apply these values independently of loaded edges.
+    The initial itemCount and alphabetIndex come from library or libraries queries.
+    Uses libraryItemAdded visibility, requires ViewProfileActivity for the
+    selected Profile, and requires no follow-up query.
     """
-    libraryCountsChanged(libraryId: ID!): Library
+    libraryItemCountChanged(libraryId: ID!): Library
 }
 
 "The identity and scope of an item that no longer exists."

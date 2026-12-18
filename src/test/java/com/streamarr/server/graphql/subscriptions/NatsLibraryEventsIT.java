@@ -22,9 +22,9 @@ import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.graphql.dto.RemovedLibrary;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
-import com.streamarr.server.services.events.library.LibraryCountsChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAudience;
+import com.streamarr.server.services.events.library.LibraryItemCountChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
@@ -230,14 +230,16 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should publish a library's counts when they change outside a transaction")
-  void shouldPublishALibrarysCountsWhenTheyChangeOutsideATransaction() throws InterruptedException {
+  @DisplayName(
+      "Should publish an item count notice when the notice is pushed outside a transaction")
+  void shouldPublishAnItemCountNoticeWhenTheNoticeIsPushedOutsideATransaction()
+      throws InterruptedException {
     var published = publishedLibraryEvents();
     var libraryId = UUID.randomUUID();
 
-    events.publishEvent(new LibraryCountsChangedEvent(libraryId));
+    events.publishEvent(new LibraryItemCountChangedEvent(libraryId));
 
-    assertThat(receiptsThrough(published, countsChanged(libraryId))).isNotEmpty();
+    assertThat(receiptsThrough(published, itemCountChanged(libraryId))).isNotEmpty();
   }
 
   static Stream<BridgedEvent> bridgedEvents() {
@@ -307,9 +309,9 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
                             .setItemId(ids.item().toString())
                             .setKind(MEDIA_TYPE_MOVIE))),
         new BridgedEvent(
-            "library item counts changed",
-            ids -> new LibraryCountsChangedEvent(ids.library()),
-            ids -> countsChanged(ids.library())));
+            "library item count changed",
+            ids -> new LibraryItemCountChangedEvent(ids.library()),
+            ids -> itemCountChanged(ids.library())));
   }
 
   private Subscription publishedLibraryEvents() throws InterruptedException {
@@ -354,7 +356,7 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
         .setLibraryRemoved(LibraryRemoved.newBuilder().setLibraryId(libraryId.toString()));
   }
 
-  private static LibraryEvent.Builder countsChanged(UUID libraryId) {
+  private static LibraryEvent.Builder itemCountChanged(UUID libraryId) {
     return LibraryEvent.newBuilder()
         .setLibraryItemCountChanged(
             LibraryItemCountChanged.newBuilder().setLibraryId(libraryId.toString()));

@@ -10,10 +10,10 @@ import com.streamarr.library.v1.LibraryRemoved;
 import com.streamarr.library.v1.LibraryStatusChanged;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
-import com.streamarr.server.services.events.library.LibraryCountsChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAudience;
 import com.streamarr.server.services.events.library.LibraryItemChangedEvent;
+import com.streamarr.server.services.events.library.LibraryItemCountChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
@@ -90,7 +90,7 @@ public class LibraryEventBridge {
   }
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-  public void onLibraryCountsChanged(LibraryCountsChangedEvent event) {
+  public void onLibraryItemCountChanged(LibraryItemCountChangedEvent event) {
     var changed = LibraryItemCountChanged.newBuilder().setLibraryId(event.libraryId().toString());
     publish(LibraryEvent.newBuilder().setLibraryItemCountChanged(changed));
   }
@@ -119,8 +119,9 @@ public class LibraryEventBridge {
       case LIBRARY_ITEM_REMOVED ->
           libraryContents.onItemRemoved(itemRemoved(event.getLibraryItemRemoved()));
       case LIBRARY_ITEM_COUNT_CHANGED ->
-          libraryContents.onCountsChanged(
-              new LibraryCountsChangedEvent(id(event.getLibraryItemCountChanged().getLibraryId())));
+          libraryContents.onItemCountChanged(
+              new LibraryItemCountChangedEvent(
+                  id(event.getLibraryItemCountChanged().getLibraryId())));
       case EVENT_NOT_SET -> {
         // A newer server instance published a kind of event that this instance does not know.
       }

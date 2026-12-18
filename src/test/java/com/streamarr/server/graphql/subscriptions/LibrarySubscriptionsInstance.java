@@ -65,7 +65,7 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
   static void awaitReceivingFrom(Connection publisher, LibraryContentsBroadcasters receiving) {
     var probedLibrary = UUID.randomUUID();
     var counts = new RecordingSubscriber<UUID>(Long.MAX_VALUE);
-    receiving.getCounts().register(probedLibrary).subscribe(counts);
+    receiving.getItemCountChanges().register(probedLibrary).subscribe(counts);
     var probe =
         LibraryEvent.newBuilder()
             .setServerInstanceId(UUID.randomUUID().toString())
