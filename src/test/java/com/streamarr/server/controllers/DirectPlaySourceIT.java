@@ -11,6 +11,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.support.AuthTestSupport;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -53,6 +54,7 @@ class DirectPlaySourceIT extends AbstractIntegrationTest {
   private static final long LARGE_SOURCE_LENGTH = 256L << 20;
   private static final String OPENED_FILE_MARKER = "opened-file-head";
   private static final String SWAPPED_FILE_MARKER = "swapped-in-head!";
+  private static final String DIRECT_PLAY_REQUESTS = "streamarr.streaming.direct_play_requests";
 
   @LocalServerPort private int port;
 
@@ -60,6 +62,7 @@ class DirectPlaySourceIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private PlaybackTokenIssuer playbackTokenIssuer;
   @Autowired private JwtDecoder jwtDecoder;
+  @Autowired private MeterRegistry meterRegistry;
 
   @TempDir private Path directory;
 
@@ -222,10 +225,12 @@ class DirectPlaySourceIT extends AbstractIntegrationTest {
   @DisplayName("Should answer 404 when the URL names another container's extension")
   void shouldAnswer404WhenUrlNamesAnotherContainersExtension() throws Exception {
     startDirectPlay(SourceContainer.MP4);
+    var answeredNotFound = answersCountedAsNotFound();
 
     var response = send(get("source.mov").header("Range", "bytes=0-99"));
 
     assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(answersCountedAsNotFound()).isEqualTo(answeredNotFound + 1);
   }
 
   @Test
@@ -233,10 +238,12 @@ class DirectPlaySourceIT extends AbstractIntegrationTest {
   void shouldAnswer404WhenSourceFileIsGone() throws Exception {
     startDirectPlay(SourceContainer.MP4);
     Files.delete(streamSession.getSourcePath());
+    var answeredNotFound = answersCountedAsNotFound();
 
     var response = send(get("source.mp4").header("Range", "bytes=0-99"));
 
     assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(answersCountedAsNotFound()).isEqualTo(answeredNotFound + 1);
   }
 
   @Test
@@ -246,10 +253,12 @@ class DirectPlaySourceIT extends AbstractIntegrationTest {
     Files.write(show.resolve("movie.mkv"), sourceBytes);
     var linkedShow = Files.createSymbolicLink(directory.resolve("linked-show"), show);
     startDirectPlay(linkedShow.resolve("movie.mkv"), SourceContainer.MP4);
+    var answeredNotFound = answersCountedAsNotFound();
 
     var response = send(get("source.mp4").header("Range", "bytes=0-99"));
 
     assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(answersCountedAsNotFound()).isEqualTo(answeredNotFound + 1);
   }
 
   @Test
@@ -376,5 +385,11 @@ class DirectPlaySourceIT extends AbstractIntegrationTest {
 
   private HttpResponse<byte[]> send(HttpRequest.Builder request) throws Exception {
     return client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+  }
+
+  // Only the source handler counts its answers, so a 404 that no route matched counts nothing.
+  private double answersCountedAsNotFound() {
+    var counter = meterRegistry.find(DIRECT_PLAY_REQUESTS).tag("status", "404").counter();
+    return counter == null ? 0 : counter.count();
   }
 }
