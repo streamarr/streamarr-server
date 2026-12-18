@@ -419,7 +419,7 @@ kubectl create namespace streamarr
 ----
 
 Every Streamarr pod mounts the library claim, so the claim has to exist in that namespace.
-Create `streamarr-media` there, or check that it exists and is `Bound`:
+Create `streamarr-media` there, or check that it exists:
 
 [source,bash]
 ----
@@ -433,6 +433,7 @@ Create that Secret in the ingress gateway's namespace.
 Name a `ReadWriteMany` storage class for the shared volume.
 NATS requests a 10 GiB `ReadWriteOnce` JetStream volume from the default storage class. Name a class for it when the cluster has no default.
 Helm reports success before any pod is ready, so wait for the server instances.
+Then check that the library claim is `Bound`. A storage class with `WaitForFirstConsumer` binding leaves the claim `Pending` until a pod that mounts it is scheduled.
 
 [source,bash]
 ----
@@ -448,6 +449,7 @@ helm install streamarr deploy/kubernetes/streamarr --namespace streamarr --take-
   --set sharedStorage.storageClassName=nfs-client \
   --set nats.config.jetstream.fileStore.pvc.storageClassName=standard
 kubectl -n streamarr rollout status deployment/streamarr-server --timeout=10m
+kubectl -n streamarr get pvc streamarr-media
 ----
 
 `helm uninstall` keeps the namespace, the Secrets in it, the shared volume and the NATS JetStream volume.
