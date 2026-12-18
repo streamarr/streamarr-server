@@ -23,6 +23,7 @@ import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.streaming.PlaybackSessionChange;
 import com.streamarr.server.services.streaming.PlaybackSessionDetails;
 import com.streamarr.server.services.streaming.PlaybackSessionMessages;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlHttpTestClient;
@@ -48,6 +49,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -83,6 +85,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   @Autowired private LibraryRepository libraries;
   @Autowired private MovieRepository movies;
   @Autowired private ServerInstance serverInstance;
+  @Autowired private ApplicationEventPublisher events;
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
   private final List<String> openPlaybacks = new ArrayList<>();
   private final UUID otherInstance = UUID.randomUUID();
@@ -179,6 +182,31 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     publishUntilDelivered(socket, CHANGED, messageOf(attempt(playbackSessionId, 7), owner));
 
     assertThat(attemptCountsOf(socket, CHANGED)).contains(7);
+  }
+
+  // NATS hands this server instance its own message before the fence that another process
+  // publishes after it, so a second delivery of the change would arrive before the fence.
+  @Test
+  @DisplayName(
+      "Should deliver each change of a playback session that this server instance holds to its"
+          + " owner once when NATS delivers the change back")
+  void shouldDeliverEachChangeHereToItsOwnerOnceWhenNatsDeliversTheChangeBack()
+      throws InterruptedException {
+    var playbackId = startPlayback(savedMovieFile());
+    var playbackSessionId = UUID.fromString(playbackId);
+    var socket = follow(playbackSessionId, CHANGED);
+    publishUntilDelivered(socket, CHANGED, messageOf(attempt(playbackSessionId, 5), owner));
+    var published = otherProcess.subscribe(subjectOf(playbackSessionId));
+    flush();
+
+    events.publishEvent(new PlaybackSessionChangedEvent(playbackSessionId));
+    var changedHere = nextReadyChangeOf(published, playbackId).getPlaybackSession();
+    var fence = messageOf(attempt(playbackSessionId, 9), owner);
+    otherProcess.publish(subjectOf(fence), fence.toByteArray());
+
+    awaitAttemptCount(socket, CHANGED, 9);
+    assertThat(attemptCountsOf(socket, CHANGED))
+        .containsOnlyOnce(changedHere.getFormatAttemptCount());
   }
 
   @Test
@@ -310,7 +338,11 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   }
 
   private static String subjectOf(PlaybackSessionChanged message) {
-    return "streamarr.playback." + message.getPlaybackSession().getId();
+    return subjectOf(UUID.fromString(message.getPlaybackSession().getId()));
+  }
+
+  private static String subjectOf(UUID playbackSessionId) {
+    return "streamarr.playback." + playbackSessionId;
   }
 
   private static List<Integer> attemptCountsOf(
