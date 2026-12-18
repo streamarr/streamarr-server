@@ -92,13 +92,26 @@ class PlaybackSessionStartedAgainTest {
 
   @Test
   @DisplayName(
-      "Should publish one change when a stream request starts the playback session again, so its"
-          + " subscribers see it start")
-  void shouldPublishOneChangeWhenAStreamRequestStartsThePlaybackSessionAgain() {
-    service.startAgain(startAgain(copy(defaultProbeBuilder().build())));
+      "Should publish one change whose listeners read the ready format attempt when a stream"
+          + " request starts the playback session again")
+  void
+      shouldPublishOneChangeShowingTheReadyAttemptWhenAStreamRequestStartsThePlaybackSessionAgain() {
+    var playing = copy(defaultProbeBuilder().build());
+    var attemptsReadAtTheChange = new ArrayList<Optional<PlaybackFormatAttempt>>();
+    events.whilePublishing(
+        event -> {
+          if (event instanceof PlaybackSessionChangedEvent(var id, var _)) {
+            attemptsReadAtTheChange.add(
+                service.activity(id).map(PlaybackSessionActivity::currentFormatAttempt));
+          }
+        });
+
+    service.startAgain(startAgain(playing));
 
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
         .containsExactly(new PlaybackSessionChangedEvent(playbackSessionId));
+    assertThat(attemptsReadAtTheChange)
+        .containsExactly(Optional.of(new PlaybackFormatAttempt.Ready(playing)));
   }
 
   @Test

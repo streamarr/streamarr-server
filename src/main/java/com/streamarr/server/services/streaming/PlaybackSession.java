@@ -183,11 +183,7 @@ class PlaybackSession {
 
   /** Shows the activity of a playback session started again once its stream session started. */
   void streamSessionStartedAgain() {
-    locked(
-        () -> {
-          awaitingItsStreamSession = false;
-          return null;
-        });
+    runLocked(() -> awaitingItsStreamSession = false);
   }
 
   private <T> T locked(Supplier<T> action) {
