@@ -138,6 +138,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
 
   private StartPlaybackSessionCommand startCommand() {
     return StartPlaybackSessionCommand.builder()
+        .playbackSessionId(UUID.randomUUID())
         .mediaFileId(seededFile().getId())
         .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
         .capabilityDeclaration(defaultDeclarationBuilder().build())

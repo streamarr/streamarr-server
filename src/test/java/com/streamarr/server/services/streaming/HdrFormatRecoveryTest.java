@@ -1120,6 +1120,7 @@ class HdrFormatRecoveryTest {
                 .size(1_000_000L)
                 .build());
     return StartPlaybackSessionCommand.builder()
+        .playbackSessionId(UUID.randomUUID())
         .mediaFileId(file.getId())
         .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
         .options(options)

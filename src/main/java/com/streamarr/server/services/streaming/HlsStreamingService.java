@@ -448,6 +448,7 @@ public class HlsStreamingService implements StreamingService {
       CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
     return StreamSession.builder()
         .sessionId(command.streamSessionId())
+        .playbackSessionId(command.playbackSessionId())
         .mediaFileId(command.mediaFileId())
         .authority(command.identity().playbackAuthority())
         .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))

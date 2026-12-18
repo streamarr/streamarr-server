@@ -17,6 +17,7 @@ import lombok.NonNull;
  */
 @Builder
 public record StartPlaybackSessionCommand(
+    @NonNull UUID playbackSessionId,
     @NonNull UUID mediaFileId,
     @NonNull AuthenticatedIdentity identity,
     @NonNull StreamingOptions options,

@@ -52,6 +52,7 @@ class FormatAttemptPlannerTest {
   private static final Duration FOUND_END = Duration.ofMinutes(41);
   private static final StartPlaybackSessionCommand START_COMMAND =
       StartPlaybackSessionCommand.builder()
+          .playbackSessionId(UUID.randomUUID())
           .mediaFileId(UUID.randomUUID())
           .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
           .capabilityDeclaration(defaultDeclarationBuilder().build())
@@ -650,6 +651,7 @@ class FormatAttemptPlannerTest {
   // A command on what stateBuilder() holds. Each test names the constraint and the codec family.
   private CreateStreamSessionCommand.CreateStreamSessionCommandBuilder commandBuilder() {
     return CreateStreamSessionCommand.builder()
+        .playbackSessionId(START_COMMAND.playbackSessionId())
         .streamSessionId(streamSessionId)
         .mediaFileId(START_COMMAND.mediaFileId())
         .identity(START_COMMAND.identity())

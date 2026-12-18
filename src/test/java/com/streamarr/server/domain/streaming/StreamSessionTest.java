@@ -46,6 +46,7 @@ class StreamSessionTest {
   void shouldRejectConstructionWhenTheSessionIdIsMissing() {
     var builder =
         StreamSession.builder()
+            .playbackSessionId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build())
             .mediaFileId(UUID.randomUUID());
 
@@ -59,6 +60,7 @@ class StreamSessionTest {
   void shouldRejectConstructionWhenTheMediaFileIdIsMissing() {
     var builder =
         StreamSession.builder()
+            .playbackSessionId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build())
             .sessionId(UUID.randomUUID());
 
@@ -72,6 +74,7 @@ class StreamSessionTest {
   void shouldRejectConstructionWhenTheSourcePathIsMissing() {
     var builder =
         StreamSession.builder()
+            .playbackSessionId(UUID.randomUUID())
             .sessionId(UUID.randomUUID())
             .mediaFileId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build());

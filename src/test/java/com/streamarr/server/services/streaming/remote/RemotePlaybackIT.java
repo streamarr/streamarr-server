@@ -697,6 +697,7 @@ class RemotePlaybackIT {
   private PlaybackRig rig(PlaybackRigConfiguration configuration) {
     var session =
         StreamSession.builder()
+            .playbackSessionId(UUID.randomUUID())
             .sessionId(configuration.streamSessionId())
             .mediaFileId(UUID.randomUUID())
             .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))

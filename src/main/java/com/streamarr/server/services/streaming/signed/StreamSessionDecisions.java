@@ -25,17 +25,15 @@ final class StreamSessionDecisions {
 
   private StreamSessionDecisions() {}
 
-  static SignedDecisions of(
-      StreamSession session, UUID playbackSessionId, StreamingProperties properties) {
-    return builderOf(session, playbackSessionId, properties).build();
+  static SignedDecisions of(StreamSession session, StreamingProperties properties) {
+    return builderOf(session, properties).build();
   }
 
   // These decisions with the start position, subtitle extraction and starting text track at their
   // longest. A return after a refused switch decides its delivery again, so the record it signs can
   // still be longer than this one.
-  static SignedDecisions longestInItsPlace(
-      StreamSession session, UUID playbackSessionId, StreamingProperties properties) {
-    return builderOf(session, playbackSessionId, properties)
+  static SignedDecisions longestInItsPlace(StreamSession session, StreamingProperties properties) {
+    return builderOf(session, properties)
         .startPositionNanos(OptionalLong.of(Long.MAX_VALUE))
         .subtitleExtractionAttemptId(Optional.of(ANY_SUBTITLE_EXTRACTION_ATTEMPT))
         .startingSubtitleTrackNumber(OptionalInt.of(Integer.MAX_VALUE))
@@ -43,10 +41,10 @@ final class StreamSessionDecisions {
   }
 
   private static SignedDecisions.SignedDecisionsBuilder builderOf(
-      StreamSession session, UUID playbackSessionId, StreamingProperties properties) {
+      StreamSession session, StreamingProperties properties) {
     var authority = session.getAuthority();
     return SignedDecisions.builder()
-        .playbackSessionId(playbackSessionId)
+        .playbackSessionId(session.getPlaybackSessionId())
         .streamSessionId(session.getSessionId())
         .accountId(authority.accountId())
         .profileId(authority.profileId())

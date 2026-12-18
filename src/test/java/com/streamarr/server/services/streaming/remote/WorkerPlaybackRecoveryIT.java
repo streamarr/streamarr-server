@@ -616,6 +616,7 @@ class WorkerPlaybackRecoveryIT {
       playlists = new HlsPlaylistService(properties);
       command =
           StartPlaybackSessionCommand.builder()
+              .playbackSessionId(UUID.randomUUID())
               .mediaFileId(file.getId())
               .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
               .options(StreamingOptions.builder().quality(played.quality()).build())

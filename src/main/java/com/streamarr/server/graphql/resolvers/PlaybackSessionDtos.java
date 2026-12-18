@@ -50,11 +50,7 @@ public class PlaybackSessionDtos {
   /** The playback session that this server instance holds, as the caller reads it. */
   public PlaybackSessionDto of(
       @NonNull PlaybackSessionSnapshot snapshot, @NonNull AuthenticatedIdentity caller) {
-    var details =
-        PlaybackSessionDetails.of(
-            snapshot,
-            session ->
-                signedDecisionsService.signedDecisionsOf(session, snapshot.playbackSessionId()));
+    var details = PlaybackSessionDetails.of(snapshot, signedDecisionsService::signedDecisionsOf);
     return of(details, caller, replacementTrackReaderOf(snapshot));
   }
 

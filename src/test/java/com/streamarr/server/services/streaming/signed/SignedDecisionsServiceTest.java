@@ -114,7 +114,6 @@ class SignedDecisionsServiceTest {
   private final TokenCryptoConfig config = new TokenCryptoConfig();
   private final TokenSigningKeys keys = config.tokenSigningKeys(TokenTestSupport.tokenProperties());
   private final SignedDecisionsService service = serviceWith(keys);
-  private final UUID playbackSessionId = UUID.randomUUID();
 
   @Nested
   @DisplayName("Signed decisions of a stream session")
@@ -142,14 +141,14 @@ class SignedDecisionsServiceTest {
               .variantEncoders(Map.of("480p", NVENC, "1080p", NVENC, "720p", NVENC, "360p", NVENC))
               .build();
 
-      var verification = verify(service.signedDecisionsOf(session, playbackSessionId), session);
+      var verification = verify(service.signedDecisionsOf(session), session);
 
       var authority = session.getAuthority();
       assertThat(verification)
           .isEqualTo(
               new Verified(
                   SignedDecisions.builder()
-                      .playbackSessionId(playbackSessionId)
+                      .playbackSessionId(session.getPlaybackSessionId())
                       .streamSessionId(session.getSessionId())
                       .accountId(authority.accountId())
                       .profileId(authority.profileId())
@@ -249,7 +248,7 @@ class SignedDecisionsServiceTest {
                       .build())
               .build();
 
-      var hls = hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session));
+      var hls = hlsOf(verify(service.signedDecisionsOf(session), session));
 
       assertThat(hls.audioStreamIndex()).hasValue(1);
       assertThat(hls.audioRenditions())
@@ -299,7 +298,7 @@ class SignedDecisionsServiceTest {
                       .build())
               .build();
 
-      var hls = hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session));
+      var hls = hlsOf(verify(service.signedDecisionsOf(session), session));
 
       assertThat(hls.audio().map(audio -> audio.decision().mode())).contains(AudioMode.COPY);
       assertThat(hls.audioRenditions().map(SignedDecisions.AudioRenditions::renditions))
@@ -336,7 +335,7 @@ class SignedDecisionsServiceTest {
                       .build())
               .build();
 
-      var hls = hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session));
+      var hls = hlsOf(verify(service.signedDecisionsOf(session), session));
 
       assertThat(hls.video().encodeCodecProfile()).contains(EncodeCodecProfile.HEVC_MAIN_10);
       assertThat(hls.video().encodeRange()).isEqualTo(VideoRange.PQ);
@@ -382,8 +381,7 @@ class SignedDecisionsServiceTest {
                       .build())
               .build();
 
-      var video =
-          hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session)).video();
+      var video = hlsOf(verify(service.signedDecisionsOf(session), session)).video();
 
       assertThat(video.bitstreamRewrites())
           .containsExactly(
@@ -413,7 +411,7 @@ class SignedDecisionsServiceTest {
                       .build())
               .build();
 
-      var signed = SignedJWT.parse(service.signedDecisionsOf(session, playbackSessionId));
+      var signed = SignedJWT.parse(service.signedDecisionsOf(session));
 
       assertThat(signed.getPayload().toString()).doesNotContain("Distinctive");
     }
@@ -431,7 +429,7 @@ class SignedDecisionsServiceTest {
                       .build())
               .build();
 
-      var hls = hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session));
+      var hls = hlsOf(verify(service.signedDecisionsOf(session), session));
 
       assertThat(hls.audio()).isEmpty();
     }
@@ -442,8 +440,7 @@ class SignedDecisionsServiceTest {
     void shouldFingerprintTheStoredKeyframesWhenAStreamCopyOpensSegmentsAtThem() {
       var session = defaultSessionBuilder().build();
 
-      var segments =
-          hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session)).segments();
+      var segments = hlsOf(verify(service.signedDecisionsOf(session), session)).segments();
 
       var keyframes = session.getMediaProbe().keyframes().usablePositions().orElseThrow();
       assertThat(segments.keyframesFingerprint()).contains(keyframes.fingerprint());
@@ -477,7 +474,7 @@ class SignedDecisionsServiceTest {
       var session =
           directPlaySessionBuilder().directPlayAudioTrackPosition(OptionalInt.of(1)).build();
 
-      var verification = verify(service.signedDecisionsOf(session, playbackSessionId), session);
+      var verification = verify(service.signedDecisionsOf(session), session);
 
       assertThat(verification)
           .isInstanceOfSatisfying(
@@ -504,7 +501,7 @@ class SignedDecisionsServiceTest {
                       .build())
               .build();
 
-      var signed = SignedJWT.parse(service.signedDecisionsOf(session, playbackSessionId));
+      var signed = SignedJWT.parse(service.signedDecisionsOf(session));
 
       assertThat(signed.getPayload().toString()).doesNotContain("null").doesNotContain("[]");
     }
@@ -514,9 +511,9 @@ class SignedDecisionsServiceTest {
     void shouldHandOutTheSameSignedDecisionsWhenTheStreamSessionIsReadAgain() {
       var session = defaultLadderSessionBuilder().build();
 
-      var first = service.signedDecisionsOf(session, playbackSessionId);
+      var first = service.signedDecisionsOf(session);
 
-      assertThat(service.signedDecisionsOf(session, playbackSessionId)).isEqualTo(first);
+      assertThat(service.signedDecisionsOf(session)).isEqualTo(first);
     }
 
     @Test
@@ -540,14 +537,13 @@ class SignedDecisionsServiceTest {
       var session = defaultLadderSessionBuilder().build();
 
       try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-        var first =
-            executor.submit(() -> overlapping.signedDecisionsOf(session, playbackSessionId));
+        var first = executor.submit(() -> overlapping.signedDecisionsOf(session));
         firstSigned.get(5, TimeUnit.SECONDS);
-        var second = overlapping.signedDecisionsOf(session, playbackSessionId);
+        var second = overlapping.signedDecisionsOf(session);
         release.complete(null);
 
         assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(second);
-        assertThat(overlapping.signedDecisionsOf(session, playbackSessionId)).isEqualTo(second);
+        assertThat(overlapping.signedDecisionsOf(session)).isEqualTo(second);
       }
     }
   }
@@ -557,7 +553,7 @@ class SignedDecisionsServiceTest {
   class BindingToTheRequest {
 
     private final StreamSession session = defaultLadderSessionBuilder().build();
-    private final String signedDecisions = service.signedDecisionsOf(session, playbackSessionId);
+    private final String signedDecisions = service.signedDecisionsOf(session);
 
     @Test
     @DisplayName("Should reject the signed decisions when the playback token names another Account")
@@ -619,8 +615,7 @@ class SignedDecisionsServiceTest {
     void shouldSignWithEs256UnderTheirOwnTypeWhenTheDecisionsAreSigned() throws Exception {
       var session = defaultLadderSessionBuilder().build();
 
-      var header =
-          SignedJWT.parse(service.signedDecisionsOf(session, playbackSessionId)).getHeader();
+      var header = SignedJWT.parse(service.signedDecisionsOf(session)).getHeader();
 
       assertThat(header.getAlgorithm()).isEqualTo(JWSAlgorithm.ES256);
       assertThat(header.getType()).isEqualTo(SIGNED_DECISIONS_TYPE);
@@ -630,7 +625,7 @@ class SignedDecisionsServiceTest {
     @DisplayName("Should verify the signed decisions when they are signed again under their type")
     void shouldVerifyTheSignedDecisionsWhenTheyAreSignedAgainUnderTheirType() throws Exception {
       var session = defaultLadderSessionBuilder().build();
-      var signed = service.signedDecisionsOf(session, playbackSessionId);
+      var signed = service.signedDecisionsOf(session);
 
       assertThat(verify(resignedAs(signed, SIGNED_DECISIONS_TYPE), session))
           .isInstanceOf(Verified.class);
@@ -642,7 +637,7 @@ class SignedDecisionsServiceTest {
     void shouldRejectTheSignedDecisionsWhenTheirHeaderNamesAnotherType(JOSEObjectType type)
         throws Exception {
       var session = defaultLadderSessionBuilder().build();
-      var signed = service.signedDecisionsOf(session, playbackSessionId);
+      var signed = service.signedDecisionsOf(session);
 
       assertThat(verify(resignedAs(signed, type), session)).isInstanceOf(Rejected.class);
     }
@@ -660,7 +655,7 @@ class SignedDecisionsServiceTest {
       var retired = newKey();
       var retiredKeys = keysOf(retired, List.of());
       var session = defaultLadderSessionBuilder().build();
-      var signedDecisions = serviceWith(retiredKeys).signedDecisionsOf(session, playbackSessionId);
+      var signedDecisions = serviceWith(retiredKeys).signedDecisionsOf(session);
 
       var rotated = serviceWith(keysOf(newKey(), List.of(retired)));
 
@@ -673,8 +668,7 @@ class SignedDecisionsServiceTest {
     @DisplayName("Should reject the signed decisions when no verification key signed them")
     void shouldRejectTheSignedDecisionsWhenNoVerificationKeySignedThem() throws Exception {
       var session = defaultLadderSessionBuilder().build();
-      var signedDecisions =
-          serviceWith(keysOf(newKey(), List.of())).signedDecisionsOf(session, playbackSessionId);
+      var signedDecisions = serviceWith(keysOf(newKey(), List.of())).signedDecisionsOf(session);
 
       assertThat(
               service.verify(signedDecisions, session.getSessionId(), playbackIdentityFor(session)))
@@ -700,7 +694,7 @@ class SignedDecisionsServiceTest {
         "Should report an unknown format version when another release signed the decisions")
     void shouldReportAnUnknownFormatVersionWhenAnotherReleaseSignedTheDecisions() throws Exception {
       var session = defaultLadderSessionBuilder().build();
-      var signed = service.signedDecisionsOf(session, playbackSessionId);
+      var signed = service.signedDecisionsOf(session);
 
       var otherVersion = resignedWith(signed, Map.of("v", 2));
 
@@ -712,7 +706,7 @@ class SignedDecisionsServiceTest {
     @DisplayName("Should reject the signed decisions when their claims do not form decisions")
     void shouldRejectTheSignedDecisionsWhenTheirClaimsDoNotFormDecisions() throws Exception {
       var session = defaultLadderSessionBuilder().build();
-      var signed = service.signedDecisionsOf(session, playbackSessionId);
+      var signed = service.signedDecisionsOf(session);
 
       var unreadable = resignedWith(signed, Map.of("d", "hls"));
 
@@ -724,7 +718,7 @@ class SignedDecisionsServiceTest {
     @DisplayName("Should reject the signed decisions when their claims hold an unexpected field")
     void shouldRejectTheSignedDecisionsWhenTheirClaimsHoldAnUnexpectedField() throws Exception {
       var session = defaultLadderSessionBuilder().build();
-      var signed = service.signedDecisionsOf(session, playbackSessionId);
+      var signed = service.signedDecisionsOf(session);
 
       var extended = resignedWith(signed, Map.of("x", 1));
 
@@ -737,7 +731,7 @@ class SignedDecisionsServiceTest {
   }
 
   private String fingerprintOf(StreamSession session) {
-    return hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session))
+    return hlsOf(verify(service.signedDecisionsOf(session), session))
         .segments()
         .keyframesFingerprint()
         .orElseThrow();

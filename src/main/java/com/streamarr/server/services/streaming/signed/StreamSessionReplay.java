@@ -72,6 +72,7 @@ final class StreamSessionReplay {
     var session =
         StreamSession.builder()
             .sessionId(decisions.streamSessionId())
+            .playbackSessionId(decisions.playbackSessionId())
             .mediaFileId(decisions.mediaFileId())
             .authority(stored.authority())
             .sourcePath(stored.sourcePath())

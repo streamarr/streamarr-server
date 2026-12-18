@@ -429,6 +429,7 @@ class RemoteRecoveryIT {
             : Map.<String, VariantEncoder>of();
     var session =
         StreamSession.builder()
+            .playbackSessionId(UUID.randomUUID())
             .sessionId(initialAttempt.sessionId())
             .mediaFileId(UUID.randomUUID())
             .authority(playbackAuthorityFor(UUID.randomUUID()))

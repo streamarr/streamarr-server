@@ -27,6 +27,7 @@ public class StreamSession {
   private static final String DEFAULT_VARIANT = "default";
 
   @NonNull private final UUID sessionId;
+  @NonNull private final UUID playbackSessionId;
   @NonNull private final UUID mediaFileId;
   @NonNull private final PlaybackAuthority authority;
   @NonNull private final Path sourcePath;

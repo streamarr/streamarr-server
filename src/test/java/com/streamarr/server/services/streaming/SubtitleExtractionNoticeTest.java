@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.underANewPlaybackSessionId;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.RenditionName;
@@ -180,7 +181,7 @@ class SubtitleExtractionNoticeTest {
   void shouldTellEveryPlaybackSessionOfTheMediaFileWhoseExtractionFinished() {
     var command = startPlaybackBuilder().build();
     var first = acceptedPlayback(playback.start(command));
-    var second = acceptedPlayback(playback.start(command));
+    var second = acceptedPlayback(playback.start(underANewPlaybackSessionId(command)));
     var otherFile = acceptedPlayback(playback.start(startPlaybackBuilder().build()));
 
     finishExtraction(command.mediaFileId(), ENGLISH);

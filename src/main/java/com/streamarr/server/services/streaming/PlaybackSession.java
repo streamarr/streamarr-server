@@ -106,7 +106,6 @@ class PlaybackSession {
   /** A playback session whose first format attempt, {@code first}, is pending. */
   @Builder
   private PlaybackSession(
-      @NonNull UUID id,
       @NonNull StartPlaybackSessionCommand command,
       @NonNull VideoQuality requestedChoice,
       @NonNull ViewerChoices viewerChoices,
@@ -115,7 +114,7 @@ class PlaybackSession {
       @NonNull FormatRecoveryPolicy recoveryPolicy,
       @NonNull StreamingService streamingService,
       @NonNull StreamSessionOwners streamOwners) {
-    this.id = id;
+    this.id = command.playbackSessionId();
     this.command = Optional.of(command);
     this.identity = command.identity();
     this.mediaFileId = command.mediaFileId();

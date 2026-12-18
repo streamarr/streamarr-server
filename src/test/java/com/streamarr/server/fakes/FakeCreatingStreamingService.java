@@ -111,6 +111,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
                 command,
                 defaultSessionBuilder()
                     .sessionId(command.streamSessionId())
+                    .playbackSessionId(command.playbackSessionId())
                     .mediaFileId(command.mediaFileId())
                     .authority(command.identity().playbackAuthority())
                     .options(command.options())

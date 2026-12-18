@@ -42,6 +42,7 @@ final class FormatAttemptPlanner {
     var history = state.formatFailureHistory();
     return CreateStreamSessionCommand.builder()
         .streamSessionId(planned.streamSessionId())
+        .playbackSessionId(command.playbackSessionId())
         .mediaFileId(command.mediaFileId())
         .identity(command.identity())
         .options(command.options().toBuilder().quality(state.playing().playbackChoice()).build())

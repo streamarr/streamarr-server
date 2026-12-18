@@ -27,6 +27,7 @@ import lombok.NonNull;
 @Builder
 public record CreateStreamSessionCommand(
     @NonNull UUID streamSessionId,
+    @NonNull UUID playbackSessionId,
     @NonNull UUID mediaFileId,
     @NonNull AuthenticatedIdentity identity,
     @NonNull StreamingOptions options,
@@ -93,6 +94,7 @@ public record CreateStreamSessionCommand(
     public CreateStreamSessionCommand build() {
       return new CreateStreamSessionCommand(
           streamSessionId,
+          playbackSessionId,
           mediaFileId,
           identity,
           options,

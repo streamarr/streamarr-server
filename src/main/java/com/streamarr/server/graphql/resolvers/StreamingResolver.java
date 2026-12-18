@@ -132,6 +132,7 @@ public class StreamingResolver {
       var outcome =
           playbackSessions.start(
               StartPlaybackSessionCommand.builder()
+                  .playbackSessionId(UUID.randomUUID())
                   .mediaFileId(mediaFileId)
                   .identity(authorizationService.currentIdentity())
                   .options(mapOptions(input.options()))

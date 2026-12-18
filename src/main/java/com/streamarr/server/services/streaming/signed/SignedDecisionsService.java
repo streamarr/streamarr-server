@@ -84,19 +84,17 @@ public class SignedDecisionsService {
 
   /**
    * The signed decisions that every stream URL of the stream session carries. The first call signs
-   * them for the playback session; every later call returns the same text.
+   * them for the stream session's playback session; every later call returns the same text.
    */
-  public String signedDecisionsOf(@NonNull StreamSession session, @NonNull UUID playbackSessionId) {
-    return session.keepSignedDecisions(
-        () -> sign(StreamSessionDecisions.of(session, playbackSessionId, properties)));
+  public String signedDecisionsOf(@NonNull StreamSession session) {
+    return session.keepSignedDecisions(() -> sign(StreamSessionDecisions.of(session, properties)));
   }
 
   // The length of these signed decisions with the start position, subtitle extraction and starting
   // text track at their longest. Every ES256 signature has one length, so an unkept signing
   // measures it.
-  int longestSignedDecisionsLength(StreamSession session, UUID playbackSessionId) {
-    return sign(StreamSessionDecisions.longestInItsPlace(session, playbackSessionId, properties))
-        .length();
+  int longestSignedDecisionsLength(StreamSession session) {
+    return sign(StreamSessionDecisions.longestInItsPlace(session, properties)).length();
   }
 
   /**

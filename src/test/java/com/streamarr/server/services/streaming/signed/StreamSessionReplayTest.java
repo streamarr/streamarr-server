@@ -44,7 +44,6 @@ class StreamSessionReplayTest {
 
   private static final StreamingProperties PROPERTIES =
       StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
-  private static final UUID PLAYBACK_SESSION_ID = UUID.randomUUID();
   private static final UUID EXTRACTION_ATTEMPT_ID = UUID.randomUUID();
   private static final SourceFileSnapshot SOURCE_FILE =
       new SourceFileSnapshot(1000, Instant.parse("2026-01-01T00:00:00Z"));
@@ -73,6 +72,16 @@ class StreamSessionReplayTest {
     assertThat(decision.audioDelivery()).isEqualTo(recorded.audioDelivery());
     assertThat(decision.audioStreamIndex()).isEqualTo(recorded.audioStreamIndex());
     assertThat(decision.burnedInSubtitle()).isEqualTo(recorded.burnedInSubtitle());
+  }
+
+  @Test
+  @DisplayName("Should keep the signed playback session ID when the record is replayed")
+  void shouldKeepTheSignedPlaybackSessionIdWhenTheRecordIsReplayed() {
+    var session = encodedSession().build();
+
+    var rebuilt = replay(session, StreamSessionSubtitles.none());
+
+    assertThat(rebuilt.getPlaybackSessionId()).isEqualTo(session.getPlaybackSessionId());
   }
 
   @Test
@@ -180,7 +189,7 @@ class StreamSessionReplayTest {
 
   private static Optional<StreamSession> replayed(
       StreamSession session, StreamSessionReplay.StoredSource.StoredSourceBuilder source) {
-    var decisions = StreamSessionDecisions.of(session, PLAYBACK_SESSION_ID, PROPERTIES);
+    var decisions = StreamSessionDecisions.of(session, PROPERTIES);
     return StreamSessionReplay.of(decisions, source.build());
   }
 

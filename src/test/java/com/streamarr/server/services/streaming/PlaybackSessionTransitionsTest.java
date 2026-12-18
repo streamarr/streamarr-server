@@ -88,6 +88,7 @@ class PlaybackSessionTransitionsTest {
   private static final MediaProbe PROBE_WITHOUT_SUBTITLE_TRACKS = defaultProbeBuilder().build();
   private static final StartPlaybackSessionCommand START =
       StartPlaybackSessionCommand.builder()
+          .playbackSessionId(UUID.randomUUID())
           .mediaFileId(UUID.randomUUID())
           .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
           .capabilityDeclaration(defaultDeclarationBuilder().build())
@@ -509,7 +510,6 @@ class PlaybackSessionTransitionsTest {
 
   private static PlaybackSession startOn(PlannedStreamSession first, StreamSessionOwners owners) {
     return PlaybackSession.builder()
-        .id(UUID.randomUUID())
         .command(START)
         .requestedChoice(VideoQuality.AUTO)
         .viewerChoices(
@@ -560,6 +560,7 @@ class PlaybackSessionTransitionsTest {
     var remux = copyOf(command.streamSessionId()).getTranscodeDecision();
     return copySessionBuilder(PROBE)
         .sessionId(command.streamSessionId())
+        .playbackSessionId(command.playbackSessionId())
         .transcodeDecision(remux.toBuilder().audioDelivery(renditionsFor(command)).build())
         .build();
   }

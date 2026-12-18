@@ -37,7 +37,6 @@ class StreamRequestSizeLimitTest {
 
   private final TokenCryptoConfig crypto = new TokenCryptoConfig();
   private final SignedDecisionsService signedDecisions = signedDecisionsService();
-  private final UUID playbackSessionId = UUID.randomUUID();
 
   @Test
   @DisplayName(
@@ -47,7 +46,7 @@ class StreamRequestSizeLimitTest {
       shouldAdmitAStreamSessionWhenItsRequestsFillTheLimitWithItsStartPositionSubtitleExtractionAndStartingTextTrackAtTheirLongest() {
     var session = withTheLongestReturnValues().build();
 
-    assertThat(limitThatItsRequestsFill(session).admits(session, playbackSessionId)).isTrue();
+    assertThat(limitThatItsRequestsFill(session).admits(session)).isTrue();
   }
 
   @Test
@@ -58,7 +57,7 @@ class StreamRequestSizeLimitTest {
 
     var limit = new StreamRequestSizeLimit(signedDecisions, () -> oneByteShort);
 
-    assertThat(limit.admits(session, playbackSessionId)).isFalse();
+    assertThat(limit.admits(session)).isFalse();
   }
 
   // A return to the earlier track after a refused switch starts where the viewer is, a position
@@ -75,7 +74,7 @@ class StreamRequestSizeLimitTest {
             .startingSubtitleRendition(Optional.of(HIGHEST_TEXT_TRACK))
             .build();
 
-    assertThat(limitThatItsRequestsFill(session).admits(session, playbackSessionId)).isFalse();
+    assertThat(limitThatItsRequestsFill(session).admits(session)).isFalse();
   }
 
   // The stream session that starts again reads the subtitle extraction stored by then, which can
@@ -94,9 +93,7 @@ class StreamRequestSizeLimitTest {
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(HIGHEST_TEXT_TRACK)))
             .build();
 
-    assertThat(
-            limitThatItsRequestsFill(onceAnExtractionIsStored).admits(session, playbackSessionId))
-        .isFalse();
+    assertThat(limitThatItsRequestsFill(onceAnExtractionIsStored).admits(session)).isFalse();
   }
 
   @Test
@@ -110,7 +107,7 @@ class StreamRequestSizeLimitTest {
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(HIGHEST_TEXT_TRACK)))
             .build();
 
-    assertThat(limitThatItsRequestsFill(session).admits(session, playbackSessionId)).isFalse();
+    assertThat(limitThatItsRequestsFill(session).admits(session)).isFalse();
   }
 
   private static StreamSession.StreamSessionBuilder encodeBuilder() {
@@ -131,7 +128,7 @@ class StreamRequestSizeLimitTest {
   }
 
   private long requestBytesOf(StreamSession session) {
-    var signed = signedDecisions.signedDecisionsOf(session, playbackSessionId);
+    var signed = signedDecisions.signedDecisionsOf(session);
     return session.getSessionId().toString().length() + signed.length() + REQUEST_ALLOWANCE_BYTES;
   }
 
