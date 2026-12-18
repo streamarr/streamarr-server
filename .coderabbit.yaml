@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+# Use the dashboard settings for every value this file leaves unset.
+inheritance: true
+
+reviews:
+  auto_review:
+    # A stacked pull request targets another pull request's branch, not the default branch.
+    base_branches:
+      - '.*'
