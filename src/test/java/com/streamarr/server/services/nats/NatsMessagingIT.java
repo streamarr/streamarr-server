@@ -3,12 +3,15 @@ package com.streamarr.server.services.nats;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.streamarr.library.v1.LibraryAdded;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.properties.NatsProperties;
 import io.nats.client.Connection;
+import io.nats.client.Options;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
@@ -136,6 +139,33 @@ class NatsMessagingIT {
         await()
             .atMost(BOUND)
             .untilAsserted(() -> assertThat(nats.clientConnections().open()).isEqualTo(1));
+      } finally {
+        messaging.stop();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should return from each publish when NATS is unreachable and the outgoing queue is full")
+  void shouldReturnFromEachPublishWhenNatsIsUnreachableAndTheOutgoingQueueIsFull()
+      throws InterruptedException {
+    try (var nats = ProxiedNatsServer.start()) {
+      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+      var received = receiving(messaging);
+      messaging.start();
+      try (var otherProcess = nats.server().connect()) {
+        awaitReceiving(otherProcess, received);
+        nats.cut();
+        await().atMost(BOUND).until(() -> nats.server().clientConnections().open() == 1);
+
+        assertTimeoutPreemptively(
+            BOUND,
+            () -> {
+              for (var i = 0; i < 2 * Options.DEFAULT_MAX_MESSAGES_IN_OUTGOING_QUEUE; i++) {
+                messaging.publish(NatsSubject.LIBRARY_EVENTS, libraryAdded());
+              }
+            });
       } finally {
         messaging.stop();
       }
