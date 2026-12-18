@@ -327,11 +327,11 @@ class PlaybackSessionStartedAgainTest {
   @Test
   @DisplayName("Should forget the playback session when its stream session fails to start again")
   void shouldForgetThePlaybackSessionWhenItsStreamSessionFailsToStartAgain() {
-    var playing = copy(defaultProbeBuilder().build());
+    var command = startAgain(copy(defaultProbeBuilder().build()));
     var failure = new IllegalStateException("The worker refused the session");
     streams.failStartAgain(failure);
 
-    assertThatThrownBy(() -> service.startAgain(startAgain(playing))).isSameAs(failure);
+    assertThatThrownBy(() -> service.startAgain(command)).isSameAs(failure);
 
     assertThat(service.holds(playbackSessionId)).isFalse();
     assertThat(streams.getAllSessions()).isEmpty();
@@ -357,9 +357,10 @@ class PlaybackSessionStartedAgainTest {
   @Test
   @DisplayName("Should start the stream session later when the playback session service has closed")
   void shouldStartTheStreamSessionLaterWhenThePlaybackSessionServiceHasClosed() {
+    var command = startAgain(copy(defaultProbeBuilder().build()));
     service.closeAll();
 
-    assertThatThrownBy(() -> service.startAgain(startAgain(copy(defaultProbeBuilder().build()))))
+    assertThatThrownBy(() -> service.startAgain(command))
         .isInstanceOf(StreamSessionStartsLaterException.class);
 
     assertThat(service.holds(playbackSessionId)).isFalse();
