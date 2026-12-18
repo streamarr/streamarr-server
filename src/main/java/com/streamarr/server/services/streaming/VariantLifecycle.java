@@ -9,7 +9,6 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
-import com.streamarr.server.exceptions.TranscodeLimitReachedException;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
@@ -55,17 +54,12 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   final void startFirst(VariantMedia media) {
     var session = media.session();
-    try (var _ =
-        dispatch
-            .reserve(session)
-            .orElseThrow(() -> new TranscodeLimitReachedException(media.id()))) {
-      dispatch.start(media, session.getCurrentSegment());
-      if (registry().findById(media.id()).isEmpty()) {
-        throw new SessionNotFoundException(media.id());
-      }
-
-      registry().save(session);
+    dispatch.start(media, session.getCurrentSegment());
+    if (registry().findById(media.id()).isEmpty()) {
+      throw new SessionNotFoundException(media.id());
     }
+
+    registry().save(session);
   }
 
   final boolean needsOnDemandStart(VariantMedia media, String name) {
@@ -80,12 +74,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final Optional<String> startOnDemand(VariantMedia media, SegmentRequest request, int index) {
-    var place = dispatch.reserve(media.session());
-    if (place.isEmpty()) {
-      return Optional.of("the transcode limit is reached");
-    }
-
-    try (var _ = place.get()) {
+    try {
       dispatch.start(media, index);
       registry().save(media.session());
     } catch (TranscodeException refusal) {
@@ -447,7 +436,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
           media.id(),
           media.label());
       return new NeedsRoom(
-          SlotShortage.forReplacementAttempt(Set.copyOf(pending.fullTargets())), Optional.empty());
+          SlotShortage.workerJobSlots(Set.copyOf(pending.fullTargets())), Optional.empty());
     }
 
     // Each full worker keeps its try, so the next request tries it again (ADR 0019).

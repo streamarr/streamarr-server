@@ -192,7 +192,6 @@ artwork:
     timeout: ${ARTWORK_LOCK_TIMEOUT:5s}
 
 streaming:
-  max-concurrent-transcodes: ${STREAMING_MAX_CONCURRENT_TRANSCODES:8}
   target-segment-duration: ${STREAMING_TARGET_SEGMENT_DURATION:6s}
   session-timeout: ${STREAMING_SESSION_TIMEOUT:60s}
   producer-stall-threshold: ${STREAMING_PRODUCER_STALL_THRESHOLD:10s}

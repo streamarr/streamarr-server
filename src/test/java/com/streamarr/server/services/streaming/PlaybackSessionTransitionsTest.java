@@ -65,7 +65,7 @@ class PlaybackSessionTransitionsTest {
   private static final int ENGLISH_STREAM = 1;
   private static final int FRENCH_STREAM = 2;
   private static final CreateStreamSessionRejection NO_CAPACITY =
-      new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+      new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
 
   // English and French audio at indexes 1 and 2, then a text track and a PGS track.
   private static final MediaProbe PROBE =

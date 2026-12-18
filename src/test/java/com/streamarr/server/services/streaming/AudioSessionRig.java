@@ -98,7 +98,6 @@ final class AudioSessionRig {
       PlaybackLanguagePreferences languagePreferences, SubtitleRenditionSource subtitleRenditions) {
     var properties =
         StreamingProperties.builder()
-            .maxConcurrentTranscodes(3)
             .targetSegmentDuration(SEGMENT_DURATION)
             .sessionTimeout(Duration.ofSeconds(60))
             .build();

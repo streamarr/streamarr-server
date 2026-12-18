@@ -31,7 +31,6 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
@@ -41,9 +40,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
-import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -58,10 +55,9 @@ class UnservedSegmentCountingTest {
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final MutableClock clock = new MutableClock();
-  private int transcodeLimit = 3;
   private FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
   private FakeSegmentStore segmentStore = new FakeSegmentStore();
-  private FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
+  private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private StreamingProperties properties;
   private ProducerLifecycleService lifecycle;
   private SegmentDeliveryCoordinator coordinator;
@@ -77,7 +73,6 @@ class UnservedSegmentCountingTest {
   private void startServer() {
     properties =
         StreamingProperties.builder()
-            .maxConcurrentTranscodes(transcodeLimit)
             .targetSegmentDuration(Duration.ofSeconds(6))
             .sessionTimeout(SESSION_TIMEOUT)
             .build();
@@ -318,38 +313,6 @@ class UnservedSegmentCountingTest {
     unservedSegments.serverShutsDown();
 
     assertThat(unservedSegments("session_ended")).isZero();
-    assertThat(unservedSegments("server_shutdown")).isZero();
-  }
-
-  @Test
-  @DisplayName(
-      "Should count nothing when a media segment is announced for a stream session whose start"
-          + " the transcode limit refused")
-  void shouldCountNothingWhenASegmentIsAnnouncedForASessionWhoseStartTheTranscodeLimitRefused() {
-    var startOnNextSave = new AtomicReference<Runnable>();
-    transcodeLimit = 1;
-    registry =
-        new FakeRuntimeStreamSessionRegistry() {
-          @Override
-          public void save(StreamSession session) {
-            super.save(session);
-            Optional.ofNullable(startOnNextSave.getAndSet(null)).ifPresent(Runnable::run);
-          }
-        };
-    startServer();
-    var refused =
-        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID()).build();
-    // Another stream session takes the only place under the limit after this one's admission.
-    startOnNextSave.set(this::startStreamSession);
-
-    var outcome = service.createSession(refused);
-
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1)));
-    unservedSegments.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(refused.streamSessionId(), "1080p/segment0.m4s"));
-    unservedSegments.serverShutsDown();
     assertThat(unservedSegments("server_shutdown")).isZero();
   }
 

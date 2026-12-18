@@ -122,7 +122,6 @@ class SeekPriorityIT {
 
     var properties =
         StreamingProperties.builder()
-            .maxConcurrentTranscodes(8)
             .targetSegmentDuration(Duration.ofSeconds(6))
             .seekPriorityPositionMargin(POSITION_MARGIN)
             .seekPriorityHoldLimit(HOLD_LIMIT)

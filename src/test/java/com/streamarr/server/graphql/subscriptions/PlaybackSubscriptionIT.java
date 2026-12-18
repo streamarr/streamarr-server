@@ -277,7 +277,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var socket = observe(id);
     var stream = currentStream(id);
     if (refused) {
-      streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1));
+      streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
     }
 
     var pending =

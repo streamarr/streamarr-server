@@ -65,8 +65,8 @@ final class SessionVariants {
       switches.dropCandidate(requested.id());
     }
 
-    // A suspended variant holds no place. Until the requested variant has a job attempt, whose
-    // start the limit can refuse, keep it so the player can resume it without a reservation.
+    // A suspended variant holds no job slot. Until the requested variant has a job attempt, whose
+    // start a worker can refuse, keep it so the player can resume it.
     playing
         .filter(SessionVariants::isSuspended)
         .filter(_ -> requested.handle().isEmpty())
@@ -157,14 +157,8 @@ final class SessionVariants {
     return true;
   }
 
-  // A configured slot remains occupied until the handle goes. Only a running attempt on a
-  // usable worker can release a job slot or copy place.
+  // Only a running attempt on a usable worker can release a job slot or copy place.
   private boolean freesTakenSlots(VariantMedia media, SlotShortage shortage) {
-    if (shortage.configuredTranscodeSlot()
-        && !TranscodeLimit.occupiesSlot(media.session(), media.label())) {
-      return false;
-    }
-
     if (shortage.workerSlot() == SlotShortage.WorkerSlot.NONE) {
       return true;
     }
@@ -185,10 +179,7 @@ final class SessionVariants {
                     label.equals(requested.label())
                         || !freesTakenSlots(requested.sibling(label), shortage))
             .collect(Collectors.toSet());
-    var stopped =
-        freesAConfiguredPlace(requested, kept, shortage)
-            ? stopExcept(requested, kept)
-            : List.<String>of();
+    var stopped = stopExcept(requested, kept);
     if (leftVariant(requested.session()).isEmpty()) {
       switches.dropCandidate(requested.id());
     }
@@ -203,21 +194,6 @@ final class SessionVariants {
         requested.id(),
         requested.label());
     return true;
-  }
-
-  // An exempt resume can leave fewer than zero free places, and then stopping this stream
-  // session's encodes may still leave no place for the start.
-  private boolean freesAConfiguredPlace(
-      VariantMedia requested, Set<String> kept, SlotShortage shortage) {
-    if (!shortage.configuredTranscodeSlot()) {
-      return true;
-    }
-
-    var released =
-        requested.session().getVariantHandles().keySet().stream()
-            .filter(label -> !kept.contains(label))
-            .count();
-    return dispatch.freeSlots() + released > 0;
   }
 
   private List<String> stopExcept(VariantMedia requested, Set<String> kept) {

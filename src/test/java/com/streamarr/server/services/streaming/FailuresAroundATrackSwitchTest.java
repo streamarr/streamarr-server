@@ -180,7 +180,7 @@ class FailuresAroundATrackSwitchTest {
           .languageTag(Optional.empty())
           .build();
   private static final CreateStreamSessionRejection NO_CAPACITY =
-      new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+      new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
 
   private static final Learned NOTHING_LEARNED = Learned.builder().build();
   private static final Optional<Duration> NO_END = Optional.empty();

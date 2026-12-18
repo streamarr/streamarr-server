@@ -645,7 +645,7 @@ class AudioReplacementTrackTest {
           return shaped;
         });
     if (failure == FailedReplacement.REFUSED) {
-      streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1));
+      streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
     }
 
     if (failure == FailedReplacement.STARTUP_FAILURE) {
@@ -688,7 +688,7 @@ class AudioReplacementTrackTest {
       "Should start the earlier audio track again when the replacement of an encode is refused")
   void shouldStartTheEarlierAudioTrackAgainWhenTheReplacementOfAnEncodeIsRefused() {
     var encoding = startEncodingAfterAFailedCopy();
-    var refusal = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    var refusal = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     streams.rejectNextCreation(refusal);
 
     var outcome = playback.switchAudioTrack(switchTo(encoding, FRENCH).build());
@@ -785,7 +785,7 @@ class AudioReplacementTrackTest {
   void shouldStartTheEarlierAudioTrackAgainWhenTheReplacementFailsAfterASecondSwitchWasRefused() {
     var started = acceptedPlayback(playback.start(command));
     var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
-    var refusal = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    var refusal = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     streams.rejectNextCreation(refusal);
     var secondSwitch = playback.switchAudioTrack(switchTo(switched, ENGLISH).build());
 
@@ -825,7 +825,7 @@ class AudioReplacementTrackTest {
           + " switch's earlier track cannot start")
   void shouldRefuseASwitchWithItsOwnFailureWhenALaterSwitchsEarlierTrackCannotStart() {
     var started = acceptedPlayback(playback.start(command));
-    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     streams.beforeNextDestroy(
         () -> {
           failTheSpecificationOf(current(started));
@@ -925,7 +925,7 @@ class AudioReplacementTrackTest {
           + " encode fails and the earlier track cannot start either")
   void shouldEndPlaybackWithTheEarlierTracksFailureWhenItCannotStartAfterTheReplacementFails() {
     var encoding = startEncodingAfterAFailedCopy();
-    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     whileTheNextStreamSessionStarts =
         () -> {
           streams.rejectNextCreation(noCapacity);
@@ -1008,7 +1008,7 @@ class AudioReplacementTrackTest {
 
     var ended =
         new PlaybackSessionFailure.CreationRejected(
-            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(0));
+            new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
     assertThat(outcome)
         .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.PlaybackSessionFailed(ended)));
     assertThat(current(encoding).currentFormatAttempt())

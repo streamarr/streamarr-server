@@ -514,7 +514,7 @@ class ForcedImageSubtitleTest {
 
     CreateStreamSessionRejection refusal =
         freeSlots == 0
-            ? new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)
+            ? new CreateStreamSessionRejection.TranscodeCapacityUnavailable()
             : new CreateStreamSessionRejection.FrameRateUnknown();
     assertThat(rejectionOf(outcome))
         .isEqualTo(new AudioTrackSwitchRejection.StreamSessionRefused(refusal));

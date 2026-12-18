@@ -17,7 +17,6 @@ import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
-import com.streamarr.server.exceptions.TranscodeLimitReachedException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -255,13 +254,6 @@ public class HlsStreamingService implements StreamingService {
     unservedSegments.streamSessionStarts(sessionId);
     try {
       session = producerLifecycle.startFirstListedVariant(session);
-    } catch (TranscodeLimitReachedException _) {
-      // Another start took the last place under the transcode limit after this admission, so no
-      // job attempt of this stream session was dispatched.
-      producerLifecycle.discardFailedStartup(sessionId);
-      unservedSegments.countAfterSessionStartFailed(sessionId);
-      return Outcome.rejected(
-          refuseForLackOfCapacity(CapacityRefusal.NO_FREE_CONFIGURED_TRANSCODE_SLOT));
     } catch (RuntimeException startupFailure) {
       rollbackFailedStartup(sessionId, startupFailure);
       throw startupFailure;
@@ -631,8 +623,7 @@ public class HlsStreamingService implements StreamingService {
     meterRegistry
         .counter(CAPACITY_REFUSALS_METRIC, "cause", refusal.name().toLowerCase(Locale.ROOT))
         .increment();
-    return new CreateStreamSessionRejection.TranscodeCapacityUnavailable(
-        properties.maxConcurrentTranscodes());
+    return new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
   }
 
   private void rollbackFailedStartup(UUID sessionId, RuntimeException startupFailure) {
@@ -784,17 +775,12 @@ public class HlsStreamingService implements StreamingService {
       return Optional.of(CapacityRefusal.NO_FREE_WORKER_SLOT);
     }
 
-    if (TranscodeLimit.countsAgainstLimit(decision)
-        && producerLifecycle.freeConfiguredTranscodeSlots() <= 0) {
-      return Optional.of(CapacityRefusal.NO_FREE_CONFIGURED_TRANSCODE_SLOT);
-    }
-
     return Optional.empty();
   }
 
   private static boolean isSlotShortage(CapacityRefusal refusal) {
     return switch (refusal) {
-      case NO_FREE_WORKER_SLOT, NO_FREE_CONFIGURED_TRANSCODE_SLOT -> true;
+      case NO_FREE_WORKER_SLOT -> true;
       case NO_CONNECTED_WORKER,
           NO_ENCODER_WITH_FREE_SLOT,
           NO_SOFTWARE_ENCODER_AFTER_HARDWARE_FAILURE ->
@@ -807,7 +793,6 @@ public class HlsStreamingService implements StreamingService {
     NO_CONNECTED_WORKER,
     NO_ENCODER_WITH_FREE_SLOT,
     NO_FREE_WORKER_SLOT,
-    NO_FREE_CONFIGURED_TRANSCODE_SLOT,
     NO_SOFTWARE_ENCODER_AFTER_HARDWARE_FAILURE
   }
 }

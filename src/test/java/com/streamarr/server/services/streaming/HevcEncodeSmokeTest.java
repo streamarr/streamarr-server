@@ -110,7 +110,6 @@ class HevcEncodeSmokeTest {
             workerFixture.workerSessions(), workerFixture.sourceNamespaceId(), sourceRoot);
     var properties =
         StreamingProperties.builder()
-            .maxConcurrentTranscodes(3)
             .targetSegmentDuration(Duration.ofSeconds(SEGMENT_SECONDS))
             .sessionTimeout(Duration.ofMinutes(5))
             .producerStallThreshold(Duration.ofMinutes(2))

@@ -73,7 +73,6 @@ class AudioRenditionProducerDemandTest {
             .segmentStore(segmentStore)
             .properties(
                 StreamingProperties.builder()
-                    .maxConcurrentTranscodes(10)
                     .targetSegmentDuration(Duration.ofSeconds(6))
                     .producerStallThreshold(STALL_THRESHOLD)
                     .build())

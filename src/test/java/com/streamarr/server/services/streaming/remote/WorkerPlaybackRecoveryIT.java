@@ -567,10 +567,7 @@ class WorkerPlaybackRecoveryIT {
               .outcome(played.storedProbe())
               .build());
       var properties =
-          StreamingProperties.builder()
-              .maxConcurrentTranscodes(2)
-              .targetSegmentDuration(Duration.ofSeconds(6))
-              .build();
+          StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
       var registry = new InMemoryStreamSessionRegistry();
       var learnedEnds = new FakeLearnedStreamEndRepository(probes);
       probeService = playbackProbeServiceBuilder(probes).learnedStreamEnds(learnedEnds).build();

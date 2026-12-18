@@ -473,7 +473,6 @@ class CopiedAudioMeasuredCountTest {
 
   private static StreamingProperties streamingProperties() {
     return StreamingProperties.builder()
-        .maxConcurrentTranscodes(3)
         .targetSegmentDuration(Duration.ofSeconds(6))
         .sessionTimeout(Duration.ofSeconds(60))
         .build();

@@ -70,7 +70,6 @@ class AudioRenditionDeliveryTest {
             .properties(
                 StreamingProperties.builder()
                     // Each round's stream session keeps its job attempts until the test ends.
-                    .maxConcurrentTranscodes(RACE_ROUNDS * 2)
                     .targetSegmentDuration(Duration.ofSeconds(6))
                     .producerStallThreshold(STALL_THRESHOLD)
                     .build())

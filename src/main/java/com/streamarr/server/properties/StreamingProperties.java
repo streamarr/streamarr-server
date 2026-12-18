@@ -15,7 +15,6 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties(prefix = "streaming")
 public record StreamingProperties(
-    Integer maxConcurrentTranscodes,
     Integer maxFormatAttempts,
     Duration targetSegmentDuration,
     Duration sessionTimeout,
@@ -40,15 +39,6 @@ public record StreamingProperties(
       Path.of(System.getProperty("java.io.tmpdir"), "streamarr-segments");
 
   public StreamingProperties {
-    if (maxConcurrentTranscodes == null) {
-      maxConcurrentTranscodes = 8;
-    }
-
-    if (maxConcurrentTranscodes <= 0) {
-      throw new IllegalArgumentException(
-          "streaming.max-concurrent-transcodes must be positive, got " + maxConcurrentTranscodes);
-    }
-
     if (maxFormatAttempts == null) {
       maxFormatAttempts = 4;
     }
