@@ -89,9 +89,9 @@ class OneItemPerTmdbIdMigrationIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should keep the oldest item's TMDB id and leave a newer duplicate unmatched when the"
+      "Should keep the oldest item's TMDB id and a newer duplicate's other provider ids when the"
           + " schema is upgraded")
-  void shouldKeepTheOldestItemsTmdbIdAndLeaveANewerDuplicateUnmatchedWhenTheSchemaIsUpgraded()
+  void shouldKeepTheOldestItemsTmdbIdAndANewerDuplicatesOtherProviderIdsWhenTheSchemaIsUpgraded()
       throws SQLException {
     assertThat(storedProviderIds())
         .containsExactly(

@@ -9,8 +9,8 @@ SET library_id = base_collectable.library_id
 FROM base_collectable
 WHERE base_collectable.id = external_identifier.entity_id;
 
--- The oldest item keeps a duplicated TMDB id. Each newer duplicate becomes an unmatched item, which
--- keeps its files and shows under the unmatched library filter.
+-- The oldest item keeps a duplicated TMDB id. Each newer duplicate loses only its TMDB id and keeps
+-- its files and its other provider ids. A duplicate with no other provider id becomes unmatched.
 DELETE FROM external_identifier duplicate
 USING external_identifier kept
 WHERE duplicate.external_source_type = 'TMDB'
