@@ -313,9 +313,19 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
     assertThat(mediaFiles.findFirstByFilepathUri(FilepathCodec.encode(path))).isPresent();
   }
 
-  @Test
-  @DisplayName("Should stop delivering a change when its subject names no library")
-  void shouldStopDeliveringAChangeWhenItsSubjectNamesNoLibrary() throws IOException {
+  // Each subject formats the library id as %1$s and the path hash as %2$s.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "streamarr.library.files.no-library.%2$s",
+        "streamarr.library.files.%1$s",
+        "streamarr.library.files.%1$s.%2$s.extra"
+      })
+  @DisplayName(
+      "Should stop delivering a change when its subject does not end in a library id and a path"
+          + " hash")
+  void shouldStopDeliveringAChangeWhenItsSubjectDoesNotEndInALibraryIdAndAPathHash(String subject)
+      throws IOException {
     var path = Files.writeString(folder.resolve("Movie (2024).mkv"), "media");
     var pathBytes = FilepathCodec.pathBytesOf(FilepathCodec.encode(path));
     var change =
@@ -325,7 +335,7 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
             .build();
 
     watcher.publish(
-        "streamarr.library.files.no-library." + LibraryFileSubject.pathHash(pathBytes),
+        subject.formatted(library.getId(), LibraryFileSubject.pathHash(pathBytes)),
         change.toByteArray());
     watcher.awaitHandled();
 
