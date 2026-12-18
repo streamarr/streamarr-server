@@ -11,6 +11,8 @@ istioctl_bin=${ISTIOCTL_BIN:-istioctl}
 helm_bin=${HELM_BIN:-helm}
 gateway_port=${STREAMARR_GATEWAY_PORT:-18080}
 runtime=${STREAMARR_EVIDENCE_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/streamarr-nightly.XXXXXX")}
+# The client's tokens stay here, outside the evidence directory, and go with the cluster.
+client=$(mktemp -d "${TMPDIR:-/tmp}/streamarr-nightly-client.XXXXXX")
 cluster="streamarr-nightly-$$"
 node="$cluster-control-plane"
 gateway="http://127.0.0.1:$gateway_port"
@@ -21,12 +23,14 @@ mkdir -p "$runtime"
 cleanup() {
   local result=$?
   trap - EXIT
-  touch "$runtime"/viewers/*/stop 2> /dev/null || true
+  touch "$client"/viewers/*/stop 2> /dev/null || true
   if [[ -f "$KUBECONFIG" ]]; then
     collect_logs
     "$kind_bin" delete cluster --name "$cluster" >> "$runtime/cleanup.log" 2>&1 || true
     rm -f "$KUBECONFIG"
   fi
+  keep_viewer_evidence
+  rm -rf "$client"
   echo "Nightly Kubernetes suite evidence: $runtime"
   exit "$result"
 }
@@ -38,13 +42,24 @@ collect_logs() {
   kubectl get pods -A -o wide > "$runtime/logs/pods.txt" 2>&1 || true
   kubectl -n streamarr get events --sort-by=.lastTimestamp > "$runtime/logs/events.txt" 2>&1 || true
   for pod in $(kubectl -n streamarr get pods -o name 2>/dev/null); do
-    kubectl -n streamarr logs "$pod" --all-containers --prefix > "$runtime/logs/${pod#pod/}.log" 2>&1 || true
+    kubectl -n streamarr logs "$pod" --all-containers --prefix 2>&1 | nightly redact \
+      > "$runtime/logs/${pod#pod/}.log" || true
   done
-  gateway_log > "$runtime/logs/gateway-access.log" 2>&1 || true
+  gateway_log 2>&1 | nightly redact > "$runtime/logs/gateway-access.log" || true
+}
+
+keep_viewer_evidence() {
+  local viewer
+  for viewer in "$client"/viewers/*; do
+    [[ -d $viewer ]] || continue
+    mkdir -p "$runtime/viewers/${viewer##*/}"
+    cp "$viewer/requests.jsonl" "$runtime/viewers/${viewer##*/}/" 2> /dev/null || true
+    nightly redact < "$viewer/player.log" > "$runtime/viewers/${viewer##*/}/player.log" 2> /dev/null || true
+  done
 }
 
 nightly() {
-  python3 deploy/kubernetes/test/nightly_suite.py "$@"
+  python3 "$repository/deploy/kubernetes/test/nightly_suite.py" "$@"
 }
 
 gateway_log() {
@@ -61,16 +76,16 @@ passed() {
 }
 
 start_viewer() {
-  local viewer="$runtime/viewers/$1"
+  local viewer="$client/viewers/$1"
   mkdir -p "$viewer"
-  nightly start-viewer --gateway "$gateway" --state "$runtime/state.json" --viewer "$viewer" > "$viewer/ps"
+  nightly start-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$viewer" > "$viewer/ps"
   nightly play --viewer "$viewer" > "$viewer/player.log" 2>&1 &
   nightly wait-played --viewer "$viewer" --segments 2
 }
 
 stop_viewer() {
-  touch "$runtime/viewers/$1/stop"
-  nightly stop-viewer --gateway "$gateway" --state "$runtime/state.json" --viewer "$runtime/viewers/$1"
+  touch "$client/viewers/$1/stop"
+  nightly stop-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$client/viewers/$1"
 }
 
 server_pod_at() {
@@ -158,9 +173,9 @@ scenario_one_instance_per_playback_session() {
   step "Scenario 1: a playback session's GraphQL and stream requests reach one server instance"
   start_viewer one-instance
   stop_viewer one-instance
-  gateway_log > "$runtime/gateway.log"
+  gateway_log > "$client/gateway.log"
   local upstream
-  upstream=$(nightly same-upstream --log "$runtime/gateway.log" --ps "$(cat "$runtime/viewers/one-instance/ps")")
+  upstream=$(nightly same-upstream --log "$client/gateway.log" --ps "$(cat "$client/viewers/one-instance/ps")")
   passed "scenario 1: every request with the playback session's ps reached $(server_pod_at "${upstream%:*}")"
 }
 
@@ -188,7 +203,7 @@ started=$SECONDS
 create_cluster
 install_fixtures
 install_chart
-nightly bootstrap --gateway "$gateway" --state "$runtime/state.json"
+nightly bootstrap --gateway "$gateway" --state "$client/state.json"
 passed "setup: the cluster, the chart and the library are ready"
 scenario_one_instance_per_playback_session
 scenario_worker_has_no_nats_session

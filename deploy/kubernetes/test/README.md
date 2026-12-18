@@ -107,4 +107,5 @@ The players retry a connection error or an empty HTTP 503 every second for up to
 failure fails the suite. Each wait has a bound, and the suite repeats no scenario.
 
 The script prints the evidence directory. It holds `results.txt` with each scenario's result and run
-time, each viewer's requests, the gateway access log and every Pod's logs.
+time, each viewer's requests, the gateway access log and every Pod's logs. The client's tokens stay in a
+separate directory that the script deletes, and the saved logs show each URL without its playback token.

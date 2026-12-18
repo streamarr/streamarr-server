@@ -34,6 +34,15 @@ class AccessLogTests(unittest.TestCase):
         with self.assertRaisesRegex(Failure, "several upstream hosts"):
             nightly_suite.same_upstream(nightly_suite.access_log_entries(lines), PS)
 
+    def test_redaction_removes_the_playback_token_and_keeps_ps_status_and_upstream(self):
+        line = json.dumps({"path": f"/api/stream/s/d/360p/segment1.m4s?ps={PS}&t=eyJhbGciOiJFUzI1NiJ9.secret.sig",
+                           "upstream_host": "10.0.0.2:8080", "response_code": 200})
+
+        redacted = json.loads(nightly_suite.redact(line))
+
+        self.assertEqual(redacted["path"], f"/api/stream/s/d/360p/segment1.m4s?ps={PS}&t=REDACTED")
+        self.assertEqual((redacted["upstream_host"], redacted["response_code"]), ("10.0.0.2:8080", 200))
+
     def test_same_upstream_fails_without_both_request_kinds(self):
         for lines in ([entry(f"/graphql?ps={PS}")], [entry(stream())]):
             with self.subTest(lines=lines), self.assertRaisesRegex(Failure, "lacks"):

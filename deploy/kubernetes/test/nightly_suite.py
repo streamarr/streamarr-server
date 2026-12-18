@@ -8,6 +8,7 @@ import argparse
 from dataclasses import dataclass
 import http.client
 import json
+import re
 from pathlib import Path
 import socket
 import sys
@@ -27,6 +28,7 @@ CAPABILITIES = """{video: [{codecFamily: H264, codecProfiles: [{profile: H264_HI
     dolbyVisionProfiles: [], hdr10Plus: false, hls: true}],
     audio: [{codec: AAC, maxChannels: 2, hls: true}], selectsAudioTrackInDirectPlay: false}"""
 ALLOWED_FAILURES = {"connection error", "empty 503"}
+TOKEN_PARAMETER = re.compile(r"([?&]t=)[^&\s\"']+")
 
 
 class Failure(Exception):
@@ -259,6 +261,11 @@ def classify(response):
     return "unexpected"
 
 
+def redact(text):
+    """Replace the playback token in every URL of the text, and keep the URL's other parts."""
+    return TOKEN_PARAMETER.sub(r"\1REDACTED", text)
+
+
 def access_log_entries(lines):
     """Read the gateway's JSON access log lines and skip the proxy's other output."""
     entries = []
@@ -345,6 +352,7 @@ def parse(arguments):
     command = commands.add_parser("same-upstream")
     command.add_argument("--log", required=True)
     command.add_argument("--ps", required=True)
+    commands.add_parser("redact", help="copy standard input to standard output without playback tokens")
     command = commands.add_parser("nats-session")
     command.add_argument("host")
     command.add_argument("port", type=int)
@@ -370,6 +378,9 @@ def run(options):
         target = viewer.played() + options.segments
         wait_for(f"{viewer.folder.name} to play segment {target}",
                  lambda: True if viewer.played() >= target else None, options.timeout)
+    elif command == "redact":
+        for line in sys.stdin:
+            sys.stdout.write(redact(line))
     elif command == "same-upstream":
         print(same_upstream(access_log_entries(Path(options.log).read_text().splitlines()), options.ps))
     else:
