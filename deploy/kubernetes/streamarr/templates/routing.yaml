@@ -1,0 +1,58 @@
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: streamarr
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    {{- if .Values.gateway.credentialName }}
+    - port:
+        number: 443
+        name: https
+        protocol: HTTPS
+      hosts:
+        {{- toYaml .Values.gateway.hosts | nindent 8 }}
+      tls:
+        mode: SIMPLE
+        credentialName: {{ .Values.gateway.credentialName }}
+    {{- else }}
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        {{- toYaml .Values.gateway.hosts | nindent 8 }}
+    {{- end }}
+---
+# Istio's defaults hold: no route timeout, so a held segment request can wait, and its retry policy.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: streamarr-server
+  namespace: {{ .Release.Namespace }}
+spec:
+  hosts:
+    {{- toYaml .Values.gateway.hosts | nindent 4 }}
+  gateways:
+    - streamarr
+  http:
+    - route:
+        - destination:
+            host: streamarr-server
+            port:
+              number: 8080
+---
+# Ring hash on ps sends every request of one playback session to one server instance.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: streamarr-server
+  namespace: {{ .Release.Namespace }}
+spec:
+  host: streamarr-server
+  trafficPolicy:
+    loadBalancer:
+      consistentHash:
+        httpQueryParameterName: ps

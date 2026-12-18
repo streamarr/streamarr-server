@@ -20,7 +20,7 @@ Reusing a worker UUID replaces its previous connection and abandons that connect
 Share the namespace only with trusted processes.
 
 For distributed Kubernetes workers, set the address to `0.0.0.0` and protect port `9090` with the service mesh.
-The example requires Istio sidecar interception, strict mutual TLS on the worker port, and authorization for the dedicated worker ServiceAccount.
+The Helm chart requires Istio sidecar interception, strict mutual TLS on the worker port, and authorization for the dedicated worker ServiceAccount.
 The server does not load certificates or inspect forwarded identity headers.
 Keep both inbound and outbound worker traffic inside the mesh.
 
@@ -154,7 +154,7 @@ A second server process that starts with the same folder deletes the stream sess
 Name a folder that is empty or does not exist yet. The server marks it with a `.streamarr-segment-folder` file and deletes leftovers only beside that mark, so it deletes nothing from a folder that held something else first.
 Without the setting, the server uses `streamarr-segments` in the system's temporary folder. Every server process on the machine that names no folder shares it, so the server deletes no leftovers there.
 Compose sets the folder to `/tmp/streamarr-server/segments` inside the server's container, which keeps its files when the server restarts.
-The example Kubernetes manifest sets none: it mounts no volume for segments, and Kubernetes restarts a container with a new file system.
+The Helm chart gives each server pod its own `emptyDir` volume and names it as the folder.
 
 Each segment is capped at 128 MiB. The server reserves at most 512 MiB of declared payload across active uploads.
 The server writes each upload to a temporary file in the segment folder as its data arrives, so that payload takes disk space in the segment folder, not heap.
@@ -271,8 +271,8 @@ It ignores a probe result that a worker built for an earlier contract sends on t
 
 The server exposes Spring Boot probe groups at `/actuator/health/liveness` and `/actuator/health/readiness` on port `8080`.
 The standalone Spring Boot worker exposes the same paths on port `9091`.
-Worker readiness requires successful initialization and an accepted server session.
-A busy worker stays ready. Losing its server session changes readiness without failing liveness.
+Worker readiness requires successful initialization and at least one accepted worker session.
+A busy worker stays ready. Losing its last worker session changes readiness without failing liveness.
 The server still dispatches through the worker session using the advertised capabilities, playback slots, and probe capacity.
 
 Keep worker availability out of the server's liveness and readiness groups.
@@ -394,37 +394,149 @@ It replaces each dot in a metric name with an underscore and adds the unit and t
 
 == Kubernetes
 
-link:../deploy/kubernetes/distributed-transcoding.yaml[The example manifest] creates the `streamarr` namespace with sidecar injection enabled, separate server and worker ServiceAccounts, one server replica, and two worker replicas.
+link:../deploy/kubernetes/streamarr[The Helm chart] runs several server instances, two transcode workers, one library watcher and NATS behind the Istio ingress gateway.
+The chart needs Helm 4.
+It creates the namespace you install it into, with sidecar injection enabled, and one ServiceAccount each for the server, the worker and the library watcher.
 It requires:
 
-* an installed Istio sidecar control plane with the `cluster.local` trust domain
-* a `streamarr-media` PersistentVolumeClaim in the `streamarr` namespace
-* a `streamarr-data` PersistentVolumeClaim in that namespace for artwork, subtitle documents and fonts, writable by the server's group (`1000`)
-* a `streamarr-runtime` Secret in that namespace with `datasource-url`, `datasource-username`, `datasource-password`, and `token-signing-key`
+* an installed Istio sidecar control plane with the `cluster.local` trust domain and an ingress gateway labeled `istio: ingressgateway`
+* a PostgreSQL database outside the chart
+* a PersistentVolumeClaim named `streamarr-media` for the media library, which pods on every node can mount read-only
+* a storage class that provisions `ReadWriteMany` volumes that the server's group (`1000`) can write
+* a `streamarr-postgresql` Secret with `username` and `password` entries
+* a `streamarr-token-signing-key` Secret with a `token-signing-key` entry
 
 The server mounts `token-signing-key` as its token signing key file and refuses to start without it.
-Create the value once with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A` and put the output under the Secret's `stringData`; under `data`, Kubernetes expects it base64-encoded a second time.
+Every server instance mounts the same Secret, so tokens stay valid on every instance and across restarts.
+Create the value once with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A`.
 Keep the value: replacing it makes every issued token invalid unless you follow the link:architecture.adoc#token-signing-key-rotation[rotation procedure].
 
-Replace the server image placeholder with a verified immutable version.
-The renderer uses the checked-in `worker-image.env` pin unless `STREAMARR_WORKER_IMAGE` overrides it.
-Adapt the storage, source namespace, and runtime Secret.
-If you change the Kubernetes namespace or mesh trust domain, update the authorized principal in the `AuthorizationPolicy` too.
-The worker ID comes from the Pod UID. Scaling the Deployment produces distinct instance identifiers without per-replica configuration.
+Create the namespace first:
 
+[source,bash]
+----
+kubectl create namespace streamarr
+----
+
+Every Streamarr pod mounts the library claim, so the claim has to exist in that namespace.
+Create `streamarr-media` there, or check that it exists:
+
+[source,bash]
+----
+kubectl -n streamarr get pvc streamarr-media
+----
+
+Then create both Secrets and install the chart into the namespace.
+`--take-ownership` lets the chart adopt the namespace and turn on sidecar injection.
+Production sets `Secure` cookies, which browsers reject over plain HTTP, so name the gateway's host and its TLS Secret.
+Create that Secret in the ingress gateway's namespace.
+Name a `ReadWriteMany` storage class for the shared volume.
+NATS requests a 10 GiB `ReadWriteOnce` JetStream volume from the default storage class. Name a class for it when the cluster has no default.
+Helm reports success before any pod is ready, so wait for the server instances.
+Then check that the library claim is `Bound`. A storage class with `WaitForFirstConsumer` binding leaves the claim `Pending` until a pod that mounts it is scheduled.
+
+[source,bash]
+----
+kubectl -n streamarr create secret generic streamarr-postgresql \
+  --from-literal=username="$POSTGRES_USER" --from-literal=password="$POSTGRES_PASSWORD"
+kubectl -n streamarr create secret generic streamarr-token-signing-key \
+  --from-literal=token-signing-key="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+    | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)"
+helm dependency update deploy/kubernetes/streamarr
+helm install streamarr deploy/kubernetes/streamarr --namespace streamarr --take-ownership \
+  --set postgresql.url=jdbc:postgresql://postgresql.example:5432/streamarr \
+  --set 'gateway.hosts={streamarr.example.com}' --set gateway.credentialName=streamarr-tls \
+  --set sharedStorage.storageClassName=nfs-client \
+  --set nats.config.jetstream.fileStore.pvc.storageClassName=standard
+kubectl -n streamarr rollout status deployment/streamarr-server --timeout=10m
+kubectl -n streamarr get pvc streamarr-media
+----
+
+`helm uninstall` keeps the namespace, the Secrets in it, the shared volume and the NATS JetStream volume.
+PostgreSQL names the artwork and subtitle files on the shared volume, so a reinstall into the namespace reuses the `streamarr-data` claim and its files.
+Delete the claim with `kubectl -n streamarr delete pvc streamarr-data` only when you also drop the database.
+
+These values configure the chart:
+
+[cols="1,3"]
+|===
+|Value |Purpose
+
+|`postgresql.url`
+|The JDBC URL of the database. Required.
+
+|`postgresql.credentialsSecretName`
+|The Secret that holds the database user name and password. Default: `streamarr-postgresql`.
+
+|`tokenSigningKey.secretName`
+|The Secret that holds the token signing key. Default: `streamarr-token-signing-key`.
+
+|`server.image`, `server.replicas`
+|The server image and the number of server instances. The image defaults to this release, and two instances run.
+
+|`worker.image`, `worker.replicas`
+|The worker image and the number of workers. The image defaults to the `worker-image.env` pin, and two workers run.
+
+|`libraryWatcher.image`
+|The library watcher image.
+
+|`library.claimName`
+|The PersistentVolumeClaim that holds the media library. Default: `streamarr-media`.
+
+|`sharedStorage.storageClassName`, `sharedStorage.size`
+|The storage class and size of the `ReadWriteMany` volume for artwork, subtitle documents and fonts. The cluster's default storage class applies when the class is empty. Default size: `10Gi`.
+
+|`gateway.hosts`
+|The host names that the ingress gateway serves. Default: every host.
+
+|`gateway.credentialName`
+|A TLS Secret in the ingress gateway's namespace. When set, the gateway serves HTTPS on port 443. Otherwise it serves HTTP on port 80.
+
+|`nats`
+|Settings for the official NATS chart. Streamarr turns on JetStream and turns off the NATS toolbox.
+|===
+
+The server, the workers and the library watcher mount the media library read-only at `/media`.
+Each server pod keeps its segment folder on its own `emptyDir` volume.
+The volume keeps its files when the server container restarts in its pod, so the server deletes the leftovers at its next start.
+
+The gateway routes the playback requests of one playback session to one server instance.
+Clients send the playback session identifier in the `ps` query parameter.
+A `DestinationRule` makes the gateway hash `ps` with ring hash.
+A request without `ps` can reach any server instance.
+Istio keeps its default retry policy and sets no response timeout, so a held segment request can wait for its segment.
+The gateway passes WebSocket upgrades on `/graphql`. See link:graphql-subscriptions.adoc#_reverse_proxies[GraphQL Subscriptions].
+
+Server pod readiness depends only on the server process, never on PostgreSQL, NATS or workers.
+Each worker resolves the headless `streamarr-worker-sessions` Service on port `9090` and opens one worker session per server instance.
+The Service lists every server pod, ready or not, so a worker can connect before a pod receives viewers.
 Port `9090` requires mesh mutual TLS and the `streamarr-transcode-worker` ServiceAccount.
+The policy names the ServiceAccount in the release namespace. If you change the mesh trust domain, update the principal in the `AuthorizationPolicy`.
 Port `8080` retains its existing mesh and application access controls.
-An ingress in front of port `8080` must pass WebSocket upgrades on `/graphql`. See link:graphql-subscriptions.adoc#_reverse_proxies[GraphQL Subscriptions].
 If the namespace already has an allow policy, it must also permit the authorized worker's traffic to port `9090`.
 Do not add exclusions for the worker port to the sidecar annotations.
+The worker ID comes from the Pod UID. Scaling the Deployment produces distinct instance identifiers without per-replica configuration.
 
-Keep one server replica and `Recreate` replacement. Its worker and playback session registries are in memory.
-Worker replicas may scale horizontally as long as each can read the configured media namespace.
+The mesh requires mutual TLS for every connection to the NATS pods.
+An `AuthorizationPolicy` denies NATS to every ServiceAccount except the server's and the library watcher's, even when another policy allows the namespace's traffic.
+NATS greets every new connection, but the mesh rejects the first command from any other account, so a worker cannot open a NATS client session.
+If the namespace already has an allow policy, it must also permit the server and the library watcher to reach NATS.
+NATS's own TLS stays off.
+The server and the library watcher connect to `nats://streamarr-nats:4222`, so the chart reserves that Service name and port: leave `nats.fullnameOverride`, `nats.service.name` and `nats.config.nats.port` unchanged.
+
+A rolling update replaces one server pod at a time.
+Kubernetes starts the new pod first and stops an old pod only when the new pod is ready.
+A new pod whose database migration fails never becomes ready, so the old pods keep serving.
+Before a server pod stops, a `preStop` hook waits 5 seconds so the gateway stops sending it requests.
+The pod's grace period covers that wait and the server's own stop time.
+The Istio proxy runs as a native sidecar, so the proxy starts before the server and stops after it.
+A `PodDisruptionBudget` lets a node drain evict only one server pod at a time.
+The budget does not limit rolling updates or node failures.
 
 Each worker requests two CPUs and sets no CPU limit, so it can use idle cores on its node.
 Keep the request at two CPUs or more. At one CPU, the JVM runs virtual threads on a single carrier thread.
 Without a CPU limit, the JVM counts every core on the node. JDK 19 and later ignore CPU shares, which carry the CPU request, when they count processors.
-The manifest therefore passes the CPU request to the JVM as `-XX:ActiveProcessorCount` in `JAVA_TOOL_OPTIONS`.
+The chart therefore passes the CPU request to the JVM as `-XX:ActiveProcessorCount` in `JAVA_TOOL_OPTIONS`.
 Kubernetes rounds the request up to a whole core, so a request of `1500m` gives the JVM two processors.
 The default probe capacity follows from that count. Raise the CPU request to raise it, or set `TRANSCODE_WORKER_PROBE_CAPACITY`.
 Keep the CPU request. Without a request or a limit, the JVM counts every core on the node again.
@@ -432,19 +544,14 @@ The image appends its own JVM options to `JAVA_TOOL_OPTIONS`. Add other JVM opti
 The processor count applies only to the JVM. FFmpeg still counts the node's cores.
 A CPU request changed in place takes effect when the container restarts.
 
-[source,bash]
-----
-python3 deploy/kubernetes/render-deployment.py > /tmp/streamarr-deployment.yaml
-kubectl apply -f /tmp/streamarr-deployment.yaml
-----
-
 To encode on NVIDIA GPUs in worker pods, see <<_kubernetes_gpus>>.
 To run the worker with a read-only root filesystem, see <<_read_only_root_filesystems>>.
 
 == Stopping the server
 
 The server stops within about 10 s of SIGTERM.
-Compose and the example Kubernetes manifest give it 15 s.
+Compose gives it 15 s.
+The Helm chart gives each server pod 20 s: the 5 s `preStop` wait, then the same 15 s.
 
 . The server interrupts the metrics publish in flight, and its last publish gets at most 1 s.
 No metrics publish reads the database.
@@ -613,7 +720,7 @@ The worker writes to `/tmp`: the image's start-up script copies the JVM's trust 
 On a read-only root filesystem, such as `docker run --read-only` or `readOnlyRootFilesystem: true`, mount a writable volume at `/tmp`, such as an `emptyDir`. Without one the worker exits at startup.
 
 The NVIDIA driver compiles the worker's CUDA filters the first time an FFmpeg in the container loads them, and caches the result in `$HOME/.nv/ComputeCache`.
-`HOME` is `/home/cnb` for the image's own user and `/home/ubuntu` for user 1000, which the example manifest runs as. Both are writable by default, but not on a read-only root filesystem.
+`HOME` is `/home/cnb` for the image's own user and `/home/ubuntu` for user 1000, which the Helm chart runs as. Both are writable by default, but not on a read-only root filesystem.
 Without a cache, every FFmpeg that loads the filters compiles them again: the GPU reshape test encode at each worker start and each retest of it, and every profile 5 job that reshapes on the GPU.
 On a busy host the compile can make the startup test outlast its deadline, so it shows `gpuDolbyVisionReshape=UNFINISHED` and runs again at a later recheck.
 
@@ -648,10 +755,13 @@ It removes its cluster afterward and uses a separate kubeconfig throughout.
 
 == Operational tradeoffs
 
-A server restart drops active playback and worker sessions.
-Clients reconnect and workers establish a new session.
-This single-server design avoids a shared worker database or message broker.
+When a server instance stops, its stream sessions and its worker sessions end.
+The player retries the same stream URL.
+On Kubernetes, the gateway sends the retry to another server instance.
+That instance checks the signed decisions in the URL and starts the playback session and the stream session again. For HLS, the requested variant starts at the requested media segment.
+On Docker Compose, the player retries until the restarted server answers.
+Running encodes never move between server instances. Workers keep their worker sessions with the other server instances.
 
 Segment bytes travel on separate bounded HTTP/2 streams over the worker channel.
 Players continue to fetch playlists and segments from the server's HTTP endpoint.
-See https://github.com/streamarr/streamarr-adr/blob/main/adr/0018-live-playback-authority-and-outbound-workers.adoc[ADR 0018] for the deferred multi-server boundary.
+See https://github.com/streamarr/streamarr-adr/blob/main/adr/0119-stream-urls-carry-signed-decisions-and-the-gateway-routes-each-playback-session-to-one-server-instance.adoc[ADR 0119] for how a stream session moves between server instances.

@@ -34,65 +34,6 @@ class WorkerImageConfigurationTests(unittest.TestCase):
         services = json.loads(result.stdout)["services"]
         self.assertEqual(services["transcode-worker"]["image"], reference)
 
-    def test_renderer_uses_commented_pin_when_no_image_is_overridden(self):
-        environment = dict(os.environ)
-        environment.pop("STREAMARR_WORKER_IMAGE", None)
-        reference = "streamarr/streamarr-transcode-worker:0.2.0-SNAPSHOT@sha256:" + "b" * 64
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            renderer = root / "deploy/kubernetes/render-deployment.py"
-            renderer.parent.mkdir(parents=True)
-            shutil.copyfile(REPOSITORY / "deploy/kubernetes/render-deployment.py", renderer)
-            shutil.copyfile(
-                REPOSITORY / "deploy/kubernetes/distributed-transcoding.yaml",
-                renderer.with_name("distributed-transcoding.yaml"),
-            )
-            (root / "worker-image.env").write_text("# Published worker\n\nSTREAMARR_WORKER_IMAGE=" + reference + "\n")
-
-            result = subprocess.run(
-                ["python3", str(renderer)], env=environment,
-                capture_output=True, text=True, timeout=10, check=False,
-            )
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("image: " + json.dumps(reference), result.stdout)
-        self.assertNotIn("${STREAMARR_WORKER_IMAGE}", result.stdout)
-
-    def test_renderer_rejects_invalid_pin_before_emitting_deployment(self):
-        reference = "streamarr/streamarr-transcode-worker:0.2.0-SNAPSHOT@sha256:" + "b" * 64
-        pins = ["STREAMARR_WORKER_IMAGE=worker:latest", "export STREAMARR_WORKER_IMAGE=" + reference,
-                "STREAMARR_WORKER_IMAGE=" + reference + "\nSTREAMARR_WORKER_IMAGE=other:latest"]
-        environment = dict(os.environ)
-        environment.pop("STREAMARR_WORKER_IMAGE", None)
-        for pin in pins:
-            with self.subTest(pin=pin), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary)
-                renderer = root / "deploy/kubernetes/render-deployment.py"
-                renderer.parent.mkdir(parents=True)
-                shutil.copyfile(REPOSITORY / "deploy/kubernetes/render-deployment.py", renderer)
-                shutil.copyfile(REPOSITORY / "deploy/kubernetes/distributed-transcoding.yaml",
-                                renderer.with_name("distributed-transcoding.yaml"))
-                (root / "worker-image.env").write_text(pin + "\n")
-                result = subprocess.run(["python3", str(renderer)], env=environment,
-                                        capture_output=True, text=True, timeout=10, check=False)
-            self.assertNotEqual(result.returncode, 0, result.stdout)
-            self.assertIn("worker-image.env", result.stderr)
-            self.assertEqual(result.stdout, "")
-
-    def test_renderer_preserves_explicit_worker_image(self):
-        reference = "streamarr/streamarr-transcode-worker@sha256:" + "a" * 64
-        environment = dict(os.environ, STREAMARR_WORKER_IMAGE=reference)
-
-        result = subprocess.run(
-            ["python3", str(REPOSITORY / "deploy/kubernetes/render-deployment.py")],
-            env=environment, capture_output=True, text=True, timeout=10, check=False,
-        )
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("image: " + json.dumps(reference), result.stdout)
-        self.assertNotIn("${STREAMARR_WORKER_IMAGE}", result.stdout)
-        self.assertIn("kind: AuthorizationPolicy", result.stdout)
-
     def test_documented_observability_command_loads_the_worker_pin(self):
         command = next(line for line in (REPOSITORY / "docs/dev-setup.adoc").read_text().splitlines()
                        if line.startswith("docker compose") and "--profile observability" in line)

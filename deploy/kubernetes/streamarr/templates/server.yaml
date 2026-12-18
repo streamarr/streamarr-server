@@ -1,0 +1,188 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: streamarr-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: streamarr-server
+    app.kubernetes.io/component: control-plane
+spec:
+  replicas: {{ .Values.server.replicas }}
+  # A new pod whose Flyway migration fails never becomes ready, so the old pods keep serving.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: streamarr-server
+  template:
+    metadata:
+      annotations:
+        # The proxy starts before the server and stops after it.
+        sidecar.istio.io/nativeSidecar: "true"
+      labels:
+        app.kubernetes.io/name: streamarr-server
+        app.kubernetes.io/component: control-plane
+    spec:
+      serviceAccountName: streamarr-server
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      # The preStop sleep, then the server's own stop time, which Compose's stop_grace_period sets.
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: server
+          image: {{ .Values.server.image }}
+          {{- include "streamarr.restrictedContainer" . | nindent 10 }}
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              memory: 2Gi
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: worker-grpc
+              containerPort: 9090
+          lifecycle:
+            # The gateway stops sending requests before the server stops accepting them.
+            preStop:
+              sleep:
+                seconds: 5
+          # Keep the transcodeExecutor health indicator out of both probe groups: a server with no
+          # workers must stay ready for the gateway, and PostgreSQL or NATS must not unready it.
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: {{ required "Set postgresql.url to the server's JDBC URL" .Values.postgresql.url | quote }}
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgresql.credentialsSecretName }}
+                  key: username
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgresql.credentialsSecretName }}
+                  key: password
+            - name: NATS_URL
+              value: nats://streamarr-nats:4222
+            - name: STREAMING_WORKER_SESSION_ADDRESS
+              value: 0.0.0.0
+            - name: STREAMING_WORKER_SESSION_PORT
+              value: "9090"
+            - name: STREAMING_REMOTE_SOURCE_NAMESPACE_ID
+              value: cccccccc-cccc-cccc-cccc-cccccccccccc
+            - name: STREAMING_REMOTE_SOURCE_ROOT
+              value: /media
+            - name: STREAMING_SEGMENT_BASE_PATH
+              value: /segments
+            - name: IMAGE_STORAGE_PATH
+              value: /data/artwork
+            - name: SUBTITLE_STORAGE_PATH
+              value: /data/subtitles
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: segments
+              mountPath: /segments
+            - name: library
+              mountPath: /media
+              readOnly: true
+            - name: token-signing-key
+              mountPath: /etc/streamarr/secrets
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: streamarr-data
+        - name: segments
+          emptyDir: {}
+        - name: library
+          persistentVolumeClaim:
+            claimName: {{ .Values.library.claimName }}
+            readOnly: true
+        - name: token-signing-key
+          secret:
+            secretName: {{ .Values.tokenSigningKey.secretName }}
+            defaultMode: 0440
+            items:
+              - key: token-signing-key
+                path: AUTH_TOKEN_SIGNING_KEY
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: streamarr-data
+  namespace: {{ .Release.Namespace }}
+  # PostgreSQL outlives the release and still names the artwork and subtitle files here.
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteMany
+  {{- with .Values.sharedStorage.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.sharedStorage.size }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: streamarr-server
+  namespace: {{ .Release.Namespace }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: streamarr-server
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: streamarr-server
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: streamarr-server
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# Each worker resolves every server pod, ready or not, and opens one worker session per pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: streamarr-worker-sessions
+  namespace: {{ .Release.Namespace }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: streamarr-server
+  ports:
+    - name: worker-grpc
+      appProtocol: grpc
+      port: 9090
+      targetPort: worker-grpc

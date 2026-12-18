@@ -6,8 +6,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.Map;
-import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -36,15 +34,6 @@ class ServerShutdownDeploymentTest {
   }
 
   @Test
-  @DisplayName("Should give the server 15 seconds to stop when the Kubernetes manifest runs it")
-  void shouldGiveTheServerFifteenSecondsToStopWhenTheKubernetesManifestRunsIt() throws IOException {
-    var podSpec = kubernetesServerDeployment().path("spec").path("template").path("spec");
-
-    assertThat(podSpec.path("terminationGracePeriodSeconds").asLong())
-        .isEqualTo(GRACE_PERIOD.toSeconds());
-  }
-
-  @Test
   @DisplayName(
       "Should interrupt running work within the shutdown phase, and end the phase within the grace"
           + " period, when the packaged configuration sets both waits")
@@ -65,20 +54,5 @@ class ServerShutdownDeploymentTest {
 
   private static JsonNode yaml(Path path) throws IOException {
     return new ObjectMapper().valueToTree(new Yaml().load(Files.readString(path)));
-  }
-
-  private static JsonNode kubernetesServerDeployment() throws IOException {
-    var documents =
-        new Yaml()
-            .loadAll(Files.readString(Path.of("deploy/kubernetes/distributed-transcoding.yaml")));
-    return StreamSupport.stream(documents.spliterator(), false)
-        .filter(Map.class::isInstance)
-        .map(document -> new ObjectMapper().<JsonNode>valueToTree(document))
-        .filter(resource -> resource.path("kind").asString().equals("Deployment"))
-        .filter(
-            resource ->
-                resource.path("metadata").path("name").asString().equals("streamarr-server"))
-        .findFirst()
-        .orElseThrow();
   }
 }

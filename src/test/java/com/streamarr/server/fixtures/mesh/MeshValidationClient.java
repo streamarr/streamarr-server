@@ -43,6 +43,8 @@ public final class MeshValidationClient {
   public static void main(String[] args) throws Exception {
     var mode = args[0];
     var host = args[1];
+    // The headless Service carries worker sessions; HTTP goes through the server Service.
+    var httpHost = args.length > 2 ? args[2] : host;
     if (mode.equals("http-forbidden")) {
       requireHttpForbidden(args[1]);
       return;
@@ -93,7 +95,7 @@ public final class MeshValidationClient {
 
       if (mode.equals("allowed")) {
         session.accepted.get(10, TimeUnit.SECONDS);
-        requireHttpResponse("http://" + host + ":8080/probe", "PROBE_COMPLETED");
+        requireHttpResponse("http://" + httpHost + ":8080/probe", "PROBE_COMPLETED");
         return;
       }
 

@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: streamarr-library-watcher
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: streamarr-library-watcher
+    app.kubernetes.io/component: library-watcher
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: streamarr-library-watcher
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: streamarr-library-watcher
+        app.kubernetes.io/component: library-watcher
+    spec:
+      serviceAccountName: streamarr-library-watcher
+      containers:
+        - name: library-watcher
+          image: {{ .Values.libraryWatcher.image }}
+          {{- include "streamarr.restrictedContainer" . | nindent 10 }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          env:
+            - name: NATS_URL
+              value: nats://streamarr-nats:4222
+          volumeMounts:
+            - name: library
+              mountPath: /media
+              readOnly: true
+      volumes:
+        - name: library
+          persistentVolumeClaim:
+            claimName: {{ .Values.library.claimName }}
+            readOnly: true

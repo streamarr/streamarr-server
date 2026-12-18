@@ -1,0 +1,31 @@
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: streamarr-nats
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: nats
+  mtls:
+    mode: STRICT
+---
+# A DENY applies even when another policy allows the namespace's traffic.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: streamarr-nats
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: nats
+  action: DENY
+  rules:
+    - from:
+        - source:
+            notPrincipals:
+              - cluster.local/ns/{{ .Release.Namespace }}/sa/streamarr-server
+              - cluster.local/ns/{{ .Release.Namespace }}/sa/streamarr-library-watcher

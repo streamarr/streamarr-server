@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Release.Namespace }}
+  labels:
+    istio-injection: enabled
+  # Helm keeps its release record in this namespace, and the Secrets live here too.
+  annotations:
+    helm.sh/resource-policy: keep

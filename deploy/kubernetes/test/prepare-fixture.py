@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package compiled test fixtures and reuse the deployment's real mesh resources."""
+"""Package compiled test fixtures and reuse the Helm chart's real mesh resources."""
 
 import copy
 import json
@@ -39,6 +39,7 @@ def server_fixture(resources, image):
         resource for resource in resources
         if resource["kind"] == "Deployment" and resource["metadata"]["name"] == "streamarr-server"
     ))
+    server["spec"]["replicas"] = 1
     server_pod = server["spec"]["template"]["spec"]
     server_container = server_pod["containers"][0]
     server_container["image"] = image
@@ -103,15 +104,16 @@ def worker_fixture(resources, image):
     worker_pod = worker["spec"]["template"]["spec"]
     worker_container = worker_pod["containers"][0]
     worker_container["imagePullPolicy"] = "Never"
+    library = next(mount["name"] for mount in worker_container["volumeMounts"] if mount["mountPath"] == "/media")
     worker_pod["securityContext"] = {"fsGroup": 1000}
-    worker_pod["volumes"] = [{"name": "media", "emptyDir": {}}]
+    worker_pod["volumes"] = [{"name": library, "emptyDir": {}}]
     worker_pod["initContainers"] = [{
         "name": "media-fixture", "image": image, "imagePullPolicy": "Never",
         "command": [
             "cp", "/app/test-classes/BigBuckBunny_320x180_10s.mp4", "/fixture/mesh-fixture.mkv",
         ],
         "securityContext": worker_container["securityContext"],
-        "volumeMounts": [{"name": "media", "mountPath": "/fixture"}],
+        "volumeMounts": [{"name": library, "mountPath": "/fixture"}],
     }]
     health_service = {
         "apiVersion": "v1", "kind": "Service",
@@ -134,7 +136,9 @@ def main():
     package_image(repository, output)
     resources = read_resources(output / "deployment.json")
     server = server_fixture(resources, image)
-    bootstrap = [resource for resource in resources if resource["kind"] in ("Namespace", "ServiceAccount", "Service")]
+    bootstrap = [resource for resource in resources if resource["kind"] in ("Namespace", "ServiceAccount")]
+    bootstrap.extend(resource for resource in resources if resource["kind"] == "Service"
+                     and resource["spec"].get("selector", {}).get("app.kubernetes.io/name") == "streamarr-server")
     bootstrap.append(server)
     security_context = server["spec"]["template"]["spec"]["containers"][0]["securityContext"]
     bootstrap.extend(client_fixtures(image, security_context))

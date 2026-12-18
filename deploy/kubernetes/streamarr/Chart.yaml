@@ -1,0 +1,10 @@
+apiVersion: v2
+name: streamarr
+description: Streamarr server instances, transcode workers, the library watcher and NATS behind the Istio ingress gateway
+type: application
+version: 0.0.11-SNAPSHOT # x-release-please-version
+appVersion: 0.0.11-SNAPSHOT # x-release-please-version
+dependencies:
+  - name: nats
+    version: 2.15.3
+    repository: https://nats-io.github.io/k8s/helm/charts/

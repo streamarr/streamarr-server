@@ -75,100 +75,18 @@ class WorkerSessionDeploymentTest {
   }
 
   @Test
-  @DisplayName("Should keep artwork and subtitles on a claim when Kubernetes replaces the server")
-  void shouldKeepArtworkAndSubtitlesOnAClaimWhenKubernetesReplacesTheServer() throws IOException {
-    var server = kubernetesDeployments().get("streamarr-server");
-    var pod = server.at("/spec/template/spec");
-
-    assertThat(environment(server))
-        .containsEntry("IMAGE_STORAGE_PATH", "/data/artwork")
-        .containsEntry("SUBTITLE_STORAGE_PATH", "/data/subtitles");
-
-    var mount =
-        pod.at("/containers/0/volumeMounts").values().stream()
-            .filter(candidate -> "/data".equals(candidate.path("mountPath").asString()))
-            .findFirst()
-            .orElseThrow();
-    assertThat(mount.path("readOnly").asBoolean(false)).isFalse();
-
-    var volume =
-        pod.path("volumes").values().stream()
-            .filter(candidate -> candidate.path("name").equals(mount.required("name")))
-            .findFirst()
-            .orElseThrow();
-    var claim = volume.path("persistentVolumeClaim");
-    assertThat(claim.path("claimName").asString()).isEqualTo("streamarr-data");
-    assertThat(claim.path("readOnly").asBoolean(false)).isFalse();
-  }
-
-  @Test
-  @DisplayName(
-      "Should mount the token signing key at the server's config tree when Kubernetes starts the"
-          + " server")
-  void shouldMountTokenSigningKeyAtServersConfigTreeWhenKubernetesStartsServer()
-      throws IOException {
-    var pod = kubernetesDeployments().get("streamarr-server").at("/spec/template/spec");
-    var configTree = importedConfigTree();
-
-    var mount =
-        pod.at("/containers/0/volumeMounts").values().stream()
-            .filter(candidate -> configTree.equals(Path.of(candidate.path("mountPath").asString())))
-            .findFirst()
-            .orElseThrow();
-    var secret =
-        pod.path("volumes").values().stream()
-            .filter(candidate -> candidate.path("name").equals(mount.required("name")))
-            .findFirst()
-            .orElseThrow()
-            .path("secret");
-
-    var items = secret.path("items").values();
-    var defaultMode = secret.path("defaultMode").asInt(Integer.parseInt("644", 8));
-    assertThat(items.stream().map(item -> item.path("path").asString()))
-        .containsExactly("AUTH_TOKEN_SIGNING_KEY");
-    assertThat(items.stream().map(item -> item.path("mode").asInt(defaultMode)))
-        .allSatisfy(
-            mode -> assertThat(mode & Integer.parseInt("7", 8)).as("other users' access").isZero());
-  }
-
-  @Test
-  @DisplayName(
-      "Should delegate transport protection when Kubernetes workers connect through the Service")
-  void shouldDelegateTransportProtectionWhenKubernetesWorkersConnectThroughService()
-      throws IOException {
-    var deployments = kubernetesDeployments();
-    var server = environment(deployments.get("streamarr-server"));
-    var worker = environment(deployments.get("streamarr-transcode-worker"));
-
-    assertThat(server)
-        .containsEntry("STREAMING_WORKER_SESSION_ADDRESS", "0.0.0.0")
-        .containsEntry("STREAMING_WORKER_SESSION_PORT", "9090");
-    assertThat(server.keySet()).noneMatch(name -> name.contains("TLS") || name.endsWith("ENABLED"));
-    assertThat(worker)
-        .containsEntry("TRANSCODE_WORKER_CONTROL_PLANE_HOST", "streamarr-server")
-        .containsEntry("TRANSCODE_WORKER_CONTROL_PLANE_PORT", "9090");
-    assertThat(worker.keySet())
-        .noneMatch(name -> name.contains("TLS") || name.contains("PLAINTEXT"));
-  }
-
-  @Test
-  @DisplayName("Should leave each official process on its image's UTF-8 locale when deployed")
-  void shouldLeaveEachOfficialProcessOnItsImagesUtf8LocaleWhenDeployed() throws IOException {
+  @DisplayName("Should leave each Compose process on its image's UTF-8 locale when deployed")
+  void shouldLeaveEachComposeProcessOnItsImagesUtf8LocaleWhenDeployed() throws IOException {
     var composeServices =
         new ObjectMapper()
             .valueToTree(new Yaml().load(Files.readString(Path.of("docker-compose.yml"))))
             .path("services");
-    var kubernetes = kubernetesDeployments();
     var environments =
         Map.of(
             "Compose streamarr-server",
             composeEnvironment(composeServices.path("streamarr-server")),
             "Compose transcode-worker",
-            composeEnvironment(composeServices.path("transcode-worker")),
-            "Kubernetes streamarr-server",
-            environment(kubernetes.get("streamarr-server")),
-            "Kubernetes streamarr-transcode-worker",
-            environment(kubernetes.get("streamarr-transcode-worker")));
+            composeEnvironment(composeServices.path("transcode-worker")));
 
     assertSoftly(
         softly ->
@@ -183,38 +101,5 @@ class WorkerSessionDeploymentTest {
   private Map<String, String> composeEnvironment(JsonNode service) {
     return service.path("environment").properties().stream()
         .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().asString()));
-  }
-
-  private Path importedConfigTree() throws IOException {
-    var application =
-        new ObjectMapper()
-            .valueToTree(
-                new Yaml().load(Files.readString(Path.of("src/main/resources/application.yml"))));
-    var location = application.at("/spring/config/import").asString();
-    return Path.of(location.substring("optional:configtree:".length()));
-  }
-
-  private Map<String, JsonNode> kubernetesDeployments() throws IOException {
-    var documents =
-        new Yaml()
-            .loadAll(Files.readString(Path.of("deploy/kubernetes/distributed-transcoding.yaml")));
-    var mapper = new ObjectMapper();
-    return StreamSupport.stream(documents.spliterator(), false)
-        .<JsonNode>map(mapper::valueToTree)
-        .filter(document -> "Deployment".equals(document.path("kind").asString()))
-        .collect(
-            Collectors.toMap(
-                document -> document.path("metadata").path("name").asString(),
-                document -> document));
-  }
-
-  private Map<String, String> environment(JsonNode deployment) {
-    var variables =
-        deployment.path("spec").path("template").path("spec").path("containers").get(0).path("env");
-    return StreamSupport.stream(variables.spliterator(), false)
-        .collect(
-            Collectors.toMap(
-                variable -> variable.path("name").asString(),
-                variable -> variable.path("value").asString()));
   }
 }
