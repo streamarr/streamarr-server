@@ -212,13 +212,8 @@ public class ProbeSchedulingConfiguration {
    * ExecutionOperations}, its selective reschedule can leave the failure history untouched.
    */
   @Bean
-  public TaskRepository probeTaskRepository(DataSource dataSource, Serializer probeTaskSerializer) {
-    return SchedulerTables.taskRepository()
-        .dataSource(dataSource)
-        .tableName(JdbcTaskRepository.DEFAULT_TABLE_NAME)
-        .name("probe-task-completion")
-        .serializer(probeTaskSerializer)
-        .clock(Clock.systemUTC())
-        .build();
+  public TaskRepository probeTaskRepository(SchedulerOverridesFactory schedulerOverridesFactory) {
+    return schedulerOverridesFactory.taskRepository(
+        JdbcTaskRepository.DEFAULT_TABLE_NAME, "probe-task-completion", Clock.systemUTC());
   }
 }

@@ -63,20 +63,13 @@ public final class LibraryOperationScheduler extends OnDemandScheduler
       List<SchedulerListener> listeners,
       boolean autoStartup) {
     var task = LibraryOperationTaskDefinition.create(execution, clock);
-    var serializer = overridesFactory.getSerializer();
     var client =
         SchedulerClient.Builder.create(new SchedulerTransactionDataSource(dataSource), task)
             .tableName(TABLE_NAME)
-            .serializer(serializer)
+            .serializer(overridesFactory.getSerializer())
             .build();
     var operationTasks =
-        SchedulerTables.taskRepository()
-            .dataSource(dataSource)
-            .tableName(TABLE_NAME)
-            .name("library-operation-release")
-            .serializer(serializer)
-            .clock(clock)
-            .build();
+        overridesFactory.taskRepository(TABLE_NAME, "library-operation-release", clock);
     schedulerProperties.setTableName(TABLE_NAME);
     schedulerProperties.setThreads(threads);
     var schedulerListeners = listenersOrNone(listeners);

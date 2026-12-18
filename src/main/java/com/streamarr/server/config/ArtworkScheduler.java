@@ -70,14 +70,7 @@ public final class ArtworkScheduler {
       @NonNull List<SchedulerListener> listeners) {
     var transactionalDataSource = new SchedulerTransactionDataSource(dataSource);
     var serializer = overridesFactory.getSerializer();
-    var artworkTasks =
-        SchedulerTables.taskRepository()
-            .dataSource(dataSource)
-            .tableName(tableName)
-            .name(taskName + "-completion")
-            .serializer(serializer)
-            .clock(clock)
-            .build();
+    var artworkTasks = overridesFactory.taskRepository(tableName, taskName + "-completion", clock);
     var completion =
         ArtworkStepsTaskCompletion.builder()
             .requests(requests)

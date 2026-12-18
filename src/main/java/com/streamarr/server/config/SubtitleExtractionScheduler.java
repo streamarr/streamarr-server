@@ -72,13 +72,8 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
     var transactionalDataSource = new SchedulerTransactionDataSource(dataSource);
     var serializer = overridesFactory.getSerializer();
     var extractionTasks =
-        SchedulerTables.taskRepository()
-            .dataSource(dataSource)
-            .tableName(SubtitleExtractionScheduledTasks.TABLE_NAME)
-            .name("subtitle-extraction-completion")
-            .serializer(serializer)
-            .clock(clock)
-            .build();
+        overridesFactory.taskRepository(
+            SubtitleExtractionScheduledTasks.TABLE_NAME, "subtitle-extraction-completion", clock);
     var completion =
         SubtitleExtractionCompletion.builder()
             .repository(extractions)

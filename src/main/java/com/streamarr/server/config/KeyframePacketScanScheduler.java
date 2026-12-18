@@ -80,13 +80,8 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
     var transactionalDataSource = new SchedulerTransactionDataSource(dataSource);
     var serializer = overridesFactory.getSerializer();
     var scanTasks =
-        SchedulerTables.taskRepository()
-            .dataSource(dataSource)
-            .tableName(KeyframeScanScheduledTasks.TABLE_NAME)
-            .name("keyframe-scan-completion")
-            .serializer(serializer)
-            .clock(clock)
-            .build();
+        overridesFactory.taskRepository(
+            KeyframeScanScheduledTasks.TABLE_NAME, "keyframe-scan-completion", clock);
     var completion =
         KeyframePacketScanCompletion.builder()
             .outcomes(outcomes)
