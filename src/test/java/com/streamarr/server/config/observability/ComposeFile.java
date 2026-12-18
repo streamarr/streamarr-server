@@ -5,38 +5,65 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.yaml.snakeyaml.Yaml;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-final class ComposeFile {
+public final class ComposeFile {
 
   private static final Pattern VARIABLE_WITH_DEFAULT = Pattern.compile("\\$\\{([^:}]+):-([^}]*)}");
+  private static final Pattern VARIABLE_WITH_ALTERNATIVE =
+      Pattern.compile("\\$\\{([^:}]+):\\+((?:[^{}$]|\\$\\{[^}]*})*)}");
+  private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^:}]+)}");
 
   private ComposeFile() {}
 
-  static String withDefaults(String value) {
+  public static String withDefaults(String value) {
     return withVariables(value, Map.of());
   }
 
-  // Compose resolves ${VARIABLE:-default} to the default while the variable is unset or empty.
-  static String withVariables(String value, Map<String, String> variables) {
-    return VARIABLE_WITH_DEFAULT
-        .matcher(value)
-        .replaceAll(
+  // Compose resolves ${VARIABLE:-default} to the default while the variable is unset or empty, and
+  // ${VARIABLE:+alternative} to the alternative only while the variable is set and not empty.
+  public static String withVariables(String value, Map<String, String> variables) {
+    var withAlternatives =
+        replace(
+            VARIABLE_WITH_ALTERNATIVE,
+            value,
+            reference ->
+                assigned(variables, reference).isEmpty()
+                    ? ""
+                    : withVariables(reference.group(2), variables));
+    var withDefaults =
+        replace(
+            VARIABLE_WITH_DEFAULT,
+            withAlternatives,
             reference -> {
-              var assigned = variables.getOrDefault(reference.group(1), "");
-              return Matcher.quoteReplacement(assigned.isEmpty() ? reference.group(2) : assigned);
+              var assigned = assigned(variables, reference);
+              return assigned.isEmpty() ? reference.group(2) : assigned;
             });
+    return replace(VARIABLE, withDefaults, reference -> assigned(variables, reference));
   }
 
-  static JsonNode service(String name) {
+  private static String replace(
+      Pattern pattern, String value, Function<MatchResult, String> replacement) {
+    return pattern
+        .matcher(value)
+        .replaceAll(reference -> Matcher.quoteReplacement(replacement.apply(reference)));
+  }
+
+  private static String assigned(Map<String, String> variables, MatchResult reference) {
+    return variables.getOrDefault(reference.group(1), "");
+  }
+
+  public static JsonNode service(String name) {
     return read().path("services").path(name);
   }
 
-  static JsonNode volumes() {
+  public static JsonNode volumes() {
     return read().path("volumes");
   }
 

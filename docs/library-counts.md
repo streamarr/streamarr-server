@@ -28,9 +28,11 @@ or bypass a narrower query policy.
 
 `LibraryCountsChangedEvent` identifies a library whose committed counts changed.
 `LibraryCountsChangedPublisher` publishes it after the movie or series events of a
-committed transaction, at most once every two seconds per library: the first change
-after a quiet interval publishes at once, and the changes within an interval publish
-once when it ends. A rolled-back write publishes nothing. Watch-state changes of one
-Profile publish nothing, because they change no count. Consumers read current
+committed transaction. Each server instance that changes a library sends at most one
+counts notice for it every two seconds: the first change after a quiet interval sends
+one at once, and the changes within an interval send one when it ends. A subscriber
+can receive notices from several instances, and notices can arrive close together.
+A rolled-back write publishes nothing. Watch-state changes of one Profile publish
+nothing, because they change no count. Consumers read current
 authoritative values when the event reaches them, rather than deriving a
 whole-library total from their loaded items.

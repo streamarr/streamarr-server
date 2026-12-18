@@ -60,12 +60,15 @@ extend type Subscription {
     libraryItemRemoved(libraryId: ID!): RemovedLibraryItem
     """
     Authoritative itemCount and alphabetIndex after committed title changes, including
-    changes outside the loaded window. Delivered at most once every two seconds per
-    library while its titles change; the first change after a quiet interval is delivered
-    at once, and each delivery carries every change committed before it. Apply these
-    values independently of loaded edges. Initial counts come from library or libraries
-    queries. Uses libraryItemAdded visibility, requires ViewProfileActivity for the
-    selected Profile, and requires no follow-up query.
+    changes outside the loaded window. Each server instance that changes the library's
+    titles sends at most one counts notice every two seconds, so a subscriber can
+    receive notices from several instances, and notices can arrive close together. An
+    instance sends a notice for its first change after a quiet interval at once, and
+    each notice carries every change committed before it. Apply these values
+    independently of loaded edges.
+    Initial counts come from library or libraries queries. Uses libraryItemAdded
+    visibility, requires ViewProfileActivity for the selected Profile, and requires no
+    follow-up query.
     """
     libraryCountsChanged(libraryId: ID!): Library
 }
