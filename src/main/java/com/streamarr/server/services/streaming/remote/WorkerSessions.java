@@ -291,6 +291,11 @@ public final class WorkerSessions
     return jobs.refusedCopyStart(jobAttemptId);
   }
 
+  public synchronized Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
+    requireStarted();
+    return jobs.takeRefusedEncodeStart(jobAttemptId);
+  }
+
   public synchronized boolean hasConnectedWorker(UUID sourceNamespaceId) {
     requireStarted();
     return placement.hasConnectedWorker(sourceNamespaceId);

@@ -46,7 +46,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   private record ProcessKey(UUID sessionId, String variantLabel) {}
 
-  private record RefusedCopyStart(UUID sessionId, ExecutionTargetId target) {}
+  private record RefusedStart(UUID sessionId, ExecutionTargetId target) {}
 
   private final Map<ProcessKey, UUID> running = new ConcurrentHashMap<>();
   private final Map<ProcessKey, ExecutionTargetId> runningTargets = new ConcurrentHashMap<>();
@@ -88,7 +88,9 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private final Map<ExecutionTargetId, Integer> copiesByTarget = new ConcurrentHashMap<>();
   private final Set<ExecutionTargetId> targetsWithoutAudioRenditions =
       ConcurrentHashMap.newKeySet();
-  private final Map<UUID, RefusedCopyStart> refusedCopyStarts = new ConcurrentHashMap<>();
+  private final Map<UUID, RefusedStart> refusedCopyStarts = new ConcurrentHashMap<>();
+  private final Map<ExecutionTargetId, Integer> encodesByTarget = new ConcurrentHashMap<>();
+  private final Map<UUID, RefusedStart> refusedEncodeStarts = new ConcurrentHashMap<>();
   private final Map<String, Integer> encodeSlotsByVideoCodecFamily =
       new ConcurrentHashMap<>(unboundedEncodeSlots(Set.of("h264", "hevc", "av1")));
   private Set<String> hardwareEncodableVideoCodecFamilies = Set.of();
@@ -205,6 +207,10 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       return new TargetedStart.Accepted(refuseCopyStart(request, runningTarget.orElseThrow()));
     }
 
+    if (encodesVideo(request.transcodeDecision()) && runsItsMaximumEncodes(runningTarget)) {
+      return new TargetedStart.Accepted(refuseEncodeStart(request, runningTarget.orElseThrow()));
+    }
+
     var key = new ProcessKey(request.sessionId(), request.variantLabel());
     if (!tryTakeJobSlot(key, runningTarget, request)) {
       jobSlotRefusals.incrementAndGet();
@@ -224,11 +230,35 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   // The worker accepts the job, then reports that it failed to start. The job attempt never runs,
   // and its end wakes the requests held on the variant.
   private TranscodeHandle refuseCopyStart(TranscodeRequest request, ExecutionTargetId target) {
-    refusedCopyStarts.put(request.attemptId(), new RefusedCopyStart(request.sessionId(), target));
+    return refuseStart(request, target, refusedCopyStarts);
+  }
+
+  // As for a copy, but the worker reports that it already runs its maximum number of encodes.
+  private TranscodeHandle refuseEncodeStart(TranscodeRequest request, ExecutionTargetId target) {
+    return refuseStart(request, target, refusedEncodeStarts);
+  }
+
+  private TranscodeHandle refuseStart(
+      TranscodeRequest request, ExecutionTargetId target, Map<UUID, RefusedStart> refusals) {
+    refusals.put(request.attemptId(), new RefusedStart(request.sessionId(), target));
     heldRequests.wakeVariant(request.sessionId(), request.variantLabel());
     signalObservation();
     return new TranscodeHandle(
         1L, request.attemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
+  }
+
+  private synchronized boolean runsItsMaximumEncodes(Optional<ExecutionTargetId> target) {
+    var maximum = target.map(encodesByTarget::get);
+    if (maximum.isEmpty()) {
+      return false;
+    }
+
+    var encodes =
+        runningTargets.entrySet().stream()
+            .filter(entry -> !runningCopies.contains(entry.getKey()))
+            .filter(entry -> entry.getValue().equals(target.get()))
+            .count();
+    return encodes >= maximum.get();
   }
 
   private synchronized boolean holdsNoMoreCopies(Optional<ExecutionTargetId> target) {
@@ -256,7 +286,21 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId)).map(RefusedCopyStart::target);
+    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId)).map(RefusedStart::target);
+  }
+
+  /**
+   * The target's worker runs at most this many encodes, other server instances' encodes included.
+   * It accepts an encode beyond them, then reports that it runs its maximum number of encodes: the
+   * job attempt never runs, and {@link #takeRefusedEncodeStart} names the target once.
+   */
+  public void limitEncodes(ExecutionTargetId target, int encodes) {
+    encodesByTarget.put(target, encodes);
+  }
+
+  @Override
+  public Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
+    return Optional.ofNullable(refusedEncodeStarts.remove(jobAttemptId)).map(RefusedStart::target);
   }
 
   /**
@@ -284,6 +328,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       terminalFailures.remove(sessionId);
       hardwareEncoderFailures.removeIf(key -> key.sessionId().equals(sessionId));
       refusedCopyStarts.values().removeIf(refusal -> refusal.sessionId().equals(sessionId));
+      refusedEncodeStarts.values().removeIf(refusal -> refusal.sessionId().equals(sessionId));
     }
   }
 
@@ -986,5 +1031,6 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     startedRequests.clear();
     startedTargets.clear();
     refusedCopyStarts.clear();
+    refusedEncodeStarts.clear();
   }
 }

@@ -84,6 +84,12 @@ public interface TranscodeExecutor {
    */
   Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId);
 
+  /**
+   * Removes and returns the execution target whose worker refused this job attempt because it runs
+   * its maximum number of encodes (ADR 0089). Empty for any other job attempt, and after one take.
+   */
+  Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId);
+
   boolean isHealthy();
 
   int availableSlots();

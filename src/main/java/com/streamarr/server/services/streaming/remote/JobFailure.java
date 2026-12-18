@@ -23,6 +23,7 @@ sealed interface JobFailure {
   enum Recovery implements JobFailure {
     RETRY,
     COPY_CAP_REACHED,
+    ENCODE_CAP_REACHED,
     HARDWARE_ENCODER_FAILED
   }
 
@@ -70,6 +71,7 @@ sealed interface JobFailure {
           new General(TranscodeFailure.FIRST_SEGMENT_OPENED_LATE);
       case JOB_ATTEMPT_FAILURE_SEGMENT_CAP_EXCEEDED -> segmentCapFailure(decision);
       case JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED -> copyCapFailure(decision);
+      case JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED -> Recovery.ENCODE_CAP_REACHED;
       case JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED -> hardwareFailure(decision);
       case JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES -> missingSamples(decision, failed);
       case JOB_ATTEMPT_FAILURE_UNSPECIFIED,

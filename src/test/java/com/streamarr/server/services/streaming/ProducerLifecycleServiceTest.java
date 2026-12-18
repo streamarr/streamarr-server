@@ -2278,6 +2278,56 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should start the replacement attempt on the next worker when a worker refuses the encode at"
+          + " its maximum number of encodes")
+  void shouldStartTheReplacementAttemptOnTheNextWorkerWhenAWorkerRefusesTheEncodeAtItsMaximum() {
+    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
+    var session = startedEncodedSession(defaultProbeBuilder());
+
+    assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
+
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(LIBX264_WORKER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should try the only worker again on the next request when it refused the replacement"
+          + " attempt at its maximum number of encodes")
+  void shouldTryTheOnlyWorkerAgainOnTheNextRequestWhenItRefusedTheReplacementAttemptAtItsMaximum() {
+    var session = startedEncodedSession(defaultProbeBuilder());
+    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 1);
+
+    assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
+
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop the stream session's own left variant to start the switched variant when the"
+          + " worker refuses the switched variant at its maximum number of encodes")
+  void shouldStopTheOwnLeftVariantToStartTheSwitchedVariantWhenTheWorkerRefusesItAtItsMaximum() {
+    var session = startedLadderSession();
+    var id = session.getSessionId();
+    lifecycle.completeVariantSwitch(
+        lifecycle.prepareRequestedVariant(id, "480p", "480p/segment0.m4s"));
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 1);
+    var switched = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
+
+    assertThat(recover(switched)).isEqualTo(RecoveryResult.WAITING);
+
+    assertThat(session.getVariantHandles()).containsOnlyKeys("1080p");
+    assertThat(transcodeExecutor.runningExecutionTarget(id, "1080p"))
+        .contains(ExecutionTargetId.LOCAL);
+  }
+
+  @Test
   @DisplayName("Should retry a refused worker when a replacement stores new output during dispatch")
   void shouldRetryARefusedWorkerWhenAReplacementStoresNewOutputDuringDispatch() {
     transcodeExecutor =

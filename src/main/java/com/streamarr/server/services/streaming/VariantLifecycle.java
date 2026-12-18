@@ -380,6 +380,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return copyPlace.get();
     }
 
+    executor()
+        .takeRefusedEncodeStart(handle.attemptId())
+        .filter(eligible::contains)
+        .ifPresent(full -> skipAsFull(pending, full));
     var target =
         retryTarget
             .filter(eligible::contains)
@@ -418,6 +422,12 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             .start(start)
             .firstUnstored(firstUnstored)
             .build());
+  }
+
+  // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
+  private void skipAsFull(Pending pending, ExecutionTargetId full) {
+    delivery.refusedAsFull(full);
+    pending.fullTargets().add(full);
   }
 
   // Asks for room only once every remaining worker refused as full, and only on those workers, so

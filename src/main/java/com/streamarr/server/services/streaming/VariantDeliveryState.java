@@ -118,6 +118,11 @@ final class VariantDeliveryState {
     attemptedSinceProgress.add(target);
   }
 
+  // A worker that refused a job attempt because it was full keeps its try (ADR 0089).
+  void refusedAsFull(ExecutionTargetId target) {
+    attemptedSinceProgress.remove(target);
+  }
+
   boolean reopenForUntriedTarget(
       Set<ExecutionTargetId> eligibleNow, TranscodeHandle handle, Instant now) {
     if (nextTarget(eligibleNow, Set.of()).isEmpty()) {

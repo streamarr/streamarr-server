@@ -10,6 +10,7 @@ import static com.streamarr.server.services.streaming.remote.SegmentUploadRefusa
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED;
+import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_STARTUP_FAILED;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -962,6 +963,41 @@ class WorkerSessionGrpcServiceTest {
     started.sessions().destroyStreamSession(fromProto(started.job().getStreamSessionId()));
 
     assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should name the worker that refused an encode once when the worker reports that it runs its"
+          + " maximum number of encodes")
+  void shouldNameTheWorkerThatRefusedAnEncodeOnceWhenTheWorkerReportsItRunsItsMaximumEncodes()
+      throws Exception {
+    var started = startedEncode(new SimpleMeterRegistry());
+    var attemptId = fromProto(started.job().getJobAttemptId());
+
+    started
+        .session()
+        .onNext(
+            failureReport(started.job().getJobAttemptId(), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED));
+
+    assertThat(started.isRunning()).isFalse();
+    assertThat(started.sessions().terminalFailure(fromProto(started.job().getStreamSessionId())))
+        .isEmpty();
+    assertThat(started.sessions().takeRefusedEncodeStart(attemptId))
+        .contains(new ExecutionTargetId(started.workerSessionId().toString()));
+    assertThat(started.sessions().takeRefusedEncodeStart(attemptId)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should forget the worker that refused an encode when its stream session is destroyed")
+  void shouldForgetTheWorkerThatRefusedAnEncodeWhenItsStreamSessionIsDestroyed() throws Exception {
+    var started = startedEncode(new SimpleMeterRegistry());
+    var attemptId = started.job().getJobAttemptId();
+    started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED));
+
+    started.sessions().destroyStreamSession(fromProto(started.job().getStreamSessionId()));
+
+    assertThat(started.sessions().takeRefusedEncodeStart(fromProto(attemptId))).isEmpty();
   }
 
   @Test

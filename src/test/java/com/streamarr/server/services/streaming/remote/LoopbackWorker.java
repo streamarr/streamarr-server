@@ -262,12 +262,16 @@ final class LoopbackWorker implements AutoCloseable {
   }
 
   void reportFailed(VariantJob job) {
+    reportFailed(job, JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+  }
+
+  void reportFailed(VariantJob job, JobAttemptFailure failure) {
     requests.onNext(
         EstablishWorkerSessionRequest.newBuilder()
             .setJobAttemptFailed(
                 JobAttemptFailed.newBuilder()
                     .setJobAttemptId(job.getJobAttemptId())
-                    .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED))
+                    .setFailure(failure))
             .build());
   }
 

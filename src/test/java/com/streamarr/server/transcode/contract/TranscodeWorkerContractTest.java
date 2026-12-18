@@ -1172,6 +1172,28 @@ class TranscodeWorkerContractTest {
 
   @Test
   @DisplayName(
+      "Should tell an encode refused at the worker's maximum number of encodes apart from a startup"
+          + " failure when a worker refuses an encode")
+  void shouldTellAnEncodeRefusedAtTheEncodeCapApartFromAStartupFailureWhenWorkerRefusesAnEncode()
+      throws Exception {
+    var refusedEncode =
+        EstablishWorkerSessionRequest.newBuilder()
+            .setJobAttemptFailed(
+                JobAttemptFailed.newBuilder()
+                    .setJobAttemptId(uuid(UUID.randomUUID()))
+                    .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED))
+            .build();
+
+    var parsed = EstablishWorkerSessionRequest.parseFrom(refusedEncode.toByteArray());
+
+    assertThat(parsed.getJobAttemptFailed().getFailure())
+        .isEqualTo(JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED)
+        .isNotEqualTo(JobAttemptFailure.JOB_ATTEMPT_FAILURE_STARTUP_FAILED);
+    assertThat(JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED.getNumber()).isEqualTo(13);
+  }
+
+  @Test
+  @DisplayName(
       "Should carry the worker's segment upload limit when the server accepts a worker session")
   void shouldCarryTheWorkersSegmentUploadLimitWhenServerAcceptsAWorkerSession() throws Exception {
     var accepted =
