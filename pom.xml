@@ -46,7 +46,7 @@
         <apache-commons-text.version>1.15.0</apache-commons-text.version>
         <apache-commons-io.version>2.22.0</apache-commons-io.version>
         <dgs-graphql.version>12.2.0</dgs-graphql.version>
-        <!-- DGS 12 requires json-path 3.x (Jackson3JsonProvider); Spring Boot manages 2.10.0 -->
+        <!-- DGS 12 requires json-path 3.x (Jackson3JsonProvider) -->
         <!-- renovate: depName=com.jayway.jsonpath:json-path -->
         <json-path.version>3.0.0</json-path.version>
         <springdoc.version>3.3.0</springdoc.version>
