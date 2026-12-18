@@ -72,7 +72,6 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
   @Autowired private LibraryRepository libraries;
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private MediaFileContainerInfoRepository outcomes;
-  @Autowired private LibraryManagementService libraryManagementService;
   @Autowired private SchedulerClient schedulerClient;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private DSLContext dsl;
@@ -305,25 +304,6 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
 
     assertThat(mediaFilesOfLibrary()).containsExactly(first);
     assertThat(probeRequestOf(first)).contains(firstRequest);
-    assertThat(scheduledProbes()).isEqualTo(1);
-  }
-
-  @Test
-  @DisplayName(
-      "Should apply a change once when the server's own folder watching and the library watcher"
-          + " both report it")
-  void shouldApplyAChangeOnceWhenTheServersOwnFolderWatchingAndTheLibraryWatcherBothReportIt()
-      throws IOException {
-    var path = Files.writeString(folder.resolve("Movie (2024).mkv"), "media");
-    libraryManagementService.processDiscoveredFile(library.getId(), path);
-    var discovered = mediaFiles.findFirstByFilepathUri(FilepathCodec.encode(path)).orElseThrow();
-    var discoveredRequest = probeRequestOf(discovered).orElseThrow();
-
-    watcher.reportChanged(library.getId(), path);
-    watcher.awaitHandled();
-
-    assertThat(mediaFilesOfLibrary()).containsExactly(discovered);
-    assertThat(probeRequestOf(discovered)).contains(discoveredRequest);
     assertThat(scheduledProbes()).isEqualTo(1);
   }
 

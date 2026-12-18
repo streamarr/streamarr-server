@@ -12,7 +12,6 @@ import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
-import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.FileSystem;
@@ -106,16 +105,6 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   }
 
   /**
-   * Requests at the probed priority the extraction of each media file that the subtitle file
-   * belongs to, when it is needed.
-   */
-  @EventListener
-  public void onSubtitleFileChanged(SubtitleFileChangedEvent event) {
-    var filepathUri = event.filepathUri();
-    runAside(WATCHER_TRIGGER, () -> subtitleFileRequest(filepathUri));
-  }
-
-  /**
    * Requests on the caller's thread, at the probed priority, the extraction of each media file that
    * the subtitle file belongs to, when it is needed. Throws when a request fails.
    */
@@ -172,15 +161,6 @@ public class SubtitleExtractionQueue implements AutoCloseable {
     } catch (RuntimeException failure) {
       return failedUnlessCancelled(
           "request the subtitle extraction of media file " + mediaFileId, failure);
-    }
-  }
-
-  private String subtitleFileRequest(String subtitleFileUri) {
-    try {
-      return requestBeside(subtitleFileUri) ? REQUESTED : NOT_NEEDED;
-    } catch (RuntimeException failure) {
-      return failedUnlessCancelled(
-          "request the subtitle extractions after subtitle file " + subtitleFileUri, failure);
     }
   }
 

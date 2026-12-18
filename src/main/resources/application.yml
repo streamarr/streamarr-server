@@ -334,5 +334,3 @@ library:
     threads: ${LIBRARY_OPERATION_THREADS:8}
   watcher:
     stabilization-period-seconds: ${LIBRARY_WATCHER_STABILIZATION_PERIOD:30}
-    poll-interval-seconds: ${LIBRARY_WATCHER_POLL_INTERVAL:5}
-    max-wait-seconds: ${LIBRARY_WATCHER_MAX_WAIT:3600}

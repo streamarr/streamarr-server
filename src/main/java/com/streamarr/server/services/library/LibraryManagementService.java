@@ -233,7 +233,7 @@ public class LibraryManagementService {
     mediaFileRepository.deleteAll(mediaFiles);
   }
 
-  /** Processes a file that the file watcher discovered, as the System actor. */
+  /** Processes a file that the library watcher reported, as the System actor. */
   public void processDiscoveredFile(UUID libraryId, Path path) {
     SystemWork.runAsSystemActor(() -> processDiscoveredFileInLibrary(libraryId, path));
   }

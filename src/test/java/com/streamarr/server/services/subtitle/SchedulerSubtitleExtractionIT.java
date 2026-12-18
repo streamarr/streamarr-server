@@ -46,9 +46,9 @@ import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
+import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
-import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
@@ -130,6 +130,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private LibraryRepository libraries;
   @Autowired private ApplicationEventPublisher events;
+  @Autowired private SubtitleExtractionQueue queue;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private SubtitleDocumentStore documents;
   @Autowired private PersistedProbeReader probes;
@@ -705,7 +706,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
                 await()
                     .atMost(COMPLETION_WAIT)
                     .until(() -> waitersBehind(observer, holder, "%media_file%") == 1);
-                deleteAndAnnounce(subtitleFile);
+                deleteAndReport(subtitleFile);
                 awaitRequestsCounted("watcher", "requested", watcherRequests + 1);
               });
     }
@@ -864,14 +865,23 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     }
   }
 
-  private void deleteAndAnnounce(Path subtitleFile) {
+  // The library watcher's report is applied outside the test's transaction (ReportedFileChanges).
+  private void deleteAndReport(Path subtitleFile) {
     try {
       Files.delete(subtitleFile);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
 
-    events.publishEvent(new SubtitleFileChangedEvent(FilepathCodec.encode(subtitleFile)));
+    var subtitleFileUri = FilepathCodec.encode(subtitleFile);
+    try (var reporter = Executors.newVirtualThreadPerTaskExecutor()) {
+      var report =
+          reporter.submit(
+              () ->
+                  SystemWork.runAsSystemActor(
+                      () -> queue.requestExtractionsBeside(subtitleFileUri)));
+      assertThat(report).succeedsWithin(COMPLETION_WAIT);
+    }
   }
 
   private static Path subtitleFileBeside(SubtitleExtractionTaskRequest file) {

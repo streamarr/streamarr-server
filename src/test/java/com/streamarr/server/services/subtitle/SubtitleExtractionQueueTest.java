@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static com.streamarr.server.services.subtitle.SubtitleExtractionQueue.REQUESTS_METRIC;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.ProbedMediaFile;
@@ -26,7 +27,6 @@ import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
-import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.support.SignallingMeterRegistry;
@@ -375,8 +375,7 @@ class SubtitleExtractionQueueTest {
       var movie = extractedFileIn(folder, "Movie.mkv");
       var subtitleFile = Files.writeString(folder.resolve("Movie.en.srt"), CUE);
 
-      queue.onSubtitleFileChanged(changed(subtitleFile));
-      meters.awaitCounted("requested");
+      queue.requestExtractionsBeside(FilepathCodec.encode(subtitleFile));
 
       assertThat(scheduler.scheduledFor(movie.mediaFileId())).contains(scheduledAt(movie, PROBED));
       assertThat(countOf("watcher", "requested")).isOne();
@@ -392,8 +391,7 @@ class SubtitleExtractionQueueTest {
       var movie = extractedFileIn(folder, "Movie.mkv");
       Files.delete(subtitleFile);
 
-      queue.onSubtitleFileChanged(changed(subtitleFile));
-      meters.awaitCounted("requested");
+      queue.requestExtractionsBeside(FilepathCodec.encode(subtitleFile));
 
       assertThat(scheduler.scheduledFor(movie.mediaFileId())).contains(scheduledAt(movie, PROBED));
     }
@@ -408,8 +406,7 @@ class SubtitleExtractionQueueTest {
       var sequel = extractedFileIn(folder, "Sequel.mkv");
       var subtitleFile = Files.writeString(folder.resolve("Sequel.en.srt"), CUE);
 
-      queue.onSubtitleFileChanged(changed(subtitleFile));
-      meters.awaitCounted("requested");
+      queue.requestExtractionsBeside(FilepathCodec.encode(subtitleFile));
 
       assertThat(scheduler.scheduledFor(sequel.mediaFileId()))
           .contains(scheduledAt(sequel, PROBED));
@@ -425,8 +422,7 @@ class SubtitleExtractionQueueTest {
       var subtitleFile = Files.writeString(folder.resolve("Movie.en.srt"), CUE);
       var movie = extractedFileIn(folder, "Movie.mkv");
 
-      queue.onSubtitleFileChanged(changed(subtitleFile));
-      meters.awaitCounted("not_needed");
+      queue.requestExtractionsBeside(FilepathCodec.encode(subtitleFile));
 
       assertThat(scheduler.scheduledFor(movie.mediaFileId())).isEmpty();
       assertThat(countOf("watcher", "not_needed")).isOne();
@@ -441,8 +437,7 @@ class SubtitleExtractionQueueTest {
       Files.writeString(folder.resolve("Movie.nfo"), "<movie/>");
       var subtitleFile = Files.writeString(folder.resolve("Movie.en.srt"), CUE);
 
-      queue.onSubtitleFileChanged(changed(subtitleFile));
-      meters.awaitCounted("not_needed");
+      queue.requestExtractionsBeside(FilepathCodec.encode(subtitleFile));
 
       assertThat(countOf("watcher", "not_needed")).isOne();
     }
@@ -461,8 +456,7 @@ class SubtitleExtractionQueueTest {
       var subtitleFile =
           Files.writeString(Path.of(URI.create(folder.toUri() + "Movie.%FF.srt")), CUE);
 
-      queue.onSubtitleFileChanged(changed(subtitleFile));
-      meters.awaitCounted("not_needed");
+      queue.requestExtractionsBeside(FilepathCodec.encode(subtitleFile));
 
       assertThat(scheduler.scheduledFor(movie.mediaFileId())).isEmpty();
       assertThat(countOf("watcher", "not_needed")).isOne();
@@ -473,8 +467,7 @@ class SubtitleExtractionQueueTest {
     void shouldCountTheRequestAsNotNeededWhenTheSubtitleFilesFolderIsGone() {
       var gone = folder.resolve("Gone").resolve("Movie.en.srt");
 
-      queue.onSubtitleFileChanged(changed(gone));
-      meters.awaitCounted("not_needed");
+      queue.requestExtractionsBeside(FilepathCodec.encode(gone));
 
       assertThat(countOf("watcher", "not_needed")).isOne();
     }
@@ -492,14 +485,11 @@ class SubtitleExtractionQueueTest {
                         throw new IllegalStateException("The scheduler table is unavailable");
                       })));
 
-      queue.onSubtitleFileChanged(changed(subtitleFile));
-      meters.awaitCounted("failed");
+      var uri = FilepathCodec.encode(subtitleFile);
 
+      assertThatThrownBy(() -> queue.requestExtractionsBeside(uri))
+          .isInstanceOf(IllegalStateException.class);
       assertThat(countOf("watcher", "failed")).isOne();
-    }
-
-    private static SubtitleFileChangedEvent changed(Path subtitleFile) {
-      return new SubtitleFileChangedEvent(FilepathCodec.encode(subtitleFile));
     }
   }
 
