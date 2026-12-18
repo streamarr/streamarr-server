@@ -11,7 +11,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.LockSupport;
 import java.util.function.LongSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -204,8 +203,6 @@ class BitrateScansWaitingTest {
   /** A count that waits, through any interrupt, until the test releases it. */
   private static final class UnendingCount implements LongSupplier {
 
-    private static final Duration RELEASE_CHECK = Duration.ofMillis(5);
-
     private final CountDownLatch started = new CountDownLatch(1);
     private final CountDownLatch released = new CountDownLatch(1);
     private final CountDownLatch interrupted = new CountDownLatch(1);
@@ -214,9 +211,12 @@ class BitrateScansWaitingTest {
     @Override
     public long getAsLong() {
       started.countDown();
-      while (released.getCount() > 0) {
-        LockSupport.parkNanos(RELEASE_CHECK.toNanos());
-        if (Thread.interrupted()) {
+      var waiting = true;
+      while (waiting) {
+        try {
+          released.await();
+          waiting = false;
+        } catch (InterruptedException _) {
           interrupted.countDown();
         }
       }
