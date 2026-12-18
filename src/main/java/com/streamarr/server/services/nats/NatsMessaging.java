@@ -65,21 +65,23 @@ public class NatsMessaging implements SmartLifecycle {
       return;
     }
 
-    // Without a limit, the client keeps reconnecting through an outage of any length. A publish
-    // during the outage drops its message once the client's queue is full instead of waiting.
-    var options =
-        new Options.Builder()
-            .server(url)
-            .maxReconnects(-1)
-            .discardMessagesWhenOutgoingQueueFull()
-            .connectionListener(attempt)
-            .build();
     try {
-      Nats.connectAsynchronously(options, true);
+      Nats.connectAsynchronously(connectionOptions(attempt), true);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted while starting to connect to NATS.", e);
     }
+  }
+
+  // Without a limit, the client keeps reconnecting through an outage of any length. A publish
+  // during the outage drops its message once the client's queue is full instead of waiting.
+  Options connectionOptions(ConnectionListener listener) {
+    return new Options.Builder()
+        .server(url)
+        .maxReconnects(-1)
+        .discardMessagesWhenOutgoingQueueFull()
+        .connectionListener(listener)
+        .build();
   }
 
   @Override
