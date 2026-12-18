@@ -5,18 +5,14 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
-import com.google.protobuf.ByteString;
-import com.google.protobuf.InvalidProtocolBufferException;
-import com.google.protobuf.UnknownFieldSet;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
-import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.nats.NatsMessaging;
@@ -26,14 +22,16 @@ import com.streamarr.subtitle.v1.SubtitleEvent;
 import com.streamarr.subtitle.v1.SubtitleExtractionFinished;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.nats.client.Connection;
-import io.nats.client.Subscription;
-import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,8 +42,6 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Subtitle Event Bridge Integration Tests")
 class SubtitleEventBridgeIT {
 
-  private static final Duration BOUND = Duration.ofSeconds(5);
-  private static final Duration CONNECT_BOUND = Duration.ofSeconds(30);
   private static final String SUBTITLE_EVENTS = "streamarr.subtitle.events";
   private static final SubtitleRendition ENGLISH =
       SubtitleRendition.builder()
@@ -58,14 +54,20 @@ class SubtitleEventBridgeIT {
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final PlaybackSessionService playback = playbackServiceBuilder(streams).build();
-  private final CapturingEventPublisher notices = new CapturingEventPublisher();
+  private final BlockingQueue<UUID> toldPlaybackSessions = new LinkedBlockingQueue<>();
+  // The checks run inline, so the announcer tells the playback sessions in message order.
   private final SubtitleExtractionAnnouncer announcer =
       SubtitleExtractionAnnouncer.builder()
           .playbackSessions(playback)
           .replacementTracks(
               new ReplacementSubtitleTracks(
                   (mediaFile, _) -> storedFor(mediaFile.getId()), mediaFiles))
-          .eventPublisher(notices)
+          .eventPublisher(
+              event -> {
+                if (event instanceof PlaybackSubtitleExtractionFinishedEvent(var told, var _)) {
+                  toldPlaybackSessions.add(told);
+                }
+              })
           .containedFailures(new ContainedFailureMetrics(new SimpleMeterRegistry()))
           .checkExecutor(Runnable::run)
           .build();
@@ -73,7 +75,6 @@ class SubtitleEventBridgeIT {
   private NatsMessaging nats;
   private SubtitleEventBridge bridge;
   private Connection otherProcess;
-  private Subscription published;
 
   @BeforeEach
   void connectServerInstance() {
@@ -94,8 +95,13 @@ class SubtitleEventBridgeIT {
             .build();
     nats.start();
     otherProcess = server.connect();
-    published = otherProcess.subscribe(SUBTITLE_EVENTS);
-    awaitReceiving();
+    var probed = playbackStartedBeforeItsExtraction();
+    NatsTraffic.publishUntil(
+        otherProcess,
+        SUBTITLE_EVENTS,
+        extractionFinished(UUID.randomUUID(), probed.mediaFileId()).toByteArray(),
+        () -> toldPlaybackSessions.contains(probed.playbackSessionId()));
+    toldPlaybackSessions.clear();
   }
 
   @AfterEach
@@ -106,98 +112,47 @@ class SubtitleEventBridgeIT {
 
   @Test
   @DisplayName(
-      "Should publish the media file when its subtitle extraction finishes on this server instance")
-  void shouldPublishTheMediaFileWhenItsSubtitleExtractionFinishesOnThisServerInstance()
+      "Should leave the playback session untold when its extraction's message is this instance's"
+          + " own")
+  void shouldLeaveThePlaybackSessionUntoldWhenItsExtractionsMessageIsThisInstancesOwn()
       throws InterruptedException {
-    var mediaFileId = UUID.randomUUID();
-
-    bridge.onSubtitleExtractionFinished(new SubtitleExtractionFinishedEvent(mediaFileId));
-
-    assertThat(nextPublishedByThisInstance())
-        .isEqualTo(extractionFinished(serverInstance.id(), mediaFileId));
-  }
-
-  @Test
-  @DisplayName(
-      "Should tell the playback session when its media file's extraction finishes on another"
-          + " server instance")
-  void shouldTellThePlaybackSessionWhenItsMediaFilesExtractionFinishesOnAnotherServerInstance() {
-    var started = playbackStartedBeforeItsExtraction();
-
-    otherProcess.publish(
-        SUBTITLE_EVENTS,
-        extractionFinished(UUID.randomUUID(), started.mediaFileId()).toByteArray());
-
-    await()
-        .atMost(BOUND)
-        .untilAsserted(
-            () -> assertThat(toldPlaybackSessions()).contains(started.playbackSessionId()));
-  }
-
-  @Test
-  @DisplayName(
-      "Should leave the playback session untold when the finished extraction's message is this"
-          + " instance's own")
-  void shouldLeaveThePlaybackSessionUntoldWhenTheFinishedExtractionsMessageIsThisInstancesOwn() {
     var own = playbackStartedBeforeItsExtraction();
     var later = playbackStartedBeforeItsExtraction();
+    var published = NatsTraffic.listen(otherProcess, SUBTITLE_EVENTS, SubtitleEvent.parser());
+    bridge.onSubtitleExtractionFinished(new SubtitleExtractionFinishedEvent(own.mediaFileId()));
+    // NATS sends this instance its own message before the other process's later one.
+    published.through(extractionFinished(serverInstance.id(), own.mediaFileId()));
 
-    otherProcess.publish(
-        SUBTITLE_EVENTS, extractionFinished(serverInstance.id(), own.mediaFileId()).toByteArray());
     otherProcess.publish(
         SUBTITLE_EVENTS, extractionFinished(UUID.randomUUID(), later.mediaFileId()).toByteArray());
 
-    await()
-        .atMost(BOUND)
-        .untilAsserted(
-            () -> assertThat(toldPlaybackSessions()).contains(later.playbackSessionId()));
-    assertThat(toldPlaybackSessions()).doesNotContain(own.playbackSessionId());
+    assertThat(toldThrough(later.playbackSessionId())).containsExactly(later.playbackSessionId());
   }
 
   @Test
   @DisplayName(
-      "Should skip the event and keep receiving when another instance publishes a kind of event"
-          + " this instance does not know")
-  void shouldSkipTheEventAndKeepReceivingWhenAnotherInstancePublishesAnUnknownKindOfEvent() {
-    var started = playbackStartedBeforeItsExtraction();
-    var newerKind =
-        UnknownFieldSet.newBuilder()
-            .addField(
-                99,
-                UnknownFieldSet.Field.newBuilder()
-                    .addLengthDelimited(ByteString.copyFromUtf8(started.mediaFileId().toString()))
-                    .build())
-            .build();
+      "Should tell only the next extraction's playback session when another instance publishes a"
+          + " kind of event this instance does not know before it")
+  void shouldTellOnlyTheNextExtractionsPlaybackSessionWhenAnUnknownKindOfEventComesBeforeIt()
+      throws InterruptedException {
+    var unknownKind = playbackStartedBeforeItsExtraction();
+    var known = playbackStartedBeforeItsExtraction();
+    var otherInstanceId = UUID.randomUUID();
 
     otherProcess.publish(
         SUBTITLE_EVENTS,
         SubtitleEvent.newBuilder()
-            .setServerInstanceId(UUID.randomUUID().toString())
-            .setUnknownFields(newerKind)
+            .setServerInstanceId(otherInstanceId.toString())
+            .setUnknownFields(
+                NatsTraffic.newerKindCarrying(
+                    extractionFinished(otherInstanceId, unknownKind.mediaFileId())
+                        .getSubtitleExtractionFinished()))
             .build()
             .toByteArray());
     otherProcess.publish(
-        SUBTITLE_EVENTS,
-        extractionFinished(UUID.randomUUID(), started.mediaFileId()).toByteArray());
+        SUBTITLE_EVENTS, extractionFinished(otherInstanceId, known.mediaFileId()).toByteArray());
 
-    await()
-        .atMost(BOUND)
-        .untilAsserted(
-            () -> assertThat(toldPlaybackSessions()).containsOnlyOnce(started.playbackSessionId()));
-  }
-
-  // The client connects and subscribes on threads of its own, so the test publishes until a
-  // playback session is told.
-  private void awaitReceiving() {
-    var probed = playbackStartedBeforeItsExtraction();
-    var probe = extractionFinished(UUID.randomUUID(), probed.mediaFileId()).toByteArray();
-    await()
-        .atMost(CONNECT_BOUND)
-        .until(
-            () -> {
-              otherProcess.publish(SUBTITLE_EVENTS, probe);
-              return toldPlaybackSessions().contains(probed.playbackSessionId());
-            });
+    assertThat(toldThrough(known.playbackSessionId())).containsExactly(known.playbackSessionId());
   }
 
   private StartedPlayback playbackStartedBeforeItsExtraction() {
@@ -212,31 +167,16 @@ class SubtitleEventBridgeIT {
     return storedExtractions.getOrDefault(mediaFileId, StreamSessionSubtitles.none());
   }
 
-  private List<UUID> toldPlaybackSessions() {
-    return notices.getEventsOfType(PlaybackSubtitleExtractionFinishedEvent.class).stream()
-        .map(PlaybackSubtitleExtractionFinishedEvent::playbackSessionId)
-        .toList();
-  }
-
-  private SubtitleEvent nextPublishedByThisInstance() throws InterruptedException {
-    for (var message = published.nextMessage(BOUND);
-        message != null;
-        message = published.nextMessage(BOUND)) {
-      var event = parse(message.getData());
-      if (serverInstance.isSelf(event.getServerInstanceId())) {
-        return event;
-      }
+  private List<UUID> toldThrough(UUID expected) throws InterruptedException {
+    var told = new ArrayList<UUID>();
+    var deadline = System.nanoTime() + NatsTraffic.BOUND.toNanos();
+    while (told.isEmpty() || !told.getLast().equals(expected)) {
+      var next = toldPlaybackSessions.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+      assertThat(next).as("%s told within %s", expected, NatsTraffic.BOUND).isNotNull();
+      told.add(next);
     }
 
-    throw new AssertionError("This instance published no subtitle event within " + BOUND);
-  }
-
-  private static SubtitleEvent parse(byte[] data) {
-    try {
-      return SubtitleEvent.parseFrom(data);
-    } catch (InvalidProtocolBufferException e) {
-      throw new AssertionError("A subtitle event that does not parse", e);
-    }
+    return told;
   }
 
   private static SubtitleEvent extractionFinished(UUID serverInstanceId, UUID mediaFileId) {

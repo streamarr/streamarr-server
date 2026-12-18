@@ -95,7 +95,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
         ... on FailedPlaybackFormatAttempt { streamSessionId error { __typename } }
       }
       """;
-  private static final String CAPABILITIES =
+  static final String CAPABILITIES =
       """
       {video: [{codecFamily: H264, codecProfiles: [{profile: H264_HIGH, maxLevel: 41}], \
       maxBitDepth: 8, maxWidth: 1920, maxHeight: 1080, maxFrameRate: 60, compatibleBases: [SDR], \
@@ -701,7 +701,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     return socket;
   }
 
-  private static String subscription(String playbackId) {
+  static String subscription(String playbackId) {
     return """
         subscription {
           playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
