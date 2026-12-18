@@ -3075,7 +3075,6 @@ class SegmentDeliveryCoordinatorTest {
   void
       shouldKeepAnotherStreamSessionsLeftVariantWhenNoWorkerRefusedTheEncodeAtItsMaximumAndThePlayerFirstRequestsTheEncodesInitializationSegment()
           throws Exception {
-    rebuildRig(10, new MutexFactory<>());
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
     var recoveringId = startedLadderSession().getSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
