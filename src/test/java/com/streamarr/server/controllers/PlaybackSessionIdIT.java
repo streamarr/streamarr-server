@@ -205,6 +205,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     var destroyedWithoutPs = destroy(graphQl(), withoutPs);
 
     assertThat(List.of(createdWithoutPs, createdWithPs))
+        .hasSize(2)
         .allSatisfy(
             created -> {
               assertThat(created.path("errors").isMissingNode()).as("%s", created).isTrue();

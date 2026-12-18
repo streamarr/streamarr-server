@@ -88,6 +88,7 @@ class PlaylistStreamUrlTest {
             service.generateSubtitlePlaylist(session, TOKEN));
 
     assertThat(playlists)
+        .hasSize(3)
         .allSatisfy(
             playlist ->
                 assertThat(urisOf(playlist))
