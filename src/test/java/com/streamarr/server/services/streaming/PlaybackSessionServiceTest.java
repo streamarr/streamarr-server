@@ -6239,6 +6239,11 @@ class PlaybackSessionServiceTest {
     }
 
     @Override
+    public void startAgain(StreamSession session) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
     public void destroySession(UUID id) {
       sessions.remove(id);
       if (afterNextDestroy != null) {

@@ -37,6 +37,7 @@ import com.streamarr.server.domain.subtitle.SubtitleFont;
 import com.streamarr.server.domain.subtitle.SubtitleFontFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
+import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -53,6 +54,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.DirectPlayMetrics;
 import com.streamarr.server.services.streaming.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.FileBackedStoredSegment;
+import com.streamarr.server.services.streaming.MissingStreamSessions;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
@@ -83,6 +85,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -151,6 +154,7 @@ class StreamControllerTest {
   private StreamController controller;
   private SimpleMeterRegistry meterRegistry;
   private DirectPlayMetrics directPlayMetrics;
+  private final StartsOfMissingSessions missingStreamSessions = new StartsOfMissingSessions();
   private StreamingRig rig;
 
   @TempDir private Path mediaRoot;
@@ -187,7 +191,8 @@ class StreamControllerTest {
             directPlaySources(),
             directPlayMetrics,
             subtitleSegments(),
-            new SubtitleLayerFiles(streamingService, layerFileStore));
+            new SubtitleLayerFiles(streamingService, layerFileStore),
+            missingStreamSessions);
     mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
   }
 
@@ -529,6 +534,42 @@ class StreamControllerTest {
     mockMvc
         .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
         .andExpect(status().isServiceUnavailable());
+  }
+
+  @Test
+  @DisplayName(
+      "Should hand the URL's signed decisions to the restart when a stream request arrives")
+  void shouldHandTheUrlsSignedDecisionsToTheRestartWhenAStreamRequestArrives() throws Exception {
+    missingStreamSessions.lackEverySession();
+
+    mockMvc.perform(
+        get("/api/stream/{sessionId}/{signedDecisions}/multivariant.m3u8", SESSION_ID, "a.b.c"));
+
+    assertThat(missingStreamSessions.signedDecisions()).containsExactly("a.b.c");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "multivariant.m3u8",
+        "720p/segment0.m4s",
+        "subtitles/0/original",
+        "fonts/3",
+        "source.mp4"
+      })
+  @DisplayName("Should answer an empty 503 when the missing stream session cannot start yet")
+  void shouldAnswerAnEmpty503WhenTheMissingStreamSessionCannotStartYet(String path)
+      throws Exception {
+    missingStreamSessions.startLater();
+
+    var result =
+        mockMvc
+            .perform(get(STREAM_SESSION + "/" + path, SESSION_ID))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(ANSWERED_BY_THE_CONTROLLER)
+            .andReturn();
+
+    assertThat(result.getResponse().getContentLength()).isZero();
   }
 
   @Test
@@ -1798,7 +1839,8 @@ class StreamControllerTest {
                 directPlaySources(),
                 directPlayMetrics,
                 subtitleSegments(),
-                new SubtitleLayerFiles(streamingService, layerFileStore)))
+                new SubtitleLayerFiles(streamingService, layerFileStore),
+                missingStreamSessions))
         .build();
   }
 
@@ -1891,6 +1933,41 @@ class StreamControllerTest {
     @Override
     public void deleteSession(UUID sessionId) {
       store.deleteSession(sessionId);
+    }
+  }
+
+  // Once told, it lacks every stream session and reads each request's signed decisions. A process
+  // that cannot start one yet throws as it does.
+  private static final class StartsOfMissingSessions implements MissingStreamSessions {
+
+    private final List<String> signedDecisions = new CopyOnWriteArrayList<>();
+    private volatile boolean missing;
+    private volatile boolean startsLater;
+
+    @Override
+    public void startIfMissing(
+        UUID streamSessionId, Supplier<String> signedDecisions, AuthenticatedIdentity identity) {
+      if (!missing) {
+        return;
+      }
+
+      this.signedDecisions.add(signedDecisions.get());
+      if (startsLater) {
+        throw new StreamSessionStartsLaterException();
+      }
+    }
+
+    void lackEverySession() {
+      missing = true;
+    }
+
+    void startLater() {
+      missing = true;
+      startsLater = true;
+    }
+
+    List<String> signedDecisions() {
+      return List.copyOf(signedDecisions);
     }
   }
 }

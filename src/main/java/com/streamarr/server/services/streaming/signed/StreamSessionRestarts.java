@@ -1,0 +1,151 @@
+package com.streamarr.server.services.streaming.signed;
+
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.streaming.EncoderInventory.Scope;
+import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
+import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.MissingStreamSessions;
+import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
+import com.streamarr.server.services.streaming.PlaybackProbeService;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.SubtitleRenditionSource;
+import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import java.time.Clock;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+/**
+ * Starts a stream session again from the signed decisions in its stream URL when this process holds
+ * neither it nor its playback session, as after a restart (ADR 0119). One request starts it, and
+ * every other request for it waits as a held segment request (ADR 0019).
+ */
+@Service
+@RequiredArgsConstructor
+public class StreamSessionRestarts implements MissingStreamSessions {
+
+  // The wake that a request waiting for the start holds, beside its stream session's variants.
+  private static final String STARTING = "starting";
+
+  @NonNull private final SignedDecisionsService signedDecisionsService;
+  @NonNull private final StreamingService streamingService;
+  @NonNull private final PlaybackSessionService playbackSessions;
+  @NonNull private final PlaybackAuthorityGate authorityGate;
+  @NonNull private final MediaFileRepository mediaFiles;
+  @NonNull private final PlaybackProbeService probes;
+  @NonNull private final SubtitleRenditionSource subtitleRenditions;
+  @NonNull private final TranscodeExecutor transcodeExecutor;
+  @NonNull private final HeldSegmentRequests heldRequests;
+  @NonNull private final StreamingProperties properties;
+  @NonNull private final Clock clock;
+
+  private final ConcurrentHashMap<UUID, Object> starting = new ConcurrentHashMap<>();
+
+  /**
+   * Holds the stream session on return unless its signed decisions or live authority refuse it.
+   * Throws {@link AuthorizationUnavailableException} without PostgreSQL and {@link
+   * StreamSessionStartsLaterException} before a worker session opens.
+   */
+  @Override
+  public void startIfMissing(
+      @NonNull UUID streamSessionId,
+      @NonNull Supplier<String> signedDecisions,
+      @NonNull AuthenticatedIdentity identity) {
+    while (streamingService.findSession(streamSessionId).isEmpty()) {
+      var start = new Object();
+      if (starting.putIfAbsent(streamSessionId, start) == null) {
+        startAsTheOnlyRequest(streamSessionId, signedDecisions.get(), identity, start);
+        return;
+      }
+
+      awaitTheStart(streamSessionId);
+    }
+  }
+
+  private void startAsTheOnlyRequest(
+      UUID streamSessionId, String signedDecisions, AuthenticatedIdentity identity, Object start) {
+    try {
+      startAgain(streamSessionId, signedDecisions, identity);
+    } finally {
+      starting.remove(streamSessionId, start);
+      heldRequests.wakeSession(streamSessionId);
+    }
+  }
+
+  // Takes the wake before it looks, so a start that ends meanwhile still wakes it.
+  private void awaitTheStart(UUID streamSessionId) {
+    try (var wake = heldRequests.nextWake(streamSessionId, STARTING)) {
+      if (starting.containsKey(streamSessionId)) {
+        wake.await();
+      }
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+      throw new StreamSessionStartsLaterException();
+    }
+  }
+
+  // Signed decisions that do not verify end the request before any PostgreSQL query (ADR 0018).
+  private void startAgain(
+      UUID streamSessionId, String signedDecisions, AuthenticatedIdentity identity) {
+    if (!(signedDecisionsService.verify(signedDecisions, streamSessionId, identity)
+        instanceof SignedDecisionsVerification.Verified(var decisions))) {
+      return;
+    }
+
+    if (!allowed(identity) || playbackSessions.holds(decisions.playbackSessionId())) {
+      return;
+    }
+
+    if (decisions.delivery() instanceof SignedDecisions.Hls && !transcodeExecutor.isHealthy()) {
+      throw new StreamSessionStartsLaterException();
+    }
+
+    var mediaFile = mediaFiles.findById(decisions.mediaFileId());
+    if (mediaFile.isEmpty()) {
+      return;
+    }
+
+    if (!(probes.read(mediaFile.get().getId()) instanceof Outcome.Accepted(var probe))) {
+      return;
+    }
+
+    StreamSessionReplay.of(decisions, storedSource(mediaFile.get(), probe, identity))
+        .ifPresent(
+            session -> {
+              session.keepSignedDecisions(() -> signedDecisions);
+              streamingService.startAgain(session);
+            });
+  }
+
+  private StreamSessionReplay.StoredSource storedSource(
+      MediaFile mediaFile, MediaProbe probe, AuthenticatedIdentity identity) {
+    return StreamSessionReplay.StoredSource.builder()
+        .authority(identity.playbackAuthority())
+        .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))
+        .probe(probe)
+        .subtitles(sessionProbe -> subtitleRenditions.subtitlesOf(mediaFile, sessionProbe))
+        .verifiedEncoders(decision -> transcodeExecutor.encoders(Scope.VERIFIED, decision))
+        .targetSegmentDuration(properties.targetSegmentDuration())
+        .now(clock.instant())
+        .build();
+  }
+
+  private boolean allowed(AuthenticatedIdentity identity) {
+    return switch (authorityGate.decide(identity, identity.playbackAuthority())) {
+      case ALLOWED -> true;
+      case DENIED -> false;
+      case UNAVAILABLE -> throw new AuthorizationUnavailableException();
+    };
+  }
+}

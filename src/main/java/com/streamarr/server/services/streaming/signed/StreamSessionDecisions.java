@@ -65,7 +65,7 @@ final class StreamSessionDecisions {
         .delivery(deliveryOf(session, properties));
   }
 
-  private static SignedDecisions.Source sourceOf(SourceFileSnapshot snapshot) {
+  static SignedDecisions.Source sourceOf(SourceFileSnapshot snapshot) {
     var modifiedAt = snapshot.modifiedAt();
     return new SignedDecisions.Source(
         snapshot.size(), modifiedAt.getEpochSecond(), modifiedAt.getNano());

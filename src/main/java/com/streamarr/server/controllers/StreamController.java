@@ -5,10 +5,12 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
+import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.streaming.DirectPlayMetrics;
 import com.streamarr.server.services.streaming.DirectPlaySource;
 import com.streamarr.server.services.streaming.DirectPlaySourceService;
+import com.streamarr.server.services.streaming.MissingStreamSessions;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -25,6 +27,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -50,6 +53,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.servlet.HandlerMapping;
 
 @RestController
 @RequestMapping("/api/stream/{sessionId}/{signedDecisions}")
@@ -83,6 +87,7 @@ public class StreamController {
   private final DirectPlayMetrics directPlayMetrics;
   private final SubtitleSegments subtitleSegments;
   private final SubtitleLayerFiles subtitleLayerFiles;
+  private final MissingStreamSessions missingStreamSessions;
 
   @GetMapping("/multivariant.m3u8")
   @ApiResponse(responseCode = "200")
@@ -708,11 +713,26 @@ public class StreamController {
     return authorizationService.currentTokenValue();
   }
 
-  /** A playback token is worth exactly the one stream session it was minted for. */
+  /**
+   * A playback token is worth exactly the one stream session it was minted for. A stream session
+   * that the process lacks starts again from the URL's signed decisions (ADR 0119).
+   */
   private void requireTokenBoundTo(UUID sessionId) {
-    if (!sessionId.equals(authorizationService.currentIdentity().streamSessionId())) {
+    var identity = authorizationService.currentIdentity();
+    if (!sessionId.equals(identity.streamSessionId())) {
       throw new AccessDeniedException("Playback token is not valid for this stream session.");
     }
+
+    missingStreamSessions.startIfMissing(sessionId, StreamController::signedDecisions, identity);
+  }
+
+  // Every handler maps below the class's path, which always names the signed decisions.
+  @SuppressWarnings("unchecked")
+  private static String signedDecisions() {
+    var variables =
+        (Map<String, String>)
+            currentRequest().getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+    return variables.get("signedDecisions");
   }
 
   private Optional<StreamSession> findSession(UUID sessionId) {
@@ -736,8 +756,11 @@ public class StreamController {
     return ResponseEntity.badRequest().build();
   }
 
-  @ExceptionHandler(AuthorizationUnavailableException.class)
-  public ResponseEntity<Void> handleAuthorizationUnavailable() {
+  @ExceptionHandler({
+    AuthorizationUnavailableException.class,
+    StreamSessionStartsLaterException.class
+  })
+  public ResponseEntity<Void> handleUnavailable() {
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
   }
 

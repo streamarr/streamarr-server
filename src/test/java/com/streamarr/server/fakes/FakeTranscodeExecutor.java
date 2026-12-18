@@ -1034,5 +1034,9 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     startedTargets.clear();
     refusedCopyStarts.clear();
     refusedEncodeStarts.clear();
+    encodersByTarget.clear();
+    softwareEncodersByTarget.clear();
+    encodableVideoCodecFamiliesByTarget.clear();
+    healthy = true;
   }
 }

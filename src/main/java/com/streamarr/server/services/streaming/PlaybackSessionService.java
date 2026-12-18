@@ -200,6 +200,14 @@ public class PlaybackSessionService implements AutoCloseable {
     authorityGate.requireAllowed(identity, identity.playbackAuthority());
   }
 
+  /**
+   * Whether this process holds the playback session until it closes, also after its playback
+   * failed. A held playback session decides what plays, so no stream session of it starts again.
+   */
+  public boolean holds(@NonNull UUID playbackSessionId) {
+    return sessions.containsKey(playbackSessionId);
+  }
+
   public Optional<PlaybackSessionSnapshot> access(@NonNull PlaybackSessionRequest request) {
     return accessibleSession(request.playbackSessionId(), request.identity())
         .flatMap(PlaybackSession::snapshot);

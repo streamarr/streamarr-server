@@ -739,7 +739,8 @@ class RemotePlaybackIT {
                 directPlayMetrics),
             directPlayMetrics,
             new SubtitleSegments(subtitleDocuments, properties),
-            new SubtitleLayerFiles(streamingService, subtitleDocuments));
+            new SubtitleLayerFiles(streamingService, subtitleDocuments),
+            (_, _, _) -> {});
     return new PlaybackRig(controller, session);
   }
 

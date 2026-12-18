@@ -64,6 +64,11 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   @Override
+  public void startAgain(StreamSession session) {
+    registry.save(session);
+  }
+
+  @Override
   public void destroySession(UUID sessionId) {
     registry.removeById(sessionId);
     destroyedIds.add(sessionId);

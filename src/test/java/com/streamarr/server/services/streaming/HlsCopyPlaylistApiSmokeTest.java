@@ -244,7 +244,8 @@ class HlsCopyPlaylistApiSmokeTest {
                         directPlayMetrics),
                     directPlayMetrics,
                     new SubtitleSegments(subtitleDocuments, properties),
-                    new SubtitleLayerFiles(streamingService, subtitleDocuments)))
+                    new SubtitleLayerFiles(streamingService, subtitleDocuments),
+                    (_, _, _) -> {}))
             .build();
   }
 

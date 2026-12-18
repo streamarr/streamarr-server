@@ -25,6 +25,13 @@ public interface StreamingService {
   }
 
   /**
+   * Holds a stream session that this process rebuilt from its signed decisions (ADR 0119). It
+   * starts no job attempt: a segment request starts its variant at that segment, as after a
+   * relocation.
+   */
+  void startAgain(StreamSession session);
+
+  /**
    * Empty when the stream session is missing or live playback authority denies it; throws {@link
    * AuthorizationUnavailableException} when no authority decision could be made.
    */
