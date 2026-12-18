@@ -31,8 +31,8 @@ import lombok.NonNull;
 
 /**
  * Writes a playback decision into its protobuf message and reads it back. A decision read back
- * holds every value that the decision shows. Its Dolby Vision facts beyond the declared profile,
- * level and base-layer compatibility, the enhancement layer and the observed RPU read as unknown.
+ * holds every value that GraphQL shows. Other Dolby Vision facts read as unknown, except the
+ * configuration record's base-layer, enhancement-layer and RPU flags, which read as false.
  */
 public final class PlaybackDecisionMessages {
 
