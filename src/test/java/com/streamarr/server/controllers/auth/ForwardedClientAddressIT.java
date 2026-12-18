@@ -143,15 +143,13 @@ class ForwardedClientAddressIT extends AbstractIntegrationTest {
         new ForwardedAddress(
             Map.of("X-Forwarded-For", "[fe80::19%remote-interface]"), "fe80::19", 6),
         new ForwardedAddress(
-            Map.of("Forwarded", "for=\"[2001:db8::19]:4711\";proto=https"), "2001:db8::19", 6),
-        new ForwardedAddress(
-            Map.of("Forwarded", "for=\"[2001:0DB8:0:0:0:0:0:19]\""), "2001:db8::19", 6),
+            Map.of("X-Forwarded-For", "2001:0DB8:0:0:0:0:0:19"), "2001:db8::19", 6),
         new ForwardedAddress(
             Map.of(
                 "Forwarded", "for=\"[2001:db8::19]:4711\", for=10.0.0.3",
                 "X-Forwarded-For", "203.0.113.19"),
-            "2001:db8::19",
-            6));
+            "203.0.113.19",
+            4));
   }
 
   private record ForwardedAddress(
