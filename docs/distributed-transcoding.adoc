@@ -548,7 +548,8 @@ To run the worker with a read-only root filesystem, see <<_read_only_root_filesy
 == Stopping the server
 
 The server stops within about 10 s of SIGTERM.
-Compose and the example Kubernetes manifest give it 15 s.
+Compose gives it 15 s.
+The Helm chart gives each server pod 20 s: the 5 s `preStop` wait, then the same 15 s.
 
 . The server interrupts the metrics publish in flight, and its last publish gets at most 1 s.
 No metrics publish reads the database.

@@ -31,7 +31,7 @@ spec:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
       # The preStop sleep, then the server's own stop time, which Compose's stop_grace_period sets.
-      terminationGracePeriodSeconds: 50
+      terminationGracePeriodSeconds: 20
       containers:
         - name: server
           image: {{ .Values.server.image }}
