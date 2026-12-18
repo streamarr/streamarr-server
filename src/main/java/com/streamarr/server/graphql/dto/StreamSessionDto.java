@@ -1,7 +1,8 @@
 package com.streamarr.server.graphql.dto;
 
-import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.services.streaming.StreamSessionDetails;
 import java.util.List;
+import java.util.function.Supplier;
 import lombok.Builder;
 
 /**
@@ -10,8 +11,10 @@ import lombok.Builder;
  */
 public sealed interface StreamSessionDto {
 
-  /** The stream session itself, for a field that the server reads only when a client selects it. */
-  StreamSession session();
+  /**
+   * Reads the replacement subtitle tracks, which the server reads only when a client selects them.
+   */
+  Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> replacementSubtitleTrackReader();
 
   /**
    * {@code mediaEndSeconds} is null while nothing shows that the media ends before its playlist.
@@ -27,7 +30,7 @@ public sealed interface StreamSessionDto {
       List<SubtitleTrack> subtitleTracks,
       List<PgsTrack> pgsTracks,
       List<ReplacementAudioTrack> replacementAudioTracks,
-      StreamSession session,
+      Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> replacementSubtitleTrackReader,
       List<Font> fonts,
       Double mediaEndSeconds,
       Double startPositionSeconds,
@@ -61,7 +64,7 @@ public sealed interface StreamSessionDto {
       List<AudioTrack> audioTracks,
       List<SubtitleTrack> subtitleTracks,
       List<PgsTrack> pgsTracks,
-      StreamSession session,
+      Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> replacementSubtitleTrackReader,
       List<Font> fonts)
       implements StreamSessionDto {
 

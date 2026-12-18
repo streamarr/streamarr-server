@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionFixture.playbackTokenGrantFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Named.named;
@@ -605,7 +606,7 @@ class SignedDecisionsServiceTest {
       var identity = identityFor(session.getAuthority());
       var playbackToken =
           new PlaybackTokenIssuer(config.jwtEncoder(keys), authTokenProperties(), Clock.systemUTC())
-              .issue(identity, session, Duration.ofHours(1))
+              .issue(identity, playbackTokenGrantFor(session).build())
               .value();
 
       assertThat(

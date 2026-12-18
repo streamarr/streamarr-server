@@ -1,0 +1,71 @@
+package com.streamarr.server.services.streaming;
+
+import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.VideoQuality;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+import lombok.Builder;
+import lombok.NonNull;
+
+/**
+ * A playback session as its viewer reads it, with no playback token, so that a server instance that
+ * does not hold the playback session can show it too.
+ */
+@Builder
+public record PlaybackSessionDetails(
+    @NonNull UUID id,
+    int formatAttemptCount,
+    int maximumFormatAttempts,
+    @NonNull VideoQuality requestedChoice,
+    @NonNull VideoQuality playbackChoice,
+    @NonNull Optional<PlaybackFormatChange> formatChange,
+    @NonNull List<VideoQuality> offeredChoices,
+    @NonNull List<ImageSubtitleTrack> imageSubtitleTracks,
+    @NonNull FormatAttempt currentFormatAttempt,
+    @NonNull List<PlaybackDecision> decisions,
+    @NonNull Optional<SwitchedTrack> trackSwitchFailure) {
+
+  /** {@code signedDecisions} signs the decisions of the snapshot's ready stream session. */
+  public static PlaybackSessionDetails of(
+      @NonNull PlaybackSessionSnapshot snapshot,
+      @NonNull Function<StreamSession, String> signedDecisions) {
+    return builder()
+        .id(snapshot.playbackSessionId())
+        .formatAttemptCount(snapshot.formatAttemptCount())
+        .maximumFormatAttempts(snapshot.maximumFormatAttempts())
+        .requestedChoice(snapshot.requestedChoice())
+        .playbackChoice(snapshot.playbackChoice())
+        .formatChange(snapshot.formatChange())
+        .offeredChoices(snapshot.offeredChoices())
+        .imageSubtitleTracks(snapshot.imageSubtitleTracks())
+        .currentFormatAttempt(
+            switch (snapshot.currentFormatAttempt()) {
+              case PlaybackFormatAttempt.Pending(var streamSessionId) ->
+                  new FormatAttempt.Pending(streamSessionId);
+              case PlaybackFormatAttempt.Ready(var session) ->
+                  new FormatAttempt.Ready(
+                      StreamSessionDetails.of(
+                          session,
+                          signedDecisions.apply(session),
+                          snapshot.chosenAudioTrackPosition()));
+              case PlaybackFormatAttempt.Failed(var streamSessionId, var reason) ->
+                  new FormatAttempt.Failed(streamSessionId, reason);
+            })
+        .decisions(snapshot.decisions())
+        .trackSwitchFailure(snapshot.trackSwitchFailure())
+        .build();
+  }
+
+  public sealed interface FormatAttempt {
+
+    record Pending(@NonNull UUID streamSessionId) implements FormatAttempt {}
+
+    record Ready(@NonNull StreamSessionDetails streamSession) implements FormatAttempt {}
+
+    record Failed(@NonNull UUID streamSessionId, @NonNull PlaybackSessionFailure reason)
+        implements FormatAttempt {}
+  }
+}

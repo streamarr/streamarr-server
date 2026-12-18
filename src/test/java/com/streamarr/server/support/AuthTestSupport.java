@@ -1,5 +1,6 @@
 package com.streamarr.server.support;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.playbackTokenGrantFor;
 import static com.streamarr.server.jooq.generated.tables.ServerBootstrap.SERVER_BOOTSTRAP;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 
@@ -304,7 +305,7 @@ public class AuthTestSupport {
             .authority(authenticatedIdentity.playbackAuthority())
             .build();
     return playbackTokenIssuer
-        .issue(authenticatedIdentity, ownedSession, Duration.ofHours(1))
+        .issue(authenticatedIdentity, playbackTokenGrantFor(ownedSession).build())
         .value();
   }
 

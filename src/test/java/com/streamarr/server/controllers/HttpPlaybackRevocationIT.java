@@ -2,6 +2,7 @@ package com.streamarr.server.controllers;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.playbackTokenGrantFor;
 import static com.streamarr.server.support.StreamPaths.STREAM_SESSION;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -27,7 +28,6 @@ import com.streamarr.server.support.AuthTestSupport;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -185,7 +185,7 @@ class HttpPlaybackRevocationIT extends AbstractIntegrationTest {
     streamSession = session.authority(authenticatedIdentity.playbackAuthority()).build();
     runtimeRegistry.save(streamSession);
     return playbackTokenIssuer
-        .issue(authenticatedIdentity, streamSession, Duration.ofHours(1))
+        .issue(authenticatedIdentity, playbackTokenGrantFor(streamSession).build())
         .value();
   }
 

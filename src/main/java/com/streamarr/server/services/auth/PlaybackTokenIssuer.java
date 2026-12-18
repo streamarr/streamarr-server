@@ -1,11 +1,9 @@
 package com.streamarr.server.services.auth;
 
-import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.properties.AuthTokenProperties;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -29,8 +27,7 @@ public class PlaybackTokenIssuer {
   private final AuthTokenProperties properties;
   private final Clock clock;
 
-  public AccessToken issue(
-      AuthenticatedIdentity identity, StreamSession streamSession, Duration validity) {
+  public AccessToken issue(AuthenticatedIdentity identity, PlaybackTokenGrant grant) {
     if (identity.profileId() == null) {
       throw new ProfileRequiredException();
     }
@@ -38,12 +35,12 @@ public class PlaybackTokenIssuer {
     // This is the only place playback capability is minted, so ownership is enforced here
     // rather than trusted to callers: an unowned session must never become a playable token,
     // and returns the same error as a missing session to conceal its existence.
-    if (!streamSession.isOwnedBy(identity.profileId())) {
-      throw new SessionNotFoundException(streamSession.getSessionId());
+    if (!grant.ownerProfileId().equals(identity.profileId())) {
+      throw new SessionNotFoundException(grant.streamSessionId());
     }
 
     var now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
-    var expiresAt = now.plus(validity);
+    var expiresAt = now.plus(grant.validity());
 
     var claims =
         JwtClaimsSet.builder()
@@ -59,7 +56,7 @@ public class PlaybackTokenIssuer {
             .claim(TokenClaims.HOUSEHOLD_ROLE, identity.householdRole().name())
             .claim(TokenClaims.CONTEXT_HOUSEHOLD_ID, identity.contextHouseholdId().toString())
             .claim(TokenClaims.PROFILE_ID, identity.profileId().toString())
-            .claim(TokenClaims.STREAM_SESSION_ID, streamSession.getSessionId().toString())
+            .claim(TokenClaims.STREAM_SESSION_ID, grant.streamSessionId().toString())
             .build();
 
     var jwt =

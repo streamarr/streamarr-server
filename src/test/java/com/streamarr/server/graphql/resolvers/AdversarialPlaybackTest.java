@@ -56,6 +56,7 @@ import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfigu
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
+import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
 import com.streamarr.server.services.watchprogress.WatchStatusService;
 import com.streamarr.server.support.security.WithProfileContext;
@@ -90,6 +91,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(
     classes = {
       StreamingResolver.class,
+      PlaybackSessionDtos.class,
       SubscriptionPayloads.class,
       StreamarrDataFetcherExceptionHandler.class,
       AdversarialPlaybackTest.TestConfig.class,
@@ -106,6 +108,8 @@ class AdversarialPlaybackTest {
   @MockitoBean UserAccountRepository accounts;
   @MockitoBean PlaybackTokenIssuer tokens;
   @MockitoBean SignedDecisionsService signedDecisions;
+  @MockitoBean ReplacementSubtitleTracks replacementSubtitleTracks;
+  @MockitoBean PreferredSubtitleTrack preferredSubtitleTrack;
   @MockitoBean SessionProgressService progress;
   @MockitoBean WatchStatusService watched;
 
