@@ -132,10 +132,11 @@ public class NatsMessaging implements SmartLifecycle {
     }
 
     // The client subscribes again by itself after a reconnect; a start after stop opens a new
-    // connection. Holds the same lock as subscribe.
+    // connection. Checks the current attempt under subscribe's lock, so a stale attempt never
+    // replaces the connection a later attempt opened its receivers on.
     private void openSubscriptions(Connection connected) {
       synchronized (NatsMessaging.this) {
-        if (connected == subscribedConnection) {
+        if (current.get() != this || connected == subscribedConnection) {
           return;
         }
 
