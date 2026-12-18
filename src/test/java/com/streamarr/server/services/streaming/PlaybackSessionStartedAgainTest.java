@@ -100,7 +100,7 @@ class PlaybackSessionStartedAgainTest {
     var attemptsReadAtTheChange = new ArrayList<Optional<PlaybackFormatAttempt>>();
     events.whilePublishing(
         event -> {
-          if (event instanceof PlaybackSessionChangedEvent(var id, var _)) {
+          if (event instanceof PlaybackSessionChangedEvent(var id, _)) {
             attemptsReadAtTheChange.add(
                 service.activity(id).map(PlaybackSessionActivity::currentFormatAttempt));
           }
