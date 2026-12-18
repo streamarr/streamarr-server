@@ -31,6 +31,7 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.library.KeyframePacketScanRequests;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.PostgresLockTestSupport;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
@@ -339,6 +340,7 @@ class ServerShutdownIT extends AbstractIntegrationTest {
   private static LoopbackProbeWorker connectedWorker(ConfigurableApplicationContext server)
       throws Exception {
     return LoopbackProbeWorker.builder()
+        .sessions(server.getBean(WorkerSessions.class))
         .port(server.getBean(WorkerSessionServer.class).port())
         .probeVersion(ProbeVersion.CURRENT)
         .availableSlots(1)
