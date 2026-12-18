@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import com.streamarr.library.v1.LibraryAdded;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.properties.NatsProperties;
 import io.nats.client.Connection;
@@ -168,7 +169,6 @@ class NatsMessagingIT {
     var reconnects = reconnects(messaging);
     messaging.start();
     try (var otherProcess = nats.connect()) {
-      // The client runs the reconnect actions before it opens the receivers for a connection.
       awaitReceiving(otherProcess, received);
 
       assertThat(reconnects).isEmpty();
@@ -215,6 +215,37 @@ class NatsMessagingIT {
         nats.release();
 
         assertThat(reconnects.poll(CONNECT_BOUND.toMillis(), TimeUnit.MILLISECONDS)).isNotNull();
+      } finally {
+        messaging.stop();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should receive messages when a reconnect action runs after a failed first connection")
+  void shouldReceiveMessagesWhenAReconnectActionRunsAfterAFailedFirstConnection()
+      throws InterruptedException {
+    try (var nats = ProxiedNatsServer.start()) {
+      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+      var received = receiving(messaging);
+      var receivingDuringAction = new LinkedBlockingQueue<Boolean>();
+      try (var otherProcess = nats.server().connect()) {
+        var probe = libraryAdded().toByteArray();
+        messaging.whenReconnected(
+            () -> {
+              NatsTraffic.publishUntil(
+                  otherProcess, LIBRARY_EVENTS, probe, () -> !received.isEmpty());
+              receivingDuringAction.add(true);
+            });
+        nats.resetEachConnection();
+        messaging.start();
+        await().atMost(BOUND).until(() -> nats.server().clientConnections().everOpened() >= 3);
+
+        nats.release();
+
+        assertThat(receivingDuringAction.poll(CONNECT_BOUND.toMillis(), TimeUnit.MILLISECONDS))
+            .isNotNull();
       } finally {
         messaging.stop();
       }

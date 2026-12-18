@@ -61,8 +61,8 @@ public class NatsMessaging implements SmartLifecycle {
   }
 
   /**
-   * Runs the action each time the client restores a lost connection or opens one after a failed
-   * attempt, because this instance may have missed messages meanwhile.
+   * Runs the action after each reconnect, once the receivers subscribe again, because this instance
+   * may have missed messages meanwhile. A first connection after a failed attempt is a reconnect.
    */
   public void whenReconnected(@NonNull Runnable action) {
     reconnectActions.add(action);
@@ -134,12 +134,14 @@ public class NatsMessaging implements SmartLifecycle {
       }
 
       log.info("NATS connection event: {}.", event);
-      if (event == Events.RECONNECTED) {
-        reconnectActions.forEach(Runnable::run);
-      }
-
       if (event == Events.CONNECTED || event == Events.RECONNECTED) {
         openSubscriptions(eventConnection);
+      }
+
+      // The client reports RESUBSCRIBED last in each reconnect, after it subscribes again, and one
+      // thread runs its callbacks in order, so receivers that RECONNECTED opened are open too.
+      if (event == Events.RESUBSCRIBED) {
+        reconnectActions.forEach(Runnable::run);
       }
     }
 
