@@ -612,9 +612,8 @@ type SwitchPlaybackAudioTrackPayload {
 union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | StreamSessionReplacedError | AudioRenditionNotFoundError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
 
 """
-The input's streamSessionId is not the playback session's current stream session, because another stream
-session replaced it. The switch changes nothing. The payload also holds the playback session, whose current
-format attempt names the stream session that plays now.
+The input's streamSessionId differs from the current format attempt's stream session ID. The switch changes
+nothing. The payload includes the current playback session.
 """
 type StreamSessionReplacedError implements InputMutationError & MutationError {
     message: String!
