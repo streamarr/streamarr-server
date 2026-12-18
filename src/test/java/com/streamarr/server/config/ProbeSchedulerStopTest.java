@@ -32,21 +32,19 @@ class ProbeSchedulerStopTest {
   }
 
   @Test
-  @DisplayName("Should start the probe scheduler when the context starts it before it ran")
-  void shouldStartTheProbeSchedulerWhenTheContextStartsItBeforeItRan() {
-    probeSchedulerStop.start();
+  @DisplayName("Should report the probe scheduler running when the starter started it")
+  void shouldReportTheProbeSchedulerRunningWhenTheStarterStartedIt() {
+    scheduler.start();
 
     assertThat(probeSchedulerStop.isRunning()).isTrue();
   }
 
-  // A stopped db-scheduler has shut its executors down, so starting it again would throw.
   @Test
-  @DisplayName("Should leave the probe scheduler stopped when the context starts it after its stop")
-  void shouldLeaveTheProbeSchedulerStoppedWhenTheContextStartsItAfterItsStop() {
-    probeSchedulerStop.start();
-    probeSchedulerStop.stop();
+  @DisplayName("Should report the probe scheduler stopped when its stop ran")
+  void shouldReportTheProbeSchedulerStoppedWhenItsStopRan() {
+    scheduler.start();
 
-    probeSchedulerStop.start();
+    probeSchedulerStop.stop();
 
     assertThat(probeSchedulerStop.isRunning()).isFalse();
   }

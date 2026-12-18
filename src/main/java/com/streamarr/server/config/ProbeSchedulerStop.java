@@ -16,11 +16,7 @@ public final class ProbeSchedulerStop implements SmartLifecycle {
 
   @Override
   public void start() {
-    if (scheduler.getSchedulerState().isStarted()) {
-      return;
-    }
-
-    scheduler.start();
+    // The db-scheduler starter starts the probe scheduler.
   }
 
   @Override
