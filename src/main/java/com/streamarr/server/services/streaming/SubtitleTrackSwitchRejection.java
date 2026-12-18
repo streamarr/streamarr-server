@@ -8,6 +8,12 @@ public sealed interface SubtitleTrackSwitchRejection {
   record PlaybackSessionClosed() implements SubtitleTrackSwitchRejection {}
 
   /**
+   * The switch named a stream session that no longer plays, so {@code playbackSession} is current.
+   */
+  record StreamSessionReplaced(@NonNull PlaybackSessionSnapshot playbackSession)
+      implements SubtitleTrackSwitchRejection {}
+
+  /**
    * The media file holds no image track at the chosen position, and its stored subtitle extraction
    * no text track there. The old stream session goes on, or a new one without the track plays when
    * the old one encoded.

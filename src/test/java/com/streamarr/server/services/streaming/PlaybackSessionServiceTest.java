@@ -4179,9 +4179,10 @@ class PlaybackSessionServiceTest {
     var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
     var first = accepted(service.switchAudioTrack(audioSwitch(directPlay, command, 1)));
 
-    var second = accepted(service.switchAudioTrack(audioSwitch(directPlay, command, 0)));
+    var second = service.switchAudioTrack(audioSwitch(directPlay, command, 0));
 
-    assertThat(second).isEqualTo(first);
+    assertThat(second)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionReplaced(first)));
     assertThat(streams.createdCommands).hasSize(2);
   }
 

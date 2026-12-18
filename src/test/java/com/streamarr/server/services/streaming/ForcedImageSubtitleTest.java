@@ -1650,15 +1650,16 @@ class ForcedImageSubtitleTest {
 
   @Test
   @DisplayName(
-      "Should keep the current stream session when the audio change names one that no longer"
-          + " plays")
-  void shouldKeepTheCurrentStreamSessionWhenTheAudioChangeNamesOneThatNoLongerPlays() {
+      "Should refuse the audio change with the current playback session when it names a replaced"
+          + " stream session")
+  void shouldRefuseTheAudioChangeWithTheCurrentPlaybackSessionWhenItNamesAReplacedStreamSession() {
     var copy = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
     var french = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
 
-    var late = accepted(playback.switchAudioTrack(changingAudioTo(copy, ENGLISH_AUDIO)));
+    var late = rejectionOf(playback.switchAudioTrack(changingAudioTo(copy, ENGLISH_AUDIO)));
 
-    assertThat(late.currentFormatAttempt()).isEqualTo(french.currentFormatAttempt());
+    assertThat(late).isEqualTo(new AudioTrackSwitchRejection.StreamSessionReplaced(french));
+    assertThat(current(french).chosenAudioTrackPosition()).hasValue(FRENCH_AUDIO);
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
   }
 
@@ -1734,11 +1735,11 @@ class ForcedImageSubtitleTest {
         () -> competing.set(accepted(playback.switchAudioTrack(request)));
 
     var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
-    var stale = accepted(playback.switchAudioTrack(request));
+    var stale = rejectionOf(playback.switchAudioTrack(request));
 
     assertThat(competing.get().currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
     assertThat(readySession(french).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
-    assertThat(stale.currentFormatAttempt()).isEqualTo(french.currentFormatAttempt());
+    assertThat(stale).isEqualTo(new AudioTrackSwitchRejection.StreamSessionReplaced(french));
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
   }
 
@@ -1782,7 +1783,7 @@ class ForcedImageSubtitleTest {
     var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
     var other = identityFor(defaultPlaybackAuthorityBuilder().build());
 
-    accepted(
+    rejectionOf(
         playback.switchAudioTrack(
             audioChange(french)
                 .streamSessionId(UUID.randomUUID())

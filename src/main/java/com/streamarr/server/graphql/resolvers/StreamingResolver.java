@@ -56,6 +56,7 @@ import com.streamarr.server.services.auth.AccessToken;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.authorization.AuthorizationService;
+import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.AudioTrackSwitchRejection;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection;
@@ -309,6 +310,15 @@ public class StreamingResolver {
                     : new SwitchPlaybackAudioTrackCommand.Rendition(selection.renditionName()))
             .position(toPosition(input.positionSeconds()));
     var outcome = playbackSessions.switchAudioTrack(command.build());
+    if (outcome instanceof Outcome.Rejected(var rejections)
+        && rejections.getFirst()
+            instanceof AudioTrackSwitchRejection.StreamSessionReplaced replaced) {
+      return MutationPayloads.errorBeside(
+          toPlaybackDto(replaced.playbackSession()),
+          audioTrackSwitchError(replaced),
+          SwitchPlaybackAudioTrackPayload::new);
+    }
+
     return MutationPayloads.payload(
         outcome.map(this::toPlaybackDto),
         this::audioTrackSwitchError,
@@ -318,6 +328,9 @@ public class StreamingResolver {
   private MutationError audioTrackSwitchError(AudioTrackSwitchRejection rejection) {
     return switch (rejection) {
       case AudioTrackSwitchRejection.PlaybackSessionClosed() -> closedError();
+      case AudioTrackSwitchRejection.StreamSessionReplaced _ ->
+          streamSessionReplaced(
+              "Playback changed before this audio choice arrived. Choose the audio track again.");
       case AudioTrackSwitchRejection.AudioRenditionNotFound() ->
           new PlaybackSessionError.AudioRenditionNotFoundError(
               "This audio rendition is unavailable. Choose another audio track.",
@@ -368,6 +381,15 @@ public class StreamingResolver {
                 .subtitleTrackPosition(subtitleTrackPositionOf(input.subtitleTrackPosition()))
                 .position(toPosition(input.positionSeconds()))
                 .build());
+    if (outcome instanceof Outcome.Rejected(var rejections)
+        && rejections.getFirst()
+            instanceof SubtitleTrackSwitchRejection.StreamSessionReplaced replaced) {
+      return MutationPayloads.errorBeside(
+          toPlaybackDto(replaced.playbackSession()),
+          subtitleTrackSwitchError(replaced),
+          SwitchPlaybackSubtitleTrackPayload::new);
+    }
+
     return MutationPayloads.payload(
         outcome.map(this::toPlaybackDto),
         this::subtitleTrackSwitchError,
@@ -382,6 +404,12 @@ public class StreamingResolver {
     return OptionalInt.of(position);
   }
 
+  private static PlaybackSessionError.StreamSessionReplacedError streamSessionReplaced(
+      String message) {
+    return new PlaybackSessionError.StreamSessionReplacedError(
+        message, InputPath.of(STREAM_SESSION_ID));
+  }
+
   private static PlaybackSessionError.SubtitleTrackNotExtractedError subtitleTrackNotExtracted() {
     return new PlaybackSessionError.SubtitleTrackNotExtractedError(
         "This subtitle track isn't available. Choose another subtitle track.",
@@ -391,6 +419,9 @@ public class StreamingResolver {
   private MutationError subtitleTrackSwitchError(SubtitleTrackSwitchRejection rejection) {
     return switch (rejection) {
       case SubtitleTrackSwitchRejection.PlaybackSessionClosed() -> closedError();
+      case SubtitleTrackSwitchRejection.StreamSessionReplaced _ ->
+          streamSessionReplaced(
+              "Playback changed before this subtitle choice arrived. Choose the subtitle track again.");
       case SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted() -> subtitleTrackNotExtracted();
       case SubtitleTrackSwitchRejection.StreamSessionFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(SUBTITLE_TRACK_SWITCH_FAILED);

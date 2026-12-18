@@ -12,8 +12,8 @@ import java.util.function.Supplier;
 
 /**
  * Builds the ADR 0026 payload envelope from a service {@link Outcome}: an accepted outcome yields
- * the result and an empty {@code userErrors}; a rejected outcome yields an empty result and one
- * error per rejection. The invariant (result ⇔ no blocking errors) lives here once.
+ * the result and an empty {@code userErrors}; a rejected outcome yields one error per rejection and
+ * an empty result, or the current result when the rejection carries it ({@link #errorBeside}).
  */
 public final class MutationPayloads {
 
@@ -37,5 +37,11 @@ public final class MutationPayloads {
   public static <T, E extends MutationError, P> P inputError(
       E error, BiFunction<Optional<T>, List<E>, P> envelope) {
     return envelope.apply(Optional.empty(), List.of(error));
+  }
+
+  /** A rejection that names a result already in a newer state returns that state beside it. */
+  public static <T, E extends MutationError, P> P errorBeside(
+      T current, E error, BiFunction<Optional<T>, List<E>, P> envelope) {
+    return envelope.apply(Optional.of(current), List.of(error));
   }
 }

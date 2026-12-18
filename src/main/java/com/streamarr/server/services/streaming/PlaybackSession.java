@@ -397,7 +397,8 @@ class PlaybackSession {
    * The viewer's switch to the subtitle track {@code track} while {@code streamSessionId} plays. It
    * changes nothing while another switch starts beside the current stream session.
    */
-  TrackSwitch switchSubtitleTrack(UUID streamSessionId, ChosenTrack.Subtitle track) {
+  Outcome<TrackSwitch, SubtitleTrackSwitchRejection> switchSubtitleTrack(
+      UUID streamSessionId, ChosenTrack.Subtitle track) {
     return locked(() -> reserveSubtitleTrackSwitch(streamSessionId, track));
   }
 
@@ -1307,19 +1308,37 @@ class PlaybackSession {
   }
 
   // One replacement at a time: a switch that finds another one starting changes nothing.
-  private TrackSwitch reserveSubtitleTrackSwitch(UUID streamSessionId, ChosenTrack.Subtitle track) {
+  private Outcome<TrackSwitch, SubtitleTrackSwitchRejection> reserveSubtitleTrackSwitch(
+      UUID streamSessionId, ChosenTrack.Subtitle track) {
+    var replacing = playbackReplacing(streamSessionId);
+    if (replacing.isPresent()) {
+      return Outcome.rejected(
+          new SubtitleTrackSwitchRejection.StreamSessionReplaced(replacing.get()));
+    }
+
     if (trackSwitches.beside().isPresent()
         || !isCurrentAttempt(streamSessionId)
         || !(current instanceof PlaybackFormatAttempt.Ready(var session))) {
-      return new TrackSwitch.Unchanged();
+      return Outcome.accepted(new TrackSwitch.Unchanged());
     }
 
     if (plays(session, track.choice())) {
       viewerChoices = viewerChoices.withSubtitleTrack(track.choice());
-      return new TrackSwitch.Unchanged();
+      return Outcome.accepted(new TrackSwitch.Unchanged());
     }
 
-    return reserveTrackSwitch(session, track);
+    return Outcome.accepted(reserveTrackSwitch(session, track));
+  }
+
+  // A switch that names a replaced stream session is refused, or the client would take the answer
+  // for success and lose the viewer's choice. Playback that closed or failed answers as it is.
+  private Optional<PlaybackSessionSnapshot> playbackReplacing(UUID streamSessionId) {
+    if (current instanceof PlaybackFormatAttempt.Failed
+        || current.streamSessionId().equals(streamSessionId)) {
+      return Optional.empty();
+    }
+
+    return snapshotWhileOpen();
   }
 
   // An encode holds a transcode slot that its replacement, an encode too, needs. A worker with one
@@ -1472,6 +1491,11 @@ class PlaybackSession {
       UUID streamSessionId,
       SwitchPlaybackAudioTrackCommand.Selection selection,
       Duration position) {
+    var replacing = playbackReplacing(streamSessionId);
+    if (replacing.isPresent()) {
+      return Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionReplaced(replacing.get()));
+    }
+
     if (trackSwitches.beside().isPresent()
         || !isCurrentAttempt(streamSessionId)
         || !(current instanceof PlaybackFormatAttempt.Ready(var session))) {
