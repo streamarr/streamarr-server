@@ -29,6 +29,7 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
 import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
@@ -49,9 +50,13 @@ import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.ExecutionThreads;
+import com.streamarr.server.support.HeldDatabaseRead;
+import com.streamarr.server.support.ScheduledExecutionRow;
 import com.streamarr.server.support.StoppedInstanceExecution;
 import com.streamarr.server.support.UnstartedSchedulerConfiguration;
 import io.micrometer.core.instrument.Counter;
@@ -59,6 +64,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.search.Search;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -107,6 +113,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   private static final Duration COMPLETION_WAIT = Duration.ofSeconds(30);
+  // The stop interrupts a running extraction after this wait.
+  private static final Duration SHUTDOWN_WAIT = Duration.ofMillis(200);
   private static final String CUE = "1\n00:00:01,000 --> 00:00:02,000\nA line\n";
 
   @Autowired private SchedulerOverridesFactory overridesFactory;
@@ -124,6 +132,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   @Autowired private ApplicationEventPublisher events;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private SubtitleDocumentStore documents;
+  @Autowired private PersistedProbeReader probes;
   @Autowired private JdbcTemplate jdbcTemplate;
 
   @TempDir private Path folder;
@@ -368,6 +377,38 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
     awaitCompletions(1);
     assertThat(extractionThreads.started()).containsExactly(SYSTEM_WORK, SYSTEM_WORK);
+  }
+
+  @Test
+  @DisplayName(
+      "Should release the extraction without a failure when the scheduler shuts down while the"
+          + " extraction's first read waits for the database")
+  void shouldReleaseTheExtractionWithoutAFailureWhenTheSchedulerShutsDownWhileItsFirstReadWaits()
+      throws Exception {
+    var file = probedFile();
+    var held = new HeldDatabaseRead();
+    var properties = UnstartedSchedulerConfiguration.schedulerProperties(environment);
+    properties.setShutdownMaxWait(SHUTDOWN_WAIT);
+    scheduler =
+        schedulerBuilder(Clock.systemUTC())
+            .schedulerProperties(properties)
+            .execution(
+                execution.toBuilder()
+                    .extractor(extractor)
+                    .inputs(inputsWhoseFirstReadIsHeld(held))
+                    .build())
+            .eventPublisher(_ -> {})
+            .build();
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+    scheduler.start();
+    try {
+      held.awaitHeld(COMPLETION_WAIT);
+    } finally {
+      BoundedTask.runWithin(COMPLETION_WAIT, scheduler::stop);
+    }
+
+    ScheduledExecutionRow.onlyRowOf(jdbcTemplate, SubtitleExtractionScheduledTasks.TABLE_NAME)
+        .assertClaimableWithoutAFailureAt(Instant.now());
   }
 
   @Test
@@ -776,6 +817,15 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   // The fake worker of the other tests writes no document, so a request after each removal would
   // drop the stored extraction and extract again.
+  private SubtitleExtractionInputsReader inputsWhoseFirstReadIsHeld(HeldDatabaseRead held) {
+    return new SubtitleExtractionInputsReader(probes, FileSystems.getDefault()) {
+      @Override
+      public Optional<SubtitleExtractionInputs> inputsOf(UUID mediaFileId, String filepathUri) {
+        throw held.failureAtTheInterrupt();
+      }
+    };
+  }
+
   private SubtitleExtractionScheduler newScheduler(Clock clock) {
     return schedulerBuilder(clock).eventPublisher(_ -> {}).build();
   }

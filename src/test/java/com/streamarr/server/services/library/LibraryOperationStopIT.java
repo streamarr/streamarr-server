@@ -19,12 +19,15 @@ import com.streamarr.server.domain.ExternalIdentifier;
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryBackend;
+import com.streamarr.server.domain.LibraryOperation;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.fakes.FakeLibraryOperationRepository;
+import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
@@ -33,14 +36,18 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.HeldDatabaseRead;
 import com.streamarr.server.support.LibraryOperationDriver;
 import com.streamarr.server.support.LibraryOperationSchedulerStarter;
+import com.streamarr.server.support.ScheduledExecutionRow;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -236,10 +243,56 @@ class LibraryOperationStopIT extends AbstractScanningIntegrationTest {
     assertThat(storedLibraryOperations()).isZero();
   }
 
+  @Test
+  @DisplayName(
+      "Should release the scan without a failure and keep the library SCANNING when the scheduler"
+          + " shuts down while the scan's first read waits for the database")
+  void shouldReleaseTheScanWithoutAFailureAndKeepTheLibraryScanningWhenTheSchedulerShutsDown()
+      throws Exception {
+    var library = saveMovieLibrary(LibraryStatus.HEALTHY);
+    var held = new HeldDatabaseRead();
+
+    contextScheduler.stop();
+    try {
+      libraryOperationService.startLibraryScan(authTestSupport.identityOf(admin), library.getId());
+      var scheduler =
+          LibraryOperationSchedulerStarter.fromContext(applicationContext).toBuilder()
+              .execution(executionWhoseFirstReadIsHeld(held))
+              .build()
+              .start(new AbstractSchedulerListener() {});
+      try {
+        held.awaitHeld(BOUND);
+      } finally {
+        BoundedTask.runWithin(BOUND, scheduler::stop);
+      }
+
+      ScheduledExecutionRow.onlyRowOf(jdbcTemplate, LibraryOperationScheduler.TABLE_NAME)
+          .assertClaimableWithoutAFailureAt(Instant.now());
+      assertThat(libraryStatus(library)).isEqualTo(LibraryStatus.SCANNING);
+      assertThat(storedLibraryOperations()).isOne();
+    } finally {
+      jdbcTemplate.update("DELETE FROM " + LibraryOperationScheduler.TABLE_NAME);
+      contextScheduler.start();
+    }
+  }
+
   // Every admitted task waits for its held answer, so no task reports and the limit stays at its
   // initial value: exactly that many tasks are admitted when the stop arrives.
   private static int initialAdmissionLimit() {
     return AdaptiveAdmission.learnedLimit().getLimit();
+  }
+
+  // The execution fails at its first read, so it reaches none of its other collaborators.
+  private static LibraryOperationExecution executionWhoseFirstReadIsHeld(HeldDatabaseRead held) {
+    return LibraryOperationExecution.builder()
+        .libraryOperations(
+            new FakeLibraryOperationRepository(new FakeLibraryRepository()) {
+              @Override
+              public Optional<LibraryOperation> findLibraryOperation(UUID libraryOperationId) {
+                throw held.failureAtTheInterrupt();
+              }
+            })
+        .build();
   }
 
   private Library saveMovieLibrary(LibraryStatus status) {

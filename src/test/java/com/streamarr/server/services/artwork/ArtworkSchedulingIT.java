@@ -50,9 +50,12 @@ import com.streamarr.server.services.concurrency.CpuPermits;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
 import com.streamarr.server.support.ArtworkSchedulerStarter;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.HeldDatabaseRead;
+import com.streamarr.server.support.ScheduledExecutionRow;
 import com.streamarr.server.support.StoppedInstanceExecution;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -62,6 +65,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -296,15 +300,7 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
   void shouldKeepTheRequestAndRetryAfterABackoffWhenAnAttemptFailsUnexpectedly() throws Exception {
     requestMovieArtwork(ImageRefreshMode.PRESERVE, POSTER);
     var unreadable = new DataAccessResourceFailureException("database unavailable");
-    var failingSteps =
-        ArtworkStepsRunner.builder()
-            .requests(new UnreadableRequests(requests, unreadable))
-            .itemResults(itemResults)
-            .imageService(imageService)
-            .imageDownloader(imageDownloader)
-            .cpuPermits(cpuPermits)
-            .clock(Clock.systemUTC())
-            .build();
+    var failingSteps = stepsReadingRequestsFrom(new UnreadableRequests(requests, () -> unreadable));
     var completed = new CompletableFuture<ExecutionComplete>();
 
     startPrimaryScheduler(
@@ -314,6 +310,34 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
     assertThat(requests.findRequest(movie())).isPresent();
     assertThat(consecutiveFailures()).isOne();
     assertThat(retryDelay()).isEqualTo(FIRST_RETRY_DELAY);
+  }
+
+  @ParameterizedTest
+  @EnumSource(ArtworkPriority.class)
+  @DisplayName(
+      "Should release the steps without a failure when their scheduler shuts down while the steps'"
+          + " first read waits for the database")
+  void shouldReleaseTheStepsWithoutAFailureWhenTheirSchedulerShutsDownWhileTheirFirstReadWaits(
+      ArtworkPriority priority) throws Exception {
+    requestArtwork(priority);
+    var held = new HeldDatabaseRead();
+    var heldSteps =
+        stepsReadingRequestsFrom(new UnreadableRequests(requests, held::failureAtTheInterrupt));
+    var scheduler =
+        startScheduler(
+            ArtworkSchedulerStarter.fromContext(applicationContext).toBuilder()
+                .stepsRunner(heldSteps)
+                .build(),
+            priority,
+            new AbstractSchedulerListener() {});
+    try {
+      held.awaitHeld(BOUND);
+    } finally {
+      BoundedTask.runWithin(BOUND, scheduler::stop);
+    }
+
+    ScheduledExecutionRow.onlyRowOf(jdbcTemplate, tableOf(priority))
+        .assertClaimableWithoutAFailureAt(Instant.now());
   }
 
   @Test
@@ -386,9 +410,27 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
 
   private ArtworkScheduler startPrimaryScheduler(
       ArtworkSchedulerStarter starter, AbstractSchedulerListener listener) {
-    var scheduler = starter.start(ArtworkPriority.PRIMARY, listener);
+    return startScheduler(starter, ArtworkPriority.PRIMARY, listener);
+  }
+
+  private ArtworkScheduler startScheduler(
+      ArtworkSchedulerStarter starter,
+      ArtworkPriority priority,
+      AbstractSchedulerListener listener) {
+    var scheduler = starter.start(priority, listener);
     startedSchedulers.add(scheduler);
     return scheduler;
+  }
+
+  private ArtworkStepsRunner stepsReadingRequestsFrom(ArtworkRequestRepository requests) {
+    return ArtworkStepsRunner.builder()
+        .requests(requests)
+        .itemResults(itemResults)
+        .imageService(imageService)
+        .imageDownloader(imageDownloader)
+        .cpuPermits(cpuPermits)
+        .clock(Clock.systemUTC())
+        .build();
   }
 
   private ArtworkSchedulerStarter.ArtworkSchedulerStarterBuilder primaryScheduler() {
@@ -442,6 +484,13 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
               .table(BACKGROUND_TABLE)
               .instance(TaskInstanceId.of("background-artwork-steps", instanceId))
               .build();
+    };
+  }
+
+  private static String tableOf(ArtworkPriority priority) {
+    return switch (priority) {
+      case PRIMARY -> PRIMARY_TABLE;
+      case BACKGROUND -> BACKGROUND_TABLE;
     };
   }
 
@@ -509,8 +558,9 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
     };
   }
 
-  /** Fails every read of a pending request, as a database outage would. */
-  private record UnreadableRequests(ArtworkRequestRepository delegate, RuntimeException failure)
+  /** Fails every read of a pending request with the failure that {@code failure} returns. */
+  private record UnreadableRequests(
+      ArtworkRequestRepository delegate, Supplier<RuntimeException> failure)
       implements ArtworkRequestRepository {
 
     @Override
@@ -520,7 +570,7 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
 
     @Override
     public Optional<StoredArtworkRequest> findRequest(ArtworkTarget target) {
-      throw failure;
+      throw failure.get();
     }
 
     @Override
