@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
 
+import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -11,6 +12,8 @@ import com.streamarr.server.exceptions.ProbeWorkersBusyException;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.VirtualTimeSleeper;
+import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.ReportingLibraryWatcher;
 import com.streamarr.server.properties.LibraryWatcherProperties;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -37,6 +40,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 @Tag("IntegrationTest")
 @DisplayName("Probe quiet periods under controlled time")
@@ -44,12 +49,21 @@ import org.springframework.test.annotation.DirtiesContext;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest {
 
+  private static final NatsServerContainer NATS = NatsServerContainer.dedicated();
+
   @Autowired private VirtualTimeSleeper quietPeriodSleeper;
   @Autowired private FileStabilityChecker fileStabilityChecker;
   @Autowired private LibraryWatcherProperties watcherProperties;
   @Autowired private MutableClock clock;
   @Autowired private ProbeTaskRequests probeTaskRequests;
   @Autowired private ProbeSchedulingProperties probeScheduling;
+  @Autowired private SchedulerClient schedulerClient;
+
+  @DynamicPropertySource
+  static void connectToNats(DynamicPropertyRegistry registry) {
+    NATS.start();
+    registry.add("nats.url", NATS::url);
+  }
 
   @Test
   @DisplayName("Should spend no quiet period when a batch of unchanged files is probed")
@@ -254,6 +268,25 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
 
     assertThat(quietPeriodSleeper.totalSlept().minus(waitedBefore))
         .isEqualTo(Duration.ofSeconds(watcherProperties.stabilizationPeriodSeconds()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should record the probe request without a quiet period when the library watcher reports an"
+          + " unchanged file")
+  void shouldRecordTheProbeRequestWithoutAQuietPeriodWhenTheLibraryWatcherReportsAnUnchangedFile()
+      throws Exception {
+    var request = createUnchangedFiles(1).getFirst();
+    var waitedBefore = quietPeriodSleeper.totalSlept();
+
+    try (var watcher = ReportingLibraryWatcher.connect(NATS)) {
+      watcher.reportChanged(libraryId(), FilepathCodec.decode(request.filepathUri()));
+      watcher.awaitHandled();
+    }
+
+    assertThat(schedulerClient.getScheduledExecution(instanceOf(request)))
+        .hasValueSatisfying(execution -> assertThat(execution.getData()).isEqualTo(request));
+    assertThat(quietPeriodSleeper.totalSlept().minus(waitedBefore)).isZero();
   }
 
   private static AbstractSchedulerListener recordingCompletions(Set<String> completed) {

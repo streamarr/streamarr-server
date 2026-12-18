@@ -5,8 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import com.google.protobuf.ByteString;
 import com.streamarr.library.v1.LibraryAdded;
 import com.streamarr.library.v1.LibraryEvent;
+import com.streamarr.librarywatcher.v1.LibraryFolder;
+import com.streamarr.librarywatcher.v1.LibraryListReply;
+import com.streamarr.librarywatcher.v1.LibraryListRequest;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
@@ -18,6 +22,7 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -29,6 +34,7 @@ class NatsMessagingIT {
   private static final Duration BOUND = Duration.ofSeconds(5);
   private static final Duration CONNECT_BOUND = Duration.ofSeconds(30);
   private static final String LIBRARY_EVENTS = "streamarr.library.events";
+  private static final String LIBRARY_LIST = "streamarr.library.list";
 
   @Test
   @DisplayName("Should receive messages when its first connection to NATS fails")
@@ -343,6 +349,57 @@ class NatsMessagingIT {
     } finally {
       messaging.stop();
     }
+  }
+
+  @Test
+  @DisplayName("Should answer each request once when two server instances answer the subject")
+  void shouldAnswerEachRequestOnceWhenTwoServerInstancesAnswerTheSubject() throws Exception {
+    try (var nats = NatsServerContainer.dedicated()) {
+      nats.start();
+      var answers = new AtomicInteger();
+      var reply =
+          LibraryListReply.newBuilder()
+              .addLibraries(
+                  LibraryFolder.newBuilder()
+                      .setLibraryId(UUID.randomUUID().toString())
+                      .setFolder(ByteString.copyFromUtf8("/media/movies")))
+              .build();
+      var first = answering(nats, answers, reply);
+      var second = answering(nats, answers, reply);
+      try (var otherProcess = nats.connect()) {
+        await().atMost(CONNECT_BOUND).until(() -> nats.clientSubscriptions() >= 2);
+
+        for (var request = 0; request < 10; request++) {
+          assertThat(requestLibraryList(otherProcess)).isEqualTo(reply);
+        }
+
+        assertThat(answers).hasValue(10);
+      } finally {
+        first.stop();
+        second.stop();
+      }
+    }
+  }
+
+  private static NatsMessaging answering(
+      NatsServerContainer nats, AtomicInteger answers, LibraryListReply reply) {
+    var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+    messaging.respond(
+        NatsSubject.LIBRARY_LIST,
+        _ -> {
+          answers.incrementAndGet();
+          return reply;
+        });
+    messaging.start();
+    return messaging;
+  }
+
+  private static LibraryListReply requestLibraryList(Connection otherProcess) throws Exception {
+    var answer =
+        otherProcess
+            .request(LIBRARY_LIST, LibraryListRequest.getDefaultInstance().toByteArray())
+            .get(BOUND.toMillis(), TimeUnit.MILLISECONDS);
+    return LibraryListReply.parseFrom(answer.getData());
   }
 
   // The held handshakes must reach the server before the client's two-second connect timeout.

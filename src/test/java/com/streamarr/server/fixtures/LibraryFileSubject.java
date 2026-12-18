@@ -17,7 +17,8 @@ public final class LibraryFileSubject {
     return "streamarr.library.files." + libraryId + "." + pathHash(path);
   }
 
-  private static String pathHash(byte[] path) {
+  /** The lowercase hexadecimal SHA-256 digest of the path's bytes. */
+  public static String pathHash(byte[] path) {
     try {
       return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(path));
     } catch (NoSuchAlgorithmException e) {

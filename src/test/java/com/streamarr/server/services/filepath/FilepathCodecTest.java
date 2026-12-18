@@ -313,6 +313,59 @@ class FilepathCodecTest {
   }
 
   @Test
+  @DisplayName("Should name the encoded path when decoding path bytes that are not UTF-8")
+  void shouldNameTheEncodedPathWhenDecodingPathBytesThatAreNotUtf8() {
+    var pathBytes = "/media/caf\u00e9.mkv".getBytes(StandardCharsets.ISO_8859_1);
+
+    var path = FilepathCodec.decodePathBytes(pathBytes);
+
+    assertThat(FilepathCodec.encode(path)).isEqualTo("file:///media/caf%E9.mkv");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/media/movie.mkv",
+        "/media/100% Legit + Bonus #1?.mkv",
+        "/media/Caf\u00e9 Meridian (2006)/Caf\u00e9 Meridian (2006).mkv",
+        "/media/~tilde_under-score.mkv",
+        "/"
+      })
+  @DisplayName("Should give back the same bytes when path bytes roundtrip through a filepath URI")
+  void shouldGiveBackTheSameBytesWhenPathBytesRoundtripThroughAFilepathUri(String path) {
+    var pathBytes = path.getBytes(StandardCharsets.UTF_8);
+
+    var filepathUri = FilepathCodec.encode(FilepathCodec.decodePathBytes(pathBytes));
+
+    assertThat(FilepathCodec.pathBytesOf(filepathUri)).isEqualTo(pathBytes);
+  }
+
+  @Test
+  @DisplayName("Should give the raw bytes when the filepath URI holds bytes that are not UTF-8")
+  void shouldGiveTheRawBytesWhenTheFilepathUriHoldsBytesThatAreNotUtf8() {
+    assertThat(FilepathCodec.pathBytesOf("file:///media/caf%E9.mkv"))
+        .isEqualTo("/media/caf\u00e9.mkv".getBytes(StandardCharsets.ISO_8859_1));
+  }
+
+  @Test
+  @DisplayName(
+      "Should give the folder's bytes without a trailing separator when the URI names a folder")
+  void shouldGiveTheFoldersBytesWithoutATrailingSeparatorWhenTheUriNamesAFolder() {
+    assertThat(FilepathCodec.pathBytesOf("file:///media/movies/"))
+        .isEqualTo("/media/movies".getBytes(StandardCharsets.US_ASCII));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "media/movie.mkv", "/media/\u0000.mkv"})
+  @DisplayName("Should reject path bytes when they name no absolute path")
+  void shouldRejectPathBytesWhenTheyNameNoAbsolutePath(String path) {
+    var pathBytes = path.getBytes(StandardCharsets.UTF_8);
+
+    assertThatThrownBy(() -> FilepathCodec.decodePathBytes(pathBytes))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   @DisplayName("Should roundtrip percent, plus, and hash characters when using filepath URI")
   void shouldRoundtripPercentPlusAndHashCharactersWhenUsingFilepathUri() {
     var filename = "100% Legit + Bonus #1.mkv";

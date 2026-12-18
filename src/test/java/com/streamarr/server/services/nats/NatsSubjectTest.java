@@ -19,17 +19,16 @@ class NatsSubjectTest {
     var patterns =
         Arrays.stream(NatsSubject.class.getFields())
             .filter(field -> Modifier.isStatic(field.getModifiers()))
-            .filter(field -> field.getType() == NatsSubject.class)
             .map(NatsSubjectTest::subject)
-            .map(NatsSubject::name)
+            .map(Object::toString)
             .toList();
 
     assertThat(patterns).isNotEmpty().doesNotHaveDuplicates();
   }
 
-  private static NatsSubject<?> subject(Field field) {
+  private static Object subject(Field field) {
     try {
-      return (NatsSubject<?>) field.get(null);
+      return field.get(null);
     } catch (IllegalAccessException e) {
       throw new AssertionError("Could not read the subject " + field.getName(), e);
     }

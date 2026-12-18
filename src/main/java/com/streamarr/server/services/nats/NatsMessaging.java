@@ -2,17 +2,25 @@ package com.streamarr.server.services.nats;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
+import com.google.protobuf.Parser;
 import com.streamarr.server.properties.NatsProperties;
 import io.nats.client.Connection;
 import io.nats.client.ConnectionListener;
+import io.nats.client.JetStreamApiException;
+import io.nats.client.JetStreamManagement;
 import io.nats.client.Nats;
 import io.nats.client.Options;
+import io.nats.client.api.ConsumerConfiguration;
+import io.nats.client.api.RetentionPolicy;
+import io.nats.client.api.StreamConfiguration;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
@@ -28,8 +36,12 @@ import org.springframework.stereotype.Component;
 @ConditionalOnNats
 public class NatsMessaging implements SmartLifecycle {
 
+  // The queue group of every request subject and the durable consumer of every work queue.
+  static final String SERVER_INSTANCES = "streamarr-server";
+  private static final int STREAM_NAME_IN_USE = 10058;
+
   private final String url;
-  private final List<Receiver<?>> receivers = new ArrayList<>();
+  private final List<Registration> registrations = new ArrayList<>();
   private final List<Runnable> reconnectActions = new CopyOnWriteArrayList<>();
   private final AtomicReference<Attempt> current = new AtomicReference<>();
   private Connection subscribedConnection;
@@ -59,7 +71,25 @@ public class NatsMessaging implements SmartLifecycle {
    */
   public synchronized <T extends Message> void subscribe(
       @NonNull NatsSubject<T> subject, @NonNull Consumer<T> receiver) {
-    receivers.add(new Receiver<>(subject, receiver));
+    registrations.add(new Receiver<>(subject, receiver));
+  }
+
+  /**
+   * Answers each request on the subject with the responder's reply, from the next start on. The
+   * server instances share a queue group, so one of them answers each request.
+   */
+  public synchronized <Q extends Message, R extends Message> void respond(
+      @NonNull NatsSubject.Request<Q, R> subject, @NonNull Function<Q, R> responder) {
+    registrations.add(new Responder<>(subject, responder));
+  }
+
+  /**
+   * Creates or updates the work queue's stream and durable consumer at each connection and hands
+   * each message to the receiver. Parsing failures and rejections stop the message's delivery.
+   */
+  public synchronized <T extends Message> void consume(
+      @NonNull NatsSubject.WorkQueue<T> queue, @NonNull WorkReceiver<T> receiver) {
+    registrations.add(new WorkConsumer<>(queue, receiver));
   }
 
   /**
@@ -156,31 +186,137 @@ public class NatsMessaging implements SmartLifecycle {
     // replaces the connection a later attempt opened its receivers on.
     private void openSubscriptions(Connection connected) {
       synchronized (NatsMessaging.this) {
-        if (current.get() != this || connected == subscribedConnection) {
+        if (current.get() != this) {
           return;
         }
 
+        var reconnected = connected == subscribedConnection;
         subscribedConnection = connected;
-        receivers.forEach(receiver -> receiver.open(connected));
+        registrations.forEach(registration -> registration.connected(connected, reconnected));
       }
     }
   }
 
-  private record Receiver<T extends Message>(NatsSubject<T> subject, Consumer<T> receiver) {
+  private static <T extends Message> Optional<T> parse(
+      String subject, Parser<T> parser, byte[] data) {
+    try {
+      return Optional.of(parser.parseFrom(data));
+    } catch (InvalidProtocolBufferException e) {
+      log.warn("Skipped a message on {} that is not a valid message of its type.", subject, e);
+      return Optional.empty();
+    }
+  }
 
-    private void open(Connection connected) {
+  private interface Registration {
+
+    // Runs at each connection; reconnected tells that the client restored the subscriptions.
+    void connected(Connection connected, boolean reconnected);
+  }
+
+  private record Receiver<T extends Message>(NatsSubject<T> subject, Consumer<T> receiver)
+      implements Registration {
+
+    @Override
+    public void connected(Connection connected, boolean reconnected) {
+      if (reconnected) {
+        return;
+      }
+
       connected
-          .createDispatcher(message -> parse(message.getData()).ifPresent(receiver))
+          .createDispatcher(
+              message ->
+                  parse(subject.name(), subject.parser(), message.getData()).ifPresent(receiver))
           .subscribe(subject.name());
     }
+  }
 
-    private Optional<T> parse(byte[] data) {
-      try {
-        return Optional.of(subject.parser().parseFrom(data));
-      } catch (InvalidProtocolBufferException e) {
-        log.warn("Skipped a message on {} that is not a valid message of its type.", subject, e);
-        return Optional.empty();
+  private record Responder<Q extends Message, R extends Message>(
+      NatsSubject.Request<Q, R> subject, Function<Q, R> responder) implements Registration {
+
+    @Override
+    public void connected(Connection connected, boolean reconnected) {
+      if (reconnected) {
+        return;
       }
+
+      connected
+          .createDispatcher(
+              message ->
+                  parse(subject.name(), subject.parser(), message.getData())
+                      .map(responder)
+                      .ifPresent(
+                          reply -> connected.publish(message.getReplyTo(), reply.toByteArray())))
+          .subscribe(subject.name(), SERVER_INSTANCES);
+    }
+  }
+
+  // Creates the stream and the consumer again at a reconnect, in case NATS lost them, and starts
+  // consuming once on each connection.
+  private static final class WorkConsumer<T extends Message> implements Registration {
+
+    private final NatsSubject.WorkQueue<T> queue;
+    private final WorkReceiver<T> receiver;
+    private Connection consuming;
+
+    private WorkConsumer(NatsSubject.WorkQueue<T> queue, WorkReceiver<T> receiver) {
+      this.queue = queue;
+      this.receiver = receiver;
+    }
+
+    @Override
+    public void connected(Connection connected, boolean reconnected) {
+      try {
+        var management = connected.jetStreamManagement();
+        createOrUpdateStream(management);
+        management.addOrUpdateConsumer(
+            queue.stream(), ConsumerConfiguration.builder().durable(SERVER_INSTANCES).build());
+        if (connected != consuming) {
+          connected
+              .getStreamContext(queue.stream())
+              .getConsumerContext(SERVER_INSTANCES)
+              .consume(
+                  message -> {
+                    switch (outcome(message.getSubject(), message.getData())) {
+                      case DONE -> message.ack();
+                      case REJECTED -> message.term();
+                      case RETRY -> {
+                        // JetStream delivers the message again once its ack wait ends.
+                      }
+                    }
+                  });
+          consuming = connected;
+        }
+      } catch (IOException | JetStreamApiException e) {
+        log.error("Could not consume the work queue {}.", queue, e);
+      }
+    }
+
+    // Several server instances run this at once. Adding an identical stream succeeds.
+    private void createOrUpdateStream(JetStreamManagement management)
+        throws IOException, JetStreamApiException {
+      var configuration =
+          StreamConfiguration.builder()
+              .name(queue.stream())
+              .subjects(queue.name())
+              .retentionPolicy(RetentionPolicy.WorkQueue)
+              .maxMessagesPerSubject(1)
+              .build();
+      try {
+        management.addStream(configuration);
+      } catch (JetStreamApiException e) {
+        if (e.getApiErrorCode() != STREAM_NAME_IN_USE) {
+          throw e;
+        }
+
+        management.updateStream(configuration);
+      }
+    }
+
+    private WorkOutcome outcome(String subject, byte[] data) {
+      var tokens = List.of(subject.substring(queue.prefix().length() + 1).split("\\.", -1));
+      return parse(subject, queue.parser(), data)
+          .map(message -> receiver.receive(tokens, message))
+          .orElse(WorkOutcome.REJECTED);
     }
   }
 }

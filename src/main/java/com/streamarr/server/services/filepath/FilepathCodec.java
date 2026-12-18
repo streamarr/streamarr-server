@@ -1,5 +1,6 @@
 package com.streamarr.server.services.filepath;
 
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -11,6 +12,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.nio.file.spi.FileSystemProvider;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,6 +23,7 @@ import java.util.Optional;
 public final class FilepathCodec {
 
   private static final char SEPARATOR = '/';
+  private static final HexFormat URI_HEX = HexFormat.of().withUpperCase();
 
   private FilepathCodec() {}
 
@@ -47,6 +50,66 @@ public final class FilepathCodec {
 
   public static Path decode(FileSystem fileSystem, String filepathUri) {
     return decodeUri(fileSystem, parse(filepathUri), filepathUri);
+  }
+
+  /**
+   * Decodes the bytes that name an absolute path in the default file system, such as a path that
+   * the library watcher reports. Throws IllegalArgumentException for bytes that name no such path.
+   */
+  public static Path decodePathBytes(byte[] pathBytes) {
+    var filepathUri = new StringBuilder("file://");
+    for (var pathByte : pathBytes) {
+      appendUriByte(filepathUri, pathByte);
+    }
+
+    return decode(filepathUri.toString());
+  }
+
+  /**
+   * Returns the bytes that name the URI's path in its file system, without a trailing separator.
+   */
+  public static byte[] pathBytesOf(String filepathUri) {
+    var rawPath = parse(filepathUri).getRawPath();
+    var bytes = new ByteArrayOutputStream(rawPath.length());
+    var index = 0;
+    while (index < rawPath.length()) {
+      index = writeNextPathByte(rawPath, index, bytes);
+    }
+
+    var pathBytes = bytes.toByteArray();
+    if (pathBytes.length > 1 && pathBytes[pathBytes.length - 1] == SEPARATOR) {
+      return Arrays.copyOf(pathBytes, pathBytes.length - 1);
+    }
+
+    return pathBytes;
+  }
+
+  private static void appendUriByte(StringBuilder filepathUri, byte pathByte) {
+    var character = (char) Byte.toUnsignedInt(pathByte);
+    if (isUnreservedOrSeparator(character)) {
+      filepathUri.append(character);
+      return;
+    }
+
+    filepathUri.append('%').append(URI_HEX.toHexDigits(pathByte));
+  }
+
+  private static boolean isUnreservedOrSeparator(char character) {
+    return (character >= 'a' && character <= 'z')
+        || (character >= 'A' && character <= 'Z')
+        || (character >= '0' && character <= '9')
+        || "-._~/".indexOf(character) >= 0;
+  }
+
+  private static int writeNextPathByte(String rawPath, int index, ByteArrayOutputStream bytes) {
+    if (isPercentEncodedByteAt(rawPath, index)) {
+      bytes.write(decodePercentEncodedByte(rawPath, index));
+      return index + 3;
+    }
+
+    var codePoint = rawPath.codePointAt(index);
+    bytes.writeBytes(Character.toString(codePoint).getBytes(StandardCharsets.UTF_8));
+    return index + Character.charCount(codePoint);
   }
 
   public static String filenameOf(String filepathUri) {

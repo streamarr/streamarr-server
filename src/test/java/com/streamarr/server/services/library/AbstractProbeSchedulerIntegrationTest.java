@@ -115,16 +115,26 @@ abstract class AbstractProbeSchedulerIntegrationTest extends AbstractIntegration
   }
 
   /**
-   * Creates media files and returns the probe requests a scan would make, without scheduling them.
+   * Creates media files in a library folder and returns the probe requests a scan would make,
+   * without scheduling them.
    */
   List<ProbeTaskRequest> createUnchangedFiles(int count) throws IOException {
-    libraryId = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    var library =
+        LibraryFixtureCreator.buildFakeLibrary().toBuilder()
+            .filepathUri(FilepathCodec.encode(tempDir))
+            .build();
+    libraryId = libraries.saveAndFlush(library).getId();
     var requests = new ArrayList<ProbeTaskRequest>();
     for (var index = 0; index < count; index++) {
       requests.add(requestFor(createMediaFile()));
     }
 
     return requests;
+  }
+
+  /** The library that holds the files from {@link #createUnchangedFiles}. */
+  UUID libraryId() {
+    return libraryId;
   }
 
   SchedulerClient startScheduler(ProbeExecution execution, AbstractSchedulerListener listener) {
