@@ -34,10 +34,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 class ReleaseAtShutdownTest {
 
   private static final Instant DUE = Instant.parse("2026-11-11T12:00:00Z");
-  private static final ExecutionHandler<Void> FAILING_ON_ITS_OWN =
-      (_, _) -> {
-        throw new IllegalStateException("The source file is gone");
-      };
 
   private final FakeTaskRepository tasks = new FakeTaskRepository();
   private final ReleaseAtShutdown release = new ReleaseAtShutdown(tasks);
@@ -108,35 +104,24 @@ class ReleaseAtShutdownTest {
     assertThat(tasks.released()).isEmpty();
   }
 
-  @Test
-  @DisplayName(
-      "Should hand the failure to the task when the execution fails while its scheduler runs")
-  void shouldHandTheFailureToTheTaskWhenTheExecutionFailsWhileItsSchedulerRuns() {
-    var picked = picked(FAILING_ON_ITS_OWN);
-
-    assertThatIllegalStateException().isThrownBy(() -> executeThroughTheRelease(picked));
-    assertThat(tasks.released()).isEmpty();
-  }
-
   @ParameterizedTest
-  @MethodSource("failuresAnInterruptCaused")
+  @MethodSource("failuresWhileTheSchedulerRuns")
   @DisplayName(
-      "Should hand the failure to the task when a failure that an interrupt caused ends the"
-          + " execution while its scheduler runs")
-  void
-      shouldHandTheFailureToTheTaskWhenAFailureThatAnInterruptCausedEndsTheExecutionWhileItsSchedulerRuns(
-          InterruptedFailure interrupted) {
+      "Should hand the failure to the task when a failure of its own or one that an interrupt"
+          + " caused ends the execution while its scheduler runs")
+  void shouldHandTheFailureToTheTaskWhenAFailureEndsTheExecutionWhileItsSchedulerRuns(
+      TaskFailure taskFailure) {
     var picked =
         picked(
             (_, _) -> {
-              if (interrupted.flagsTheThread()) {
+              if (taskFailure.flagsTheThread()) {
                 Thread.currentThread().interrupt();
               }
 
-              throw interrupted.failure();
+              throw taskFailure.failure();
             });
 
-    assertThatThrownBy(() -> executeThroughTheRelease(picked)).isSameAs(interrupted.failure());
+    assertThatThrownBy(() -> executeThroughTheRelease(picked)).isSameAs(taskFailure.failure());
     assertThat(tasks.released()).isEmpty();
   }
 
@@ -217,22 +202,25 @@ class ReleaseAtShutdownTest {
   }
 
   // An interrupt reaches the task either as a cause or as the thread's interrupt flag.
-  static Stream<Named<InterruptedFailure>> failuresAnInterruptCaused() {
+  static Stream<Named<TaskFailure>> failuresWhileTheSchedulerRuns() {
     return Stream.concat(
         interruptCauses()
             .map(
                 cause ->
                     Named.of(
                         cause.getName(),
-                        new InterruptedFailure(
+                        new TaskFailure(
                             new IllegalStateException(
                                 "An interrupt ended a wait", cause.getPayload()),
                             false))),
         Stream.of(
             Named.of(
                 "the thread's interrupt flag",
-                new InterruptedFailure(
-                    new IllegalStateException("An interrupt closed the connection"), true))));
+                new TaskFailure(
+                    new IllegalStateException("An interrupt closed the connection"), true)),
+            Named.of(
+                "a failure of the task's own",
+                new TaskFailure(new IllegalStateException("The source file is gone"), false))));
   }
 
   static Stream<Named<RuntimeException>> failuresTheShutdownDidNotCause() {
@@ -279,5 +267,5 @@ class ReleaseAtShutdownTest {
 
   private record Picked(ExecutionHandler<Void> handler, Execution execution) {}
 
-  private record InterruptedFailure(RuntimeException failure, boolean flagsTheThread) {}
+  private record TaskFailure(RuntimeException failure, boolean flagsTheThread) {}
 }
