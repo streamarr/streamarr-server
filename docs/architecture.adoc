@@ -250,6 +250,9 @@ When `NATS_URL` names a NATS server, bridges publish these events after they com
 The message carries the identifiers of the change and the publishing server instance's random identifier.
 Each server instance skips its own messages and hands the others to the same listeners that handle its local events, which read current state from PostgreSQL.
 A server instance still delivers its own events directly to its subscribers, also while NATS is unavailable.
+A server instance that reconnects to NATS may have missed other instances' messages.
+`NatsFedSubscriptions` then ends the operations of each subscription field that NATS feeds with `SUBSCRIPTION_OVERFLOW`, and clients subscribe and query again.
+`playbackSessionChanged` and `activeStreamsChanged` receive only local events, so they keep running.
 Only `services.nats` uses the NATS client, and it accepts and returns only protobuf messages (`ArchitectureTest`).
 Without `NATS_URL`, the server instance runs alone and exchanges no events.
 See https://github.com/streamarr/streamarr-adr/blob/main/adr/0120-streamarr-processes-exchange-protobuf-messages-through-nats-and-playback-never-depends-on-nats.adoc[ADR 0120].

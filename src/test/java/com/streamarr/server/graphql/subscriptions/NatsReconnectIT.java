@@ -1,0 +1,210 @@
+package com.streamarr.server.graphql.subscriptions;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.identity.v1.Passport;
+import com.streamarr.profile.v1.ProfileEvent;
+import com.streamarr.profile.v1.WatchStateChanged;
+import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.fixtures.NatsTraffic;
+import com.streamarr.server.fixtures.ProxiedNatsServer;
+import com.streamarr.server.graphql.dto.ActiveStreamDto;
+import com.streamarr.server.graphql.dto.WatchStateChange;
+import com.streamarr.server.services.nats.NatsMessaging;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
+import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
+import com.streamarr.server.support.ActiveSubscriptions;
+import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.GraphQlTransportWsTestClient;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import reactor.core.publisher.Flux;
+
+@Tag("IntegrationTest")
+@DisplayName("NATS Reconnect Integration Tests")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// The context stays connected to this class's own NATS server, so it closes with the class.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+class NatsReconnectIT extends AbstractIntegrationTest {
+
+  private static final ProxiedNatsServer NATS = ProxiedNatsServer.start();
+  private static final Duration RECONNECT_BOUND = Duration.ofSeconds(30);
+  private static final String PROFILE_EVENTS = "streamarr.profile.events";
+  private static final String LIBRARY_ADDED = "libraryAdded";
+
+  @LocalServerPort private int port;
+
+  @Autowired private AuthTestSupport auth;
+  @Autowired private MeterRegistry meterRegistry;
+  @Autowired private NatsMessaging nats;
+  @Autowired private LibraryBroadcasters libraries;
+  @Autowired private LibraryContentsBroadcasters libraryContents;
+  @Autowired private ActiveStreamBroadcaster activeStreams;
+
+  @Autowired
+  private KeyedSubscriptionBroadcaster<UUID, WatchStateChange> watchStateChangeBroadcaster;
+
+  @Autowired
+  private KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent>
+      playbackSessionChangedBroadcaster;
+
+  @Autowired
+  private KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
+      playbackSubtitleExtractionFinishedBroadcaster;
+
+  private final List<RecordingSubscriber<?>> operations = new ArrayList<>();
+  private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
+  private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
+
+  @DynamicPropertySource
+  static void connectThroughTheProxy(DynamicPropertyRegistry registry) {
+    registry.add("nats.url", NATS::url);
+  }
+
+  @AfterAll
+  static void stopNats() {
+    NATS.close();
+  }
+
+  // Another instance's change reaches this instance only once its connection to NATS is open.
+  @BeforeEach
+  void awaitTheConnectionToNats() throws InterruptedException {
+    var profileId = UUID.randomUUID();
+    var probe = operation(watchStateChangeBroadcaster.register(profileId));
+    try (var otherProcess = NATS.connect()) {
+      NatsTraffic.publishUntil(
+          otherProcess,
+          PROFILE_EVENTS,
+          watchStateChangedFor(profileId).toByteArray(),
+          probe::hasValues);
+    }
+  }
+
+  @AfterEach
+  void releaseOperations() {
+    sockets.forEach(GraphQlTransportWsTestClient::close);
+    operations.forEach(RecordingSubscriber::dispose);
+    new ActiveSubscriptions(meterRegistry).awaitNoneActive();
+    identities.forEach(auth::deleteIdentity);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end each subscription that NATS feeds with SUBSCRIPTION_OVERFLOW when the server"
+          + " instance reconnects to NATS")
+  void shouldEndEachSubscriptionThatNatsFeedsWithSubscriptionOverflowWhenTheInstanceReconnects()
+      throws InterruptedException {
+    var viewer = auth.createIdentity();
+    identities.add(viewer);
+    var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer));
+    sockets.add(socket);
+    socket.subscribe(LIBRARY_ADDED, "subscription { libraryAdded { id } }");
+    new ActiveSubscriptions(meterRegistry).awaitCount(LIBRARY_ADDED, 1);
+    var natsFed =
+        Map.of(
+            "libraryStatusChanged", operation(libraries.getStatusChanges().register()),
+            "libraryAdded", operation(libraries.getAdditions().register()),
+            "libraryRemoved", operation(libraries.getRemovedLibraries().register()),
+            "libraryItemAdded", operation(libraryContents.getAdditions().register(key())),
+            "libraryItemUpdated", operation(libraryContents.getUpdates().register(key())),
+            "libraryItemRemoved", operation(libraryContents.getRemovals().register(key())),
+            "libraryItemCountChanged",
+                operation(libraryContents.getItemCountChanges().register(key())),
+            "watchStateChanged", operation(watchStateChangeBroadcaster.register(key())),
+            "playbackSubtitleExtractionFinished",
+                operation(playbackSubtitleExtractionFinishedBroadcaster.register(key())));
+    var reconnected = reconnection();
+
+    NATS.restartServer();
+
+    awaitReconnection(reconnected);
+    var ended = socket.nextMessageFor(LIBRARY_ADDED);
+    assertThat(ended.path("type").asString()).isEqualTo("error");
+    assertThat(ended.at("/payload/0/extensions/code").asString())
+        .isEqualTo("SUBSCRIPTION_OVERFLOW");
+    natsFed.forEach(
+        (field, operation) ->
+            assertThat(operation.awaitError())
+                .as(field)
+                .isInstanceOf(SubscriptionOverflowException.class));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep delivering each subscription that only this server instance feeds when it"
+          + " reconnects to NATS")
+  void shouldKeepDeliveringEachSubscriptionThatOnlyThisInstanceFeedsWhenItReconnectsToNats()
+      throws InterruptedException {
+    var playbackSessionId = UUID.randomUUID();
+    var playbackChanges = operation(playbackSessionChangedBroadcaster.register(playbackSessionId));
+    var activeStreamChanges = operation(activeStreams.getChanges().register());
+    var reconnected = reconnection();
+
+    NATS.restartServer();
+
+    awaitReconnection(reconnected);
+    var playbackChange = new PlaybackSessionChangedEvent(playbackSessionId);
+    var activeStreamChange = new ActiveStreamDto.ChangeDto(playbackSessionId.toString(), null);
+    playbackSessionChangedBroadcaster.broadcast(playbackSessionId, playbackChange);
+    activeStreams.getChanges().broadcast(activeStreamChange);
+    assertThat(playbackChanges.take()).isEqualTo(playbackChange);
+    assertThat(activeStreamChanges.take()).isEqualTo(activeStreamChange);
+  }
+
+  private <T> RecordingSubscriber<T> operation(Flux<T> registration) {
+    var operation = new RecordingSubscriber<T>(Long.MAX_VALUE);
+    operations.add(operation);
+    registration.subscribe(operation);
+    return operation;
+  }
+
+  // The client runs reconnect actions in registration order, so this one runs after the
+  // application's own.
+  private CountDownLatch reconnection() {
+    var reconnected = new CountDownLatch(1);
+    nats.whenReconnected(reconnected::countDown);
+    return reconnected;
+  }
+
+  private static void awaitReconnection(CountDownLatch reconnected) throws InterruptedException {
+    assertThat(reconnected.await(RECONNECT_BOUND.toMillis(), TimeUnit.MILLISECONDS))
+        .as("a reconnection to NATS within %s", RECONNECT_BOUND)
+        .isTrue();
+  }
+
+  private static UUID key() {
+    return UUID.randomUUID();
+  }
+
+  private static ProfileEvent watchStateChangedFor(UUID profileId) {
+    var passport =
+        Passport.newBuilder()
+            .setAccountId(UUID.randomUUID().toString())
+            .setProfileId(profileId.toString());
+    return ProfileEvent.newBuilder()
+        .setServerInstanceId(UUID.randomUUID().toString())
+        .setWatchStateChanged(
+            WatchStateChanged.newBuilder()
+                .setPassport(passport)
+                .addItemIds(UUID.randomUUID().toString()))
+        .build();
+  }
+}

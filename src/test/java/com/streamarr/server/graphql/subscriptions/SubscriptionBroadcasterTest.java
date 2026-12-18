@@ -98,6 +98,38 @@ class SubscriptionBroadcasterTest {
   }
 
   @Test
+  @DisplayName(
+      "Should end every operation with an overflow when the server may have missed changes")
+  void shouldEndEveryOperationWithAnOverflowWhenTheServerMayHaveMissedChanges() {
+    var first = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    var second = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    broadcaster.register().subscribe(first);
+    broadcaster.register().subscribe(second);
+
+    broadcaster.endForMissedChanges();
+
+    assertThat(activeRegistrations()).isZero();
+    assertThat(first.awaitError())
+        .isInstanceOf(SubscriptionOverflowException.class)
+        .hasMessageContaining("libraryStatusChanged")
+        .hasMessageContaining("may have missed changes");
+    assertThat(second.awaitError()).isInstanceOf(SubscriptionOverflowException.class);
+  }
+
+  @Test
+  @DisplayName("Should deliver to an operation that registers after the server ended the others")
+  void shouldDeliverToAnOperationThatRegistersAfterTheServerEndedTheOthers() {
+    broadcaster.register().subscribe(new RecordingSubscriber<String>(Long.MAX_VALUE));
+    broadcaster.endForMissedChanges();
+    var renewed = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    broadcaster.register().subscribe(renewed);
+
+    broadcaster.broadcast("HEALTHY");
+
+    assertThat(renewed.take()).isEqualTo("HEALTHY");
+  }
+
+  @Test
   @DisplayName("Should deliver on the delivery scheduler when a value is broadcast")
   void shouldDeliverOnDeliverySchedulerWhenValueIsBroadcast() {
     var subscriber = new RecordingSubscriber<String>(Long.MAX_VALUE);

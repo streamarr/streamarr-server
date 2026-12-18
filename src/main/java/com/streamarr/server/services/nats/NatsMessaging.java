@@ -10,6 +10,7 @@ import io.nats.client.Options;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import lombok.NonNull;
@@ -29,6 +30,7 @@ public class NatsMessaging implements SmartLifecycle {
 
   private final String url;
   private final List<Receiver<?>> receivers = new ArrayList<>();
+  private final List<Runnable> reconnectActions = new CopyOnWriteArrayList<>();
   private final AtomicReference<Attempt> current = new AtomicReference<>();
   private Connection subscribedConnection;
 
@@ -56,6 +58,14 @@ public class NatsMessaging implements SmartLifecycle {
   public synchronized <T extends Message> void subscribe(
       @NonNull NatsSubject<T> subject, @NonNull Consumer<T> receiver) {
     receivers.add(new Receiver<>(subject, receiver));
+  }
+
+  /**
+   * Runs the action after each reconnect, once the receivers subscribe again, because this instance
+   * may have missed messages meanwhile. A first connection after a failed attempt is a reconnect.
+   */
+  public void whenReconnected(@NonNull Runnable action) {
+    reconnectActions.add(action);
   }
 
   @Override
@@ -126,6 +136,12 @@ public class NatsMessaging implements SmartLifecycle {
       log.info("NATS connection event: {}.", event);
       if (event == Events.CONNECTED || event == Events.RECONNECTED) {
         openSubscriptions(eventConnection);
+      }
+
+      // The client reports RESUBSCRIBED last in each reconnect, after it subscribes again, and one
+      // thread runs its callbacks in order, so receivers that RECONNECTED opened are open too.
+      if (event == Events.RESUBSCRIBED) {
+        reconnectActions.forEach(Runnable::run);
       }
     }
 

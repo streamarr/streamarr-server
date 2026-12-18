@@ -25,7 +25,8 @@ FORBIDDEN when the caller may not subscribe to the field,
 AUTHENTICATION_REQUIRED when the field needs a caller who may play, and the caller may not or the
 server cannot decide whether the caller may,
 AUTHORIZATION_UNAVAILABLE when the server cannot decide any other authorization,
-SUBSCRIPTION_OVERFLOW when changes arrived faster than the server could resolve them,
+SUBSCRIPTION_OVERFLOW when changes arrived faster than the server could resolve them, or when the
+server may have missed changes,
 TOO_MANY_OPERATIONS when the connection already runs its maximum number of operations.
 After SUBSCRIPTION_OVERFLOW, subscribe again and run the field's queries again.
 """

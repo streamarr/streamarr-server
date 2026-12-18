@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import com.streamarr.library.v1.LibraryAdded;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.properties.NatsProperties;
 import io.nats.client.Connection;
@@ -159,6 +160,99 @@ class NatsMessagingIT {
   }
 
   @Test
+  @DisplayName("Should run no reconnect action when the first connection to NATS succeeds")
+  void shouldRunNoReconnectActionWhenTheFirstConnectionToNatsSucceeds()
+      throws InterruptedException {
+    var nats = NatsServerContainer.shared();
+    var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+    var received = receiving(messaging);
+    var reconnects = reconnects(messaging);
+    messaging.start();
+    try (var otherProcess = nats.connect()) {
+      awaitReceiving(otherProcess, received);
+
+      assertThat(reconnects).isEmpty();
+    } finally {
+      messaging.stop();
+    }
+  }
+
+  @Test
+  @DisplayName("Should run each reconnect action when the NATS server restarts")
+  void shouldRunEachReconnectActionWhenTheNatsServerRestarts() throws InterruptedException {
+    try (var nats = ProxiedNatsServer.start()) {
+      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+      var received = receiving(messaging);
+      var first = reconnects(messaging);
+      var second = reconnects(messaging);
+      messaging.start();
+      try (var otherProcess = nats.connect()) {
+        awaitReceiving(otherProcess, received);
+
+        nats.restartServer();
+
+        assertThat(first.poll(CONNECT_BOUND.toMillis(), TimeUnit.MILLISECONDS)).isNotNull();
+        assertThat(second.poll(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isNotNull();
+      } finally {
+        messaging.stop();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should run the reconnect action when the first connection to NATS follows a failed one")
+  void shouldRunTheReconnectActionWhenTheFirstConnectionToNatsFollowsAFailedOne()
+      throws InterruptedException {
+    try (var nats = ProxiedNatsServer.start()) {
+      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+      var reconnects = reconnects(messaging);
+      nats.resetEachConnection();
+      messaging.start();
+      try {
+        await().atMost(BOUND).until(() -> nats.server().clientConnections().everOpened() >= 2);
+
+        nats.release();
+
+        assertThat(reconnects.poll(CONNECT_BOUND.toMillis(), TimeUnit.MILLISECONDS)).isNotNull();
+      } finally {
+        messaging.stop();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should receive messages when a reconnect action runs after a failed first connection")
+  void shouldReceiveMessagesWhenAReconnectActionRunsAfterAFailedFirstConnection()
+      throws InterruptedException {
+    try (var nats = ProxiedNatsServer.start()) {
+      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+      var received = receiving(messaging);
+      var receivingDuringAction = new LinkedBlockingQueue<Boolean>();
+      try (var otherProcess = nats.server().connect()) {
+        var probe = libraryAdded().toByteArray();
+        messaging.whenReconnected(
+            () -> {
+              NatsTraffic.publishUntil(
+                  otherProcess, LIBRARY_EVENTS, probe, () -> !received.isEmpty());
+              receivingDuringAction.add(true);
+            });
+        nats.resetEachConnection();
+        messaging.start();
+        await().atMost(BOUND).until(() -> nats.server().clientConnections().everOpened() >= 3);
+
+        nats.release();
+
+        assertThat(receivingDuringAction.poll(CONNECT_BOUND.toMillis(), TimeUnit.MILLISECONDS))
+            .isNotNull();
+      } finally {
+        messaging.stop();
+      }
+    }
+  }
+
+  @Test
   @DisplayName("Should leave no connection open when it stops after starting twice")
   void shouldLeaveNoConnectionOpenWhenItStopsAfterStartingTwice() throws InterruptedException {
     try (var nats = NatsServerContainer.dedicated()) {
@@ -237,6 +331,12 @@ class NatsMessagingIT {
     var received = new LinkedBlockingQueue<LibraryEvent>();
     messaging.subscribe(NatsSubject.LIBRARY_EVENTS, received::add);
     return received;
+  }
+
+  private static BlockingQueue<Boolean> reconnects(NatsMessaging messaging) {
+    var reconnects = new LinkedBlockingQueue<Boolean>();
+    messaging.whenReconnected(() -> reconnects.add(true));
+    return reconnects;
   }
 
   // The client connects and subscribes on threads of its own, so the test publishes until a

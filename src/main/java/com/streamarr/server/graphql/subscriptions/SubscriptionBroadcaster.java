@@ -57,4 +57,9 @@ public final class SubscriptionBroadcaster<T> {
   public void broadcast(T value) {
     registrations.forEach(sink -> sink.next(value));
   }
+
+  /** Ends every registered operation with an overflow, because it may have missed changes. */
+  public void endForMissedChanges() {
+    registrations.forEach(sink -> sink.error(SubscriptionOverflowException.missedChanges(field())));
+  }
 }

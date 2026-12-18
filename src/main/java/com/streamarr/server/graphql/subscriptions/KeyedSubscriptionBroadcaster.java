@@ -94,6 +94,19 @@ public final class KeyedSubscriptionBroadcaster<K, T> {
     registrations.forEach(sink -> sink.next(value));
   }
 
+  /**
+   * Ends the operations of every key with an overflow, because they may have missed changes. An
+   * operation registered under no key receives nothing, so it keeps running.
+   */
+  public void endForMissedChanges() {
+    registrationsByKey
+        .values()
+        .forEach(
+            registrations ->
+                registrations.forEach(
+                    sink -> sink.error(SubscriptionOverflowException.missedChanges(field()))));
+  }
+
   // compute serializes adding and removing per key, so a release that empties a key never drops a
   // registration that arrives at the same time.
   private void add(K key, FluxSink<T> sink) {

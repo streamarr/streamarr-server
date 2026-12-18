@@ -3,6 +3,7 @@ package com.streamarr.server.fixtures;
 import eu.rekawek.toxiproxy.Proxy;
 import eu.rekawek.toxiproxy.ToxiproxyClient;
 import eu.rekawek.toxiproxy.model.ToxicDirection;
+import io.nats.client.Connection;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
@@ -44,6 +45,21 @@ public final class ProxiedNatsServer implements AutoCloseable {
 
   public String url() {
     return "nats://" + toxiproxy.getHost() + ":" + toxiproxy.getMappedPort(PROXY_PORT);
+  }
+
+  /** A client of the test's own that reaches the server through the proxy, as the instance does. */
+  public Connection connect() {
+    return NatsServerContainer.connect(url());
+  }
+
+  /**
+   * Stops the server's container and starts it again. The server's own mapped ports may change, so
+   * clients reach it through the proxy afterwards.
+   */
+  public void restartServer() {
+    var docker = server.getDockerClient();
+    docker.stopContainerCmd(server.getContainerId()).exec();
+    docker.startContainerCmd(server.getContainerId()).exec();
   }
 
   /** Closes every connection through the proxy and refuses new ones. */
