@@ -296,10 +296,12 @@ For library `7f3c2a9e-1b4d-4e8f-9a6c-0d5e2f1b3a7c`, the library watcher reports 
 
 Each server instance creates or updates the `LIBRARY_FILES` stream and its durable consumer `streamarr-server` whenever it connects to NATS, so all instances share one work queue.
 When JetStream refuses that setup, the instance tries again every five seconds while its connection stays open.
+After each connection, a restored one included, the instance starts a new pull, because NATS drops a pull's requests when a connection drops.
 The stream keeps only the newest message for each subject, so a newer report for a path replaces a report that still waits.
 A server instance acknowledges a message once its transaction commits.
 When the database fails, the instance leaves the message unacknowledged, and JetStream delivers it again after the acknowledgment wait.
-The instance terminates a message that it cannot read or that names no library.
+The instance terminates a message that it cannot read, that names no library, or whose path lies outside that library's folder.
+It normalizes the path and compares whole path names.
 Applying a change twice leaves the state that applying it once leaves, so a message delivered twice does no harm, and neither does a change that the server's Java watcher also handles.
 
 == Streaming Pipeline
