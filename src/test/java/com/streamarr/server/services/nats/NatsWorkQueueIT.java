@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -195,6 +196,41 @@ class NatsWorkQueueIT {
             .isEqualTo(change("/media/film.mkv", FileChangeKind.FILE_CHANGE_KIND_CHANGED));
       }
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should hold no more dispatcher threads when the server instance's connection is cut and"
+          + " restored")
+  void shouldHoldNoMoreDispatcherThreadsWhenTheServerInstancesConnectionIsCutAndRestored()
+      throws Exception {
+    try (var proxied = ProxiedNatsServer.start();
+        var otherProcess = proxied.server().connect()) {
+      var dispatcher = otherProcess.createDispatcher().getClass();
+      var received = new LinkedBlockingQueue<FileChange>();
+      serverInstance(proxied.url(), done(received)).start();
+      try (var watcher = ReportingLibraryWatcher.connect(proxied.server())) {
+        watcher.reportChanged(LIBRARY_ID, Path.of("/media/film.mkv"));
+        take(received);
+        var before = threadsRunning(dispatcher);
+
+        cutAndRestore(proxied, () -> {});
+        watcher.reportChanged(LIBRARY_ID, Path.of("/media/other.mkv"));
+        take(received);
+
+        assertThat(before).isPositive();
+        assertThat(threadsRunning(dispatcher)).isLessThanOrEqualTo(before);
+      }
+    }
+  }
+
+  // The NATS client runs each dispatcher on a thread of its own until the dispatcher closes.
+  private static long threadsRunning(Class<?> code) {
+    return Thread.getAllStackTraces().values().stream()
+        .filter(
+            stack ->
+                Arrays.stream(stack).anyMatch(frame -> frame.getClassName().equals(code.getName())))
+        .count();
   }
 
   // Waits until NATS has dropped the server instance's connection, so the client reconnects.

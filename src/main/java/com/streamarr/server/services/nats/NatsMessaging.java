@@ -6,6 +6,7 @@ import com.google.protobuf.Parser;
 import com.streamarr.server.properties.NatsProperties;
 import io.nats.client.Connection;
 import io.nats.client.ConnectionListener;
+import io.nats.client.Dispatcher;
 import io.nats.client.JetStreamApiException;
 import io.nats.client.JetStreamManagement;
 import io.nats.client.MessageConsumer;
@@ -262,6 +263,7 @@ public class NatsMessaging implements SmartLifecycle {
     private final NatsSubject.WorkQueue<T> queue;
     private final WorkReceiver<T> receiver;
     private Connection latest;
+    private Dispatcher dispatcher;
     private MessageConsumer pull;
     private boolean pulling;
     private boolean retrying;
@@ -274,6 +276,10 @@ public class NatsMessaging implements SmartLifecycle {
     @Override
     public synchronized void connected(Connection connected, boolean reconnected) {
       latest = connected;
+      if (!reconnected) {
+        dispatcher = connected.createDispatcher();
+      }
+
       pulling = setUp();
       if (!pulling && !retrying) {
         retrying = true;
@@ -316,6 +322,7 @@ public class NatsMessaging implements SmartLifecycle {
                 .getStreamContext(queue.stream())
                 .getConsumerContext(SERVER_INSTANCES)
                 .consume(
+                    dispatcher,
                     message -> {
                       switch (outcome(message.getSubject(), message.getData())) {
                         case DONE -> message.ack();
