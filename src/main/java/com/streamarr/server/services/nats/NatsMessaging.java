@@ -49,14 +49,13 @@ public class NatsMessaging implements SmartLifecycle {
     }
   }
 
-  /** Hands every message on the subject to the receiver, on a thread of the subject's own. */
+  /**
+   * Hands every message on the subject to the receiver, on a thread of the subject's own, from the
+   * next start on. Receivers register before NATS messaging starts.
+   */
   public synchronized <T extends Message> void subscribe(
       @NonNull NatsSubject<T> subject, @NonNull Consumer<T> receiver) {
-    var subscription = new Receiver<>(subject, receiver);
-    receivers.add(subscription);
-    if (subscribedConnection != null) {
-      subscription.open(subscribedConnection);
-    }
+    receivers.add(new Receiver<>(subject, receiver));
   }
 
   @Override

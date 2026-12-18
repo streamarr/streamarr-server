@@ -75,28 +75,6 @@ class NatsMessagingIT {
   }
 
   @Test
-  @DisplayName("Should receive messages when a subscription is added after NATS connects")
-  void shouldReceiveMessagesWhenASubscriptionIsAddedAfterNatsConnects()
-      throws InterruptedException {
-    var nats = NatsServerContainer.shared();
-    var messaging = new NatsMessaging(new NatsProperties(nats.url()));
-    var first = receiving(messaging);
-    messaging.start();
-    try (var otherProcess = nats.connect()) {
-      awaitReceiving(otherProcess, first);
-      var later = receiving(messaging);
-      awaitReceiving(otherProcess, later);
-      var event = libraryAdded();
-
-      otherProcess.publish(LIBRARY_EVENTS, event.toByteArray());
-
-      assertThat(take(later)).isEqualTo(event);
-    } finally {
-      messaging.stop();
-    }
-  }
-
-  @Test
   @DisplayName("Should receive messages when NATS messaging starts again after it stops")
   void shouldReceiveMessagesWhenNatsMessagingStartsAgainAfterItStops() throws InterruptedException {
     var nats = NatsServerContainer.shared();
