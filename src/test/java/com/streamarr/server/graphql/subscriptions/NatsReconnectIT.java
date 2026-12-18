@@ -167,7 +167,7 @@ class NatsReconnectIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should deliver a change of a playback session that this server instance holds to its owner"
           + " while NATS is unavailable")
-  void shouldDeliverAChangeHereToItsOwnerWhileNatsIsUnavailable() {
+  void shouldDeliverAChangeHereToItsOwnerWhileNatsIsUnavailable() throws InterruptedException {
     var viewer = auth.createIdentity();
     identities.add(viewer);
     var start = startPlaybackBuilder().identity(auth.profileIdentityOf(viewer)).build();
@@ -182,6 +182,7 @@ class NatsReconnectIT extends AbstractIntegrationTest {
         """
             .formatted(playbackSessionId));
     new ActiveSubscriptions(meterRegistry).awaitCount(PLAYBACK_CHANGED, 1);
+    var reconnected = reconnection();
     NATS.cut();
     try {
       events.publishEvent(new PlaybackSessionChangedEvent(playbackSessionId));
@@ -192,6 +193,7 @@ class NatsReconnectIT extends AbstractIntegrationTest {
     } finally {
       NATS.restore();
       playbackSessions.close(playbackRequest(playback, start));
+      awaitReconnection(reconnected);
     }
   }
 
