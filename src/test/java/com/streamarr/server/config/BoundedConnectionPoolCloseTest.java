@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 @Tag("UnitTest")
 @DisplayName("Bounded connection pool close tests")
@@ -28,6 +29,7 @@ class BoundedConnectionPoolCloseTest {
 
   // The pool's own close waits its 30 s login timeout for a connection that it is opening.
   private static final Duration CLOSE_WAIT = Duration.ofSeconds(5);
+  private static final Duration CONTEXT_CLOSE_BOUND = Duration.ofSeconds(2);
 
   private final BoundedConnectionPoolClose boundedClose = new BoundedConnectionPoolClose();
   private final List<Socket> accepted = new CopyOnWriteArrayList<>();
@@ -103,6 +105,23 @@ class BoundedConnectionPoolCloseTest {
     assertThat(poolCloseEnded.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS))
         .as("The pool's own close ends at its interrupt")
         .isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should close the context within two seconds when the shutdown configuration closes a pool"
+          + " whose database does not answer")
+  void shouldCloseTheContextWithinTwoSecondsWhenThePoolsDatabaseDoesNotAnswer() {
+    new ApplicationContextRunner()
+        .withUserConfiguration(ShutdownConfiguration.class)
+        .withBean(HikariDataSource.class, this::poolOfTheSilentDatabase)
+        .run(
+            context -> {
+              assertThat(connectionOpening.await(CLOSE_WAIT.toSeconds(), TimeUnit.SECONDS))
+                  .isTrue();
+
+              BoundedTask.runWithin(CONTEXT_CLOSE_BOUND, context::close);
+            });
   }
 
   @Test

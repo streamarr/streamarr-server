@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.streamarr.server.config.ArtworkPrioritySchedulers;
 import com.streamarr.server.config.BitrateScansWaiting;
-import com.streamarr.server.config.BoundedConnectionPoolClose;
 import com.streamarr.server.config.KeyframePacketScanScheduler;
 import com.streamarr.server.config.LibraryOperationScheduler;
 import com.streamarr.server.config.ProbeSchedulerStop;
@@ -220,10 +219,9 @@ class ServerShutdownIT extends AbstractIntegrationTest {
   // phase's timeout. A lifecycle in another phase stops only after that wait.
   @Test
   @DisplayName(
-      "Should stop the background schedulers, the scheduled tasks and the waiting bitrate scans'"
-          + " count in the web server's graceful shutdown phase, and bound the connection pool's"
-          + " close, when the server stops")
-  void shouldStopTheBackgroundWorkInTheWebServersGracefulShutdownPhaseWhenTheServerStops() {
+      "Should put every background scheduler, the scheduled tasks and the waiting bitrate scans'"
+          + " count in the web server's graceful shutdown phase when the server starts")
+  void shouldPutTheBackgroundWorkInTheWebServersGracefulShutdownPhaseWhenTheServerStarts() {
     var server = startServer();
 
     var webServerPhase = server.getBean(WebServerGracefulShutdownLifecycle.class).getPhase();
@@ -238,7 +236,6 @@ class ServerShutdownIT extends AbstractIntegrationTest {
                     BitrateScansWaiting.class)
                 .map(lifecycle -> server.getBean(lifecycle).getPhase()))
         .containsOnly(webServerPhase);
-    assertThat(server.getBeansOfType(BoundedConnectionPoolClose.class)).hasSize(1);
   }
 
   // A probe of one file and a keyframe packet scan of another. The scan's file holds a stored
