@@ -19,8 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * The platform kills the server's container once its grace period ends. The server stops its
  * background work and its web server within one shutdown phase, and running work gets the
- * db-scheduler shutdown wait of that phase before it is interrupted and released for the next
- * start.
+ * db-scheduler shutdown wait of that phase before its interrupt releases it for the next start.
  */
 @Tag("UnitTest")
 @DisplayName("Server shutdown deployment tests")

@@ -11,10 +11,9 @@ import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.Ordered;
 
 /**
- * Bounds the metrics publishes that the server's stop waits for. Spring Boot closes the OTLP meter
- * registry as soon as the context closes, before the server stops anything else. The close waits
- * for a publish in flight and then publishes once more, and each publish waits for a metrics store
- * that does not answer up to its connect and read timeouts, 11 s by default.
+ * Bounds the metrics publishes that the server's stop waits for. Spring Boot closes the OTLP
+ * registry first, and its close waits for a publish in flight and publishes once more, each up to
+ * the 11 s connect and read timeouts against a metrics store that does not answer.
  */
 @Configuration(proxyBeanMethods = false)
 class OtlpMetricsShutdownConfiguration {

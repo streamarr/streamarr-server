@@ -16,13 +16,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 
 /**
- * Releases an execution that its scheduler's shutdown cut off, so the next server claims it at once
- * instead of waiting until db-scheduler finds it dead. An execution that the shutdown's interrupt
- * fails is released, and so is one whose completion fails while the scheduler stops. A release
- * keeps the execution's due time, data and failure count, so the interrupt counts as no failure of
- * the job and starts no backoff. Any other failure goes to the task's own failure handler. A
- * release that cannot reach the database leaves the execution picked, and db-scheduler runs it
- * again once it finds it dead.
+ * Releases each execution that the shutdown's interrupt cut off, with its due time, data and
+ * failure count kept (ADR 0072). Any other failure reaches the task's failure handler, and a
+ * release that cannot reach the database leaves the execution for dead-execution detection.
  */
 @Slf4j
 @RequiredArgsConstructor

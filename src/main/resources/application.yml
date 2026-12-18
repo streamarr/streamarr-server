@@ -42,10 +42,9 @@ spring:
     virtual:
       enabled: true
 
-  # A shutdown stops the db-schedulers, the scheduled tasks and the web server's graceful shutdown
-  # at once and waits for all of them together for this long. Running db-scheduler executions get
-  # the shorter db-scheduler.shutdown-max-wait, then their interrupt. The deployments give the
-  # server 15 s to stop.
+  # The db-schedulers, the scheduled tasks and the web server's graceful shutdown stop together
+  # within this bound (ADR 0072). Running executions get db-scheduler.shutdown-max-wait, then their
+  # interrupt. The deployments give the server 15 s to stop.
   lifecycle:
     timeout-per-shutdown-phase: 5s
 

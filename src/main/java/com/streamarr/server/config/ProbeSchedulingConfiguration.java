@@ -111,10 +111,9 @@ public class ProbeSchedulingConfiguration {
   }
 
   /**
-   * The probe scheduler, built as the db-scheduler starter builds it, which then backs off. Its
-   * executions that a shutdown cuts off are released for the next start, and {@link
-   * ProbeSchedulerStop} stops it with the server's other background work instead of when the
-   * context destroys it.
+   * The probe scheduler, built as the db-scheduler starter builds it, which then backs off. It
+   * releases what a shutdown cuts off, and {@link ProbeSchedulerStop} stops it in the shared
+   * shutdown phase instead of when the context destroys it.
    */
   @Bean(destroyMethod = "")
   @ConditionalOnProperty(name = "db-scheduler.enabled", havingValue = "true", matchIfMissing = true)

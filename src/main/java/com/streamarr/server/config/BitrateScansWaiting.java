@@ -17,11 +17,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
 
 /**
- * Reports the bitrate scans that wait in the scan table (ADR 0054) as the last count read them. A
- * count runs on its own thread once every refresh interval, so a metrics publish reads only memory
- * and never waits for the database. The gauge reports no value, {@code NaN}, before the first count
- * ends, after a count fails, and once the last count is older than two refresh intervals, as while
- * a count waits for a database that stopped answering.
+ * Reports the bitrate scans that wait in the scan table (ADR 0054) as a background count last read
+ * them, so no metrics publish waits for the database. It reports {@code NaN} before the first
+ * count, after a failed count and once the last count is older than two refresh intervals.
  */
 @Slf4j
 public final class BitrateScansWaiting implements MeterBinder, SmartLifecycle {

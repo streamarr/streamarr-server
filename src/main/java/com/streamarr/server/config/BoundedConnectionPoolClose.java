@@ -7,13 +7,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.config.DestructionAwareBeanPostProcessor;
 
 /**
- * Closes the connection pool before Spring does, and stops waiting for the close after one second.
- * The pool's own close waits for the database: up to its login timeout for a connection it is
- * opening, then up to 10 s each for the connections in use and for their close. A database that
- * stopped or does not answer would hold the shutdown that long. Past the bound the close is
- * interrupted, which the pool takes as the end of its close. The pool then skips the rest of its
- * close: its idle housekeeping thread, a connection it is still opening and the connections in use
- * end with the process at the latest. Spring's own call to close then finds the pool closed.
+ * Closes the connection pool before Spring does and interrupts the close after one second: the
+ * pool's own close waits up to its login timeout and more for a database that does not answer. The
+ * threads that the cut-off close leaves end with the process.
  */
 @Slf4j
 public final class BoundedConnectionPoolClose implements DestructionAwareBeanPostProcessor {

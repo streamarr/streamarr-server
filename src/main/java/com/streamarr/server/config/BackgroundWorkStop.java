@@ -8,10 +8,9 @@ import lombok.NonNull;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 
 /**
- * Stops the server's background work in the phase of the web server's graceful shutdown. Each
- * lifecycle in that phase stops on its own thread, so Spring stops the db-schedulers, the scheduled
- * tasks and the web server at once and waits for all of them together, for at most {@code
- * spring.lifecycle.timeout-per-shutdown-phase}.
+ * Stops the server's background work in the web server's graceful-shutdown phase, each lifecycle on
+ * its own thread, so Spring waits for all of them together for at most {@code
+ * spring.lifecycle.timeout-per-shutdown-phase} (ADR 0072).
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class BackgroundWorkStop {
