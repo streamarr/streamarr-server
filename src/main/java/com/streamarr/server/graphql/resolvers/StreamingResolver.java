@@ -90,7 +90,6 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.reactivestreams.Publisher;
-import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import reactor.core.publisher.Flux;
 
 @DgsComponent
@@ -112,16 +111,12 @@ public class StreamingResolver {
   private static final String STREAM_URL_TOO_LONG =
       "This video can't stream: its stream address is longer than the server accepts. Ask the"
           + " server's admin to raise the server's request header size limit.";
-  // A stream request's method, protocol and longest resource name, and a browser's headers and
-  // cookies, take at most this much of the server's request header limit beside a stream URL.
-  private static final long STREAM_REQUEST_ALLOWANCE_BYTES = 2_048;
   private static final double NANOSECONDS_PER_SECOND = 1_000_000_000d;
 
   private final PlaybackSessionService playbackSessions;
   private final AuthorizationService authorizationService;
   private final PlaybackTokenIssuer playbackTokenIssuer;
   private final SignedDecisionsService signedDecisionsService;
-  private final ServerProperties serverProperties;
   private final ServerSettingsService serverSettingsService;
   private final SessionProgressService sessionProgressService;
   private final WatchStatusService watchStatusService;
@@ -176,10 +171,6 @@ public class StreamingResolver {
           CreatePlaybackSessionPayload::new);
     } catch (PlaybackSessionClosedException _) {
       return MutationPayloads.inputError(closedError(), CreatePlaybackSessionPayload::new);
-    } catch (StreamUrlTooLongException _) {
-      return MutationPayloads.inputError(
-          new PlaybackSessionError.PlaybackStartupFailedError(STREAM_URL_TOO_LONG),
-          CreatePlaybackSessionPayload::new);
     }
   }
 
@@ -192,7 +183,7 @@ public class StreamingResolver {
     };
   }
 
-  private CreateStreamSessionError createSessionError(CreateStreamSessionRejection rejection) {
+  private MutationError createSessionError(CreateStreamSessionRejection rejection) {
     return switch (rejection) {
       case CreateStreamSessionRejection.TranscodeCapacityUnavailable _ ->
           new CreateStreamSessionError.TranscodeCapacityUnavailableError(
@@ -220,6 +211,8 @@ public class StreamingResolver {
           new CreateStreamSessionError.StartPositionOutOfRangeError(
               "This video can't start at that point. Play it from the beginning instead.",
               InputPath.of("startPositionSeconds"));
+      case CreateStreamSessionRejection.StreamUrlTooLong() ->
+          new PlaybackSessionError.PlaybackStartupFailedError(STREAM_URL_TOO_LONG);
     };
   }
 
@@ -855,21 +848,11 @@ public class StreamingResolver {
   private StreamUrls streamUrlsOf(
       StreamSession session, UUID playbackSessionId, AuthenticatedIdentity caller) {
     var token = playbackTokenIssuer.issue(caller, session, playbackTokenValidity(session));
-    var urls =
-        new StreamUrls(
-            session.getSessionId(),
-            signedDecisionsService.signedDecisionsOf(session, playbackSessionId),
-            token);
-    var limit = serverProperties.getMaxHttpRequestHeaderSize().toBytes();
-    if (urls.of("").length() + STREAM_REQUEST_ALLOWANCE_BYTES > limit) {
-      throw new StreamUrlTooLongException();
-    }
-
-    return urls;
+    return new StreamUrls(
+        session.getSessionId(),
+        signedDecisionsService.signedDecisionsOf(session, playbackSessionId),
+        token);
   }
-
-  /** A stream URL that the server would refuse as too long; no such URL is handed out. */
-  private static final class StreamUrlTooLongException extends RuntimeException {}
 
   /**
    * The URLs of one stream session's resources, which all carry its signed decisions right after

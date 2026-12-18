@@ -127,6 +127,7 @@ import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEv
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification;
+import com.streamarr.server.services.streaming.signed.StreamRequestSizeLimit;
 import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
@@ -181,6 +182,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwtEncodingException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.util.unit.DataSize;
 import reactor.core.Disposable;
 import reactor.core.Disposables;
 import reactor.core.publisher.Flux;
@@ -239,6 +241,8 @@ class StreamingResolverTest {
   private static final String AUDIO_SWITCH_ERROR = "data.switchPlaybackAudioTrack.userErrors[0]";
   private static final String TO_THE_SECOND_TRACK = "selection: {position: 1}, positionSeconds: 12";
   private static final String SUBTITLE_SWITCH = "data.switchPlaybackSubtitleTrack";
+  private static final String CREATED_USER_ERRORS = "data.createPlaybackSession.userErrors";
+  private static final String REQUEST_SIZE_LIMIT = "request header size limit";
   private static final String AUDIO_SWITCH = "data.switchPlaybackAudioTrack";
   private static final String SUBTITLE_SWITCH_ERROR = SUBTITLE_SWITCH + ".userErrors[0]";
   private static final String READ_PLAYBACK = "data.playbackSession";
@@ -411,33 +415,67 @@ class StreamingResolverTest {
             });
   }
 
-  // A browser's headers and cookies and the longest resource name take 2 KiB beside the URL.
-  @Test
-  @DisplayName("Should hand out the stream URL when its requests fit the server's header limit")
-  void shouldHandOutTheStreamUrlWhenItsRequestsFitTheServersHeaderLimit() {
-    STUB_SERVICE.setNextResult(sessionEncodingEachAudioTrackToStereoFlac(32));
-
-    var created = startPlayback(VideoQuality.AUTO);
-
-    assertThat(created.<List<Object>>read("data.createPlaybackSession.userErrors")).isEmpty();
-    assertThat(created.read(CREATED_STREAM_SESSION + ".streamUrl", String.class))
-        .startsWith("/api/stream/");
-  }
-
+  // The server counts the request line and every header against its limit, so a stream URL that
+  // fits that limit alone still fails when a browser's headers take the rest of it.
   @Test
   @DisplayName(
-      "Should fail the start with a playback error and hand out no URL when a stream URL is longer"
-          + " than the server accepts")
+      "Should fail the start with an error naming the request size limit when the server's limit"
+          + " leaves no room for the request's headers")
   void
-      shouldFailTheStartWithAPlaybackErrorAndHandOutNoUrlWhenAStreamUrlIsLongerThanTheServerAccepts() {
+      shouldFailTheStartWithAnErrorNamingTheRequestSizeLimitWhenTheServersLimitLeavesNoRoomForTheRequestsHeaders() {
+    STUB_SERVICE.setNextResult(sessionEncodingEachAudioTrackToStereoFlac(32));
+    var underTheDefault = startPlayback(VideoQuality.AUTO);
+    assertThat(underTheDefault.<List<Object>>read(CREATED_USER_ERRORS)).isEmpty();
+    var streamUrl = underTheDefault.read(CREATED_STREAM_SESSION + ".streamUrl", String.class);
+    assertThat(streamUrl).startsWith("/api/stream/");
+    var defaultLimit = serverProperties.getMaxHttpRequestHeaderSize();
+    serverProperties.setMaxHttpRequestHeaderSize(DataSize.ofBytes(streamUrl.length() + 1_024L));
+    try {
+      STUB_SERVICE.setNextResult(sessionEncodingEachAudioTrackToStereoFlac(32));
+
+      var underALowerLimit = startPlayback(VideoQuality.AUTO);
+
+      assertThat(underALowerLimit.read(CREATED_PLAYBACK, Object.class)).isNull();
+      assertThat(underALowerLimit.read(CREATED_USER_ERRORS + "[0].__typename", String.class))
+          .isEqualTo("PlaybackStartupFailedError");
+      assertThat(underALowerLimit.read(CREATED_USER_ERRORS + "[0].message", String.class))
+          .contains(REQUEST_SIZE_LIMIT);
+      assertThat(underALowerLimit.jsonString()).doesNotContain("/api/stream/");
+    } finally {
+      serverProperties.setMaxHttpRequestHeaderSize(defaultLimit);
+    }
+  }
+
+  // ADR 0045: an encode after a failed direct play can carry far more in its stream URLs.
+  @Test
+  @DisplayName(
+      "Should fail the format attempt with an error naming the request size limit when a queued"
+          + " fallback's stream URL is longer than the server accepts")
+  void
+      shouldFailTheFormatAttemptWithAnErrorNamingTheRequestSizeLimitWhenAQueuedFallbacksStreamUrlIsLongerThanTheServerAccepts() {
+    STUB_SERVICE.setNextResult(buildDirectPlaySession(UUID.randomUUID()));
+    var created = startPlayback(VideoQuality.ORIGINAL);
+    var playbackId = created.read(CREATED_PLAYBACK + ".id", String.class);
+    reportFailure(
+        playbackId,
+        created.read(CREATED_STREAM_SESSION + ".id", String.class),
+        "UNSUPPORTED_FORMAT");
     STUB_SERVICE.setNextResult(sessionEncodingEachAudioTrackToStereoFlac(128));
 
-    var created = startPlayback(VideoQuality.AUTO);
+    REPLACEMENT_TASKS.remove().run();
 
-    assertThat(created.read(CREATED_PLAYBACK, Object.class)).isNull();
-    assertThat(created.read("data.createPlaybackSession.userErrors[0].__typename", String.class))
-        .isEqualTo("PlaybackStartupFailedError");
-    assertThat(created.jsonString()).doesNotContain("/api/stream/");
+    assertThat(List.of(playbackStatus(playbackId), playbackStatus(playbackId)))
+        .allSatisfy(
+            status -> {
+              var attempt = "data.playbackSession.currentFormatAttempt";
+              assertThat(status.read(attempt + ".__typename", String.class))
+                  .isEqualTo("FailedPlaybackFormatAttempt");
+              assertThat(status.read(attempt + ".error.__typename", String.class))
+                  .isEqualTo("PlaybackStartupFailedError");
+              assertThat(status.read(attempt + ".error.message", String.class))
+                  .contains(REQUEST_SIZE_LIMIT);
+              assertThat(status.jsonString()).doesNotContain("/api/stream/");
+            });
   }
 
   @Test
@@ -2278,6 +2316,35 @@ class StreamingResolverTest {
     assertThat(STUB_SERVICE.getLastReceivedSubtitleTrackChoice())
         .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
     assertThat(STUB_SERVICE.getLastReceivedStartPosition()).contains(Duration.ofMillis(95_500));
+  }
+
+  // ADR 0106: a refused switch leaves the earlier stream session playing.
+  @Test
+  @DisplayName(
+      "Should keep the earlier stream session playing when a switch's stream URL is longer than"
+          + " the server accepts")
+  void shouldKeepTheEarlierStreamSessionPlayingWhenASwitchsStreamUrlIsLongerThanTheServerAccepts() {
+    var created = startPlaybackOf(sessionWithImageSubtitleTracks().build());
+    STUB_SERVICE.setNextResult(
+        sessionWithImageSubtitleTracks()
+            .transcodeDecision(
+                decisionEncodingEachAudioTrackToStereoFlac(128).toBuilder()
+                    .burnedInSubtitle(Optional.of(new BurnedInSubtitle(3, ImageSubtitleFormat.PGS)))
+                    .build())
+            .build());
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 1, positionSeconds: 95.5");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".userErrors[0].__typename", String.class))
+        .isEqualTo("PlaybackStartupFailedError");
+    assertThat(switched.read(SUBTITLE_SWITCH + ".userErrors[0].message", String.class))
+        .contains(REQUEST_SIZE_LIMIT);
+    var status = playbackStatus(created.playbackSessionId());
+    assertThat(status.read(READY_STREAM_URL, String.class))
+        .startsWith("/api/stream/" + created.streamSessionId() + "/");
+    assertThat(STUB_SERVICE.getAllSessions())
+        .extracting(session -> session.getSessionId().toString())
+        .containsExactly(created.streamSessionId());
   }
 
   @Test
@@ -4227,10 +4294,14 @@ class StreamingResolverTest {
     }
 
     @Bean
-    PlaybackSessionService playbackSessionService() {
+    PlaybackSessionService playbackSessionService(
+        SignedDecisionsService signedDecisions, ServerProperties serverProperties) {
       return PlaybackSessionService.builder()
           .eventPublisher(_ -> {})
           .streamingService(STUB_SERVICE)
+          .streamUrlLimit(
+              new StreamRequestSizeLimit(
+                  signedDecisions, () -> serverProperties.getMaxHttpRequestHeaderSize().toBytes()))
           .authorityGate(AUTHORITY_GATE)
           .executor(REPLACEMENT_TASKS::add)
           .maximumFormatAttempts(2)
@@ -4332,6 +4403,7 @@ class StreamingResolverTest {
   @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private StreamingResolver resolver;
   @Autowired private SignedDecisionsService signedDecisionsService;
+  @Autowired private ServerProperties serverProperties;
 
   @Autowired
   private KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent> playbackChanges;

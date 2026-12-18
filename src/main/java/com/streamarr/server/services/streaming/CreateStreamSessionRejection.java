@@ -27,4 +27,9 @@ public sealed interface CreateStreamSessionRejection extends StartPlaybackSessio
 
   /** The start position lies before zero, or at or past the probed media's end. */
   record StartPositionOutOfRange() implements CreateStreamSessionRejection {}
+
+  /**
+   * The stream session's stream URLs would lead to requests that the server refuses as too long.
+   */
+  record StreamUrlTooLong() implements CreateStreamSessionRejection {}
 }
