@@ -15,6 +15,7 @@ import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.O
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
@@ -99,8 +100,10 @@ import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackSubtitleTra
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
 import com.streamarr.server.graphql.subscriptions.SubscriptionOverflowException;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
+import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.auth.TokenClaims;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -120,6 +123,8 @@ import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEven
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification;
 import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
@@ -150,6 +155,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -203,6 +209,8 @@ class StreamingResolverTest {
       CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.startingSubtitleRendition";
   private static final String CREATED_STREAM_SESSION =
       CREATED_PLAYBACK + ".currentFormatAttempt.streamSession";
+  private static final String READY_STREAM_URL =
+      "data.playbackSession.currentFormatAttempt.streamSession.streamUrl";
   private static final String BURNED_IN_SUBTITLE_TRACK_POSITION =
       CREATED_STREAM_SESSION + ".burnedInSubtitleTrackPosition";
   private static final String DELIVERED_PLAYBACK = "data.playbackSubtitleExtractionFinished";
@@ -377,6 +385,61 @@ class StreamingResolverTest {
   }
 
   @Test
+  @DisplayName(
+      "Should carry the stream session's signed decisions right after its ID when the server hands"
+          + " out its stream URL")
+  void shouldCarryTheStreamSessionsSignedDecisionsRightAfterItsIdWhenTheServerHandsOutItsUrl() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var playbackId = startPlayback(VideoQuality.AUTO).read(CREATED_PLAYBACK + ".id", String.class);
+
+    var status = playbackStatus(playbackId);
+
+    var streamSessionId =
+        status.read("data.playbackSession.currentFormatAttempt.streamSession.id", String.class);
+    assertThat(verifiedDecisionsIn(status.read(READY_STREAM_URL, String.class)))
+        .isInstanceOfSatisfying(
+            SignedDecisionsVerification.Verified.class,
+            verified -> {
+              assertThat(verified.decisions().streamSessionId()).hasToString(streamSessionId);
+              assertThat(verified.decisions().playbackSessionId()).hasToString(playbackId);
+            });
+  }
+
+  @Test
+  @DisplayName("Should hand out the same signed decisions when the playback session is read again")
+  void shouldHandOutTheSameSignedDecisionsWhenThePlaybackSessionIsReadAgain() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var playbackId = startPlayback(VideoQuality.AUTO).read(CREATED_PLAYBACK + ".id", String.class);
+    var first = playbackStatus(playbackId).read(READY_STREAM_URL, String.class);
+
+    var second = playbackStatus(playbackId).read(READY_STREAM_URL, String.class);
+
+    assertThat(second).startsWith(first.substring(0, first.indexOf('?')));
+  }
+
+  @Test
+  @DisplayName("Should sign new decisions when a format attempt starts a new stream session")
+  void shouldSignNewDecisionsWhenAFormatAttemptStartsANewStreamSession() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var created = startPlayback(VideoQuality.AUTO);
+    var playbackId = created.read(CREATED_PLAYBACK + ".id", String.class);
+    var oldStreamId =
+        created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class);
+    var replacementId =
+        reportFailure(playbackId, oldStreamId, "DECODE_ERROR")
+            .read(REPORTED_PLAYBACK + ".currentFormatAttempt.streamSessionId", String.class);
+    REPLACEMENT_TASKS.remove().run();
+
+    var streamUrl = playbackStatus(playbackId).read(READY_STREAM_URL, String.class);
+
+    assertThat(verifiedDecisionsIn(streamUrl))
+        .isInstanceOfSatisfying(
+            SignedDecisionsVerification.Verified.class,
+            verified ->
+                assertThat(verified.decisions().streamSessionId()).hasToString(replacementId));
+  }
+
+  @Test
   @DisplayName("Should expose a pending replacement and its new URL when a format fails")
   void shouldExposeAPendingReplacementAndItsNewUrlWhenAFormatFails() {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
@@ -406,7 +469,7 @@ class StreamingResolverTest {
     assertThat(
             ready.read(
                 "data.playbackSession.currentFormatAttempt.streamSession.streamUrl", String.class))
-        .startsWith("/api/stream/" + replacementId + "/multivariant.m3u8?t=");
+        .matches(streamUrlPattern(replacementId, "multivariant.m3u8"));
     assertThat(STUB_SERVICE.getAllSessions())
         .extracting(StreamSession::getSessionId)
         .containsExactly(UUID.fromString(replacementId));
@@ -592,7 +655,7 @@ class StreamingResolverTest {
     assertThat(context.read(streamSession + ".videoRange", String.class)).isEqualTo(expectedRange);
     var streamUrl = context.read(streamSession + ".streamUrl", String.class);
     var sessionId = context.read(streamSession + ".id", String.class);
-    assertThat(streamUrl).startsWith("/api/stream/" + sessionId + "/source.mkv?t=");
+    assertThat(streamUrl).matches(streamUrlPattern(sessionId, "source.mkv"));
     var decoded = decodeToken(streamUrl.substring(streamUrl.indexOf("?t=") + 3));
     assertThat(Duration.between(decoded.getIssuedAt(), decoded.getExpiresAt()))
         .isEqualTo(probe.duration().plus(Duration.ofHours(1)));
@@ -1504,8 +1567,25 @@ class StreamingResolverTest {
             .formatted(UUID.randomUUID(), CAPABILITIES));
   }
 
+  // The path below which the stream session's URLs name its resources.
   private static String streamRootOf(DocumentContext created) {
-    return "/api/stream/" + created.read(CREATED_STREAM_SESSION + ".id", String.class);
+    var streamUrl = created.read(CREATED_STREAM_SESSION + ".streamUrl", String.class);
+    return streamUrl.substring(0, streamUrl.lastIndexOf('/', streamUrl.indexOf('?')));
+  }
+
+  // A stream URL of the resource with signed decisions right after the stream session's ID.
+  private static String streamUrlPattern(Object streamSessionId, String resource) {
+    return Pattern.quote("/api/stream/" + streamSessionId + "/")
+        + "[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"
+        + Pattern.quote("/" + resource + "?t=")
+        + "[A-Za-z0-9._-]+";
+  }
+
+  private SignedDecisionsVerification verifiedDecisionsIn(String streamUrl) {
+    var segments = streamUrl.substring(0, streamUrl.indexOf('?')).split("/");
+    var playbackToken = decodeToken(streamUrl.substring(streamUrl.indexOf("?t=") + 3));
+    return signedDecisionsService.verify(
+        segments[4], UUID.fromString(segments[3]), AuthenticatedIdentity.fromJwt(playbackToken));
   }
 
   // Every URL of a stream session carries the playback token of its stream URL.
@@ -3719,10 +3799,10 @@ class StreamingResolverTest {
             "data.createPlaybackSession.playbackSession.currentFormatAttempt.streamSession.streamUrl",
             String.class);
     assertThat(streamUrl)
-        .startsWith(
-            "/api/stream/"
-                + STUB_SERVICE.getAllSessions().iterator().next().getSessionId()
-                + "/multivariant.m3u8?t=");
+        .matches(
+            streamUrlPattern(
+                STUB_SERVICE.getAllSessions().iterator().next().getSessionId(),
+                "multivariant.m3u8"));
     var decoded = decodeToken(streamUrl.substring(streamUrl.indexOf("?t=") + 3));
     assertThat(Duration.between(decoded.getIssuedAt(), decoded.getExpiresAt()))
         .isEqualTo(session.getMediaProbe().duration().plus(Duration.ofHours(1)));
@@ -4119,6 +4199,14 @@ class StreamingResolverTest {
     }
 
     @Bean
+    SignedDecisionsService signedDecisionsService() {
+      var crypto = new TokenCryptoConfig();
+      var keys = crypto.tokenSigningKeys(tokenProperties());
+      return new SignedDecisionsService(
+          crypto.jwtEncoder(keys), keys, StreamingProperties.builder().build());
+    }
+
+    @Bean
     ProfileRepository profileRepository() {
       return new FakeProfileRepository();
     }
@@ -4137,6 +4225,7 @@ class StreamingResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
   @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private StreamingResolver resolver;
+  @Autowired private SignedDecisionsService signedDecisionsService;
 
   @Autowired
   private KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent> playbackChanges;
@@ -4232,10 +4321,15 @@ class StreamingResolverTest {
         .createdAt(session.getCreatedAt());
   }
 
+  // The caller's Account starts the stream session, as the playback service records it.
   private StreamSession buildSessionOwnedBy(UUID sessionId, UUID profileId) {
     return StreamSession.builder()
         .sessionId(sessionId)
-        .authority(playbackAuthorityFor(profileId))
+        .authority(
+            defaultPlaybackAuthorityBuilder()
+                .accountId(TestIdentityConstants.ACCOUNT_ID)
+                .profileId(profileId)
+                .build())
         .mediaFileId(UUID.randomUUID())
         .sourcePath(Path.of("/media/movie.mkv"))
         .mediaProbe(
@@ -4294,10 +4388,10 @@ class StreamingResolverTest {
             "data.createPlaybackSession.playbackSession.currentFormatAttempt.streamSession.streamUrl");
 
     assertThat(streamUrl)
-        .startsWith(
-            "/api/stream/"
-                + STUB_SERVICE.getAllSessions().iterator().next().getSessionId()
-                + "/multivariant.m3u8?t=");
+        .matches(
+            streamUrlPattern(
+                STUB_SERVICE.getAllSessions().iterator().next().getSessionId(),
+                "multivariant.m3u8"));
     assertThat(streamUrl.substring(streamUrl.indexOf("?t=") + 3)).matches("[A-Za-z0-9._-]+");
   }
 

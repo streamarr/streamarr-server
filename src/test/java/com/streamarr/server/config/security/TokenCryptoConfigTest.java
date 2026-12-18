@@ -1,5 +1,6 @@
 package com.streamarr.server.config.security;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
 import static com.streamarr.server.support.TokenTestSupport.TEST_SIGNING_KEY;
@@ -18,12 +19,14 @@ import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.properties.AuthTokenProperties;
+import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.auth.TokenClaims;
 import com.streamarr.server.services.auth.TokenIdentityValidator;
 import com.streamarr.server.services.auth.TokenScope;
 import com.streamarr.server.services.auth.TokenSigningKeys;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -144,6 +147,22 @@ class TokenCryptoConfigTest {
     var jwtDecoder = decoder(config.tokenSigningKeys(properties(KEY_A, List.of())));
 
     assertThatThrownBy(() -> jwtDecoder.decode(token)).isInstanceOf(BadJwtException.class);
+  }
+
+  // The playback token's processor accepts only an absent typ or JWT, never signed decisions'.
+  @Test
+  @DisplayName("Should reject signed decisions when they are presented as a token")
+  void shouldRejectSignedDecisionsWhenTheyArePresentedAsAToken() {
+    var keys = config.tokenSigningKeys(properties(KEY_A, List.of()));
+    var signedDecisions =
+        new SignedDecisionsService(
+                config.jwtEncoder(keys), keys, StreamingProperties.builder().build())
+            .signedDecisionsOf(defaultLadderSessionBuilder().build(), UUID.randomUUID());
+
+    var jwtDecoder = decoder(keys);
+
+    assertThatThrownBy(() -> jwtDecoder.decode(signedDecisions))
+        .isInstanceOf(BadJwtException.class);
   }
 
   @Test

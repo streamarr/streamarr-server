@@ -52,9 +52,10 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 @RestController
-@RequestMapping("/api/stream/{sessionId}")
+@RequestMapping("/api/stream/{sessionId}/{signedDecisions}")
 @RequiredArgsConstructor
 @PlaybackTokenParameter
+@SignedDecisionsParameter
 public class StreamController {
 
   private static final MediaType HLS_MEDIA_TYPE =

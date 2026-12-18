@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import lombok.Builder;
 import lombok.Getter;
@@ -104,6 +105,10 @@ public class StreamSession {
   @Getter(lombok.AccessLevel.NONE)
   @Builder.Default
   private final AtomicBoolean playbackMovedFromTheStartPosition = new AtomicBoolean();
+
+  @Getter(lombok.AccessLevel.NONE)
+  @Builder.Default
+  private final AtomicReference<String> signedDecisions = new AtomicReference<>();
 
   // Integer.MAX_VALUE until a completed job attempt reports where the source ended.
   @Getter(lombok.AccessLevel.NONE)
@@ -259,6 +264,14 @@ public class StreamSession {
   public void setLastAccessedAt(Instant accessedAt) {
     playbackSnapshot.updateAndGet(
         current -> new PlaybackSnapshot(current.positionSeconds(), current.state(), accessedAt));
+  }
+
+  /**
+   * The signed decisions that every stream URL of the stream session carries (ADR 0119): the first
+   * that {@code signing} gives, kept for the life of the stream session.
+   */
+  public String keepSignedDecisions(@NonNull Supplier<String> signing) {
+    return signedDecisions.updateAndGet(kept -> kept == null ? signing.get() : kept);
   }
 
   /** Live view — reflects concurrent handle mutations; not a snapshot. */

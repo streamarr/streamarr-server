@@ -38,6 +38,7 @@ class StreamSegmentSendfileIT extends AbstractStoredSegmentIntegrationTest {
   void shouldKeepSecurityHeadersWhenTomcatSendsSegmentFile() throws Exception {
     var answer = send(Request.builder().build());
 
+    assertThat(answer.statusLine()).isEqualTo("HTTP/1.1 200 ");
     assertThat(answer.header("X-Content-Type-Options")).hasValue("nosniff");
   }
 

@@ -1226,7 +1226,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/audio/{streamIndex}/init.mp4": {
+    "/api/stream/{sessionId}/{signedDecisions}/audio/{streamIndex}/init.mp4": {
       "get": {
         "operationId": "getAudioRenditionInitSegment",
         "parameters": [
@@ -1252,6 +1252,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -1316,7 +1325,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/audio/{streamIndex}/stream.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/audio/{streamIndex}/stream.m3u8": {
       "get": {
         "operationId": "getAudioRenditionPlaylist",
         "parameters": [
@@ -1342,6 +1351,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -1391,7 +1409,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/audio/{streamIndex}/{segmentName}": {
+    "/api/stream/{sessionId}/{signedDecisions}/audio/{streamIndex}/{segmentName}": {
       "get": {
         "operationId": "getAudioRenditionSegment",
         "parameters": [
@@ -1425,6 +1443,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -1489,7 +1516,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/fonts/{attachmentIndex}": {
+    "/api/stream/{sessionId}/{signedDecisions}/fonts/{attachmentIndex}": {
       "get": {
         "operationId": "getFont",
         "parameters": [
@@ -1515,6 +1542,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -1585,7 +1621,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/init.mp4": {
+    "/api/stream/{sessionId}/{signedDecisions}/init.mp4": {
       "get": {
         "operationId": "getInitSegment",
         "parameters": [
@@ -1602,6 +1638,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -1663,7 +1708,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/multivariant.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/multivariant.m3u8": {
       "get": {
         "operationId": "getMultivariantPlaylist",
         "parameters": [
@@ -1680,6 +1725,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -1726,7 +1780,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/source.{extension}": {
+    "/api/stream/{sessionId}/{signedDecisions}/source.{extension}": {
       "get": {
         "operationId": "getSource",
         "parameters": [
@@ -1759,6 +1813,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -1847,6 +1910,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1882,7 +1954,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/stream.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/stream.m3u8": {
       "get": {
         "operationId": "getMediaPlaylist",
         "parameters": [
@@ -1899,6 +1971,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -1945,7 +2026,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/subtitles/{trackNumber}/original": {
+    "/api/stream/{sessionId}/{signedDecisions}/subtitles/{trackNumber}/original": {
       "get": {
         "operationId": "getOriginalDocument",
         "parameters": [
@@ -1971,6 +2052,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -2049,7 +2139,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/subtitles/{trackNumber}/segment{segmentIndex}.vtt": {
+    "/api/stream/{sessionId}/{signedDecisions}/subtitles/{trackNumber}/segment{segmentIndex}.vtt": {
       "get": {
         "operationId": "getSubtitleSegment",
         "parameters": [
@@ -2084,6 +2174,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -2127,7 +2226,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/subtitles/{trackNumber}/stream.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/subtitles/{trackNumber}/stream.m3u8": {
       "get": {
         "operationId": "getSubtitlePlaylist",
         "parameters": [
@@ -2153,6 +2252,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -2196,7 +2304,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/{segmentName}": {
+    "/api/stream/{sessionId}/{signedDecisions}/{segmentName}": {
       "get": {
         "operationId": "getSegment",
         "parameters": [
@@ -2225,6 +2333,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2285,7 +2402,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/{variantLabel}/init.mp4": {
+    "/api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4": {
       "get": {
         "operationId": "getVariantInitSegment",
         "parameters": [
@@ -2314,6 +2431,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2374,7 +2500,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/{variantLabel}/stream.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/{variantLabel}/stream.m3u8": {
       "get": {
         "operationId": "getVariantMediaPlaylist",
         "parameters": [
@@ -2399,6 +2525,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"
@@ -2448,7 +2583,7 @@
         ]
       }
     },
-    "/api/stream/{sessionId}/{variantLabel}/{segmentName}": {
+    "/api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}": {
       "get": {
         "operationId": "getVariantSegment",
         "parameters": [
@@ -2481,6 +2616,15 @@
             "description": "Playback token bound to this stream session",
             "in": "query",
             "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The stream session's signed decisions, which the server hands out in each URL",
+            "in": "path",
+            "name": "signedDecisions",
             "required": true,
             "schema": {
               "type": "string"

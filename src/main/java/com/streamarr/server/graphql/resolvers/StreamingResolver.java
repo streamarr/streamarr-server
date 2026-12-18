@@ -75,6 +75,7 @@ import com.streamarr.server.services.streaming.SwitchPlaybackSubtitleTrackComman
 import com.streamarr.server.services.streaming.SwitchedTrack;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
@@ -87,6 +88,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
@@ -112,6 +114,7 @@ public class StreamingResolver {
   private final PlaybackSessionService playbackSessions;
   private final AuthorizationService authorizationService;
   private final PlaybackTokenIssuer playbackTokenIssuer;
+  private final SignedDecisionsService signedDecisionsService;
   private final ServerSettingsService serverSettingsService;
   private final SessionProgressService sessionProgressService;
   private final WatchStatusService watchStatusService;
@@ -518,7 +521,8 @@ public class StreamingResolver {
           case PlaybackFormatAttempt.Pending(var streamId) ->
               new PlaybackFormatAttemptDto.PendingPlaybackFormatAttempt(streamId.toString());
           case PlaybackFormatAttempt.Ready(var session) ->
-              new PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt(toDto(session, caller));
+              new PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt(
+                  toDto(session, streamUrlsOf(session, snapshot.playbackSessionId(), caller)));
           case PlaybackFormatAttempt.Failed(var streamId, var reason) ->
               new PlaybackFormatAttemptDto.FailedPlaybackFormatAttempt(
                   streamId.toString(), playbackFailure(reason));
@@ -687,8 +691,7 @@ public class StreamingResolver {
         .build();
   }
 
-  private StreamSessionDto toDto(StreamSession session, AuthenticatedIdentity caller) {
-    var urls = streamUrlsOf(session, caller);
+  private StreamSessionDto toDto(StreamSession session, StreamUrls urls) {
     return switch (session.getDelivery()) {
       case HLS ->
           StreamSessionDto.HlsStreamSession.builder()
@@ -838,16 +841,26 @@ public class StreamingResolver {
 
   // The issuer refuses to mint for sessions the caller does not own — every DTO carries a playback
   // token, so the ownership check rides along wherever this is called from.
-  private StreamUrls streamUrlsOf(StreamSession session, AuthenticatedIdentity caller) {
+  private StreamUrls streamUrlsOf(
+      StreamSession session, UUID playbackSessionId, AuthenticatedIdentity caller) {
     var token = playbackTokenIssuer.issue(caller, session, playbackTokenValidity(session));
-    return new StreamUrls(session.getSessionId(), token);
+    return StreamUrls.builder()
+        .sessionId(session.getSessionId())
+        .signedDecisions(signedDecisionsService.signedDecisionsOf(session, playbackSessionId))
+        .token(token)
+        .build();
   }
 
-  /** The URLs of one stream session's resources, which all carry one playback token. */
-  private record StreamUrls(UUID sessionId, AccessToken token) {
+  /**
+   * The URLs of one stream session's resources, which all carry its signed decisions right after
+   * its ID, and one playback token.
+   */
+  @Builder
+  private record StreamUrls(UUID sessionId, String signedDecisions, AccessToken token) {
 
     String of(String resource) {
-      return "/api/stream/" + sessionId + "/" + resource + "?t=" + token.value();
+      return "/api/stream/%s/%s/%s?t=%s"
+          .formatted(sessionId, signedDecisions, resource, token.value());
     }
   }
 
