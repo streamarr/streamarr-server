@@ -63,9 +63,11 @@ class ProtobufEnumsTest {
     var specified =
         Arrays.stream(pair.protobuf().getEnumConstants())
             .filter(value -> !value.name().equals("UNRECOGNIZED"))
-            .filter(value -> value.getNumber() != 0);
+            .filter(value -> value.getNumber() != 0)
+            .toList();
 
     assertThat(specified)
+        .isNotEmpty()
         .allSatisfy(
             value -> assertThat(ProtobufEnums.fromProtobuf(value, pair.java())).isPresent());
   }
