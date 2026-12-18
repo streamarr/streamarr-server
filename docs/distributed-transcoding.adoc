@@ -383,7 +383,8 @@ Compose also runs the library watcher, a separate service that watches every lib
 The library watcher reports each changed or deleted file under a library folder to the server through NATS.
 Compose sets `NATS_URL` on the library watcher and starts the library watcher after NATS, so a ServerAdmin sets nothing.
 The library watcher reads the media directory at `/media`, the server's path, so the paths that the library watcher reports match the server's paths.
-The library watcher retries each change until JetStream stores it, so a change made during a NATS outage reaches the server once NATS returns.
+A running library watcher retries each change that it observed until JetStream stores it, so the change reaches the server once NATS returns.
+A library watcher that restarts during a NATS outage loses the changes that it had not reported, so run a scan afterwards to pick up the media files that changed.
 `docker-compose.yml` pins the library watcher image to a release and its digest, and Renovate proposes each new release.
 
 Compose also runs Prometheus, which stores the server's metrics.
