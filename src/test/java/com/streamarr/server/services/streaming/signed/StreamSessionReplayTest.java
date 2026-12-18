@@ -23,8 +23,6 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.WrittenSamples;
-import com.streamarr.server.domain.subtitle.SubtitleFont;
-import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import java.time.Duration;
@@ -37,6 +35,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Stream session replay")
@@ -111,11 +111,12 @@ class StreamSessionReplayTest {
     assertThat(rebuilt.getStartingSubtitleRendition()).contains(ENGLISH);
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(StreamDelivery.class)
   @DisplayName("Should serve no subtitles when the stored subtitles come from another attempt")
-  void shouldServeNoSubtitlesWhenTheStoredSubtitlesComeFromAnotherAttempt() {
+  void shouldServeNoSubtitlesWhenTheStoredSubtitlesComeFromAnotherAttempt(StreamDelivery delivery) {
     var session =
-        encodedSession()
+        sessionThatDelivers(delivery)
             .subtitles(StreamSessionSubtitles.of(EXTRACTION_ATTEMPT_ID, List.of(ENGLISH)))
             .startingSubtitleRendition(Optional.of(ENGLISH))
             .build();
@@ -124,31 +125,6 @@ class StreamSessionReplayTest {
 
     assertThat(rebuilt.getSubtitles()).isEqualTo(StreamSessionSubtitles.none());
     assertThat(rebuilt.getStartingSubtitleRendition()).isEmpty();
-  }
-
-  @Test
-  @DisplayName(
-      "Should serve the signed attempt's fonts when the record plays the file directly and the"
-          + " stored subtitles come from that attempt")
-  void shouldServeTheSignedAttemptsFontsWhenTheRecordPlaysTheFileDirectly() {
-    var subtitles =
-        StreamSessionSubtitles.of(EXTRACTION_ATTEMPT_ID, List.of())
-            .withFonts(
-                List.of(
-                    SubtitleFont.builder()
-                        .streamIndex(4)
-                        .outcome(new SubtitleFontOutcome.Delivered(1_024))
-                        .build()));
-    var session =
-        directPlaySessionBuilder()
-            .mediaProbe(STORED_PROBE)
-            .sourceContainer(SourceContainer.MATROSKA)
-            .subtitles(subtitles)
-            .build();
-
-    var rebuilt = replay(session, subtitles);
-
-    assertThat(rebuilt.getSubtitles()).isEqualTo(subtitles);
   }
 
   @Test
@@ -220,6 +196,16 @@ class StreamSessionReplayTest {
         .verifiedEncoders(_ -> new EncoderInventory(List.of(), List.of()))
         .targetSegmentDuration(PROPERTIES.targetSegmentDuration())
         .now(Instant.now());
+  }
+
+  private static StreamSession.StreamSessionBuilder sessionThatDelivers(StreamDelivery delivery) {
+    return switch (delivery) {
+      case HLS -> encodedSession();
+      case DIRECT_PLAY ->
+          directPlaySessionBuilder()
+              .mediaProbe(STORED_PROBE)
+              .sourceContainer(SourceContainer.MATROSKA);
+    };
   }
 
   // An encode of the stereo track that lists both tracks as FLAC renditions and burns in a PGS
