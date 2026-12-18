@@ -327,7 +327,7 @@ Use Spring's `ApplicationEventPublisher` to decouple side effects from core oper
 - All database tests use TestContainers — no H2
 
 ### Conventions
-- Integration tests: `*IT.java`, `@Tag("IntegrationTest")`; extend `AbstractIntegrationTest` — singleton reusable `postgres:18-alpine` container wired via `@ServiceConnection`
+- Integration tests: `*IT.java`, `@Tag("IntegrationTest")`; extend `AbstractIntegrationTest` — singleton reusable PostgreSQL container that runs the same image as `docker-compose.yml`, wired via `@ServiceConnection`
 - Reset shared test state in lifecycle setup before arranging fixtures; scheduler-start helpers
   preserve queued work. During teardown, stop and await background work before deleting the state
   it accesses. Account for inherited lifecycle ordering: superclass `@BeforeEach` runs before
@@ -349,7 +349,7 @@ We follow these factors from the Twelve-Factor App methodology:
 - **XI. Logs** — Treat logs as event streams. No file-based logging. Structured output via OTel, consumed by the collector. Human-readable console output in dev.
 
 ## Tech Stack
-- Java 25 (LTS), Spring Boot 4.x, PostgreSQL 18 — exact versions live in `pom.xml` (Renovate keeps them current; don't pin patch versions here)
+- Java 25 (LTS), Spring Boot 4.x, PostgreSQL — exact versions live in `pom.xml` and `docker-compose.yml` (Renovate keeps them current; don't pin patch versions here)
 - GraphQL via Netflix DGS, jOOQ for complex queries, Flyway for migrations
 - Methanol (JDK `HttpClient`) for outbound HTTP; virtual threads for concurrency
 - The server reads persisted probe results and dispatches probe and transcode jobs to standalone workers over gRPC.
