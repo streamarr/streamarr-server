@@ -7,9 +7,12 @@ import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.librarywatcher.v1.FileChange;
 import com.streamarr.librarywatcher.v1.LibraryListReply;
 import com.streamarr.librarywatcher.v1.LibraryListRequest;
+import com.streamarr.playback.v1.PlaybackSessionProto.PlaybackSessionChanged;
 import com.streamarr.probe.v1.ProbeEvent;
 import com.streamarr.profile.v1.ProfileEvent;
 import com.streamarr.subtitle.v1.SubtitleEvent;
+import java.util.UUID;
+import lombok.NonNull;
 
 /**
  * A NATS subject and the one protobuf message type that it carries. Each subject is defined here
@@ -42,6 +45,14 @@ public final class NatsSubject<T extends Message> {
   private NatsSubject(String name, Parser<T> parser) {
     this.name = name;
     this.parser = parser;
+  }
+
+  /**
+   * The subject on which the server instance that holds a playback session publishes its changes.
+   */
+  public static NatsSubject<PlaybackSessionChanged> playback(@NonNull UUID playbackSessionId) {
+    return new NatsSubject<>(
+        "streamarr.playback." + playbackSessionId, PlaybackSessionChanged.parser());
   }
 
   String name() {
