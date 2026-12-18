@@ -400,8 +400,9 @@ class SubtitleExtractionQueueTest {
     @DisplayName(
         "Should request only the extraction of the media file whose base name the subtitle file"
             + " carries when the folder holds two media files")
-    void shouldRequestOnlyTheExtractionOfTheMediaFileWhoseBaseNameTheSubtitleFileCarries()
-        throws IOException {
+    void
+        shouldRequestOnlyTheExtractionOfTheMediaFileWhoseBaseNameTheSubtitleFileCarriesWhenTheFolderHoldsTwoMediaFiles()
+            throws IOException {
       var movie = extractedFileIn(folder, "Movie.mkv");
       var sequel = extractedFileIn(folder, "Sequel.mkv");
       var subtitleFile = Files.writeString(folder.resolve("Sequel.en.srt"), CUE);

@@ -79,6 +79,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
@@ -706,8 +707,8 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
                 await()
                     .atMost(COMPLETION_WAIT)
                     .until(() -> waitersBehind(observer, holder, "%media_file%") == 1);
-                deleteAndReport(subtitleFile);
-                awaitRequestsCounted("watcher", "requested", watcherRequests + 1);
+                deleteAndReport(requests, subtitleFile);
+                assertThat(requestsCounted("watcher", "requested")).isEqualTo(watcherRequests + 1);
               });
     }
 
@@ -866,7 +867,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   }
 
   // The library watcher's report is applied outside the test's transaction (ReportedFileChanges).
-  private void deleteAndReport(Path subtitleFile) {
+  private void deleteAndReport(ExecutorService reporter, Path subtitleFile) {
     try {
       Files.delete(subtitleFile);
     } catch (IOException e) {
@@ -874,14 +875,11 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     }
 
     var subtitleFileUri = FilepathCodec.encode(subtitleFile);
-    try (var reporter = Executors.newVirtualThreadPerTaskExecutor()) {
-      var report =
-          reporter.submit(
-              () ->
-                  SystemWork.runAsSystemActor(
-                      () -> queue.requestExtractionsBeside(subtitleFileUri)));
-      assertThat(report).succeedsWithin(COMPLETION_WAIT);
-    }
+    var report =
+        reporter.submit(
+            () ->
+                SystemWork.runAsSystemActor(() -> queue.requestExtractionsBeside(subtitleFileUri)));
+    assertThat(report).succeedsWithin(COMPLETION_WAIT);
   }
 
   private static Path subtitleFileBeside(SubtitleExtractionTaskRequest file) {
