@@ -238,47 +238,19 @@ class ServerShutdownIT extends AbstractIntegrationTest {
         .containsOnly(webServerPhase);
   }
 
-  // The test holds the library's row, which the removal locks first, until the web server waits
-  // for the removal to end.
   @Test
   @DisplayName(
       "Should publish a library's removal to NATS when the removal ends while the web server waits"
           + " for its requests")
   void shouldPublishALibrarysRemovalToNatsWhenTheRemovalEndsWhileTheWebServerWaitsForItsRequests()
       throws Exception {
-    var administrator = auth.createAdminIdentity();
-    identities.add(administrator);
     try (var nats = NatsServerContainer.dedicated()) {
       nats.start();
-      var server = startServer("--nats.url=" + nats.url());
-      // The server's receivers subscribe once the server has connected.
-      await().atMost(WARM_UP_BOUND).until(() -> nats.clientSubscriptions() > 0);
-      try (var otherProcess = nats.connect();
-          var http = HttpClient.newHttpClient();
-          var held = PostgresLockTestSupport.lockRow(libraryRow());
-          var observer = dataSource.getConnection()) {
-        var libraryEvents = otherProcess.subscribe(LIBRARY_EVENTS);
-        otherProcess.flush(NATS_BOUND);
-        var removal = http.sendAsync(removeLibrary(server, administrator), BodyHandlers.ofString());
-        await()
-            .atMost(WARM_UP_BOUND)
-            .until(
-                () -> PostgresLockTestSupport.waitersBehind(observer, held.backendPid(), "%") > 0);
-        var webServer = server.getBean(WebServerGracefulShutdownLifecycle.class);
+      var server = startServerOn(nats);
 
-        try (var stopping = BoundedTask.start(server::close)) {
-          await().atMost(STOP_BOUND).until(() -> !webServer.isRunning());
-          held.release();
-          stopping.await(STOP_BOUND);
-        }
-
-        assertThat(removal.get(STOP_BOUND.toMillis(), TimeUnit.MILLISECONDS).body())
-            .as("The ServerAdmin removes the library")
-            .contains("\"removedLibraryId\":\"" + libraryId + "\"");
-        assertThat(nextLibraryRemoval(libraryEvents))
-            .as("NATS carries the removal that ended during the web server's graceful shutdown")
-            .contains(libraryId);
-      }
+      assertThat(removeTheLibraryWhileTheServerStops(server, nats, () -> {}))
+          .as("NATS carries the removal that ended during the web server's graceful shutdown")
+          .contains(libraryId);
     }
   }
 
@@ -411,6 +383,49 @@ class ServerShutdownIT extends AbstractIntegrationTest {
             .run(arguments);
     servers.add(server);
     return server;
+  }
+
+  private ConfigurableApplicationContext startServerOn(NatsServerContainer nats) {
+    var server = startServer("--nats.url=" + nats.url());
+    // The server's receivers subscribe once the server has connected.
+    await().atMost(WARM_UP_BOUND).until(() -> nats.clientSubscriptions() > 0);
+    return server;
+  }
+
+  // The test holds the library's row, which the removal locks first, until the web server waits
+  // for the removal to end. Runs the action while the web server waits, and returns the removal
+  // that NATS carries to another process.
+  private Optional<UUID> removeTheLibraryWhileTheServerStops(
+      ConfigurableApplicationContext server,
+      NatsServerContainer nats,
+      Runnable whileTheWebServerWaits)
+      throws Exception {
+    var administrator = auth.createAdminIdentity();
+    identities.add(administrator);
+    try (var otherProcess = nats.connect();
+        var http = HttpClient.newHttpClient();
+        var held = PostgresLockTestSupport.lockRow(libraryRow());
+        var observer = dataSource.getConnection()) {
+      var libraryEvents = otherProcess.subscribe(LIBRARY_EVENTS);
+      otherProcess.flush(NATS_BOUND);
+      var removal = http.sendAsync(removeLibrary(server, administrator), BodyHandlers.ofString());
+      await()
+          .atMost(WARM_UP_BOUND)
+          .until(() -> PostgresLockTestSupport.waitersBehind(observer, held.backendPid(), "%") > 0);
+      var webServer = server.getBean(WebServerGracefulShutdownLifecycle.class);
+
+      try (var stopping = BoundedTask.start(server::close)) {
+        await().atMost(STOP_BOUND).until(() -> !webServer.isRunning());
+        whileTheWebServerWaits.run();
+        held.release();
+        stopping.await(STOP_BOUND);
+      }
+
+      assertThat(removal.get(STOP_BOUND.toMillis(), TimeUnit.MILLISECONDS).body())
+          .as("The ServerAdmin removes the library")
+          .contains("\"removedLibraryId\":\"" + libraryId + "\"");
+      return nextLibraryRemoval(libraryEvents);
+    }
   }
 
   private HttpRequest removeLibrary(
