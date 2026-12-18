@@ -5328,7 +5328,7 @@ class StreamingResolverTest {
     }
 
     @Override
-    public void startAgain(StreamSession session) {
+    public boolean startAgain(StreamSession session) {
       throw new UnsupportedOperationException();
     }
 

@@ -7381,8 +7381,10 @@ class HlsStreamingServiceTest {
       assertThat(producerLifecycle.removeSession(id)).isTrue();
     }
 
-    service.startAgain(defaultSessionBuilder().sessionId(id).delivery(delivery).build());
+    var started =
+        service.startAgain(defaultSessionBuilder().sessionId(id).delivery(delivery).build());
 
+    assertThat(started).isFalse();
     assertThat(runtimeRegistry.findById(id))
         .isEqualTo(
             earlier == EarlierStreamSession.REGISTERED ? Optional.of(first) : Optional.empty());

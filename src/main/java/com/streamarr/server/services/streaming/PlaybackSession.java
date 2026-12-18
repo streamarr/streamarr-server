@@ -41,7 +41,11 @@ import lombok.NonNull;
 
 class PlaybackSession {
   private final UUID id;
-  private final StartPlaybackSessionCommand command;
+  // Empty once a stream request started the playback session again (ADR 0119): it holds no
+  // capability declaration or streaming options, so it decides no other stream session.
+  private final Optional<StartPlaybackSessionCommand> command;
+  private final AuthenticatedIdentity identity;
+  private final UUID mediaFileId;
   private final VideoQuality requestedChoice;
   private final Clock clock;
   private final FormatRecoveryPolicy recoveryPolicy;
@@ -94,6 +98,9 @@ class PlaybackSession {
   private final Set<UUID> hardwareEncoderFailedAsItStarted = new HashSet<>();
   // Once the service discards the playback session, every later event changes nothing.
   private boolean closed;
+  // A playback session that a stream request started again shows no activity until its stream
+  // session starts, so a refused start leaves nothing in the active-streams view.
+  private boolean awaitingItsStreamSession;
   private final ReentrantLock lock = new ReentrantLock();
 
   /** A playback session whose first format attempt, {@code first}, is pending. */
@@ -109,7 +116,9 @@ class PlaybackSession {
       @NonNull StreamingService streamingService,
       @NonNull StreamSessionOwners streamOwners) {
     this.id = id;
-    this.command = command;
+    this.command = Optional.of(command);
+    this.identity = command.identity();
+    this.mediaFileId = command.mediaFileId();
     this.requestedChoice = requestedChoice;
     this.viewerChoices = viewerChoices;
     this.clock = clock;
@@ -123,6 +132,58 @@ class PlaybackSession {
     current = new PlaybackFormatAttempt.Pending(first.streamSessionId());
     lastAccessedAt = clock.instant();
     streamIds.add(first.streamSessionId());
+  }
+
+  /**
+   * The playback session that a stream request started again, whose ready format attempt plays
+   * {@code playing}. It offers only the original and Auto choices (ADR 0119).
+   */
+  @Builder(builderMethodName = "startedAgainBuilder", builderClassName = "StartedAgainBuilder")
+  private PlaybackSession(
+      @NonNull UUID id,
+      @NonNull AuthenticatedIdentity identity,
+      @NonNull StreamSession playing,
+      @NonNull Clock clock,
+      @NonNull FormatRecoveryPolicy recoveryPolicy,
+      @NonNull StreamingService streamingService,
+      @NonNull StreamSessionOwners streamOwners) {
+    this.id = id;
+    this.command = Optional.empty();
+    this.identity = identity;
+    this.mediaFileId = playing.getMediaFileId();
+    this.requestedChoice = playsTheSourceVideo(playing) ? VideoQuality.ORIGINAL : VideoQuality.AUTO;
+    this.viewerChoices =
+        ViewerChoices.startingOn(
+            new SubtitleTrackChoice.LanguagePreferences(), playing.getStartPosition());
+    this.clock = clock;
+    this.recoveryPolicy = recoveryPolicy;
+    this.streamingService = streamingService;
+    this.streamOwners = streamOwners;
+    firstStreamSessionId = playing.getSessionId();
+    choice = PlayingChoice.requested(requestedChoice);
+    encodeChoice = choice;
+    softwareContinuation = Optional.empty();
+    lastAccessedAt = clock.instant();
+    streamIds.add(playing.getSessionId());
+    offeredChoices = List.of(VideoQuality.ORIGINAL, VideoQuality.AUTO);
+    imageSubtitleTracks = ImageSubtitleTrack.allOf(playing.getMediaProbe());
+    awaitingItsStreamSession = true;
+    adopt(playing, choice);
+  }
+
+  private static boolean playsTheSourceVideo(StreamSession session) {
+    return session.getDelivery() == StreamDelivery.DIRECT_PLAY
+        || session.getTranscodeDecision().transcodeMode().copiesVideo();
+  }
+
+  /** Whether a stream request started the playback session again, as after a restart. */
+  boolean startedAgain() {
+    return command.isEmpty();
+  }
+
+  /** Shows the activity of a playback session started again once its stream session started. */
+  void streamSessionStartedAgain() {
+    runLocked(() -> awaitingItsStreamSession = false);
   }
 
   private <T> T locked(Supplier<T> action) {
@@ -183,7 +244,7 @@ class PlaybackSession {
 
     offeredChoices =
         QualityLadderService.offeredChoicesFor(
-            session.getMediaProbe(), command.capabilityDeclaration());
+            session.getMediaProbe(), command.orElseThrow().capabilityDeclaration());
     imageSubtitleTracks = ImageSubtitleTrack.allOf(session.getMediaProbe());
   }
 
@@ -362,8 +423,9 @@ class PlaybackSession {
   }
 
   private boolean viewerChoseHdr() {
-    return ViewerLimits.of(command.options())
-        .dynamicRangeChoice()
+    return command
+        .map(started -> ViewerLimits.of(started.options()))
+        .flatMap(ViewerLimits::dynamicRangeChoice)
         .filter(DynamicRangeChoice.HDR::equals)
         .isPresent();
   }
@@ -528,7 +590,7 @@ class PlaybackSession {
   }
 
   AuthenticatedIdentity identity() {
-    return command.identity();
+    return identity;
   }
 
   boolean isOpen() {
@@ -539,19 +601,22 @@ class PlaybackSession {
     return locked(() -> isCurrentAttempt(streamSessionId) && endedNormally());
   }
 
-  /** What the current format attempt plays, or empty once the playback session closed. */
+  /**
+   * What the current format attempt plays, or empty once the playback session closed or while a
+   * stream request starts it again.
+   */
   Optional<PlaybackSessionActivity> activity() {
     return locked(
         () -> {
-          if (closed) {
+          if (closed || awaitingItsStreamSession) {
             return Optional.empty();
           }
 
           return Optional.of(
               PlaybackSessionActivity.builder()
                   .playbackSessionId(id)
-                  .authority(command.identity().playbackAuthority())
-                  .mediaFileId(command.mediaFileId())
+                  .authority(identity.playbackAuthority())
+                  .mediaFileId(mediaFileId)
                   .currentFormatAttempt(current)
                   .decision(lastDecision())
                   .build());
@@ -637,7 +702,7 @@ class PlaybackSession {
   Set<UUID> closeIfItPlaysOneOf(Set<UUID> mediaFileIds) {
     return locked(
         () -> {
-          if (!mediaFileIds.contains(command.mediaFileId())) {
+          if (!mediaFileIds.contains(mediaFileId)) {
             return Set.of();
           }
 
@@ -923,6 +988,12 @@ class PlaybackSession {
       StreamSessionFailure failure,
       Optional<FailedFormatAttempt.StreamSessionOutput> failedOutput) {
     if (isIgnored(failure)) {
+      return Optional.empty();
+    }
+
+    // Without the declaration, only a terminal failure, which no format attempt follows, changes a
+    // playback session started again. The client's own recovery starts a new one (ADR 0119).
+    if (startedAgain() && !(failure instanceof StreamSessionFailure.TranscodeFailedTerminally)) {
       return Optional.empty();
     }
 
@@ -1250,7 +1321,7 @@ class PlaybackSession {
         .playing(choice)
         .encodeChoice(encodeChoice)
         .softwareContinuation(softwareContinuation)
-        .command(command)
+        .command(command.orElseThrow())
         .viewerChoices(viewerChoices)
         .knownMediaEnds(knownMediaEnds)
         .formatFailureHistory(formatFailureHistory)
@@ -1322,6 +1393,10 @@ class PlaybackSession {
       return Outcome.accepted(new TrackSwitch.Unchanged());
     }
 
+    if (burnsInWithoutTheDeclaration()) {
+      return Outcome.accepted(new TrackSwitch.NewPlaybackSessionNeeded());
+    }
+
     if (plays(session, track.choice())) {
       viewerChoices = viewerChoices.withSubtitleTrack(track.choice());
       return Outcome.accepted(new TrackSwitch.Unchanged());
@@ -1344,6 +1419,10 @@ class PlaybackSession {
   // An encode holds a transcode slot that its replacement, an encode too, needs. A worker with one
   // slot would refuse that replacement every time, so the encode ends before it starts.
   private TrackSwitch reserveTrackSwitch(StreamSession replaced, ChosenTrack track) {
+    if (startedAgain()) {
+      return new TrackSwitch.NewPlaybackSessionNeeded();
+    }
+
     knownMediaEnds = knownMediaEnds.withEndsFoundBy(replaced);
     if (!(outputOf(replaced) instanceof FailedFormatAttempt.Encode)) {
       return new TrackSwitch.StartsBeside(reserveReplacement(replaced, track));
@@ -1401,7 +1480,14 @@ class PlaybackSession {
   // The client's subtitle layer draws its formats itself, so the server burns in no such track
   // (ADR 0097).
   private Optional<BurnedInSubtitle> burnedInBy(Optional<StreamInfo> track) {
-    return track.flatMap(command.capabilityDeclaration()::burnedInSubtitleOf);
+    return command.flatMap(
+        started -> track.flatMap(started.capabilityDeclaration()::burnedInSubtitleOf));
+  }
+
+  // The declaration decides which image track a stream session burns in, so a playback session
+  // started again answers a switch only for a source without one (ADR 0119).
+  private boolean burnsInWithoutTheDeclaration() {
+    return startedAgain() && !imageSubtitleTracks.isEmpty();
   }
 
   // The player shows and hides a text rendition itself, so a choice that the stream session
@@ -1502,6 +1588,10 @@ class PlaybackSession {
       return Outcome.accepted(new TrackSwitch.Unchanged());
     }
 
+    if (burnsInWithoutTheDeclaration()) {
+      return Outcome.accepted(new TrackSwitch.NewPlaybackSessionNeeded());
+    }
+
     return switch (selection) {
       case SwitchPlaybackAudioTrackCommand.AtPosition(var trackPosition) ->
           reserveAudioTrackAtPosition(session, new ChosenTrack.Audio(trackPosition, position));
@@ -1576,6 +1666,10 @@ class PlaybackSession {
 
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveHlsAudioReplacement(
       StreamSession session, ChosenTrack.Audio track, Optional<StreamInfo> subtitle) {
+    if (startedAgain()) {
+      return Outcome.accepted(new TrackSwitch.NewPlaybackSessionNeeded());
+    }
+
     if (audioReplacementEnded(session, track, subtitle)) {
       return Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackEnded());
     }

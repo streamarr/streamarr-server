@@ -54,7 +54,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   // The running job attempts that copy the video, which take no job slot.
   private final Set<ProcessKey> runningCopies = ConcurrentHashMap.newKeySet();
   private final Set<ProcessKey> started = ConcurrentHashMap.newKeySet();
-  private final Set<UUID> stopped = ConcurrentHashMap.newKeySet();
+  private final Map<UUID, Integer> stopCounts = new ConcurrentHashMap<>();
   private final Map<UUID, TranscodeFailure> terminalFailures = new ConcurrentHashMap<>();
   private final Set<ProcessKey> hardwareEncoderFailures = ConcurrentHashMap.newKeySet();
   private final Set<UUID> failingOnStop = ConcurrentHashMap.newKeySet();
@@ -319,7 +319,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       throw new TranscodeException("Simulated stop failure for session: " + sessionId);
     }
     endAll(sessionId);
-    stopped.add(sessionId);
+    stopCounts.merge(sessionId, 1, Integer::sum);
+    signalObservation();
   }
 
   @Override
@@ -500,6 +501,16 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   public void awaitStartedRequestCount(int count) {
     awaitObservation(() -> startedRequests.size() >= count, "started request count " + count);
+  }
+
+  /** The stops of one stream session so far: a destroy stops it after it leaves the registry. */
+  public int stopCount(UUID sessionId) {
+    return stopCounts.getOrDefault(sessionId, 0);
+  }
+
+  public void awaitStopCount(UUID sessionId, int count) {
+    awaitObservation(
+        () -> stopCount(sessionId) >= count, "stop count " + count + " of " + sessionId);
   }
 
   public void awaitStartedTargetCount(int count) {
@@ -1001,7 +1012,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   public Set<UUID> getStopped() {
-    return Set.copyOf(stopped);
+    return Set.copyOf(stopCounts.keySet());
   }
 
   public int getRunningCount() {
@@ -1029,7 +1040,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     runningTargets.clear();
     runningCopies.clear();
     started.clear();
-    stopped.clear();
+    stopCounts.clear();
     startedRequests.clear();
     startedTargets.clear();
     refusedCopyStarts.clear();

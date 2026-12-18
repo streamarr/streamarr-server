@@ -12,4 +12,10 @@ sealed interface TrackSwitch {
 
   /** The replaced stream session ends, and the switch's stream session starts in its place. */
   record StartsAfter(TrackSwitchId id) implements TrackSwitch {}
+
+  /**
+   * A playback session that a stream request started again decides no stream session for the
+   * switch, so the client starts a new playback session (ADR 0119).
+   */
+  record NewPlaybackSessionNeeded() implements TrackSwitch {}
 }

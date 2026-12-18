@@ -53,6 +53,7 @@ import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
@@ -90,10 +91,12 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
@@ -158,6 +161,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   @Autowired private SegmentFolderSpace segmentFolderSpace;
   @Autowired private ContainedFailureMetrics containedFailures;
   @Autowired private SubtitleDocumentStore subtitleDocuments;
+  @Autowired private ApplicationEventPublisher eventPublisher;
 
   @TestBean TranscodeExecutor transcodeExecutor;
   @TestBean SubtitleRenditionSource subtitleRenditionSource;
@@ -196,9 +200,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   @AfterEach
   void tearDown() {
     changeEncoderPreset("AUTOMATIC");
-    streamingService
-        .getAllSessions()
-        .forEach(session -> streamingService.destroySession(session.getSessionId()));
+    playbackSessionService.closeMediaFiles(Set.of(mediaFile.getId()));
     authTestSupport.deleteIdentity(identity);
     client.close();
   }
@@ -600,6 +602,68 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
   }
 
+  @ParameterizedTest
+  @CsvSource({"AUTO, ORIGINAL", "HIGH_720P, AUTO"})
+  @DisplayName(
+      "Should answer a playback session that plays the stream session at its URL when a stream"
+          + " request started both again")
+  void shouldAnswerAPlaybackSessionThatPlaysTheStreamSessionWhenAStreamRequestStartedBothAgain(
+      VideoQuality quality, VideoQuality restartedChoice) throws Exception {
+    var playing = play(quality);
+    stop(playing);
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+
+    var answer =
+        graphql(
+            """
+            query {
+              playbackSession(id: "%s") {
+                requestedChoice
+                playbackChoice
+                offeredChoices
+                currentFormatAttempt {
+                  ... on ReadyPlaybackFormatAttempt { streamSession { id streamUrl } }
+                }
+              }
+            }"""
+                .formatted(playing.playbackSessionId()));
+    var session = "$.data.playbackSession";
+    var streamSession = session + ".currentFormatAttempt.streamSession";
+    assertThat(answer.read(session + ".requestedChoice", String.class))
+        .isEqualTo(restartedChoice.name());
+    assertThat(answer.read(session + ".playbackChoice", String.class))
+        .isEqualTo(restartedChoice.name());
+    assertThat(answer.read(session + ".offeredChoices", List.class))
+        .containsExactly("ORIGINAL", "AUTO");
+    assertThat(answer.read(streamSession + ".id", String.class))
+        .isEqualTo(playing.streamSessionId().toString());
+    assertThat(URI.create(answer.read(streamSession + ".streamUrl")).getPath())
+        .isEqualTo(playing.streamUrl().getPath());
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer the closed playback session and keep the stream session when the client"
+          + " reports a format failure after a restart")
+  void shouldAnswerTheClosedPlaybackSessionWhenTheClientReportsAFormatFailureAfterARestart()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+
+    var reported = reportFormatFailure(playing);
+
+    assertThat(
+            reported.read(
+                "$.data.reportPlaybackFormatFailure.userErrors[*].__typename", List.class))
+        .containsExactly("PlaybackSessionClosedError");
+    assertThat(playbackSessionService.holds(playing.playbackSessionId())).isTrue();
+    assertThat(streamingService.findSession(playing.streamSessionId())).isPresent();
+    assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore);
+  }
+
   @Test
   @DisplayName(
       "Should answer 404 and start nothing when the process holds the playback session that"
@@ -608,15 +672,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
       throws Exception {
     var playing = play(VideoQuality.AUTO);
     var jobsBeforeReport = FAKE_EXECUTOR.getStartedRequests().size();
-    var reported =
-        graphql(
-            """
-            mutation {
-              reportPlaybackFormatFailure(input: {
-                playbackSessionId: "%s", streamSessionId: "%s", reason: UNSUPPORTED_FORMAT
-              }) { userErrors { __typename } }
-            }"""
-                .formatted(playing.playbackSessionId(), playing.streamSessionId()));
+    var reported = reportFormatFailure(playing);
     assertThat(reported.read("$.data.reportPlaybackFormatFailure.userErrors", List.class))
         .isEmpty();
     // The next format attempt's job starts after the replaced stream session ends.
@@ -630,12 +686,12 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore);
   }
 
-  // The failed stream session stays registered until the reaper ends it, so no request restarts it.
+  // The failed playback session stays held until the reaper ends it, so no request restarts it.
   @Test
   @DisplayName(
-      "Should answer 503 and start no job again when the restarted stream session's job fails"
-          + " terminally")
-  void shouldAnswer503AndStartNoJobAgainWhenTheRestartedStreamSessionsJobFailsTerminally()
+      "Should fail the playback session and answer 404 without a new job when the restarted stream"
+          + " session's job fails terminally")
+  void shouldFailThePlaybackSessionAndAnswer404WhenTheRestartedStreamSessionsJobFailsTerminally()
       throws Exception {
     var playing = play(VideoQuality.AUTO);
     var segment = firstSegmentOf(playing, 0);
@@ -644,17 +700,20 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var answer = client.sendAsync(HttpRequest.newBuilder(segment).GET().build(), ofByteArray());
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
     var job = FAKE_EXECUTOR.getStartedRequests().getLast();
-
-    FAKE_EXECUTOR.failTerminally(playing.streamSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+    segmentStore.storeSegment(playing.streamSessionId(), storedName(job, 0), SEGMENT_BYTES);
     heldSegmentRequests.wakeVariant(playing.streamSessionId(), job.variantLabel());
-
     assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
-        .isEqualTo(503);
-    assertThat(
-            client.send(HttpRequest.newBuilder(segment).GET().build(), ofByteArray()).statusCode())
-        .isEqualTo(503);
+        .isEqualTo(200);
+    var stopsBefore = FAKE_EXECUTOR.stopCount(playing.streamSessionId());
+
+    failTerminally(job);
+    FAKE_EXECUTOR.awaitStopCount(playing.streamSessionId(), stopsBefore + 1);
+
+    assertThat(currentFormatAttemptTypeOf(playing)).isEqualTo("FailedPlaybackFormatAttempt");
+    assertThat(get(segment).statusCode()).isEqualTo(404);
     assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore + 1);
-    assertThat(streamingService.findSession(playing.streamSessionId())).isPresent();
+    assertThat(playbackSessionService.holds(playing.playbackSessionId())).isTrue();
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
   }
 
   // No tombstone keeps a stopped stream session from starting again; the reaper ends it.
@@ -725,6 +784,39 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         answer.read(streamSession + ".__typename"),
         URI.create(
             "http://localhost:%d%s".formatted(port, answer.read(streamSession + ".streamUrl"))));
+  }
+
+  // A worker's report of a terminal failure, as the worker session receives it.
+  private void failTerminally(TranscodeRequest job) {
+    FAKE_EXECUTOR.failTerminally(job.sessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+    eventPublisher.publishEvent(
+        TerminalTranscodeFailureEvent.builder()
+            .streamSessionId(job.sessionId())
+            .jobAttemptId(job.attemptId())
+            .variantLabel(job.variantLabel())
+            .failure(TranscodeFailure.OUTPUT_MISMATCH)
+            .build());
+  }
+
+  private DocumentContext reportFormatFailure(Playing playing) throws Exception {
+    return graphql(
+        """
+        mutation {
+          reportPlaybackFormatFailure(input: {
+            playbackSessionId: "%s", streamSessionId: "%s", reason: UNSUPPORTED_FORMAT
+          }) { userErrors { __typename } }
+        }"""
+            .formatted(playing.playbackSessionId(), playing.streamSessionId()));
+  }
+
+  private String currentFormatAttemptTypeOf(Playing playing) throws Exception {
+    return graphql(
+            """
+            query {
+              playbackSession(id: "%s") { currentFormatAttempt { __typename } }
+            }"""
+                .formatted(playing.playbackSessionId()))
+        .read("$.data.playbackSession.currentFormatAttempt['__typename']");
   }
 
   private void stop(Playing playing) throws Exception {
