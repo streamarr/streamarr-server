@@ -201,9 +201,6 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   void tearDown() {
     changeEncoderPreset("AUTOMATIC");
     playbackSessionService.closeMediaFiles(Set.of(mediaFile.getId()));
-    streamingService
-        .getAllSessions()
-        .forEach(session -> streamingService.destroySession(session.getSessionId()));
     authTestSupport.deleteIdentity(identity);
     client.close();
   }
