@@ -14,7 +14,6 @@ import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
-import com.streamarr.server.properties.BitrateScansWaitingProperties;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
@@ -30,10 +29,12 @@ import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -190,7 +191,9 @@ public class ProbeSchedulingConfiguration {
   /** Reports how many bitrate scans wait in the keyframe packet scan table (ADR 0054). */
   @Bean
   public BitrateScansWaiting bitrateScansWaiting(
-      DSLContext dsl, BitrateScansWaitingProperties properties, NanoClock nanoClock) {
+      DSLContext dsl,
+      @Value("${management.otlp.metrics.export.step:1m}") Duration refreshInterval,
+      NanoClock nanoClock) {
     return BitrateScansWaiting.builder()
         .count(
             () ->
@@ -199,7 +202,7 @@ public class ProbeSchedulingConfiguration {
                     DSL.field(DSL.name("task_name"), String.class)
                         .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME)
                         .and(DSL.field(DSL.name("picked"), Boolean.class).isFalse())))
-        .refreshInterval(properties.refreshInterval())
+        .refreshInterval(refreshInterval)
         .nanoClock(nanoClock)
         .build();
   }

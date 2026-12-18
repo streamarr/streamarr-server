@@ -67,7 +67,6 @@ import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
-import com.streamarr.server.properties.BitrateScansWaitingProperties;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -201,7 +200,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
                         .derive(
                             new DefaultExecuteListenerProvider(
                                 ExecuteListener.onExecuteStart(_ -> begunCounts.release())))),
-                new BitrateScansWaitingProperties(Duration.ofMillis(50)),
+                Duration.ofMillis(50),
                 new MutableNanoClock());
     waiting.bindTo(registry);
     var files = requestUnchangedFiles(3);

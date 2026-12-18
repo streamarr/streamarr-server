@@ -42,6 +42,11 @@ public final class BitrateScansWaiting implements MeterBinder, SmartLifecycle {
       @NonNull LongSupplier count,
       @NonNull Duration refreshInterval,
       @NonNull NanoClock nanoClock) {
+    if (!refreshInterval.isPositive()) {
+      throw new IllegalArgumentException(
+          "The waiting bitrate scans refresh interval must be positive");
+    }
+
     this.count = count;
     this.refreshInterval = refreshInterval;
     this.nanoClock = nanoClock;

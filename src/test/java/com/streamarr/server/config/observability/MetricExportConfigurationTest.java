@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.config.BitrateScansWaiting;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
-import com.streamarr.server.properties.BitrateScansWaitingProperties;
 import com.streamarr.server.support.BoundedTask;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -317,7 +316,7 @@ class MetricExportConfigurationTest {
           new ProbeSchedulingConfiguration()
               .bitrateScansWaiting(
                   DSL.using(stoppedDatabase, SQLDialect.POSTGRES),
-                  new BitrateScansWaitingProperties(null),
+                  Duration.ofMinutes(1),
                   System::nanoTime);
       CONTEXT_RUNNER
           .withBean(BitrateScansWaiting.class, () -> bitrateScansWaiting)

@@ -2,6 +2,7 @@ package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.fakes.MutableNanoClock;
 import com.streamarr.server.support.BoundedTask;
@@ -58,6 +59,22 @@ class BitrateScansWaitingTest {
     }
 
     assertThatNullPointerException().isThrownBy(builder::build).withMessageContaining(missing);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"PT0S", "PT-1S"})
+  @DisplayName(
+      "Should reject the waiting bitrate scans' gauge when its refresh interval is not positive")
+  void shouldRejectTheWaitingBitrateScansGaugeWhenItsRefreshIntervalIsNotPositive(String interval) {
+    var builder =
+        BitrateScansWaiting.builder()
+            .count(scanTable)
+            .refreshInterval(Duration.parse(interval))
+            .nanoClock(nanoClock);
+
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("positive");
   }
 
   @Test
