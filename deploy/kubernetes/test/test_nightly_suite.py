@@ -68,6 +68,12 @@ class NatsSessionTests(unittest.TestCase):
         with FakeNats(answer=False) as port:
             self.assertEqual(nightly_suite.nats_session("127.0.0.1", port), {"greeted": True, "session": False})
 
+    def test_a_refusal_needs_the_greeting_first(self):
+        nightly_suite.check_nats_session({"greeted": True, "session": False}, "denied")
+
+        with self.assertRaisesRegex(Failure, "did not reach NATS"):
+            nightly_suite.check_nats_session({"greeted": False, "session": False}, "denied")
+
 
 class FakeNats:
     def __init__(self, answer):

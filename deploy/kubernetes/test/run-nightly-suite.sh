@@ -174,8 +174,10 @@ scenario_worker_has_no_nats_session() {
   done
   kubectl -n streamarr wait pod/nats-client-streamarr-server pod/nats-client-streamarr-transcode-worker \
     --for=condition=Ready --timeout=180s > /dev/null
-  echo "Server ServiceAccount: $(nats_client streamarr-server session)"
-  echo "Worker ServiceAccount: $(nats_client streamarr-transcode-worker none)"
+  echo "With the server ServiceAccount:"
+  nats_client streamarr-server session
+  echo "With the worker ServiceAccount:"
+  nats_client streamarr-transcode-worker denied
   kubectl -n streamarr delete pod nats-client-streamarr-server nats-client-streamarr-transcode-worker \
     --wait=false > /dev/null
   passed "scenario 4: the worker ServiceAccount's client got no NATS session"

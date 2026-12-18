@@ -318,6 +318,14 @@ def nats_session(host, port, timeout=10):
     return result
 
 
+def check_nats_session(result, expect):
+    """Fail unless NATS greeted the client and then answered its first command, or refused it, as expected."""
+    if not result["greeted"]:
+        raise Failure(f"The client did not reach NATS, so the check cannot tell a refusal: {result}")
+    if result["session"] != (expect == "session"):
+        raise Failure(f"Expected NATS to {'answer' if expect == 'session' else 'refuse'} the first command: {result}")
+
+
 def parse(arguments):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -340,7 +348,7 @@ def parse(arguments):
     command = commands.add_parser("nats-session")
     command.add_argument("host")
     command.add_argument("port", type=int)
-    command.add_argument("--expect", choices=("session", "none"), required=True)
+    command.add_argument("--expect", choices=("session", "denied"), required=True)
     return parser.parse_args(arguments)
 
 
@@ -367,8 +375,7 @@ def run(options):
     else:
         result = nats_session(options.host, options.port)
         print(json.dumps(result))
-        if result["session"] != (options.expect == "session"):
-            raise Failure(f"Expected NATS session {options.expect}, got {result}")
+        check_nats_session(result, options.expect)
 
 
 if __name__ == "__main__":
