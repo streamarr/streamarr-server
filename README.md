@@ -46,7 +46,8 @@ Live library-administration changes use GraphQL subscriptions over a WebSocket o
 ### TLS
 
 Terminate TLS at a reverse proxy or ingress and let it reach the server over plain HTTP.
-Set `SERVER_FORWARD_HEADERS_STRATEGY` to `NATIVE` or `FRAMEWORK` behind a trusted proxy so the server sees the original scheme and host.
+Set `SERVER_REQUEST_HEADER_FORWARDED_STRATEGY` to `WEB_SERVER` or `FRAMEWORK` behind a trusted proxy so the server sees the original scheme and host.
+With `FRAMEWORK`, a proxy that sends only the RFC 7239 `Forwarded` header also needs `SERVER_REQUEST_HEADER_FORWARDED_NAMING=rfc-7239`, because `FRAMEWORK` reads only the `X-Forwarded-*` headers by default.
 On a plain HTTP connection the server hands stored segment files to the kernel to send, without copying them through the JVM.
 Spring Boot's `server.ssl.*` properties still work when the server must terminate TLS itself; segments are then encrypted in the JVM and that saving is lost.
 

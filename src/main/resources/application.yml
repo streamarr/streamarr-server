@@ -243,9 +243,12 @@ dev:
   admin-password: ${DEV_ADMIN_PASSWORD:streamarr-dev}
 
 server:
-  # Enable NATIVE or FRAMEWORK behind a trusted reverse proxy to journal forwarded client addresses.
-  # The address is recorded but does not affect throttling.
-  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:none}
+  request:
+    header:
+      forwarded:
+        # Enable WEB_SERVER or FRAMEWORK behind a trusted reverse proxy to journal forwarded client addresses.
+        # The address is recorded but does not affect throttling.
+        strategy: ${SERVER_REQUEST_HEADER_FORWARDED_STRATEGY:none}
 
 auth:
   token:

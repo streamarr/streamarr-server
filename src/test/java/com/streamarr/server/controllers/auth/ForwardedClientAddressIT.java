@@ -36,7 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Tag("IntegrationTest")
 @DisplayName("Forwarded Client Address Integration Tests")
-@TestPropertySource(properties = "server.forward-headers-strategy=framework")
+@TestPropertySource(properties = "server.request.header.forwarded.strategy=framework")
 class ForwardedClientAddressIT extends AbstractIntegrationTest {
 
   private static final Field<String> IP_ADDRESS_TEXT =

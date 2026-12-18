@@ -376,6 +376,6 @@ A reverse proxy in front of the server must pass WebSocket upgrades on `/graphql
 
 * Forward the `Upgrade` and `Connection` headers.
 * Set the read timeout above `GRAPHQL_WEBSOCKET_KEEP_ALIVE`.
-* Set `STREAMARR_BASE_URL` to the public URL, or forward `Host` and `X-Forwarded-Proto` and set `SERVER_FORWARD_HEADERS_STRATEGY=native`.
+* Set `STREAMARR_BASE_URL` to the public URL, or forward `Host` and `X-Forwarded-Proto` and set `SERVER_REQUEST_HEADER_FORWARDED_STRATEGY=web-server`.
 
 Without the last step, browsers send a public `Origin` that the server rejects with 403.
