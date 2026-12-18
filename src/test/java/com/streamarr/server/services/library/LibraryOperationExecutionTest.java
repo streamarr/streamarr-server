@@ -72,7 +72,6 @@ import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.concurrency.AdaptiveAdmissions;
-import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
 import com.streamarr.server.services.events.library.RefreshEndedEvent;
 import com.streamarr.server.services.events.library.ScanEndedEvent;
@@ -215,8 +214,7 @@ class LibraryOperationExecutionTest {
           new ExternalIdVideoFileMetadataParser(),
           fakeMovieMetadataProviderResolver,
           movieService,
-          fakeMediaFileRepository,
-          new MutexFactoryProvider());
+          fakeMediaFileRepository);
 
   private final SeriesService seriesService =
       new SeriesService(
@@ -245,7 +243,6 @@ class LibraryOperationExecutionTest {
           fakeMediaFileRepository,
           new FakeSeasonRepository(),
           new FakeEpisodeRepository(),
-          new MutexFactoryProvider(),
           _ -> {});
 
   private final ScriptedLibraryRefreshService libraryRefreshService =
@@ -1813,8 +1810,7 @@ class LibraryOperationExecutionTest {
                         new ExternalIdVideoFileMetadataParser(),
                         fakeMovieMetadataProviderResolver,
                         artworkMovieService,
-                        fakeMediaFileRepository,
-                        new MutexFactoryProvider()))
+                        fakeMediaFileRepository))
                 .fileDiscoveryRuns(artworkFileDiscoveryRuns)
                 .artworkRunWaiter(artwork.artworkRunWaiter())
                 .build())
@@ -2930,7 +2926,6 @@ class LibraryOperationExecutionTest {
         .fileSystem(fileSystem)
         .fileDiscoveryRuns(fileDiscoveryRuns)
         .skippedFileRepository(skippedFiles)
-        .mutexFactoryProvider(new MutexFactoryProvider())
         .libraryOperationAdmissions(admissionsWith(new AdaptiveAdmissions()))
         .artworkRunWaiter(artwork.artworkRunWaiter());
   }

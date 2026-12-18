@@ -6,8 +6,6 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.MovieService;
-import com.streamarr.server.services.concurrency.MutexFactory;
-import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
@@ -32,21 +30,18 @@ public class MovieFileProcessor {
   private final MovieMetadataProviderResolver movieMetadataProviderResolver;
   private final MovieService movieService;
   private final MediaFileRepository mediaFileRepository;
-  private final MutexFactory<String> mutexFactory;
 
   public MovieFileProcessor(
       DefaultVideoFileMetadataParser defaultVideoFileMetadataParser,
       ExternalIdVideoFileMetadataParser externalIdVideoFileMetadataParser,
       MovieMetadataProviderResolver movieMetadataProviderResolver,
       MovieService movieService,
-      MediaFileRepository mediaFileRepository,
-      MutexFactoryProvider mutexFactoryProvider) {
+      MediaFileRepository mediaFileRepository) {
     this.defaultVideoFileMetadataParser = defaultVideoFileMetadataParser;
     this.externalIdVideoFileMetadataParser = externalIdVideoFileMetadataParser;
     this.movieMetadataProviderResolver = movieMetadataProviderResolver;
     this.movieService = movieService;
     this.mediaFileRepository = mediaFileRepository;
-    this.mutexFactory = mutexFactoryProvider.getMutexFactory();
   }
 
   public MatchingOutcome process(FileDiscovery discovery, MediaFile mediaFile) {
@@ -145,32 +140,19 @@ public class MovieFileProcessor {
 
   private MatchingOutcome enrichMovieMetadata(
       FileDiscovery discovery, MediaFile mediaFile, RemoteSearchResult remoteSearchResult) {
-
-    var externalIdMutex = mutexFactory.getMutex(remoteSearchResult.externalId());
-
     try {
-      externalIdMutex.lockInterruptibly();
-
       return updateOrSaveEnrichedMovie(discovery, mediaFile, remoteSearchResult);
-    } catch (InterruptedException ex) {
-      Thread.currentThread().interrupt();
-      log.error("Enrichment interrupted for MediaFile id: {}", mediaFile.getId(), ex);
-      return new MatchingOutcome.Interrupted();
     } catch (Exception ex) {
       log.error("Failure enriching movie metadata:", ex);
       return new MatchingOutcome.NotMatched(
           new MatchingFailure(MediaFileStatus.ENRICHMENT_FAILED, ItemFailureReason.TEMPORARY));
-    } finally {
-      if (externalIdMutex.isHeldByCurrentThread()) {
-        externalIdMutex.unlock();
-      }
     }
   }
 
   private MatchingOutcome updateOrSaveEnrichedMovie(
       FileDiscovery discovery, MediaFile mediaFile, RemoteSearchResult remoteSearchResult) {
-    var optionalMovie =
-        movieService.addMediaFileToMovieByTmdbId(remoteSearchResult.externalId(), mediaFile);
+    var tmdbId = remoteSearchResult.externalId();
+    var optionalMovie = movieService.addMediaFileToMovieByTmdbId(tmdbId, mediaFile);
 
     if (optionalMovie.isPresent()) {
       markMediaFileAsMatched(mediaFile);
@@ -180,7 +162,11 @@ public class MovieFileProcessor {
     return switch (movieMetadataProviderResolver.getMetadata(
         remoteSearchResult, discovery.library())) {
       case MetadataFetchOutcome.Found(var metadataResult) -> {
-        movieService.createMovieWithAssociations(metadataResult, mediaFile, discovery.artworkRun());
+        UniqueRows.createOrUseStored(
+            () ->
+                movieService.createMovieWithAssociations(
+                    metadataResult, mediaFile, discovery.artworkRun()),
+            () -> movieService.addMediaFileToMovieByTmdbId(tmdbId, mediaFile));
         markMediaFileAsMatched(mediaFile);
         yield new MatchingOutcome.Matched();
       }

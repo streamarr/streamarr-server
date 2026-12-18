@@ -105,10 +105,16 @@ Choose the simplest mechanism that fits the operation:
   the update must be conditional (e.g., guard against regressing state). Return affected-row
   count to drive post-write logic (event publishing, etc.).
   See `GenreRepositoryCustomImpl`, `SessionProgressRepositoryCustomImpl`.
-- **In-memory mutex** (`MutexFactory`): guard multi-step check-then-act sequences that can't
-  be expressed as a single SQL statement — e.g., read the database → call an external API → conditionally
-  create multiple entities. Single-JVM only — ineffective across multiple instances.
-  See `MovieFileProcessor.enrichMovieMetadata()`.
+- **Unique constraint, then the stored row**: a row that several server instances can create,
+  such as a media file (its path) or an item (its TMDB id in its library), is keyed by a unique
+  constraint. Insert it with `ON CONFLICT DO NOTHING`, then read the stored row
+  (`MediaFileRepositoryCustom.insertIfAbsent`). A create that writes several rows runs in its own
+  transaction and, after a `DataIntegrityViolationException`, uses the stored row
+  (`UniqueRows.createOrUseStored`). Call the metadata provider before the create, never inside
+  its transaction or a lock.
+- **In-memory mutex** (`MutexFactory`): only for state in one server instance's memory, such as
+  a stream session (`ProducerLifecycleService`) or the local segment folder (`LocalSegmentStore`).
+  It cannot coordinate server instances, so never use it to guard database rows.
 - **Durable probe jobs**: db-scheduler owns claiming, heartbeats, recovery, and retry timing.
   Keep guarded probe-result publication in the domain repository. See ADR 0032.
 - **Credential throttling**: every credential check runs through `CredentialAttemptGate.attempt`,
@@ -134,8 +140,8 @@ Choose the simplest mechanism that fits the operation:
 - **Async boundary policy**: library-mutating GraphQL mutations (scan/refresh) are async and return immediately. Apply this uniformly — don't flip individual mutations between sync and async.
 
 **Anti-pattern:** reading a row, checking a condition in Java, then writing back is a
-check-then-act race unless the read-check-write is inside a mutex or expressed as a single
-atomic SQL statement. Prefer pushing the condition into a `WHERE` clause on the upsert/delete.
+check-then-act race unless a unique constraint settles the conflict or the read-check-write is
+a single atomic SQL statement. Prefer pushing the condition into a `WHERE` clause on the upsert/delete.
 
 ### Spring Application Events
 Use Spring's `ApplicationEventPublisher` to decouple side effects from core operations. See [ADR 0010](https://github.com/streamarr/streamarr-adr/blob/main/adr/0010-spring-application-events.adoc) for full rationale.

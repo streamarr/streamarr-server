@@ -103,6 +103,11 @@ public class ExternalIdentifier extends TableImpl<ExternalIdentifierRecord> {
      */
     public final TableField<ExternalIdentifierRecord, UUID> ENTITY_ID = createField(DSL.name("entity_id"), SQLDataType.UUID, this, "");
 
+    /**
+     * The column <code>public.external_identifier.library_id</code>.
+     */
+    public final TableField<ExternalIdentifierRecord, UUID> LIBRARY_ID = createField(DSL.name("library_id"), SQLDataType.UUID, this, "");
+
     private ExternalIdentifier(Name alias, Table<ExternalIdentifierRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -172,7 +177,7 @@ public class ExternalIdentifier extends TableImpl<ExternalIdentifierRecord> {
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.EXTERNAL_IDENTIFIER_ID_IDX, Indexes.IDX_EXTERNAL_IDENTIFIER_ENTITY_ID);
+        return Arrays.asList(Indexes.EXTERNAL_IDENTIFIER_ID_IDX, Indexes.EXTERNAL_IDENTIFIER_LIBRARY_TMDB_ID_KEY, Indexes.IDX_EXTERNAL_IDENTIFIER_ENTITY_ID);
     }
 
     @Override

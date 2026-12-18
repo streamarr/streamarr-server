@@ -1,6 +1,7 @@
 package com.streamarr.server.repositories.media;
 
 import com.streamarr.server.domain.media.MatchingFailure;
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import java.util.Collection;
 import java.util.List;
@@ -10,6 +11,12 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface MediaFileRepositoryCustom {
+
+  /** Stores the media file unless a media file with its path is already stored. */
+  void insertIfAbsent(MediaFile mediaFile);
+
+  /** Stores the file's new name and leaves every other column as another writer stored it. */
+  void updateFilename(UUID mediaFileId, String filename);
 
   List<UUID> findMediaFileIdsByMediaIds(Collection<UUID> mediaIds);
 

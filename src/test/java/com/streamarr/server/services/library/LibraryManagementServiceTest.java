@@ -72,8 +72,6 @@ import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.concurrency.AdaptiveAdmissions;
-import com.streamarr.server.services.concurrency.MutexFactory;
-import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
@@ -120,10 +118,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -170,13 +166,13 @@ class LibraryManagementServiceTest {
       };
   private Runnable beforeProbeSchedulingReadsMediaFile = () -> {};
   private Runnable beforeCountingFileStatuses = () -> {};
-  private Consumer<MediaFile> beforeSavingMediaFile = _ -> {};
+  private Consumer<MediaFile> beforeInsertingMediaFile = _ -> {};
   private final MediaFileRepository fakeMediaFileRepository =
       new FakeMediaFileRepository() {
         @Override
-        public <S extends MediaFile> S save(S mediaFile) {
-          beforeSavingMediaFile.accept(mediaFile);
-          return super.save(mediaFile);
+        public synchronized void insertIfAbsent(MediaFile mediaFile) {
+          beforeInsertingMediaFile.accept(mediaFile);
+          super.insertIfAbsent(mediaFile);
         }
 
         @Override
@@ -221,8 +217,7 @@ class LibraryManagementServiceTest {
           new ExternalIdVideoFileMetadataParser(),
           fakeMovieMetadataProviderResolver,
           movieService,
-          fakeMediaFileRepository,
-          new MutexFactoryProvider());
+          fakeMediaFileRepository);
 
   private final SeriesFileProcessor seriesFileProcessor = mock(SeriesFileProcessor.class);
   private final SeriesService seriesService = mock(SeriesService.class);
@@ -770,65 +765,39 @@ class LibraryManagementServiceTest {
 
   @Test
   @DisplayName(
-      "Should keep one owner without loser side effects when two libraries discover the same path"
-          + " concurrently")
-  void shouldKeepOneOwnerWithoutLoserSideEffectsWhenTwoLibrariesDiscoverSamePathConcurrently()
-      throws Exception {
+      "Should leave the file to another library without side effects when that library stores"
+          + " the same path first")
+  void shouldLeaveTheFileToAnotherLibraryWithoutSideEffectsWhenThatLibraryStoresTheSamePathFirst()
+      throws IOException {
     var other = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeLibrary());
     var path = createMovieFile(createRootLibraryDirectory(), "Shared", "Shared (2001).mkv");
-    var creating = new CountDownLatch(1);
-    var release = new CountDownLatch(1);
-    beforeSavingMediaFile =
+    beforeInsertingMediaFile =
         file -> {
-          if (!savedLibraryId.equals(file.getLibraryId())) {
-            return;
-          }
-
-          creating.countDown();
-          try {
-            assertThat(release.await(SCAN_BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
-          } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new AssertionError(interrupted);
+          if (savedLibraryId.equals(file.getLibraryId())) {
+            fakeMediaFileRepository.save(
+                MediaFile.builder()
+                    .libraryId(other.getId())
+                    .filepathUri(file.getFilepathUri())
+                    .filename(file.getFilename())
+                    .status(MediaFileStatus.UNMATCHED)
+                    .build());
           }
         };
-    var mutexes = new ContendedPathMutexes();
     var service =
         serviceBuilder()
             .libraryFileWalk(
                 fileWalkBuilder()
                     .movieFileProcessor(movieFileProcessorWith(new RecordingMetadataProvider<>()))
-                    .mutexFactoryProvider(mutexes)
                     .build())
             .build();
 
-    try (var winner =
-        BoundedTask.start(() -> service.processDiscoveredFile(savedLibraryId, path))) {
-      assertThat(creating.await(SCAN_BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
-      try (var loser =
-          BoundedTask.start(() -> service.processDiscoveredFile(other.getId(), path))) {
-        try {
-          mutexes.awaitContender(SCAN_BOUND);
-        } finally {
-          release.countDown();
-        }
-
-        winner.await(SCAN_BOUND);
-        loser.await(SCAN_BOUND);
-      }
-    } finally {
-      release.countDown();
-    }
+    service.processDiscoveredFile(savedLibraryId, path);
 
     assertThat(fakeMediaFileRepository.findAll())
         .singleElement()
-        .extracting(MediaFile::getLibraryId, MediaFile::getFilename, MediaFile::getStatus)
-        .containsExactly(savedLibraryId, "Shared (2001).mkv", MediaFileStatus.METADATA_NOT_FOUND);
-    assertThat(fakeMediaFileRepository.findByLibraryId(other.getId())).isEmpty();
-    assertThat(probeTaskRequests.requests())
-        .singleElement()
-        .extracting(request -> request.libraryId())
-        .isEqualTo(savedLibraryId);
+        .extracting(MediaFile::getLibraryId, MediaFile::getStatus)
+        .containsExactly(other.getId(), MediaFileStatus.UNMATCHED);
+    assertThat(probeTaskRequests.requests()).isEmpty();
   }
 
   @Test
@@ -1918,8 +1887,7 @@ class LibraryManagementServiceTest {
         new ExternalIdVideoFileMetadataParser(),
         new MovieMetadataProviderResolver(List.of(metadataProvider)),
         movieService,
-        fakeMediaFileRepository,
-        new MutexFactoryProvider());
+        fakeMediaFileRepository);
   }
 
   private SeriesFileProcessor seriesFileProcessorWith(SeriesMetadataProvider metadataProvider) {
@@ -1941,7 +1909,6 @@ class LibraryManagementServiceTest {
         fakeMediaFileRepository,
         matchedSeasons,
         matchedEpisodes,
-        new MutexFactoryProvider(),
         _ -> {});
   }
 
@@ -1955,37 +1922,6 @@ class LibraryManagementServiceTest {
       ArtworkRequestService artwork) {
     return new SeriesService(
         series, credits, null, artwork, null, seasons, episodes, files, null, null, null, _ -> {});
-  }
-
-  private static final class ContendedPathMutexes extends MutexFactoryProvider {
-    private final CountDownLatch contender = new CountDownLatch(1);
-    private final ReentrantLock lock =
-        new ReentrantLock() {
-          @Override
-          public void lock() {
-            if (isLocked() && !isHeldByCurrentThread()) {
-              contender.countDown();
-            }
-
-            super.lock();
-          }
-        };
-
-    @Override
-    public <K> MutexFactory<K> getMutexFactory() {
-      return new MutexFactory<>() {
-        @Override
-        public ReentrantLock getMutex(K key) {
-          return lock;
-        }
-      };
-    }
-
-    private void awaitContender(Duration bound) throws InterruptedException {
-      assertThat(contender.await(bound.toMillis(), TimeUnit.MILLISECONDS))
-          .as("second library reaches the path lock while the first is creating its file")
-          .isTrue();
-    }
   }
 
   private LibraryManagementService.LibraryManagementServiceBuilder serviceBuilder() {
@@ -2015,7 +1951,6 @@ class LibraryManagementServiceTest {
         .fileSystem(fileSystem)
         .fileDiscoveryRuns(fileDiscoveryRuns)
         .skippedFileRepository(new FakeSkippedFileRepository())
-        .mutexFactoryProvider(new MutexFactoryProvider())
         .libraryOperationAdmissions(admissionsWith(new AdaptiveAdmissions()))
         .artworkRunWaiter(artwork.artworkRunWaiter());
   }

@@ -13,8 +13,6 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.services.SeasonWithEpisodesRequest;
 import com.streamarr.server.services.SeriesService;
-import com.streamarr.server.services.concurrency.MutexFactory;
-import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.events.library.CollectablesChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
@@ -48,7 +46,6 @@ public class SeriesFileProcessor {
   private final MediaFileRepository mediaFileRepository;
   private final SeasonRepository seasonRepository;
   private final EpisodeRepository episodeRepository;
-  private final MutexFactory<String> mutexFactory;
   private final ApplicationEventPublisher events;
 
   public SeriesFileProcessor(
@@ -61,7 +58,6 @@ public class SeriesFileProcessor {
       MediaFileRepository mediaFileRepository,
       SeasonRepository seasonRepository,
       EpisodeRepository episodeRepository,
-      MutexFactoryProvider mutexFactoryProvider,
       ApplicationEventPublisher events) {
     this.episodePathMetadataParser = episodePathMetadataParser;
     this.seasonPathMetadataParser = seasonPathMetadataParser;
@@ -72,7 +68,6 @@ public class SeriesFileProcessor {
     this.mediaFileRepository = mediaFileRepository;
     this.seasonRepository = seasonRepository;
     this.episodeRepository = episodeRepository;
-    this.mutexFactory = mutexFactoryProvider.getMutexFactory();
     this.events = events;
   }
 
@@ -264,11 +259,7 @@ public class SeriesFileProcessor {
       int seasonNumber,
       int episodeNumber) {
 
-    var externalIdMutex = mutexFactory.getMutex(searchResult.externalId());
-
     try {
-      externalIdMutex.lockInterruptibly();
-
       var seriesOutcome = findOrCreateSeries(discovery, searchResult);
 
       if (!(seriesOutcome instanceof MetadataFetchOutcome.Found(var series))) {
@@ -308,18 +299,10 @@ public class SeriesFileProcessor {
       markAsMatched(mediaFile);
       events.publishEvent(new CollectablesChangedEvent(Set.of(episode.getId())));
       return new MatchingOutcome.Matched();
-    } catch (InterruptedException ex) {
-      Thread.currentThread().interrupt();
-      log.error("Enrichment interrupted for MediaFile id: {}", mediaFile.getId(), ex);
-      return new MatchingOutcome.Interrupted();
     } catch (Exception ex) {
       log.error("Failure enriching series metadata for MediaFile id: {}", mediaFile.getId(), ex);
       return new MatchingOutcome.NotMatched(
           new MatchingFailure(MediaFileStatus.ENRICHMENT_FAILED, ItemFailureReason.TEMPORARY));
-    } finally {
-      if (externalIdMutex.isHeldByCurrentThread()) {
-        externalIdMutex.unlock();
-      }
     }
   }
 
@@ -346,7 +329,13 @@ public class SeriesFileProcessor {
   private Episode findOrCreateEpisode(Season season, Library library, int episodeNumber) {
     return episodeRepository
         .findBySeasonIdAndEpisodeNumber(season.getId(), episodeNumber)
-        .orElseGet(() -> createEpisode(season, library, episodeNumber));
+        .orElseGet(
+            () ->
+                UniqueRows.createOrUseStored(
+                    () -> createEpisode(season, library, episodeNumber),
+                    () ->
+                        episodeRepository.findBySeasonIdAndEpisodeNumber(
+                            season.getId(), episodeNumber)));
   }
 
   private Episode createEpisode(Season season, Library library, int episodeNumber) {
@@ -374,7 +363,13 @@ public class SeriesFileProcessor {
         .getMetadata(searchResult, discovery.library())
         .map(
             metadataResult ->
-                seriesService.createSeriesWithAssociations(metadataResult, discovery.artworkRun()));
+                UniqueRows.createOrUseStored(
+                    () ->
+                        seriesService.createSeriesWithAssociations(
+                            metadataResult, discovery.artworkRun()),
+                    () ->
+                        seriesService.findInLibraryByTmdbId(
+                            discovery.library().getId(), searchResult.externalId())));
   }
 
   private MetadataFetchOutcome<Season> createSeasonWithEpisodes(
@@ -383,13 +378,18 @@ public class SeriesFileProcessor {
         .getSeasonDetails(discovery.library(), seriesExternalId, seasonNumber)
         .map(
             seasonDetails ->
-                seriesService.createSeasonWithEpisodes(
-                    SeasonWithEpisodesRequest.builder()
-                        .series(series)
-                        .details(seasonDetails)
-                        .library(discovery.library())
-                        .artworkRun(discovery.artworkRun())
-                        .build()));
+                UniqueRows.createOrUseStored(
+                    () ->
+                        seriesService.createSeasonWithEpisodes(
+                            SeasonWithEpisodesRequest.builder()
+                                .series(series)
+                                .details(seasonDetails)
+                                .library(discovery.library())
+                                .artworkRun(discovery.artworkRun())
+                                .build()),
+                    () ->
+                        seasonRepository.findBySeriesIdAndSeasonNumber(
+                            series.getId(), seasonNumber)));
   }
 
   private static MatchingFailure matchingFailureOf(
