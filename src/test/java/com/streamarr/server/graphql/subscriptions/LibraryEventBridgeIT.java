@@ -6,9 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.ByteString;
 import com.google.protobuf.UnknownFieldSet;
-import com.streamarr.library.v1.LibraryCountsChanged;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.library.v1.LibraryItemAdded;
+import com.streamarr.library.v1.LibraryItemCountChanged;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.media.MediaType;
@@ -225,8 +225,8 @@ class LibraryEventBridgeIT {
     publishFromAnotherInstance(LibraryEvent.newBuilder().setUnknownFields(newerKind));
     publishFromAnotherInstance(
         LibraryEvent.newBuilder()
-            .setLibraryCountsChanged(
-                LibraryCountsChanged.newBuilder().setLibraryId(libraryId.toString())));
+            .setLibraryItemCountChanged(
+                LibraryItemCountChanged.newBuilder().setLibraryId(libraryId.toString())));
 
     assertThat(counts.take()).isEqualTo(libraryId);
     assertThat(libraryAdditions.hasValues()).isFalse();

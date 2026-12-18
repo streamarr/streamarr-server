@@ -2,8 +2,8 @@ package com.streamarr.server.graphql.subscriptions;
 
 import static org.awaitility.Awaitility.await;
 
-import com.streamarr.library.v1.LibraryCountsChanged;
 import com.streamarr.library.v1.LibraryEvent;
+import com.streamarr.library.v1.LibraryItemCountChanged;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.library.LibraryQueryService;
@@ -60,8 +60,8 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
     var probe =
         LibraryEvent.newBuilder()
             .setServerInstanceId(UUID.randomUUID().toString())
-            .setLibraryCountsChanged(
-                LibraryCountsChanged.newBuilder().setLibraryId(probedLibrary.toString()))
+            .setLibraryItemCountChanged(
+                LibraryItemCountChanged.newBuilder().setLibraryId(probedLibrary.toString()))
             .build()
             .toByteArray();
 

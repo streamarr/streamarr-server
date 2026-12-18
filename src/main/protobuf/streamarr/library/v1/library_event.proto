@@ -15,7 +15,7 @@ message LibraryEvent {
     LibraryItemAdded library_item_added = 5;
     LibraryItemUpdated library_item_updated = 6;
     LibraryItemRemoved library_item_removed = 7;
-    LibraryCountsChanged library_counts_changed = 8;
+    LibraryItemCountChanged library_item_count_changed = 8;
   }
 }
 
@@ -56,6 +56,6 @@ message LibraryItemRemoved {
   MediaType kind = 3;
 }
 
-message LibraryCountsChanged {
+message LibraryItemCountChanged {
   string library_id = 1;
 }

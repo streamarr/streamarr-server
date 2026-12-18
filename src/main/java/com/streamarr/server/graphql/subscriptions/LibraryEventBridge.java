@@ -1,9 +1,9 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.library.v1.LibraryAdded;
-import com.streamarr.library.v1.LibraryCountsChanged;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.library.v1.LibraryItemAdded;
+import com.streamarr.library.v1.LibraryItemCountChanged;
 import com.streamarr.library.v1.LibraryItemRemoved;
 import com.streamarr.library.v1.LibraryItemUpdated;
 import com.streamarr.library.v1.LibraryRemoved;
@@ -91,8 +91,8 @@ public class LibraryEventBridge {
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void onLibraryCountsChanged(LibraryCountsChangedEvent event) {
-    var changed = LibraryCountsChanged.newBuilder().setLibraryId(event.libraryId().toString());
-    publish(LibraryEvent.newBuilder().setLibraryCountsChanged(changed));
+    var changed = LibraryItemCountChanged.newBuilder().setLibraryId(event.libraryId().toString());
+    publish(LibraryEvent.newBuilder().setLibraryItemCountChanged(changed));
   }
 
   private void publish(LibraryEvent.Builder event) {
@@ -118,9 +118,9 @@ public class LibraryEventBridge {
           libraryContents.onItemUpdated(itemUpdated(event.getLibraryItemUpdated()));
       case LIBRARY_ITEM_REMOVED ->
           libraryContents.onItemRemoved(itemRemoved(event.getLibraryItemRemoved()));
-      case LIBRARY_COUNTS_CHANGED ->
+      case LIBRARY_ITEM_COUNT_CHANGED ->
           libraryContents.onCountsChanged(
-              new LibraryCountsChangedEvent(id(event.getLibraryCountsChanged().getLibraryId())));
+              new LibraryCountsChangedEvent(id(event.getLibraryItemCountChanged().getLibraryId())));
       case EVENT_NOT_SET -> {
         // A newer server instance published a kind of event that this instance does not know.
       }
