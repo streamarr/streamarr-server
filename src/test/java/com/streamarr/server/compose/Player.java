@@ -2,6 +2,7 @@ package com.streamarr.server.compose;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.fixtures.Fmp4Fixture;
 import java.net.URI;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -48,12 +49,16 @@ final class Player {
   }
 
   byte[] initializationSegment() {
-    return client.content(initialization);
+    var content = client.content(initialization);
+    assertThat(Fmp4Fixture.firstBoxType(content))
+        .as("first box of the initialization segment")
+        .isEqualTo("ftyp");
+    return content;
   }
 
   /** Requests the next media segment, which becomes the one after it once the server sends it. */
   StreamResponse nextSegment() {
-    var response = client.request(segments.get(next));
+    var response = client.request(segments.get(next), "moof");
     if (response instanceof StreamResponse.Delivered) {
       next++;
     }

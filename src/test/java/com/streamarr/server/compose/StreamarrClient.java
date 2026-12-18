@@ -3,6 +3,7 @@ package com.streamarr.server.compose;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.streamarr.server.fixtures.Fmp4Fixture;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -215,15 +216,19 @@ final class StreamarrClient implements AutoCloseable {
     }
   }
 
-  /** What a player gets when it requests the stream URI once. */
-  StreamResponse request(URI uri) {
+  /**
+   * What a player gets when it requests a segment once. A 200 counts as delivered only when its
+   * body opens with the box.
+   */
+  StreamResponse request(URI uri, String firstBox) {
     try {
       var response = send(HttpRequest.newBuilder(uri));
-      if (response.statusCode() == 200) {
-        return new StreamResponse.Delivered(response.body().length);
+      var body = response.body();
+      if (response.statusCode() == 200 && opensWith(body, firstBox)) {
+        return new StreamResponse.Delivered(body.length);
       }
 
-      return new StreamResponse.Answered(response.statusCode(), response.body().length);
+      return new StreamResponse.Answered(response.statusCode(), body.length);
     } catch (IOException e) {
       var answerTimedOut =
           e instanceof HttpTimeoutException && !(e instanceof HttpConnectTimeoutException);
@@ -231,6 +236,10 @@ final class StreamarrClient implements AutoCloseable {
           ? new StreamResponse.TimedOut(REQUEST_BOUND)
           : new StreamResponse.ConnectionFailed(e.toString());
     }
+  }
+
+  private static boolean opensWith(byte[] media, String box) {
+    return media.length >= 8 && Fmp4Fixture.firstBoxType(media).equals(box);
   }
 
   private JsonNode graphql(String document, Map<String, Object> variables) {
