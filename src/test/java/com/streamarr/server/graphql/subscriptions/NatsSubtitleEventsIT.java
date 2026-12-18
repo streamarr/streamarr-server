@@ -21,6 +21,7 @@ import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedE
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.SubtitleEventBridge;
 import com.streamarr.server.services.streaming.SubtitleExtractionAnnouncer;
@@ -53,6 +54,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.event.EventListener;
 import org.springframework.test.annotation.DirtiesContext;
@@ -61,9 +63,12 @@ import org.springframework.test.context.DynamicPropertySource;
 
 @Tag("IntegrationTest")
 @DisplayName("NATS Subtitle Events Integration Tests")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = "spring.main.allow-bean-definition-overriding=true")
 @Import({
   PlaybackSubscriptionIT.StreamsWithoutAWorker.class,
+  NatsSubtitleEventsIT.InlineSubtitleChecks.class,
   NatsSubtitleEventsIT.ToldPlaybackSessions.class
 })
 // The context stays connected to the shared NATS server, so it closes with the class.
@@ -93,6 +98,29 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
   private Library library;
   private GraphQlHttpTestClient http;
   private Connection otherProcess;
+
+  /**
+   * Replaces the announcer with one that checks on the changing thread, so a playback session's
+   * first check ends before its start returns and before a test stores its extraction.
+   */
+  @TestConfiguration(proxyBeanMethods = false)
+  static class InlineSubtitleChecks {
+
+    @Bean
+    SubtitleExtractionAnnouncer subtitleExtractionAnnouncer(
+        PlaybackSessionService playbackSessions,
+        ReplacementSubtitleTracks replacementTracks,
+        ApplicationEventPublisher eventPublisher,
+        ContainedFailureMetrics containedFailures) {
+      return SubtitleExtractionAnnouncer.builder()
+          .playbackSessions(playbackSessions)
+          .replacementTracks(replacementTracks)
+          .eventPublisher(eventPublisher)
+          .containedFailures(containedFailures)
+          .checkExecutor(Runnable::run)
+          .build();
+    }
+  }
 
   /** Records each playback session that the announcer tells, in the order it tells them. */
   @TestConfiguration(proxyBeanMethods = false)
