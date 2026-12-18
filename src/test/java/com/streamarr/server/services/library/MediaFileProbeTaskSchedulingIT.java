@@ -24,6 +24,7 @@ import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.RefusedInserts;
 import com.streamarr.server.fixtures.ReportingLibraryWatcher;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -141,34 +142,8 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
             request -> assertThat(request.mediaFileId()).isEqualTo(mediaFile.getId()));
   }
 
-  private AutoCloseable rejectProbeTaskRequests() {
-    jdbc.execute("CREATE SEQUENCE adversarial_probe_request_attempt");
-    jdbc.execute(
-        """
-        CREATE FUNCTION adversarial_reject_probe_request() RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN
-          PERFORM nextval('adversarial_probe_request_attempt');
-          RAISE EXCEPTION 'adversarial probe queue unavailable';
-        END;
-        $$
-        """);
-    try {
-      jdbc.execute(
-          """
-          CREATE TRIGGER adversarial_reject_probe_request BEFORE INSERT ON scheduled_tasks
-          FOR EACH ROW EXECUTE FUNCTION adversarial_reject_probe_request()
-          """);
-    } catch (RuntimeException exception) {
-      jdbc.execute("DROP FUNCTION adversarial_reject_probe_request()");
-      jdbc.execute("DROP SEQUENCE adversarial_probe_request_attempt");
-      throw exception;
-    }
-
-    return () -> {
-      jdbc.execute("DROP TRIGGER IF EXISTS adversarial_reject_probe_request ON scheduled_tasks");
-      jdbc.execute("DROP FUNCTION adversarial_reject_probe_request()");
-      jdbc.execute("DROP SEQUENCE adversarial_probe_request_attempt");
-    };
+  private RefusedInserts rejectProbeTaskRequests() {
+    return RefusedInserts.into(jdbc, "scheduled_tasks");
   }
 
   @Test
@@ -198,15 +173,12 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
             .build();
     try {
       watcher.addDirectory(directory);
-      try (var _ = rejectProbeTaskRequests()) {
+      try (var refused = rejectProbeTaskRequests()) {
         Files.writeString(path, "replacement media");
         assertThat(backingOffWorker)
             .as("the watcher backs off after the rejected request")
             .succeedsWithin(REQUEST_BOUND);
-        assertThat(
-                jdbc.queryForObject(
-                    "SELECT is_called FROM adversarial_probe_request_attempt", Boolean.class))
-            .isTrue();
+        assertThat(refused.wereAttempted()).isTrue();
         assertThat(scheduledRequest()).isEmpty();
       }
 
@@ -235,10 +207,10 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
   void shouldRecordTheProbeRequestWhenJetStreamDeliversTheChangeAgainAfterTheDatabaseRecovers()
       throws Exception {
     try (var watcher = ReportingLibraryWatcher.connect(NATS)) {
-      try (var _ = rejectProbeTaskRequests()) {
+      try (var refused = rejectProbeTaskRequests()) {
         Files.writeString(path, "replacement media");
         watcher.reportChanged(library.getId(), path);
-        await().atMost(REQUEST_BOUND).until(this::wasProbeRequestRejected);
+        await().atMost(REQUEST_BOUND).until(refused::wereAttempted);
         assertThat(scheduledRequest()).isEmpty();
         assertThat(watcher.waitingMessages()).isOne();
       }
@@ -253,12 +225,6 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
                 assertThat(request.snapshot().size()).isEqualTo(replacementSize);
               });
     }
-  }
-
-  private boolean wasProbeRequestRejected() {
-    return Boolean.TRUE.equals(
-        jdbc.queryForObject(
-            "SELECT is_called FROM adversarial_probe_request_attempt", Boolean.class));
   }
 
   @Test
