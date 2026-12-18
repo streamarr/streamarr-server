@@ -8428,7 +8428,7 @@ class HlsStreamingServiceTest {
   private static StreamSession detachedSession(StreamSession source) {
     var copy =
         StreamSession.builder()
-            .playbackSessionId(UUID.randomUUID())
+            .playbackSessionId(source.getPlaybackSessionId())
             .sessionId(source.getSessionId())
             .mediaFileId(source.getMediaFileId())
             .authority(source.getAuthority())
