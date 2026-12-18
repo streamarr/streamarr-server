@@ -21,6 +21,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
@@ -481,6 +482,33 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     assertThat(playbackSessionService.holds(playing.playbackSessionId())).isTrue();
     assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
     assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore);
+  }
+
+  // The failed stream session stays registered until the reaper ends it, so no request restarts it.
+  @Test
+  @DisplayName(
+      "Should answer 503 and start no job again when the restarted stream session's job fails"
+          + " terminally")
+  void shouldAnswer503AndStartNoJobAgainWhenTheRestartedStreamSessionsJobFailsTerminally()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var segment = firstSegmentOf(playing, 0);
+    stop(playing);
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+    var answer = client.sendAsync(HttpRequest.newBuilder(segment).GET().build(), ofByteArray());
+    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
+    var job = FAKE_EXECUTOR.getStartedRequests().getLast();
+
+    FAKE_EXECUTOR.failTerminally(playing.streamSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+    heldSegmentRequests.wakeVariant(playing.streamSessionId(), job.variantLabel());
+
+    assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
+        .isEqualTo(503);
+    assertThat(
+            client.send(HttpRequest.newBuilder(segment).GET().build(), ofByteArray()).statusCode())
+        .isEqualTo(503);
+    assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore + 1);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isPresent();
   }
 
   // No tombstone keeps a stopped stream session from starting again; the reaper ends it.
