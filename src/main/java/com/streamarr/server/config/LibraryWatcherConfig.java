@@ -12,16 +12,6 @@ import org.springframework.context.annotation.Configuration;
 public class LibraryWatcherConfig {
 
   @Bean
-  public Clock clock() {
-    return Clock.systemUTC();
-  }
-
-  @Bean
-  public Sleeper sleeper() {
-    return duration -> Thread.sleep(duration.toMillis());
-  }
-
-  @Bean
   public FileStabilityChecker fileStabilityChecker(
       Clock clock, LibraryWatcherProperties properties, Sleeper sleeper) {
     return new PollingFileStabilityChecker(clock, properties, sleeper);
