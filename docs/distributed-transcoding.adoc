@@ -411,12 +411,31 @@ Every server instance mounts the same Secret, so tokens stay valid on every inst
 Create the value once with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A`.
 Keep the value: replacing it makes every issued token invalid unless you follow the link:architecture.adoc#token-signing-key-rotation[rotation procedure].
 
-Create the namespace and both Secrets, then install the chart into the namespace.
-`--take-ownership` lets the chart adopt the namespace and turn on sidecar injection.
+Create the namespace first:
 
 [source,bash]
 ----
 kubectl create namespace streamarr
+----
+
+Every Streamarr pod mounts the library claim, so the claim has to exist in that namespace.
+Create `streamarr-media` there, or check that it exists and is `Bound`:
+
+[source,bash]
+----
+kubectl -n streamarr get pvc streamarr-media
+----
+
+Then create both Secrets and install the chart into the namespace.
+`--take-ownership` lets the chart adopt the namespace and turn on sidecar injection.
+Production sets `Secure` cookies, which browsers reject over plain HTTP, so name the gateway's host and its TLS Secret.
+Create that Secret in the ingress gateway's namespace.
+Name a `ReadWriteMany` storage class for the shared volume.
+NATS requests a 10 GiB `ReadWriteOnce` JetStream volume from the default storage class. Name a class for it when the cluster has no default.
+Helm reports success before any pod is ready, so wait for the server instances.
+
+[source,bash]
+----
 kubectl -n streamarr create secret generic streamarr-postgresql \
   --from-literal=username="$POSTGRES_USER" --from-literal=password="$POSTGRES_PASSWORD"
 kubectl -n streamarr create secret generic streamarr-token-signing-key \
@@ -424,7 +443,11 @@ kubectl -n streamarr create secret generic streamarr-token-signing-key \
     | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)"
 helm dependency update deploy/kubernetes/streamarr
 helm install streamarr deploy/kubernetes/streamarr --namespace streamarr --take-ownership \
-  --set postgresql.url=jdbc:postgresql://postgresql.example:5432/streamarr
+  --set postgresql.url=jdbc:postgresql://postgresql.example:5432/streamarr \
+  --set 'gateway.hosts={streamarr.example.com}' --set gateway.credentialName=streamarr-tls \
+  --set sharedStorage.storageClassName=nfs-client \
+  --set nats.config.jetstream.fileStore.pvc.storageClassName=standard
+kubectl -n streamarr rollout status deployment/streamarr-server --timeout=10m
 ----
 
 `helm uninstall` keeps the namespace, the Secrets in it, the shared volume and the NATS JetStream volume.
