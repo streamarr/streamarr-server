@@ -99,7 +99,9 @@ jobs:
           python-version: '3.13'
 
       - name: Install the deployment tests' YAML parser
-        run: python3 -m pip install --require-hashes --requirement deploy/kubernetes/test/requirements.txt
+        run: |
+          python3 -m pip install --only-binary :all: --require-hashes \
+            --requirement deploy/kubernetes/test/requirements.txt
 
       # PostgreSQL runs outside the chart, so every installation names it.
       - name: Lint the Helm chart
