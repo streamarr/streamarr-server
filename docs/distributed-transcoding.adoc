@@ -271,8 +271,8 @@ It ignores a probe result that a worker built for an earlier contract sends on t
 
 The server exposes Spring Boot probe groups at `/actuator/health/liveness` and `/actuator/health/readiness` on port `8080`.
 The standalone Spring Boot worker exposes the same paths on port `9091`.
-Worker readiness requires successful initialization and an accepted server session.
-A busy worker stays ready. Losing its server session changes readiness without failing liveness.
+Worker readiness requires successful initialization and at least one accepted worker session.
+A busy worker stays ready. Losing its last worker session changes readiness without failing liveness.
 The server still dispatches through the worker session using the advertised capabilities, playback slots, and probe capacity.
 
 Keep worker availability out of the server's liveness and readiness groups.
@@ -506,7 +506,7 @@ Istio keeps its default retry policy and sets no response timeout, so a held seg
 The gateway passes WebSocket upgrades on `/graphql`. See link:graphql-subscriptions.adoc#_reverse_proxies[GraphQL Subscriptions].
 
 Server pod readiness depends only on the server process, never on PostgreSQL, NATS or workers.
-Each worker resolves the headless `streamarr-worker-sessions` Service on port `9090`.
+Each worker resolves the headless `streamarr-worker-sessions` Service on port `9090` and opens one worker session per server instance.
 The Service lists every server pod, ready or not, so a worker can connect before a pod receives viewers.
 Port `9090` requires mesh mutual TLS and the `streamarr-transcode-worker` ServiceAccount.
 The policy names the ServiceAccount in the release namespace. If you change the mesh trust domain, update the principal in the `AuthorizationPolicy`.
@@ -752,10 +752,13 @@ It removes its cluster afterward and uses a separate kubeconfig throughout.
 
 == Operational tradeoffs
 
-A server restart drops active playback and worker sessions.
-Clients reconnect and workers establish a new session.
-This single-server design avoids a shared worker database or message broker.
+When a server instance stops, its stream sessions and its worker sessions end.
+The player retries the same stream URL.
+On Kubernetes, the gateway sends the retry to another server instance.
+That instance checks the signed decisions in the URL and starts the playback session and the stream session again. For HLS, the requested variant starts at the requested media segment.
+On Docker Compose, the player retries until the restarted server answers.
+Running encodes never move between server instances. Workers keep their worker sessions with the other server instances.
 
 Segment bytes travel on separate bounded HTTP/2 streams over the worker channel.
 Players continue to fetch playlists and segments from the server's HTTP endpoint.
-See https://github.com/streamarr/streamarr-adr/blob/main/adr/0018-live-playback-authority-and-outbound-workers.adoc[ADR 0018] for the deferred multi-server boundary.
+See https://github.com/streamarr/streamarr-adr/blob/main/adr/0119-stream-urls-carry-signed-decisions-and-the-gateway-routes-each-playback-session-to-one-server-instance.adoc[ADR 0119] for how a stream session moves between server instances.

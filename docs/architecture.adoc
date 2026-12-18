@@ -451,6 +451,7 @@ Administrators map each source namespace to the same media content on the server
 
 Docker Compose runs one Streamarr server. On Kubernetes, the Helm chart runs several server instances in one Deployment and replaces them one at a time (https://github.com/streamarr/streamarr-adr/blob/main/adr/0119-stream-urls-carry-signed-decisions-and-the-gateway-routes-each-playback-session-to-one-server-instance.adoc[ADR 0119]).
 Workers scale independently. Kubernetes workers run in a separate Deployment.
+Each worker opens one worker session per server instance and stays ready while at least one accepted worker session remains.
 Workers have no database access. The standalone Spring Boot worker exposes Actuator health checks on its management port.
 The server image contains only the server application. Worker implementation code and FFmpeg packaging live in the standalone worker repository.
 The server can start and remain ready with zero connected workers, but playback and probing require worker capacity.
