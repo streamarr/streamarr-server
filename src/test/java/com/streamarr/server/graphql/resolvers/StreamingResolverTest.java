@@ -129,6 +129,7 @@ import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification;
 import com.streamarr.server.services.streaming.signed.StreamRequestSizeLimit;
 import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
+import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
@@ -194,6 +195,7 @@ import reactor.core.publisher.Flux;
     classes = {
       StreamingResolver.class,
       PlaybackSessionDtos.class,
+      ReplacementSubtitleTrackDetails.class,
       StreamSessionFieldResolver.class,
       SubscriptionPayloads.class,
       StreamingResolverTest.TestConfig.class,

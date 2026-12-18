@@ -1,7 +1,6 @@
 package com.streamarr.server.graphql.resolvers;
 
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
-import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.graphql.dto.PlaybackDecisionDto;
 import com.streamarr.server.graphql.dto.PlaybackFormatAttemptDto;
@@ -17,10 +16,9 @@ import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.PlaybackSessionDetails;
 import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
-import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.StreamSessionDetails;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
-import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
+import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -47,8 +45,7 @@ public class PlaybackSessionDtos {
   private final PlaybackTokenIssuer playbackTokenIssuer;
   private final SignedDecisionsService signedDecisionsService;
   private final ServerSettingsService serverSettingsService;
-  private final ReplacementSubtitleTracks replacementTracks;
-  private final PreferredSubtitleTrack preferredSubtitleTrack;
+  private final ReplacementSubtitleTrackDetails replacementSubtitleTracks;
 
   /** The playback session that this server instance holds, as the caller reads it. */
   public PlaybackSessionDto of(
@@ -111,24 +108,7 @@ public class PlaybackSessionDtos {
       return List::of;
     }
 
-    return () -> replacementSubtitleTracksOf(session);
-  }
-
-  private List<StreamSessionDetails.ReplacementSubtitleTrack> replacementSubtitleTracksOf(
-      StreamSession session) {
-    var tracks = replacementTracks.of(session);
-    var preferred = preferredSubtitleTrack.positionAmong(session, tracks);
-    return tracks.stream()
-        .map(
-            track ->
-                StreamSessionDetails.ReplacementSubtitleTrack.builder()
-                    .position(track.position())
-                    .name(track.name().name())
-                    .language(track.languageTag())
-                    .forced(track.forced())
-                    .preferred(preferred.isPresent() && track.position() == preferred.getAsInt())
-                    .build())
-        .toList();
+    return () -> replacementSubtitleTracks.of(session);
   }
 
   private static Optional<PlaybackSessionDto.AudioSelection> audioSelectionOf(
