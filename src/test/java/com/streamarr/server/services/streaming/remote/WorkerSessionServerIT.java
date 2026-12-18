@@ -532,12 +532,15 @@ class WorkerSessionServerIT {
         assertThat(otherWorker.nextResponse().getStartProbe().getRequest())
             .isEqualTo(refusedRequest);
 
-        otherWorker.report(
-            ProbeAttemptResult.newBuilder()
-                .setProbeAttemptId(refusedRequest.getProbeAttemptId())
-                .setProbeVersion(refusedRequest.getProbeVersion())
-                .setFailure(ProbeFailure.PROBE_FAILURE_NO_FREE_CAPACITY)
-                .build());
+        // The server answers the report after it counts the deferred probe.
+        otherWorker
+            .report(
+                ProbeAttemptResult.newBuilder()
+                    .setProbeAttemptId(refusedRequest.getProbeAttemptId())
+                    .setProbeVersion(refusedRequest.getProbeVersion())
+                    .setFailure(ProbeFailure.PROBE_FAILURE_NO_FREE_CAPACITY)
+                    .build())
+            .get(BOUND.toSeconds(), TimeUnit.SECONDS);
 
         assertThat(refused.get(BOUND.toSeconds(), TimeUnit.SECONDS).getResult().getFailure())
             .isEqualTo(ProbeFailure.PROBE_FAILURE_NO_FREE_CAPACITY);

@@ -347,6 +347,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.EXHAUSTED);
     }
 
+    if (request.reclaim().madeRoom()) {
+      state.retryFullTargets();
+    }
+
     return observe(media, pending, request.reclaim().retryTarget());
   }
 
@@ -380,10 +384,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return copyPlace.get();
     }
 
-    executor()
-        .takeRefusedEncodeStart(handle.attemptId())
-        .filter(eligible::contains)
-        .ifPresent(full -> skipAsFull(pending, full));
+    // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
+    delivery.observeRefusal(
+        handle.attemptId(), executor().takeRefusedEncodeStart(handle.attemptId()));
+    delivery.fullTargets().stream().filter(eligible::contains).forEach(pending.fullTargets()::add);
     var target =
         retryTarget
             .filter(eligible::contains)
@@ -422,12 +426,6 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             .start(start)
             .firstUnstored(firstUnstored)
             .build());
-  }
-
-  // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
-  private void skipAsFull(Pending pending, ExecutionTargetId full) {
-    delivery.refusedAsFull(full);
-    pending.fullTargets().add(full);
   }
 
   // Asks for room only once every remaining worker refused as full, and only on those workers, so
