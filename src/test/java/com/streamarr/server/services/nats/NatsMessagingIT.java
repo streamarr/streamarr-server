@@ -319,6 +319,32 @@ class NatsMessagingIT {
         .doesNotThrowAnyException();
   }
 
+  @Test
+  @DisplayName("Should drop a message and keep publishing when NATS refuses the message's size")
+  void shouldDropAMessageAndKeepPublishingWhenNatsRefusesTheMessagesSize()
+      throws InterruptedException {
+    var nats = NatsServerContainer.shared();
+    var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+    var received = receiving(messaging);
+    messaging.start();
+    try (var otherProcess = nats.connect()) {
+      awaitReceiving(otherProcess, received);
+      var oversized =
+          libraryAdded().toBuilder()
+              .setServerInstanceId("x".repeat((int) otherProcess.getMaxPayload()))
+              .build();
+      var next = libraryAdded();
+
+      assertThatCode(() -> messaging.publish(NatsSubject.LIBRARY_EVENTS, oversized))
+          .doesNotThrowAnyException();
+      messaging.publish(NatsSubject.LIBRARY_EVENTS, next);
+
+      assertThat(take(received)).isEqualTo(next);
+    } finally {
+      messaging.stop();
+    }
+  }
+
   // The held handshakes must reach the server before the client's two-second connect timeout.
   private static void awaitOpenConnections(ProxiedNatsServer nats, int open) {
     await()

@@ -44,9 +44,11 @@ public class NatsMessaging implements SmartLifecycle {
       return;
     }
 
+    // The client refuses a message above the server's payload limit, and playback never waits on
+    // NATS, so the message is dropped like one that a lost connection drops.
     try {
       connected.get().publish(subject.name(), message.toByteArray());
-    } catch (IllegalStateException e) {
+    } catch (IllegalStateException | IllegalArgumentException e) {
       log.warn("Could not publish a message to {}.", subject, e);
     }
   }
