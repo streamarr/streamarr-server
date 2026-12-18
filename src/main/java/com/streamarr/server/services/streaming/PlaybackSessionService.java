@@ -306,8 +306,11 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var playback = accessible.get();
     var track = new ChosenTrack.Subtitle(choiceOf(command), command.position());
-    var trackSwitch = playback.switchSubtitleTrack(command.streamSessionId(), track);
-    return subtitleTrackSwitchOutcome(startTrackSwitch(playback, trackSwitch));
+    return switch (playback.switchSubtitleTrack(command.streamSessionId(), track)) {
+      case Outcome.Accepted(var trackSwitch) ->
+          subtitleTrackSwitchOutcome(startTrackSwitch(playback, trackSwitch));
+      case Outcome.Rejected(var rejections) -> Outcome.rejected(rejections);
+    };
   }
 
   private static Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection>

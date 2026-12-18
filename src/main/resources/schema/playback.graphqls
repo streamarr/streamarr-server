@@ -609,7 +609,17 @@ type SwitchPlaybackAudioTrackPayload {
     userErrors: [SwitchPlaybackAudioTrackError!]!
 }
 
-union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | AudioRenditionNotFoundError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | StreamSessionReplacedError | AudioRenditionNotFoundError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+
+"""
+The input's streamSessionId is not the playback session's current stream session, because another stream
+session replaced it. The switch changes nothing. The payload also holds the playback session, whose current
+format attempt names the stream session that plays now.
+"""
+type StreamSessionReplacedError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
 
 "The current stream session has no selectable audio rendition with that name."
 type AudioRenditionNotFoundError implements InputMutationError & MutationError {
@@ -653,7 +663,7 @@ type SwitchPlaybackSubtitleTrackPayload {
     userErrors: [SwitchPlaybackSubtitleTrackError!]!
 }
 
-union SwitchPlaybackSubtitleTrackError = InvalidIdError | PlaybackSessionClosedError | SubtitleTrackNotExtractedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+union SwitchPlaybackSubtitleTrackError = InvalidIdError | PlaybackSessionClosedError | StreamSessionReplacedError | SubtitleTrackNotExtractedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
 
 """
 The media file's stored subtitle extraction has no text track at the position that the input names, and the

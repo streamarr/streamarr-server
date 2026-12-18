@@ -14,6 +14,7 @@ import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
+import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioCodec;
@@ -406,14 +407,15 @@ class AudioReplacementTrackTest {
     storeTheFirstMediaSegmentOf(started);
     failTheCopyOf(started);
 
-    var answer = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+    var refused = rejectionOf(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
 
+    var answer = current(started);
+    assertThat(refused).isEqualTo(new AudioTrackSwitchRejection.StreamSessionReplaced(answer));
     assertThat(answer.decisions())
         .extracting(PlaybackDecision::formatAttempt)
         .containsExactly(1, 2);
     assertThat(creations.getLast().audioTrackPosition()).isEmpty();
     assertThat(answer.chosenAudioTrackPosition()).isEmpty();
-    assertThat(current(started).chosenAudioTrackPosition()).isEmpty();
   }
 
   @Test
@@ -681,6 +683,24 @@ class AudioReplacementTrackTest {
                 new AudioTrackSwitchRejection.PlaybackSessionFailed(
                     new PlaybackSessionFailure.InvalidSpecification())));
     assertThat(creations).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the switch with the failure that ended playback when the switch names a"
+          + " stream session that playback replaced before it ended")
+  void shouldRefuseTheSwitchWithTheFailureThatEndedPlaybackWhenItNamesAReplacedStreamSession() {
+    var started = acceptedPlayback(playback.start(command));
+    failTheCopyOf(started);
+    failTheSpecificationOf(current(started));
+
+    var outcome = playback.switchAudioTrack(switchTo(started, FRENCH).build());
+
+    assertThat(outcome)
+        .isEqualTo(
+            Outcome.rejected(
+                new AudioTrackSwitchRejection.PlaybackSessionFailed(
+                    new PlaybackSessionFailure.InvalidSpecification())));
   }
 
   // A replacement counts as starting until it stores its first media segment, so a job failure

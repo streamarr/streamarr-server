@@ -2003,8 +2003,10 @@ class StreamingResolverTest {
   }
 
   @Test
-  @DisplayName("Should report the current rendition when an older stream requests another track")
-  void shouldReportTheCurrentRenditionWhenAnOlderStreamRequestsAnotherTrack() {
+  @DisplayName(
+      "Should refuse the audio switch beside the current playback session when it names a stream"
+          + " session that is not current")
+  void shouldRefuseTheAudioSwitchBesideTheCurrentPlaybackSessionWhenItNamesAnotherStreamSession() {
     var playing =
         startPlaybackOf(
             withAudioTracks(buildSession(UUID.randomUUID()), List.of(1, 2), List.of(3)));
@@ -2015,10 +2017,13 @@ class StreamingResolverTest {
             UUID.randomUUID().toString(),
             "selection: {position: 0}, positionSeconds: 73.25");
 
-    assertThat(stale.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
-    var selection = stale.read(SWITCHED_PLAYBACK + ".audioSelection", Object.class);
-    assertThat(selection)
-        .isEqualTo(french.read(SWITCHED_PLAYBACK + ".audioSelection", Object.class))
+    assertThat(stale.read(AUDIO_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("StreamSessionReplacedError");
+    assertThat(stale.<List<String>>read(AUDIO_SWITCH_ERROR + ".inputPath"))
+        .containsExactly("streamSessionId");
+    assertThat(stale.read(SWITCHED_PLAYBACK, Object.class))
+        .isEqualTo(french.read(SWITCHED_PLAYBACK, Object.class));
+    assertThat(stale.read(SWITCHED_PLAYBACK + ".audioSelection", Object.class))
         .isEqualTo(
             json(
                 """
@@ -2278,6 +2283,29 @@ class StreamingResolverTest {
     var switched = switchSubtitleTrack(created, "positionSeconds: 12");
 
     assertThat(switched.<List<Object>>read(SUBTITLE_SWITCH + ".userErrors")).isEmpty();
+    assertThat(
+            switched.read(
+                SUBTITLE_SWITCH + ".playbackSession.currentFormatAttempt.streamSession.id",
+                String.class))
+        .isEqualTo(created.streamSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the subtitle switch beside the current playback session when it names a"
+          + " stream session that is not current")
+  void
+      shouldRefuseTheSubtitleSwitchBesideTheCurrentPlaybackSessionWhenItNamesAnotherStreamSession() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    var another = new CreatedPlayback(created.playbackSessionId(), UUID.randomUUID().toString());
+
+    var switched = switchSubtitleTrack(another, "subtitleTrackPosition: 0, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("StreamSessionReplacedError");
+    assertThat(switched.<List<String>>read(SUBTITLE_SWITCH_ERROR + ".inputPath"))
+        .containsExactly("streamSessionId");
     assertThat(
             switched.read(
                 SUBTITLE_SWITCH + ".playbackSession.currentFormatAttempt.streamSession.id",

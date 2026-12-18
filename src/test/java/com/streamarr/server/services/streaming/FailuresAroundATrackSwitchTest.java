@@ -3566,6 +3566,8 @@ class FailuresAroundATrackSwitchTest {
             switch (rejections.getFirst()) {
               case SubtitleTrackSwitchRejection.PlaybackSessionClosed _ ->
                   Answer.PLAYBACK_SESSION_CLOSED;
+              case SubtitleTrackSwitchRejection.StreamSessionReplaced _ ->
+                  Answer.STREAM_SESSION_REPLACED;
               case SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted _ ->
                   Answer.TRACK_NOT_SERVED;
               case SubtitleTrackSwitchRejection.StreamSessionFailed _ ->
@@ -3585,6 +3587,8 @@ class FailuresAroundATrackSwitchTest {
             switch (rejections.getFirst()) {
               case AudioTrackSwitchRejection.PlaybackSessionClosed _ ->
                   Answer.PLAYBACK_SESSION_CLOSED;
+              case AudioTrackSwitchRejection.StreamSessionReplaced _ ->
+                  Answer.STREAM_SESSION_REPLACED;
               case AudioTrackSwitchRejection.AudioTrackNotInFile _,
                   AudioTrackSwitchRejection.AudioRenditionNotFound(),
                   AudioTrackSwitchRejection.AudioTrackEnded _ ->
@@ -3781,6 +3785,7 @@ class FailuresAroundATrackSwitchTest {
     STREAM_SESSION_FAILED,
     STREAM_SESSION_REFUSED,
     TRACK_NOT_SERVED,
+    STREAM_SESSION_REPLACED,
     PLAYBACK_SESSION_FAILED,
     PLAYBACK_SESSION_CLOSED,
     THROWS

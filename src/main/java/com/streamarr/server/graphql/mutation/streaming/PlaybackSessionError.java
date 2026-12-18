@@ -32,4 +32,7 @@ public sealed interface PlaybackSessionError extends MutationError {
 
   record SubtitleTrackNotExtractedError(String message, List<String> inputPath)
       implements PlaybackSessionError, InputMutationError {}
+
+  record StreamSessionReplacedError(@NonNull String message, @NonNull List<String> inputPath)
+      implements PlaybackSessionError, InputMutationError {}
 }

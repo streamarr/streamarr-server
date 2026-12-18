@@ -219,6 +219,20 @@ class SubtitleTrackSwitchTest {
 
   @Test
   @DisplayName(
+      "Should refuse turning subtitles off with the current playback session when the switch"
+          + " names a replaced stream session")
+  void shouldRefuseTurningSubtitlesOffWithTheCurrentPlaybackSessionWhenItNamesAReplacedOne() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    var switched = accepted(switchTo(started, OptionalInt.of(1)));
+
+    var late = rejectionOf(switchTo(started, OptionalInt.empty()));
+
+    assertThat(late).isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionReplaced(switched));
+  }
+
+  @Test
+  @DisplayName(
       "Should keep the chosen subtitle track when the viewer turns subtitles off for a stream"
           + " session that is not current")
   void shouldKeepTheChosenSubtitleTrackWhenTheViewerTurnsSubtitlesOffForAnEarlierStreamSession() {
@@ -226,11 +240,10 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH, FRENCH);
     var switched = accepted(switchTo(started, OptionalInt.of(1)));
 
-    var outcome = accepted(switchTo(started, OptionalInt.empty()));
+    switchTo(started, OptionalInt.empty());
     storeTheFirstMediaSegmentOf(switched);
     failTheCopyOf(switched);
 
-    assertThat(streamIdOf(outcome)).isEqualTo(streamIdOf(switched));
     assertThat(creations.getLast().subtitleTrackChoice())
         .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
   }
@@ -398,17 +411,19 @@ class SubtitleTrackSwitchTest {
   }
 
   @Test
-  @DisplayName("Should keep the stream session when the client names one that is not current")
-  void shouldKeepTheStreamSessionWhenTheClientNamesOneThatIsNotCurrent() {
+  @DisplayName(
+      "Should refuse the switch with the current playback session when the client names a stream"
+          + " session that is not current")
+  void shouldRefuseTheSwitchWithTheCurrentPlaybackSessionWhenTheClientNamesAnotherStreamSession() {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
 
-    var switched =
-        accepted(
+    var refused =
+        rejectionOf(
             switcher.switchSubtitleTrack(
                 switchCommand(started).streamSessionId(UUID.randomUUID()).build()));
 
-    assertThat(streamIdOf(switched)).isEqualTo(streamIdOf(started));
+    assertThat(refused).isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionReplaced(started));
     assertThat(creations).hasSize(1);
   }
 
@@ -1233,11 +1248,13 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH);
     whileTheStoredExtractionIsRead = () -> failTheCopyOf(started);
 
-    var switched = accepted(switchTo(started, OptionalInt.of(0)));
+    var refused = rejectionOf(switchTo(started, OptionalInt.of(0)));
 
-    assertThat(streamIdOf(switched)).isNotEqualTo(streamIdOf(started));
+    var recovery = playback.access(playbackRequest(started, command)).orElseThrow();
+    assertThat(refused).isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionReplaced(recovery));
+    assertThat(streamIdOf(recovery)).isNotEqualTo(streamIdOf(started));
     assertThat(creations).hasSize(2);
-    assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovery));
   }
 
   // The client read the id of a format attempt whose stream session is not ready yet.

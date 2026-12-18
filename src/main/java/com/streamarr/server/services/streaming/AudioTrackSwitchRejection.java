@@ -9,6 +9,12 @@ public sealed interface AudioTrackSwitchRejection {
 
   record AudioTrackNotInFile() implements AudioTrackSwitchRejection {}
 
+  /**
+   * The switch named a stream session that no longer plays, so {@code playbackSession} is current.
+   */
+  record StreamSessionReplaced(@NonNull PlaybackSessionSnapshot playbackSession)
+      implements AudioTrackSwitchRejection {}
+
   record AudioRenditionNotFound() implements AudioTrackSwitchRejection {}
 
   /** The replacement audio track's media end is at or before the viewer's position (ADR 0043). */
