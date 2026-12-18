@@ -3,6 +3,7 @@ package com.streamarr.server.config.security;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
+import static com.streamarr.server.fixtures.StreamSessionFixture.playbackTokenGrantFor;
 import static com.streamarr.server.support.TokenTestSupport.TEST_SIGNING_KEY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -479,7 +480,11 @@ class TokenCryptoConfigTest {
                   token.set(
                       beforeRestart
                           .getBean(PlaybackTokenIssuer.class)
-                          .issue(profileIdentity(), streamSession, Duration.ofHours(2))
+                          .issue(
+                              profileIdentity(),
+                              playbackTokenGrantFor(streamSession)
+                                  .validity(Duration.ofHours(2))
+                                  .build())
                           .value()));
 
       server(Map.of())

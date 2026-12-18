@@ -2,6 +2,7 @@ package com.streamarr.server.services.auth;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
+import static com.streamarr.server.fixtures.StreamSessionFixture.playbackTokenGrantFor;
 import static com.streamarr.server.support.TokenTestSupport.tokenProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -46,7 +47,10 @@ class PlaybackTokenIssuerTest {
     var streamSession = sessionOwnedBy(profileId);
     var streamSessionId = streamSession.getSessionId();
 
-    var token = issuer.issue(profileIdentity(), streamSession, Duration.ofHours(24));
+    var token =
+        issuer.issue(
+            profileIdentity(),
+            playbackTokenGrantFor(streamSession).validity(Duration.ofHours(24)).build());
 
     assertThat(token.scope()).isEqualTo(TokenScope.PLAYBACK);
     var decoded = decode(token.value());
@@ -79,10 +83,9 @@ class PlaybackTokenIssuerTest {
             .householdRole(HouseholdRole.MEMBER)
             .contextHouseholdId(householdId)
             .build();
-    var streamSession = defaultSessionBuilder().build();
-    var ttl = Duration.ofHours(1);
+    var grant = playbackTokenGrantFor(defaultSessionBuilder().build()).build();
 
-    assertThatThrownBy(() -> issuer.issue(accountScoped, streamSession, ttl))
+    assertThatThrownBy(() -> issuer.issue(accountScoped, grant))
         .isInstanceOf(ProfileRequiredException.class);
   }
 
@@ -90,13 +93,31 @@ class PlaybackTokenIssuerTest {
   @DisplayName("Should refuse issuance when session not owned by identity")
   void shouldRefuseIssuanceWhenSessionNotOwnedByIdentity() {
     var identity = profileIdentity();
-    var foreignSession = sessionOwnedBy(UUID.randomUUID());
-    var ttl = Duration.ofHours(1);
+    var foreignGrant = playbackTokenGrantFor(sessionOwnedBy(UUID.randomUUID())).build();
 
     // The issuer is the only authority that mints playback capability: whatever future caller
     // asks, an unowned session must never become a token, and reads as missing.
-    assertThatThrownBy(() -> issuer.issue(identity, foreignSession, ttl))
+    assertThatThrownBy(() -> issuer.issue(identity, foreignGrant))
         .isInstanceOf(SessionNotFoundException.class);
+  }
+
+  @Test
+  @DisplayName("Should open the granted stream session when the grant names no held stream session")
+  void shouldOpenTheGrantedStreamSessionWhenTheGrantNamesNoHeldStreamSession() {
+    var streamSessionId = UUID.randomUUID();
+    var grant =
+        PlaybackTokenGrant.builder()
+            .streamSessionId(streamSessionId)
+            .ownerProfileId(profileId)
+            .validity(Duration.ofMinutes(90))
+            .build();
+
+    var decoded = decode(issuer.issue(profileIdentity(), grant).value());
+
+    assertThat(decoded.getClaimAsString("stream_session_id")).isEqualTo(streamSessionId.toString());
+    assertThat(decoded.getClaimAsString(TokenClaims.PROFILE_ID)).isEqualTo(profileId.toString());
+    assertThat(Duration.between(decoded.getIssuedAt(), decoded.getExpiresAt()))
+        .isEqualTo(Duration.ofMinutes(90));
   }
 
   private AuthenticatedIdentity profileIdentity() {

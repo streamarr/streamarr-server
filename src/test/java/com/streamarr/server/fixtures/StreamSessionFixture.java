@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.auth.PlaybackTokenGrant;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import java.nio.file.Path;
@@ -173,6 +174,14 @@ public final class StreamSessionFixture {
         .identity(identityFor(session.getAuthority()))
         .delivery(session.getDelivery())
         .build();
+  }
+
+  public static PlaybackTokenGrant.PlaybackTokenGrantBuilder playbackTokenGrantFor(
+      StreamSession session) {
+    return PlaybackTokenGrant.builder()
+        .streamSessionId(session.getSessionId())
+        .ownerProfileId(session.getAuthority().profileId())
+        .validity(Duration.ofHours(1));
   }
 
   public static AuthenticatedIdentity identityFor(PlaybackAuthority authority) {

@@ -193,6 +193,7 @@ import reactor.core.publisher.Flux;
 @SpringBootTest(
     classes = {
       StreamingResolver.class,
+      PlaybackSessionDtos.class,
       StreamSessionFieldResolver.class,
       SubscriptionPayloads.class,
       StreamingResolverTest.TestConfig.class,

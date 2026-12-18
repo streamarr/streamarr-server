@@ -1,6 +1,7 @@
 package com.streamarr.server.controllers;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.playbackTokenGrantFor;
 import static com.streamarr.server.support.StreamPaths.resourceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -368,7 +369,7 @@ class DirectPlaySourceIT extends AbstractIntegrationTest {
     runtimeRegistry.save(streamSession);
     token =
         playbackTokenIssuer
-            .issue(authenticatedIdentity, streamSession, Duration.ofHours(1))
+            .issue(authenticatedIdentity, playbackTokenGrantFor(streamSession).build())
             .value();
   }
 
