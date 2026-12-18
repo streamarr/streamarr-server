@@ -13,11 +13,12 @@ import com.streamarr.server.graphql.subscriptions.SubscriptionOverflowException;
 import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.library.LibraryContentsService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.time.Duration;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.util.unit.DataSize;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import reactor.core.scheduler.Schedulers;
 
 @Tag("UnitTest")
@@ -25,6 +26,12 @@ import reactor.core.scheduler.Schedulers;
 class LibraryContentsSubscriptionResolverTest {
 
   private static final int OPERATION_BUFFER = 2;
+  private static final Map<String, String> SUBSCRIPTION_SETTINGS =
+      Map.of(
+          "graphql.subscriptions.operation-buffer", String.valueOf(OPERATION_BUFFER),
+          "graphql.subscriptions.max-operations-per-connection", "10",
+          "graphql.subscriptions.connection-send-buffer", "64KB",
+          "graphql.subscriptions.delivery-fetch-timeout", "5s");
 
   @Test
   @DisplayName(
@@ -39,8 +46,8 @@ class LibraryContentsSubscriptionResolverTest {
         new LibraryContentsBroadcasters(
             new SimpleMeterRegistry(),
             Schedulers.immediate(),
-            new SubscriptionProperties(
-                OPERATION_BUFFER, 10, DataSize.ofKilobytes(64), Duration.ofSeconds(5)));
+            new Binder(new MapConfigurationPropertySource(SUBSCRIPTION_SETTINGS))
+                .bindOrCreate("graphql.subscriptions", SubscriptionProperties.class));
     var resolver =
         LibraryContentsSubscriptionResolver.builder()
             .authorization(authorization)
