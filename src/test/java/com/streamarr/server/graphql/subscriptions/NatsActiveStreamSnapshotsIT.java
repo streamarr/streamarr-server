@@ -169,6 +169,8 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
     var published = publishedSnapshots();
 
     var playbackId = startPlayback(savedMovieFile());
+    // The playback session ends before the next interval, so only its start publishes it.
+    destroyPlayback(playbackId);
 
     var snapshot = nextSnapshotNaming(published, playbackId);
     assertThat(snapshot.getServerInstanceId()).isEqualTo(serverInstance.id().toString());
@@ -183,6 +185,21 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
                   .isEqualTo(viewer.profile().getId().toString());
               assertThat(stream.getDecision().getFormatAttempt()).isEqualTo(1);
             });
+  }
+
+  @Test
+  @DisplayName(
+      "Should publish this server instance's snapshot again when an interval passes with no change")
+  void shouldPublishThisServerInstancesSnapshotAgainWhenAnIntervalPassesWithNoChange()
+      throws InterruptedException {
+    var published = publishedSnapshots();
+    var playbackId = startPlayback(savedMovieFile());
+    // The stream is ready at once and reports no timeline, so only the interval publishes it again.
+    var first = nextSnapshotNaming(published, playbackId);
+
+    var repeated = nextSnapshotNaming(published, playbackId);
+
+    assertThat(repeated).isEqualTo(first);
   }
 
   private ActiveStreamsSnapshotProto.ActiveStream streamPlaying(UUID mediaFileId) {
@@ -290,6 +307,12 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
             .asString();
     openPlaybacks.add(playbackId);
     return playbackId;
+  }
+
+  private void destroyPlayback(String playbackId) {
+    var destroyed = http.execute(auth.profileBearer(viewer), destroyMutation(playbackId));
+    assertThat(destroyed.path("errors").isMissingNode()).as("errors in %s", destroyed).isTrue();
+    openPlaybacks.remove(playbackId);
   }
 
   private UUID savedMovieFile() {
