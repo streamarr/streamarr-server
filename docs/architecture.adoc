@@ -252,7 +252,8 @@ Each server instance skips its own messages and hands the others to the same lis
 A server instance still delivers its own events directly to its subscribers, also while NATS is unavailable.
 A server instance that reconnects to NATS may have missed other instances' messages.
 `NatsFedSubscriptions` then ends the operations of each subscription field that NATS feeds with `SUBSCRIPTION_OVERFLOW`, and clients subscribe and query again.
-`playbackSessionChanged` and `activeStreamsChanged` receive only local events, so they keep running.
+With several server instances, the owner's `playbackSessionChanged` operation follows the playback session from any server instance.
+The server does not complete the operation when the playback session ends, so the client completes it when it stops following the playback session.
 Only `services.nats` uses the NATS client, and it accepts and returns only protobuf messages (`ArchitectureTest`).
 Without `NATS_URL`, the server instance runs alone and exchanges no events.
 It then receives no file changes from the library watcher, so only a scan picks up a media file that was added, changed or removed.
