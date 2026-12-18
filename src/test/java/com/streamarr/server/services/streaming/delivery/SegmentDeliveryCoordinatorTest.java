@@ -3067,6 +3067,29 @@ class SegmentDeliveryCoordinatorTest {
     deliverSwitch(switching);
   }
 
+  // TARGET_A ran the first-listed variant and left. TARGET_B runs another stream session's
+  // requested and left variants in its two job slots, so the server refuses the start locally.
+  @Test
+  @DisplayName(
+      "Should keep another stream session's left variant when no worker refused the encode at its maximum and the player first requests the encode's initialization segment")
+  void
+      shouldKeepAnotherStreamSessionsLeftVariantWhenNoWorkerRefusedTheEncodeAtItsMaximumAndThePlayerFirstRequestsTheEncodesInitializationSegment()
+          throws Exception {
+    rebuildRig(10, new MutexFactory<>());
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
+    var recoveringId = startedLadderSession().getSessionId();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
+    transcodeExecutor.limitJobSlots(TARGET_B, 2);
+    var switching = switchingLadderSession();
+    transcodeExecutor.markDead(recoveringId, "480p");
+
+    var delivery = deliverAsync(recoveringId, "480p", "480p/init.mp4");
+
+    assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
+    deliverSwitch(switching);
+  }
+
   @Test
   @DisplayName(
       "Should stop another stream session's left copy and start a refused copy on the worker that refused it when recovery has already tried that worker")

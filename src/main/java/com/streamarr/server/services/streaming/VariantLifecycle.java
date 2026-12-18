@@ -433,7 +433,14 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   private Settled afterEveryWorkerRefusedAsFull(
       VariantMedia media, UUID attemptId, Pending pending) {
     var request = pending.request();
-    if (request.reclaim().mayAskForRoom() && request.makesRoomForCopy(media.session())) {
+    // Only a worker's refusal at its maximum lets an initialization request stop a producer.
+    var refusedAtMaximum =
+        pending.fullTargets().stream().anyMatch(delivery.fullTargets()::contains);
+    var makesRoom =
+        refusedAtMaximum
+            ? request.makesRoomForCopy(media.session())
+            : request.makesRoomForReplacementAttempt();
+    if (request.reclaim().mayAskForRoom() && makesRoom) {
       log.info(
           "No job slot is free on {} to replace the producer of session {} variant {}: looking for a variant to stop there",
           pending.fullTargets(),
