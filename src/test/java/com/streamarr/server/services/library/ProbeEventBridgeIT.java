@@ -44,7 +44,7 @@ class ProbeEventBridgeIT {
   private Subscription published;
 
   @BeforeEach
-  void connectServerInstance() throws InterruptedException {
+  void connectServerInstance() {
     var server = NatsServerContainer.shared();
     nats = new NatsMessaging(new NatsProperties(server.url()));
     bridge =
