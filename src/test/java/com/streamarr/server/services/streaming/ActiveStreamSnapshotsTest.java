@@ -162,6 +162,25 @@ class ActiveStreamSnapshotsTest {
     assertThat(snapshots.activeStreams()).containsExactly(stream);
   }
 
+  @Test
+  @DisplayName(
+      "Should announce each stream again when its server instance returns after its snapshot"
+          + " expired and before the sweep")
+  void shouldAnnounceEachStreamAgainWhenItsServerInstanceReturnsBeforeTheSweep() {
+    var returning = stream().build();
+    var ended = stream().build();
+    snapshots.keep(serverInstance, List.of(returning, ended));
+    clock.advance(THREE_INTERVALS);
+    events.clear();
+
+    snapshots.keep(serverInstance, List.of(returning));
+
+    assertThat(events.getEventsOfType(ActiveStreamSnapshotChangedEvent.class))
+        .extracting(ActiveStreamSnapshotChangedEvent::playbackSessionId)
+        .containsExactlyInAnyOrder(returning.playbackSessionId(), ended.playbackSessionId());
+    assertThat(snapshots.activeStreams()).containsExactly(returning);
+  }
+
   private static ActiveStreamState.ActiveStreamStateBuilder stream() {
     return ActiveStreamState.builder()
         .playbackSessionId(UUID.randomUUID())

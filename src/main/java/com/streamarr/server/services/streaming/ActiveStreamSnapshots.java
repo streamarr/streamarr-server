@@ -41,14 +41,21 @@ public class ActiveStreamSnapshots {
     }
   }
 
-  /** Replaces the server instance's snapshot and announces each stream that it changed. */
+  /**
+   * Replaces the server instance's snapshot and announces each stream that it changed. Once the
+   * previous snapshot expired, readers no longer saw its streams, so each stream counts as new.
+   */
   public void keep(@NonNull UUID serverInstanceId, @NonNull List<ActiveStreamState> streams) {
     var byPlaybackSession = new LinkedHashMap<UUID, ActiveStreamState>();
     streams.forEach(stream -> byPlaybackSession.put(stream.playbackSessionId(), stream));
+    var now = clock.instant();
     var previous =
-        byServerInstance.put(serverInstanceId, new Kept(byPlaybackSession, clock.instant()));
-    var before = Optional.ofNullable(previous).map(Kept::streams).orElseGet(Map::of);
-    announce(before, byPlaybackSession);
+        Optional.ofNullable(
+            byServerInstance.put(serverInstanceId, new Kept(byPlaybackSession, now)));
+    announceEnds(previous.map(Kept::streams).orElseGet(Map::of), byPlaybackSession);
+    var shown =
+        previous.filter(kept -> kept.isCurrentAt(now)).map(Kept::streams).orElseGet(Map::of);
+    byPlaybackSession.values().forEach(stream -> announceStream(shown, stream));
   }
 
   public List<ActiveStreamState> activeStreams() {
@@ -67,7 +74,7 @@ public class ActiveStreamSnapshots {
     byServerInstance.forEach(
         (serverInstanceId, kept) -> {
           if (!kept.isCurrentAt(now) && byServerInstance.remove(serverInstanceId, kept)) {
-            announce(kept.streams(), Map.of());
+            announceEnds(kept.streams(), Map.of());
           }
         });
   }
@@ -77,11 +84,11 @@ public class ActiveStreamSnapshots {
     return byServerInstance.values().stream().filter(kept -> kept.isCurrentAt(now));
   }
 
-  private void announce(Map<UUID, ActiveStreamState> before, Map<UUID, ActiveStreamState> after) {
+  private void announceEnds(
+      Map<UUID, ActiveStreamState> before, Map<UUID, ActiveStreamState> after) {
     before.keySet().stream()
         .filter(playbackSessionId -> !after.containsKey(playbackSessionId))
         .forEach(this::announceChange);
-    after.values().forEach(stream -> announceStream(before, stream));
   }
 
   // A change of the produced range alone goes through the same throttle as this instance's own.
