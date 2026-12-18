@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.protobuf.ProtocolMessageEnum;
+import com.streamarr.instances.v1.ActiveStreamsSnapshotProto;
 import com.streamarr.playback.v1.PlaybackDecisionProto;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.CapabilityEntryDelivery;
@@ -11,6 +12,7 @@ import com.streamarr.server.domain.streaming.ChromaSubsampling;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DolbyVisionEnhancementLayer;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoRange;
@@ -39,7 +41,8 @@ class ProtobufEnumsTest {
         new EnumPair<>(BitstreamRewrite.class, PlaybackDecisionProto.BitstreamRewrite.class),
         new EnumPair<>(
             CapabilityEntryDelivery.class, PlaybackDecisionProto.CapabilityEntryDelivery.class),
-        new EnumPair<>(DecisionReason.class, PlaybackDecisionProto.DecisionReason.class));
+        new EnumPair<>(DecisionReason.class, PlaybackDecisionProto.DecisionReason.class),
+        new EnumPair<>(PlaybackState.class, ActiveStreamsSnapshotProto.PlaybackState.class));
   }
 
   @ParameterizedTest(name = "{0}")

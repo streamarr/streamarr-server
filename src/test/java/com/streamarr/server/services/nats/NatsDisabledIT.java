@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.graphql.subscriptions.LibraryEventBridge;
+import com.streamarr.server.services.streaming.ActiveStreamSnapshotBridge;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -23,5 +24,6 @@ class NatsDisabledIT extends AbstractIntegrationTest {
 
     assertThat(context.getBeanNamesForType(NatsMessaging.class)).isEmpty();
     assertThat(context.getBeanNamesForType(LibraryEventBridge.class)).isEmpty();
+    assertThat(context.getBeanNamesForType(ActiveStreamSnapshotBridge.class)).isEmpty();
   }
 }

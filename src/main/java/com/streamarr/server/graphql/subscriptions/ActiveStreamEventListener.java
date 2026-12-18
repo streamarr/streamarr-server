@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.graphql.dto.ActiveStreamDto;
 import com.streamarr.server.services.streaming.ActiveStream;
 import com.streamarr.server.services.streaming.ActiveStreamService;
+import com.streamarr.server.services.streaming.events.ActiveStreamSnapshotChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -78,6 +79,11 @@ public class ActiveStreamEventListener {
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void onPlaybackSessionChanged(PlaybackSessionChangedEvent event) {
+    read(event.playbackSessionId());
+  }
+
+  @EventListener
+  public void onActiveStreamSnapshotChanged(ActiveStreamSnapshotChangedEvent event) {
     read(event.playbackSessionId());
   }
 

@@ -257,6 +257,12 @@ Only `services.nats` uses the NATS client, and it accepts and returns only proto
 Without `NATS_URL`, the server instance runs alone and exchanges no events.
 See https://github.com/streamarr/streamarr-adr/blob/main/adr/0120-streamarr-processes-exchange-protobuf-messages-through-nats-and-playback-never-depends-on-nats.adoc[ADR 0120].
 
+With NATS, each server instance also publishes a snapshot of its active streams to `streamarr.instances.snapshots` every 5 seconds and after each playback session change (`ActiveStreamSnapshotBridge`).
+Each snapshot lists every active stream of its server instance, so the next snapshot replaces a lost one.
+Each server instance keeps the newest snapshot of every other instance and drops a snapshot that sees no update for three intervals (`ActiveStreamSnapshots`).
+The `activeStreams` query and subscription read the instance's own streams and the kept snapshots.
+A playback session that the instance plays itself wins over a copy in another instance's snapshot.
+
 See https://github.com/streamarr/streamarr-adr/blob/main/adr/0010-spring-application-events.adoc[ADR 0010] for full rationale.
 
 === Library Watcher Messages

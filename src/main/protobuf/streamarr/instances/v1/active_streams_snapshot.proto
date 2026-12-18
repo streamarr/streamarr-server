@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package streamarr.instances.v1;
+
+import "google/protobuf/duration.proto";
+import "streamarr/playback/v1/playback_decision.proto";
+
+option java_multiple_files = false;
+option java_outer_classname = "ActiveStreamsSnapshotProto";
+option java_package = "com.streamarr.instances.v1";
+
+message ActiveStreamsSnapshot {
+  string server_instance_id = 1;
+  repeated ActiveStream active_streams = 2;
+}
+
+message ActiveStream {
+  string playback_session_id = 1;
+  string profile_id = 2;
+  string auth_session_id = 3;
+  string media_file_id = 4;
+  PlaybackTimeline timeline = 5;
+  streamarr.playback.v1.PlaybackDecision decision = 6;
+  MediaTimeRange produced_range = 7;
+  repeated string workers = 8;
+}
+
+message PlaybackTimeline {
+  int32 position_seconds = 1;
+  PlaybackState state = 2;
+}
+
+enum PlaybackState {
+  PLAYBACK_STATE_UNSPECIFIED = 0;
+  PLAYBACK_STATE_PLAYING = 1;
+  PLAYBACK_STATE_PAUSED = 2;
+  PLAYBACK_STATE_STOPPED = 3;
+}
+
+message MediaTimeRange {
+  google.protobuf.Duration start = 1;
+  google.protobuf.Duration end = 2;
+}

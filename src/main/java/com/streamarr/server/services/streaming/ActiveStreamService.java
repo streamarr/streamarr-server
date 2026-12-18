@@ -20,20 +20,23 @@ import com.streamarr.server.services.authorization.Intent;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * The active streams of this server instance, for a ServerAdmin (#751): every playback session that
- * plays or prepares a stream, with no history of ended ones.
+ * The active streams for a ServerAdmin (#751): every playback session that plays or prepares a
+ * stream on this server instance, or on another one whose snapshot this instance keeps, with no
+ * history of ended ones.
  */
 @Service
 @Builder
@@ -42,6 +45,7 @@ public class ActiveStreamService {
 
   private final AuthorizationService authorizationService;
   private final PlaybackSessionService playbackSessions;
+  private final ActiveStreamSnapshots snapshots;
   private final TranscodeExecutor transcodeExecutor;
   private final ProducerLifecycleService producerLifecycle;
   private final ProfileRepository profileRepository;
@@ -55,12 +59,33 @@ public class ActiveStreamService {
     authorizationService.requireAllowed(identity, new Intent.ViewActiveStreams());
   }
 
-  /** Every active stream, for a ServerAdmin on a session that is not device-bound. */
+  /**
+   * Every active stream, once per playback session, for a ServerAdmin on a session that is not
+   * device-bound.
+   */
   public List<ActiveStream> activeStreams(@NonNull AuthenticatedIdentity identity) {
     requireViewActiveStreams(identity);
     var local = localActivity();
-    var descriptions = descriptionsOf(local.stream().map(StoredKeys::of).toList());
-    return local.stream().map(this::stateOf).map(descriptions::describe).toList();
+    var playingHere =
+        local.stream().map(PlaybackSessionActivity::playbackSessionId).collect(Collectors.toSet());
+    var elsewhere = new LinkedHashMap<UUID, ActiveStreamState>();
+    snapshots.activeStreams().stream()
+        .filter(state -> !playingHere.contains(state.playbackSessionId()))
+        .forEach(state -> elsewhere.putIfAbsent(state.playbackSessionId(), state));
+    var descriptions =
+        descriptionsOf(
+            Stream.concat(
+                    local.stream().map(StoredKeys::of),
+                    elsewhere.values().stream().map(StoredKeys::of))
+                .toList());
+    return Stream.concat(local.stream().map(this::stateOf), elsewhere.values().stream())
+        .map(descriptions::describe)
+        .toList();
+  }
+
+  /** The active streams that this server instance plays, as its snapshot carries them. */
+  public List<ActiveStreamState> localActiveStreams() {
+    return localActivity().stream().map(this::stateOf).toList();
   }
 
   /**
@@ -68,7 +93,9 @@ public class ActiveStreamService {
    * already required a ServerAdmin.
    */
   public Optional<ActiveStream> activeStream(@NonNull UUID playbackSessionId) {
-    return localActivity(playbackSessionId).map(this::describe);
+    return localActivity(playbackSessionId)
+        .map(this::describe)
+        .or(() -> snapshots.activeStream(playbackSessionId).map(this::describe));
   }
 
   /**
@@ -77,14 +104,19 @@ public class ActiveStreamService {
    */
   public Optional<MediaTimeRange> producedRange(@NonNull UUID playbackSessionId) {
     return localActivity(playbackSessionId)
-        .flatMap(ActiveStreamService::readySession)
-        .flatMap(this::producedRangeOf);
+        .map(activity -> readySession(activity).flatMap(this::producedRangeOf))
+        .orElseGet(
+            () ->
+                snapshots
+                    .activeStream(playbackSessionId)
+                    .flatMap(ActiveStreamState::producedRange));
   }
 
   private List<PlaybackSessionActivity> localActivity() {
     return playbackSessions.activity().stream().filter(ActiveStreamService::isActive).toList();
   }
 
+  // A playback session that moved here can still show in the snapshot of the instance it left.
   private Optional<PlaybackSessionActivity> localActivity(UUID playbackSessionId) {
     return playbackSessions.activity(playbackSessionId).filter(ActiveStreamService::isActive);
   }
@@ -98,6 +130,10 @@ public class ActiveStreamService {
   private ActiveStream describe(PlaybackSessionActivity activity) {
     var descriptions = descriptionsOf(List.of(StoredKeys.of(activity)));
     return descriptions.describe(stateOf(activity));
+  }
+
+  private ActiveStream describe(ActiveStreamState state) {
+    return descriptionsOf(List.of(StoredKeys.of(state))).describe(state);
   }
 
   private ActiveStreamState stateOf(PlaybackSessionActivity activity) {
@@ -126,6 +162,10 @@ public class ActiveStreamService {
       var authority = activity.authority();
       return new StoredKeys(
           authority.profileId(), authority.authSessionId(), activity.mediaFileId());
+    }
+
+    private static StoredKeys of(ActiveStreamState state) {
+      return new StoredKeys(state.profileId(), state.authSessionId(), state.mediaFileId());
     }
   }
 

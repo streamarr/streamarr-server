@@ -1,8 +1,11 @@
 extend type Query {
     """
-    Every stream that plays or prepares on this server instance now, one per playback session, in no fixed
-    order. Ended and failed playback sessions are not listed; the server keeps no history of them. Requires a
-    ServerAdmin. Every other caller gets FORBIDDEN, and so does a ServerAdmin's device-bound session.
+    Every stream that plays or prepares on any server instance now, one per playback session, in no fixed
+    order. Another server instance's streams show as that instance's latest snapshot describes them. Each server
+    instance publishes a snapshot every 5 seconds and after each change. When a server instance sends no snapshot
+    for 15 seconds, its streams drop out. Ended and failed playback sessions are not listed; the server keeps no
+    history of them. Requires a ServerAdmin. Every other caller gets FORBIDDEN, and so does a ServerAdmin's
+    device-bound session.
     """
     activeStreams: [ActiveStream!]!
 }
@@ -19,7 +22,9 @@ extend type Subscription {
 
     A change in a stream's producedRange alone fires a change for that stream at most once every 5 seconds, and
     only when the range differs by at least one media segment from the range that the stream's last change
-    carried. Every other change carries the stream's current producedRange.
+    carried. Every other change carries the stream's current producedRange. A change on another server instance
+    arrives with that instance's next snapshot. When a server instance sends no snapshot for 15 seconds, each of
+    its streams ends.
     """
     activeStreamsChanged: ActiveStreamChange
 }

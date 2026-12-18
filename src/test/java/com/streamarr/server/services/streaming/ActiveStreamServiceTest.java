@@ -12,6 +12,8 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.google.protobuf.InvalidProtocolBufferException;
+import com.streamarr.instances.v1.ActiveStreamsSnapshotProto;
 import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.MediaFile;
@@ -28,6 +30,7 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
@@ -38,6 +41,7 @@ import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
@@ -82,18 +86,9 @@ class ActiveStreamServiceTest {
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final FakeMovieRepository movies = new FakeMovieRepository();
   private final FakeEpisodeRepository episodes = new FakeEpisodeRepository();
+  private final ActiveStreamSnapshots snapshots = snapshots();
   private final ActiveStreamService service =
-      ActiveStreamService.builder()
-          .authorizationService(authorization)
-          .playbackSessions(playbackSessions)
-          .transcodeExecutor(executor)
-          .producerLifecycle(producerLifecycle)
-          .profileRepository(profiles)
-          .authSessionRepository(authSessions)
-          .mediaFileRepository(mediaFiles)
-          .movieRepository(movies)
-          .episodeRepository(episodes)
-          .build();
+      serviceBuilder().playbackSessions(playbackSessions).snapshots(snapshots).build();
 
   @Test
   @DisplayName(
@@ -142,6 +137,112 @@ class ActiveStreamServiceTest {
               assertThat(stream.decision()).isEqualTo(snapshot.decisions().stream().findFirst());
               assertThat(stream.workers()).containsExactly(WORKER.value());
             });
+  }
+
+  @Test
+  @DisplayName(
+      "Should describe another server instance's stream as that instance does when its snapshot"
+          + " arrived")
+  void shouldDescribeAnotherServerInstancesStreamAsThatInstanceDoesWhenItsSnapshotArrived()
+      throws InvalidProtocolBufferException {
+    var profile = profiles.save(ProfileFixture.defaultProfileBuilder().name("Ava").build());
+    var authSession =
+        authSessions.save(
+            AuthSession.builder().accountId(UUID.randomUUID()).deviceName("Living Room").build());
+    var authority =
+        defaultPlaybackAuthorityBuilder()
+            .profileId(profile.getId())
+            .authSessionId(authSession.getId())
+            .build();
+    var episode = episodes.save(Episode.builder().build());
+    var command =
+        startPlaybackBuilder()
+            .identity(identityFor(authority))
+            .mediaFileId(matchedFile(episode.getId()))
+            .build();
+    var session = readySession(acceptedPlayback(playbackSessions.start(command)));
+    session.updatePlaybackState(40, PlaybackState.PAUSED);
+    runOn(WORKER, session);
+    store(session, StreamSession.defaultVariant(), 5, 6, 7);
+    var otherSnapshots = snapshots();
+    var otherInstance =
+        serviceBuilder()
+            .playbackSessions(playbackServiceBuilder(new FakeCreatingStreamingService()).build())
+            .snapshots(otherSnapshots)
+            .build();
+
+    var message =
+        ActiveStreamsSnapshotProto.ActiveStreamsSnapshot.parseFrom(
+            ActiveStreamSnapshotMessages.snapshotOf(UUID.randomUUID(), service.localActiveStreams())
+                .toByteArray());
+    otherSnapshots.keep(
+        UUID.fromString(message.getServerInstanceId()),
+        ActiveStreamSnapshotMessages.activeStreamsOf(message));
+
+    var identity = authorization.currentIdentity();
+    var described = otherInstance.activeStreams(identity);
+    assertThat(described).isEqualTo(service.activeStreams(identity));
+    assertThat(described)
+        .singleElement()
+        .satisfies(
+            stream -> {
+              assertThat(stream.profileName()).contains("Ava");
+              assertThat(stream.deviceName()).contains("Living Room");
+              assertThat(stream.media()).containsSame(episode);
+              assertThat(stream.decision()).isPresent();
+              assertThat(stream.producedRange()).contains(rangeOf(30, 48));
+              assertThat(stream.workers()).containsExactly(WORKER.value());
+            });
+  }
+
+  @Test
+  @DisplayName(
+      "Should list a playback session once, as this server instance plays it, when another server"
+          + " instance's snapshot still holds it")
+  void shouldListAPlaybackSessionOnceAsThisServerInstancePlaysItWhenAnotherSnapshotStillHoldsIt() {
+    var playing = startedPlaybackOf(unmatchedFile());
+    var elsewhere = remoteStream().build();
+    var leftBehind =
+        remoteStream()
+            .playbackSessionId(playing)
+            .producedRange(Optional.of(rangeOf(0, 6)))
+            .workers(List.of("left"))
+            .build();
+    snapshots.keep(UUID.randomUUID(), List.of(leftBehind, elsewhere));
+
+    var streamsNow = service.activeStreams(authorization.currentIdentity());
+
+    assertThat(streamsNow)
+        .extracting(ActiveStream::playbackSessionId)
+        .containsExactlyInAnyOrder(playing, elsewhere.playbackSessionId());
+    assertThat(streamsNow)
+        .filteredOn(stream -> stream.playbackSessionId().equals(playing))
+        .singleElement()
+        .satisfies(stream -> assertThat(stream.workers()).isEmpty());
+    assertThat(service.activeStream(playing))
+        .hasValueSatisfying(stream -> assertThat(stream.workers()).isEmpty());
+    assertThat(service.producedRange(playing)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should read another server instance's stream by its playback session when that instance's"
+          + " snapshot holds it")
+  void
+      shouldReadAnotherServerInstancesStreamByItsPlaybackSessionWhenThatInstancesSnapshotHoldsIt() {
+    var elsewhere = remoteStream().producedRange(Optional.of(rangeOf(24, 48))).build();
+    snapshots.keep(UUID.randomUUID(), List.of(elsewhere));
+
+    var stream = service.activeStream(elsewhere.playbackSessionId());
+
+    assertThat(stream)
+        .hasValueSatisfying(
+            remote -> {
+              assertThat(remote.workers()).isEqualTo(elsewhere.workers());
+              assertThat(remote.timeline()).isEqualTo(elsewhere.timeline());
+            });
+    assertThat(service.producedRange(elsewhere.playbackSessionId()))
+        .isEqualTo(elsewhere.producedRange());
   }
 
   @Test
@@ -375,6 +476,34 @@ class ActiveStreamServiceTest {
     assertThat(stream)
         .hasValueSatisfying(
             playing -> assertThat(playing.producedRange()).contains(rangeOf(48, 60)));
+  }
+
+  private ActiveStreamService.ActiveStreamServiceBuilder serviceBuilder() {
+    return ActiveStreamService.builder()
+        .authorizationService(authorization)
+        .transcodeExecutor(executor)
+        .producerLifecycle(producerLifecycle)
+        .profileRepository(profiles)
+        .authSessionRepository(authSessions)
+        .mediaFileRepository(mediaFiles)
+        .movieRepository(movies)
+        .episodeRepository(episodes);
+  }
+
+  private static ActiveStreamSnapshots snapshots() {
+    return new ActiveStreamSnapshots(new MutableClock(), new CapturingEventPublisher());
+  }
+
+  private static ActiveStreamState.ActiveStreamStateBuilder remoteStream() {
+    return ActiveStreamState.builder()
+        .playbackSessionId(UUID.randomUUID())
+        .profileId(UUID.randomUUID())
+        .authSessionId(UUID.randomUUID())
+        .mediaFileId(UUID.randomUUID())
+        .timeline(Optional.of(new ActiveStream.Timeline(12, PlaybackState.PLAYING)))
+        .decision(Optional.empty())
+        .producedRange(Optional.empty())
+        .workers(List.of("worker-session-2"));
   }
 
   private static MediaProbe sixtySecondProbe() {
