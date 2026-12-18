@@ -35,6 +35,19 @@ public record StreamSessionDetails(
     @NonNull Optional<AudioSelection> audioSelection,
     @NonNull Delivery delivery) {
 
+  @Override
+  public String toString() {
+    return "StreamSessionDetails[id=%s, signedDecisions=REDACTED]".formatted(id);
+  }
+
+  public static class StreamSessionDetailsBuilder {
+
+    @Override
+    public String toString() {
+      return "StreamSessionDetailsBuilder[signedDecisions=REDACTED]";
+    }
+  }
+
   public static StreamSessionDetails of(
       @NonNull StreamSession session,
       @NonNull String signedDecisions,
