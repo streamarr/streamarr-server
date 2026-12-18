@@ -1,38 +1,82 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_MOVIE;
+import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_OTHER;
+import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_SERIES;
 import static com.streamarr.server.graphql.subscriptions.LibrarySubscriptionsInstance.awaitReceivingFrom;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.protobuf.InvalidProtocolBufferException;
+import com.streamarr.library.v1.LibraryAdded;
+import com.streamarr.library.v1.LibraryEvent;
+import com.streamarr.library.v1.LibraryItemAdded;
+import com.streamarr.library.v1.LibraryItemCountChanged;
+import com.streamarr.library.v1.LibraryItemRemoved;
+import com.streamarr.library.v1.LibraryItemUpdated;
+import com.streamarr.library.v1.LibraryRemoved;
+import com.streamarr.library.v1.LibraryStatusChanged;
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.graphql.dto.RemovedLibrary;
 import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.services.events.library.LibraryAddedEvent;
+import com.streamarr.server.services.events.library.LibraryCountsChangedEvent;
+import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
+import com.streamarr.server.services.events.library.LibraryItemAudience;
+import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
+import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
+import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
 import com.streamarr.server.services.library.LibraryAdministrationService;
 import com.streamarr.server.services.library.LibraryQueryService;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.nats.NatsMessaging;
+import com.streamarr.server.services.nats.NatsSubject;
+import com.streamarr.server.services.nats.ServerInstance;
+import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.GraphQlTransportWsTestClient;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.nats.client.Connection;
+import io.nats.client.Subscription;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
 @DisplayName("NATS Library Events Integration Tests")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 // The context stays connected to the shared NATS server, so it closes with the class.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class NatsLibraryEventsIT extends AbstractIntegrationTest {
+
+  private static final Duration BOUND = Duration.ofSeconds(5);
+
+  @LocalServerPort private int port;
 
   @Autowired private AuthTestSupport auth;
   @Autowired private LibraryRepository libraries;
@@ -40,7 +84,13 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
   @Autowired private LibraryQueryService libraryQueries;
   @Autowired private LibraryBroadcasters broadcasters;
   @Autowired private LibraryContentsBroadcasters contentsBroadcasters;
+  @Autowired private MeterRegistry meterRegistry;
+  @Autowired private ApplicationEventPublisher events;
+  @Autowired private TransactionTemplate transactions;
+  @Autowired private NatsMessaging nats;
+  @Autowired private ServerInstance serverInstance;
   private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
+  private final List<UUID> libraryIds = new ArrayList<>();
   private LibrarySubscriptionsInstance otherInstance;
   private Connection otherProcess;
 
@@ -62,6 +112,7 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
   void releaseResources() throws InterruptedException {
     otherInstance.close();
     otherProcess.close();
+    libraryIds.forEach(libraries::deleteById);
     identities.forEach(auth::deleteIdentity);
   }
 
@@ -96,6 +147,240 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
 
     assertThat(localRemovals.take()).isEqualTo(new RemovedLibrary(library.getId()));
     assertThat(localRemovals.take()).isEqualTo(new RemovedLibrary(laterLibraryId));
+  }
+
+  @Test
+  @DisplayName(
+      "Should push the committed library to a GraphQL subscriber when another server instance adds"
+          + " a library")
+  void shouldPushTheCommittedLibraryToAGraphQlSubscriberWhenAnotherServerInstanceAddsALibrary() {
+    var administrator = auth.createAdminIdentity();
+    identities.add(administrator);
+    var activeSubscriptions = new ActiveSubscriptions(meterRegistry);
+    try (var socket =
+        GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(administrator))) {
+      socket.subscribe("added", "subscription { libraryAdded { id name } }");
+      activeSubscriptions.awaitCount("libraryAdded", 1);
+      var library =
+          libraries.saveAndFlush(
+              LibraryFixtureCreator.buildFakeLibrary().toBuilder().name("Shared Library").build());
+      libraryIds.add(library.getId());
+
+      otherInstance
+          .getBridge()
+          .onLibraryAdded(new LibraryAddedEvent(library.getId(), library.getFilepathUri()));
+
+      var payload = socket.nextMessageFor("added").path("payload");
+      assertThat(payload.path("errors").isMissingNode()).isTrue();
+      var added = payload.path("data").path("libraryAdded");
+      assertThat(added.path("id").asString()).isEqualTo(library.getId().toString());
+      assertThat(added.path("name").asString()).isEqualTo("Shared Library");
+    }
+
+    activeSubscriptions.awaitNoneActive();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("bridgedEvents")
+  @DisplayName(
+      "Should publish only the committed change, as its bare message, when a change before it"
+          + " rolls back")
+  void shouldPublishOnlyTheCommittedChangeWhenAChangeBeforeItRollsBack(BridgedEvent bridged)
+      throws InterruptedException {
+    var published = publishedLibraryEvents();
+    var rolledBack = BridgedIds.random();
+    var committed = BridgedIds.random();
+
+    transactions.executeWithoutResult(
+        transaction -> {
+          events.publishEvent(bridged.event().apply(rolledBack));
+          transaction.setRollbackOnly();
+        });
+    transactions.executeWithoutResult(_ -> events.publishEvent(bridged.event().apply(committed)));
+
+    assertThat(receiptsThrough(published, bridged.message().apply(committed)))
+        .noneMatch(receipt -> rolledBack.namedIn(receipt));
+  }
+
+  @Test
+  @DisplayName("Should publish a library change after its transaction commits")
+  void shouldPublishALibraryChangeAfterItsTransactionCommits() throws InterruptedException {
+    var published = publishedLibraryEvents();
+    var libraryId = UUID.randomUUID();
+    var beforeCompletion =
+        LibraryEvent.newBuilder()
+            .setServerInstanceId(UUID.randomUUID().toString())
+            .setLibraryItemCountChanged(
+                LibraryItemCountChanged.newBuilder().setLibraryId(UUID.randomUUID().toString()))
+            .build();
+
+    transactions.executeWithoutResult(
+        _ -> {
+          TransactionSynchronizationManager.registerSynchronization(
+              new TransactionSynchronization() {
+                @Override
+                public void beforeCompletion() {
+                  nats.publish(NatsSubject.LIBRARY_EVENTS, beforeCompletion);
+                }
+              });
+          events.publishEvent(new LibraryRemovedEvent(libraryId, "file:///removed", Set.of()));
+        });
+
+    assertThat(receiptsThrough(published, libraryRemoved(libraryId))).contains(beforeCompletion);
+  }
+
+  @Test
+  @DisplayName("Should publish a library's counts when they change outside a transaction")
+  void shouldPublishALibrarysCountsWhenTheyChangeOutsideATransaction() throws InterruptedException {
+    var published = publishedLibraryEvents();
+    var libraryId = UUID.randomUUID();
+
+    events.publishEvent(new LibraryCountsChangedEvent(libraryId));
+
+    assertThat(receiptsThrough(published, countsChanged(libraryId))).isNotEmpty();
+  }
+
+  static Stream<BridgedEvent> bridgedEvents() {
+    return Stream.of(
+        new BridgedEvent(
+            "library added",
+            ids -> new LibraryAddedEvent(ids.library(), "file:///added"),
+            ids ->
+                LibraryEvent.newBuilder()
+                    .setLibraryAdded(
+                        LibraryAdded.newBuilder().setLibraryId(ids.library().toString()))),
+        new BridgedEvent(
+            "library removed",
+            ids -> new LibraryRemovedEvent(ids.library(), "file:///removed", Set.of()),
+            ids -> libraryRemoved(ids.library())),
+        new BridgedEvent(
+            "library status changed",
+            ids -> new LibraryStatusChangedEvent(ids.library()),
+            ids ->
+                LibraryEvent.newBuilder()
+                    .setLibraryStatusChanged(
+                        LibraryStatusChanged.newBuilder().setLibraryId(ids.library().toString()))),
+        new BridgedEvent(
+            "library item added",
+            ids ->
+                LibraryItemAddedEvent.builder()
+                    .libraryId(ids.library())
+                    .itemId(ids.item())
+                    .kind(MediaType.OTHER)
+                    .build(),
+            ids ->
+                LibraryEvent.newBuilder()
+                    .setLibraryItemAdded(
+                        LibraryItemAdded.newBuilder()
+                            .setLibraryId(ids.library().toString())
+                            .setItemId(ids.item().toString())
+                            .setKind(MEDIA_TYPE_OTHER))),
+        new BridgedEvent(
+            "library item updated for every Profile",
+            ids ->
+                LibraryItemUpdatedEvent.builder()
+                    .libraryId(ids.library())
+                    .itemId(ids.item())
+                    .kind(MediaType.SERIES)
+                    .audience(LibraryItemAudience.everyProfile())
+                    .build(),
+            ids ->
+                LibraryEvent.newBuilder()
+                    .setLibraryItemUpdated(
+                        LibraryItemUpdated.newBuilder()
+                            .setLibraryId(ids.library().toString())
+                            .setItemId(ids.item().toString())
+                            .setKind(MEDIA_TYPE_SERIES))),
+        new BridgedEvent(
+            "library item removed",
+            ids ->
+                LibraryItemRemovedEvent.builder()
+                    .libraryId(ids.library())
+                    .itemId(ids.item())
+                    .kind(MediaType.MOVIE)
+                    .build(),
+            ids ->
+                LibraryEvent.newBuilder()
+                    .setLibraryItemRemoved(
+                        LibraryItemRemoved.newBuilder()
+                            .setLibraryId(ids.library().toString())
+                            .setItemId(ids.item().toString())
+                            .setKind(MEDIA_TYPE_MOVIE))),
+        new BridgedEvent(
+            "library item counts changed",
+            ids -> new LibraryCountsChangedEvent(ids.library()),
+            ids -> countsChanged(ids.library())));
+  }
+
+  private Subscription publishedLibraryEvents() throws InterruptedException {
+    var published = otherProcess.subscribe("streamarr.library.events");
+    try {
+      otherProcess.flush(BOUND);
+    } catch (TimeoutException e) {
+      throw new AssertionError("NATS did not confirm the subscription within " + BOUND, e);
+    }
+
+    return published;
+  }
+
+  // Reads the subject's messages up to the expected one, which carries no headers.
+  private List<LibraryEvent> receiptsThrough(Subscription published, LibraryEvent.Builder expected)
+      throws InterruptedException {
+    var through = expected.setServerInstanceId(serverInstance.id().toString()).build();
+    var receipts = new ArrayList<LibraryEvent>();
+    var deadline = System.nanoTime() + BOUND.toNanos();
+    for (var receipt = LibraryEvent.getDefaultInstance(); !receipt.equals(through); ) {
+      var remaining = Duration.ofNanos(deadline - System.nanoTime());
+      var message = remaining.isPositive() ? published.nextMessage(remaining) : null;
+      assertThat(message).as("%s within %s", through, BOUND).isNotNull();
+      receipt = parse(message.getData());
+      receipts.add(receipt);
+      assertThat(message.hasHeaders()).isFalse();
+    }
+
+    return receipts;
+  }
+
+  private static LibraryEvent parse(byte[] data) {
+    try {
+      return LibraryEvent.parseFrom(data);
+    } catch (InvalidProtocolBufferException e) {
+      throw new AssertionError("A message on the subject is not a library event", e);
+    }
+  }
+
+  private static LibraryEvent.Builder libraryRemoved(UUID libraryId) {
+    return LibraryEvent.newBuilder()
+        .setLibraryRemoved(LibraryRemoved.newBuilder().setLibraryId(libraryId.toString()));
+  }
+
+  private static LibraryEvent.Builder countsChanged(UUID libraryId) {
+    return LibraryEvent.newBuilder()
+        .setLibraryItemCountChanged(
+            LibraryItemCountChanged.newBuilder().setLibraryId(libraryId.toString()));
+  }
+
+  record BridgedEvent(
+      String name,
+      Function<BridgedIds, Object> event,
+      Function<BridgedIds, LibraryEvent.Builder> message) {
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  record BridgedIds(UUID library, UUID item) {
+
+    static BridgedIds random() {
+      return new BridgedIds(UUID.randomUUID(), UUID.randomUUID());
+    }
+
+    boolean namedIn(LibraryEvent receipt) {
+      var text = receipt.toString();
+      return text.contains(library.toString()) || text.contains(item.toString());
+    }
   }
 
   private void removeLibrary(UUID libraryId) {
