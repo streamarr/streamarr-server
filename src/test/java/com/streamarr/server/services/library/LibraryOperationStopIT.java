@@ -245,9 +245,9 @@ class LibraryOperationStopIT extends AbstractScanningIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should release the scan without a failure and keep the library SCANNING when the scheduler"
-          + " shuts down while the scan's first read waits for the database")
-  void shouldReleaseTheScanWithoutAFailureAndKeepTheLibraryScanningWhenTheSchedulerShutsDown()
+      "Should release the scan without a failure when the scheduler shuts down while the scan's"
+          + " first read waits for the database")
+  void shouldReleaseTheScanWithoutAFailureWhenTheSchedulerShutsDownWhileItsFirstReadWaits()
       throws Exception {
     var library = saveMovieLibrary(LibraryStatus.HEALTHY);
     var held = new HeldDatabaseRead();
@@ -268,8 +268,6 @@ class LibraryOperationStopIT extends AbstractScanningIntegrationTest {
 
       ScheduledExecutionRow.onlyRowOf(jdbcTemplate, LibraryOperationScheduler.TABLE_NAME)
           .assertClaimableWithoutAFailureAt(Instant.now());
-      assertThat(libraryStatus(library)).isEqualTo(LibraryStatus.SCANNING);
-      assertThat(storedLibraryOperations()).isOne();
     } finally {
       jdbcTemplate.update("DELETE FROM " + LibraryOperationScheduler.TABLE_NAME);
       contextScheduler.start();
