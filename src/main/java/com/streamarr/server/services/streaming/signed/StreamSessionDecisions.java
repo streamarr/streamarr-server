@@ -126,7 +126,7 @@ final class StreamSessionDecisions {
     return switch (delivery) {
       case SessionAudioDelivery.Multiplexed _ -> Optional.empty();
       case SessionAudioDelivery.Renditions(
-              var _,
+              _,
               var renditions,
               var replacementAudioTrackStreamIndexes) ->
           Optional.of(

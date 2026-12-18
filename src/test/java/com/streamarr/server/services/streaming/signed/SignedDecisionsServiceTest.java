@@ -405,7 +405,7 @@ class SignedDecisionsServiceTest {
 
       var hls = hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session));
 
-      assertThat(hls.audio()).isEqualTo(Optional.empty());
+      assertThat(hls.audio()).isEmpty();
     }
 
     @Test
