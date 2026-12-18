@@ -312,6 +312,36 @@ class SubtitleAttemptFolderSweeperTest {
 
   @Test
   @DisplayName(
+      "Should count no failure when another server instance deletes a folder between this"
+          + " instance's listing and its delete")
+  void shouldCountNoFailureWhenAnotherInstanceDeletesAFolderBetweenThisInstancesListingAndDelete()
+      throws IOException {
+    var ended = writtenAttempt(UUID.randomUUID(), LONG_AGO);
+    var otherInstance = newSweeper();
+    var reads = new AtomicInteger();
+    var thisInstance =
+        sweeperBuilder()
+            .foldersInUse(
+                () -> {
+                  if (reads.incrementAndGet() == 2) {
+                    otherInstance.sweep();
+                  }
+
+                  return Set.of();
+                })
+            .build();
+    otherInstance.sweep();
+    thisInstance.sweep();
+
+    thisInstance.sweep();
+
+    assertThat(pathOf(ended)).doesNotExist();
+    assertThat(sweepFailures()).isZero();
+    assertThat(failedSweeps()).isZero();
+  }
+
+  @Test
+  @DisplayName(
       "Should delete the other folders and count the failure when it cannot delete one attempt"
           + " folder")
   void shouldDeleteTheOtherFoldersAndCountTheFailureWhenItCannotDeleteOneAttemptFolder()

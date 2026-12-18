@@ -1,6 +1,7 @@
 package com.streamarr.server.services.subtitle;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
@@ -229,6 +230,24 @@ class SubtitleDocumentStoreTest {
     store.deleteAttempt(attempt);
 
     assertThat(attemptFolderPath(attempt)).doesNotExist();
+  }
+
+  @Test
+  @DisplayName(
+      "Should do nothing when an earlier delete removed the attempt's folder and the media file"
+          + " keeps another attempt")
+  void shouldDoNothingWhenAnEarlierDeleteRemovedTheFolderAndTheMediaFileKeepsAnotherAttempt()
+      throws IOException {
+    var file = new SubtitleAttemptFile.WebVttDocument(0);
+    var laterAttempt = new SubtitleAttemptFolder(mediaFileId, UUID.randomUUID());
+    write(attempt, file, "earlier");
+    write(laterAttempt, file, "later");
+    store.deleteAttempt(attempt);
+
+    assertThatNoException().isThrownBy(() -> store.deleteAttempt(attempt));
+
+    assertThat(attemptFolderPath(attempt)).doesNotExist();
+    assertThat(read(laterAttempt, file)).isEqualTo("later");
   }
 
   @Test
