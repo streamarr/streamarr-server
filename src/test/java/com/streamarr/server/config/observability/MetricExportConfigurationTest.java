@@ -61,7 +61,7 @@ class MetricExportConfigurationTest {
           .withUserConfiguration(
               OtlpMetricsEndpointConfiguration.class,
               OtlpMetricsResourceConfiguration.class,
-              OtlpMetricsShutdownConfiguration.class)
+              MetricsSendersAtShutdown.class)
           // The starter's SDK builds its resource; its span and log exporters stay quiet here.
           .withPropertyValues("otel.traces.exporter=none", "otel.logs.exporter=none");
 
