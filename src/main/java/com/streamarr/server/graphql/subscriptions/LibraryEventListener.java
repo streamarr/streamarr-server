@@ -41,15 +41,22 @@ public class LibraryEventListener {
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void onLibraryAdded(LibraryAddedEvent event) {
-    var additions = broadcasters.getAdditions();
-    publish(additions, () -> currentLibrary(event.libraryId()).ifPresent(additions::broadcast));
+    publishLibraryAdded(event.libraryId());
   }
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void onLibraryRemoved(LibraryRemovedEvent event) {
+    publishLibraryRemoved(event.libraryId());
+  }
+
+  void publishLibraryAdded(UUID libraryId) {
+    var additions = broadcasters.getAdditions();
+    publish(additions, () -> currentLibrary(libraryId).ifPresent(additions::broadcast));
+  }
+
+  void publishLibraryRemoved(UUID libraryId) {
     var removedLibraries = broadcasters.getRemovedLibraries();
-    publish(
-        removedLibraries, () -> removedLibraries.broadcast(new RemovedLibrary(event.libraryId())));
+    publish(removedLibraries, () -> removedLibraries.broadcast(new RemovedLibrary(libraryId)));
   }
 
   // Writers on different threads can save one library's status back to back. Reading and

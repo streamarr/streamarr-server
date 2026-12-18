@@ -5,6 +5,7 @@ import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -38,9 +39,13 @@ public class LibraryContentsEventListener {
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onLibraryRemoved(LibraryRemovedEvent event) {
-    broadcasters.getAdditions().complete(event.libraryId());
-    broadcasters.getUpdates().complete(event.libraryId());
-    broadcasters.getRemovals().complete(event.libraryId());
-    broadcasters.getCounts().complete(event.libraryId());
+    completeLibrary(event.libraryId());
+  }
+
+  void completeLibrary(UUID libraryId) {
+    broadcasters.getAdditions().complete(libraryId);
+    broadcasters.getUpdates().complete(libraryId);
+    broadcasters.getRemovals().complete(libraryId);
+    broadcasters.getCounts().complete(libraryId);
   }
 }
