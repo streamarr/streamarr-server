@@ -89,6 +89,32 @@ class PlaybackSessionStartedAgainTest {
         .isEqualTo(encode.getSessionId());
   }
 
+  @Test
+  @DisplayName(
+      "Should publish one change when a stream request starts the playback session again, so its"
+          + " subscribers see it start")
+  void shouldPublishOneChangeWhenAStreamRequestStartsThePlaybackSessionAgain() {
+    service.startAgain(startAgain(copy(defaultProbeBuilder().build())));
+
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
+        .containsExactly(new PlaybackSessionChangedEvent(playbackSessionId));
+  }
+
+  @Test
+  @DisplayName(
+      "Should show the media file, the owner and the ready format attempt in the activity when a"
+          + " stream request starts the playback session again")
+  void shouldShowThePlayedMediaFileAndOwnerInTheActivityWhenAStreamRequestStartsItAgain() {
+    var playing = copy(defaultProbeBuilder().build());
+
+    service.startAgain(startAgain(playing));
+
+    var activity = service.activity(playbackSessionId).orElseThrow();
+    assertThat(activity.mediaFileId()).isEqualTo(playing.getMediaFileId());
+    assertThat(activity.authority()).isEqualTo(authority);
+    assertThat(activity.currentFormatAttempt()).isEqualTo(new PlaybackFormatAttempt.Ready(playing));
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("sourcePlayedAsItIs")
   @DisplayName(
@@ -246,6 +272,7 @@ class PlaybackSessionStartedAgainTest {
   void shouldLeaveTheStreamSessionPlayingWhenAWorkerFailureWouldStartAnotherFormatAttempt() {
     var playing = copy(defaultProbeBuilder().build());
     service.startAgain(startAgain(playing));
+    events.clear();
 
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(playing.getSessionId(), UUID.randomUUID(), "default"));
@@ -312,9 +339,9 @@ class PlaybackSessionStartedAgainTest {
 
   @Test
   @DisplayName(
-      "Should forget the playback session and keep the earlier stream session when this process"
-          + " still holds its stream ID")
-  void shouldForgetThePlaybackSessionWhenThisProcessStillHoldsItsStreamId() {
+      "Should forget the playback session quietly and keep the earlier stream session when this"
+          + " process still holds its stream ID")
+  void shouldForgetThePlaybackSessionQuietlyWhenThisProcessStillHoldsItsStreamId() {
     var earlier = copy(defaultProbeBuilder().build());
     streams.addSession(earlier);
     var replayed = defaultSessionBuilder().sessionId(earlier.getSessionId()).build();
@@ -324,6 +351,7 @@ class PlaybackSessionStartedAgainTest {
     assertThat(service.holds(playbackSessionId)).isFalse();
     assertThat(streams.getAllSessions()).singleElement().isSameAs(earlier);
     assertThat(streams.getDestroyedIds()).isEmpty();
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
   }
 
   @Test

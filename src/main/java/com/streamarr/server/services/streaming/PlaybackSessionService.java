@@ -207,13 +207,22 @@ public class PlaybackSessionService implements AutoCloseable {
     var playback = registered.get();
     try {
       if (!streamingService.startAgain(command.streamSession())) {
-        // The stream ID still names an earlier stream session, which this playback session leaves.
-        forgetClosed(playback, playback.close());
+        forgetQuietly(playback);
+        return;
       }
     } catch (RuntimeException failure) {
       discardAfterFailure(playback, failure);
       throw failure;
     }
+
+    changed(playback);
+  }
+
+  // The stream ID still names an earlier stream session, which keeps playing. No subscriber saw
+  // this playback session start, so it leaves without a change.
+  private void forgetQuietly(PlaybackSession playback) {
+    playback.close();
+    sessions.remove(playback.id(), playback);
   }
 
   // Two stream sessions of one playback session can start again at once, and only one plays.
