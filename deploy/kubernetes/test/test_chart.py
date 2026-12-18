@@ -18,7 +18,8 @@ SERVER = "streamarr-server"
 WORKER = "streamarr-transcode-worker"
 WATCHER = "streamarr-library-watcher"
 WORKER_SESSIONS = "streamarr-worker-sessions"
-NATS_PRINCIPALS = [f"cluster.local/ns/{NAMESPACE}/sa/{SERVER}", f"cluster.local/ns/{NAMESPACE}/sa/{WATCHER}"]
+# A name override changes the NATS pods' name label, so the policies must still select them.
+NATS_RENDERS = ((), ("--set", "nats.nameOverride=broker"))
 # PostgreSQL runs outside the chart, so every installation names it.
 POSTGRESQL = ("--set", "postgresql.url=jdbc:postgresql://postgresql:5432/streamarr")
 
@@ -77,6 +78,10 @@ class Resources:
 
 def pod_labels(resources, name):
     return resources.get("Deployment", name)["spec"]["template"]["metadata"]["labels"]
+
+
+def nats_pod_labels(resources):
+    return resources.get("StatefulSet", "streamarr-nats")["spec"]["template"]["metadata"]["labels"]
 
 
 def selects(selector, labels):
@@ -500,26 +505,35 @@ class NatsTests(unittest.TestCase):
                           if document["metadata"]["name"].startswith("streamarr-nats-box")])
 
     def test_mesh_requires_mutual_tls_for_every_connection_to_nats(self):
-        resources = render()
-        nats_pods = resources.get("StatefulSet", "streamarr-nats")["spec"]["template"]["metadata"]["labels"]
+        for settings in NATS_RENDERS:
+            with self.subTest(settings=settings):
+                resources = render(*settings)
 
-        authentication = resources.get("PeerAuthentication", "streamarr-nats")
+                authentication = resources.get("PeerAuthentication", "streamarr-nats")
 
-        self.assertEqual(authentication["spec"]["mtls"], {"mode": "STRICT"})
-        self.assertEqual(set(authentication["spec"]), {"selector", "mtls"})
-        self.assertTrue(selects(authentication["spec"]["selector"]["matchLabels"], nats_pods))
+                self.assertEqual(authentication["spec"]["mtls"], {"mode": "STRICT"})
+                self.assertEqual(set(authentication["spec"]), {"selector", "mtls"})
+                self.assertTrue(selects(authentication["spec"]["selector"]["matchLabels"], nats_pod_labels(resources)))
 
-    def test_mesh_admits_only_the_server_and_watcher_service_accounts_to_nats(self):
-        resources = render()
-        nats_pods = resources.get("StatefulSet", "streamarr-nats")["spec"]["template"]["metadata"]["labels"]
+    def test_mesh_denies_nats_to_every_account_but_the_server_and_watcher(self):
+        for settings, namespace in [(settings, NAMESPACE) for settings in NATS_RENDERS] + [((), "media")]:
+            with self.subTest(settings=settings, namespace=namespace):
+                resources = render(*settings, namespace=namespace)
+                clients = [f"cluster.local/ns/{namespace}/sa/{name}" for name in (SERVER, WATCHER)]
 
-        authorization = resources.get("AuthorizationPolicy", "streamarr-nats")
+                policies = [policy for policy in resources.of_kind("AuthorizationPolicy")
+                            if selects(policy["spec"]["selector"]["matchLabels"], nats_pod_labels(resources))]
 
-        self.assertEqual(authorization["spec"]["action"], "ALLOW")
-        self.assertEqual(authorization["spec"]["rules"], [{"from": [{"source": {"principals": NATS_PRINCIPALS}}]}])
-        self.assertTrue(selects(authorization["spec"]["selector"]["matchLabels"], nats_pods))
-        for name in (SERVER, WORKER):
-            self.assertFalse(selects(authorization["spec"]["selector"]["matchLabels"], pod_labels(resources, name)))
+                self.assertEqual([policy["spec"] for policy in policies], [{
+                    "selector": {"matchLabels": {"app.kubernetes.io/instance": "streamarr",
+                                                 "app.kubernetes.io/component": "nats"}},
+                    "action": "DENY",
+                    "rules": [{"from": [{"source": {"notPrincipals": clients}}]}],
+                }])
+                self.assertNotIn(f"cluster.local/ns/{namespace}/sa/{WORKER}", clients)
+                for name in (SERVER, WORKER, WATCHER):
+                    self.assertFalse(selects(policies[0]["spec"]["selector"]["matchLabels"],
+                                             pod_labels(resources, name)))
 
 
 class GpuGuideTests(unittest.TestCase):

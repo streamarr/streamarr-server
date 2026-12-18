@@ -492,8 +492,11 @@ Do not add exclusions for the worker port to the sidecar annotations.
 The worker ID comes from the Pod UID. Scaling the Deployment produces distinct instance identifiers without per-replica configuration.
 
 The mesh requires mutual TLS for every connection to the NATS pods.
-An `AuthorizationPolicy` admits only the server and library watcher ServiceAccounts, so workers and other workloads cannot reach NATS.
+An `AuthorizationPolicy` denies NATS to every ServiceAccount except the server's and the library watcher's, even when another policy allows the namespace's traffic.
+Workers and other workloads therefore cannot reach NATS.
+If the namespace already has an allow policy, it must also permit the server and the library watcher to reach NATS.
 NATS's own TLS stays off.
+The server and the library watcher connect to `nats://streamarr-nats:4222`, so the chart reserves that Service name and port: leave `nats.fullnameOverride`, `nats.service.name` and `nats.config.nats.port` unchanged.
 
 A rolling update replaces one server pod at a time.
 Kubernetes starts the new pod first and stops an old pod only when the new pod is ready.
