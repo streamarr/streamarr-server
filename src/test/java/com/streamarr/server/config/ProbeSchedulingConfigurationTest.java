@@ -1,6 +1,9 @@
 package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
@@ -14,16 +17,22 @@ import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.datasource.ConnectionHolder;
+import org.springframework.jdbc.datasource.ConnectionProxy;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.json.JsonMapper;
 
 @Tag("UnitTest")
@@ -70,6 +79,42 @@ class ProbeSchedulingConfigurationTest {
 
       assertThat(execution.get(BOUND_SECONDS, TimeUnit.SECONDS)).isTrue();
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave the commit to the surrounding Spring transaction when a scheduler commits"
+          + " inside one")
+  void shouldLeaveTheCommitToTheSurroundingSpringTransactionWhenASchedulerCommitsInsideOne()
+      throws SQLException {
+    var applicationDataSource = new DriverManagerDataSource();
+    var transactionConnection = mock(Connection.class);
+    doThrow(new SQLException("The scheduler committed the surrounding transaction"))
+        .when(transactionConnection)
+        .commit();
+    TransactionSynchronizationManager.bindResource(
+        applicationDataSource, new ConnectionHolder(transactionConnection));
+    try (var connection =
+        customizer(applicationDataSource).dataSource().orElseThrow().getConnection()) {
+
+      assertThat(((ConnectionProxy) connection).getTargetConnection())
+          .isSameAs(transactionConnection);
+      assertThatNoException().isThrownBy(connection::commit);
+    } finally {
+      TransactionSynchronizationManager.unbindResource(applicationDataSource);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave the scheduler name and the poll and heartbeat executors to db-scheduler when"
+          + " customizing db-scheduler")
+  void shouldLeaveTheSchedulerNameAndThePollAndHeartbeatExecutorsToDbSchedulerWhenCustomizing() {
+    var customizer = customizer();
+
+    assertThat(customizer.schedulerName()).isEmpty();
+    assertThat(customizer.dueExecutor()).isEmpty();
+    assertThat(customizer.housekeeperExecutor()).isEmpty();
   }
 
   @Test
@@ -192,8 +237,12 @@ class ProbeSchedulingConfigurationTest {
   }
 
   private DbSchedulerCustomizer customizer() {
+    return customizer(new DriverManagerDataSource());
+  }
+
+  private DbSchedulerCustomizer customizer(DataSource dataSource) {
     return configuration.dbSchedulerCustomizer(
-        configuration.probeTaskSerializer(), new DriverManagerDataSource(), jdbcCustomization());
+        configuration.probeTaskSerializer(), dataSource, jdbcCustomization());
   }
 
   private static ProbeCapacityJdbcCustomization jdbcCustomization() {
