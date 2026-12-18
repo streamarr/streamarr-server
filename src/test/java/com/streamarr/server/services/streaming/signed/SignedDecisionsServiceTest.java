@@ -373,7 +373,9 @@ class SignedDecisionsServiceTest {
                       .videoCodecFamily("hevc")
                       .videoSource(hevc.videoPlaybackFacts())
                       .videoBitstreamRewrites(
-                          List.of(BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1))
+                          List.of(
+                              BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1,
+                              BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD))
                       .videoDolbyVisionOutput(
                           Optional.of(new DolbyVisionOutput(DolbyVisionProfile.PROFILE_8_1, 6)))
                       .build())
@@ -383,7 +385,9 @@ class SignedDecisionsServiceTest {
           hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session)).video();
 
       assertThat(video.bitstreamRewrites())
-          .containsExactly(BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1);
+          .containsExactly(
+              BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1,
+              BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD);
       assertThat(video.dolbyVisionOutput())
           .contains(new SignedDecisions.DolbyVision(DolbyVisionProfile.PROFILE_8_1, 6));
     }

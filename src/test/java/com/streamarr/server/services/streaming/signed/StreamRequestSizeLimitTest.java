@@ -50,6 +50,17 @@ class StreamRequestSizeLimitTest {
     assertThat(limitThatItsRequestsFill(session).admits(session, playbackSessionId)).isTrue();
   }
 
+  @Test
+  @DisplayName("Should refuse a stream session when its requests exceed the limit by one byte")
+  void shouldRefuseAStreamSessionWhenItsRequestsExceedTheLimitByOneByte() {
+    var session = withTheLongestReturnValues().build();
+    var oneByteShort = requestBytesOf(session) - 1;
+
+    var limit = new StreamRequestSizeLimit(signedDecisions, () -> oneByteShort);
+
+    assertThat(limit.admits(session, playbackSessionId)).isFalse();
+  }
+
   // A return to the earlier track after a refused switch starts where the viewer is, a position
   // that the stream session from the beginning did not sign.
   @Test
