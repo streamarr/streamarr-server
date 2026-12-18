@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
 import java.time.Clock;
 import java.time.Duration;
@@ -65,12 +64,6 @@ final class SessionVariants {
       switches.dropCandidate(requested.id());
     }
 
-    // A suspended variant holds no job slot. Until the requested variant has a job attempt, whose
-    // start a worker can refuse, keep it so the player can resume it.
-    playing
-        .filter(SessionVariants::isSuspended)
-        .filter(_ -> requested.handle().isEmpty())
-        .ifPresent(sibling -> kept.add(sibling.label()));
     var stopped = stopExcept(requested, kept);
     if (!stopped.isEmpty()) {
       log.info(
@@ -79,13 +72,6 @@ final class SessionVariants {
           requested.id(),
           requested.label());
     }
-  }
-
-  private static boolean isSuspended(VariantMedia media) {
-    return media
-        .handle()
-        .filter(handle -> handle.status() == TranscodeStatus.SUSPENDED)
-        .isPresent();
   }
 
   void completeSwitch(VariantMedia media, SegmentRequest delivered) {
@@ -159,10 +145,6 @@ final class SessionVariants {
 
   // Only a running attempt on a usable worker can release a job slot or copy place.
   private boolean freesTakenSlots(VariantMedia media, SlotShortage shortage) {
-    if (shortage.workerSlot() == SlotShortage.WorkerSlot.NONE) {
-      return true;
-    }
-
     return lifecycle(media).workerSlot() == shortage.workerSlot()
         && dispatch
             .getExecutor()

@@ -7,6 +7,7 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
@@ -16,6 +17,7 @@ import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -39,11 +41,20 @@ final class WorkerPlacement {
                     .filter(connection -> connection.encoders.matchesPin(pinnedEncoder)),
                 job.getDecision())
             .toList();
+    var refusals = EnumSet.noneOf(StartRefusal.class);
     for (var connection : candidates) {
-      if (tryDispatchUnlessDisconnected(connection, job, pinnedEncoder)
-          instanceof JobDispatch.Dispatched(var dispatch)) {
-        return Optional.of(dispatch);
+      switch (tryDispatchUnlessDisconnected(connection, job, pinnedEncoder)) {
+        case JobDispatch.Dispatched(var dispatch) -> {
+          return Optional.of(dispatch);
+        }
+        case JobDispatch.Refused(var reason) -> refusals.add(reason);
       }
+    }
+
+    // Every worker that could run the job runs its last one, so the start lacks capacity.
+    refusals.remove(StartRefusal.INCOMPATIBLE);
+    if (refusals.equals(EnumSet.of(StartRefusal.NO_FREE_JOB_SLOT))) {
+      throw new NoFreeJobSlotException();
     }
 
     return Optional.empty();

@@ -186,6 +186,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -9349,6 +9350,43 @@ class HlsStreamingServiceTest {
     assertThat(service.createSession(createStreamSessionCommand(abrFileId, profileId, abrOptions)))
         .isEqualTo(
             Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a stream session for lack of capacity when another start takes the last worker job slot after its admission")
+  void
+      shouldRefuseAStreamSessionForLackOfCapacityWhenAnotherStartTakesTheLastWorkerJobSlotAfterItsAdmission() {
+    var startOnNextSave = new AtomicReference<Runnable>();
+    runtimeRegistry =
+        new FakeRuntimeStreamSessionRegistry() {
+          @Override
+          public void save(StreamSession session) {
+            super.save(session);
+            Optional.ofNullable(startOnNextSave.getAndSet(null)).ifPresent(Runnable::run);
+          }
+        };
+    service = serviceWith(transcodeExecutor, runtimeRegistry);
+    transcodeExecutor.limitJobSlots(1);
+    probeResults.setDefaultProbe(
+        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
+    var interloper =
+        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var refused =
+        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var interloperOutcome =
+        new AtomicReference<Outcome<StreamSession, CreateStreamSessionRejection>>();
+    startOnNextSave.set(() -> interloperOutcome.set(service.createSession(interloper)));
+
+    var outcome = service.createSession(refused);
+
+    assertThat(interloperOutcome.get()).isInstanceOf(Outcome.Accepted.class);
+    assertThat(outcome)
+        .isEqualTo(
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+    assertThat(runtimeRegistry.findById(refused.streamSessionId())).isEmpty();
+    assertThat(transcodeExecutor.getRunningCount()).isOne();
+    assertThat(capacityRefusals("no_free_worker_slot")).isOne();
   }
 
   // One worker encodes only AV1 with the given encoder and has two job slots; another encodes only

@@ -31,6 +31,7 @@ import com.google.protobuf.DurationOrBuilder;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.VideoSampleEntry;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
@@ -1983,7 +1984,8 @@ class LiveWorkerConnectionRegistryTest {
                 audioEncodeJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO), Optional.empty()))
         .isPresent();
 
-    assertThat(sessions.dispatch(encodeJob("h264"), Optional.empty())).isEmpty();
+    assertThatThrownBy(() -> sessions.dispatch(encodeJob("h264"), Optional.empty()))
+        .isInstanceOf(NoFreeJobSlotException.class);
   }
 
   @Test
@@ -2820,10 +2822,9 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, decision, Optional.empty())).isZero();
     assertThat(sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, decision, Optional.empty()))
         .containsExactly(session.executionTarget());
-    assertThat(
-            sessions.dispatch(
-                variantJob().toBuilder().setDecision(decision).build(), Optional.empty()))
-        .isEmpty();
+    var next = variantJob().toBuilder().setDecision(decision).build();
+    assertThatThrownBy(() -> sessions.dispatch(next, Optional.empty()))
+        .isInstanceOf(NoFreeJobSlotException.class);
   }
 
   @ParameterizedTest

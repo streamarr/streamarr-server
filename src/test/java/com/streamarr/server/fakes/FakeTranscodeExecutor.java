@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
@@ -155,10 +156,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   private static TranscodeException untargetedRefusal(StartRefusal reason) {
-    return new TranscodeException(
-        reason == StartRefusal.NO_FREE_JOB_SLOT
-            ? "No connected transcode worker has a free job slot"
-            : "No connected transcode worker can encode this variant");
+    if (reason == StartRefusal.NO_FREE_JOB_SLOT) {
+      return new NoFreeJobSlotException();
+    }
+
+    return new TranscodeException("No connected transcode worker can encode this variant");
   }
 
   @Override

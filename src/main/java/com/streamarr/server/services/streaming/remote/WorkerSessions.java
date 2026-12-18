@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -164,6 +165,10 @@ public final class WorkerSessions
     return heldSegmentRequests;
   }
 
+  /**
+   * Returns empty when no worker accepts the job. Throws {@link NoFreeJobSlotException} instead
+   * when every worker that could run the job has no free job slot.
+   */
   public synchronized Optional<VariantDispatch> dispatch(
       VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();

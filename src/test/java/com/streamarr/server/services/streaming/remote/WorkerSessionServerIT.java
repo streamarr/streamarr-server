@@ -1919,7 +1919,8 @@ class WorkerSessionServerIT {
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(first);
         assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
 
-        assertThat(sessions.dispatch(second, Optional.empty())).isEmpty();
+        assertThatThrownBy(() -> sessions.dispatch(second, Optional.empty()))
+            .isInstanceOf(TranscodeException.class);
 
         worker.send(
             EstablishWorkerSessionRequest.newBuilder()

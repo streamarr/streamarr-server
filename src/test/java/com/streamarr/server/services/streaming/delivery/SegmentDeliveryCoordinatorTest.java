@@ -2414,7 +2414,6 @@ class SegmentDeliveryCoordinatorTest {
   void
       shouldStopAnotherStreamSessionsLeftVariantToResumeASuspendedStreamSessionWhenNoWorkerJobSlotIsFree()
           throws Exception {
-    rebuildRig(new MutexFactory<>());
     var resuming = suspendedLadderSession();
     var resumingId = resuming.getSessionId();
     var switching = switchingLadderSession();
@@ -2437,7 +2436,6 @@ class SegmentDeliveryCoordinatorTest {
   void
       shouldStopTheStreamSessionsOwnLeftVariantToReplaceTheSwitchedVariantsDeadJobAttemptWhenNoWorkerJobSlotIsFree()
           throws Exception {
-    rebuildRig(new MutexFactory<>());
     var switching = switchingLadderSession();
     var switchingMutex = sessionMutex.getMutex(switching.sessionId());
     startedLadderSession();
@@ -2501,7 +2499,6 @@ class SegmentDeliveryCoordinatorTest {
       "Should keep another stream session's left variant when the replacement's send fails after its own left variant stopped")
   void shouldKeepAnotherStreamSessionsLeftVariantWhenTheReplacementsSendFailsAfterALocalReclaim()
       throws Exception {
-    rebuildRig(new MutexFactory<>());
     var failing = switchingLadderSession();
     var other = switchingLadderSession();
     transcodeExecutor.limitJobSlots(3);
@@ -2580,7 +2577,6 @@ class SegmentDeliveryCoordinatorTest {
       "Should stop another stream session's left variant on the full worker when the only other worker with a free job slot already failed")
   void shouldStopALeftVariantOnTheFullWorkerWhenTheOnlyOtherWorkerWithAFreeJobSlotAlreadyFailed()
       throws Exception {
-    rebuildRig(new MutexFactory<>());
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
     var recovering = startedLadderSession();
     var recoveringId = recovering.getSessionId();
@@ -2609,7 +2605,6 @@ class SegmentDeliveryCoordinatorTest {
       "Should stop another stream session's left variant on the second full worker when the first full worker runs no left variant")
   void shouldStopALeftVariantOnTheSecondFullWorkerWhenTheFirstFullWorkerRunsNoLeftVariant()
       throws Exception {
-    rebuildRig(new MutexFactory<>());
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
     var recoveringId = startedLadderSession().getSessionId();
     var playingId = startedLadderSession().getSessionId();
@@ -2637,7 +2632,6 @@ class SegmentDeliveryCoordinatorTest {
       "Should keep another stream session's left variant and start on a worker with a free job slot when the first listed worker is full")
   void shouldKeepALeftVariantAndStartOnAWorkerWithAFreeJobSlotWhenTheFirstListedWorkerIsFull()
       throws Exception {
-    rebuildRig(new MutexFactory<>());
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
     var recoveringId = startedLadderSession().getSessionId();
     var switching = switchingLadderSession();
@@ -2662,7 +2656,6 @@ class SegmentDeliveryCoordinatorTest {
       "Should keep a stream session's own left variant and start on a worker with a free job slot when the worker that runs the left variant is full")
   void shouldKeepItsOwnLeftVariantAndStartOnAWorkerWithAFreeJobSlotWhenTheWorkerThatRunsItIsFull()
       throws Exception {
-    rebuildRig(new MutexFactory<>());
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
     var switching = switchingLadderSession();
     transcodeExecutor.limitJobSlots(TARGET_A, 1);
@@ -2683,7 +2676,6 @@ class SegmentDeliveryCoordinatorTest {
       "Should stop only a stream session's own left variant in a recovery pass when the replacement's send fails after every worker refused as full")
   void shouldStopOnlyItsOwnLeftVariantWhenTheReplacementsSendFailsAfterEveryWorkerRefusedAsFull()
       throws Exception {
-    rebuildRig(new MutexFactory<>());
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
     var other = switchingLadderSession();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
@@ -2770,7 +2762,6 @@ class SegmentDeliveryCoordinatorTest {
   // The only worker has one job slot, held by another stream session's 480p, and the recovering
   // stream session's 480p job attempt has died.
   private FullWorker onlyWorkerFullAfterTheRecoveringJobAttemptDied() {
-    rebuildRig(new MutexFactory<>());
     var recoveringId = startedLadderSession().getSessionId();
     var otherId = startedLadderSession().getSessionId();
     transcodeExecutor.markDead(recoveringId, "480p");
@@ -3010,7 +3001,6 @@ class SegmentDeliveryCoordinatorTest {
       "Should keep another stream session's left copy when a variant finds no free worker job slot")
   void shouldKeepAnotherStreamSessionsLeftCopyWhenAVariantFindsNoFreeWorkerJobSlot()
       throws Exception {
-    rebuildRig(new MutexFactory<>());
     var requesting = suspendedLadderSession();
     var switching = switchingTo1080p(startedCopyLadderSession());
     startedLadderSession();
@@ -3316,12 +3306,6 @@ class SegmentDeliveryCoordinatorTest {
 
   private void rebuildRig(MutexFactory<UUID> sessionMutex) {
     this.sessionMutex = sessionMutex;
-    properties =
-        StreamingProperties.builder()
-            .targetSegmentDuration(Duration.ofSeconds(6))
-            .sessionTimeout(Duration.ofSeconds(60))
-            .producerStallThreshold(STALL_THRESHOLD)
-            .build();
     var rig = rigBuilder(transcodeExecutor, segmentStore).build();
     lifecycle = rig.lifecycle();
     publications = rig.mediaSegmentPublications();
@@ -3355,7 +3339,6 @@ class SegmentDeliveryCoordinatorTest {
   void
       shouldKeepAnotherStreamSessionsLeftVariantWhenItsJobAttemptRunsOnAWorkerThatCannotRunTheStart()
           throws Exception {
-    rebuildRig(new MutexFactory<>());
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.setTargetEncodableVideoCodecFamilies(TARGET_A, Set.of("h264"));
     transcodeExecutor.setTargetEncodableVideoCodecFamilies(TARGET_B, Set.of("hevc"));
@@ -3450,7 +3433,6 @@ class SegmentDeliveryCoordinatorTest {
   // TARGET_A, then switches to 1080p on TARGET_B. Once 1080p delivers, 480p stops.
   private StreamSession sessionPlaying1080pOnTargetBWith480pPinnedToTargetA(int targetBJobSlots)
       throws Exception {
-    rebuildRig(new MutexFactory<>());
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.setTargetEncoders(TARGET_A, List.of(libx264()));
     transcodeExecutor.setTargetEncoders(TARGET_B, List.of(h264Nvenc()));
@@ -3499,7 +3481,6 @@ class SegmentDeliveryCoordinatorTest {
       "Should answer a request without waiting when the only other stream session that keeps a left variant is busy")
   void shouldAnswerARequestWithoutWaitingWhenTheOnlyOtherStreamSessionThatKeepsALeftVariantIsBusy()
       throws Exception {
-    rebuildRig(new MutexFactory<>());
     var requesting = suspendedLadderSession();
     var busy = switchingLadderSession();
     startedLadderSession();
@@ -3526,7 +3507,6 @@ class SegmentDeliveryCoordinatorTest {
   void
       shouldStopTheLeftVariantOfAStreamSessionThatIsNotBusyWhenAnotherStreamSessionThatKeepsALeftVariantIsBusy()
           throws Exception {
-    rebuildRig(new MutexFactory<>());
     var requesting = suspendedLadderSession();
     var requestingId = requesting.getSessionId();
     var busy = switchingLadderSession();
