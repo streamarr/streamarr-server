@@ -417,7 +417,7 @@ class StreamingResolverTest {
   void shouldHandOutTheStreamUrlWhenItsRequestsFitTheServersHeaderLimit() {
     STUB_SERVICE.setNextResult(sessionEncodingEachAudioTrackToStereoFlac(32));
 
-    var created = startPlaybackReadingItsStreamUrl();
+    var created = startPlayback(VideoQuality.AUTO);
 
     assertThat(created.<List<Object>>read("data.createPlaybackSession.userErrors")).isEmpty();
     assertThat(created.read(CREATED_STREAM_SESSION + ".streamUrl", String.class))
@@ -432,7 +432,7 @@ class StreamingResolverTest {
       shouldFailTheStartWithAPlaybackErrorAndHandOutNoUrlWhenAStreamUrlIsLongerThanTheServerAccepts() {
     STUB_SERVICE.setNextResult(sessionEncodingEachAudioTrackToStereoFlac(128));
 
-    var created = startPlaybackReadingItsStreamUrl();
+    var created = startPlayback(VideoQuality.AUTO);
 
     assertThat(created.read(CREATED_PLAYBACK, Object.class)).isNull();
     assertThat(created.read("data.createPlaybackSession.userErrors[0].__typename", String.class))
@@ -3388,37 +3388,23 @@ class StreamingResolverTest {
             playbackSession {
               id
               currentFormatAttempt {
-                ... on ReadyPlaybackFormatAttempt { streamSession { id } }
-              }
-            }
-            userErrors { __typename }
-          }
-        }
-        """
-            .formatted(UUID.randomUUID(), quality, CAPABILITIES));
-  }
-
-  private DocumentContext startPlaybackReadingItsStreamUrl() {
-    return dgsQueryExecutor.executeAndGetDocumentContext(
-        """
-        mutation {
-          createPlaybackSession(
-            input: {mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
-          ) {
-            playbackSession {
-              currentFormatAttempt {
-                ... on ReadyPlaybackFormatAttempt { streamSession { streamUrl } }
+                ... on ReadyPlaybackFormatAttempt { streamSession { id streamUrl } }
               }
             }
             userErrors { __typename ... on MutationError { message } }
           }
         }
         """
-            .formatted(UUID.randomUUID(), CAPABILITIES));
+            .formatted(UUID.randomUUID(), quality, CAPABILITIES));
   }
 
   // Every audio rendition adds its own decision to the signed decisions in each stream URL.
   private StreamSession sessionEncodingEachAudioTrackToStereoFlac(int audioTracks) {
+    return buildSessionDeciding(
+        UUID.randomUUID(), decisionEncodingEachAudioTrackToStereoFlac(audioTracks));
+  }
+
+  private static TranscodeDecision decisionEncodingEachAudioTrackToStereoFlac(int audioTracks) {
     var samples = new WrittenSamples(48_000, 16);
     var stereoFlac =
         AudioDecision.builder()
@@ -3433,13 +3419,11 @@ class StreamingResolverTest {
         IntStream.rangeClosed(1, audioTracks)
             .mapToObj(streamIndex -> new AudioRendition(streamIndex, stereoFlac))
             .toList();
-    return buildSessionDeciding(
-        UUID.randomUUID(),
-        fullTranscodeDecision("h264").toBuilder()
-            .audioDecision(stereoFlac)
-            .audioStreamIndex(OptionalInt.of(1))
-            .audioDelivery(new SessionAudioDelivery.Renditions(1, renditions, List.of()))
-            .build());
+    return fullTranscodeDecision("h264").toBuilder()
+        .audioDecision(stereoFlac)
+        .audioStreamIndex(OptionalInt.of(1))
+        .audioDelivery(new SessionAudioDelivery.Renditions(1, renditions, List.of()))
+        .build();
   }
 
   private DocumentContext reportFailure(String playbackId, String streamId, String reason) {

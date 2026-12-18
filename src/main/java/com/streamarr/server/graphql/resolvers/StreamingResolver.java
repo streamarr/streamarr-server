@@ -88,7 +88,6 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.IntStream;
-import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.reactivestreams.Publisher;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
@@ -857,11 +856,10 @@ public class StreamingResolver {
       StreamSession session, UUID playbackSessionId, AuthenticatedIdentity caller) {
     var token = playbackTokenIssuer.issue(caller, session, playbackTokenValidity(session));
     var urls =
-        StreamUrls.builder()
-            .sessionId(session.getSessionId())
-            .signedDecisions(signedDecisionsService.signedDecisionsOf(session, playbackSessionId))
-            .token(token)
-            .build();
+        new StreamUrls(
+            session.getSessionId(),
+            signedDecisionsService.signedDecisionsOf(session, playbackSessionId),
+            token);
     var limit = serverProperties.getMaxHttpRequestHeaderSize().toBytes();
     if (urls.of("").length() + STREAM_REQUEST_ALLOWANCE_BYTES > limit) {
       throw new StreamUrlTooLongException();
@@ -877,7 +875,6 @@ public class StreamingResolver {
    * The URLs of one stream session's resources, which all carry its signed decisions right after
    * its ID, and one playback token.
    */
-  @Builder
   private record StreamUrls(UUID sessionId, String signedDecisions, AccessToken token) {
 
     String of(String resource) {
