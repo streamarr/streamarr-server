@@ -181,8 +181,9 @@ class ActiveStreamServiceTest {
 
     var identity = authorization.currentIdentity();
     var described = otherInstance.activeStreams(identity);
-    assertThat(described).isEqualTo(service.activeStreams(identity));
+
     assertThat(described)
+        .isEqualTo(service.activeStreams(identity))
         .singleElement()
         .satisfies(
             stream -> {
