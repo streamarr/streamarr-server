@@ -39,18 +39,6 @@
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
-      "description": "Update the google-java-format version that pom.xml pins for Spotless. Without the pin, each Spotless release brings its own default formatter: Spotless 3.12 moved to version 2, which rewraps the lambdas in about 670 files",
-      "managerFilePatterns": [
-        "/^pom\\.xml$/"
-      ],
-      "matchStrings": [
-        "<googleJavaFormat>\\s*<version>(?<currentValue>[^<]+)</version>"
-      ],
-      "depNameTemplate": "com.google.googlejavaformat:google-java-format",
-      "datasourceTemplate": "maven"
     }
   ],
   "packageRules": [

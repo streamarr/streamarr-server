@@ -78,6 +78,9 @@
         <surefire.excludedGroups>SmokeTest</surefire.excludedGroups>
         <failsafe.excludedGroups>SmokeTest,SkippedMidnightZoneTest</failsafe.excludedGroups>
         <spotless.version>3.12.0</spotless.version>
+        <!-- Without this pin, each Spotless release brings its own default formatter version -->
+        <!-- renovate: depName=com.google.googlejavaformat:google-java-format -->
+        <google-java-format.version>1.36.1</google-java-format.version>
         <checkstyle.version>14.5.0</checkstyle.version>
         <maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
         <archunit.version>1.5.1</archunit.version>
@@ -654,9 +657,8 @@
                 <version>${spotless.version}</version>
                 <configuration>
                     <java>
-                        <!-- Each Spotless release brings its own default formatter version; renovate.json tracks this one. -->
                         <googleJavaFormat>
-                            <version>1.36.1</version>
+                            <version>${google-java-format.version}</version>
                         </googleJavaFormat>
                         <excludes>
                             <exclude>src/main/java/com/streamarr/server/jooq/generated/**</exclude>
