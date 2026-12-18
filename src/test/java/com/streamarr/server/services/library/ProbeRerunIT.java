@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.support.StoppedInstanceExecution;
+import com.streamarr.server.support.UnstartedSchedulerConfiguration;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 @Tag("IntegrationTest")
@@ -22,6 +24,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class ProbeRerunIT extends AbstractProbeSchedulerIntegrationTest {
 
   @Autowired private JdbcTemplate jdbcTemplate;
+  @Autowired private Environment environment;
+
+  @Test
+  @DisplayName(
+      "Should bind a 15-second heartbeat and four missed heartbeats when no setting overrides them")
+  void shouldBindA15SecondHeartbeatAndFourMissedHeartbeatsWhenNoSettingOverridesThem() {
+    var properties = UnstartedSchedulerConfiguration.schedulerProperties(environment);
+
+    assertThat(properties.getHeartbeatInterval()).isEqualTo(Duration.ofSeconds(15));
+    assertThat(properties.getMissedHeartbeatsLimit()).isEqualTo(4);
+  }
 
   @Test
   @DisplayName(

@@ -22,7 +22,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public record StoppedInstanceExecution(
     @NonNull String table, @NonNull TaskInstanceId instance, @NonNull Duration lastHeartbeatAgo) {
 
-  public static final Duration MORE_THAN_FOUR_MISSED_HEARTBEATS = Duration.ofSeconds(75);
+  // Past four missed heartbeats (60 s) but short of five (75 s), so a limit of five keeps it
+  // picked.
+  public static final Duration MORE_THAN_FOUR_MISSED_HEARTBEATS = Duration.ofSeconds(67);
   public static final Duration FEWER_THAN_FOUR_MISSED_HEARTBEATS = Duration.ofSeconds(45);
 
   private static final String STOPPED_INSTANCE = "stopped-server-instance";

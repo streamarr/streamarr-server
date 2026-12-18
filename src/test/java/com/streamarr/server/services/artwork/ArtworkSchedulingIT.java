@@ -162,24 +162,25 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
         .containsOnly(ImageType.POSTER, ImageType.BACKDROP);
   }
 
-  @Test
-  @DisplayName("Should run the steps again when a crashed server left their execution picked")
-  void shouldRunTheStepsAgainWhenACrashedServerLeftTheirExecutionPicked() throws Exception {
+  @ParameterizedTest
+  @EnumSource(ArtworkPriority.class)
+  @DisplayName(
+      "Should run the steps again when a stopped server instance left their execution picked")
+  void shouldRunTheStepsAgainWhenAStoppedServerInstanceLeftTheirExecutionPicked(
+      ArtworkPriority priority) throws Exception {
     stubImage("/poster.jpg");
-    stubImage("/backdrop.jpg");
-    var run = requestMovieArtwork(ImageRefreshMode.PRESERVE, POSTER, BACKDROP);
-    leftPicked(ArtworkPriority.PRIMARY, movie(), MORE_THAN_FOUR_MISSED_HEARTBEATS)
-        .leave(jdbcTemplate);
-
+    stubImage("/profile.jpg");
+    var target = requestArtwork(priority);
+    var stopped = leftPicked(priority, target, MORE_THAN_FOUR_MISSED_HEARTBEATS);
+    stopped.leave(jdbcTemplate);
     var completed = new CompletableFuture<ExecutionComplete>();
 
-    startPrimaryScheduler(completedInto(completed));
-
-    assertThat(awaitRun(run).counts()).isEqualTo(FinishedImageCounts.builder().saved(2).build());
-    // The run sees each result once it is stored; the execution's completion removes the task
-    // afterwards.
+    startedSchedulers.add(primaryScheduler().build().start(priority, completedInto(completed)));
     completed.get(BOUND.toSeconds(), TimeUnit.SECONDS);
-    assertThat(scheduledArtworkTasks(PRIMARY_TABLE)).isZero();
+
+    assertThat(imageRepository.findByEntityIdAndEntityType(target.targetId(), target.targetType()))
+        .isNotEmpty();
+    assertThat(scheduledArtworkTasks(stopped.table())).isZero();
   }
 
   @ParameterizedTest
