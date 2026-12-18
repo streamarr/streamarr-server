@@ -11,6 +11,8 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeason;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackSessionBroadcasterFixture.changesThrough;
+import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.hlsStreamSessionDetailsBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.playbackSessionDetailsBuilder;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.OPERATION_BUFFER;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
@@ -57,6 +59,7 @@ import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PgsDocument;
+import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeError;
@@ -97,9 +100,12 @@ import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
+import com.streamarr.server.graphql.dto.PlaybackFormatAttemptDto;
 import com.streamarr.server.graphql.dto.PlaybackSessionDto;
+import com.streamarr.server.graphql.dto.StreamSessionDto;
 import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackSubtitleTrackInput;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
+import com.streamarr.server.graphql.subscriptions.PlaybackSessionChanges;
 import com.streamarr.server.graphql.subscriptions.SubscriptionOverflowException;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.properties.StreamingProperties;
@@ -108,12 +114,16 @@ import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.auth.TokenClaims;
+import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionChange;
+import com.streamarr.server.services.streaming.PlaybackSessionDetails;
+import com.streamarr.server.services.streaming.PlaybackSessionFailure;
 import com.streamarr.server.services.streaming.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
@@ -122,7 +132,6 @@ import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
-import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
@@ -160,12 +169,14 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -198,6 +209,7 @@ import reactor.core.publisher.Flux;
     classes = {
       StreamingResolver.class,
       PlaybackSessionDtos.class,
+      PlaybackSessionChanges.class,
       ReplacementSubtitleTrackDetails.class,
       StreamSessionFieldResolver.class,
       SubscriptionPayloads.class,
@@ -1439,8 +1451,8 @@ class StreamingResolverTest {
     IntStream.rangeClosed(0, OPERATION_BUFFER)
         .forEach(
             _ -> {
-              playbackChanges.broadcast(id, new PlaybackSessionChangedEvent(id));
-              playbackChanges.broadcast(other, new PlaybackSessionChangedEvent(other));
+              playbackChanges.changedHere(id);
+              playbackChanges.changedHere(other);
             });
     deliverHeld();
 
@@ -1467,9 +1479,9 @@ class StreamingResolverTest {
         _ -> {
           throw new JwtEncodingException("Token signing unavailable");
         };
-    playbackChanges.broadcast(id, new PlaybackSessionChangedEvent(id));
+    playbackChanges.changedHere(id);
     var failed = operation.awaitDelivered(1).getFirst();
-    playbackChanges.broadcast(id, new PlaybackSessionChangedEvent(id));
+    playbackChanges.changedHere(id);
 
     assertThat(failed.getErrors())
         .singleElement()
@@ -1494,6 +1506,162 @@ class StreamingResolverTest {
     assertThat(operation.completed).isTrue();
     assertThat(operation.delivered).isEmpty();
     assertThat(operation.errors).isEmpty();
+  }
+
+  @ParameterizedTest
+  @MethodSource("publishedFormatAttempts")
+  @DisplayName(
+      "Should deliver the change that another server instance publishes when its owner subscribes"
+          + " here")
+  void shouldDeliverTheChangeThatAnotherServerInstancePublishesWhenItsOwnerSubscribesHere(
+      Function<UUID, PlaybackSessionDetails.FormatAttempt> attemptOwnedBy,
+      Class<? extends PlaybackFormatAttemptDto> delivered) {
+    var caller = callerAuthority();
+    var details =
+        playbackSessionDetailsBuilder()
+            .currentFormatAttempt(attemptOwnedBy.apply(caller.profileId()))
+            .build();
+    var operation = receiving(resolver.playbackSessionChanged(details.id().toString(), UNEXECUTED));
+
+    playbackChanges.published(publishedChange(details, caller));
+
+    assertThat(operation.delivered)
+        .singleElement()
+        .satisfies(
+            result -> {
+              assertThat(result.getData().id()).isEqualTo(details.id().toString());
+              assertThat(result.getData().currentFormatAttempt()).isInstanceOf(delivered);
+            });
+    assertThat(operation.isOpen()).isTrue();
+  }
+
+  static Stream<Arguments> publishedFormatAttempts() {
+    return Stream.of(
+        Arguments.of(
+            Named.<Function<UUID, PlaybackSessionDetails.FormatAttempt>>of(
+                "pending",
+                _ -> new PlaybackSessionDetails.FormatAttempt.Pending(UUID.randomUUID())),
+            PlaybackFormatAttemptDto.PendingPlaybackFormatAttempt.class),
+        Arguments.of(
+            Named.<Function<UUID, PlaybackSessionDetails.FormatAttempt>>of(
+                "failed",
+                _ ->
+                    new PlaybackSessionDetails.FormatAttempt.Failed(
+                        UUID.randomUUID(), new PlaybackSessionFailure.AttemptsExhausted())),
+            PlaybackFormatAttemptDto.FailedPlaybackFormatAttempt.class),
+        Arguments.of(
+            Named.<Function<UUID, PlaybackSessionDetails.FormatAttempt>>of(
+                "ready",
+                owner ->
+                    new PlaybackSessionDetails.FormatAttempt.Ready(
+                        hlsStreamSessionDetailsBuilder(owner).build())),
+            PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt.class));
+  }
+
+  @Test
+  @DisplayName(
+      "Should give the owner its own playback token in the stream URL when a published change is"
+          + " ready")
+  void shouldGiveTheOwnerItsOwnPlaybackTokenInTheStreamUrlWhenAPublishedChangeIsReady() {
+    var caller = callerAuthority();
+    var streamSession = hlsStreamSessionDetailsBuilder(caller.profileId()).build();
+    var details =
+        playbackSessionDetailsBuilder()
+            .currentFormatAttempt(new PlaybackSessionDetails.FormatAttempt.Ready(streamSession))
+            .build();
+    var operation = receiving(resolver.playbackSessionChanged(details.id().toString(), UNEXECUTED));
+
+    playbackChanges.published(publishedChange(details, caller));
+
+    var attempt = operation.delivered.getFirst().getData().currentFormatAttempt();
+    assertThat(attempt)
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt.class,
+            ready ->
+                assertThat(ready.streamSession())
+                    .isInstanceOfSatisfying(
+                        StreamSessionDto.HlsStreamSession.class,
+                        hls -> {
+                          var root =
+                              "/api/stream/%s/%s/"
+                                  .formatted(streamSession.id(), streamSession.signedDecisions());
+                          assertThat(hls.streamUrl())
+                              .startsWith(root + "multivariant.m3u8?ps=" + details.id() + "&t=");
+                          assertThat(
+                                  decodeToken(playbackTokenIn(hls.streamUrl()))
+                                      .getClaimAsString(TokenClaims.PROFILE_ID))
+                              .isEqualTo(caller.profileId().toString());
+                        }));
+  }
+
+  @ParameterizedTest
+  @MethodSource("otherOwners")
+  @DisplayName(
+      "Should deliver nothing and stay open when someone else owns the change that another server"
+          + " instance publishes")
+  void shouldDeliverNothingAndStayOpenWhenSomeoneElseOwnsThePublishedChange(
+      UnaryOperator<PlaybackAuthority.PlaybackAuthorityBuilder> otherOwner) {
+    var caller = callerAuthority();
+    var details = playbackSessionDetailsBuilder().build();
+    var operation = receiving(resolver.playbackSessionChanged(details.id().toString(), UNEXECUTED));
+
+    playbackChanges.published(
+        publishedChange(details, otherOwner.apply(authorityLike(caller)).build()));
+    assertThat(operation.delivered).isEmpty();
+    assertThat(operation.isOpen()).isTrue();
+
+    playbackChanges.published(publishedChange(details, caller));
+    assertThat(operation.delivered).hasSize(1);
+  }
+
+  static Stream<Named<UnaryOperator<PlaybackAuthority.PlaybackAuthorityBuilder>>> otherOwners() {
+    return Stream.of(
+        Named.of(
+            "another sign-in of the same Profile", owner -> owner.authSessionId(UUID.randomUUID())),
+        Named.of("another Profile", owner -> owner.profileId(UUID.randomUUID())));
+  }
+
+  @Test
+  @DisplayName("Should overflow only the owner's operation when published changes stall")
+  void shouldOverflowOnlyTheOwnersOperationWhenPublishedChangesStall() {
+    var caller = callerAuthority();
+    var owners = playbackSessionDetailsBuilder().build();
+    var someoneElses = playbackSessionDetailsBuilder().build();
+    var anotherSignIn = authorityLike(caller).authSessionId(UUID.randomUUID()).build();
+    var owner = receiving(resolver.playbackSessionChanged(owners.id().toString(), UNEXECUTED));
+    var foreign =
+        receiving(resolver.playbackSessionChanged(someoneElses.id().toString(), UNEXECUTED));
+
+    deliveriesHeld = true;
+    IntStream.rangeClosed(0, OPERATION_BUFFER)
+        .forEach(
+            _ -> {
+              playbackChanges.published(publishedChange(owners, caller));
+              playbackChanges.published(publishedChange(someoneElses, anotherSignIn));
+            });
+    deliverHeld();
+
+    assertThat(owner.errors).singleElement().isInstanceOf(SubscriptionOverflowException.class);
+    assertThat(foreign.delivered).isEmpty();
+    assertThat(foreign.isOpen()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the operation with the refusal when the owner may no longer play as a published"
+          + " change arrives")
+  void shouldEndTheOperationWithTheRefusalWhenTheOwnerMayNoLongerPlayAsAPublishedChangeArrives() {
+    var caller = callerAuthority();
+    var details = playbackSessionDetailsBuilder().build();
+    var operation = receiving(resolver.playbackSessionChanged(details.id().toString(), UNEXECUTED));
+    AUTHORITY_GATE.deny();
+
+    playbackChanges.published(publishedChange(details, caller));
+
+    assertThat(operation.errors)
+        .singleElement()
+        .isInstanceOf(AuthenticationRequiredException.class);
+    assertThat(operation.delivered).isEmpty();
   }
 
   // ADR 0042: the server authorizes the caller again before each delivery.
@@ -1620,6 +1788,28 @@ class StreamingResolverTest {
                 operation.errors::add,
                 () -> operation.completed.set(true)));
     return operation;
+  }
+
+  private PlaybackAuthority callerAuthority() {
+    return authorizationService.currentIdentity().playbackAuthority();
+  }
+
+  private static PlaybackAuthority.PlaybackAuthorityBuilder authorityLike(PlaybackAuthority owner) {
+    return PlaybackAuthority.builder()
+        .authSessionId(owner.authSessionId())
+        .accountId(owner.accountId())
+        .householdId(owner.householdId())
+        .profileId(owner.profileId());
+  }
+
+  // Another server instance holds the playback session and published this change.
+  private static PlaybackSessionChange publishedChange(
+      PlaybackSessionDetails details, PlaybackAuthority owner) {
+    return PlaybackSessionChange.builder()
+        .owner(owner)
+        .details(details)
+        .replacementSubtitleTracks(List.of())
+        .build();
   }
 
   /** What one subscription operation received. The broadcasting thread starts each delivery. */
@@ -4557,7 +4747,7 @@ class StreamingResolverTest {
     }
 
     @Bean
-    KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent>
+    KeyedSubscriptionBroadcaster<PlaybackSessionChanges.Audience, PlaybackSessionChanges.Notice>
         playbackSessionChangedBroadcaster() {
       return changesThrough(TestConfig::deliverUnlessHeld);
     }
@@ -4624,8 +4814,8 @@ class StreamingResolverTest {
   @Autowired private SignedDecisionsService signedDecisionsService;
   @Autowired private ServerProperties serverProperties;
 
-  @Autowired
-  private KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent> playbackChanges;
+  @Autowired private PlaybackSessionChanges playbackChanges;
+  @Autowired private AuthorizationService authorizationService;
 
   @Autowired
   private KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>

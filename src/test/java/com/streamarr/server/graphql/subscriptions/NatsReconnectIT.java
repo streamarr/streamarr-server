@@ -10,7 +10,6 @@ import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.services.nats.NatsMessaging;
-import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
@@ -61,9 +60,7 @@ class NatsReconnectIT extends AbstractIntegrationTest {
   @Autowired
   private KeyedSubscriptionBroadcaster<UUID, WatchStateChange> watchStateChangeBroadcaster;
 
-  @Autowired
-  private KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent>
-      playbackSessionChangedBroadcaster;
+  @Autowired private PlaybackSessionChanges playbackChanges;
 
   @Autowired
   private KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
@@ -154,15 +151,14 @@ class NatsReconnectIT extends AbstractIntegrationTest {
   void shouldKeepDeliveringEachSubscriptionThatOnlyThisInstanceFeedsWhenItReconnectsToNats()
       throws InterruptedException {
     var playbackSessionId = UUID.randomUUID();
-    var playbackChanges = operation(playbackSessionChangedBroadcaster.register(playbackSessionId));
+    var heldHere = operation(playbackChanges.heldHere(playbackSessionId, () -> true));
     var reconnected = reconnection();
 
     NATS.restartServer();
 
     awaitReconnection(reconnected);
-    var playbackChange = new PlaybackSessionChangedEvent(playbackSessionId);
-    playbackSessionChangedBroadcaster.broadcast(playbackSessionId, playbackChange);
-    assertThat(playbackChanges.take()).isEqualTo(playbackChange);
+    playbackChanges.changedHere(playbackSessionId);
+    assertThat(heldHere.take()).isEqualTo(new PlaybackSessionChanges.Notice.Changed());
   }
 
   private <T> RecordingSubscriber<T> operation(Flux<T> registration) {

@@ -297,6 +297,21 @@ public class PlaybackSessionService implements AutoCloseable {
         .flatMap(PlaybackSession::observedState);
   }
 
+  /**
+   * A change that the server instance holding the playback session published, if the caller owns
+   * it. Rechecks live authority even for a change that the caller does not own, as {@link #observe}
+   * does.
+   */
+  public Optional<PlaybackSessionChange> observePublished(
+      @NonNull PlaybackSessionRequest request, @NonNull PlaybackSessionChange change) {
+    requirePlaybackAuthority(request.identity());
+    if (!request.identity().playbackAuthority().equals(change.owner())) {
+      return Optional.empty();
+    }
+
+    return Optional.of(change);
+  }
+
   public Optional<PlaybackSessionSnapshot> reportFormatFailure(
       @NonNull ReportPlaybackFormatFailureCommand command) {
     return accessibleSession(command.playbackSessionId(), command.identity())
@@ -1021,6 +1036,22 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void changed(PlaybackSession playback) {
     eventPublisher.publishEvent(new PlaybackSessionChangedEvent(playback.id()));
+  }
+
+  /**
+   * The open playback session and its owner, for the other server instances. Like a subscription
+   * delivery, reading it leaves the viewer's last access time alone.
+   */
+  public Optional<HeldPlaybackSession> held(@NonNull UUID playbackSessionId) {
+    var playback = sessions.get(playbackSessionId);
+    if (playback == null) {
+      return Optional.empty();
+    }
+
+    return playback
+        .observedState()
+        .map(
+            snapshot -> new HeldPlaybackSession(playback.identity().playbackAuthority(), snapshot));
   }
 
   /** The activity of every open playback session. Reading it keeps no playback session open. */
