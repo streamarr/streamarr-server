@@ -227,6 +227,25 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should create no media file when the library watcher reports a file outside the named"
+          + " library's folder")
+  void shouldCreateNoMediaFileWhenTheLibraryWatcherReportsAFileOutsideTheNamedLibrarysFolder(
+      @TempDir Path otherFolder) throws IOException {
+    var other = saveLibrary(otherFolder);
+    try {
+      var path = Files.writeString(folder.resolve("Movie (2024).mkv"), "media");
+
+      watcher.reportChanged(other.getId(), path);
+      watcher.awaitHandled();
+
+      assertThat(mediaFiles.findFirstByFilepathUri(FilepathCodec.encode(path))).isEmpty();
+    } finally {
+      libraries.deleteById(other.getId());
+    }
+  }
+
+  @Test
   @DisplayName("Should apply a change once when JetStream delivers the change twice")
   void shouldApplyAChangeOnceWhenJetStreamDeliversTheChangeTwice() throws IOException {
     var path = Files.writeString(folder.resolve("Movie (2024).mkv"), "media");

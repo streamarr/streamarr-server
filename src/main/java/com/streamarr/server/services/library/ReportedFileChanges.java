@@ -76,7 +76,7 @@ public class ReportedFileChanges {
       }
 
       var libraryId = UUID.fromString(subjectTokens.getFirst());
-      var path = FilepathCodec.decodePathBytes(change.getPath().toByteArray());
+      var path = FilepathCodec.decodePathBytes(change.getPath().toByteArray()).normalize();
       return switch (change.getKind()) {
         case FILE_CHANGE_KIND_CHANGED -> Optional.of(new ReportedChange(libraryId, path, false));
         case FILE_CHANGE_KIND_DELETED -> Optional.of(new ReportedChange(libraryId, path, true));
@@ -90,8 +90,8 @@ public class ReportedFileChanges {
   }
 
   private WorkOutcome apply(ReportedChange report) {
-    if (!libraries.existsById(report.libraryId())) {
-      log.warn("Rejected a reported change to {}, whose library does not exist.", report.path());
+    if (!isInItsLibrary(report)) {
+      log.warn("Rejected a reported change to {}, which its library does not hold.", report.path());
       return WorkOutcome.REJECTED;
     }
 
@@ -102,6 +102,15 @@ public class ReportedFileChanges {
 
     changed(report.libraryId(), report.path());
     return WorkOutcome.DONE;
+  }
+
+  // Path.startsWith compares whole names; the reported path is normalized, so it holds no "..".
+  private boolean isInItsLibrary(ReportedChange report) {
+    return libraries
+        .findById(report.libraryId())
+        .map(library -> FilepathCodec.decode(library.getFilepathUri()).normalize())
+        .filter(report.path()::startsWith)
+        .isPresent();
   }
 
   private void deleted(Path path) {
