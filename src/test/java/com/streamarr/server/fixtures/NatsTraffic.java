@@ -49,11 +49,16 @@ public final class NatsTraffic<T extends Message> {
    */
   public static void publishUntil(
       Connection publisher, String subject, byte[] probe, Callable<Boolean> received) {
+    publishUntil(() -> publisher.publish(subject, probe), received);
+  }
+
+  /** Publishes until the receiver has a message, for a sender that is itself a server instance. */
+  public static void publishUntil(Runnable publish, Callable<Boolean> received) {
     await()
         .atMost(CONNECT_BOUND)
         .until(
             () -> {
-              publisher.publish(subject, probe);
+              publish.run();
               return received.call();
             });
   }

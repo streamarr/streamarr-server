@@ -1,5 +1,6 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -13,10 +14,16 @@ import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
+import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
+import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
+import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
+import com.streamarr.server.services.streaming.SubtitleEventBridge;
+import com.streamarr.server.services.streaming.SubtitleExtractionAnnouncer;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
@@ -25,6 +32,7 @@ import com.streamarr.server.support.GraphQlTransportWsTestClient;
 import com.streamarr.subtitle.v1.SubtitleEvent;
 import com.streamarr.subtitle.v1.SubtitleExtractionFinished;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.nats.client.Connection;
 import java.net.URI;
 import java.util.ArrayList;
@@ -77,6 +85,8 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
   @Autowired private FakeCreatingStreamingService streams;
   @Autowired private PlaybackSubscriptionIT.StoredExtractions storedExtractions;
   @Autowired private ToldPlaybackSessions told;
+  @Autowired private ReplacementSubtitleTracks replacementTracks;
+  private final List<NatsMessaging> otherInstances = new ArrayList<>();
   private final List<Movie> createdMovies = new ArrayList<>();
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
   private AuthTestSupport.TestIdentity viewer;
@@ -131,6 +141,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
     sockets.forEach(GraphQlTransportWsTestClient::close);
     new ActiveSubscriptions(meterRegistry).awaitNoneActive();
     http.close();
+    otherInstances.forEach(NatsMessaging::stop);
     otherProcess.close();
     auth.deleteIdentity(viewer);
     movies.deleteAll(createdMovies);
@@ -163,16 +174,22 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
           + " subscriber when another server instance finishes the extraction")
   void
       shouldDeliverTheReplacementSubtitleTracksToThePlaybacksSubscriberWhenAnotherInstanceFinishes() {
+    var readiness = startedPlayback();
     var started = startedPlayback();
     var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer));
     sockets.add(socket);
     socket.subscribe(
         FIELD, PlaybackSubscriptionIT.subscription(started.playbackSessionId().toString()));
     new ActiveSubscriptions(meterRegistry).awaitCount(FIELD, 1);
+    var otherInstance = anotherServerInstance();
+    NatsTraffic.publishUntil(
+        () ->
+            otherInstance.onSubtitleExtractionFinished(
+                new SubtitleExtractionFinishedEvent(readiness.mediaFileId())),
+        () -> told.playbackSessionIds.contains(readiness.playbackSessionId()));
 
-    otherProcess.publish(
-        SUBTITLE_EVENTS,
-        extractionFinished(UUID.randomUUID(), started.mediaFileId()).toByteArray());
+    otherInstance.onSubtitleExtractionFinished(
+        new SubtitleExtractionFinishedEvent(started.mediaFileId()));
 
     var delivered = socket.nextMessageFor(FIELD);
     assertThat(delivered.path("payload").has("errors")).as("errors in %s", delivered).isFalse();
@@ -183,6 +200,28 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
     assertThat(streamSession.path("replacementSubtitleTracks"))
         .singleElement()
         .satisfies(track -> assertThat(track.path("name").asString()).isEqualTo(TRACK_NAME));
+  }
+
+  // Another server instance has its own playback sessions, and this one plays nothing.
+  private SubtitleEventBridge anotherServerInstance() {
+    var otherNats = new NatsMessaging(new NatsProperties(NatsServerContainer.shared().url()));
+    otherInstances.add(otherNats);
+    var bridge =
+        SubtitleEventBridge.builder()
+            .nats(otherNats)
+            .serverInstance(new ServerInstance())
+            .announcer(
+                SubtitleExtractionAnnouncer.builder()
+                    .playbackSessions(
+                        playbackServiceBuilder(new FakeCreatingStreamingService()).build())
+                    .replacementTracks(replacementTracks)
+                    .eventPublisher(_ -> {})
+                    .containedFailures(new ContainedFailureMetrics(new SimpleMeterRegistry()))
+                    .checkExecutor(Runnable::run)
+                    .build())
+            .build();
+    otherNats.start();
+    return bridge;
   }
 
   // Each stream session starts before its file's extraction is stored, as ADR 0097 describes.
