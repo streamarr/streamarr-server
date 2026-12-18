@@ -1,0 +1,317 @@
+package com.streamarr.server.compose;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.streamarr.server.support.GraphQlTransportWsTestClient;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.util.FileSystemUtils;
+
+/**
+ * Runs {@code docker-compose.yml} with the server image under test in {@code
+ * STREAMARR_SERVER_IMAGE}, the pinned worker and a one-movie library, then interrupts the services.
+ */
+@Tag("NightlyComposeTest")
+@DisplayName("Nightly Docker Compose Tests")
+class NightlyComposeTest {
+
+  private static final Path WORK = Path.of("target", "nightly-compose").toAbsolutePath();
+  private static final Path MEDIA = WORK.resolve("media");
+  private static final String MOVIE = "movies/Big Buck Bunny (2008).mp4";
+  // The fixture plays 24 times in the movie. Hold-back keeps the encode about 60 s ahead of a
+  // stalled player, so the movie outlasts every outage and the encode never finishes during one.
+  private static final String FIXTURE_REPEATS = "23";
+  private static final Duration OUTAGE = Duration.ofSeconds(60);
+  private static final Duration DEPLOYMENT_BOUND = Duration.ofMinutes(3);
+  private static final Duration SEGMENT_DURATION = Duration.ofSeconds(6);
+  private static final String SERVER = "streamarr-server";
+  private static final String WORKER = "transcode-worker";
+  private static final String POSTGRES = "postgres";
+  private static final String NATS = "nats";
+  private static final String OVERFLOW = "error SUBSCRIPTION_OVERFLOW";
+
+  private static FakeTmdb tmdb;
+  private static ComposeProject compose;
+  private static Process logs;
+  private static StreamarrClient client;
+  private static String moviesLibraryId;
+  private static String mediaFileId;
+
+  private final List<String> playbackSessionIds = new ArrayList<>();
+
+  @BeforeAll
+  static void startTheDeployment() throws IOException {
+    assertThat(System.getenv("STREAMARR_SERVER_IMAGE"))
+        .as("Set STREAMARR_SERVER_IMAGE to the server image under test")
+        .isNotBlank();
+    FileSystemUtils.deleteRecursively(WORK);
+    Files.createDirectories(MEDIA.resolve(MOVIE).getParent());
+    tmdb = FakeTmdb.start();
+    compose =
+        ComposeProject.builder()
+            .name("streamarr-nightly")
+            .override(Path.of("src/test/resources/nightly-compose/docker-compose.override.yml"))
+            .environment(
+                Map.of(
+                    "POSTGRES_USER", "streamarr",
+                    "POSTGRES_PASSWORD", "nightly-compose",
+                    "POSTGRES_DB", "streamarr",
+                    "STREAMARR_MEDIA_PATH", MEDIA.toString(),
+                    "STREAMARR_FAKE_TMDB_PORT", String.valueOf(tmdb.port())))
+            .build();
+    compose.down();
+    compose.up();
+    logs = compose.followLogs(WORK.resolve("compose.log"));
+    client = new StreamarrClient();
+    awaitPlayableDeployment();
+    addTheMovieFile();
+    client.setUpServerAdmin();
+    moviesLibraryId = client.addMovieLibrary("Movies", "/media/movies");
+    mediaFileId = client.awaitMediaFile(moviesLibraryId);
+  }
+
+  // The worker's FFmpeg writes the movie, so the runner needs no FFmpeg of its own.
+  private static void addTheMovieFile() {
+    compose.copyToService(
+        Path.of("src/test/resources/BigBuckBunny_320x180_10s.mp4"), WORKER, "/tmp/fixture.mp4");
+    compose.exec(
+        WORKER,
+        "/cnb/lifecycle/launcher",
+        "ffmpeg",
+        "-v",
+        "error",
+        "-stream_loop",
+        FIXTURE_REPEATS,
+        "-i",
+        "/tmp/fixture.mp4",
+        "-c",
+        "copy",
+        "/tmp/movie.mp4");
+    compose.copyFromService(WORKER, "/tmp/movie.mp4", MEDIA.resolve(MOVIE));
+  }
+
+  @AfterAll
+  static void removeTheDeployment() {
+    try {
+      if (compose != null) {
+        compose.down();
+      }
+    } finally {
+      if (logs != null) {
+        logs.destroy();
+      }
+
+      if (client != null) {
+        client.close();
+      }
+
+      if (tmdb != null) {
+        tmdb.close();
+      }
+    }
+  }
+
+  @BeforeEach
+  void awaitTheDeployment() {
+    awaitPlayableDeployment();
+  }
+
+  // The worker has one job slot, so the next test's encode waits until this test's encodes end.
+  @AfterEach
+  void destroyThePlaybackSessions() {
+    playbackSessionIds.forEach(client::destroyPlayback);
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .pollInterval(Duration.ofSeconds(1))
+        .until(() -> jobAttemptProcesses().isEmpty());
+  }
+
+  @Test
+  @DisplayName(
+      "Should resume playback with earlier playback tokens and the same initialization segment"
+          + " when the server container restarts")
+  void shouldResumePlaybackWithEarlierTokensAndTheSameInitializationSegmentWhenTheServerRestarts() {
+    var player = startPlayback();
+    var initialization = player.initializationSegment();
+    assertThat(player.nextSegment()).isInstanceOf(StreamResponse.Delivered.class);
+
+    // The worker shares the server's network namespace, so Compose replaces both containers.
+    var restart = CompletableFuture.runAsync(() -> compose.recreate(SERVER, WORKER));
+    var responses = new ArrayList<StreamResponse>();
+    await()
+        .atMost(DEPLOYMENT_BOUND)
+        .pollInterval(Duration.ofSeconds(1))
+        .until(
+            () -> {
+              var restarted = restart.isDone();
+              var response = player.nextSegment();
+              responses.add(response);
+              if (!isDeliveredOrRetried(response)) {
+                return true;
+              }
+
+              return restarted && response instanceof StreamResponse.Delivered;
+            });
+    restart.join();
+
+    assertThat(responses)
+        .as("segment responses across the restart")
+        .anyMatch(StreamResponse::retried)
+        .allMatch(NightlyComposeTest::isDeliveredOrRetried);
+    assertThat(responses.getLast())
+        .as("segment response after the restart")
+        .isInstanceOf(StreamResponse.Delivered.class);
+    assertThat(player.initializationSegment())
+        .as("initialization segment after the restart")
+        .isEqualTo(initialization);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the job attempt's FFmpeg running and resume playback when PostgreSQL pauses"
+          + " for about 60 seconds")
+  void shouldKeepTheJobAttemptRunningAndResumePlaybackWhenPostgresqlPausesForAMinute() {
+    var player = startPlayback();
+    player.initializationSegment();
+    assertThat(player.nextSegment()).isInstanceOf(StreamResponse.Delivered.class);
+    var running = jobAttemptProcesses();
+    assertThat(running).as("FFmpeg processes of the job attempt before the pause").isNotEmpty();
+
+    var outage = outage(() -> compose.pause(POSTGRES), () -> compose.unpause(POSTGRES));
+    await()
+        .atMost(OUTAGE.plus(DEPLOYMENT_BOUND))
+        .pollDelay(Duration.ZERO)
+        .pollInterval(Duration.ofSeconds(1))
+        .until(
+            () -> {
+              var ended = outage.isDone();
+              return player.nextSegment() instanceof StreamResponse.Delivered && ended;
+            });
+    outage.join();
+
+    assertThat(jobAttemptProcesses())
+        .as("FFmpeg processes after PostgreSQL returned")
+        .containsAll(running);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep playback, end subscriptions with SUBSCRIPTION_OVERFLOW and then deliver library"
+          + " events when NATS stops for about 60 seconds")
+  void shouldKeepPlaybackAndEndSubscriptionsWithSubscriptionOverflowWhenNatsStopsForAMinute() {
+    var player = startPlayback();
+    player.initializationSegment();
+    assertThat(player.nextSegment()).isInstanceOf(StreamResponse.Delivered.class);
+    try (var socket =
+        GraphQlTransportWsTestClient.connectWithBearer(
+            StreamarrClient.PORT, client.profileBearer())) {
+      socket.subscribe("added", "subscription { libraryAdded { id } }");
+      socket.subscribe("status", "subscription { libraryStatusChanged { id } }");
+
+      var outage = outage(() -> compose.stop(NATS), () -> compose.start(NATS));
+      var responses = new ArrayList<StreamResponse>();
+      await()
+          .atMost(OUTAGE.plus(DEPLOYMENT_BOUND))
+          .pollDelay(Duration.ZERO)
+          .pollInterval(SEGMENT_DURATION)
+          .until(
+              () -> {
+                var ended = outage.isDone();
+                responses.add(player.nextSegment());
+                return ended;
+              });
+      outage.join();
+
+      assertThat(responses)
+          .as("segment responses while NATS was stopped")
+          .allMatch(StreamResponse.Delivered.class::isInstance);
+      assertThat(ending(socket, "added")).as("end of libraryAdded").isEqualTo(OVERFLOW);
+      assertThat(ending(socket, "status")).as("end of libraryStatusChanged").isEqualTo(OVERFLOW);
+
+      socket.subscribe("status again", "subscription { libraryStatusChanged { id } }");
+      // Registration sends no protocol message (ADR 0042), so scans repeat until a change arrives.
+      await()
+          .atMost(DEPLOYMENT_BOUND)
+          .pollInterval(Duration.ofSeconds(2))
+          .until(
+              () -> {
+                client.startLibraryScan(moviesLibraryId);
+                return received(socket, "status again");
+              });
+      assertThat(
+              socket
+                  .nextMessageFor("status again")
+                  .at("/payload/data/libraryStatusChanged/id")
+                  .asString())
+          .as("library of the status change after NATS returned")
+          .isEqualTo(moviesLibraryId);
+    }
+  }
+
+  private Player startPlayback() {
+    var playback = client.startPlayback(mediaFileId);
+    playbackSessionIds.add(playback.id());
+    return Player.start(client, playback.streamUrl());
+  }
+
+  private static void awaitPlayableDeployment() {
+    await().atMost(DEPLOYMENT_BOUND).pollInterval(Duration.ofSeconds(1)).until(client::canPlay);
+  }
+
+  // Begins the outage now and ends it after OUTAGE; the future completes when it has ended.
+  private static CompletableFuture<Void> outage(Runnable begin, Runnable end) {
+    begin.run();
+    return CompletableFuture.runAsync(
+        end, CompletableFuture.delayedExecutor(OUTAGE.toMillis(), TimeUnit.MILLISECONDS));
+  }
+
+  // A job attempt's FFmpeg writes fragmented MP4. The worker's other FFmpeg runs write framecrc.
+  private static List<String> jobAttemptProcesses() {
+    return compose
+        .exec(WORKER, "ps", "-eo", "pid=,comm=,args=")
+        .lines()
+        .map(String::strip)
+        .filter(process -> process.split("\\s+")[1].equals("ffmpeg"))
+        .filter(process -> process.contains(" -f mp4 "))
+        .toList();
+  }
+
+  private static boolean isDeliveredOrRetried(StreamResponse response) {
+    return response instanceof StreamResponse.Delivered || response.retried();
+  }
+
+  // The type and error code of the message that ends the operation, after the changes before it.
+  private static String ending(GraphQlTransportWsTestClient socket, String operationId) {
+    var message = socket.nextMessageFor(operationId);
+    while (message.path("type").asString().equals("next")) {
+      message = socket.nextMessageFor(operationId);
+    }
+
+    return message.path("type").asString()
+        + " "
+        + message.at("/payload/0/extensions/code").asString();
+  }
+
+  private static boolean received(GraphQlTransportWsTestClient socket, String operationId) {
+    return socket.receivedMessages().stream()
+        .anyMatch(
+            message ->
+                message.path("id").asString().equals(operationId)
+                    && message.path("type").asString().equals("next"));
+  }
+}

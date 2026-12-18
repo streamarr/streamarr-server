@@ -1,0 +1,9 @@
+# The nightly Docker Compose suite runs docker-compose.yml with this file. The server matches its
+# movies against the fake TMDB that the suite runs on the host, so the nightly needs no TMDB token.
+services:
+  streamarr-server:
+    environment:
+      TMDB_API_BASE_URL: http://host.docker.internal:${STREAMARR_FAKE_TMDB_PORT:?Set the fake TMDB port}
+      TMDB_API_TOKEN: nightly-compose
+    extra_hosts:
+      - host.docker.internal:host-gateway

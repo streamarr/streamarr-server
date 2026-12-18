@@ -1,0 +1,63 @@
+package com.streamarr.server.compose;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.URI;
+import java.util.List;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
+
+/**
+ * Plays a stream session's first video variant as an HLS player does: it reads the playlists once,
+ * then requests the media segments in order, again after each failed request.
+ */
+final class Player {
+
+  private static final Pattern MAP_URI = Pattern.compile("#EXT-X-MAP:URI=\"([^\"]+)\"");
+
+  private final StreamarrClient client;
+  private final URI initialization;
+  private final List<URI> segments;
+  private int next;
+
+  private Player(StreamarrClient client, URI initialization, List<URI> segments) {
+    this.client = client;
+    this.initialization = initialization;
+    this.segments = segments;
+  }
+
+  static Player start(StreamarrClient client, String streamUrl) {
+    var multivariant = StreamarrClient.SERVER.resolve(streamUrl);
+    var lines = client.text(multivariant).lines().toList();
+    var streamInf =
+        IntStream.range(0, lines.size())
+            .filter(index -> lines.get(index).startsWith("#EXT-X-STREAM-INF"))
+            .findFirst();
+    assertThat(streamInf).as("video variant in %s", lines).isPresent();
+    var variant = multivariant.resolve(lines.get(streamInf.getAsInt() + 1));
+    var playlist = client.text(variant);
+    var map = MAP_URI.matcher(playlist);
+    assertThat(map.find()).as("initialization segment in %s", playlist).isTrue();
+    var segments =
+        playlist
+            .lines()
+            .filter(line -> !line.isBlank() && !line.startsWith("#"))
+            .map(variant::resolve)
+            .toList();
+    return new Player(client, variant.resolve(map.group(1)), segments);
+  }
+
+  byte[] initializationSegment() {
+    return client.content(initialization);
+  }
+
+  /** Requests the next media segment, which becomes the one after it once the server sends it. */
+  StreamResponse nextSegment() {
+    var response = client.request(segments.get(next));
+    if (response instanceof StreamResponse.Delivered) {
+      next++;
+    }
+
+    return response;
+  }
+}
