@@ -224,12 +224,12 @@ final class StreamarrClient implements AutoCloseable {
       }
 
       return new StreamResponse.Answered(response.statusCode(), response.body().length);
-    } catch (HttpConnectTimeoutException e) {
-      return new StreamResponse.ConnectionFailed(e.toString());
-    } catch (HttpTimeoutException _) {
-      return new StreamResponse.TimedOut(REQUEST_BOUND);
     } catch (IOException e) {
-      return new StreamResponse.ConnectionFailed(e.toString());
+      var answerTimedOut =
+          e instanceof HttpTimeoutException && !(e instanceof HttpConnectTimeoutException);
+      return answerTimedOut
+          ? new StreamResponse.TimedOut(REQUEST_BOUND)
+          : new StreamResponse.ConnectionFailed(e.toString());
     }
   }
 
