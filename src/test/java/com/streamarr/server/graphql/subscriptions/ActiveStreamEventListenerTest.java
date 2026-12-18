@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
@@ -29,9 +30,12 @@ import com.streamarr.server.graphql.dto.MediaTimeRangeDto;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.streaming.ActiveStreamService;
+import com.streamarr.server.services.streaming.ActiveStreamSnapshots;
+import com.streamarr.server.services.streaming.ActiveStreamState;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.events.ActiveStreamSnapshotChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
@@ -40,6 +44,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -75,6 +80,8 @@ class ActiveStreamEventListenerTest {
           .build()
           .lifecycle();
   private final PlaybackSessionService playbackSessions = playbackServiceBuilder(streams).build();
+  private final ActiveStreamSnapshots snapshots =
+      new ActiveStreamSnapshots(clock, new CapturingEventPublisher());
   private final ActiveStreamBroadcaster broadcaster =
       new ActiveStreamBroadcaster(
           meterRegistry,
@@ -100,6 +107,39 @@ class ActiveStreamEventListenerTest {
     assertThat(delivered).hasSize(2);
     assertThat(delivered.getFirst().playbackSessionId()).isEqualTo(playbackId);
     assertThat(delivered.getFirst().activeStream().playbackSessionId()).isEqualTo(playbackId);
+    assertThat(delivered.getLast()).isEqualTo(new ActiveStreamDto.ChangeDto(playbackId, null));
+  }
+
+  @Test
+  @DisplayName(
+      "Should broadcast another server instance's stream, then only its id, when its snapshot"
+          + " leaves it out")
+  void shouldBroadcastAnotherServerInstancesStreamThenOnlyItsIdWhenItsSnapshotLeavesItOut() {
+    var listener = listenerReading(new FakeMediaFileRepository());
+    var delivered = subscribe();
+    var otherInstance = UUID.randomUUID();
+    var stream =
+        ActiveStreamState.builder()
+            .playbackSessionId(UUID.randomUUID())
+            .accountId(UUID.randomUUID())
+            .profileId(UUID.randomUUID())
+            .authSessionId(UUID.randomUUID())
+            .mediaFileId(UUID.randomUUID())
+            .timeline(Optional.empty())
+            .decision(Optional.empty())
+            .producedRange(Optional.empty())
+            .workers(List.of("worker-session-2"))
+            .build();
+    var event = new ActiveStreamSnapshotChangedEvent(stream.playbackSessionId());
+
+    snapshots.keep(otherInstance, List.of(stream));
+    listener.onActiveStreamSnapshotChanged(event);
+    snapshots.keep(otherInstance, List.of());
+    listener.onActiveStreamSnapshotChanged(event);
+
+    var playbackId = stream.playbackSessionId().toString();
+    assertThat(delivered).hasSize(2);
+    assertThat(delivered.getFirst().activeStream().workers()).containsExactly("worker-session-2");
     assertThat(delivered.getLast()).isEqualTo(new ActiveStreamDto.ChangeDto(playbackId, null));
   }
 
@@ -585,6 +625,7 @@ class ActiveStreamEventListenerTest {
                 new FakeAuthorizationService(
                     identityFor(defaultPlaybackAuthorityBuilder().build())))
             .playbackSessions(playbackSessions)
+            .snapshots(snapshots)
             .transcodeExecutor(executor)
             .producerLifecycle(producerLifecycle)
             .profileRepository(new FakeProfileRepository())

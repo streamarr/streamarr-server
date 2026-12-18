@@ -2,6 +2,7 @@ package com.streamarr.server.services.nats;
 
 import com.google.protobuf.Message;
 import com.google.protobuf.Parser;
+import com.streamarr.instances.v1.ActiveStreamsSnapshotProto.ActiveStreamsSnapshot;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.probe.v1.ProbeEvent;
 import com.streamarr.profile.v1.ProfileEvent;
@@ -21,6 +22,9 @@ public final class NatsSubject<T extends Message> {
       new NatsSubject<>("streamarr.profile.events", ProfileEvent.parser());
   public static final NatsSubject<SubtitleEvent> SUBTITLE_EVENTS =
       new NatsSubject<>("streamarr.subtitle.events", SubtitleEvent.parser());
+
+  public static final NatsSubject<ActiveStreamsSnapshot> ACTIVE_STREAMS_SNAPSHOTS =
+      new NatsSubject<>("streamarr.instances.snapshots", ActiveStreamsSnapshot.parser());
 
   private final String name;
   private final Parser<T> parser;

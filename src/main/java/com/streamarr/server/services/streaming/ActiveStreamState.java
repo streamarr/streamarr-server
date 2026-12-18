@@ -11,9 +11,10 @@ import lombok.NonNull;
  * An active stream as the server instance that plays it holds it in memory. A reader reads the
  * Profile's name, the device name of the viewer's sign-in and the media from PostgreSQL.
  */
-@Builder
+@Builder(toBuilder = true)
 public record ActiveStreamState(
     @NonNull UUID playbackSessionId,
+    @NonNull UUID accountId,
     @NonNull UUID profileId,
     @NonNull UUID authSessionId,
     @NonNull UUID mediaFileId,
