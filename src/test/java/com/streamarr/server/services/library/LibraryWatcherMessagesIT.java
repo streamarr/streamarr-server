@@ -273,6 +273,25 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should request no extraction when the library watcher reports the named library's own"
+          + " folder")
+  void shouldRequestNoExtractionWhenTheLibraryWatcherReportsTheNamedLibrarysOwnFolder()
+      throws IOException {
+    var probed = probedMediaFile("Movie (2024).mkv");
+    var subtitleNamedFolder = folder.resolve("Movie (2024).en.srt");
+    var other = saveLibrary(subtitleNamedFolder);
+    try {
+      watcher.reportDeleted(other.getId(), subtitleNamedFolder);
+      watcher.awaitHandled();
+
+      assertThat(scheduledExtractionsOf(probed)).isZero();
+    } finally {
+      libraries.deleteById(other.getId());
+    }
+  }
+
+  @Test
   @DisplayName("Should apply a change once when JetStream delivers the change twice")
   void shouldApplyAChangeOnceWhenJetStreamDeliversTheChangeTwice() throws IOException {
     var path = Files.writeString(folder.resolve("Movie (2024).mkv"), "media");

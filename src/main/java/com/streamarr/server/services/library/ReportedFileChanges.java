@@ -109,7 +109,7 @@ public class ReportedFileChanges {
     return libraries
         .findById(report.libraryId())
         .map(library -> FilepathCodec.decode(library.getFilepathUri()).normalize())
-        .filter(report.path()::startsWith)
+        .filter(folder -> report.path().startsWith(folder) && !report.path().equals(folder))
         .isPresent();
   }
 
