@@ -5,8 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.instrumentation.spring.webmvc.v6_0.SpringWebMvcTelemetry;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
+import io.opentelemetry.sdk.autoconfigure.AutoConfiguredOpenTelemetrySdk;
+import io.opentelemetry.sdk.autoconfigure.spi.AutoConfigurationCustomizerProvider;
 import io.opentelemetry.sdk.common.CompletableResultCode;
-import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
@@ -16,6 +17,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -29,45 +31,85 @@ import org.springframework.mock.web.MockHttpServletResponse;
 @DisplayName("Playback Token Trace Redaction Tests")
 class PlaybackTokenTraceRedactionTest {
 
+  private static final AttributeKey<String> URL_PATH = AttributeKey.stringKey("url.path");
   private static final AttributeKey<String> URL_QUERY = AttributeKey.stringKey("url.query");
+  private static final String STREAM_SESSION_PATH =
+      "/api/stream/21a268d7-6e6a-48fd-a9cc-93bbc1ee85de/";
+  private static final String SIGNED_DECISIONS = "signed-decisions-sentinel";
+  private static final String PLAYBACK_TOKEN = "playback-token-sentinel";
 
   @Test
-  @DisplayName("Should redact playback token and preserve request parameter when tracing a request")
-  void shouldRedactPlaybackTokenAndPreserveRequestParameterWhenTracingRequest() throws Exception {
+  @DisplayName(
+      "Should redact the signed decisions and the playback token and keep the request when tracing"
+          + " a stream request")
+  void shouldRedactTheSignedDecisionsAndThePlaybackTokenAndKeepTheRequestWhenTracingAStreamRequest()
+      throws Exception {
     var exporter = new CapturingSpanExporter();
-    var tracerProvider =
-        SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exporter)).build();
-    var openTelemetry = OpenTelemetrySdk.builder().setTracerProvider(tracerProvider).build();
-    var telemetryFilter = SpringWebMvcTelemetry.create(openTelemetry).createServletFilter();
     var request =
         new MockHttpServletRequest(
-            "GET", "/api/stream/21a268d7-6e6a-48fd-a9cc-93bbc1ee85de/multivariant.m3u8");
-    request.setQueryString("quality=auto&t=secret-playback-token&offset=12");
+            "GET", STREAM_SESSION_PATH + SIGNED_DECISIONS + "/multivariant.m3u8");
+    request.setQueryString("quality=auto&t=" + PLAYBACK_TOKEN + "&offset=12");
     request.addParameter("quality", "auto");
-    request.addParameter("t", "secret-playback-token");
+    request.addParameter("t", PLAYBACK_TOKEN);
     request.addParameter("offset", "12");
+    var observedPath = new AtomicReference<String>();
     var observedToken = new AtomicReference<String>();
 
     FilterChain terminal =
-        (servletRequest, _) ->
-            observedToken.set(((HttpServletRequest) servletRequest).getParameter("t"));
+        (servletRequest, _) -> {
+          var observed = (HttpServletRequest) servletRequest;
+          observedPath.set(observed.getRequestURI());
+          observedToken.set(observed.getParameter("t"));
+        };
 
     try (var context = new AnnotationConfigApplicationContext()) {
       context.scan("com.streamarr.server.config.observability");
       context.refresh();
-      var applicationFilters = new ArrayList<>(context.getBeansOfType(Filter.class).values());
-      AnnotationAwareOrderComparator.sort(applicationFilters);
-      var chain = chain(applicationFilters, telemetryFilter, terminal);
+      try (var openTelemetry = openTelemetryOf(context, exporter)) {
+        var telemetryFilter = SpringWebMvcTelemetry.create(openTelemetry).createServletFilter();
+        var applicationFilters = new ArrayList<>(context.getBeansOfType(Filter.class).values());
+        AnnotationAwareOrderComparator.sort(applicationFilters);
+        var chain = chain(applicationFilters, telemetryFilter, terminal);
 
-      chain.doFilter(request, new MockHttpServletResponse());
-    } finally {
-      tracerProvider.close();
+        chain.doFilter(request, new MockHttpServletResponse());
+      }
     }
 
-    assertThat(observedToken).hasValue("secret-playback-token");
+    assertThat(observedPath)
+        .hasValue(STREAM_SESSION_PATH + SIGNED_DECISIONS + "/multivariant.m3u8");
+    assertThat(observedToken).hasValue(PLAYBACK_TOKEN);
     assertThat(exporter.spans())
-        .extracting(span -> span.getAttributes().get(URL_QUERY))
-        .containsExactly("quality=auto&offset=12");
+        .singleElement()
+        .satisfies(
+            span -> {
+              assertThat(span.getAttributes().get(URL_PATH))
+                  .isEqualTo(STREAM_SESSION_PATH + "{signedDecisions}/multivariant.m3u8");
+              assertThat(span.getAttributes().get(URL_QUERY)).isEqualTo("quality=auto&offset=12");
+              assertThat(span.toString())
+                  .doesNotContain(SIGNED_DECISIONS)
+                  .doesNotContain(PLAYBACK_TOKEN);
+            });
+  }
+
+  // The OpenTelemetry starter applies the application's customizers to the SDK that it builds.
+  private static OpenTelemetrySdk openTelemetryOf(
+      AnnotationConfigApplicationContext context, SpanExporter exporter) {
+    var sdk =
+        AutoConfiguredOpenTelemetrySdk.builder()
+            .addPropertiesSupplier(
+                () ->
+                    Map.of(
+                        "otel.traces.exporter", "none",
+                        "otel.metrics.exporter", "none",
+                        "otel.logs.exporter", "none"))
+            .addTracerProviderCustomizer(
+                (tracerProvider, _) ->
+                    tracerProvider.addSpanProcessor(SimpleSpanProcessor.create(exporter)));
+    context
+        .getBeansOfType(AutoConfigurationCustomizerProvider.class)
+        .values()
+        .forEach(provider -> provider.customize(sdk));
+    return sdk.build().getOpenTelemetrySdk();
   }
 
   private static FilterChain chain(
