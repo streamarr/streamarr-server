@@ -74,6 +74,21 @@ services:
     volumes:
       - ${STREAMARR_DATA_PATH:+${STREAMARR_DATA_PATH}/}nats-data:/data
 
+  # The library watcher reports each changed or deleted file under a library folder to the server
+  # through NATS. It mounts the media library at the server's path and runs as the server's user,
+  # so the reported paths match and it reads exactly the files that the server reads.
+  library-watcher:
+    image: streamarr/streamarr-library-watcher:sha-bf8e0d5ab9ce85365dd8a41cd02480e8e301d311@sha256:130c1322fe19a1df9aff3f0adbc7a04450df2b7f7adda312e5e7d79e55aebdbb
+    user: "1002:1001"
+    restart: always
+    environment:
+      NATS_URL: nats://nats:4222
+    volumes:
+      - ${STREAMARR_MEDIA_PATH:-/srv/media}:/media:ro
+    depends_on:
+      nats:
+        condition: service_started
+
   # Docker creates these volumes as root. Only change the volume roots, never host folders.
   prepare-storage:
     image: *server-image

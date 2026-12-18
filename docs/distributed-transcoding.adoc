@@ -1,6 +1,6 @@
 = Distributed Transcoding
 
-The default Compose deployment starts one server and one colocated worker.
+The default Compose deployment starts one server, one colocated worker and one library watcher.
 Workers perform all transcoding, remuxing, and background media probes.
 The server does not execute FFmpeg.
 
@@ -349,6 +349,8 @@ Prepare the other two for the server's user on the host before the first start.
 sudo install -d -m 750 -o 1002 -g 1001 /srv/streamarr/artwork /srv/streamarr/subtitles
 ----
 
+The library watcher runs as the same user, `1002:1001`, so it watches exactly the media folders that the server can read.
+
 Changing or clearing `STREAMARR_DATA_PATH` selects different storage. Move the data first.
 Segments stay in the server container's `/tmp`. Prometheus and the token signing key keep their own named volumes.
 
@@ -358,7 +360,7 @@ The pin file contains one unquoted `STREAMARR_WORKER_IMAGE=<image>@sha256:<diges
 Blank lines and full-line comments are allowed. Do not add an `export` prefix or other assignments.
 Set `STREAMARR_WORKER_IMAGE` in `.env` or the shell to override the pin.
 The server image defaults to the tag of the checked-in Maven version. Set `STREAMARR_SERVER_IMAGE` in `.env` or the shell to run another build; see link:dev-setup.adoc#_container_images[Container Images].
-Both containers mount the media directory read-only at `/media`, which is the library root inside the server.
+The server, the worker and the library watcher mount the media directory read-only at `/media`, which is the library root inside the server.
 `STREAMARR_WORKER_ID` and `STREAMARR_SOURCE_NAMESPACE_ID` override the example UUIDs.
 
 [source,bash]
@@ -376,6 +378,13 @@ Compose sets `NATS_URL` on the server, so a ServerAdmin sets nothing.
 Compose does not publish the NATS port, so only containers on the Compose network reach NATS.
 The server starts and serves without NATS and connects whenever NATS becomes available.
 During a NATS outage, the server still delivers its own events to its subscribers.
+
+Compose also runs the library watcher, a separate service that watches every library folder (https://github.com/streamarr/streamarr-adr/blob/main/adr/0121-a-separate-rust-library-watcher-reports-changed-and-deleted-paths-and-the-server-decides-which-changes-matter.adoc[ADR 0121]).
+The library watcher reports each changed or deleted file under a library folder to the server through NATS.
+Compose sets `NATS_URL` on the library watcher and starts the library watcher after NATS, so a ServerAdmin sets nothing.
+The library watcher reads the media directory at `/media`, the server's path, so the paths that the library watcher reports match the server's paths.
+The library watcher retries each change until JetStream stores it, so a change made during a NATS outage reaches the server once NATS returns.
+`docker-compose.yml` pins the library watcher image to a release and its digest, and Renovate proposes each new release.
 
 Compose also runs Prometheus, which stores the server's metrics.
 Every 10 seconds, the server's Micrometer meter registry sends every meter to the OTLP receiver of Prometheus.
