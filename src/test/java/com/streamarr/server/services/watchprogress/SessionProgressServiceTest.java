@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.SessionProgress;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.WatchStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
@@ -95,7 +96,12 @@ class SessionProgressServiceTest {
             seriesRepository,
             eventPublisher,
             new FakeAuthorizationService(defaultIdentityBuilder().build()));
-    var properties = new WatchProgressProperties(5.0, 90.0, 300);
+    var properties =
+        WatchProgressProperties.builder()
+            .minPlayedPercent(5.0)
+            .maxPlayedPercent(90.0)
+            .maxRemainingSeconds(300)
+            .build();
     service =
         new SessionProgressService(
             runtimeRegistry,
@@ -429,11 +435,23 @@ class SessionProgressServiceTest {
               .build();
       runtimeRegistry.save(session);
       saveMediaFileForSession(session);
+      service.reportStreamSessionTimeline(
+          IDENTITY, session.getSessionId(), durationSeconds / 2, PlaybackState.PAUSED);
+      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isPresent();
 
       service.reportStreamSessionTimeline(
           IDENTITY, session.getSessionId(), positionSeconds, PlaybackState.STOPPED);
 
       assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isEmpty();
+      var collectableId =
+          mediaFileRepository.findById(session.getMediaFileId()).orElseThrow().getMediaId();
+      assertThat(watchHistoryRepository.findAll())
+          .singleElement()
+          .satisfies(
+              completion -> {
+                assertThat(completion.getProfileId()).isEqualTo(PROFILE_ID);
+                assertThat(completion.getCollectableId()).isEqualTo(collectableId);
+              });
     }
 
     static Stream<Arguments> markWatchedThresholdCases() {
@@ -601,8 +619,9 @@ class SessionProgressServiceTest {
 
     @Test
     @DisplayName(
-        "Should measure direct-play progress against the end of the file's longest audio track")
-    void shouldMeasureDirectPlayProgressAgainstTheEndOfTheFilesLongestAudioTrack() {
+        "Should measure direct-play progress against the longest audio track when a second track"
+            + " ends later")
+    void shouldMeasureDirectPlayProgressAgainstTheLongestAudioTrackWhenASecondTrackEndsLater() {
       var session =
           addSessionOfAFileWhoseSecondAudioTrackEndsLater(
               StreamSessionFixture.directPlaySessionBuilder()
@@ -970,8 +989,9 @@ class SessionProgressServiceTest {
     }
 
     @Test
-    @DisplayName("Should delete only discarded session progress")
-    void shouldDeleteOnlyDiscardedSessionProgress() {
+    @DisplayName(
+        "Should delete only the discarded session's progress when one of two sessions is discarded")
+    void shouldDeleteOnlyTheDiscardedSessionsProgressWhenOneOfTwoSessionsIsDiscarded() {
       var sessions = reportTwoSessionsOnSameMediaFile();
 
       // Stop first session below min threshold (< 5% of 7200s = 360s) → DISCARD
@@ -1032,8 +1052,8 @@ class SessionProgressServiceTest {
     }
 
     @Test
-    @DisplayName("Should dismiss history on mark unwatched without deleting rows")
-    void shouldDismissHistoryOnMarkUnwatchedWithoutDeletingRows() {
+    @DisplayName("Should dismiss history without deleting rows when a movie is marked unwatched")
+    void shouldDismissHistoryWithoutDeletingRowsWhenAMovieIsMarkedUnwatched() {
       var session = addSession();
       markAsWatched(session);
 
@@ -1047,23 +1067,25 @@ class SessionProgressServiceTest {
     }
 
     @Test
-    @DisplayName("Should show watched after re-watch completion following dismiss")
-    void shouldShowWatchedAfterReWatchCompletionFollowingDismiss() {
+    @DisplayName("Should show watched when a rewatch completes after the movie is marked unwatched")
+    void shouldShowWatchedWhenARewatchCompletesAfterTheMovieIsMarkedUnwatched() {
       var session1 = addSession();
       markAsWatched(session1);
-
       var collectableId =
           mediaFileRepository.findById(session1.getMediaFileId()).orElseThrow().getMediaId();
       watchStatusService.markUnwatched(IDENTITY, collectableId);
+      assertThat(
+              watchStatusService.getWatchStatusForMoviesAndEpisodes(
+                  PROFILE_ID, List.of(collectableId)))
+          .containsEntry(collectableId, WatchStatus.UNWATCHED);
 
       var session2 = addSessionForMediaFile(session1.getMediaFileId());
       markAsWatched(session2);
 
-      var latest =
-          watchHistoryRepository.findFirstByProfileIdAndCollectableIdOrderByWatchedAtDesc(
-              PROFILE_ID, collectableId);
-      assertThat(latest).isPresent();
-      assertThat(latest.get().getDismissedAt()).isNull();
+      assertThat(
+              watchStatusService.getWatchStatusForMoviesAndEpisodes(
+                  PROFILE_ID, List.of(collectableId)))
+          .containsEntry(collectableId, WatchStatus.WATCHED);
     }
   }
 

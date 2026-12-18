@@ -89,8 +89,8 @@ class WatchStatusServiceTest {
   }
 
   @Test
-  @DisplayName("Should aggregate and mark only episodes with files")
-  void shouldAggregateAndMarkOnlyEpisodesWithFiles() {
+  @DisplayName("Should aggregate and mark only episodes with files when an episode has no file")
+  void shouldAggregateAndMarkOnlyEpisodesWithFilesWhenAnEpisodeHasNoFile() {
     var season = seasonRepository.save(Season.builder().seasonNumber(1).build());
     var available = saveEpisode(Episode.builder().episodeNumber(1).season(season).build());
     var missing = episodeRepository.save(Episode.builder().episodeNumber(2).season(season).build());
@@ -188,8 +188,8 @@ class WatchStatusServiceTest {
     }
 
     @Test
-    @DisplayName("Should derive watched status from watch history")
-    void shouldDeriveWatchedStatusFromWatchHistory() {
+    @DisplayName("Should derive watched status from watch history when a completion exists")
+    void shouldDeriveWatchedStatusFromWatchHistoryWhenACompletionExists() {
       var movie = movieRepository.save(buildMovie());
       mediaFileRepository.save(buildMatchedMediaFile(movie.getId()));
 

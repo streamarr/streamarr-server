@@ -64,6 +64,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Tag("IntegrationTest")
+@DisplayName("Library Contents Subscription Integration Tests")
 class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
 
   @LocalServerPort private int port;
