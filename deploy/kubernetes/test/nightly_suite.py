@@ -203,9 +203,9 @@ class Viewer:
                 raise Failure(f"{resource} failed for longer than {RETRY_PERIOD} s")
             time.sleep(1)
 
-    def start(self, gateway, token, media_file):
+    def start(self, gateway, token, media_file, ps=None):
         self.folder.mkdir(parents=True, exist_ok=True)
-        ps = str(uuid.uuid4())
+        ps = ps or str(uuid.uuid4())
         created = graphql(gateway, token, """mutation { createPlaybackSession(input: {playbackSessionId: "%s",
             mediaFileId: "%s", capabilities: %s}) {
             playbackSession { currentFormatAttempt { __typename ... on ReadyPlaybackFormatAttempt {
@@ -478,6 +478,37 @@ def same_upstream(entries, ps):
     return served.pop()
 
 
+def probe_routes(gateway, keys):
+    """Send one cheap request with each ps key, so that the access log shows the server instance each one reaches."""
+    for key in keys:
+        response = request("GET", f"{gateway}/api/auth/status?ps={key}")
+        if response.status != 200:
+            raise Failure(f"The route probe with ps={key} answered {response.status}")
+
+
+def routes(entries, keys):
+    """Return the address of the server instance that served each key's latest route probe."""
+    found = {}
+    for entry in entries:
+        key = ps_of(entry["path"])
+        if key in keys and urlsplit(entry["path"]).path == "/api/auth/status":
+            found[key] = entry["upstream_host"].rsplit(":", 1)[0]
+    missing = [key for key in keys if key not in found]
+    if missing:
+        raise Failure(f"The access log shows no route probe with ps={missing[0]} and {len(missing) - 1} other keys")
+    return found
+
+
+def keys_per_server(found, servers):
+    """Choose one key for each of the given number of server instances."""
+    by_address = {}
+    for key, address in found.items():
+        by_address.setdefault(address, key)
+    if len(by_address) < servers:
+        raise Failure(f"{len(found)} keys reached {len(by_address)} server instances, not {servers}")
+    return list(by_address.values())[:servers]
+
+
 def holder(entries, ps):
     """Return the address of the pod that served the latest successful stream request of ps."""
     served = [entry for entry in entries
@@ -540,6 +571,8 @@ def parse(arguments):
         command.add_argument("--state", required=True)
         if name != "bootstrap":
             command.add_argument("--viewer", required=True)
+        if name == "start-viewer":
+            command.add_argument("--ps", help="the playback session's routing key; a new one by default")
     command = commands.add_parser("play")
     command.add_argument("--viewer", required=True)
     command.add_argument("--pace", type=float, default=6)
@@ -561,6 +594,16 @@ def parse(arguments):
         command = commands.add_parser(name)
         command.add_argument("--log", required=True)
         command.add_argument("--ps", required=True)
+    command = commands.add_parser("probe-routes", help="print new ps keys after one route probe with each")
+    command.add_argument("--gateway", required=True)
+    command.add_argument("--count", type=int, required=True)
+    command.add_argument("--key", action="append", default=[], help="a ps key to probe besides the new ones")
+    command = commands.add_parser("routes", help="print each probed key with its server instance's address")
+    command.add_argument("--log", required=True)
+    command.add_argument("--keys", required=True)
+    command = commands.add_parser("keys-per-server")
+    command.add_argument("--routes", required=True)
+    command.add_argument("--servers", type=int, required=True)
     commands.add_parser("redact", help="copy standard input to standard output without playback tokens")
     command = commands.add_parser("nats-session")
     command.add_argument("host")
@@ -577,7 +620,7 @@ def run(options):
         token, state = profile_token(options.gateway, options.state)
         viewer = Viewer(options.viewer)
         if command == "start-viewer":
-            print(viewer.start(options.gateway, token, state["mediaFile"])["ps"])
+            print(viewer.start(options.gateway, token, state["mediaFile"], options.ps)["ps"])
         elif command == "stop-viewer":
             viewer.stop(options.gateway, token)
         else:
@@ -591,6 +634,17 @@ def run(options):
         target = viewer.played() + options.segments
         wait_for(f"{viewer.folder.name} to play segment {target}",
                  lambda: True if viewer.played() >= target else None, options.timeout)
+    elif command == "probe-routes":
+        keys = options.key + [str(uuid.uuid4()) for _ in range(options.count)]
+        probe_routes(options.gateway, keys)
+        print("\n".join(keys))
+    elif command == "routes":
+        keys = Path(options.keys).read_text().split()
+        found = routes(access_log_entries(Path(options.log).read_text().splitlines()), keys)
+        print("".join(f"{key} {address}\n" for key, address in found.items()), end="")
+    elif command == "keys-per-server":
+        found = dict(line.split() for line in Path(options.routes).read_text().splitlines() if line)
+        print("\n".join(keys_per_server(found, options.servers)))
     elif command == "redact":
         for line in sys.stdin:
             sys.stdout.write(redact(line))

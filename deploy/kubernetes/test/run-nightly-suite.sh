@@ -78,7 +78,7 @@ passed() {
 start_viewer() {
   local viewer="$client/viewers/$1"
   mkdir -p "$viewer"
-  nightly start-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$viewer" > "$viewer/ps"
+  nightly start-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$viewer" "${@:2}" > "$viewer/ps"
   nightly play --viewer "$viewer" > "$viewer/player.log" 2>&1 &
   nightly wait-played --viewer "$viewer" --segments 2
 }
@@ -99,6 +99,18 @@ check_viewer() {
 holder() {
   gateway_log > "$client/gateway.log" || return
   nightly holder --log "$client/gateway.log" --ps "$(cat "$client/viewers/$1/ps")"
+}
+
+# Saves each key in $client/keys with the address of the server instance that its route probe reached.
+read_routes() {
+  local deadline=$((SECONDS + 60))
+  until gateway_log > "$client/gateway.log" &&
+    nightly routes --log "$client/gateway.log" --keys "$client/keys" > "$client/routes"; do
+    if ((SECONDS > deadline)); then
+      echo "FAILED: the gateway access log lacks a route probe after 60 s" && return 1
+    fi
+    sleep 2
+  done
 }
 
 server_pod_at() {
@@ -285,23 +297,26 @@ scenario_server_instance_fails() {
   passed "scenario 6: the job attempts for the other server instances continued"
 }
 
-# Starts viewers until one worker encodes for two server instances, and chooses one of them to fail.
+# Starts a viewer on each of the 3 server instances. With 2 workers, one worker encodes for two of them.
 place_viewers_for_failure() {
-  local count before address
+  local count=0 key before address
   mkdir -p "$runtime/failure"
   : > "$runtime/failure/placements"
-  for count in 1 2 3 4 5; do
+  nightly probe-routes --gateway "$gateway" --count 30 > "$client/keys"
+  read_routes
+  nightly keys-per-server --routes "$client/routes" --servers 3 > "$client/failure-keys"
+  while read -r key <&3; do
+    count=$((count + 1))
     before=$(job_attempts)
-    start_viewer "failure-$count"
+    start_viewer "failure-$count" --ps "$key"
     address=$(holder "failure-$count")
     echo "failure-$count $address $(job_attempts | grep -vxF -- "$before" || true)" \
       | tee -a "$runtime/failure/placements"
-    nightly choose-failure --placements "$runtime/failure/placements" --folder "$runtime/failure"
-    if [[ -f "$runtime/failure/holder" ]]; then
-      return
-    fi
-  done
-  echo "FAILED: no worker encoded for two server instances" && return 1
+  done 3< "$client/failure-keys"
+  nightly choose-failure --placements "$runtime/failure/placements" --folder "$runtime/failure"
+  if [[ ! -f "$runtime/failure/holder" ]]; then
+    echo "FAILED: no worker encoded for two server instances" && return 1
+  fi
 }
 
 scenario_controls_after_move() {

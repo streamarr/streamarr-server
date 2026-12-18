@@ -64,6 +64,31 @@ class AccessLogTests(unittest.TestCase):
             nightly_suite.holder(nightly_suite.access_log_entries(lines), PS)
 
 
+class RouteTests(unittest.TestCase):
+    def test_routes_read_the_latest_route_probe_of_each_key(self):
+        lines = [entry(f"/api/auth/status?ps={PS}", "10.0.0.2:8080"), entry(stream(), "10.0.0.5:8080"),
+                 entry("/api/auth/status?ps=other", "10.0.0.3:8080"), entry(f"/api/auth/status?ps={PS}", "10.0.0.4:8080")]
+
+        found = nightly_suite.routes(nightly_suite.access_log_entries(lines), [PS, "other"])
+
+        self.assertEqual(found, {PS: "10.0.0.4", "other": "10.0.0.3"})
+
+    def test_routes_fail_while_a_key_lacks_its_route_probe(self):
+        lines = [entry(f"/api/auth/status?ps={PS}"), entry("/graphql?ps=other")]
+
+        with self.assertRaisesRegex(Failure, "no route probe with ps=other"):
+            nightly_suite.routes(nightly_suite.access_log_entries(lines), [PS, "other"])
+
+    def test_keys_per_server_chooses_one_key_for_each_server_instance(self):
+        found = {"a": "10.0.0.2", "b": "10.0.0.2", "c": "10.0.0.3", "d": "10.0.0.4", "e": "10.0.0.3"}
+
+        self.assertEqual(nightly_suite.keys_per_server(found, 3), ["a", "c", "d"])
+
+    def test_keys_per_server_fails_when_the_keys_reach_too_few_server_instances(self):
+        with self.assertRaisesRegex(Failure, "reached 2 server instances, not 3"):
+            nightly_suite.keys_per_server({"a": "10.0.0.2", "b": "10.0.0.3"}, 3)
+
+
 class PlayerTests(unittest.TestCase):
     def test_only_connection_errors_and_empty_503s_are_allowed(self):
         self.assertEqual(nightly_suite.classify(Response(200, b"segment")), "ok")
