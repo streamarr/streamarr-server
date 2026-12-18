@@ -229,6 +229,19 @@ class AudioRenditionDeliveryTest {
 
   @Test
   @DisplayName(
+      "Should answer an audio rendition's request as cancelled at once when the server already shuts"
+          + " down")
+  void shouldAnswerAnAudioRenditionsRequestAsCancelledAtOnceWhenTheServerAlreadyShutsDown()
+      throws Exception {
+    var sessionId = startedRenditionsSession();
+    transcodeExecutor.heldSegmentRequests().wakeEveryRequestForShutdown();
+
+    assertThat(answer(audioAsync(sessionId, OTHER_TRACK, "segment1.m4s")))
+        .isEqualTo(new SegmentDelivery.Cancelled());
+  }
+
+  @Test
+  @DisplayName(
       "Should serve each audio rendition's stored segment and start no job attempt when the player"
           + " switches between the renditions")
   void shouldServeEachAudioRenditionsStoredSegmentAndStartNoJobAttemptWhenThePlayerSwitches() {

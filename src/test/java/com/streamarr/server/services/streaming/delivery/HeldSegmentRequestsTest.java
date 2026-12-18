@@ -305,28 +305,4 @@ class HeldSegmentRequestsTest {
     assertThat(rendition.await(BOUNDED_WAIT)).isTrue();
     assertThat(otherSession.await(BOUNDED_WAIT)).isTrue();
   }
-
-  @Test
-  @DisplayName("Should hand out a fired wake when it is taken after the server began to shut down")
-  void shouldHandOutFiredWakeWhenItIsTakenAfterTheServerBeganToShutDown() throws Exception {
-    heldRequests.wakeEveryRequestForShutdown();
-
-    var wake = heldRequests.nextWake(sessionId, "720p");
-
-    assertThat(wake.await(NO_WAIT)).isTrue();
-    assertThat(heldRequestCount()).isZero();
-  }
-
-  @Test
-  @DisplayName(
-      "Should hand out a fired audio rendition wake when it is taken after the server began to shut down")
-  void shouldHandOutFiredAudioRenditionWakeWhenItIsTakenAfterTheServerBeganToShutDown()
-      throws Exception {
-    heldRequests.wakeEveryRequestForShutdown();
-
-    var wake = heldRequests.nextAudioRenditionWake(sessionId, 2);
-
-    assertThat(wake.await(NO_WAIT)).isTrue();
-    assertThat(heldRequestCount()).isZero();
-  }
 }

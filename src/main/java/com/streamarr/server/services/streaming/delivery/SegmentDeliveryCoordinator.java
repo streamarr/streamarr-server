@@ -241,7 +241,12 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     return new SegmentDelivery.Ready(segment.get());
   }
 
+  // The request took its wake before this check, so a shutdown that begins after it fires the wake.
   private boolean tryAwait(HeldSegmentRequests.Wake wake, SegmentRequest request) {
+    if (heldRequests.isShuttingDown()) {
+      return false;
+    }
+
     try {
       awaitNextPass(wake, request);
       return true;
