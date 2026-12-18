@@ -26,9 +26,11 @@ a selected Profile is required. The current library queries expose every library
 to a selected Profile; this field does not introduce an administrative restriction
 or bypass a narrower query policy.
 
-`LibraryItemCountChangedEvent` identifies a library whose committed counts changed.
+`LibraryItemCountChangedEvent` identifies the library of an item count notice.
 `LibraryItemCountChangedPublisher` publishes it after the movie or series events of a
-committed transaction. Each server instance that changes a library sends at most one
+committed transaction. After a change to a movie or series commits, subscribers can read
+the library's current `itemCount` and `alphabetIndex` in the notice. These values can
+stay the same. Each server instance that changes a library sends at most one
 item count notice for it every two seconds: the first change after a quiet interval sends
 one at once, and the changes within an interval send one when it ends. A subscriber
 can receive notices from several instances, and notices can arrive close together.
