@@ -172,7 +172,7 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
     // The playback session ends before the next interval, so only its start publishes it.
     destroyPlayback(playbackId);
 
-    var snapshot = nextSnapshotNaming(published, playbackId);
+    var snapshot = nextSnapshotWithDecisionOf(published, playbackId);
     assertThat(snapshot.getServerInstanceId()).isEqualTo(serverInstance.id().toString());
     assertThat(snapshot.getActiveStreamsList())
         .filteredOn(stream -> stream.getPlaybackSessionId().equals(playbackId))
@@ -195,9 +195,9 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
     var published = publishedSnapshots();
     var playbackId = startPlayback(savedMovieFile());
     // The stream is ready at once and reports no timeline, so only the interval publishes it again.
-    var first = nextSnapshotNaming(published, playbackId);
+    var first = nextSnapshotWithDecisionOf(published, playbackId);
 
-    var repeated = nextSnapshotNaming(published, playbackId);
+    var repeated = nextSnapshotWithDecisionOf(published, playbackId);
 
     assertThat(repeated).isEqualTo(first);
   }
@@ -239,16 +239,21 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
     return published;
   }
 
-  private static ActiveStreamsSnapshotProto.ActiveStreamsSnapshot nextSnapshotNaming(
+  // An interval can pass while the playback session starts, and then publishes it without a
+  // decision.
+  private static ActiveStreamsSnapshotProto.ActiveStreamsSnapshot nextSnapshotWithDecisionOf(
       Subscription published, String playbackId) throws InterruptedException {
     var deadline = System.nanoTime() + BOUND.toNanos();
     while (true) {
       var remaining = Duration.ofNanos(deadline - System.nanoTime());
       var message = remaining.isPositive() ? published.nextMessage(remaining) : null;
-      assertThat(message).as("a snapshot naming %s within %s", playbackId, BOUND).isNotNull();
+      assertThat(message)
+          .as("a snapshot with the decision of %s within %s", playbackId, BOUND)
+          .isNotNull();
       var snapshot = parse(message.getData());
       if (snapshot.getActiveStreamsList().stream()
-          .anyMatch(stream -> stream.getPlaybackSessionId().equals(playbackId))) {
+          .anyMatch(
+              stream -> stream.getPlaybackSessionId().equals(playbackId) && stream.hasDecision())) {
         return snapshot;
       }
     }
