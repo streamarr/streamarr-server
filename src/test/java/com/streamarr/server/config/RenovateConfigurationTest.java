@@ -32,9 +32,7 @@ class RenovateConfigurationTest {
   @Test
   @DisplayName("Should follow the shared Streamarr policy when Renovate proposes updates")
   void shouldFollowTheSharedStreamarrPolicyWhenRenovateProposesUpdates() throws IOException {
-    var renovate = new ObjectMapper().readTree(Files.readString(Path.of("renovate.json")));
-
-    assertThat(renovate.path("extends").valueStream().map(JsonNode::asString).toList())
+    assertThat(renovate().path("extends").valueStream().map(JsonNode::asString).toList())
         .containsExactly("github>" + SHARED_WORKFLOWS + ":renovate-preset");
   }
 
@@ -71,6 +69,10 @@ class RenovateConfigurationTest {
     assertThat(annotated)
         .as("annotated properties, which a referenced property must not be")
         .containsExactlyInAnyOrderElementsOf(unreferenced);
+  }
+
+  private static JsonNode renovate() throws IOException {
+    return new ObjectMapper().readTree(Files.readString(Path.of("renovate.json")));
   }
 
   private static List<String> workflowLines() throws IOException {
