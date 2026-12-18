@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -213,13 +214,21 @@ class OpenApiContractIT extends AbstractIntegrationTest {
         .allSatisfy(
             path -> {
               assertThat(path.getKey()).startsWith("/api/stream/{sessionId}/{signedDecisions}/");
-              assertThat(path.getValue().path("get").path("parameters").valueStream())
-                  .anySatisfy(
-                      parameter -> {
-                        assertThat(parameter.path("name").asString()).isEqualTo("signedDecisions");
-                        assertThat(parameter.path("in").asString()).isEqualTo("path");
-                        assertThat(parameter.path("required").asBoolean()).isTrue();
-                      });
+              assertThat(
+                      Stream.of("get", "head")
+                          .map(method -> path.getValue().path(method))
+                          .filter(operation -> !operation.isMissingNode()))
+                  .isNotEmpty()
+                  .allSatisfy(
+                      operation ->
+                          assertThat(operation.path("parameters").valueStream())
+                              .anySatisfy(
+                                  parameter -> {
+                                    assertThat(parameter.path("name").asString())
+                                        .isEqualTo("signedDecisions");
+                                    assertThat(parameter.path("in").asString()).isEqualTo("path");
+                                    assertThat(parameter.path("required").asBoolean()).isTrue();
+                                  }));
             });
   }
 

@@ -212,6 +212,9 @@ class StreamingResolverTest {
       CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.startingSubtitleRendition";
   private static final String CREATED_STREAM_SESSION =
       CREATED_PLAYBACK + ".currentFormatAttempt.streamSession";
+  // One compact JWT: its header, claims and signature.
+  private static final String SIGNED_DECISIONS_SEGMENT =
+      "[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+";
   private static final String READY_STREAM_URL =
       "data.playbackSession.currentFormatAttempt.streamSession.streamUrl";
   private static final String BURNED_IN_SUBTITLE_TRACK_POSITION =
@@ -1602,13 +1605,17 @@ class StreamingResolverTest {
   // The path below which the stream session's URLs name its resources.
   private static String streamRootOf(DocumentContext created) {
     var streamUrl = created.read(CREATED_STREAM_SESSION + ".streamUrl", String.class);
-    return streamUrl.substring(0, streamUrl.lastIndexOf('/', streamUrl.indexOf('?')));
+    var root = streamUrl.substring(0, streamUrl.lastIndexOf('/', streamUrl.indexOf('?')));
+    var streamSessionId = created.read(CREATED_STREAM_SESSION + ".id", String.class);
+    assertThat(root)
+        .matches(Pattern.quote("/api/stream/" + streamSessionId + "/") + SIGNED_DECISIONS_SEGMENT);
+    return root;
   }
 
   // A stream URL of the resource with signed decisions right after the stream session's ID.
   private static String streamUrlPattern(Object streamSessionId, String resource) {
     return Pattern.quote("/api/stream/" + streamSessionId + "/")
-        + "[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"
+        + SIGNED_DECISIONS_SEGMENT
         + Pattern.quote("/" + resource + "?t=")
         + "[A-Za-z0-9._-]+";
   }
