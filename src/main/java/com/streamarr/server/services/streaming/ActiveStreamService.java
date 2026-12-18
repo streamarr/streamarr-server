@@ -7,6 +7,7 @@ import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
+import com.streamarr.server.domain.streaming.PlaybackSnapshot;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
@@ -57,8 +58,9 @@ public class ActiveStreamService {
   /** Every active stream, for a ServerAdmin on a session that is not device-bound. */
   public List<ActiveStream> activeStreams(@NonNull AuthenticatedIdentity identity) {
     requireViewActiveStreams(identity);
-    return describe(
-        playbackSessions.activity().stream().filter(ActiveStreamService::isActive).toList());
+    var local = localActivity();
+    var descriptions = descriptionsOf(local.stream().map(StoredKeys::of).toList());
+    return local.stream().map(this::stateOf).map(descriptions::describe).toList();
   }
 
   /**
@@ -66,10 +68,7 @@ public class ActiveStreamService {
    * already required a ServerAdmin.
    */
   public Optional<ActiveStream> activeStream(@NonNull UUID playbackSessionId) {
-    return playbackSessions
-        .activity(playbackSessionId)
-        .filter(ActiveStreamService::isActive)
-        .map(activity -> describe(List.of(activity)).getFirst());
+    return localActivity(playbackSessionId).map(this::describe);
   }
 
   /**
@@ -77,11 +76,17 @@ public class ActiveStreamService {
    * stream ended or failed. The caller has already required a ServerAdmin.
    */
   public Optional<MediaTimeRange> producedRange(@NonNull UUID playbackSessionId) {
-    return playbackSessions
-        .activity(playbackSessionId)
-        .filter(ActiveStreamService::isActive)
+    return localActivity(playbackSessionId)
         .flatMap(ActiveStreamService::readySession)
         .flatMap(this::producedRangeOf);
+  }
+
+  private List<PlaybackSessionActivity> localActivity() {
+    return playbackSessions.activity().stream().filter(ActiveStreamService::isActive).toList();
+  }
+
+  private Optional<PlaybackSessionActivity> localActivity(UUID playbackSessionId) {
+    return playbackSessions.activity(playbackSessionId).filter(ActiveStreamService::isActive);
   }
 
   // A failed playback session plays nothing, though its client has not closed it yet.
@@ -89,42 +94,69 @@ public class ActiveStreamService {
     return !(activity.currentFormatAttempt() instanceof PlaybackFormatAttempt.Failed);
   }
 
-  private List<ActiveStream> describe(List<PlaybackSessionActivity> activities) {
-    var profiles =
-        byId(
-            profileRepository.findAllById(
-                ids(activities, activity -> activity.authority().profileId())));
-    var authSessions =
-        byId(
-            authSessionRepository.findAllById(
-                ids(activities, activity -> activity.authority().authSessionId())));
-    var media = mediaByMediaFileId(ids(activities, PlaybackSessionActivity::mediaFileId));
-    return activities.stream()
-        .map(activity -> describe(activity, profiles, authSessions, media))
-        .toList();
+  // Reads PostgreSQL before the stream's state, so a read carries the latest produced range.
+  private ActiveStream describe(PlaybackSessionActivity activity) {
+    var descriptions = descriptionsOf(List.of(StoredKeys.of(activity)));
+    return descriptions.describe(stateOf(activity));
   }
 
-  private ActiveStream describe(
-      PlaybackSessionActivity activity,
-      Map<UUID, Profile> profiles,
-      Map<UUID, AuthSession> authSessions,
-      Map<UUID, BaseCollectable<?>> media) {
+  private ActiveStreamState stateOf(PlaybackSessionActivity activity) {
     var authority = activity.authority();
     var ready = readySession(activity);
-    return ActiveStream.builder()
+    return ActiveStreamState.builder()
         .playbackSessionId(activity.playbackSessionId())
         .profileId(authority.profileId())
-        .profileName(Optional.ofNullable(profiles.get(authority.profileId())).map(Profile::getName))
-        .deviceName(
-            Optional.ofNullable(authSessions.get(authority.authSessionId()))
-                .map(AuthSession::getDeviceName))
+        .authSessionId(authority.authSessionId())
         .mediaFileId(activity.mediaFileId())
-        .media(Optional.ofNullable(media.get(activity.mediaFileId())))
-        .timeline(ready.map(StreamSession::getPlaybackSnapshot))
+        .timeline(ready.map(StreamSession::getPlaybackSnapshot).map(ActiveStreamService::timeline))
         .decision(activity.decision())
         .producedRange(ready.flatMap(this::producedRangeOf))
         .workers(ready.map(this::workersOf).orElseGet(List::of))
         .build();
+  }
+
+  private static ActiveStream.Timeline timeline(PlaybackSnapshot snapshot) {
+    return new ActiveStream.Timeline(snapshot.positionSeconds(), snapshot.state());
+  }
+
+  // What a stream names in PostgreSQL: its Profile, the viewer's sign-in and its media file.
+  private record StoredKeys(UUID profileId, UUID authSessionId, UUID mediaFileId) {
+
+    private static StoredKeys of(PlaybackSessionActivity activity) {
+      var authority = activity.authority();
+      return new StoredKeys(
+          authority.profileId(), authority.authSessionId(), activity.mediaFileId());
+    }
+  }
+
+  private Descriptions descriptionsOf(List<StoredKeys> keys) {
+    return new Descriptions(
+        byId(profileRepository.findAllById(ids(keys, StoredKeys::profileId))),
+        byId(authSessionRepository.findAllById(ids(keys, StoredKeys::authSessionId))),
+        mediaByMediaFileId(ids(keys, StoredKeys::mediaFileId)));
+  }
+
+  private record Descriptions(
+      Map<UUID, Profile> profiles,
+      Map<UUID, AuthSession> authSessions,
+      Map<UUID, BaseCollectable<?>> media) {
+
+    private ActiveStream describe(ActiveStreamState state) {
+      return ActiveStream.builder()
+          .playbackSessionId(state.playbackSessionId())
+          .profileId(state.profileId())
+          .profileName(Optional.ofNullable(profiles.get(state.profileId())).map(Profile::getName))
+          .deviceName(
+              Optional.ofNullable(authSessions.get(state.authSessionId()))
+                  .map(AuthSession::getDeviceName))
+          .mediaFileId(state.mediaFileId())
+          .media(Optional.ofNullable(media.get(state.mediaFileId())))
+          .timeline(state.timeline())
+          .decision(state.decision())
+          .producedRange(state.producedRange())
+          .workers(state.workers())
+          .build();
+    }
   }
 
   // One read of the media files and one each of their movies and episodes, however many streams.
@@ -168,9 +200,8 @@ public class ActiveStreamService {
         .toList();
   }
 
-  private static List<UUID> ids(
-      List<PlaybackSessionActivity> activities, Function<PlaybackSessionActivity, UUID> id) {
-    return activities.stream().map(id).distinct().toList();
+  private static List<UUID> ids(List<StoredKeys> keys, Function<StoredKeys, UUID> id) {
+    return keys.stream().map(id).distinct().toList();
   }
 
   private static <T extends BaseAuditableEntity<T>> Map<UUID, T> byId(Collection<T> entities) {

@@ -2,7 +2,7 @@ package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
-import com.streamarr.server.domain.streaming.PlaybackSnapshot;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,7 +22,7 @@ public record ActiveStream(
     @NonNull Optional<String> deviceName,
     @NonNull UUID mediaFileId,
     @NonNull Optional<BaseCollectable<?>> media,
-    @NonNull Optional<PlaybackSnapshot> timeline,
+    @NonNull Optional<Timeline> timeline,
     @NonNull Optional<PlaybackDecision> decision,
     @NonNull Optional<MediaTimeRange> producedRange,
     @NonNull List<String> workers) {
@@ -30,4 +30,7 @@ public record ActiveStream(
   public ActiveStream {
     workers = List.copyOf(workers);
   }
+
+  /** Where the client last reported the viewer to be, and whether it played or paused there. */
+  public record Timeline(int positionSeconds, @NonNull PlaybackState state) {}
 }

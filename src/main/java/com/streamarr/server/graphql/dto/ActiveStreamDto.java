@@ -1,7 +1,6 @@
 package com.streamarr.server.graphql.dto;
 
 import com.streamarr.server.domain.BaseCollectable;
-import com.streamarr.server.domain.streaming.PlaybackSnapshot;
 import com.streamarr.server.services.streaming.ActiveStream;
 import java.util.List;
 import lombok.Builder;
@@ -33,8 +32,8 @@ public record ActiveStreamDto(
         .deviceName(stream.deviceName().orElse(null))
         .mediaFileId(stream.mediaFileId().toString())
         .media(stream.media().orElse(null))
-        .positionSeconds(timeline.map(PlaybackSnapshot::positionSeconds).orElse(null))
-        .state(timeline.map(snapshot -> snapshot.state().name()).orElse(null))
+        .positionSeconds(timeline.map(ActiveStream.Timeline::positionSeconds).orElse(null))
+        .state(timeline.map(played -> played.state().name()).orElse(null))
         .decision(stream.decision().map(PlaybackDecisionDto::from).orElse(null))
         .producedRange(stream.producedRange().map(MediaTimeRangeDto::from).orElse(null))
         .workers(stream.workers())
