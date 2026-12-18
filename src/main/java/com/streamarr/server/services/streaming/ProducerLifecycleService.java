@@ -461,16 +461,32 @@ public class ProducerLifecycleService {
   public SegmentRequest prepareAudioRenditionRequest(
       @NonNull UUID sessionId, int streamIndex, @NonNull String segmentName) {
     var storedName = SegmentNames.storedAudioRenditionSegmentName(streamIndex, segmentName);
-    return withSessionLock(
+    return withSessionVariants(
         sessionId,
-        () ->
-            SegmentRequest.builder()
-                .sessionId(sessionId)
-                .variantLabel(requestedVariantOr(sessionId))
-                .segmentName(storedName)
-                .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
-                .arrival(requestArrivals.incrementAndGet())
-                .build());
+        lookup -> {
+          var request =
+              SegmentRequest.builder()
+                  .sessionId(sessionId)
+                  .variantLabel(requestedVariantOr(sessionId))
+                  .segmentName(storedName)
+                  .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
+                  .arrival(requestArrivals.incrementAndGet())
+                  .build();
+          startTheFirstProducer(request, lookup);
+          return request;
+        });
+  }
+
+  // A stream session that started again from its signed decisions has no producer until a segment
+  // request starts one, and a player with video buffered asks for audio first (ADR 0119).
+  private void startTheFirstProducer(SegmentRequest request, SessionVariantsLookup lookup) {
+    var withoutAProducer =
+        runtimeRegistry
+            .findById(request.sessionId())
+            .filter(session -> session.getVariantHandles().isEmpty());
+    if (withoutAProducer.isPresent()) {
+      tryStartVariantOnDemand(request, lookup);
+    }
   }
 
   // An audio rendition's request belongs to the variant the player requests now, keeping its

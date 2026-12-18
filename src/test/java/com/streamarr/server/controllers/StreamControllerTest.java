@@ -85,7 +85,6 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -154,7 +153,14 @@ class StreamControllerTest {
   private StreamController controller;
   private SimpleMeterRegistry meterRegistry;
   private DirectPlayMetrics directPlayMetrics;
-  private final StartsOfMissingSessions missingStreamSessions = new StartsOfMissingSessions();
+  // Every stream session is present unless a test makes the restart start it later.
+  private volatile boolean restartsLater;
+  private final MissingStreamSessions missingStreamSessions =
+      (_, _, _) -> {
+        if (restartsLater) {
+          throw new StreamSessionStartsLaterException();
+        }
+      };
   private StreamingRig rig;
 
   @TempDir private Path mediaRoot;
@@ -536,18 +542,6 @@ class StreamControllerTest {
         .andExpect(status().isServiceUnavailable());
   }
 
-  @Test
-  @DisplayName(
-      "Should hand the URL's signed decisions to the restart when a stream request arrives")
-  void shouldHandTheUrlsSignedDecisionsToTheRestartWhenAStreamRequestArrives() throws Exception {
-    missingStreamSessions.lackEverySession();
-
-    mockMvc.perform(
-        get("/api/stream/{sessionId}/{signedDecisions}/multivariant.m3u8", SESSION_ID, "a.b.c"));
-
-    assertThat(missingStreamSessions.signedDecisions()).containsExactly("a.b.c");
-  }
-
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -560,7 +554,7 @@ class StreamControllerTest {
   @DisplayName("Should answer an empty 503 when the missing stream session cannot start yet")
   void shouldAnswerAnEmpty503WhenTheMissingStreamSessionCannotStartYet(String path)
       throws Exception {
-    missingStreamSessions.startLater();
+    restartsLater = true;
 
     var result =
         mockMvc
@@ -1933,41 +1927,6 @@ class StreamControllerTest {
     @Override
     public void deleteSession(UUID sessionId) {
       store.deleteSession(sessionId);
-    }
-  }
-
-  // Once told, it lacks every stream session and reads each request's signed decisions. A process
-  // that cannot start one yet throws as it does.
-  private static final class StartsOfMissingSessions implements MissingStreamSessions {
-
-    private final List<String> signedDecisions = new CopyOnWriteArrayList<>();
-    private volatile boolean missing;
-    private volatile boolean startsLater;
-
-    @Override
-    public void startIfMissing(
-        UUID streamSessionId, Supplier<String> signedDecisions, AuthenticatedIdentity identity) {
-      if (!missing) {
-        return;
-      }
-
-      this.signedDecisions.add(signedDecisions.get());
-      if (startsLater) {
-        throw new StreamSessionStartsLaterException();
-      }
-    }
-
-    void lackEverySession() {
-      missing = true;
-    }
-
-    void startLater() {
-      missing = true;
-      startsLater = true;
-    }
-
-    List<String> signedDecisions() {
-      return List.copyOf(signedDecisions);
     }
   }
 }

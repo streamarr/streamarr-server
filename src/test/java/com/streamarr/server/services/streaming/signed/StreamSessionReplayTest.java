@@ -23,6 +23,8 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.WrittenSamples;
+import com.streamarr.server.domain.subtitle.SubtitleFont;
+import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import java.time.Duration;
@@ -44,6 +46,8 @@ class StreamSessionReplayTest {
       StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
   private static final UUID PLAYBACK_SESSION_ID = UUID.randomUUID();
   private static final UUID EXTRACTION_ATTEMPT_ID = UUID.randomUUID();
+  private static final SourceFileSnapshot SOURCE_FILE =
+      new SourceFileSnapshot(1000, Instant.parse("2026-01-01T00:00:00Z"));
   private static final SubtitleRendition ENGLISH =
       SubtitleRendition.builder()
           .trackNumber(1)
@@ -122,19 +126,100 @@ class StreamSessionReplayTest {
     assertThat(rebuilt.getStartingSubtitleRendition()).isEmpty();
   }
 
-  private static StreamSession replay(StreamSession session, StreamSessionSubtitles stored) {
-    var decisions = StreamSessionDecisions.of(session, PLAYBACK_SESSION_ID, PROPERTIES);
-    var source =
-        StreamSessionReplay.StoredSource.builder()
-            .authority(session.getAuthority())
-            .sourcePath(session.getSourcePath())
-            .probe(STORED_PROBE)
-            .subtitles(_ -> stored)
-            .verifiedEncoders(_ -> new EncoderInventory(List.of(), List.of()))
-            .targetSegmentDuration(PROPERTIES.targetSegmentDuration())
-            .now(Instant.now())
+  @Test
+  @DisplayName(
+      "Should serve the signed attempt's fonts when the record plays the file directly and the"
+          + " stored subtitles come from that attempt")
+  void shouldServeTheSignedAttemptsFontsWhenTheRecordPlaysTheFileDirectly() {
+    var subtitles =
+        StreamSessionSubtitles.of(EXTRACTION_ATTEMPT_ID, List.of())
+            .withFonts(
+                List.of(
+                    SubtitleFont.builder()
+                        .streamIndex(4)
+                        .outcome(new SubtitleFontOutcome.Delivered(1_024))
+                        .build()));
+    var session =
+        directPlaySessionBuilder()
+            .mediaProbe(STORED_PROBE)
+            .sourceContainer(SourceContainer.MATROSKA)
+            .subtitles(subtitles)
             .build();
-    return StreamSessionReplay.of(decisions, source).orElseThrow();
+
+    var rebuilt = replay(session, subtitles);
+
+    assertThat(rebuilt.getSubtitles()).isEqualTo(subtitles);
+  }
+
+  @Test
+  @DisplayName(
+      "Should rebuild nothing when the source file no longer holds the signed size and"
+          + " modification time")
+  void shouldRebuildNothingWhenTheSourceFileNoLongerHoldsTheSignedSnapshot() {
+    var session = encodedSession().build();
+    var replaced = new SourceFileSnapshot(1001, SOURCE_FILE.modifiedAt());
+
+    var rebuilt = replayed(session, storedSource(session).sourceFile(Optional.of(replaced)));
+
+    assertThat(rebuilt).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should rebuild nothing when the target segment duration changed after the stream session"
+          + " started")
+  void shouldRebuildNothingWhenTheTargetSegmentDurationChanged() {
+    var session = encodedSession().build();
+
+    var rebuilt =
+        replayed(session, storedSource(session).targetSegmentDuration(Duration.ofSeconds(4)));
+
+    assertThat(rebuilt).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should end at the signed media end when the stored probe ends elsewhere")
+  void shouldEndAtTheSignedMediaEndWhenTheStoredProbeEndsElsewhere() {
+    var signedEnd = STORED_PROBE.mediaEnd().minusMinutes(10);
+    var session = encodedSession().fixedMediaEnd(Optional.of(signedEnd)).build();
+
+    var rebuilt = replay(session, StreamSessionSubtitles.none());
+
+    assertThat(rebuilt.getMediaEnd()).isEqualTo(signedEnd);
+  }
+
+  @Test
+  @DisplayName("Should start at the signed start position when the record resumes playback")
+  void shouldStartAtTheSignedStartPositionWhenTheRecordResumesPlayback() {
+    var session = encodedSession().startPosition(Duration.ofMinutes(5)).build();
+
+    var rebuilt = replay(session, StreamSessionSubtitles.none());
+
+    assertThat(rebuilt.getStartPosition()).contains(Duration.ofMinutes(5));
+  }
+
+  private static StreamSession replay(StreamSession session, StreamSessionSubtitles stored) {
+    return replayed(session, storedSource(session).subtitles(_ -> stored)).orElseThrow();
+  }
+
+  private static Optional<StreamSession> replayed(
+      StreamSession session, StreamSessionReplay.StoredSource.StoredSourceBuilder source) {
+    var decisions = StreamSessionDecisions.of(session, PLAYBACK_SESSION_ID, PROPERTIES);
+    return StreamSessionReplay.of(decisions, source.build());
+  }
+
+  // The file and its stored probe still hold the snapshot that the record signed.
+  private static StreamSessionReplay.StoredSource.StoredSourceBuilder storedSource(
+      StreamSession session) {
+    return StreamSessionReplay.StoredSource.builder()
+        .authority(session.getAuthority())
+        .sourcePath(session.getSourcePath())
+        .sourceFile(Optional.of(SOURCE_FILE))
+        .probe(STORED_PROBE)
+        .subtitles(_ -> StreamSessionSubtitles.none())
+        .verifiedEncoders(_ -> new EncoderInventory(List.of(), List.of()))
+        .targetSegmentDuration(PROPERTIES.targetSegmentDuration())
+        .now(Instant.now());
   }
 
   // An encode of the stereo track that lists both tracks as FLAC renditions and burns in a PGS
@@ -176,8 +261,7 @@ class StreamSessionReplayTest {
     var probe =
         defaultProbeBuilder()
             .containerFormat(Optional.of("matroska,webm"))
-            .sourceSnapshot(
-                Optional.of(new SourceFileSnapshot(1000, Instant.parse("2026-01-01T00:00:00Z"))))
+            .sourceSnapshot(Optional.of(SOURCE_FILE))
             .build();
     return probe.toBuilder()
         .streams(

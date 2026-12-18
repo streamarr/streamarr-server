@@ -9,4 +9,8 @@ public class StreamSessionStartsLaterException extends RuntimeException {
   public StreamSessionStartsLaterException() {
     super("The stream session cannot start yet.");
   }
+
+  public StreamSessionStartsLaterException(Throwable cause) {
+    super("The stream session cannot start yet.", cause);
+  }
 }

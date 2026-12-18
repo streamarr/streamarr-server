@@ -21,10 +21,13 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.domain.subtitle.SubtitleFont;
+import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -38,6 +41,7 @@ import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.auth.TokenSigningKeys;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
@@ -46,9 +50,13 @@ import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.SessionReaper;
 import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.support.AuthTestSupport;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
@@ -72,6 +80,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -105,7 +115,12 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   private static final Duration ANSWER_TIMEOUT = Duration.ofSeconds(10);
   private static final String HELD_SEGMENT_REQUESTS = "streamarr.streaming.held_segment_requests";
   private static final String LIVE_AUTHORITY_TABLES = "auth_session, user_account, media_file";
+  private static final byte[] FONT_BYTES = {5, 6, 7, 8, 9};
+  private static final int FONT_ATTACHMENT = 4;
+  private static final Pattern AUDIO_RENDITION_URI = Pattern.compile("URI=\"(audio/[^\"]+)\"");
   private static final FakeTranscodeExecutor FAKE_EXECUTOR = new FakeTranscodeExecutor();
+  private static final AtomicReference<StreamSessionSubtitles> STORED_SUBTITLES =
+      new AtomicReference<>(StreamSessionSubtitles.none());
 
   private static final String CAPABILITIES =
       """
@@ -142,8 +157,10 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   @Autowired private ServerSettingsService serverSettings;
   @Autowired private SegmentFolderSpace segmentFolderSpace;
   @Autowired private ContainedFailureMetrics containedFailures;
+  @Autowired private SubtitleDocumentStore subtitleDocuments;
 
   @TestBean TranscodeExecutor transcodeExecutor;
+  @TestBean SubtitleRenditionSource subtitleRenditionSource;
 
   @TempDir private Path directory;
 
@@ -157,9 +174,14 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     return FAKE_EXECUTOR;
   }
 
+  static SubtitleRenditionSource subtitleRenditionSource() {
+    return (_, _) -> STORED_SUBTITLES.get();
+  }
+
   @BeforeEach
   void setUp() throws Exception {
     FAKE_EXECUTOR.reset();
+    STORED_SUBTITLES.set(StreamSessionSubtitles.none());
     identity = authTestSupport.createIdentity();
     sourceBytes = new byte[SOURCE_LENGTH];
     for (var index = 0; index < SOURCE_LENGTH; index++) {
@@ -173,6 +195,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   @AfterEach
   void tearDown() {
+    changeEncoderPreset("AUTOMATIC");
     streamingService
         .getAllSessions()
         .forEach(session -> streamingService.destroySession(session.getSessionId()));
@@ -220,6 +243,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var segment = segmentOf(playing, firstJob.variantLabel(), 0);
     var playlists = playlistsOf(playing);
     stop(playing);
+    // The stream session keeps the preset that the server signed (ADR 0098).
+    changeEncoderPreset("VERYSLOW");
     var jobsBeforeRestart = FAKE_EXECUTOR.getStartedRequests().size();
 
     var answer = client.sendAsync(HttpRequest.newBuilder(segment).GET().build(), ofByteArray());
@@ -313,6 +338,24 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should answer 404 when the source file was replaced before a scan read it again after the"
+          + " stream session started")
+  void shouldAnswer404WhenTheSourceFileWasReplacedBeforeAScanReadItAgain() throws Exception {
+    var playing = play(VideoQuality.ORIGINAL);
+    stop(playing);
+    Files.write(sourcePath, new byte[SOURCE_LENGTH + 1]);
+
+    var response =
+        client.send(
+            HttpRequest.newBuilder(playing.streamUrl()).header("Range", "bytes=0-99").GET().build(),
+            ofByteArray());
+
+    assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
       "Should answer 404 when the keyframes no longer give the copy's segment list after the stream"
           + " session started")
   void shouldAnswer404WhenTheKeyframesNoLongerGiveTheCopysSegmentList() throws Exception {
@@ -343,8 +386,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
                 .backend(
                     EncoderBackend.builder()
                         .codecFamily("h264")
-                        .encoder("h264_nvenc")
-                        .kind(EncoderBackend.Kind.HARDWARE)
+                        .encoder("libopenh264")
+                        .kind(EncoderBackend.Kind.SOFTWARE)
                         .build())
                 .keyframeVerified(true)
                 .encodeFeatures(Set.of())
@@ -385,8 +428,9 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should answer an empty 503 when no worker session has opened")
-  void shouldAnswerAnEmpty503WhenNoWorkerSessionHasOpened() throws Exception {
+  @DisplayName(
+      "Should answer an empty 503 until a worker session opens, then start the stream session")
+  void shouldAnswerAnEmpty503UntilAWorkerSessionOpens() throws Exception {
     var playing = play(VideoQuality.AUTO);
     stop(playing);
     FAKE_EXECUTOR.setHealthy(false);
@@ -396,15 +440,37 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     assertThat(response.statusCode()).isEqualTo(503);
     assertThat(response.body()).isEmpty();
     assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+    FAKE_EXECUTOR.setHealthy(true);
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isPresent();
   }
 
   @Test
-  @DisplayName("Should answer an empty 503 when PostgreSQL cannot decide live authority")
-  void shouldAnswerAnEmpty503WhenPostgresqlCannotDecideLiveAuthority() throws Exception {
+  @DisplayName(
+      "Should answer an empty 503 until PostgreSQL can decide live authority, then start the stream"
+          + " session")
+  void shouldAnswerAnEmpty503UntilPostgresqlCanDecideLiveAuthority() throws Exception {
     var playing = play(VideoQuality.AUTO);
     stop(playing);
 
-    try (var lock = lockLiveAuthorityTables()) {
+    assertThatTheRestartWaitsForPostgresql(playing, LIVE_AUTHORITY_TABLES);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer an empty 503 until PostgreSQL reads the media file after live authority allowed"
+          + " the restart, then start the stream session")
+  void shouldAnswerAnEmpty503UntilPostgresqlReadsTheMediaFile() throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+
+    assertThatTheRestartWaitsForPostgresql(playing, "media_file");
+  }
+
+  // The first request finds PostgreSQL blocked and cancelled; the request after it finds it back.
+  private void assertThatTheRestartWaitsForPostgresql(Playing playing, String lockedTables)
+      throws Exception {
+    try (var lock = lockTables(lockedTables)) {
       var cancelled = cancelOnceBlocked(dataSource, backendPid(lock), "%");
 
       var response = get(playing.streamUrl());
@@ -416,13 +482,18 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     }
 
     assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isPresent();
   }
 
   @Test
   @DisplayName(
-      "Should serve the requested bytes when a direct-play stream session starts again from its URL")
-  void shouldServeTheRequestedBytesWhenADirectPlayStreamSessionStartsAgainFromItsUrl()
+      "Should serve the requested bytes and the signed attempt's fonts when a direct-play stream"
+          + " session starts again from its URL")
+  void shouldServeTheRequestedBytesAndFontsWhenADirectPlayStreamSessionStartsAgain()
       throws Exception {
+    var attemptId = UUID.randomUUID();
+    storeTheFontOf(attemptId);
     var playing = play(VideoQuality.ORIGINAL);
     assertThat(playing.typename()).isEqualTo("DirectPlayStreamSession");
     stop(playing);
@@ -431,10 +502,81 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         client.send(
             HttpRequest.newBuilder(playing.streamUrl()).header("Range", "bytes=0-99").GET().build(),
             ofByteArray());
+    var font =
+        client.send(
+            HttpRequest.newBuilder(playing.resource("fonts/" + FONT_ATTACHMENT)).GET().build(),
+            ofByteArray());
 
     assertThat(response.statusCode()).isEqualTo(206);
     assertThat(response.headers().firstValue("Content-Type")).hasValue("video/x-matroska");
     assertThat(response.body()).isEqualTo(Arrays.copyOfRange(sourceBytes, 0, 100));
+    assertThat(font.statusCode()).isEqualTo(200);
+    assertThat(font.body()).isEqualTo(FONT_BYTES);
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve the requested bytes when a direct-play stream session starts again before a"
+          + " worker session opens")
+  void
+      shouldServeTheRequestedBytesWhenADirectPlayStreamSessionStartsAgainBeforeAWorkerSessionOpens()
+          throws Exception {
+    var playing = play(VideoQuality.ORIGINAL);
+    stop(playing);
+    FAKE_EXECUTOR.setHealthy(false);
+
+    var response =
+        client.send(
+            HttpRequest.newBuilder(playing.streamUrl()).header("Range", "bytes=0-99").GET().build(),
+            ofByteArray());
+
+    assertThat(response.statusCode()).isEqualTo(206);
+    assertThat(response.body()).isEqualTo(Arrays.copyOfRange(sourceBytes, 0, 100));
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer 404 and start nothing when the media file was deleted after the playback"
+          + " session stopped")
+  void shouldAnswer404AndStartNothingWhenTheMediaFileWasDeletedAfterStop() throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+    mediaFileRepository.deleteById(mediaFile.getId());
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(404);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the requested variant at the audio segment when an audio rendition's segment is"
+          + " the first request after the playback session stopped")
+  void shouldStartTheRequestedVariantAtTheAudioSegmentWhenAnAudioSegmentIsTheFirstRequest()
+      throws Exception {
+    FAKE_EXECUTOR.setDeliversAudioRenditions(true);
+    var playing = play(VideoQuality.AUTO);
+    var audioPlaylist = audioPlaylistOf(playing);
+    var audioSegment = segmentIn(audioPlaylist, 30);
+    var streamIndex = Integer.parseInt(audioPlaylist.getPath().split("/")[6]);
+    stop(playing);
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+
+    var answer =
+        client.sendAsync(HttpRequest.newBuilder(audioSegment).GET().build(), ofByteArray());
+    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
+    var job = FAKE_EXECUTOR.getStartedRequests().getLast();
+    segmentStore.storeSegment(
+        playing.streamSessionId(),
+        SegmentNames.storedAudioRenditionSegmentName(
+            streamIndex, SegmentNames.mediaSegmentName(30)),
+        SEGMENT_BYTES);
+    heldSegmentRequests.wakeAudioRendition(playing.streamSessionId(), streamIndex);
+
+    var response = answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.body()).isEqualTo(SEGMENT_BYTES);
+    assertThat(job.sessionId()).isEqualTo(playing.streamSessionId());
+    assertThat(job.startSequenceNumber()).isEqualTo(30);
   }
 
   @Test
@@ -462,6 +604,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   void shouldAnswer404AndStartNothingWhenTheProcessHoldsThePlaybackSessionThatReplacedIt()
       throws Exception {
     var playing = play(VideoQuality.AUTO);
+    var jobsBeforeReport = FAKE_EXECUTOR.getStartedRequests().size();
     var reported =
         graphql(
             """
@@ -473,9 +616,9 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
                 .formatted(playing.playbackSessionId(), playing.streamSessionId()));
     assertThat(reported.read("$.data.reportPlaybackFormatFailure.userErrors", List.class))
         .isEmpty();
-    await()
-        .atMost(ANSWER_TIMEOUT)
-        .until(() -> streamingService.findSession(playing.streamSessionId()).isEmpty());
+    // The next format attempt's job starts after the replaced stream session ends.
+    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBeforeReport + 1);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
     var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
 
     assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(404);
@@ -532,6 +675,11 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   private record Playing(
       UUID playbackSessionId, UUID streamSessionId, String typename, URI streamUrl) {
+
+    // Another resource of the stream session, under the same signed decisions and token.
+    URI resource(String path) {
+      return URI.create(streamUrl.resolve(path) + "?" + streamUrl.getRawQuery());
+    }
 
     // The stream URL's path is /api/stream/{streamSessionId}/{signedDecisions}/{resource}.
     String signedDecisions() {
@@ -620,6 +768,41 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     return playlists;
   }
 
+  private URI audioPlaylistOf(Playing playing) throws Exception {
+    var matcher = AUDIO_RENDITION_URI.matcher(get(playing.streamUrl()).body());
+    assertThat(matcher.find()).isTrue();
+    return playing.streamUrl().resolve(matcher.group(1));
+  }
+
+  // The stream session reads the attempt, which delivered one font of the media file.
+  private void storeTheFontOf(UUID attemptId) throws Exception {
+    STORED_SUBTITLES.set(
+        StreamSessionSubtitles.of(attemptId, List.of())
+            .withFonts(
+                List.of(
+                    SubtitleFont.builder()
+                        .streamIndex(FONT_ATTACHMENT)
+                        .mediaType(Optional.of("font/ttf"))
+                        .outcome(new SubtitleFontOutcome.Delivered(FONT_BYTES.length))
+                        .build())));
+    try (var font =
+        subtitleDocuments.create(
+            new SubtitleAttemptFolder(mediaFile.getId(), attemptId),
+            new SubtitleAttemptFile.Font(FONT_ATTACHMENT))) {
+      font.write(FONT_BYTES);
+    }
+  }
+
+  private void changeEncoderPreset(String preset) {
+    var admin = authTestSupport.createAdminIdentity();
+    try {
+      assertThat(serverSettings.changeEncoderPreset(authTestSupport.identityOf(admin), preset))
+          .isInstanceOf(Outcome.Accepted.class);
+    } finally {
+      authTestSupport.deleteIdentity(admin);
+    }
+  }
+
   private URI firstSegmentOf(Playing playing, int index) throws Exception {
     var mediaPlaylist = urisIn(playing.streamUrl(), get(playing.streamUrl()).body()).getFirst();
     return segmentIn(mediaPlaylist, index);
@@ -663,10 +846,14 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   }
 
   private Connection lockLiveAuthorityTables() throws Exception {
+    return lockTables(LIVE_AUTHORITY_TABLES);
+  }
+
+  private Connection lockTables(String tables) throws Exception {
     var lock = dataSource.getConnection();
     lock.setAutoCommit(false);
     try (var statement = lock.createStatement()) {
-      statement.execute("LOCK TABLE %s IN ACCESS EXCLUSIVE MODE".formatted(LIVE_AUTHORITY_TABLES));
+      statement.execute("LOCK TABLE %s IN ACCESS EXCLUSIVE MODE".formatted(tables));
     }
 
     return lock;

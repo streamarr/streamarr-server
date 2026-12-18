@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.signed;
 
+import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
@@ -47,13 +48,14 @@ final class StreamSessionReplay {
   private StreamSessionReplay() {}
 
   /**
-   * What the process reads now about the record's media file. {@code verifiedEncoders} gives the
-   * connected workers' offers for a decision, and {@code subtitles} the subtitles of a probe.
+   * What the process reads now about the record's media file, and {@code sourceFile} what the file
+   * holds now. {@code verifiedEncoders} gives the workers' offers, {@code subtitles} a probe's.
    */
   @Builder
   record StoredSource(
       @NonNull PlaybackAuthority authority,
       @NonNull Path sourcePath,
+      @NonNull Optional<SourceFileSnapshot> sourceFile,
       @NonNull MediaProbe probe,
       @NonNull Function<MediaProbe, StreamSessionSubtitles> subtitles,
       @NonNull Function<TranscodeDecision, EncoderInventory> verifiedEncoders,
@@ -62,7 +64,8 @@ final class StreamSessionReplay {
 
   static Optional<StreamSession> of(SignedDecisions decisions, StoredSource stored) {
     var storedSource = stored.probe().sourceSnapshot().map(StreamSessionDecisions::sourceOf);
-    if (!decisions.source().equals(storedSource)) {
+    var sourceFile = stored.sourceFile().map(StreamSessionDecisions::sourceOf);
+    if (!decisions.source().equals(storedSource) || !decisions.source().equals(sourceFile)) {
       return Optional.empty();
     }
 
@@ -82,8 +85,8 @@ final class StreamSessionReplay {
     // A record that the stored probe contradicts fails a decision's own checks.
     try {
       return switch (decisions.delivery()) {
-        case SignedDecisions.DirectPlay(var audioTrackPosition) ->
-            directPlay(session, audioTrackPosition, stored.probe());
+        case SignedDecisions.DirectPlay directPlay ->
+            directPlay(session, decisions, directPlay, stored);
         case SignedDecisions.Hls hls -> hls(session, decisions, hls, stored);
       };
     } catch (IllegalArgumentException _) {
@@ -91,13 +94,16 @@ final class StreamSessionReplay {
     }
   }
 
+  // Direct play serves the signed attempt's original documents and fonts too (ADR 0112).
   private static Optional<StreamSession> directPlay(
       StreamSession.StreamSessionBuilder session,
-      OptionalInt audioTrackPosition,
-      MediaProbe probe) {
-    var sessionProbe = probe;
+      SignedDecisions decisions,
+      SignedDecisions.DirectPlay directPlay,
+      StoredSource stored) {
+    var audioTrackPosition = directPlay.audioTrackPosition();
+    var sessionProbe = stored.probe();
     if (audioTrackPosition.isPresent()) {
-      sessionProbe = probe.withSessionAudioTrackAt(audioTrackPosition.getAsInt());
+      sessionProbe = sessionProbe.withSessionAudioTrackAt(audioTrackPosition.getAsInt());
     }
 
     var directPlayProbe = sessionProbe;
@@ -110,6 +116,7 @@ final class StreamSessionReplay {
                     .mediaProbe(directPlayProbe)
                     .sourceContainer(container)
                     .directPlayAudioTrackPosition(audioTrackPosition)
+                    .subtitles(subtitlesOf(decisions, stored.subtitles().apply(directPlayProbe)))
                     .build());
   }
 

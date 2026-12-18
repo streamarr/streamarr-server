@@ -1,8 +1,10 @@
 package com.streamarr.server.services.streaming.signed;
 
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.EncoderInventory.Scope;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
 import com.streamarr.server.properties.StreamingProperties;
@@ -18,13 +20,21 @@ import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 /**
  * Starts a stream session again from the signed decisions in its stream URL when this process holds
@@ -111,16 +121,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
       throw new StreamSessionStartsLaterException();
     }
 
-    var mediaFile = mediaFiles.findById(decisions.mediaFileId());
-    if (mediaFile.isEmpty()) {
-      return;
-    }
-
-    if (!(probes.read(mediaFile.get().getId()) instanceof Outcome.Accepted(var probe))) {
-      return;
-    }
-
-    StreamSessionReplay.of(decisions, storedSource(mediaFile.get(), probe, identity))
+    replayed(decisions, identity)
         .ifPresent(
             session -> {
               session.keepSignedDecisions(() -> signedDecisions);
@@ -128,17 +129,51 @@ public class StreamSessionRestarts implements MissingStreamSessions {
             });
   }
 
+  // PostgreSQL that fails after the live check delays the restart, as when it cannot decide live
+  // authority (ADR 0119). Every other failure stays visible.
+  private Optional<StreamSession> replayed(
+      SignedDecisions decisions, AuthenticatedIdentity identity) {
+    try {
+      var mediaFile = mediaFiles.findById(decisions.mediaFileId());
+      if (mediaFile.isEmpty()) {
+        return Optional.empty();
+      }
+
+      if (!(probes.read(mediaFile.get().getId()) instanceof Outcome.Accepted(var probe))) {
+        return Optional.empty();
+      }
+
+      return StreamSessionReplay.of(decisions, storedSource(mediaFile.get(), probe, identity));
+    } catch (TransientDataAccessException
+        | DataAccessResourceFailureException
+        | CannotCreateTransactionException unavailable) {
+      throw new StreamSessionStartsLaterException(unavailable);
+    }
+  }
+
   private StreamSessionReplay.StoredSource storedSource(
       MediaFile mediaFile, MediaProbe probe, AuthenticatedIdentity identity) {
+    var sourcePath = FilepathCodec.decode(mediaFile.getFilepathUri());
     return StreamSessionReplay.StoredSource.builder()
         .authority(identity.playbackAuthority())
-        .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))
+        .sourcePath(sourcePath)
+        .sourceFile(snapshotOf(sourcePath))
         .probe(probe)
         .subtitles(sessionProbe -> subtitleRenditions.subtitlesOf(mediaFile, sessionProbe))
         .verifiedEncoders(decision -> transcodeExecutor.encoders(Scope.VERIFIED, decision))
         .targetSegmentDuration(properties.targetSegmentDuration())
         .now(clock.instant())
         .build();
+  }
+
+  // A file replaced at the same path before a scan still has the stored probe's old snapshot.
+  private static Optional<SourceFileSnapshot> snapshotOf(Path sourcePath) {
+    try {
+      return Optional.of(
+          SourceFileSnapshot.of(Files.readAttributes(sourcePath, BasicFileAttributes.class)));
+    } catch (IOException _) {
+      return Optional.empty();
+    }
   }
 
   private boolean allowed(AuthenticatedIdentity identity) {
