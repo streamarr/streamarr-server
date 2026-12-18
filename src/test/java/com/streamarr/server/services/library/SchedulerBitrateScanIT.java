@@ -17,7 +17,6 @@ import static com.streamarr.server.support.StoppedInstanceExecution.FEWER_THAN_F
 import static com.streamarr.server.support.StoppedInstanceExecution.MORE_THAN_FOUR_MISSED_HEARTBEATS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
@@ -108,6 +107,7 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -116,7 +116,9 @@ import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jooq.DSLContext;
+import org.jooq.ExecuteListener;
 import org.jooq.impl.DSL;
+import org.jooq.impl.DefaultExecuteListenerProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -190,10 +192,15 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   @DisplayName("Should report each waiting bitrate scan when scans wait in the scan table")
   void shouldReportEachWaitingBitrateScanWhenScansWaitInTheScanTable() throws Exception {
     var registry = new SimpleMeterRegistry();
+    var begunCounts = new Semaphore(0);
     var waiting =
         new ProbeSchedulingConfiguration()
             .bitrateScansWaiting(
-                dsl,
+                DSL.using(
+                    dsl.configuration()
+                        .derive(
+                            new DefaultExecuteListenerProvider(
+                                ExecuteListener.onExecuteStart(_ -> begunCounts.release())))),
                 new BitrateScansWaitingProperties(Duration.ofMillis(50)),
                 new MutableNanoClock());
     waiting.bindTo(registry);
@@ -205,9 +212,11 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
 
     waiting.start();
     try {
-      await()
-          .atMost(Duration.ofSeconds(10))
-          .until(() -> registry.get("streamarr.probes.bitrate_scans_waiting").gauge().value() == 2);
+      // The gauge begins its next count only after it stores the last count's answer.
+      assertThat(begunCounts.tryAcquire(2, 10, TimeUnit.SECONDS)).isTrue();
+
+      assertThat(registry.get("streamarr.probes.bitrate_scans_waiting").gauge().value())
+          .isEqualTo(2);
     } finally {
       waiting.stop();
     }
