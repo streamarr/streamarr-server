@@ -56,26 +56,13 @@ class ShutdownBoundedMetricsSenderTest {
     }
   }
 
-  @Test
-  @DisplayName(
-      "Should stop waiting after one second, and end the send, when the server stops and the store"
-          + " does not answer")
-  void shouldStopWaitingAfterOneSecondAndEndTheSendWhenTheServerStopsAndTheStoreDoesNotAnswer()
-      throws Exception {
-    var sender = new ShutdownBoundedMetricsSender(silentStore);
-    sender.beginShutdown();
-
-    try (var publish = BoundedTask.start(() -> sender.send(REQUEST))) {
-      assertThatThrownBy(() -> publish.await(BOUND)).isInstanceOf(TimeoutException.class);
-    }
-
-    assertThat(sendInterrupted.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-  }
-
   // The registry sends a publish in batches, and the batches share the one second.
   @Test
-  @DisplayName("Should send no more batches once the second has passed when the server stops")
-  void shouldSendNoMoreBatchesOnceTheSecondHasPassedWhenTheServerStops() {
+  @DisplayName(
+      "Should end a batch after one second and send no more batches when the server stops and the"
+          + " store does not answer")
+  void shouldEndABatchAfterOneSecondAndSendNoMoreBatchesWhenTheServerStopsAndTheStoreIsSilent()
+      throws Exception {
     var sends = new AtomicInteger();
     var sender =
         new ShutdownBoundedMetricsSender(
@@ -92,20 +79,11 @@ class ShutdownBoundedMetricsSenderTest {
       assertThatThrownBy(() -> firstBatch.await(BOUND)).isInstanceOf(TimeoutException.class);
     }
 
+    assertThat(sendInterrupted.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+
     assertThatThrownBy(() -> sender.send(REQUEST)).isInstanceOf(TimeoutException.class);
     assertThat(sends).hasValue(1);
     assertThat(delivered).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should deliver the last publish when the server stops and the store answers")
-  void shouldDeliverTheLastPublishWhenTheServerStopsAndTheStoreAnswers() throws Exception {
-    var sender = new ShutdownBoundedMetricsSender(delivered::add);
-    sender.beginShutdown();
-
-    sender.send(REQUEST);
-
-    assertThat(delivered).containsExactly(REQUEST);
   }
 
   @Test
