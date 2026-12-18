@@ -250,13 +250,12 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
     stubEmptyMovieSearch();
 
     try (var otherInstance =
-        openHeldTransaction(
-            "UPDATE media_file SET status = 'MATCHED', media_id = ? WHERE id = ?",
-            movie.getId(),
-            stored.getId())) {
-      var walk = discover(library, file);
-      otherInstance.awaitWaiters("%update%media_file%", 1);
-      otherInstance.connection().commit();
+            openHeldTransaction(
+                "UPDATE media_file SET status = 'MATCHED', media_id = ? WHERE id = ?",
+                movie.getId(),
+                stored.getId());
+        var walk = discover(library, file)) {
+      otherInstance.commitOnceWaiting("%update%media_file%", 1);
       walk.await(BOUND);
     }
 
@@ -435,8 +434,7 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
     }
 
     private void releaseOnceBothWait() throws SQLException {
-      transaction.awaitWaiters("%insert into%" + table + "%", 2);
-      transaction.connection().rollback();
+      transaction.rollbackOnceWaiting("%insert into%" + table + "%", 2);
     }
 
     @Override
@@ -471,6 +469,25 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
   }
 
   private record HeldTransaction(Connection connection, int holder) implements AutoCloseable {
+
+    private void commitOnceWaiting(String queryPattern, int waiters) throws SQLException {
+      try {
+        awaitWaiters(queryPattern, waiters);
+      } catch (RuntimeException waitersNeverCame) {
+        connection.rollback();
+        throw waitersNeverCame;
+      }
+
+      connection.commit();
+    }
+
+    private void rollbackOnceWaiting(String queryPattern, int waiters) throws SQLException {
+      try {
+        awaitWaiters(queryPattern, waiters);
+      } finally {
+        connection.rollback();
+      }
+    }
 
     private void awaitWaiters(String queryPattern, int waiters) {
       await()
