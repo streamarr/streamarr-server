@@ -14,7 +14,9 @@
       "include-v-in-tag": true,
       "include-commit-authors": false,
       "extra-files": [
-        { "type": "generic", "path": "docker-compose.yml" }
+        { "type": "generic", "path": "docker-compose.yml" },
+        { "type": "generic", "path": "deploy/kubernetes/streamarr/Chart.yaml" },
+        { "type": "generic", "path": "deploy/kubernetes/streamarr/values.yaml" }
       ],
       "changelog-sections": [
         { "type": "feat", "section": "Features" },

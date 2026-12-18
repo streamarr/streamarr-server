@@ -18,8 +18,6 @@ class GpuEncodingGuideTest {
 
   private static final Path GUIDE = Path.of("docs/distributed-transcoding.adoc");
   private static final Path COMPOSE_FILE = Path.of("docker-compose.yml");
-  private static final Path MANIFEST = Path.of("deploy/kubernetes/distributed-transcoding.yaml");
-  private static final String WORKER_DEPLOYMENT = "streamarr-transcode-worker";
 
   // FFmpeg's NVENC encoders load libcuda (compute) and libnvidia-encode (video); utility mounts
   // nvidia-smi, which the guide uses to check the container's GPU.
@@ -56,25 +54,6 @@ class GpuEncodingGuideTest {
     assertThat(command)
         .contains(
             "--gpus 'all,\"capabilities=" + String.join(",", NVENC_DRIVER_CAPABILITIES) + "\"'");
-  }
-
-  @Test
-  @DisplayName("Should patch a GPU and the NVENC driver capabilities into the shipped worker pods")
-  void shouldPatchAGpuAndTheNvencDriverCapabilitiesIntoTheShippedWorkerPods() throws IOException {
-    var patch = asMap(new Yaml().load(listing("kubernetes-nvidia-gpu")));
-    var worker = firstContainer(patch);
-
-    assertThat(asMap(patch.get("metadata"))).containsEntry("name", WORKER_DEPLOYMENT);
-    assertThat(worker).containsEntry("name", firstContainer(shippedWorkerDeployment()).get("name"));
-    assertThat(asMap(asMap(worker.get("resources")).get("limits")))
-        .containsEntry("nvidia.com/gpu", 1);
-    assertThat(asList(worker.get("env")))
-        .contains(
-            Map.of(
-                "name",
-                "NVIDIA_DRIVER_CAPABILITIES",
-                "value",
-                String.join(",", NVENC_DRIVER_CAPABILITIES)));
   }
 
   @Test
@@ -120,27 +99,6 @@ class GpuEncodingGuideTest {
     var end = lines.subList(start, lines.size()).indexOf("----");
     assertThat(end).as("end of listing %s", id).isNotNegative();
     return String.join("\n", lines.subList(start, start + end));
-  }
-
-  private static Map<String, Object> shippedWorkerDeployment() throws IOException {
-    for (Object document : new Yaml().loadAll(Files.readString(MANIFEST))) {
-      if (!(document instanceof Map<?, ?>)) {
-        continue;
-      }
-
-      var resource = asMap(document);
-      if ("Deployment".equals(resource.get("kind"))
-          && WORKER_DEPLOYMENT.equals(asMap(resource.get("metadata")).get("name"))) {
-        return resource;
-      }
-    }
-
-    throw new AssertionError("No " + WORKER_DEPLOYMENT + " Deployment in " + MANIFEST);
-  }
-
-  private static Map<String, Object> firstContainer(Map<String, Object> deployment) {
-    var podSpec = asMap(asMap(asMap(deployment.get("spec")).get("template")).get("spec"));
-    return asMap(asList(podSpec.get("containers")).getFirst());
   }
 
   @SuppressWarnings("unchecked")

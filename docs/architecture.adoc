@@ -449,12 +449,11 @@ Segment uploads use separate bounded HTTP/2 streams over the same channel.
 Media is addressed by opaque `MediaSourceRef(source_namespace_id, relative_key)` values rather than host paths.
 Administrators map each source namespace to the same media content on the server and its workers.
 
-The supported topology has one Streamarr server and independently scalable workers.
-Kubernetes workers run in a separate Deployment. The server uses stop-before-start replacement as specified by https://github.com/streamarr/streamarr-adr/blob/main/adr/0027-library-work-claimed-in-database-single-instance.adoc[ADR 0027].
+Docker Compose runs one Streamarr server. On Kubernetes, the Helm chart runs several server instances in one Deployment and replaces them one at a time (https://github.com/streamarr/streamarr-adr/blob/main/adr/0119-stream-urls-carry-signed-decisions-and-the-gateway-routes-each-playback-session-to-one-server-instance.adoc[ADR 0119]).
+Workers scale independently. Kubernetes workers run in a separate Deployment.
 Workers have no database access. The standalone Spring Boot worker exposes Actuator health checks on its management port.
 The server image contains only the server application. Worker implementation code and FFmpeg packaging live in the standalone worker repository.
 The server can start and remain ready with zero connected workers, but playback and probing require worker capacity.
-Multi-server coordination remains deferred.
 
 == Authentication and Invalidation
 
@@ -485,7 +484,7 @@ because a refetch on unknown `kid` can be answered with the cached pre-rotation 
 
 The server imports the key from a Spring Boot config tree at `/etc/streamarr/secrets/`: a mounted
 file named `AUTH_TOKEN_SIGNING_KEY` holds it, and the environment variable of the same name
-overrides the file. Docker Compose creates the file on first start, and the Kubernetes manifest
+overrides the file. Docker Compose creates the file on first start, and the Helm chart
 mounts it from a Secret, so tokens stay valid across restarts. Outside the `dev` profile the
 server refuses to start without a key. The `dev` profile generates an ephemeral key pair instead
 (tokens die on restart; sessions recover through refresh).

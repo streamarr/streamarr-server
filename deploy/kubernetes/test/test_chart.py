@@ -1,0 +1,539 @@
+"""Check the Kubernetes resources that the Helm chart renders."""
+
+import json
+from pathlib import Path
+import re
+import subprocess
+import unittest
+from xml.etree import ElementTree
+
+import yaml
+
+REPOSITORY = Path(__file__).resolve().parents[3]
+CHART = REPOSITORY / "deploy/kubernetes/streamarr"
+NAMESPACE = "streamarr"
+SERVER = "streamarr-server"
+WORKER = "streamarr-transcode-worker"
+WATCHER = "streamarr-library-watcher"
+WORKER_SESSIONS = "streamarr-worker-sessions"
+NATS_PRINCIPALS = [f"cluster.local/ns/{NAMESPACE}/sa/{SERVER}", f"cluster.local/ns/{NAMESPACE}/sa/{WATCHER}"]
+# PostgreSQL runs outside the chart, so every installation names it.
+POSTGRESQL = ("--set", "postgresql.url=jdbc:postgresql://postgresql:5432/streamarr")
+
+
+def setUpModule():
+    result = subprocess.run(["helm", "dependency", "build", str(CHART)], capture_output=True, text=True,
+                            timeout=120, check=False)
+    if result.returncode != 0:
+        raise RuntimeError("helm dependency build failed: " + result.stderr)
+
+
+def render(*settings, namespace=NAMESPACE):
+    result = subprocess.run(["helm", "template", "streamarr", str(CHART), "--namespace", namespace, *POSTGRESQL,
+                             *settings],
+                            capture_output=True, text=True, timeout=60, check=False)
+    if result.returncode != 0:
+        raise AssertionError("helm template failed: " + result.stderr)
+    return Resources([document for document in yaml.safe_load_all(result.stdout) if document])
+
+
+class Resources:
+    def __init__(self, documents):
+        self.documents = documents
+
+    def of_kind(self, kind):
+        return [document for document in self.documents if document["kind"] == kind]
+
+    def get(self, kind, name):
+        matches = [document for document in self.of_kind(kind) if document["metadata"]["name"] == name]
+        if len(matches) != 1:
+            raise AssertionError(f"{kind}/{name} occurs {len(matches)} times")
+        return matches[0]
+
+    def pod(self, name):
+        return self.get("Deployment", name)["spec"]["template"]["spec"]
+
+    def container(self, name):
+        return self.pod(name)["containers"][0]
+
+    def environment(self, name):
+        return {variable["name"]: variable for variable in self.container(name).get("env", [])}
+
+    def values(self, name):
+        return {key: variable.get("value") for key, variable in self.environment(name).items()}
+
+    def mount(self, name, path):
+        container, pod = self.container(name), self.pod(name)
+        mount = next(mount for mount in container["volumeMounts"] if mount["mountPath"] == path)
+        volume = next(volume for volume in pod["volumes"] if volume["name"] == mount["name"])
+        return mount, volume
+
+
+def pod_labels(resources, name):
+    return resources.get("Deployment", name)["spec"]["template"]["metadata"]["labels"]
+
+
+def selects(selector, labels):
+    return selector.items() <= labels.items()
+
+
+def application_settings():
+    return yaml.safe_load((REPOSITORY / "src/main/resources/application.yml").read_text())
+
+
+def seconds(duration):
+    match = re.fullmatch(r"(\d+)s", duration)
+    if not match:
+        raise AssertionError(f"Unexpected duration {duration}")
+    return int(match.group(1))
+
+
+class RoutingTests(unittest.TestCase):
+    def test_gateway_hashes_ps_to_send_one_playback_session_to_one_server_instance(self):
+        resources = render()
+
+        rule = resources.get("DestinationRule", SERVER)
+
+        self.assertEqual(rule["spec"], {
+            "host": SERVER,
+            "trafficPolicy": {"loadBalancer": {"consistentHash": {"httpQueryParameterName": "ps"}}},
+        })
+        self.assertEqual(len(resources.of_kind("DestinationRule")), 1)
+
+    def test_gateway_keeps_istio_default_retries_and_sets_no_response_timeout(self):
+        service = render().get("VirtualService", SERVER)
+
+        routes = service["spec"]["http"]
+
+        self.assertEqual(service["spec"]["gateways"], ["streamarr"])
+        self.assertEqual(routes, [{"route": [{"destination": {"host": SERVER, "port": {"number": 8080}}}]}])
+
+    def test_gateway_serves_http_for_any_host_when_no_credential_is_set(self):
+        resources = render()
+
+        gateway = resources.get("Gateway", "streamarr")
+
+        self.assertEqual(gateway["spec"], {
+            "selector": {"istio": "ingressgateway"},
+            "servers": [{"port": {"number": 80, "name": "http", "protocol": "HTTP"}, "hosts": ["*"]}],
+        })
+        self.assertEqual(resources.get("VirtualService", SERVER)["spec"]["hosts"], ["*"])
+
+    def test_gateway_serves_https_with_the_credential_when_one_is_set(self):
+        resources = render("--set", "gateway.credentialName=streamarr-tls",
+                           "--set", "gateway.hosts={streamarr.example.org}")
+
+        gateway = resources.get("Gateway", "streamarr")
+
+        self.assertEqual(gateway["spec"]["servers"], [{
+            "port": {"number": 443, "name": "https", "protocol": "HTTPS"},
+            "hosts": ["streamarr.example.org"],
+            "tls": {"mode": "SIMPLE", "credentialName": "streamarr-tls"},
+        }])
+        self.assertEqual(resources.get("VirtualService", SERVER)["spec"]["hosts"], ["streamarr.example.org"])
+
+    def test_gateway_reaches_server_pods_through_their_http_port_only(self):
+        resources = render()
+
+        service = resources.get("Service", SERVER)
+
+        self.assertNotIn("clusterIP", service["spec"])
+        self.assertTrue(selects(service["spec"]["selector"], pod_labels(resources, SERVER)))
+        self.assertEqual(service["spec"]["ports"], [{"name": "http", "port": 8080, "targetPort": "http"}])
+
+
+class ServerTests(unittest.TestCase):
+    def test_server_rolls_out_the_replica_count_from_values(self):
+        for settings, replicas in (((), 2), (("--set", "server.replicas=3"), 3)):
+            with self.subTest(replicas=replicas):
+                spec = render(*settings).get("Deployment", SERVER)["spec"]
+
+                self.assertEqual(spec["replicas"], replicas)
+                self.assertEqual(spec["strategy"], {
+                    "type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 0, "maxSurge": 1},
+                })
+
+    def test_server_readiness_depends_only_on_the_server_process(self):
+        container = render().container(SERVER)
+        ports = {port["name"]: port["containerPort"] for port in container["ports"]}
+        readiness_group = (application_settings()["management"]["endpoint"]["health"]
+                           .get("group", {}).get("readiness"))
+
+        self.assertEqual(container["readinessProbe"]["httpGet"], {"path": "/actuator/health/readiness", "port": "http"})
+        self.assertEqual(ports["http"], 8080)
+        self.assertIsNone(readiness_group, "Spring's readiness group holds only the readiness state")
+
+    def test_server_probes_through_the_actuator_health_groups(self):
+        container = render().container(SERVER)
+
+        self.assertEqual(container["startupProbe"]["httpGet"]["path"], "/actuator/health/liveness")
+        self.assertEqual(container["livenessProbe"]["httpGet"]["path"], "/actuator/health/liveness")
+        self.assertEqual(container["readinessProbe"]["httpGet"]["path"], "/actuator/health/readiness")
+
+    def test_server_pod_waits_for_the_gateway_and_then_gets_the_compose_stop_time(self):
+        resources = render()
+        pod = resources.pod(SERVER)
+        compose = yaml.safe_load((REPOSITORY / "docker-compose.yml").read_text())
+
+        delay = resources.container(SERVER)["lifecycle"]["preStop"]["sleep"]["seconds"]
+
+        self.assertEqual(delay, 5)
+        self.assertEqual(pod["terminationGracePeriodSeconds"],
+                         delay + seconds(compose["services"][SERVER]["stop_grace_period"]))
+
+    def test_istio_proxy_outlives_the_server_as_a_native_sidecar(self):
+        annotations = render().get("Deployment", SERVER)["spec"]["template"]["metadata"]["annotations"]
+
+        self.assertEqual(annotations["sidecar.istio.io/nativeSidecar"], "true")
+
+    def test_node_drain_evicts_at_most_one_server_pod_at_a_time(self):
+        resources = render()
+
+        budget = resources.get("PodDisruptionBudget", SERVER)
+
+        self.assertEqual(set(budget["spec"]), {"maxUnavailable", "selector"})
+        self.assertEqual(budget["spec"]["maxUnavailable"], 1)
+        self.assertTrue(selects(budget["spec"]["selector"]["matchLabels"], pod_labels(resources, SERVER)))
+
+    def test_each_server_pod_keeps_its_segments_in_its_own_empty_folder(self):
+        resources = render()
+        folder = resources.values(SERVER)["STREAMING_SEGMENT_BASE_PATH"]
+
+        mount, volume = resources.mount(SERVER, folder)
+
+        self.assertFalse(mount.get("readOnly", False))
+        self.assertEqual(volume["emptyDir"], {})
+
+    def test_server_pods_share_one_read_write_many_claim_for_artwork_and_subtitles(self):
+        resources = render()
+        values = resources.values(SERVER)
+
+        mount, volume = resources.mount(SERVER, "/data")
+        claim = resources.get("PersistentVolumeClaim", volume["persistentVolumeClaim"]["claimName"])
+
+        self.assertEqual(values["IMAGE_STORAGE_PATH"], "/data/artwork")
+        self.assertEqual(values["SUBTITLE_STORAGE_PATH"], "/data/subtitles")
+        self.assertFalse(mount.get("readOnly", False))
+        self.assertFalse(volume["persistentVolumeClaim"].get("readOnly", False))
+        self.assertEqual(claim["spec"]["accessModes"], ["ReadWriteMany"])
+        self.assertEqual(claim["spec"]["resources"], {"requests": {"storage": "10Gi"}})
+        self.assertNotIn("storageClassName", claim["spec"], "An empty class would turn off dynamic provisioning")
+
+    def test_shared_claim_uses_the_storage_class_and_size_from_values(self):
+        claim = render("--set", "sharedStorage.storageClassName=nfs-client",
+                       "--set", "sharedStorage.size=50Gi").get("PersistentVolumeClaim", "streamarr-data")
+
+        self.assertEqual(claim["spec"]["storageClassName"], "nfs-client")
+        self.assertEqual(claim["spec"]["resources"], {"requests": {"storage": "50Gi"}})
+
+    def test_every_server_pod_mounts_the_token_signing_key_from_one_secret_at_the_config_tree(self):
+        config_tree = application_settings()["spring"]["config"]["import"].removeprefix("optional:configtree:")
+        for settings, secret_name in (((), "streamarr-token-signing-key"),
+                                      (("--set", "tokenSigningKey.secretName=other-key"), "other-key")):
+            with self.subTest(secret=secret_name):
+                resources = render(*settings)
+
+                mount, volume = resources.mount(SERVER, config_tree.rstrip("/"))
+                secret = volume["secret"]
+                default_mode = secret.get("defaultMode", 0o644)
+
+                self.assertTrue(mount["readOnly"])
+                self.assertEqual(secret["secretName"], secret_name)
+                self.assertEqual([item["path"] for item in secret["items"]], ["AUTH_TOKEN_SIGNING_KEY"])
+                for item in secret["items"]:
+                    self.assertEqual(item.get("mode", default_mode) & 0o7, 0, "other users' access")
+
+    def test_server_reaches_postgresql_named_in_values_with_credentials_from_its_secret(self):
+        resources = render("--set", "postgresql.url=jdbc:postgresql://db.example:5432/streamarr",
+                           "--set", "postgresql.credentialsSecretName=db-credentials")
+
+        environment = resources.environment(SERVER)
+
+        self.assertEqual(environment["SPRING_DATASOURCE_URL"]["value"], "jdbc:postgresql://db.example:5432/streamarr")
+        for name, key in (("SPRING_DATASOURCE_USERNAME", "username"), ("SPRING_DATASOURCE_PASSWORD", "password")):
+            self.assertEqual(environment[name], {
+                "name": name, "valueFrom": {"secretKeyRef": {"name": "db-credentials", "key": key}},
+            })
+
+    def test_chart_refuses_to_render_without_a_postgresql_url(self):
+        result = subprocess.run(["helm", "template", "streamarr", str(CHART), "--set", "postgresql.url="],
+                                capture_output=True, text=True, timeout=60, check=False)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("postgresql.url", result.stderr)
+
+
+class WorkerSessionTests(unittest.TestCase):
+    def test_workers_resolve_every_server_pod_through_a_headless_service_before_it_is_ready(self):
+        resources = render()
+
+        service = resources.get("Service", WORKER_SESSIONS)
+
+        self.assertEqual(service["spec"]["clusterIP"], "None")
+        self.assertTrue(service["spec"]["publishNotReadyAddresses"])
+        self.assertTrue(selects(service["spec"]["selector"], pod_labels(resources, SERVER)))
+        self.assertEqual(service["spec"]["ports"], [
+            {"name": "worker-grpc", "appProtocol": "grpc", "port": 9090, "targetPort": "worker-grpc"},
+        ])
+        self.assertEqual(resources.values(WORKER)["TRANSCODE_WORKER_CONTROL_PLANE_HOST"], WORKER_SESSIONS)
+
+    def test_kubernetes_workers_delegate_transport_protection_to_the_mesh(self):
+        resources = render()
+        server, worker = resources.values(SERVER), resources.values(WORKER)
+        ports = {port["name"]: port["containerPort"] for port in resources.container(SERVER)["ports"]}
+
+        self.assertEqual(server["STREAMING_WORKER_SESSION_ADDRESS"], "0.0.0.0")
+        self.assertEqual(server["STREAMING_WORKER_SESSION_PORT"], "9090")
+        self.assertEqual(ports["worker-grpc"], 9090)
+        self.assertFalse([name for name in server if "TLS" in name or name.endswith("ENABLED")])
+        self.assertEqual(worker["TRANSCODE_WORKER_CONTROL_PLANE_PORT"], "9090")
+        self.assertFalse([name for name in worker if "TLS" in name or "PLAINTEXT" in name])
+
+    def test_worker_session_port_requires_strict_mutual_tls_and_the_worker_service_account(self):
+        resources = render()
+
+        authentication = resources.get("PeerAuthentication", WORKER_SESSIONS)
+        authorization = resources.get("AuthorizationPolicy", WORKER_SESSIONS)
+
+        self.assertEqual(authentication["spec"], {
+            "selector": {"matchLabels": {"app.kubernetes.io/name": SERVER}},
+            "portLevelMtls": {"9090": {"mode": "STRICT"}},
+        })
+        self.assertEqual(authorization["spec"], {
+            "selector": {"matchLabels": {"app.kubernetes.io/name": SERVER}},
+            "action": "DENY",
+            "rules": [{
+                "from": [{"source": {"notPrincipals": [f"cluster.local/ns/{NAMESPACE}/sa/{WORKER}"]}}],
+                "to": [{"operation": {"ports": ["9090"]}}],
+            }],
+        })
+        self.assertTrue(selects(authorization["spec"]["selector"]["matchLabels"], pod_labels(resources, SERVER)))
+
+    def test_worker_session_policy_names_the_worker_account_in_the_release_namespace(self):
+        authorization = render(namespace="media").get("AuthorizationPolicy", WORKER_SESSIONS)
+
+        self.assertEqual(authorization["spec"]["rules"][0]["from"][0]["source"]["notPrincipals"],
+                         ["cluster.local/ns/media/sa/" + WORKER])
+
+
+class WorkerTests(unittest.TestCase):
+    def test_worker_probes_its_actuator_groups_on_its_management_port(self):
+        resources = render()
+        container = resources.container(WORKER)
+
+        self.assertEqual(container["livenessProbe"]["httpGet"], {"path": "/actuator/health/liveness",
+                                                                  "port": "http-health"})
+        self.assertEqual(container["readinessProbe"]["httpGet"], {"path": "/actuator/health/readiness",
+                                                                   "port": "http-health"})
+        self.assertIn({"name": "http-health", "containerPort": 9091}, container["ports"])
+        self.assertEqual(resources.values(WORKER)["SERVER_PORT"], "9091")
+
+    def test_worker_sizes_its_jvm_processor_count_from_its_cpu_request(self):
+        environment = render().container(WORKER)["env"]
+        names = [variable["name"] for variable in environment]
+
+        self.assertLess(names.index("CPU_REQUEST"), names.index("JAVA_TOOL_OPTIONS"))
+        self.assertEqual(environment[names.index("CPU_REQUEST")]["valueFrom"],
+                         {"resourceFieldRef": {"resource": "requests.cpu", "divisor": "1"}})
+        self.assertEqual(environment[names.index("JAVA_TOOL_OPTIONS")]["value"],
+                         "-XX:ActiveProcessorCount=$(CPU_REQUEST)")
+
+    def test_worker_requests_at_least_two_cpus(self):
+        cpu = str(render().container(WORKER)["resources"]["requests"]["cpu"])
+
+        millicores = int(cpu[:-1]) if cpu.endswith("m") else round(float(cpu) * 1000)
+
+        self.assertGreaterEqual(millicores, 2000)
+
+    def test_each_worker_pod_claims_its_pod_uid_as_its_worker_id(self):
+        resources = render()
+
+        identity = resources.environment(WORKER)["TRANSCODE_WORKER_ID"]
+
+        self.assertEqual(identity, {"name": "TRANSCODE_WORKER_ID",
+                                    "valueFrom": {"fieldRef": {"fieldPath": "metadata.uid"}}})
+        self.assertEqual(resources.get("Deployment", WORKER)["spec"]["replicas"], 2)
+
+    def test_worker_runs_the_pinned_image_unless_values_name_another(self):
+        pin = (REPOSITORY / "worker-image.env").read_text().strip().partition("=")[2]
+        reference = "streamarr/streamarr-transcode-worker@sha256:" + "a" * 64
+
+        self.assertRegex(pin, r"@sha256:[0-9a-f]{64}$")
+        self.assertEqual(render().container(WORKER)["image"], pin)
+        self.assertEqual(render("--set", "worker.image=" + reference).container(WORKER)["image"], reference)
+
+
+class LibraryWatcherTests(unittest.TestCase):
+    def test_one_library_watcher_runs_the_image_from_values(self):
+        resources = render("--set", "libraryWatcher.image=example/watcher:1.2.3")
+
+        deployment = resources.get("Deployment", WATCHER)
+
+        self.assertEqual(deployment["spec"]["replicas"], 1)
+        self.assertEqual(resources.container(WATCHER)["image"], "example/watcher:1.2.3")
+        self.assertEqual(resources.pod(WATCHER)["serviceAccountName"], WATCHER)
+
+
+class SharedSettingsTests(unittest.TestCase):
+    def test_server_worker_and_watcher_mount_the_library_read_only_at_the_same_path(self):
+        resources = render("--set", "library.claimName=nas-media")
+
+        for name in (SERVER, WORKER, WATCHER):
+            with self.subTest(deployment=name):
+                mount, volume = resources.mount(name, "/media")
+
+                self.assertTrue(mount["readOnly"])
+                self.assertEqual(volume["persistentVolumeClaim"], {"claimName": "nas-media", "readOnly": True})
+
+    def test_server_and_workers_map_the_library_to_the_same_source_namespace(self):
+        resources = render()
+        server, worker = resources.values(SERVER), resources.values(WORKER)
+
+        self.assertEqual(server["STREAMING_REMOTE_SOURCE_ROOT"], "/media")
+        self.assertEqual(worker["TRANSCODE_WORKER_SOURCE_ROOT"], "/media")
+        self.assertEqual(server["STREAMING_REMOTE_SOURCE_NAMESPACE_ID"], worker["TRANSCODE_WORKER_SOURCE_NAMESPACE_ID"])
+
+    def test_every_workload_declares_resource_requests(self):
+        resources = render()
+
+        for name in (SERVER, WORKER, WATCHER):
+            with self.subTest(deployment=name):
+                self.assertTrue({"cpu", "memory"} <= resources.container(name)["resources"]["requests"].keys())
+
+    def test_every_workload_meets_the_restricted_pod_security_profile(self):
+        resources = render()
+
+        for name in (SERVER, WORKER, WATCHER):
+            with self.subTest(deployment=name):
+                context = resources.container(name)["securityContext"]
+
+                self.assertTrue(context["runAsNonRoot"])
+                self.assertFalse(context["allowPrivilegeEscalation"])
+                self.assertEqual(context["capabilities"], {"drop": ["ALL"]})
+                self.assertEqual(context["seccompProfile"], {"type": "RuntimeDefault"})
+
+    def test_every_workload_runs_under_its_own_service_account(self):
+        resources = render()
+
+        for name in (SERVER, WORKER, WATCHER):
+            with self.subTest(deployment=name):
+                self.assertEqual(resources.pod(name)["serviceAccountName"], name)
+                self.assertEqual(resources.get("ServiceAccount", name)["metadata"]["namespace"], NAMESPACE)
+
+    def test_every_workload_pins_an_explicit_image_tag(self):
+        resources = render()
+
+        for name in (SERVER, WORKER, WATCHER):
+            with self.subTest(deployment=name):
+                self.assertNotRegex(resources.container(name)["image"], r":latest(@|$)")
+
+    def test_every_official_process_keeps_its_image_utf8_locale(self):
+        resources = render()
+
+        for name in (SERVER, WORKER, WATCHER):
+            with self.subTest(deployment=name):
+                self.assertFalse({"LC_ALL", "LC_CTYPE", "LANG"} & resources.values(name).keys())
+
+    def test_namespace_injects_the_istio_sidecar_into_every_pod(self):
+        namespace = render().get("Namespace", NAMESPACE)
+
+        self.assertEqual(namespace["metadata"]["labels"]["istio-injection"], "enabled")
+
+    def test_uninstall_keeps_the_namespace_with_its_secrets_and_the_release_record(self):
+        namespace = render().get("Namespace", NAMESPACE)
+
+        self.assertEqual(namespace["metadata"]["annotations"], {"helm.sh/resource-policy": "keep"})
+
+    def test_server_runs_the_maven_version_unless_values_name_another_image(self):
+        version = ElementTree.parse(REPOSITORY / "pom.xml").getroot().findtext(
+            "maven:version", default="", namespaces={"maven": "http://maven.apache.org/POM/4.0.0"})
+        reference = "streamarr/streamarr-server:0.2.0@sha256:" + "d" * 64
+
+        self.assertTrue(version, "pom.xml declares no project version")
+        self.assertEqual(render().container(SERVER)["image"], "streamarr/streamarr-server:" + version)
+        self.assertEqual(render("--set", "server.image=" + reference).container(SERVER)["image"], reference)
+
+    def test_release_please_moves_the_chart_and_its_server_image_with_each_maven_version(self):
+        package = json.loads((REPOSITORY / "release-please-config.json").read_text())["packages"]["."]
+        marked = {
+            "Chart.yaml": [line for line in (CHART / "Chart.yaml").read_text().splitlines()
+                           if line.startswith(("version:", "appVersion:"))],
+            "values.yaml": [line for line in (CHART / "values.yaml").read_text().splitlines()
+                            if "streamarr/streamarr-server:" in line],
+        }
+
+        for file, lines in marked.items():
+            with self.subTest(file=file):
+                self.assertIn({"type": "generic", "path": "deploy/kubernetes/streamarr/" + file},
+                              package.get("extra-files", []))
+                self.assertTrue(lines)
+                for line in lines:
+                    self.assertIn("x-release-please-version", line)
+
+
+class NatsTests(unittest.TestCase):
+    def test_server_and_watcher_connect_to_the_nats_client_port(self):
+        resources = render()
+        service = resources.get("Service", "streamarr-nats")
+        port = next(port for port in service["spec"]["ports"] if port["name"] == "nats")
+
+        for name in (SERVER, WATCHER):
+            with self.subTest(deployment=name):
+                self.assertEqual(resources.values(name)["NATS_URL"], f"nats://streamarr-nats:{port['port']}")
+
+        self.assertEqual(port["appProtocol"], "tcp")
+
+    def test_nats_keeps_messages_in_jetstream_without_its_own_tls(self):
+        resources = render()
+
+        configuration = resources.get("ConfigMap", "streamarr-nats-config")["data"]["nats.conf"]
+
+        self.assertIn('"jetstream"', configuration)
+        self.assertNotIn('"tls"', configuration)
+        self.assertFalse([document for document in resources.documents
+                          if document["metadata"]["name"].startswith("streamarr-nats-box")])
+
+    def test_mesh_requires_mutual_tls_for_every_connection_to_nats(self):
+        resources = render()
+        nats_pods = resources.get("StatefulSet", "streamarr-nats")["spec"]["template"]["metadata"]["labels"]
+
+        authentication = resources.get("PeerAuthentication", "streamarr-nats")
+
+        self.assertEqual(authentication["spec"]["mtls"], {"mode": "STRICT"})
+        self.assertEqual(set(authentication["spec"]), {"selector", "mtls"})
+        self.assertTrue(selects(authentication["spec"]["selector"]["matchLabels"], nats_pods))
+
+    def test_mesh_admits_only_the_server_and_watcher_service_accounts_to_nats(self):
+        resources = render()
+        nats_pods = resources.get("StatefulSet", "streamarr-nats")["spec"]["template"]["metadata"]["labels"]
+
+        authorization = resources.get("AuthorizationPolicy", "streamarr-nats")
+
+        self.assertEqual(authorization["spec"]["action"], "ALLOW")
+        self.assertEqual(authorization["spec"]["rules"], [{"from": [{"source": {"principals": NATS_PRINCIPALS}}]}])
+        self.assertTrue(selects(authorization["spec"]["selector"]["matchLabels"], nats_pods))
+        for name in (SERVER, WORKER):
+            self.assertFalse(selects(authorization["spec"]["selector"]["matchLabels"], pod_labels(resources, name)))
+
+
+class GpuGuideTests(unittest.TestCase):
+    def test_gpu_patch_adds_a_gpu_and_the_nvenc_driver_capabilities_to_the_chart_worker(self):
+        patch = yaml.safe_load(guide_listing("kubernetes-nvidia-gpu"))
+        worker = patch["spec"]["template"]["spec"]["containers"][0]
+
+        self.assertEqual(patch["metadata"]["name"], WORKER)
+        self.assertEqual(worker["name"], render().container(WORKER)["name"])
+        self.assertEqual(worker["resources"]["limits"]["nvidia.com/gpu"], 1)
+        self.assertIn({"name": "NVIDIA_DRIVER_CAPABILITIES", "value": "compute,video,utility"}, worker["env"])
+
+
+def guide_listing(identifier):
+    lines = (REPOSITORY / "docs/distributed-transcoding.adoc").read_text().splitlines()
+    start = next(index for index, line in enumerate(lines) if line.startswith(f"[source#{identifier},")) + 2
+    if lines[start - 1] != "----":
+        raise AssertionError(f"Listing {identifier} does not open with ----")
+    return "\n".join(lines[start:lines.index("----", start)])
+
+
+if __name__ == "__main__":
+    unittest.main()

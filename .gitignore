@@ -65,3 +65,6 @@ src/test/resources/BigBuckBunny_320x180.mp4
 
 ### Python test artifacts ###
 __pycache__/
+
+### Helm chart dependencies ###
+deploy/kubernetes/streamarr/charts/

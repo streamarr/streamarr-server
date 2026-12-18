@@ -32,10 +32,12 @@
       "customType": "regex",
       "description": "Update the standalone worker image shared by tests and deployments",
       "managerFilePatterns": [
-        "/^worker-image\\.env$/"
+        "/^worker-image\\.env$/",
+        "/^deploy/kubernetes/streamarr/values\\.yaml$/"
       ],
       "matchStrings": [
-        "STREAMARR_WORKER_IMAGE=(?<depName>streamarr/streamarr-transcode-worker):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+        "STREAMARR_WORKER_IMAGE=(?<depName>streamarr/streamarr-transcode-worker):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})",
+        "image: (?<depName>streamarr/streamarr-transcode-worker):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "semver"

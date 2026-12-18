@@ -88,6 +88,25 @@ jobs:
             python3 .github/actions/protobuf-oneof-moves.py buf-base
           fi
 
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Install the deployment tests' YAML parser
+        run: python3 -m pip install --require-hashes --requirement deploy/kubernetes/test/requirements.txt
+
+      # PostgreSQL runs outside the chart, so every installation names it.
+      - name: Lint the Helm chart
+        run: |
+          helm dependency build deploy/kubernetes/streamarr
+          helm lint --strict deploy/kubernetes/streamarr --set postgresql.url=jdbc:postgresql://postgresql:5432/streamarr
+
       - name: Verify deployment image configuration
         run: python3 -m unittest discover -s deploy/kubernetes/test -p 'test_*.py'
 

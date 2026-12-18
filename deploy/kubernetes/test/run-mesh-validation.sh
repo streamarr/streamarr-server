@@ -6,6 +6,7 @@ worker_image=${STREAMARR_WORKER_IMAGE:?Set STREAMARR_WORKER_IMAGE to the verifie
 repository=$(cd "$(dirname "$0")/../../.." && pwd)
 kind_bin=${KIND_BIN:-kind}
 istioctl_bin=${ISTIOCTL_BIN:-istioctl}
+helm_bin=${HELM_BIN:-helm}
 runtime=$(mktemp -d "${TMPDIR:-/tmp}/streamarr-mesh.XXXXXX")
 cluster="streamarr-mesh-$$"
 fixture_image="streamarr-mesh-fixture:$$"
@@ -42,9 +43,13 @@ server_pod_ip() {
 }
 
 restart_server() {
+  local replaced
+  replaced=$(kubectl -n streamarr get pods -l app.kubernetes.io/name=streamarr-server -o name)
   # A fresh proxy receives the policy before accepting traffic.
   kubectl -n streamarr rollout restart deployment/streamarr-server >> "$runtime/apply.log"
   kubectl -n streamarr rollout status deployment/streamarr-server --timeout=120s
+  # The worker-session Service lists a stopping pod until the pod is gone.
+  kubectl -n streamarr wait --for=delete $replaced --timeout=120s
 }
 
 prepare_cluster() {
@@ -58,7 +63,10 @@ prepare_cluster() {
   "$istioctl_bin" install --set profile=minimal --set tag=1.31.0 \
     --set meshConfig.accessLogFile=/dev/stdout --skip-confirmation > "$runtime/istio-install.log" 2>&1
 
-  python3 deploy/kubernetes/render-deployment.py > "$runtime/deployment.yaml"
+  "$helm_bin" dependency build deploy/kubernetes/streamarr > "$runtime/helm.log" 2>&1
+  "$helm_bin" template streamarr deploy/kubernetes/streamarr --namespace streamarr \
+    --set postgresql.url=jdbc:postgresql://postgresql:5432/streamarr \
+    --set-string worker.image="$worker_image" > "$runtime/deployment.yaml"
   kubectl create --dry-run=client -f "$runtime/deployment.yaml" -o json \
     > "$runtime/deployment.json"
   python3 deploy/kubernetes/test/prepare-fixture.py "$repository" "$runtime" "$fixture_image"
@@ -70,9 +78,9 @@ verify_unprotected_connections() {
   kubectl apply -f "$runtime/bootstrap.json" > "$runtime/apply.log"
   kubectl -n streamarr rollout status deployment/streamarr-server --timeout=180s
   kubectl -n streamarr wait pod --all --for=condition=Ready --timeout=180s
-  client authorized-worker allowed streamarr-server | tee "$runtime/baseline-allowed.log"
-  client other-worker allowed streamarr-server | tee "$runtime/baseline-other-account.log"
-  client unmeshed-worker allowed streamarr-server | tee "$runtime/baseline-unmeshed-service.log"
+  client authorized-worker allowed streamarr-worker-sessions streamarr-server | tee "$runtime/baseline-allowed.log"
+  client other-worker allowed streamarr-worker-sessions streamarr-server | tee "$runtime/baseline-other-account.log"
+  client unmeshed-worker allowed streamarr-worker-sessions streamarr-server | tee "$runtime/baseline-unmeshed-service.log"
   server_ip=$(server_pod_ip)
   client unmeshed-worker allowed "$server_ip" | tee "$runtime/baseline-unmeshed-pod.log"
 }
@@ -82,24 +90,24 @@ verify_worker_policy() {
   restart_server
   server_ip=$(server_pod_ip)
 
-  client authorized-worker allowed streamarr-server | tee "$runtime/authorized.log"
-  client other-worker PERMISSION_DENIED streamarr-server | tee "$runtime/wrong-account.log"
-  client unmeshed-worker UNAVAILABLE streamarr-server | tee "$runtime/unmeshed-service.log"
+  client authorized-worker allowed streamarr-worker-sessions streamarr-server | tee "$runtime/authorized.log"
+  client other-worker PERMISSION_DENIED streamarr-worker-sessions | tee "$runtime/wrong-account.log"
+  client unmeshed-worker UNAVAILABLE streamarr-worker-sessions | tee "$runtime/unmeshed-service.log"
   # Direct Pod-IP traffic has no automatic mTLS. Prove the Service routes to this exact Pod.
-  client authorized-worker registered streamarr-server | tee "$runtime/authorized-pod.log"
+  client authorized-worker registered streamarr-worker-sessions | tee "$runtime/authorized-pod.log"
   test "$(server_pod_ip)" = "$server_ip"
   client unmeshed-worker UNAVAILABLE "$server_ip" | tee "$runtime/unmeshed.log"
-  client authorized-worker registered streamarr-server | tee "$runtime/authorized-pod-after-denial.log"
+  client authorized-worker registered streamarr-worker-sessions | tee "$runtime/authorized-pod-after-denial.log"
   test "$(server_pod_ip)" = "$server_ip"
   client unmeshed-worker http "$server_ip" | tee "$runtime/http-direct.log"
   client other-worker http streamarr-server | tee "$runtime/http-service.log"
-  client authorized-worker allowed streamarr-server | tee "$runtime/authorized-after-denials.log"
+  client authorized-worker allowed streamarr-worker-sessions streamarr-server | tee "$runtime/authorized-after-denials.log"
 }
 
 verify_existing_http_policy() {
   kubectl apply -f deploy/kubernetes/test/existing-api-policy.yaml >> "$runtime/apply.log"
   restart_server
-  client authorized-worker allowed streamarr-server | tee "$runtime/existing-api-allowed.log"
+  client authorized-worker allowed streamarr-worker-sessions streamarr-server | tee "$runtime/existing-api-allowed.log"
   client other-worker http-forbidden http://streamarr-server:8080/health \
     | tee "$runtime/existing-api-denied.log"
 }
@@ -109,7 +117,7 @@ verify_existing_mtls_policy() {
   kubectl apply -f deploy/kubernetes/test/existing-mtls-policy.yaml >> "$runtime/apply.log"
   restart_server
   server_ip=$(server_pod_ip)
-  client authorized-worker allowed streamarr-server | tee "$runtime/existing-mtls-allowed.log"
+  client authorized-worker allowed streamarr-worker-sessions streamarr-server | tee "$runtime/existing-mtls-allowed.log"
   client authorized-worker http streamarr-server | tee "$runtime/existing-mtls-http-control.log"
   test "$(server_pod_ip)" = "$server_ip"
   client unmeshed-worker tls-required "http://$server_ip:8080/health" | tee "$runtime/existing-mtls-denied.log"
@@ -149,12 +157,12 @@ verify_real_worker() {
   client authorized-worker worker-health mesh-worker-health | tee "$runtime/worker-health.log"
   client authorized-worker media streamarr-server | tee "$runtime/media.log"
   verify_uploaded_segment
-  client other-worker PERMISSION_DENIED streamarr-server | tee "$runtime/media-wrong-account.log"
-  client unmeshed-worker UNAVAILABLE streamarr-server | tee "$runtime/media-unmeshed-service.log"
-  client authorized-worker registered streamarr-server | tee "$runtime/media-pod-control.log"
+  client other-worker PERMISSION_DENIED streamarr-worker-sessions | tee "$runtime/media-wrong-account.log"
+  client unmeshed-worker UNAVAILABLE streamarr-worker-sessions | tee "$runtime/media-unmeshed-service.log"
+  client authorized-worker registered streamarr-worker-sessions | tee "$runtime/media-pod-control.log"
   test "$(server_pod_ip)" = "$server_ip"
   client unmeshed-worker UNAVAILABLE "$server_ip" | tee "$runtime/media-unmeshed-pod.log"
-  client authorized-worker registered streamarr-server | tee "$runtime/media-pod-after-denial.log"
+  client authorized-worker registered streamarr-worker-sessions | tee "$runtime/media-pod-after-denial.log"
   test "$(server_pod_ip)" = "$server_ip"
   echo "GREEN: real worker Actuator probes, media probe, and decoded HLS upload through Istio"
 }
