@@ -1,5 +1,6 @@
 package com.streamarr.server;
 
+import com.streamarr.server.config.observability.ComposeFile;
 import com.streamarr.server.support.AuthTestSupportConfig;
 import com.streamarr.server.support.HibernateWorkCounterConfiguration;
 import com.streamarr.server.support.PausedContextConnectionRelease;
@@ -45,7 +46,7 @@ public abstract class AbstractIntegrationTest {
 
   @ServiceConnection
   static PostgreSQLContainer postgres =
-      new PostgreSQLContainer("postgres:18-alpine")
+      new PostgreSQLContainer(ComposeFile.image("postgres"))
           .withDatabaseName("streamarr")
           .withUsername("test")
           .withPassword("test")
