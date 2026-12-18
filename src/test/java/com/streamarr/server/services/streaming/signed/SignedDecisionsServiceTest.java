@@ -154,7 +154,6 @@ class SignedDecisionsServiceTest {
                               .transcodeMode(TranscodeMode.FULL_TRANSCODE)
                               .video(
                                   SignedDecisions.Video.builder()
-                                      .codecFamily("h264")
                                       .encodeCodecProfile(Optional.empty())
                                       .encodeRange(VideoRange.SDR)
                                       .encodeBitDepth(8)

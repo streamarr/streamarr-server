@@ -82,7 +82,6 @@ final class StreamSessionDecisions {
 
   private static SignedDecisions.Video videoOf(TranscodeDecision decision) {
     return SignedDecisions.Video.builder()
-        .codecFamily(decision.videoCodecFamily())
         .encodeCodecProfile(decision.encodeCodecProfile())
         .encodeRange(decision.videoEncodeFormat().range())
         .encodeBitDepth(decision.videoEncodeFormat().bitDepth())

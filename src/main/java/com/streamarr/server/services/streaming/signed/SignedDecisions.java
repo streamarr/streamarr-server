@@ -79,10 +79,12 @@ public record SignedDecisions(
     }
   }
 
-  /** The video decision that every variant shares; the probe gives any assumed source matrix. */
+  /**
+   * The video decision that every variant shares. The encode profile gives an encode's codec
+   * family, and the probe gives a copy's codec family and any assumed source matrix.
+   */
   @Builder
   public record Video(
-      @JsonProperty("cf") @NonNull String codecFamily,
       @JsonProperty("cp") @NonNull Optional<EncodeCodecProfile> encodeCodecProfile,
       @JsonProperty("r") @NonNull VideoRange encodeRange,
       @JsonProperty("bd") int encodeBitDepth,
