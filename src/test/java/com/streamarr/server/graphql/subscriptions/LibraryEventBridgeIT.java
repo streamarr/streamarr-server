@@ -178,8 +178,9 @@ class LibraryEventBridgeIT {
 
   @Test
   @DisplayName(
-      "Should deliver the library's counts to another server instance when its counts change")
-  void shouldDeliverTheLibrarysCountsToAnotherServerInstanceWhenItsCountsChange() {
+      "Should deliver an item count notice to another server instance when a library's item"
+          + " count changes")
+  void shouldDeliverAnItemCountNoticeToAnotherServerInstanceWhenALibrarysItemCountChanges() {
     var libraryId = UUID.randomUUID();
     var counts =
         recording(receiving.getContentsBroadcasters().getItemCountChanges().register(libraryId));

@@ -29,8 +29,9 @@ class LibraryItemCountChangedPublisherTest {
       new LibraryItemCountChangedPublisher(events, scheduler, clock);
 
   @Test
-  @DisplayName("Should push the counts at once when the first item change of a library commits")
-  void shouldPushTheCountsAtOnceWhenTheFirstItemChangeOfALibraryCommits() {
+  @DisplayName(
+      "Should push an item count notice at once when the first item change of a library commits")
+  void shouldPushAnItemCountNoticeAtOnceWhenTheFirstItemChangeOfALibraryCommits() {
     var libraryId = UUID.randomUUID();
 
     publisher.onItemChanged(added(libraryId));
@@ -93,8 +94,10 @@ class LibraryItemCountChangedPublisherTest {
   }
 
   @Test
-  @DisplayName("Should push the counts of each library at once when two libraries change together")
-  void shouldPushTheCountsOfEachLibraryAtOnceWhenTwoLibrariesChangeTogether() {
+  @DisplayName(
+      "Should push an item count notice for each library at once when two libraries change"
+          + " together")
+  void shouldPushAnItemCountNoticeForEachLibraryAtOnceWhenTwoLibrariesChangeTogether() {
     var first = UUID.randomUUID();
     var second = UUID.randomUUID();
 

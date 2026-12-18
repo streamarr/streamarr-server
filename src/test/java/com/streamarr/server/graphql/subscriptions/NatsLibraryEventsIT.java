@@ -230,8 +230,10 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should publish a library's counts when they change outside a transaction")
-  void shouldPublishALibrarysCountsWhenTheyChangeOutsideATransaction() throws InterruptedException {
+  @DisplayName(
+      "Should publish an item count notice when the notice is pushed outside a transaction")
+  void shouldPublishAnItemCountNoticeWhenTheNoticeIsPushedOutsideATransaction()
+      throws InterruptedException {
     var published = publishedLibraryEvents();
     var libraryId = UUID.randomUUID();
 
