@@ -101,12 +101,9 @@ class ProbeSchedulingConfigurationTest {
         .commit();
     TransactionSynchronizationManager.bindResource(
         applicationDataSource, new ConnectionHolder(transactionConnection));
-    try (var connection =
-        builder
-            .overrides(overridesFactory(applicationDataSource))
-            .dataSource()
-            .orElseThrow()
-            .getConnection()) {
+    var overrides = builder.overrides(overridesFactory(applicationDataSource));
+    try (var _ = overrides.executorService().orElseThrow();
+        var connection = overrides.dataSource().orElseThrow().getConnection()) {
 
       assertThat(((ConnectionProxy) connection).getTargetConnection())
           .isSameAs(transactionConnection);
@@ -124,31 +121,42 @@ class ProbeSchedulingConfigurationTest {
   void shouldLeaveTheNameExecutorsAndBuilderToDbSchedulerWhenBuildingAScheduler(
       SchedulerBuilder builder) {
     var overrides = overrides(builder);
-
-    assertThat(overrides.schedulerName()).isEmpty();
-    assertThat(overrides.dueExecutor()).isEmpty();
-    assertThat(overrides.housekeeperExecutor()).isEmpty();
-    assertThat(overrides.builderCustomizer()).isEmpty();
+    try (var _ = overrides.executorService().orElseThrow()) {
+      assertThat(overrides.schedulerName()).isEmpty();
+      assertThat(overrides.dueExecutor()).isEmpty();
+      assertThat(overrides.housekeeperExecutor()).isEmpty();
+      assertThat(overrides.builderCustomizer()).isEmpty();
+    }
   }
 
   @ParameterizedTest
   @EnumSource(SchedulerBuilder.class)
-  @DisplayName(
-      "Should give the scheduler the probe task serializer and pick probes through the probe"
-          + " capacity customization when building a scheduler")
-  void shouldGiveTheSerializerAndProbeCapacityCustomizationWhenBuildingAScheduler(
+  @DisplayName("Should give the scheduler the probe task serializer when building a scheduler")
+  void shouldGiveTheSchedulerTheProbeTaskSerializerWhenBuildingAScheduler(
       SchedulerBuilder builder) {
     var serializer = configuration.probeTaskSerializer();
+    var overrides =
+        builder.overrides(
+            configuration.schedulerOverridesFactory(
+                serializer, new DriverManagerDataSource(), jdbcCustomization()));
+    try (var _ = overrides.executorService().orElseThrow()) {
+      assertThat(overrides.serializer()).containsSame(serializer);
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(SchedulerBuilder.class)
+  @DisplayName("Should claim through the probe capacity customization when building a scheduler")
+  void shouldClaimThroughTheProbeCapacityCustomizationWhenBuildingAScheduler(
+      SchedulerBuilder builder) {
     var customization = jdbcCustomization();
-    var factory =
-        configuration.schedulerOverridesFactory(
-            serializer, new DriverManagerDataSource(), customization);
-
-    var overrides = builder.overrides(factory);
-
-    assertThat(overrides.serializer()).containsSame(serializer);
-    assertThat(factory.getSerializer()).isSameAs(serializer);
-    assertThat(overrides.jdbcCustomization()).containsSame(customization);
+    var overrides =
+        builder.overrides(
+            configuration.schedulerOverridesFactory(
+                configuration.probeTaskSerializer(), new DriverManagerDataSource(), customization));
+    try (var _ = overrides.executorService().orElseThrow()) {
+      assertThat(overrides.jdbcCustomization()).containsSame(customization);
+    }
   }
 
   @Test
