@@ -59,9 +59,9 @@ jobs:
           tools="${RUNNER_TEMP}/tools"
           mkdir -p "${tools}"
           cd "${tools}"
-          curl -fsSLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
-          curl -fsSLo istioctl.tar.gz https://github.com/istio/istio/releases/download/1.31.0/istioctl-1.31.0-linux-amd64.tar.gz
-          curl -fsSLo helm.tar.gz https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz
+          curl --proto '=https' --tlsv1.2 -fsSLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          curl --proto '=https' --tlsv1.2 -fsSLo istioctl.tar.gz https://github.com/istio/istio/releases/download/1.31.0/istioctl-1.31.0-linux-amd64.tar.gz
+          curl --proto '=https' --tlsv1.2 -fsSLo helm.tar.gz https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz
           sha256sum --check --strict <<'EOF'
           aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind
           ef3f4368122c9008d344b7c824e563dae6fec9078eb2b90e87836063887d15a8  istioctl.tar.gz
