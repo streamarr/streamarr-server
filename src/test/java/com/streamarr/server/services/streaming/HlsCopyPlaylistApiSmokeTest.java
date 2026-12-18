@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.support.StreamPaths.resourceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
@@ -674,7 +675,7 @@ class HlsCopyPlaylistApiSmokeTest {
 
   // A segment request waits for its segment, so each response is bounded.
   private MockHttpServletResponse responseTo(String uri) throws Exception {
-    var request = get(URI.create("/api/stream/%s/%s".formatted(streamSessionId, uri)));
+    var request = get(URI.create(resourceOf(streamSessionId, uri)));
     return CompletableFuture.supplyAsync(
             () -> {
               try {

@@ -1,6 +1,7 @@
 package com.streamarr.server.controllers;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.support.StreamPaths.resourceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -369,8 +370,8 @@ class DirectPlaySourceIT extends AbstractIntegrationTest {
   private HttpRequest.Builder request(String resource) {
     return HttpRequest.newBuilder(
         URI.create(
-            "http://localhost:%d/api/stream/%s/%s?t=%s"
-                .formatted(port, streamSession.getSessionId(), resource, token)));
+            "http://localhost:%d%s?t=%s"
+                .formatted(port, resourceOf(streamSession.getSessionId(), resource), token)));
   }
 
   private HttpResponse<byte[]> send(HttpRequest.Builder request) throws Exception {

@@ -1,5 +1,7 @@
 package com.streamarr.server.controllers;
 
+import static com.streamarr.server.support.StreamPaths.resourceOf;
+
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -98,9 +100,9 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
 
   /** The stored segment's path and playback token, relative to the server's root. */
   String segmentPathAndQuery() {
-    return "/api/stream/%s/segment0.m4s?t=%s"
+    return "%s?t=%s"
         .formatted(
-            session.getSessionId(),
+            resourceOf(session.getSessionId(), "segment0.m4s"),
             authTestSupport.playbackBearer(identity, session.getSessionId()));
   }
 

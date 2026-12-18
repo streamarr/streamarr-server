@@ -52,7 +52,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 @RestController
-@RequestMapping("/api/stream")
+@RequestMapping("/api/stream/{sessionId}")
 @RequiredArgsConstructor
 @PlaybackTokenParameter
 public class StreamController {
@@ -68,11 +68,11 @@ public class StreamController {
       MediaType.parseMediaType("text/x-ssa;charset=UTF-8");
   // An application media type names a font when its subtype holds one of these words.
   private static final List<String> FONT_SUBTYPE_WORDS = List.of("font", "opentype");
-  private static final String SOURCE_PATH = "/{sessionId}/source.{extension}";
+  private static final String SOURCE_PATH = "/source.{extension}";
   private static final String MEDIA_SEGMENT_PATH_VARIABLE =
       "{segmentName:.+\\Q" + SegmentNames.MEDIA_SEGMENT_EXTENSION + "\\E}";
   // trackNumber is the track's number in the media file's subtitle extraction.
-  private static final String SUBTITLE_TRACK_PATH = "/{sessionId}/subtitles/{trackNumber}";
+  private static final String SUBTITLE_TRACK_PATH = "/subtitles/{trackNumber}";
 
   private final StreamingService streamingService;
   private final HlsPlaylistService playlistService;
@@ -83,7 +83,7 @@ public class StreamController {
   private final SubtitleSegments subtitleSegments;
   private final SubtitleLayerFiles subtitleLayerFiles;
 
-  @GetMapping("/{sessionId}/multivariant.m3u8")
+  @GetMapping("/multivariant.m3u8")
   @ApiResponse(responseCode = "200")
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   @ApiResponse(responseCode = "503", description = "Authorization unavailable", content = @Content)
@@ -98,7 +98,7 @@ public class StreamController {
     return ResponseEntity.ok().contentType(HLS_MEDIA_TYPE).body(playlist);
   }
 
-  @GetMapping("/{sessionId}/stream.m3u8")
+  @GetMapping("/stream.m3u8")
   @ApiResponse(responseCode = "200")
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   @ApiResponse(responseCode = "503", description = "Authorization unavailable", content = @Content)
@@ -115,7 +115,7 @@ public class StreamController {
     return ResponseEntity.ok().contentType(HLS_MEDIA_TYPE).body(playlist);
   }
 
-  @GetMapping("/{sessionId}/" + SegmentNames.INITIALIZATION_SEGMENT_NAME)
+  @GetMapping("/" + SegmentNames.INITIALIZATION_SEGMENT_NAME)
   @ApiResponse(
       responseCode = "200",
       content =
@@ -141,7 +141,7 @@ public class StreamController {
         sessionId, StreamSession.defaultVariant(), SegmentNames.INITIALIZATION_SEGMENT_NAME);
   }
 
-  @GetMapping("/{sessionId}/" + MEDIA_SEGMENT_PATH_VARIABLE)
+  @GetMapping("/" + MEDIA_SEGMENT_PATH_VARIABLE)
   @ApiResponse(responseCode = "400", description = "Invalid segment path", content = @Content)
   @ApiResponse(
       responseCode = "200",
@@ -169,7 +169,7 @@ public class StreamController {
     return serveSegment(sessionId, StreamSession.defaultVariant(), segmentName);
   }
 
-  @GetMapping("/{sessionId}/{variantLabel}/stream.m3u8")
+  @GetMapping("/{variantLabel}/stream.m3u8")
   @ApiResponse(responseCode = "200")
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   @ApiResponse(responseCode = "400", description = "Invalid segment path", content = @Content)
@@ -192,7 +192,7 @@ public class StreamController {
     return ResponseEntity.ok().contentType(HLS_MEDIA_TYPE).body(playlist);
   }
 
-  @GetMapping("/{sessionId}/{variantLabel}/" + SegmentNames.INITIALIZATION_SEGMENT_NAME)
+  @GetMapping("/{variantLabel}/" + SegmentNames.INITIALIZATION_SEGMENT_NAME)
   @ApiResponse(
       responseCode = "200",
       content =
@@ -228,7 +228,7 @@ public class StreamController {
         SegmentNames.storedSegmentName(variantLabel, SegmentNames.INITIALIZATION_SEGMENT_NAME));
   }
 
-  @GetMapping("/{sessionId}/{variantLabel}/" + MEDIA_SEGMENT_PATH_VARIABLE)
+  @GetMapping("/{variantLabel}/" + MEDIA_SEGMENT_PATH_VARIABLE)
   @ApiResponse(responseCode = "400", description = "Invalid segment path", content = @Content)
   @ApiResponse(responseCode = "503", description = "Segment unavailable", content = @Content)
   @ApiResponse(
@@ -265,7 +265,7 @@ public class StreamController {
         sessionId, variantLabel, SegmentNames.storedSegmentName(variantLabel, segmentName));
   }
 
-  @GetMapping("/{sessionId}/audio/{streamIndex}/stream.m3u8")
+  @GetMapping("/audio/{streamIndex}/stream.m3u8")
   @ApiResponse(responseCode = "200")
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   @ApiResponse(responseCode = "400", description = "Invalid segment path", content = @Content)
@@ -284,7 +284,7 @@ public class StreamController {
     return ResponseEntity.ok().contentType(HLS_MEDIA_TYPE).body(playlist);
   }
 
-  @GetMapping("/{sessionId}/audio/{streamIndex}/" + SegmentNames.INITIALIZATION_SEGMENT_NAME)
+  @GetMapping("/audio/{streamIndex}/" + SegmentNames.INITIALIZATION_SEGMENT_NAME)
   @ApiResponse(
       responseCode = "200",
       content =
@@ -306,7 +306,7 @@ public class StreamController {
     return serveAudioRendition(sessionId, streamIndex, SegmentNames.INITIALIZATION_SEGMENT_NAME);
   }
 
-  @GetMapping("/{sessionId}/audio/{streamIndex}/" + MEDIA_SEGMENT_PATH_VARIABLE)
+  @GetMapping("/audio/{streamIndex}/" + MEDIA_SEGMENT_PATH_VARIABLE)
   @ApiResponse(responseCode = "400", description = "Invalid segment path", content = @Content)
   @ApiResponse(responseCode = "503", description = "Segment unavailable", content = @Content)
   @ApiResponse(
@@ -433,7 +433,7 @@ public class StreamController {
    * original document (ADR 0112). {@code attachmentIndex} is the index of the font's attachment
    * stream.
    */
-  @GetMapping("/{sessionId}/fonts/{attachmentIndex:\\d+}")
+  @GetMapping("/fonts/{attachmentIndex:\\d+}")
   @ApiResponse(
       responseCode = "200",
       description =

@@ -2,6 +2,7 @@ package com.streamarr.server.controllers;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.support.StreamPaths.STREAM_SESSION;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -254,9 +255,9 @@ class HttpPlaybackRevocationIT extends AbstractIntegrationTest {
   private MockHttpServletRequestBuilder mediaRequest(String token) {
     var sessionId = streamSession.getSessionId();
     return switch (streamSession.getDelivery()) {
-      case HLS -> get("/api/stream/{id}/multivariant.m3u8", sessionId).param("t", token);
+      case HLS -> get(STREAM_SESSION + "/multivariant.m3u8", sessionId).param("t", token);
       case DIRECT_PLAY ->
-          get("/api/stream/{id}/source.mp4", sessionId)
+          get(STREAM_SESSION + "/source.mp4", sessionId)
               .param("t", token)
               .header("Range", "bytes=0-9");
     };

@@ -1,5 +1,6 @@
 package com.streamarr.server.controllers;
 
+import static com.streamarr.server.support.StreamPaths.STREAM_SESSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -86,7 +87,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var result =
         mockMvc
             .perform(
-                get("/api/stream/{id}/multivariant.m3u8", session.getSessionId())
+                get(STREAM_SESSION + "/multivariant.m3u8", session.getSessionId())
                     .param("t", playbackToken(session.getSessionId())))
             .andExpect(status().isOk())
             .andReturn();
@@ -105,7 +106,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     // playback tokens minutes-lived, so no minted URL can outlive a deploy — nothing to alias for.
     mockMvc
         .perform(
-            get("/api/stream/{id}/master.m3u8", session.getSessionId())
+            get(STREAM_SESSION + "/master.m3u8", session.getSessionId())
                 .param("t", playbackToken(session.getSessionId())))
         .andExpect(status().isNotFound());
   }
@@ -120,7 +121,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
 
     mockMvc
         .perform(
-            get("/api/stream/{id}/{resource}", session.getSessionId(), resource)
+            get(STREAM_SESSION + "/{resource}", session.getSessionId(), resource)
                 .param("t", playbackToken(session.getSessionId())))
         .andExpect(status().isNotFound());
 
@@ -135,7 +136,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
 
     mockMvc
         .perform(
-            get("/api/stream/{id}/source.mp4", session.getSessionId())
+            get(STREAM_SESSION + "/source.mp4", session.getSessionId())
                 .param("t", playbackToken(session.getSessionId()))
                 .header("Range", "bytes=0-9"))
         .andExpect(status().isNotFound());
@@ -147,7 +148,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var missingSessionId = UUID.randomUUID();
     mockMvc
         .perform(
-            get("/api/stream/{id}/multivariant.m3u8", missingSessionId)
+            get(STREAM_SESSION + "/multivariant.m3u8", missingSessionId)
                 .param("t", playbackToken(missingSessionId)))
         .andExpect(status().isNotFound());
   }
@@ -162,7 +163,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
 
     mockMvc
         .perform(
-            get("/api/stream/{id}/segment0.ts", session.getSessionId())
+            get(STREAM_SESSION + "/segment0.ts", session.getSessionId())
                 .param("t", playbackToken(session.getSessionId())))
         .andExpect(status().isNotFound());
   }
@@ -175,7 +176,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
 
     mockMvc
         .perform(
-            get("/api/stream/{id}/segment99.m4s", session.getSessionId())
+            get(STREAM_SESSION + "/segment99.m4s", session.getSessionId())
                 .param("t", playbackToken(session.getSessionId())))
         .andExpect(status().isNotFound());
   }
@@ -192,14 +193,14 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var token = playbackToken(session.getSessionId());
 
     mockMvc
-        .perform(get("/api/stream/{id}/segment0.m4s", session.getSessionId()).param("t", token))
+        .perform(get(STREAM_SESSION + "/segment0.m4s", session.getSessionId()).param("t", token))
         .andExpect(status().isOk());
 
     streamingSessionCleanupListener.onLibraryRemoved(
         new LibraryRemovedEvent(UUID.randomUUID(), "/media", Set.of(session.getMediaFileId())));
 
     mockMvc
-        .perform(get("/api/stream/{id}/segment0.m4s", session.getSessionId()).param("t", token))
+        .perform(get(STREAM_SESSION + "/segment0.m4s", session.getSessionId()).param("t", token))
         .andExpect(status().isNotFound());
   }
 
@@ -213,7 +214,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
 
     mockMvc
         .perform(
-            get("/api/stream/{id}/segment0.m4s", session.getSessionId())
+            get(STREAM_SESSION + "/segment0.m4s", session.getSessionId())
                 .param("t", playbackToken(session.getSessionId())))
         .andExpect(status().isOk())
         .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "video/mp4"))
@@ -231,7 +232,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
 
     mockMvc
         .perform(
-            get("/api/stream/{id}/segment0.m4s", session.getSessionId())
+            get(STREAM_SESSION + "/segment0.m4s", session.getSessionId())
                 .param("t", playbackToken(session.getSessionId()))
                 .header(HttpHeaders.RANGE, "bytes=1-2"))
         .andExpect(status().isPartialContent())
@@ -246,7 +247,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     STUB_SERVICE.addSession(session);
 
     mockMvc
-        .perform(get("/api/stream/{id}/multivariant.m3u8", session.getSessionId()))
+        .perform(get(STREAM_SESSION + "/multivariant.m3u8", session.getSessionId()))
         .andExpect(status().isUnauthorized());
   }
 
@@ -258,7 +259,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
 
     // An empty ?t= is no credential at all — it must not reach the decoder as one.
     mockMvc
-        .perform(get("/api/stream/{id}/multivariant.m3u8", session.getSessionId()).param("t", ""))
+        .perform(get(STREAM_SESSION + "/multivariant.m3u8", session.getSessionId()).param("t", ""))
         .andExpect(status().isUnauthorized());
   }
 
@@ -273,7 +274,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     // A captured URL is worth exactly one stream session — never a different one.
     mockMvc
         .perform(
-            get("/api/stream/{id}/multivariant.m3u8", sessionB.getSessionId())
+            get(STREAM_SESSION + "/multivariant.m3u8", sessionB.getSessionId())
                 .param("t", playbackToken(sessionA.getSessionId())))
         .andExpect(status().isForbidden());
   }
@@ -290,7 +291,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     // ignore headers and cookies entirely or playback dies mid-movie.
     mockMvc
         .perform(
-            get("/api/stream/{id}/segment0.m4s", session.getSessionId())
+            get(STREAM_SESSION + "/segment0.m4s", session.getSessionId())
                 .param("t", playbackToken(session.getSessionId()))
                 .cookie(
                     new Cookie("streamarr_access", authTestSupport.expiredProfileBearer(identity))))
@@ -304,7 +305,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var sessionId = UUID.randomUUID();
     mockMvc
         .perform(
-            get("/api/stream/{id}/{segment}", sessionId, "..secret.m4s")
+            get(STREAM_SESSION + "/{segment}", sessionId, "..secret.m4s")
                 .param("t", playbackToken(sessionId)))
         .andExpect(status().isBadRequest());
   }
@@ -313,7 +314,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
   @DisplayName("Should return 400 when segment name contains backslash")
   void shouldReturn400WhenSegmentNameContainsBackslash() throws Exception {
     mockMvc
-        .perform(get("/api/stream/{id}/{segment}", UUID.randomUUID(), "evil\\name.m4s"))
+        .perform(get(STREAM_SESSION + "/{segment}", UUID.randomUUID(), "evil\\name.m4s"))
         .andExpect(status().isBadRequest());
   }
 
@@ -321,7 +322,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
   @DisplayName("Should return 400 when variant label contains parent directory traversal")
   void shouldReturn400WhenVariantLabelContainsParentDirectoryTraversal() throws Exception {
     mockMvc
-        .perform(get("/api/stream/{id}/{variant}/stream.m3u8", UUID.randomUUID(), ".."))
+        .perform(get(STREAM_SESSION + "/{variant}/stream.m3u8", UUID.randomUUID(), ".."))
         .andExpect(status().isBadRequest());
   }
 }
