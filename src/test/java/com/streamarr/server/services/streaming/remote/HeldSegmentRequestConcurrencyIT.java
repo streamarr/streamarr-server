@@ -605,6 +605,11 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
+    public Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
+      return delegate.takeRefusedEncodeStart(jobAttemptId);
+    }
+
+    @Override
     public boolean isHealthy() {
       return delegate.isHealthy();
     }

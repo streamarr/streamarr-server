@@ -24,6 +24,9 @@ final class VariantDeliveryState {
   private final Set<ExecutionTargetId> attemptedSinceProgress = new LinkedHashSet<>();
   // The targets eligible at replacement attempts since progress. One that joins later goes first.
   private final Set<ExecutionTargetId> knownSinceProgress = new HashSet<>();
+  // The workers that refused the job attempts since the last one that no worker refused as full.
+  private final Set<ExecutionTargetId> refusedAsFull = new HashSet<>();
+  private UUID refusedAttemptId;
 
   void syncProgress(TranscodeHandle handle, IntPredicate frontierSegmentExists, Instant now) {
     followAttempt(handle, now);
@@ -59,6 +62,7 @@ final class VariantDeliveryState {
   private void forgetTargets() {
     attemptedSinceProgress.clear();
     knownSinceProgress.clear();
+    retryFullTargets();
   }
 
   boolean hasStalled(Duration stallThreshold, Duration startupThreshold, Instant now) {
@@ -118,6 +122,32 @@ final class VariantDeliveryState {
     attemptedSinceProgress.add(target);
   }
 
+  /**
+   * A worker that refused the job attempt as full keeps its try, and recovery skips it until a job
+   * attempt runs or fails otherwise, a stop makes room, or the next request starts (ADR 0089).
+   */
+  void observeRefusal(UUID attemptId, Optional<ExecutionTargetId> refusingWorker) {
+    if (refusingWorker.isPresent()) {
+      attemptedSinceProgress.remove(refusingWorker.get());
+      refusedAsFull.add(refusingWorker.get());
+      refusedAttemptId = attemptId;
+      return;
+    }
+
+    if (!attemptId.equals(refusedAttemptId)) {
+      retryFullTargets();
+    }
+  }
+
+  Set<ExecutionTargetId> fullTargets() {
+    return Set.copyOf(refusedAsFull);
+  }
+
+  void retryFullTargets() {
+    refusedAsFull.clear();
+    refusedAttemptId = null;
+  }
+
   boolean reopenForUntriedTarget(
       Set<ExecutionTargetId> eligibleNow, TranscodeHandle handle, Instant now) {
     if (nextTarget(eligibleNow, Set.of()).isEmpty()) {
@@ -128,6 +158,7 @@ final class VariantDeliveryState {
     // before it as progress and give every worker that already failed another try (ADR 0019).
     followAttempt(handle, now);
     lastProgressAt = now;
+    retryFullTargets();
     return true;
   }
 

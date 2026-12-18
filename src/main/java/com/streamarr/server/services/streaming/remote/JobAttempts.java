@@ -37,7 +37,10 @@ final class JobAttempts {
   // The labels of each stream session's variants whose hardware encoder failed (ADR 0044).
   private final Map<UUID, Set<String>> hardwareEncoderFailures = new ConcurrentHashMap<>();
   // Keyed by job attempt. Each entry lasts until its stream session is destroyed.
-  private final Map<UUID, RefusedCopyStart> refusedCopyStarts = new ConcurrentHashMap<>();
+  private final Map<UUID, RefusedStart> refusedCopyStarts = new ConcurrentHashMap<>();
+  // Keyed by job attempt. Each entry lasts until recovery takes it or its stream session is
+  // destroyed.
+  private final Map<UUID, RefusedStart> refusedEncodeStarts = new ConcurrentHashMap<>();
   private final Counter initializationSegmentMismatches;
   private final Counter encoderBackendMismatches;
   private final HeldSegmentRequests heldRequests;
@@ -175,7 +178,10 @@ final class JobAttempts {
       case JobFailure.Recovery.HARDWARE_ENCODER_FAILED -> markHardwareEncoderFailure(attempt);
       case JobFailure.Recovery.COPY_CAP_REACHED ->
           refusedCopyStarts.put(
-              attempt.id, new RefusedCopyStart(stream, attempt.route.executionTargetId()));
+              attempt.id, new RefusedStart(stream, attempt.route.executionTargetId()));
+      case JobFailure.Recovery.ENCODE_CAP_REACHED ->
+          refusedEncodeStarts.put(
+              attempt.id, new RefusedStart(stream, attempt.route.executionTargetId()));
       case JobFailure.Recovery.RETRY -> {
         // Nothing survives the attempt.
       }
@@ -199,15 +205,22 @@ final class JobAttempts {
   }
 
   Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId)).map(RefusedCopyStart::target);
+    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId)).map(RefusedStart::target);
   }
 
-  private record RefusedCopyStart(UUID streamSessionId, ExecutionTargetId target) {}
+  Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
+    return Optional.ofNullable(refusedEncodeStarts.remove(jobAttemptId)).map(RefusedStart::target);
+  }
+
+  private record RefusedStart(UUID streamSessionId, ExecutionTargetId target) {}
 
   void forgetFailures(UUID streamSessionId) {
     terminalFailures.remove(streamSessionId);
     hardwareEncoderFailures.remove(streamSessionId);
     refusedCopyStarts
+        .values()
+        .removeIf(refusal -> refusal.streamSessionId().equals(streamSessionId));
+    refusedEncodeStarts
         .values()
         .removeIf(refusal -> refusal.streamSessionId().equals(streamSessionId));
   }
@@ -216,6 +229,7 @@ final class JobAttempts {
     terminalFailures.clear();
     hardwareEncoderFailures.clear();
     refusedCopyStarts.clear();
+    refusedEncodeStarts.clear();
   }
 
   ReportedJobAttemptEnd endReportedJobAttempt(JobAttemptRoute route, UUID id) {

@@ -64,6 +64,11 @@ The server treats that refusal as any failed start: recovery starts a replacemen
 When the refusing worker runs another stream session's left variant that copies the video, the server first stops that left variant and starts the refused copy on that worker once more, since a left variant never keeps another stream session from playing.
 Only `COPY_CAP_REACHED` stops a left variant: a copy that fails to start for another reason, such as `STARTUP_FAILED`, leaves every left variant running (https://github.com/streamarr/streamarr-adr/blob/main/adr/0019-recoverable-jit-hls-segment-delivery.adoc[ADR 0019]).
 The worker's `streamarr.worker.copy_fullness` metric tells an autoscaler how full of copies it is.
+The worker also refuses an encode beyond its own maximum number of encodes with `ENCODE_CAP_REACHED`.
+Several server instances can send encodes to one worker, so only the worker counts them.
+The server treats that refusal as a memory refusal (https://github.com/streamarr/streamarr-adr/blob/main/adr/0089-variants-start-on-demand-and-the-variant-a-player-leaves-runs-until-the-switch-delivers.adoc[ADR 0089]): the job attempt does not count toward the variant's recovery, the refusing worker keeps its try, and recovery asks the next eligible worker.
+When every eligible worker refused as full, the server stops a left variant on a refusing worker and tries once more.
+Without a left variant to stop, the request fails, and the next request tries each refusing worker again.
 A stream session can therefore start on a worker while a library scan probes many files on the same worker.
 A playback probe can also use a free background unit, but a background probe never uses a playback probe unit.
 A playback probe therefore starts even while a scan uses every background unit.

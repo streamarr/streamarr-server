@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
+import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.attemptFailure;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.SegmentUploadRefusals.statusDetails;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
@@ -38,20 +39,28 @@ import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.BlockingSegmentStore;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
+import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.fixtures.WorkerProbeReporter;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.RecoveryResult;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -61,6 +70,9 @@ import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
+import com.streamarr.server.services.subtitle.SubtitleExtractionAttempt;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.DolbyVisionSampleEntry;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -81,6 +93,7 @@ import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadLimitReached;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
+import com.streamarr.transcode.v1.SubtitleExtractionFailure;
 import com.streamarr.transcode.v1.TranscodeWorkerServiceGrpc;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
@@ -101,6 +114,8 @@ import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Collections;
@@ -423,6 +438,197 @@ class WorkerSessionServerIT {
     private static <T> FutureTask<T> started(FutureTask<T> task) {
       Thread.startVirtualThread(task);
       return task;
+    }
+  }
+
+  // Each server instance runs its own worker sessions. The worker connects to every instance with
+  // the same worker id, and only the worker counts its capacity across them.
+  @Nested
+  @DisplayName("Server instances that share one worker")
+  class SharedWorker {
+
+    private static final Duration BOUND = Duration.ofSeconds(5);
+    private final WorkerSessionServer otherServer = new WorkerSessionServer(CONFIGURATION);
+    private final SimpleMeterRegistry otherMeters = new SimpleMeterRegistry();
+    private final WorkerSessions own = sessions();
+    private final WorkerSessions other =
+        WorkerSessions.builder()
+            .eventPublisher(new CapturingEventPublisher())
+            .configuration(CONFIGURATION)
+            .listener(otherServer)
+            .segmentStore(new FakeSegmentStore())
+            .meterRegistry(otherMeters)
+            .build();
+    @TempDir Path sourceRoot;
+    @TempDir Path subtitleRoot;
+
+    @BeforeEach
+    void startInstances() throws IOException {
+      own.start();
+      other.start();
+    }
+
+    @AfterEach
+    void closeInstances() {
+      own.close();
+      other.close();
+    }
+
+    @Test
+    @DisplayName(
+        "Should stop only its own job attempt when another server instance runs a job attempt of"
+            + " the same stream session on the same worker")
+    void shouldStopOnlyItsOwnJobAttemptWhenAnotherInstanceRunsOneOfTheSameStreamSession()
+        throws Exception {
+      var ownChannel = workerChannel(server.port());
+      var otherChannel = workerChannel(otherServer.port());
+      try (var ownWorker = LoopbackWorker.registrar(own).register(ownChannel);
+          var otherWorker = LoopbackWorker.registrar(other).register(otherChannel)) {
+        var ownJob = variantJob();
+        var otherJob =
+            ownJob.toBuilder()
+                .setJobId(toProto(UUID.randomUUID()))
+                .setJobAttemptId(toProto(UUID.randomUUID()))
+                .build();
+        dispatchTo(own, ownWorker, ownJob);
+        dispatchTo(other, otherWorker, otherJob);
+        var streamSessionId = fromProto(ownJob.getStreamSessionId());
+        var label = ownJob.getVariant().getVariantLabel();
+
+        assertThat(own.stopVariant(streamSessionId, label, fromProto(otherJob.getJobAttemptId())))
+            .isFalse();
+        own.stopStreamSession(streamSessionId);
+
+        assertThat(ownWorker.nextResponse().getStopVariant().getJobAttemptId())
+            .isEqualTo(ownJob.getJobAttemptId());
+        assertThat(other.isRunning(streamSessionId, label)).isTrue();
+        dispatchTo(other, otherWorker, variantJob());
+      } finally {
+        shutdown(ownChannel);
+        shutdown(otherChannel);
+      }
+    }
+
+    // The worker's next command shows that no other command, such as a stop, came before it.
+    private void dispatchTo(WorkerSessions sessions, LoopbackWorker worker, VariantJob job)
+        throws InterruptedException {
+      assertThat(sessions.dispatchTo(worker.target(), job, Optional.empty()))
+          .isInstanceOf(JobDispatch.Dispatched.class);
+      assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
+    }
+
+    @Test
+    @DisplayName(
+        "Should defer a probe and keep its unit free when the worker refuses it for lack of free"
+            + " capacity while another server instance's probe runs there")
+    void shouldDeferAProbeAndKeepItsUnitFreeWhenTheWorkerRefusesItWhileAnotherInstancesProbeRuns()
+        throws Exception {
+      try (var ownWorker = probeWorker(own, server.port());
+          var otherWorker = probeWorker(other, otherServer.port())) {
+        var running = dispatched(own.dispatchProbe(probeRequest()));
+        assertThat(ownWorker.nextResponse().hasStartProbe()).isTrue();
+        var refusedRequest = probeRequest();
+        var refused = dispatched(other.dispatchProbe(refusedRequest));
+        assertThat(otherWorker.nextResponse().getStartProbe().getRequest())
+            .isEqualTo(refusedRequest);
+
+        // The server answers the report after it counts the deferred probe.
+        otherWorker
+            .report(
+                ProbeAttemptResult.newBuilder()
+                    .setProbeAttemptId(refusedRequest.getProbeAttemptId())
+                    .setProbeVersion(refusedRequest.getProbeVersion())
+                    .setFailure(ProbeFailure.PROBE_FAILURE_NO_FREE_CAPACITY)
+                    .build())
+            .get(BOUND.toSeconds(), TimeUnit.SECONDS);
+
+        assertThat(refused.get(BOUND.toSeconds(), TimeUnit.SECONDS).getResult().getFailure())
+            .isEqualTo(ProbeFailure.PROBE_FAILURE_NO_FREE_CAPACITY);
+        assertThat(
+                otherMeters
+                    .get("streamarr.probes.deferred")
+                    .tag("reason", "no_free_capacity")
+                    .counter()
+                    .count())
+            .isOne();
+        var retried = probeRequest();
+        assertThat(other.dispatchProbe(retried)).isInstanceOf(ProbeDispatch.Dispatched.class);
+        assertThat(otherWorker.nextResponse().getStartProbe().getRequest()).isEqualTo(retried);
+        assertThat(running).isNotDone();
+      }
+    }
+
+    private static LoopbackProbeWorker probeWorker(WorkerSessions sessions, int port)
+        throws Exception {
+      return LoopbackProbeWorker.builder()
+          .sessions(sessions)
+          .port(port)
+          .probeVersion(1)
+          .availableSlots(1)
+          .backgroundProbeCapacity(1)
+          .subtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
+          .subtitleExtractionCapacity(1)
+          .build();
+    }
+
+    @Test
+    @DisplayName(
+        "Should end a subtitle extraction untaken and keep its unit free when the worker refuses it"
+            + " for lack of free capacity while another server instance's extraction runs there")
+    void shouldEndASubtitleExtractionUntakenWhenTheWorkerRefusesItWhileAnotherInstancesRuns()
+        throws Exception {
+      try (var ownWorker = probeWorker(own, server.port());
+          var otherWorker = probeWorker(other, otherServer.port());
+          var running = BoundedTask.start(() -> extractor(own).extract(subtitleAttempt()))) {
+        assertThat(ownWorker.nextResponse().hasStartSubtitleExtraction()).isTrue();
+        var refusedAttempt = subtitleAttempt();
+        try (var refused = BoundedTask.start(() -> extractor(other).extract(refusedAttempt))) {
+          assertThat(otherWorker.nextResponse().hasStartSubtitleExtraction()).isTrue();
+
+          otherWorker
+              .reportSubtitleExtraction(toProto(refusedAttempt.attemptId()))
+              .finish(
+                  attemptFailure(
+                      SubtitleExtractionFailure.SUBTITLE_EXTRACTION_FAILURE_NO_FREE_CAPACITY));
+
+          assertThat(refused.await(BOUND)).isEmpty();
+        }
+
+        assertThat(
+                other
+                    .subtitleExtractionCapacity(
+                        SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES)
+                    .freeUnits())
+            .isOne();
+        assertThat(running.isDone()).isFalse();
+      }
+    }
+
+    private RemoteSubtitleExtractor extractor(WorkerSessions sessions) {
+      return RemoteSubtitleExtractor.builder()
+          .sessions(sessions)
+          .sourceNamespaceId(SOURCE_NAMESPACE_ID)
+          .sourceRoot(sourceRoot)
+          .documentStore(
+              new SubtitleDocumentStore(
+                  new SubtitleProperties(subtitleRoot.toString(), Duration.ofHours(1)),
+                  new FakeServerSettingsRepository()))
+          .build();
+    }
+
+    private SubtitleExtractionAttempt subtitleAttempt() throws IOException {
+      var source = Files.createTempFile(sourceRoot, "film", ".mkv");
+      return SubtitleExtractionAttempt.builder()
+          .attemptId(UUID.randomUUID())
+          .mediaFileId(UUID.randomUUID())
+          .filepathUri(FilepathCodec.encode(source))
+          .inputs(
+              SubtitleExtractionInputs.builder()
+                  .snapshot(SubtitleExtractionFixture.SNAPSHOT)
+                  .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
+                  .tracks(List.of(SubtitleExtractionFixture.inFileTrack(3, 2).build()))
+                  .build())
+          .build();
     }
   }
 
@@ -1364,6 +1570,107 @@ class WorkerSessionServerIT {
         shutdown(libx264Channel);
         shutdown(nvencChannel);
       }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should send the replacement attempt to the next worker and keep the refusing worker's try"
+          + " when a worker refuses an encode at its maximum number of encodes")
+  void shouldSendTheReplacementAttemptToTheNextWorkerWhenAWorkerRefusesAnEncodeAtItsMaximum()
+      throws Exception {
+    var otherId = UUID.randomUUID();
+    try (var sessions = sessions()) {
+      sessions.start();
+      var firstChannel = workerChannel(server.port());
+      var secondChannel = plaintextChannelBuilder(server.port(), otherId).build();
+      try (var first = LoopbackWorker.registrar(sessions).register(firstChannel);
+          var second = LoopbackWorker.registrar(sessions).register(secondChannel, otherId, 8)) {
+        var recovery = new EncodeRecovery(sessions, List.of(first, second));
+        recovery.end(recovery.start(), JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+        var refused = recovery.replace();
+        recovery.end(refused, JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
+        var next = recovery.replace();
+        assertThat(next.worker()).isNotSameAs(refused.worker());
+        recovery.end(next, JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+
+        assertThat(recovery.replace().worker()).isSameAs(refused.worker());
+      } finally {
+        shutdown(firstChannel);
+        shutdown(secondChannel);
+      }
+    }
+  }
+
+  private record RunningJob(LoopbackWorker worker, VariantJob job) {}
+
+  // Recovers one encoded variant through the remote executor and finds the worker of each job.
+  private static final class EncodeRecovery {
+
+    private static final String VARIANT = StreamSession.defaultVariant();
+    private final WorkerSessions sessions;
+    private final List<LoopbackWorker> workers;
+    private final RemoteTranscodeExecutor executor;
+    private final ProducerLifecycleService lifecycle;
+    private final StreamSession session;
+
+    private EncodeRecovery(WorkerSessions sessions, List<LoopbackWorker> workers) {
+      this.sessions = sessions;
+      this.workers = workers;
+      executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
+      var runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
+      var decision = StreamSessionFixture.fullTranscodeDecision("h264");
+      var chosen =
+          new VariantEncoder(
+              executor.encoders(FREE_NOW).preferredFor(decision).orElseThrow(),
+              EncoderPreset.FASTER);
+      session =
+          StreamSessionFixture.defaultSessionBuilder()
+              .transcodeDecision(decision)
+              .variantEncoders(Map.of(VARIANT, chosen))
+              .build();
+      runtimeRegistry.save(session);
+      lifecycle =
+          StreamingRigFixture.streamingRigBuilder()
+              .transcodeExecutor(executor)
+              .segmentStore(new FakeSegmentStore())
+              .properties(StreamingProperties.builder().build())
+              .runtimeRegistry(runtimeRegistry)
+              .build()
+              .lifecycle();
+    }
+
+    private RunningJob start() throws InterruptedException {
+      lifecycle.startFirstListedVariant(session);
+      return running();
+    }
+
+    private RunningJob replace() throws InterruptedException {
+      var request =
+          earliestArrivingSegmentRequestBuilder()
+              .sessionId(session.getSessionId())
+              .segmentName("segment0.m4s")
+              .build();
+      assertThat(lifecycle.recoverResolved(request).result()).isEqualTo(RecoveryResult.WAITING);
+      return running();
+    }
+
+    // The end of a job attempt wakes the requests held on its variant once the server handled it.
+    private void end(RunningJob running, JobAttemptFailure failure) throws InterruptedException {
+      try (var wake = sessions.heldSegmentRequests().nextWake(session.getSessionId(), VARIANT)) {
+        running.worker().reportFailed(running.job(), failure);
+        assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
+      }
+    }
+
+    private RunningJob running() throws InterruptedException {
+      var target = executor.runningExecutionTarget(session.getSessionId(), VARIANT).orElseThrow();
+      var worker =
+          workers.stream().filter(each -> each.target().equals(target)).findFirst().orElseThrow();
+      var job = worker.nextJobs(1).getFirst();
+      assertThat(fromProto(job.getJobAttemptId()))
+          .isEqualTo(session.getVariantHandle(VARIANT).orElseThrow().attemptId());
+      return new RunningJob(worker, job);
     }
   }
 

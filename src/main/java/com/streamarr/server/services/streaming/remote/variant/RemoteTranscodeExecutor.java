@@ -115,6 +115,11 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
+  public Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
+    return sessions.takeRefusedEncodeStart(jobAttemptId);
+  }
+
+  @Override
   public boolean isHealthy() {
     return sessions.hasConnectedWorker(sourceNamespaceId);
   }

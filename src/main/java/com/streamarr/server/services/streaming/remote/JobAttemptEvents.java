@@ -82,7 +82,9 @@ final class JobAttemptEvents {
     switch (failure) {
       case JobFailure.Terminal terminal -> publishTerminalFailure(job, terminal);
       case JobFailure.Recovery.HARDWARE_ENCODER_FAILED -> publishHardwareEncoderFailedEvent(job);
-      case JobFailure.Recovery.RETRY, JobFailure.Recovery.COPY_CAP_REACHED -> {
+      case JobFailure.Recovery.RETRY,
+          JobFailure.Recovery.COPY_CAP_REACHED,
+          JobFailure.Recovery.ENCODE_CAP_REACHED -> {
         // The request that wakes handles recovery without an event.
       }
     }
