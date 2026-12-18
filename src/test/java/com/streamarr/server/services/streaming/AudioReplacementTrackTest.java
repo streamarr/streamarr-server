@@ -490,6 +490,63 @@ class AudioReplacementTrackTest {
     assertThat(creations.getLast().audioTrackPosition()).isEmpty();
   }
 
+  @Test
+  @DisplayName(
+      "Should refuse an audio switch when it names a replaced stream session while another switch"
+          + " starts")
+  void shouldRefuseAnAudioSwitchWhenItNamesAReplacedStreamSessionWhileAnotherSwitchStarts() {
+    var started = acceptedPlayback(playback.start(command));
+    var french = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+    storeTheFirstMediaSegmentOf(french);
+    var late = new AtomicReference<Outcome<PlaybackSessionSnapshot, AudioTrackSwitchRejection>>();
+    whileTheNextStreamSessionStarts =
+        () -> late.set(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    accepted(playback.switchAudioTrack(switchTo(french, ENGLISH).build()));
+
+    assertThat(rejectionOf(late.get()))
+        .isInstanceOfSatisfying(
+            AudioTrackSwitchRejection.StreamSessionReplaced.class,
+            refused ->
+                assertThat(streamIdOf(refused.playbackSession())).isEqualTo(streamIdOf(french)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse turning subtitles off when it names a replaced stream session while an audio"
+          + " switch starts")
+  void shouldRefuseTurningSubtitlesOffWhenItNamesAReplacedStreamSessionWhileAnAudioSwitchStarts() {
+    var started = acceptedPlayback(playback.start(command));
+    var french = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+    storeTheFirstMediaSegmentOf(french);
+    var subtitles =
+        new SubtitleTrackSwitcher(
+            playback,
+            new ReplacementSubtitleTracks(
+                (_, _) -> StreamSessionSubtitles.none(), new FakeMediaFileRepository()));
+    var late =
+        new AtomicReference<Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection>>();
+    whileTheNextStreamSessionStarts =
+        () ->
+            late.set(
+                subtitles.switchSubtitleTrack(
+                    SwitchPlaybackSubtitleTrackCommand.builder()
+                        .playbackSessionId(started.playbackSessionId())
+                        .streamSessionId(streamIdOf(started))
+                        .identity(command.identity())
+                        .subtitleTrackPosition(OptionalInt.empty())
+                        .position(VIEWER_POSITION)
+                        .build()));
+
+    accepted(playback.switchAudioTrack(switchTo(french, ENGLISH).build()));
+
+    assertThat(rejectionOf(late.get()))
+        .isInstanceOfSatisfying(
+            SubtitleTrackSwitchRejection.StreamSessionReplaced.class,
+            refused ->
+                assertThat(streamIdOf(refused.playbackSession())).isEqualTo(streamIdOf(french)));
+  }
+
   // An HLS stream session plays any audio track it lists, so no direct-play reason applies.
   @Test
   @DisplayName(
