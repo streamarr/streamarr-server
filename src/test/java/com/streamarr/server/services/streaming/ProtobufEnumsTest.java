@@ -6,16 +6,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.google.protobuf.ProtocolMessageEnum;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto;
 import com.streamarr.playback.v1.PlaybackDecisionProto;
+import com.streamarr.playback.v1.PlaybackSessionProto;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.CapabilityEntryDelivery;
 import com.streamarr.server.domain.streaming.ChromaSubsampling;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DolbyVisionEnhancementLayer;
+import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.Presence;
+import com.streamarr.server.domain.streaming.ProbeError;
+import com.streamarr.server.domain.streaming.SourceContainer;
+import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
+import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import java.util.Arrays;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -42,7 +49,18 @@ class ProtobufEnumsTest {
         new EnumPair<>(
             CapabilityEntryDelivery.class, PlaybackDecisionProto.CapabilityEntryDelivery.class),
         new EnumPair<>(DecisionReason.class, PlaybackDecisionProto.DecisionReason.class),
-        new EnumPair<>(PlaybackState.class, ActiveStreamsSnapshotProto.PlaybackState.class));
+        new EnumPair<>(PlaybackState.class, ActiveStreamsSnapshotProto.PlaybackState.class),
+        new EnumPair<>(VideoQuality.class, PlaybackSessionProto.VideoQuality.class),
+        new EnumPair<>(PlaybackFormatChange.class, PlaybackSessionProto.PlaybackFormatChange.class),
+        new EnumPair<>(SwitchedTrack.class, PlaybackSessionProto.SwitchedTrack.class),
+        new EnumPair<>(ImageSubtitleFormat.class, PlaybackSessionProto.ImageSubtitleFormat.class),
+        new EnumPair<>(
+            PlaybackFormatFailure.class, PlaybackSessionProto.PlaybackFormatFailure.class),
+        new EnumPair<>(ProbeError.class, PlaybackSessionProto.ProbeError.class),
+        new EnumPair<>(TranscodeMode.class, PlaybackSessionProto.TranscodeMode.class),
+        new EnumPair<>(SourceContainer.class, PlaybackSessionProto.SourceContainer.class),
+        new EnumPair<>(
+            OriginalDocumentFormat.class, PlaybackSessionProto.OriginalDocumentFormat.class));
   }
 
   @ParameterizedTest(name = "{0}")

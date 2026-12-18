@@ -1,0 +1,264 @@
+syntax = "proto3";
+
+package streamarr.playback.v1;
+
+import "google/protobuf/duration.proto";
+import "streamarr/identity/v1/passport.proto";
+import "streamarr/playback/v1/playback_decision.proto";
+
+option java_multiple_files = false;
+option java_outer_classname = "PlaybackSessionProto";
+option java_package = "com.streamarr.playback.v1";
+
+message PlaybackSessionChanged {
+  string server_instance_id = 1;
+  streamarr.identity.v1.Passport passport = 2;
+  string auth_session_id = 3;
+  string household_id = 4;
+  PlaybackSession playback_session = 5;
+  repeated ReplacementSubtitleTrack replacement_subtitle_tracks = 6;
+}
+
+message PlaybackSession {
+  string id = 1;
+  int32 format_attempt_count = 2;
+  int32 maximum_format_attempts = 3;
+  VideoQuality requested_choice = 4;
+  VideoQuality playback_choice = 5;
+  PlaybackFormatChange format_change = 6;
+  repeated VideoQuality offered_choices = 7;
+  repeated ImageSubtitleTrack image_subtitle_tracks = 8;
+  oneof current_format_attempt {
+    PendingFormatAttempt pending = 9;
+    StreamSession ready = 10;
+    FailedFormatAttempt failed = 11;
+  }
+  repeated PlaybackDecision decisions = 12;
+  SwitchedTrack track_switch_failure = 13;
+}
+
+enum VideoQuality {
+  VIDEO_QUALITY_UNSPECIFIED = 0;
+  VIDEO_QUALITY_AUTO = 1;
+  VIDEO_QUALITY_ORIGINAL = 2;
+  VIDEO_QUALITY_LOW_360P = 3;
+  VIDEO_QUALITY_MEDIUM_480P = 4;
+  VIDEO_QUALITY_HIGH_720P = 5;
+  VIDEO_QUALITY_FULL_HD_1080P = 6;
+  VIDEO_QUALITY_UHD_4K = 7;
+}
+
+enum PlaybackFormatChange {
+  PLAYBACK_FORMAT_CHANGE_UNSPECIFIED = 0;
+  PLAYBACK_FORMAT_CHANGE_COPY_FAILED = 1;
+  PLAYBACK_FORMAT_CHANGE_DIRECT_PLAY_FAILED = 2;
+  PLAYBACK_FORMAT_CHANGE_STARTED_WITH_ENCODE = 3;
+  PLAYBACK_FORMAT_CHANGE_DOLBY_VISION_STRIPPED = 4;
+  PLAYBACK_FORMAT_CHANGE_AUDIO_TRACK_SWITCHED = 5;
+  PLAYBACK_FORMAT_CHANGE_SUBTITLE_TRACK_SWITCHED = 6;
+  PLAYBACK_FORMAT_CHANGE_HDR_NOT_KEPT = 7;
+}
+
+enum SwitchedTrack {
+  SWITCHED_TRACK_UNSPECIFIED = 0;
+  SWITCHED_TRACK_AUDIO = 1;
+  SWITCHED_TRACK_SUBTITLE = 2;
+}
+
+message ImageSubtitleTrack {
+  int32 position = 1;
+  string name = 2;
+  ImageSubtitleFormat format = 3;
+  optional string language = 4;
+  bool forced = 5;
+  bool hearing_impaired = 6;
+}
+
+enum ImageSubtitleFormat {
+  IMAGE_SUBTITLE_FORMAT_UNSPECIFIED = 0;
+  IMAGE_SUBTITLE_FORMAT_PGS = 1;
+  IMAGE_SUBTITLE_FORMAT_VOBSUB = 2;
+  IMAGE_SUBTITLE_FORMAT_DVB = 3;
+}
+
+message PendingFormatAttempt {
+  string stream_session_id = 1;
+}
+
+message FailedFormatAttempt {
+  string stream_session_id = 1;
+  oneof reason {
+    OutputMismatch output_mismatch = 2;
+    InvalidSpecification invalid_specification = 3;
+    DolbyVisionConversionFailed dolby_vision_conversion_failed = 4;
+    FirstSegmentOpenedLate first_segment_opened_late = 5;
+    PlaybackFormatFailure fixed_format_failed = 6;
+    AttemptsExhausted attempts_exhausted = 7;
+    CreateStreamSessionRejection creation_rejected = 8;
+    StartupFailed startup_failed = 9;
+  }
+}
+
+message OutputMismatch {}
+
+message InvalidSpecification {}
+
+message DolbyVisionConversionFailed {}
+
+message FirstSegmentOpenedLate {}
+
+enum PlaybackFormatFailure {
+  PLAYBACK_FORMAT_FAILURE_UNSPECIFIED = 0;
+  PLAYBACK_FORMAT_FAILURE_UNSUPPORTED_FORMAT = 1;
+  PLAYBACK_FORMAT_FAILURE_DECODE_ERROR = 2;
+}
+
+message AttemptsExhausted {}
+
+message StartupFailed {}
+
+message CreateStreamSessionRejection {
+  oneof rejection {
+    TranscodeCapacityUnavailable transcode_capacity_unavailable = 1;
+    MediaFileNotFound media_file_not_found = 2;
+    NoEligibleVideoFormat no_eligible_video_format = 3;
+    ProbeNotReady probe_not_ready = 4;
+    ProbeError probe_failed = 5;
+    FrameRateUnknown frame_rate_unknown = 6;
+    InvalidPictureSize invalid_picture_size = 7;
+    NoMediaSegments no_media_segments = 8;
+    StartPositionOutOfRange start_position_out_of_range = 9;
+    StreamUrlTooLong stream_url_too_long = 10;
+  }
+}
+
+message TranscodeCapacityUnavailable {}
+
+message MediaFileNotFound {
+  string media_file_id = 1;
+}
+
+message NoEligibleVideoFormat {}
+
+message ProbeNotReady {}
+
+enum ProbeError {
+  PROBE_ERROR_UNSPECIFIED = 0;
+  PROBE_ERROR_INVALID_MEDIA = 1;
+  PROBE_ERROR_NO_VIDEO_STREAM = 2;
+  PROBE_ERROR_RESULT_TOO_LARGE = 3;
+}
+
+message FrameRateUnknown {}
+
+message InvalidPictureSize {}
+
+message NoMediaSegments {}
+
+message StartPositionOutOfRange {}
+
+message StreamUrlTooLong {}
+
+message StreamSession {
+  string id = 1;
+  string owner_profile_id = 2;
+  google.protobuf.Duration media_end = 3;
+  string signed_decisions = 4;
+  VideoRange video_range = 5;
+  google.protobuf.Duration start_position = 6;
+  repeated SubtitleTrack subtitle_tracks = 7;
+  repeated PgsDocument pgs_documents = 8;
+  repeated Font fonts = 9;
+  AudioSelection audio_selection = 10;
+  oneof delivery {
+    HlsDelivery hls = 11;
+    DirectPlayDelivery direct_play = 12;
+  }
+}
+
+message HlsDelivery {
+  TranscodeMode transcode_mode = 1;
+  repeated ReplacementAudioTrack replacement_audio_tracks = 2;
+  google.protobuf.Duration normal_end = 3;
+  SubtitleTrack starting_subtitle_rendition = 4;
+  optional int32 burned_in_subtitle_track_position = 5;
+}
+
+enum TranscodeMode {
+  TRANSCODE_MODE_UNSPECIFIED = 0;
+  TRANSCODE_MODE_REMUX = 1;
+  TRANSCODE_MODE_AUDIO_TRANSCODE = 2;
+  TRANSCODE_MODE_VIDEO_TRANSCODE = 3;
+  TRANSCODE_MODE_FULL_TRANSCODE = 4;
+}
+
+message ReplacementAudioTrack {
+  int32 position = 1;
+  string name = 2;
+  optional string language_tag = 3;
+  google.protobuf.Duration media_end = 4;
+}
+
+message DirectPlayDelivery {
+  SourceContainer source_container = 1;
+  optional int32 audio_track_position = 2;
+  repeated AudioTrack audio_tracks = 3;
+}
+
+enum SourceContainer {
+  SOURCE_CONTAINER_UNSPECIFIED = 0;
+  SOURCE_CONTAINER_MP4 = 1;
+  SOURCE_CONTAINER_MOV = 2;
+  SOURCE_CONTAINER_MATROSKA = 3;
+  SOURCE_CONTAINER_MPEG_TS = 4;
+  SOURCE_CONTAINER_MPEG_PS = 5;
+  SOURCE_CONTAINER_AVI = 6;
+  SOURCE_CONTAINER_ASF = 7;
+  SOURCE_CONTAINER_FLV = 8;
+}
+
+message AudioTrack {
+  optional string language = 1;
+  optional string title = 2;
+}
+
+message SubtitleTrack {
+  int32 number = 1;
+  int32 position = 2;
+  string name = 3;
+  optional string language = 4;
+  bool forced = 5;
+  OriginalDocumentFormat original_document = 6;
+}
+
+enum OriginalDocumentFormat {
+  ORIGINAL_DOCUMENT_FORMAT_UNSPECIFIED = 0;
+  ORIGINAL_DOCUMENT_FORMAT_SUBRIP = 1;
+  ORIGINAL_DOCUMENT_FORMAT_ASS = 2;
+  ORIGINAL_DOCUMENT_FORMAT_PGS = 3;
+}
+
+message PgsDocument {
+  int32 track_number = 1;
+  int32 position = 2;
+}
+
+message Font {
+  int32 stream_index = 1;
+  optional string file_name = 2;
+  optional string media_type = 3;
+}
+
+message AudioSelection {
+  int32 position = 1;
+  bool chosen_by_viewer = 2;
+  optional string rendition_name = 3;
+}
+
+message ReplacementSubtitleTrack {
+  int32 position = 1;
+  string name = 2;
+  optional string language = 3;
+  bool forced = 4;
+  bool preferred = 5;
+}
