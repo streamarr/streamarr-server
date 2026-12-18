@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -102,6 +103,15 @@ final class ComposeProject {
           .redirectErrorStream(true)
           .redirectOutput(file.toFile())
           .start();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** Writes the logs that the project's containers have written so far to the file. */
+  void saveLogs(Path file) {
+    try {
+      Files.writeString(file, run("logs", "--no-color", "--timestamps"));
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

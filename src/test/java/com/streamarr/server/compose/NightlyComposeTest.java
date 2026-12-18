@@ -109,6 +109,17 @@ class NightlyComposeTest {
   @AfterAll
   static void removeTheDeployment() {
     try {
+      // A startup failure before the log follower started would otherwise leave no compose.log.
+      if (compose != null && logs == null) {
+        compose.saveLogs(WORK.resolve("compose.log"));
+      }
+    } finally {
+      removeTheContainers();
+    }
+  }
+
+  private static void removeTheContainers() {
+    try {
       if (compose != null) {
         compose.down();
       }
