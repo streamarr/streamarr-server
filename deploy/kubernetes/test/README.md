@@ -32,17 +32,18 @@ image by digest. Kubernetes 1.36 is supported by this Istio release.
 
 Pass the worker image by a local tag. kind cannot load an image that has only a digest, and the
 worker Pod never pulls. Use a verified local image during draft validation. For the final cutover,
-pull the published digest from `worker-image.env` and tag that exact image:
+pull the published digest from `worker-image.env` and tag that exact image. The `&&` keeps an
+earlier run's tag out of the test when the pull or the tag fails:
 
 ```sh
 pin=$(sed -n 's/^STREAMARR_WORKER_IMAGE=//p' worker-image.env)
-docker pull "$pin"
-docker tag "$pin" streamarr-transcode-worker:mesh-test
-STREAMARR_WORKER_IMAGE=streamarr-transcode-worker:mesh-test \
-KIND_BIN=/absolute/temporary/path/kind \
-ISTIOCTL_BIN=/absolute/temporary/path/istioctl \
-HELM_BIN=/absolute/temporary/path/helm \
-bash deploy/kubernetes/test/run-mesh-validation.sh
+docker pull "$pin" &&
+  docker tag "$pin" streamarr-transcode-worker:mesh-test &&
+  STREAMARR_WORKER_IMAGE=streamarr-transcode-worker:mesh-test \
+  KIND_BIN=/absolute/temporary/path/kind \
+  ISTIOCTL_BIN=/absolute/temporary/path/istioctl \
+  HELM_BIN=/absolute/temporary/path/helm \
+  bash deploy/kubernetes/test/run-mesh-validation.sh
 ```
 
 The chart keeps the published digest. The harness renders the Helm chart with `helm template` and the supplied worker image.
