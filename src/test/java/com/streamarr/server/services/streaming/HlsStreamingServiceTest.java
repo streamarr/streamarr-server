@@ -7958,6 +7958,7 @@ class HlsStreamingServiceTest {
             .toList();
 
     assertThat(sessions)
+        .hasSize(9)
         .allSatisfy(
             session ->
                 assertThat(
