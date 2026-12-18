@@ -20,18 +20,34 @@ class WatchStateChangedEventTest {
     var itemId = UUID.randomUUID();
     var itemIds = new HashSet<>(Set.of(itemId));
 
-    var event = new WatchStateChangedEvent(UUID.randomUUID(), itemIds);
+    var event = defaultEventBuilder().itemIds(itemIds).build();
     itemIds.add(UUID.randomUUID());
 
     assertThat(event.itemIds()).containsExactly(itemId);
   }
 
   @Test
+  @DisplayName("Should refuse to build when the account id is missing")
+  void shouldRefuseToBuildWhenTheAccountIdIsMissing() {
+    var builder =
+        WatchStateChangedEvent.builder()
+            .profileId(UUID.randomUUID())
+            .itemIds(Set.of(UUID.randomUUID()));
+
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageStartingWith("accountId ");
+  }
+
+  @Test
   @DisplayName("Should refuse to build when the profile id is missing")
   void shouldRefuseToBuildWhenTheProfileIdIsMissing() {
-    var itemIds = Set.of(UUID.randomUUID());
+    var builder =
+        WatchStateChangedEvent.builder()
+            .accountId(UUID.randomUUID())
+            .itemIds(Set.of(UUID.randomUUID()));
 
-    assertThatThrownBy(() -> new WatchStateChangedEvent(null, itemIds))
+    assertThatThrownBy(builder::build)
         .isInstanceOf(NullPointerException.class)
         .hasMessageStartingWith("profileId ");
   }
@@ -39,10 +55,18 @@ class WatchStateChangedEventTest {
   @Test
   @DisplayName("Should refuse to build when the item ids are missing")
   void shouldRefuseToBuildWhenTheItemIdsAreMissing() {
-    var profileId = UUID.randomUUID();
+    var builder =
+        WatchStateChangedEvent.builder().accountId(UUID.randomUUID()).profileId(UUID.randomUUID());
 
-    assertThatThrownBy(() -> new WatchStateChangedEvent(profileId, null))
+    assertThatThrownBy(builder::build)
         .isInstanceOf(NullPointerException.class)
         .hasMessageStartingWith("itemIds ");
+  }
+
+  private static WatchStateChangedEvent.WatchStateChangedEventBuilder defaultEventBuilder() {
+    return WatchStateChangedEvent.builder()
+        .accountId(UUID.randomUUID())
+        .profileId(UUID.randomUUID())
+        .itemIds(Set.of(UUID.randomUUID()));
   }
 }

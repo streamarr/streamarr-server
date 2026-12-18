@@ -8,6 +8,7 @@ import com.streamarr.server.repositories.streaming.SaveWatchProgress;
 import com.streamarr.server.repositories.streaming.SessionProgressRepository;
 import com.streamarr.server.repositories.streaming.StreamSessionCompletion;
 import com.streamarr.server.repositories.streaming.WatchHistoryRepository;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
@@ -34,10 +35,12 @@ public class SessionProgressService {
 
   @Transactional
   public void reportStreamSessionTimeline(
-      UUID profileId, UUID sessionId, int positionSeconds, PlaybackState state) {
+      AuthenticatedIdentity identity, UUID sessionId, int positionSeconds, PlaybackState state) {
     if (positionSeconds < 0) {
       return;
     }
+
+    var profileId = identity.profileId();
 
     var session =
         runtimeRegistry
@@ -69,11 +72,11 @@ public class SessionProgressService {
             sessionId, session.getMediaFileId(), positionSeconds, percentComplete, durationSeconds);
 
     if (state == PlaybackState.STOPPED) {
-      handleStoppedPlayback(profileId, context);
+      handleStoppedPlayback(identity, context);
       return;
     }
 
-    persistProgress(profileId, context);
+    persistProgress(identity, context);
   }
 
   private record PlaybackContext(
@@ -83,31 +86,31 @@ public class SessionProgressService {
       double percentComplete,
       int durationSeconds) {}
 
-  private void handleStoppedPlayback(UUID profileId, PlaybackContext ctx) {
+  private void handleStoppedPlayback(AuthenticatedIdentity identity, PlaybackContext ctx) {
     var remainingSeconds = ctx.durationSeconds() - ctx.positionSeconds();
     var decision =
         evaluateStopDecision(ctx.percentComplete(), remainingSeconds, ctx.durationSeconds());
 
     switch (decision) {
-      case DISCARD -> discardProgress(profileId, ctx);
-      case MARK_WATCHED -> markSessionWatched(profileId, ctx);
-      case PERSIST -> persistProgress(profileId, ctx);
+      case DISCARD -> discardProgress(identity, ctx);
+      case MARK_WATCHED -> markSessionWatched(identity, ctx);
+      case PERSIST -> persistProgress(identity, ctx);
     }
   }
 
-  private void discardProgress(UUID profileId, PlaybackContext ctx) {
+  private void discardProgress(AuthenticatedIdentity identity, PlaybackContext ctx) {
     if (sessionProgressRepository.deleteBySessionId(ctx.sessionId()) == 0) {
       return;
     }
 
-    publishChange(profileId, ctx);
+    publishChange(identity, ctx);
   }
 
-  private void markSessionWatched(UUID profileId, PlaybackContext ctx) {
+  private void markSessionWatched(AuthenticatedIdentity identity, PlaybackContext ctx) {
     var itemId = findItemId(ctx.mediaFileId());
     // A completion names an item. Keep the position of a file without one instead.
     if (itemId.isEmpty()) {
-      persistProgress(profileId, ctx);
+      persistProgress(identity, ctx);
       return;
     }
 
@@ -117,7 +120,7 @@ public class SessionProgressService {
         watchHistoryRepository.saveStreamSessionCompletion(
             StreamSessionCompletion.builder()
                 .streamSessionId(ctx.sessionId())
-                .profileId(profileId)
+                .profileId(identity.profileId())
                 .collectableId(collectableId)
                 .durationSeconds(ctx.durationSeconds())
                 .build());
@@ -125,15 +128,15 @@ public class SessionProgressService {
       return;
     }
 
-    publishChange(profileId, collectableId);
+    publishChange(identity, collectableId);
   }
 
-  private void persistProgress(UUID profileId, PlaybackContext ctx) {
+  private void persistProgress(AuthenticatedIdentity identity, PlaybackContext ctx) {
     var changed =
         sessionProgressRepository.upsertProgress(
             SaveWatchProgress.builder()
                 .sessionId(ctx.sessionId())
-                .profileId(profileId)
+                .profileId(identity.profileId())
                 .mediaFileId(ctx.mediaFileId())
                 .positionSeconds(ctx.positionSeconds())
                 .percentComplete(ctx.percentComplete())
@@ -143,15 +146,20 @@ public class SessionProgressService {
       return;
     }
 
-    publishChange(profileId, ctx);
+    publishChange(identity, ctx);
   }
 
-  private void publishChange(UUID profileId, PlaybackContext ctx) {
-    findItemId(ctx.mediaFileId()).ifPresent(itemId -> publishChange(profileId, itemId));
+  private void publishChange(AuthenticatedIdentity identity, PlaybackContext ctx) {
+    findItemId(ctx.mediaFileId()).ifPresent(itemId -> publishChange(identity, itemId));
   }
 
-  private void publishChange(UUID profileId, UUID collectableId) {
-    eventPublisher.publishEvent(new WatchStateChangedEvent(profileId, Set.of(collectableId)));
+  private void publishChange(AuthenticatedIdentity identity, UUID collectableId) {
+    eventPublisher.publishEvent(
+        WatchStateChangedEvent.builder()
+            .accountId(identity.accountId())
+            .profileId(identity.profileId())
+            .itemIds(Set.of(collectableId))
+            .build());
   }
 
   private Optional<UUID> findItemId(UUID mediaFileId) {

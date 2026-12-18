@@ -270,6 +270,11 @@ public class AuthTestSupport {
     return AuthenticatedIdentity.fromJwt(jwtDecoder.decode(accountBearer(identity)));
   }
 
+  /** The identity a request bearing {@link #profileBearer} resolves to at the service boundary. */
+  public AuthenticatedIdentity profileIdentityOf(TestIdentity identity) {
+    return AuthenticatedIdentity.fromJwt(jwtDecoder.decode(profileBearer(identity)));
+  }
+
   /** Like {@link #identityOf}, but recently reauthenticated. */
   public AuthenticatedIdentity freshIdentityOf(TestIdentity identity) {
     return AuthenticatedIdentity.fromJwt(jwtDecoder.decode(freshAccountBearer(identity)));

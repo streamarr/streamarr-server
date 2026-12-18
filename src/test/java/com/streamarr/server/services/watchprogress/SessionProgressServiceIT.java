@@ -165,7 +165,8 @@ class SessionProgressServiceIT extends AbstractIntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    watchStatusService.markUnwatched(profileId, fixture.movie().getId());
+    watchStatusService.markUnwatched(
+        authTestSupport.profileIdentityOf(identity), fixture.movie().getId());
 
     entityManager.flush();
     entityManager.clear();

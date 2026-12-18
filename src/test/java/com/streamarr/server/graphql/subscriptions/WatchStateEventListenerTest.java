@@ -28,15 +28,20 @@ class WatchStateEventListenerTest {
   private final WatchStateEventListener listener = new WatchStateEventListener(broadcaster);
 
   @Test
-  @DisplayName("Should pass the change's items only to the operations of the change's Profile")
-  void shouldPassChangesItemsOnlyToOperationsOfChangesProfile() {
+  @DisplayName("Should deliver items only to the matching Profile when watch state changes")
+  void shouldDeliverItemsOnlyToTheMatchingProfileWhenWatchStateChanges() {
     var profileId = UUID.randomUUID();
     var otherProfileId = UUID.randomUUID();
     var itemIds = Set.of(UUID.randomUUID(), UUID.randomUUID());
     var received = subscribe(profileId);
     var otherReceived = subscribe(otherProfileId);
 
-    listener.onWatchStateChanged(new WatchStateChangedEvent(profileId, itemIds));
+    listener.onWatchStateChanged(
+        WatchStateChangedEvent.builder()
+            .accountId(UUID.randomUUID())
+            .profileId(profileId)
+            .itemIds(itemIds)
+            .build());
 
     assertThat(received).containsExactly(new WatchStateChange(itemIds));
     assertThat(otherReceived).isEmpty();

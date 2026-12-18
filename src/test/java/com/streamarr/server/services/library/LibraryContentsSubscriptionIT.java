@@ -64,6 +64,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Tag("IntegrationTest")
+@DisplayName("Library Contents Subscription Integration Tests")
 class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
 
   @LocalServerPort private int port;
@@ -232,7 +233,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     new ActiveSubscriptions(metrics).awaitCount("libraryItemUpdated", 1);
     Runnable change =
         watchStateChange
-            ? () -> watchStatus.markWatched(identity.profile().getId(), movie.getId())
+            ? () -> watchStatus.markWatched(auth.profileIdentityOf(identity), movie.getId())
             : () -> removeMissingMediaFiles(library);
 
     transactions.executeWithoutResult(

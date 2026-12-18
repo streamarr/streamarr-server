@@ -22,6 +22,7 @@ import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.watchprogress.WatchStatusService;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlHttpTestClient;
@@ -42,6 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -90,6 +92,8 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
   @Autowired private SeasonRepository seasonRepository;
   @Autowired private EpisodeRepository episodeRepository;
   @Autowired private RuntimeStreamSessionRegistry runtimeRegistry;
+  @Autowired private WatchStatusService watchStatusService;
+  @Autowired private TransactionTemplate transactionTemplate;
 
   private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
@@ -421,6 +425,26 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
         .containsOnlyKeys(adminMovie.getId().toString());
     assertThat(itemsById(nextChange(adminSubscriber)))
         .containsOnlyKeys(sentinel.getId().toString());
+  }
+
+  @Test
+  @DisplayName("Should deliver only the committed movie when a mark before it rolls back")
+  void shouldDeliverOnlyTheCommittedMovieWhenAMarkBeforeItRollsBack() {
+    var identity = createIdentity();
+    var rolledBack = createMovie();
+    var committed = createMovie();
+    var bearer = authTestSupport.profileBearer(identity);
+    var subscriber = subscribedSocket(bearer);
+
+    transactionTemplate.executeWithoutResult(
+        status -> {
+          watchStatusService.markWatched(
+              authTestSupport.profileIdentityOf(identity), rolledBack.getId());
+          status.setRollbackOnly();
+        });
+    markWatched(bearer, committed.getId());
+
+    assertThat(itemsById(nextChange(subscriber))).containsOnlyKeys(committed.getId().toString());
   }
 
   @Test

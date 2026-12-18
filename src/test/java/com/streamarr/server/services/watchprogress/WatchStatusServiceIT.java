@@ -78,7 +78,7 @@ class WatchStatusServiceIT extends AbstractIntegrationTest {
             createEpisode(seasonTwo, 1).getId(),
             createEpisode(seasonTwo, 2).getId());
 
-    watchStatusService.markWatched(profileId, series.getId());
+    watchStatusService.markWatched(authTestSupport.profileIdentityOf(identity), series.getId());
 
     var history = watchHistoryRepository.findByProfileIdAndCollectableIdIn(profileId, episodeIds);
     assertThat(history)
@@ -97,8 +97,10 @@ class WatchStatusServiceIT extends AbstractIntegrationTest {
 
     transactionTemplate.executeWithoutResult(
         _ -> {
-          watchStatusService.markWatched(profileId, series.getId());
-          watchStatusService.markWatched(profileId, series.getId());
+          watchStatusService.markWatched(
+              authTestSupport.profileIdentityOf(identity), series.getId());
+          watchStatusService.markWatched(
+              authTestSupport.profileIdentityOf(identity), series.getId());
         });
 
     assertThat(watchHistoryRepository.findByProfileIdAndCollectableIdIn(profileId, episodeIds))
@@ -168,7 +170,8 @@ class WatchStatusServiceIT extends AbstractIntegrationTest {
                   .percentComplete(25.0)
                   .durationSeconds(2400)
                   .build());
-          watchStatusService.markWatched(profileId, episode.getId());
+          watchStatusService.markWatched(
+              authTestSupport.profileIdentityOf(identity), episode.getId());
         });
 
     var progress = sessionProgressRepository.findBySessionId(sessionId).orElseThrow();
@@ -188,9 +191,9 @@ class WatchStatusServiceIT extends AbstractIntegrationTest {
     var mediaFileId = episode.getFiles().iterator().next().getId();
     sessionProgressRepository.saveAndFlush(
         progressBuilder(profileId, mediaFileId).positionSeconds(900).build());
-    watchStatusService.markWatched(profileId, series.getId());
+    watchStatusService.markWatched(authTestSupport.profileIdentityOf(identity), series.getId());
 
-    watchStatusService.markUnwatched(profileId, series.getId());
+    watchStatusService.markUnwatched(authTestSupport.profileIdentityOf(identity), series.getId());
 
     assertThat(
             watchHistoryRepository.findByProfileIdAndCollectableIdIn(

@@ -5186,6 +5186,17 @@ class StreamingResolverTest {
             """));
   }
 
+  @Test
+  @WithAccountContext
+  @DisplayName("Should refuse a timeline report when the caller has no selected Profile")
+  void shouldRefuseATimelineReportWhenTheCallerHasNoSelectedProfile() {
+    var sessionId = UUID.randomUUID().toString();
+
+    assertThatThrownBy(
+            () -> resolver.reportStreamSessionTimeline(sessionId, 300, PlaybackState.PLAYING))
+        .isInstanceOf(ProfileRequiredException.class);
+  }
+
   private static class StubStreamingService implements StreamingService {
 
     private StreamSession nextResult;
@@ -5319,7 +5330,7 @@ class StreamingResolverTest {
 
     @Override
     public void reportStreamSessionTimeline(
-        UUID profileId, UUID sessionId, int positionSeconds, PlaybackState state) {
+        AuthenticatedIdentity identity, UUID sessionId, int positionSeconds, PlaybackState state) {
       // no-op for test fake
     }
   }
@@ -5362,16 +5373,16 @@ class StreamingResolverTest {
 
     @Override
     public Outcome<BaseCollectable<?>, MarkWatchedRejection> markWatched(
-        UUID profileId, UUID itemId) {
-      lastMarkedProfileId = profileId;
+        AuthenticatedIdentity identity, UUID itemId) {
+      lastMarkedProfileId = identity.profileId();
       lastMarkedItemId = itemId;
       return markWatchedOutcome;
     }
 
     @Override
     public Outcome<BaseCollectable<?>, MarkUnwatchedRejection> markUnwatched(
-        UUID profileId, UUID itemId) {
-      lastMarkedProfileId = profileId;
+        AuthenticatedIdentity identity, UUID itemId) {
+      lastMarkedProfileId = identity.profileId();
       lastMarkedItemId = itemId;
       return markUnwatchedOutcome;
     }

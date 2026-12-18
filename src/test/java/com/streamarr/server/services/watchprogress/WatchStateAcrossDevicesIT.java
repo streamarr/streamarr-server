@@ -189,7 +189,10 @@ class WatchStateAcrossDevicesIT extends AbstractIntegrationTest {
 
   private void report(StreamSession session, int positionSeconds, PlaybackState state) {
     sessionProgressService.reportStreamSessionTimeline(
-        profileId, session.getSessionId(), positionSeconds, state);
+        authTestSupport.profileIdentityOf(identity),
+        session.getSessionId(),
+        positionSeconds,
+        state);
   }
 
   private HeldRowLock lockProgressRow(StreamSession session) throws SQLException {
