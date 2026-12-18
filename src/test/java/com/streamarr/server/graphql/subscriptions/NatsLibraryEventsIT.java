@@ -101,9 +101,9 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
 
   @BeforeEach
   void connectAnotherServerInstance() {
-    var nats = NatsServerContainer.shared();
-    otherInstance = new LibrarySubscriptionsInstance(nats.url(), libraryQueries);
-    otherProcess = nats.connect();
+    var natsServer = NatsServerContainer.shared();
+    otherInstance = new LibrarySubscriptionsInstance(natsServer.url(), libraryQueries);
+    otherProcess = natsServer.connect();
     awaitReceivingFrom(otherProcess, contentsBroadcasters);
     awaitReceivingFrom(otherProcess, otherInstance.getContentsBroadcasters());
   }
@@ -199,7 +199,7 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
     transactions.executeWithoutResult(_ -> events.publishEvent(bridged.event().apply(committed)));
 
     assertThat(receiptsThrough(published, bridged.message().apply(committed)))
-        .noneMatch(receipt -> rolledBack.namedIn(receipt));
+        .noneMatch(rolledBack::namedIn);
   }
 
   @Test
