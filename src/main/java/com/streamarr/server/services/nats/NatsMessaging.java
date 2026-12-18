@@ -62,7 +62,10 @@ public class NatsMessaging implements SmartLifecycle {
   @Override
   public void start() {
     var attempt = new Attempt();
-    current.set(attempt);
+    if (!current.compareAndSet(null, attempt)) {
+      return;
+    }
+
     // Without a limit, the client keeps reconnecting through an outage of any length. A publish
     // during the outage drops its message once the client's queue is full instead of waiting.
     var options =

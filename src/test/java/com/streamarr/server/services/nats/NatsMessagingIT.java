@@ -146,6 +146,29 @@ class NatsMessagingIT {
   }
 
   @Test
+  @DisplayName("Should leave no connection open when it stops after starting twice")
+  void shouldLeaveNoConnectionOpenWhenItStopsAfterStartingTwice() throws InterruptedException {
+    try (var nats = NatsServerContainer.dedicated()) {
+      nats.start();
+      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+      var received = receiving(messaging);
+      try (var otherProcess = nats.connect()) {
+        messaging.start();
+        awaitReceiving(otherProcess, received);
+        messaging.start();
+
+        messaging.stop();
+
+        await()
+            .atMost(BOUND)
+            .untilAsserted(() -> assertThat(nats.clientConnections().open()).isEqualTo(1));
+      } finally {
+        messaging.stop();
+      }
+    }
+  }
+
+  @Test
   @DisplayName(
       "Should return from each publish when NATS is unreachable and the outgoing queue is full")
   void shouldReturnFromEachPublishWhenNatsIsUnreachableAndTheOutgoingQueueIsFull()
