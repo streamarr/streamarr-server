@@ -29,8 +29,7 @@ public class NatsMessaging implements SmartLifecycle {
 
   private final String url;
   private final List<Receiver<?>> receivers = new ArrayList<>();
-  private final AtomicReference<Connection> connection = new AtomicReference<>();
-  private volatile boolean running;
+  private final AtomicReference<Attempt> current = new AtomicReference<>();
   private Connection subscribedConnection;
 
   public NatsMessaging(@NonNull NatsProperties properties) {
@@ -38,13 +37,13 @@ public class NatsMessaging implements SmartLifecycle {
   }
 
   public <T extends Message> void publish(@NonNull NatsSubject<T> subject, @NonNull T message) {
-    var current = connection.get();
-    if (current == null) {
+    var connected = Optional.ofNullable(current.get()).map(Attempt::connection);
+    if (connected.isEmpty()) {
       return;
     }
 
     try {
-      current.publish(subject.name(), message.toByteArray());
+      connected.get().publish(subject.name(), message.toByteArray());
     } catch (IllegalStateException e) {
       log.warn("Could not publish a message to {}.", subject, e);
     }
@@ -62,14 +61,11 @@ public class NatsMessaging implements SmartLifecycle {
 
   @Override
   public void start() {
-    running = true;
+    var attempt = new Attempt();
+    current.set(attempt);
     // Without a limit, the client keeps reconnecting through an outage of any length.
     var options =
-        new Options.Builder()
-            .server(url)
-            .maxReconnects(-1)
-            .connectionListener(this::onConnectionEvent)
-            .build();
+        new Options.Builder().server(url).maxReconnects(-1).connectionListener(attempt).build();
     try {
       Nats.connectAsynchronously(options, true);
     } catch (InterruptedException e) {
@@ -80,29 +76,15 @@ public class NatsMessaging implements SmartLifecycle {
 
   @Override
   public void stop() {
-    running = false;
-    close(connection.get());
+    var stopping = current.getAndSet(null);
+    if (stopping != null) {
+      close(stopping.connection());
+    }
   }
 
   @Override
   public boolean isRunning() {
-    return running;
-  }
-
-  // The client hands over its connection only through these events, the first of which may come
-  // after stop.
-  private void onConnectionEvent(Connection eventConnection, ConnectionListener.Events event) {
-    connection.set(eventConnection);
-    if (!running) {
-      close(eventConnection);
-      return;
-    }
-
-    log.info("NATS connection event: {}.", event);
-    if (event == ConnectionListener.Events.CONNECTED
-        || event == ConnectionListener.Events.RECONNECTED) {
-      openSubscriptions(eventConnection);
-    }
+    return current.get() != null;
   }
 
   // The client subscribes again by itself after a reconnect; a start after stop opens a new
@@ -125,6 +107,31 @@ public class NatsMessaging implements SmartLifecycle {
       closing.close();
     } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
+    }
+  }
+
+  // The client hands over a start's connection only through its listener, possibly after a stop or
+  // a later start; a connection whose start is no longer current closes.
+  private final class Attempt implements ConnectionListener {
+
+    private final AtomicReference<Connection> connection = new AtomicReference<>();
+
+    @Override
+    public void connectionEvent(Connection eventConnection, Events event) {
+      connection.set(eventConnection);
+      if (current.get() != this) {
+        close(eventConnection);
+        return;
+      }
+
+      log.info("NATS connection event: {}.", event);
+      if (event == Events.CONNECTED || event == Events.RECONNECTED) {
+        openSubscriptions(eventConnection);
+      }
+    }
+
+    private Connection connection() {
+      return connection.get();
     }
   }
 

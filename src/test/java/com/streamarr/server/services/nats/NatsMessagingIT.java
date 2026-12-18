@@ -116,6 +116,33 @@ class NatsMessagingIT {
   }
 
   @Test
+  @DisplayName("Should leave no connection open when it stops after restarting before connecting")
+  void shouldLeaveNoConnectionOpenWhenItStopsAfterRestartingBeforeConnecting()
+      throws InterruptedException {
+    try (var nats = NatsServerContainer.dedicated()) {
+      nats.start();
+      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+      var received = receiving(messaging);
+      try (var otherProcess = nats.connect()) {
+        messaging.start();
+        messaging.stop();
+        messaging.start();
+        awaitReceiving(otherProcess, received);
+        // The first start's connection reaches the server too; this one counts no other test's.
+        await().atMost(BOUND).until(() -> nats.clientConnections().everOpened() == 3);
+
+        messaging.stop();
+
+        await()
+            .atMost(BOUND)
+            .untilAsserted(() -> assertThat(nats.clientConnections().open()).isEqualTo(1));
+      } finally {
+        messaging.stop();
+      }
+    }
+  }
+
+  @Test
   @DisplayName("Should not fail the publisher when the NATS connection has closed")
   void shouldNotFailThePublisherWhenTheNatsConnectionHasClosed() throws InterruptedException {
     var nats = NatsServerContainer.shared();
