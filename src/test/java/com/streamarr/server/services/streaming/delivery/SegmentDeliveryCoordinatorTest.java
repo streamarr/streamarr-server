@@ -3047,6 +3047,28 @@ class SegmentDeliveryCoordinatorTest {
 
   @Test
   @DisplayName(
+      "Should stop another stream session's left variant and start an encode that the worker refused at its maximum when the player first requests the encode's initialization segment")
+  void
+      shouldStopAnotherStreamSessionsLeftVariantAndStartARefusedEncodeWhenThePlayerFirstRequestsTheEncodesInitializationSegment()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 2);
+    var switching = switchingLadderSession();
+    var refused = startedLadderSession();
+    var refusedId = refused.getSessionId();
+    assertThat(runningVariants(refused)).isEmpty();
+
+    var delivery = deliverAsync(refusedId, "480p", "480p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    assertThat(runningVariants(refused)).containsExactly("480p");
+    upload(refusedId, "480p/init.mp4", new byte[] {0x66});
+    assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    deliverSwitch(switching);
+  }
+
+  @Test
+  @DisplayName(
       "Should stop another stream session's left copy and start a refused copy on the worker that refused it when recovery has already tried that worker")
   void
       shouldStopAnotherStreamSessionsLeftCopyAndStartARefusedCopyOnTheWorkerThatRefusedItWhenRecoveryHasAlreadyTriedThatWorker()

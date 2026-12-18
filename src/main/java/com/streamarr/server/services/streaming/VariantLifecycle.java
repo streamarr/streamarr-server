@@ -433,7 +433,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   private Settled afterEveryWorkerRefusedAsFull(
       VariantMedia media, UUID attemptId, Pending pending) {
     var request = pending.request();
-    if (request.reclaim().mayAskForRoom() && request.makesRoomForReplacementAttempt()) {
+    if (request.reclaim().mayAskForRoom() && request.makesRoomForCopy(media.session())) {
       log.info(
           "No job slot is free on {} to replace the producer of session {} variant {}: looking for a variant to stop there",
           pending.fullTargets(),

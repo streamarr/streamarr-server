@@ -2405,6 +2405,36 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should keep another stream session's left variant when the worker that refused the"
+          + " replacement attempt at its maximum number of encodes can no longer run the variant")
+  void shouldKeepAnotherStreamSessionsLeftVariantWhenTheWorkerThatRefusedAsFullCanNoLongerRunIt() {
+    transcodeExecutor.setExecutionTargets(List.of(LIBX264_WORKER, ExecutionTargetId.LOCAL));
+    var switchingId = startedLadderSession().getSessionId();
+    lifecycle.completeVariantSwitch(
+        lifecycle.prepareRequestedVariant(switchingId, "480p", "480p/segment0.m4s"));
+    lifecycle.prepareRequestedVariant(switchingId, "1080p", "1080p/segment1.m4s");
+    assertThat(transcodeExecutor.runningExecutionTarget(switchingId, "480p"))
+        .contains(LIBX264_WORKER);
+    assertThat(transcodeExecutor.runningExecutionTarget(switchingId, "1080p"))
+        .contains(LIBX264_WORKER);
+    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
+    var id = startedEncodedSession(defaultProbeBuilder()).getSessionId();
+    var variant = StreamSession.defaultVariant();
+    transcodeExecutor.markDead(id);
+    transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
+    transcodeExecutor.limitEncodes(LIBX264_WORKER, 2);
+    var request = lifecycle.prepareRequestedVariant(id, variant, "segment1.m4s");
+    assertThat(recover(request)).isEqualTo(RecoveryResult.WAITING);
+    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
+
+    assertThat(recover(request)).isEqualTo(RecoveryResult.EXHAUSTED);
+
+    assertThat(transcodeExecutor.runningExecutionTarget(switchingId, "480p"))
+        .contains(LIBX264_WORKER);
+  }
+
+  @Test
   @DisplayName("Should retry a refused worker when a replacement stores new output during dispatch")
   void shouldRetryARefusedWorkerWhenAReplacementStoresNewOutputDuringDispatch() {
     transcodeExecutor =
