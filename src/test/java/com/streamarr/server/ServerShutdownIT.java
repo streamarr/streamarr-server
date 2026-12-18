@@ -105,9 +105,10 @@ class ServerShutdownIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should stop within ten seconds, with the grace periods of both schedulers overlapping, when"
-          + " an unanswering worker holds a probe and a keyframe packet scan")
-  void shouldStopWithinTenSecondsWhenAnUnansweringWorkerHoldsAProbeAndAKeyframePacketScan()
+      "Should stop within ten seconds with both schedulers' grace periods overlapping, release the"
+          + " cut-off work without a failure and run it at once after a restart, when an"
+          + " unanswering worker holds a probe and a keyframe packet scan")
+  void shouldStopWithinTenSecondsAndReleaseTheCutOffWorkWhenAnUnansweringWorkerHoldsIt()
       throws Exception {
     var held = heldWork();
     var server = startServer();
@@ -115,10 +116,13 @@ class ServerShutdownIT extends AbstractIntegrationTest {
         server
             .getEnvironment()
             .getRequiredProperty("db-scheduler.shutdown-max-wait", Duration.class);
-
+    ScheduledRow probeAtStop;
+    ScheduledRow scanAtStop;
     try (var worker = connectedWorker(server)) {
       requestHeldWork(server, held);
       awaitStartedProbeAndScan(worker, held);
+      probeAtStop = scheduledRow(PROBE_TABLE, held.probed());
+      scanAtStop = scheduledRow(KeyframeScanScheduledTasks.TABLE_NAME, held.scanned());
 
       var stopping = System.nanoTime();
       BoundedTask.runWithin(STOP_BOUND, server::close);
@@ -127,25 +131,6 @@ class ServerShutdownIT extends AbstractIntegrationTest {
       assertThat(stopped)
           .as("Both schedulers wait their grace period at once, not one after the other")
           .isLessThan(gracePeriod.multipliedBy(2));
-    }
-  }
-
-  @Test
-  @DisplayName(
-      "Should release the probe and the keyframe packet scan that a shutdown cut off without a"
-          + " failure, and run both at once when the server starts again")
-  void shouldReleaseTheCutOffWorkWithoutAFailureAndRunItAtOnceWhenTheServerStartsAgain()
-      throws Exception {
-    var held = heldWork();
-    var server = startServer();
-    ScheduledRow probeAtStop;
-    ScheduledRow scanAtStop;
-    try (var worker = connectedWorker(server)) {
-      requestHeldWork(server, held);
-      awaitStartedProbeAndScan(worker, held);
-      probeAtStop = scheduledRow(PROBE_TABLE, held.probed());
-      scanAtStop = scheduledRow(KeyframeScanScheduledTasks.TABLE_NAME, held.scanned());
-      BoundedTask.runWithin(STOP_BOUND, server::close);
     }
 
     assertThat(scheduledRow(PROBE_TABLE, held.probed()))
