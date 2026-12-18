@@ -1,7 +1,6 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto;
@@ -11,6 +10,7 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.nats.ServerInstance;
@@ -118,13 +118,8 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
               .formatted(STREAM_FIELDS));
       activeSubscriptions.awaitCount("activeStreamsChanged", 1);
       // The other instance publishes its snapshot again every interval until this one lists it.
-      await()
-          .atMost(BOUND)
-          .until(
-              () -> {
-                otherProcess.publish(SUBJECT, snapshot);
-                return listed(admin, playbackId).isPresent();
-              });
+      NatsTraffic.publishUntil(
+          otherProcess, SUBJECT, snapshot, () -> listed(admin, playbackId).isPresent());
 
       var started = nextChange(socket, playbackId).path("activeStream");
       var stream = listed(admin, playbackId).orElseThrow();
@@ -154,14 +149,12 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
     var probe = snapshotOf(UUID.randomUUID(), other);
 
     // NATS delivers one connection's messages in order, so the probe arrives after the snapshot.
-    await()
-        .atMost(BOUND)
-        .until(
-            () -> {
-              otherProcess.publish(SUBJECT, ownSnapshot);
-              otherProcess.publish(SUBJECT, probe);
-              return listed(admin, other.getPlaybackSessionId()).isPresent();
-            });
+    NatsTraffic.publishUntil(
+        () -> {
+          otherProcess.publish(SUBJECT, ownSnapshot);
+          otherProcess.publish(SUBJECT, probe);
+        },
+        () -> listed(admin, other.getPlaybackSessionId()).isPresent());
 
     assertThat(listed(admin, own.getPlaybackSessionId())).isEmpty();
   }
