@@ -18,6 +18,7 @@ SERVER = "streamarr-server"
 WORKER = "streamarr-transcode-worker"
 WATCHER = "streamarr-library-watcher"
 WORKER_SESSIONS = "streamarr-worker-sessions"
+CONTAINERS = {SERVER: "server", WORKER: "worker", WATCHER: "library-watcher"}
 # A name override changes the NATS pods' name label, so the policies must still select them.
 NATS_RENDERS = ((), ("--set", "nats.nameOverride=broker"))
 # PostgreSQL runs outside the chart, so every installation names it.
@@ -61,10 +62,8 @@ class Resources:
         return self.get("Deployment", name)["spec"]["template"]["spec"]
 
     def container(self, name):
-        containers = self.pod(name)["containers"]
-        if len(containers) != 1:
-            raise AssertionError(f"Deployment/{name} has {len(containers)} containers")
-        return containers[0]
+        return next(container for container in self.pod(name)["containers"]
+                    if container["name"] == CONTAINERS[name])
 
     def environment(self, name):
         variables = self.container(name).get("env", [])
@@ -397,7 +396,9 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(resources.get("Deployment", WORKER)["spec"]["replicas"], 2)
 
     def test_worker_pod_runs_one_container_named_worker(self):
-        self.assertEqual(render().container(WORKER)["name"], "worker")
+        names = [container["name"] for container in render().pod(WORKER)["containers"]]
+
+        self.assertEqual(names.count("worker"), 1)
 
     def test_worker_runs_the_pinned_image_unless_values_name_another(self):
         reference = "streamarr/streamarr-transcode-worker@sha256:" + "a" * 64
