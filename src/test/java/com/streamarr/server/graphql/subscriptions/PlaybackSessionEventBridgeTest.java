@@ -7,12 +7,8 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlayback
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
-import com.streamarr.server.fakes.FakeMediaFileRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.util.Optional;
-import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -44,13 +40,5 @@ class PlaybackSessionEventBridgeTest {
                     "playbackSessionChanged")
                 .count())
         .isEqualTo(1);
-  }
-
-  private static final class UnavailableMediaFiles extends FakeMediaFileRepository {
-
-    @Override
-    public Optional<MediaFile> findById(UUID id) {
-      throw new IllegalStateException("The database is unavailable");
-    }
   }
 }
