@@ -117,16 +117,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
 
   @AfterEach
   void releaseResources() throws InterruptedException {
-    openPlaybacks.forEach(
-        id ->
-            http.execute(
-                auth.profileBearer(viewer),
-                """
-                mutation {
-                  destroyPlaybackSession(input: {playbackSessionId: "%s"}) { playbackSessionId }
-                }
-                """
-                    .formatted(id)));
+    openPlaybacks.forEach(this::destroyPlayback);
     sockets.forEach(GraphQlTransportWsTestClient::close);
     otherProcess.close();
     http.close();
@@ -213,11 +204,13 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the change that another server instance publishes when the owner follows a"
-          + " playback session that this server instance holds")
-  void shouldDeliverThePublishedChangeWhenTheOwnerFollowsAPlaybackSessionHeldHere() {
-    var playbackSessionId = UUID.fromString(startPlayback(savedMovieFile()));
+      "Should deliver the change that another server instance publishes when this server instance"
+          + " stops holding the playback session that the owner follows")
+  void shouldDeliverThePublishedChangeWhenThisInstanceStopsHoldingThePlaybackSession() {
+    var playbackId = startPlayback(savedMovieFile());
+    var playbackSessionId = UUID.fromString(playbackId);
     var socket = follow(playbackSessionId, CHANGED);
+    destroyPlayback(playbackId);
 
     publishUntilDelivered(socket, CHANGED, messageOf(attempt(playbackSessionId, 7), owner));
 
@@ -468,6 +461,17 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     var playbackId = created.at("/data/createPlaybackSession/playbackSession/id").asString();
     openPlaybacks.add(playbackId);
     return playbackId;
+  }
+
+  private void destroyPlayback(String playbackId) {
+    http.execute(
+        auth.profileBearer(viewer),
+        """
+        mutation {
+          destroyPlaybackSession(input: {playbackSessionId: "%s"}) { playbackSessionId }
+        }
+        """
+            .formatted(playbackId));
   }
 
   private void fail(UUID streamSessionId) {
