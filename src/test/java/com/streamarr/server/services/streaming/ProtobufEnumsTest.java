@@ -101,8 +101,9 @@ class ProtobufEnumsTest {
   <E extends Enum<E>, P extends Enum<P> & ProtocolMessageEnum>
       void shouldRefuseAProtobufValueWhenThisServerInstanceDoesNotKnowIt(EnumPair<E, P> pair) {
     var unrecognized = Enum.valueOf(pair.protobuf(), "UNRECOGNIZED");
+    var java = pair.java();
 
-    assertThatThrownBy(() -> ProtobufEnums.fromProtobuf(unrecognized, pair.java()))
+    assertThatThrownBy(() -> ProtobufEnums.fromProtobuf(unrecognized, java))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
