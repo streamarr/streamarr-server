@@ -88,9 +88,44 @@ stop_viewer() {
   nightly stop-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$client/viewers/$1"
 }
 
+check_viewer() {
+  nightly wait-played --viewer "$client/viewers/$1" --segments 3
+  echo "$1 requests: $(nightly check-viewer --viewer "$client/viewers/$1")"
+}
+
+# Prints the address of the server instance that served the viewer's latest stream request.
+holder() {
+  gateway_log > "$client/gateway.log"
+  nightly holder --log "$client/gateway.log" --ps "$(cat "$client/viewers/$1/ps")"
+}
+
 server_pod_at() {
   kubectl -n streamarr get pods -l app.kubernetes.io/name=streamarr-server \
     -o jsonpath='{range .items[*]}{.status.podIP} {.metadata.name}{"\n"}{end}' | awk -v ip="$1" '$1 == ip { print $2 }'
+}
+
+# Prints one line per FFmpeg process on the workers: the worker pod and the job attempt it runs.
+job_attempts() {
+  local pod
+  for pod in $(kubectl -n streamarr get pods -l app.kubernetes.io/name=streamarr-transcode-worker -o name); do
+    kubectl -n streamarr exec "$pod" -c worker -- sh -c 'for process in /proc/[0-9]*; do
+        case "$(tr "\0" " " < "$process/cmdline" 2> /dev/null)" in ffmpeg*)
+          tr "\0" "\n" < "$process/environ" | sed -n "s/^STREAMARR_JOB_ATTEMPT_ID=//p" ;;
+        esac
+      done' | sed "s|^|${pod#pod/} |"
+  done
+}
+
+wait_for_one_encode_per_viewer() {
+  local viewers=$1 deadline=$((SECONDS + 180))
+  while [[ $(job_attempts | tee "$runtime/job-attempts.txt" | wc -l) -ne $viewers ]]; do
+    if ((SECONDS > deadline)); then
+      echo "FAILED: $viewers viewers have these encodes after 180 s:" && cat "$runtime/job-attempts.txt"
+      return 1
+    fi
+    sleep 5
+  done
+  echo "Each of the $viewers viewers has one encode:" && cat "$runtime/job-attempts.txt"
 }
 
 nats_client() {
@@ -198,6 +233,101 @@ scenario_worker_has_no_nats_session() {
   passed "scenario 4: the worker ServiceAccount's client got no NATS session"
 }
 
+scenario_rolling_update() {
+  step "Scenario 2: playback continues through a rolling update with the same server image"
+  local replaced viewer
+  start_viewer rolling-1
+  start_viewer rolling-2
+  job_attempts > "$runtime/job-attempts-before-update.txt"
+  replaced=$(kubectl -n streamarr get pods -l app.kubernetes.io/name=streamarr-server -o name)
+  kubectl -n streamarr rollout restart deployment/streamarr-server > /dev/null
+  kubectl -n streamarr rollout status deployment/streamarr-server --timeout=900s
+  # shellcheck disable=SC2086 # One pod name per word.
+  kubectl -n streamarr wait --for=delete $replaced --timeout=180s
+  for viewer in rolling-1 rolling-2; do
+    check_viewer "$viewer"
+  done
+  wait_for_one_encode_per_viewer 2
+  if grep -qxF -f "$runtime/job-attempts-before-update.txt" "$runtime/job-attempts.txt"; then
+    echo "FAILED: a job attempt from before the update still runs" && return 1
+  fi
+  for viewer in rolling-1 rolling-2; do
+    stop_viewer "$viewer"
+  done
+  passed "scenario 2: playback continued and each viewer has one encode"
+}
+
+scenario_server_instance_fails() {
+  step "Scenarios 3 and 6: a server pod is deleted with no grace period while a worker encodes for it and another"
+  place_viewers_for_failure
+  local failed viewer attempt
+  failed=$(cat "$runtime/failure/holder")
+  echo "Deleting $(server_pod_at "$failed") at $failed"
+  kubectl -n streamarr delete pod "$(server_pod_at "$failed")" --grace-period=0 --force > /dev/null 2>&1
+  while read -r viewer <&3; do
+    check_viewer "$viewer"
+    if [[ $(holder "$viewer") == "$failed" ]]; then
+      echo "FAILED: $viewer still plays from $failed" && return 1
+    fi
+  done 3< "$runtime/failure/moved"
+  passed "scenario 3: another server instance started each moved stream session again"
+  job_attempts > "$runtime/job-attempts.txt"
+  while read -r viewer attempt <&3; do
+    check_viewer "$viewer"
+    if ! grep -q " $attempt\$" "$runtime/job-attempts.txt"; then
+      echo "FAILED: $viewer's job attempt $attempt ended" && return 1
+    fi
+    stop_viewer "$viewer"
+  done 3< "$runtime/failure/others"
+  passed "scenario 6: the job attempts for the other server instances continued"
+}
+
+# Starts viewers until one worker encodes for two server instances, and chooses one of them to fail.
+place_viewers_for_failure() {
+  local count before
+  mkdir -p "$runtime/failure"
+  : > "$runtime/failure/placements"
+  for count in 1 2 3 4 5; do
+    before=$(job_attempts)
+    start_viewer "failure-$count"
+    echo "failure-$count $(holder "failure-$count") $(job_attempts | grep -vxF -- "$before" || true)" \
+      | tee -a "$runtime/failure/placements"
+    nightly choose-failure --placements "$runtime/failure/placements" --folder "$runtime/failure"
+    if [[ -f "$runtime/failure/holder" ]]; then
+      return
+    fi
+  done
+  echo "FAILED: no worker encoded for two server instances" && return 1
+}
+
+scenario_controls_after_move() {
+  step "Scenario 5: the controls of a playback session that moved work"
+  local viewer
+  while read -r viewer; do
+    touch "$client/viewers/$viewer/stop"
+  done < "$runtime/failure/moved"
+  viewer=$(head -n 1 "$runtime/failure/moved")
+  nightly control-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$client/viewers/$viewer"
+  passed "scenario 5: the track switches, timeline reports and playback subscription worked, and playback stopped"
+}
+
+write_changing_film() {
+  docker exec "$node" sh -c "cat /var/local/streamarr/media/staging/changing-$1.mkv \
+    > '/var/local/streamarr/media/movies/Changing Film (2024)/Changing Film (2024).mkv'"
+}
+
+scenario_file_changes() {
+  step "Scenario 7: the library shows the final state of a file that changed several times"
+  write_changing_film 1
+  nightly wait-chapter --gateway "$gateway" --state "$client/state.json" --title "Changing Film" --chapter "Version 1"
+  write_changing_film 2
+  # Past the watcher's stabilization period, so the watcher reports each change.
+  sleep 6
+  write_changing_film 3
+  nightly wait-chapter --gateway "$gateway" --state "$client/state.json" --title "Changing Film" --chapter "Version 3"
+  passed "scenario 7: the library shows the file's final version"
+}
+
 cd "$repository"
 started=$SECONDS
 create_cluster
@@ -207,4 +337,8 @@ nightly bootstrap --gateway "$gateway" --state "$client/state.json"
 passed "setup: the cluster, the chart and the library are ready"
 scenario_one_instance_per_playback_session
 scenario_worker_has_no_nats_session
+scenario_rolling_update
+scenario_server_instance_fails
+scenario_controls_after_move
+scenario_file_changes
 echo "GREEN: the nightly Kubernetes suite passed in $SECONDS s"

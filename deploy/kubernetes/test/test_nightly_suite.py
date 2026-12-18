@@ -1,7 +1,10 @@
 """Check the nightly suite's readings of access logs, players' requests, playlists and NATS replies."""
 
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
 import socket
+import tempfile
 import threading
 import unittest
 
@@ -48,6 +51,19 @@ class AccessLogTests(unittest.TestCase):
             with self.subTest(lines=lines), self.assertRaisesRegex(Failure, "lacks"):
                 nightly_suite.same_upstream(nightly_suite.access_log_entries(lines), PS)
 
+    def test_holder_is_the_address_of_the_latest_successful_stream_request(self):
+        lines = [entry(stream(), upstream="10.0.0.2:8080"), entry(stream(), upstream="10.0.0.3:8080"),
+                 entry(stream(), upstream="10.0.0.4:8080", code=503), entry(f"/graphql?ps={PS}", "10.0.0.5:8080")]
+
+        self.assertEqual(nightly_suite.holder(nightly_suite.access_log_entries(lines), PS), "10.0.0.3")
+
+    def test_holder_fails_without_a_successful_stream_request(self):
+        lines = [entry(stream(), code=503), entry(stream(ps="another"))]
+
+        with self.assertRaisesRegex(Failure, "No stream request"):
+            nightly_suite.holder(nightly_suite.access_log_entries(lines), PS)
+
+
 class PlayerTests(unittest.TestCase):
     def test_only_connection_errors_and_empty_503s_are_allowed(self):
         self.assertEqual(nightly_suite.classify(Response(200, b"segment")), "ok")
@@ -58,7 +74,7 @@ class PlayerTests(unittest.TestCase):
     def test_an_empty_200_is_no_playback(self):
         self.assertEqual(nightly_suite.classify(Response(200, b"")), "unexpected")
 
-    def test_reads_the_variant_default_audio_rendition_and_segments_of_the_playlists(self):
+    def test_reads_the_variant_audio_renditions_and_segments_of_the_playlists(self):
         multivariant = "\n".join([
             "#EXTM3U",
             '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="French",DEFAULT=NO,URI="audio/2/stream.m3u8"',
@@ -68,8 +84,65 @@ class PlayerTests(unittest.TestCase):
                               "#EXTINF:6.0,", "segment1.m4s", "#EXT-X-ENDLIST"])
 
         self.assertEqual(nightly_suite.multivariant_entries(multivariant),
-                         {"video": "360p/stream.m3u8", "audio": "audio/1/stream.m3u8"})
+                         {"video": "360p/stream.m3u8", "audio": "audio/1/stream.m3u8",
+                          "audioNames": ["English", "French"]})
         self.assertEqual(nightly_suite.media_playlist_uris(playlist), ("init.mp4", ["segment0.m4s", "segment1.m4s"]))
+
+    def test_check_passes_when_initialization_segments_match_and_failures_are_allowed(self):
+        with SegmentServer({"/video-init": b"video", "/audio-init": b"audio"}) as server, \
+                tempfile.TemporaryDirectory() as folder:
+            viewer = played_viewer(folder, server.url, outcomes=["ok", "connection error", "empty 503", "ok"])
+
+            counts = viewer.check()
+
+        self.assertEqual(counts, {"ok": 4, "connection error": 1, "empty 503": 1})
+
+    def test_check_fails_when_an_initialization_segment_differs_by_one_byte(self):
+        with SegmentServer({"/video-init": b"videO", "/audio-init": b"audio"}) as server, \
+                tempfile.TemporaryDirectory() as folder:
+            viewer = played_viewer(folder, server.url, outcomes=["ok"])
+
+            with self.assertRaisesRegex(Failure, "video initialization segment differs"):
+                viewer.check()
+
+    def test_check_fails_on_another_failure_or_a_failed_player(self):
+        with SegmentServer({"/video-init": b"video", "/audio-init": b"audio"}) as server, \
+                tempfile.TemporaryDirectory() as folder:
+            viewer = played_viewer(folder, server.url, outcomes=["ok", "unexpected"])
+            with self.assertRaisesRegex(Failure, "answered 500"):
+                viewer.check()
+
+            (Path(folder) / "failure.txt").write_text("segment 3 failed for longer than 60 s")
+            with self.assertRaisesRegex(Failure, "player of .* failed"):
+                viewer.check()
+
+
+class FailurePlacementTests(unittest.TestCase):
+    def test_chooses_nothing_until_one_worker_encodes_for_two_server_instances(self):
+        placements = [["a", "10.0.0.2", "worker-1", "attempt-a"], ["b", "10.0.0.2", "worker-1", "attempt-b"],
+                      ["c", "10.0.0.3", "worker-2", "attempt-c"]]
+
+        self.assertIsNone(nightly_suite.choose_failure(placements))
+
+    def test_fails_one_server_instance_of_a_worker_that_encodes_for_two(self):
+        placements = [["a", "10.0.0.2", "worker-1", "attempt-a"], ["b", "10.0.0.3", "worker-2", "attempt-b"],
+                      ["c", "10.0.0.2", "worker-2", "attempt-c"]]
+
+        self.assertEqual(nightly_suite.choose_failure(placements),
+                         {"holder": "10.0.0.3", "moved": ["b"], "others": [("a", "attempt-a"), ("c", "attempt-c")]})
+
+    def test_rejects_a_viewer_without_exactly_one_new_job_attempt(self):
+        for line in ("a 10.0.0.2", "a 10.0.0.2 worker-1 attempt-a worker-2 attempt-b"):
+            with self.subTest(line=line), self.assertRaisesRegex(Failure, "one new job attempt"):
+                nightly_suite.read_placements([line])
+
+
+class LibraryTests(unittest.TestCase):
+    def test_first_chapter_of_the_first_media_file(self):
+        self.assertEqual(nightly_suite.first_chapter([{"chapters": [{"title": "Version 3"}]}]), "Version 3")
+        self.assertIsNone(nightly_suite.first_chapter([{"chapters": []}]))
+        self.assertIsNone(nightly_suite.first_chapter(None))
+
 
 class NatsSessionTests(unittest.TestCase):
     def test_reports_a_session_when_nats_answers_the_first_command(self):
@@ -85,6 +158,42 @@ class NatsSessionTests(unittest.TestCase):
 
         with self.assertRaisesRegex(Failure, "did not reach NATS"):
             nightly_suite.check_nats_session({"greeted": False, "session": False}, "denied")
+
+
+def played_viewer(folder, url, outcomes):
+    viewer = nightly_suite.Viewer(folder)
+    nightly_suite.write_json(viewer.folder / "viewer.json", {
+        "video": {"initialization": f"{url}/video-init"}, "audio": {"initialization": f"{url}/audio-init"}})
+    (viewer.folder / "video-initialization.mp4").write_bytes(b"video")
+    (viewer.folder / "audio-initialization.mp4").write_bytes(b"audio")
+    for number, outcome in enumerate(outcomes):
+        viewer.log(f"video segment {number}", outcome, 500 if outcome == "unexpected" else 200)
+    return viewer
+
+
+class SegmentServer:
+    def __init__(self, segments):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = segments[self.path]
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def __enter__(self):
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_):
+        self.server.shutdown()
+        self.server.server_close()
 
 
 class FakeNats:
