@@ -118,6 +118,28 @@ class ReleaseAtShutdownTest {
     assertThat(tasks.released()).isEmpty();
   }
 
+  @ParameterizedTest
+  @MethodSource("failuresAnInterruptCaused")
+  @DisplayName(
+      "Should hand the failure to the task when a failure that an interrupt caused ends the"
+          + " execution while its scheduler runs")
+  void
+      shouldHandTheFailureToTheTaskWhenAFailureThatAnInterruptCausedEndsTheExecutionWhileItsSchedulerRuns(
+          InterruptedFailure interrupted) {
+    var picked =
+        picked(
+            (_, _) -> {
+              if (interrupted.flagsTheThread()) {
+                Thread.currentThread().interrupt();
+              }
+
+              throw interrupted.failure();
+            });
+
+    assertThatThrownBy(() -> executeThroughTheRelease(picked)).isSameAs(interrupted.failure());
+    assertThat(tasks.released()).isEmpty();
+  }
+
   @Test
   @DisplayName(
       "Should complete the execution with the shutdown's interrupt cleared when the interrupt"
@@ -194,6 +216,25 @@ class ReleaseAtShutdownTest {
         Named.of("a channel read", new ClosedByInterruptException()));
   }
 
+  // An interrupt reaches the task either as a cause or as the thread's interrupt flag.
+  static Stream<Named<InterruptedFailure>> failuresAnInterruptCaused() {
+    return Stream.concat(
+        interruptCauses()
+            .map(
+                cause ->
+                    Named.of(
+                        cause.getName(),
+                        new InterruptedFailure(
+                            new IllegalStateException(
+                                "An interrupt ended a wait", cause.getPayload()),
+                            false))),
+        Stream.of(
+            Named.of(
+                "the thread's interrupt flag",
+                new InterruptedFailure(
+                    new IllegalStateException("An interrupt closed the connection"), true))));
+  }
+
   static Stream<Named<RuntimeException>> failuresTheShutdownDidNotCause() {
     return Stream.of(
         Named.of(
@@ -237,4 +278,6 @@ class ReleaseAtShutdownTest {
   }
 
   private record Picked(ExecutionHandler<Void> handler, Execution execution) {}
+
+  private record InterruptedFailure(RuntimeException failure, boolean flagsTheThread) {}
 }
