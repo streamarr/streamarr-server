@@ -3,6 +3,7 @@ package com.streamarr.server.services.library;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
@@ -21,6 +22,7 @@ import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.fixtures.LibraryFileSubject;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.RefusedInserts;
 import com.streamarr.server.fixtures.ReportingLibraryWatcher;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -32,6 +34,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -47,6 +50,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -59,6 +63,9 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
 
   private static final NatsServerContainer NATS = NatsServerContainer.dedicated();
   private static final String SUBTITLE_REQUESTS = "streamarr.subtitles.extraction_requests";
+  private static final Duration REFUSAL_BOUND = Duration.ofSeconds(10);
+  // JetStream delivers an unacknowledged message again once its 30-second ack wait ends.
+  private static final Duration REDELIVERY_BOUND = Duration.ofSeconds(60);
 
   @TempDir Path folder;
 
@@ -69,6 +76,7 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
   @Autowired private SchedulerClient schedulerClient;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private DSLContext dsl;
+  @Autowired private JdbcTemplate jdbc;
 
   private Library library;
   private ReportingLibraryWatcher watcher;
@@ -193,6 +201,25 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
     watcher.awaitHandled();
 
     assertThat(scheduledExtractionsOf(probed)).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should request the extraction when JetStream delivers a subtitle change again after the"
+          + " database recovers")
+  void shouldRequestTheExtractionWhenJetStreamDeliversASubtitleChangeAgainAfterTheDatabaseRecovers()
+      throws IOException {
+    var probed = probedMediaFile("Movie (2024).mkv");
+    var subtitleFile = Files.writeString(folder.resolve("Movie (2024).en.srt"), "1");
+    try (var refused = RefusedInserts.into(jdbc, SubtitleExtractionScheduledTasks.TABLE_NAME)) {
+      watcher.reportChanged(library.getId(), subtitleFile);
+      await().atMost(REFUSAL_BOUND).until(refused::wereAttempted);
+      assertThat(scheduledExtractionsOf(probed)).isZero();
+      assertThat(watcher.waitingMessages()).isOne();
+    }
+
+    await().atMost(REDELIVERY_BOUND).until(() -> scheduledExtractionsOf(probed) == 1);
+    watcher.awaitHandled();
   }
 
   @Test
