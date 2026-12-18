@@ -243,19 +243,26 @@ public class ProducerLifecycleService {
         });
   }
 
+  void registerHls(@NonNull StreamSession session) {
+    if (!tryRegister(session)) {
+      throw new IllegalStateException(
+          "Stream session " + session.getSessionId() + " is still registered or awaiting cleanup");
+    }
+  }
+
   // Refuses a stream ID until its earlier stream session's delivery cleanup has run, so no
   // lifecycle state of one registration reaches the next.
-  void registerHls(@NonNull StreamSession session) {
+  boolean tryRegister(@NonNull StreamSession session) {
     var id = session.getSessionId();
-    withSessionLock(
+    return withSessionLock(
         id,
         () -> {
           if (awaitingCleanup.contains(id) || runtimeRegistry.findById(id).isPresent()) {
-            throw new IllegalStateException(
-                "Stream session " + id + " is still registered or awaiting cleanup");
+            return false;
           }
 
           runtimeRegistry.save(session);
+          return true;
         });
   }
 
@@ -461,16 +468,32 @@ public class ProducerLifecycleService {
   public SegmentRequest prepareAudioRenditionRequest(
       @NonNull UUID sessionId, int streamIndex, @NonNull String segmentName) {
     var storedName = SegmentNames.storedAudioRenditionSegmentName(streamIndex, segmentName);
-    return withSessionLock(
+    return withSessionVariants(
         sessionId,
-        () ->
-            SegmentRequest.builder()
-                .sessionId(sessionId)
-                .variantLabel(requestedVariantOr(sessionId))
-                .segmentName(storedName)
-                .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
-                .arrival(requestArrivals.incrementAndGet())
-                .build());
+        lookup -> {
+          var request =
+              SegmentRequest.builder()
+                  .sessionId(sessionId)
+                  .variantLabel(requestedVariantOr(sessionId))
+                  .segmentName(storedName)
+                  .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
+                  .arrival(requestArrivals.incrementAndGet())
+                  .build();
+          startTheFirstProducer(request, lookup);
+          return request;
+        });
+  }
+
+  // A stream session that started again from its signed decisions has no producer until a segment
+  // request starts one, and a player with video buffered asks for audio first (ADR 0119).
+  private void startTheFirstProducer(SegmentRequest request, SessionVariantsLookup lookup) {
+    var withoutAProducer =
+        runtimeRegistry
+            .findById(request.sessionId())
+            .filter(session -> session.getVariantHandles().isEmpty());
+    if (withoutAProducer.isPresent()) {
+      tryStartVariantOnDemand(request, lookup);
+    }
   }
 
   // An audio rendition's request belongs to the variant the player requests now, keeping its

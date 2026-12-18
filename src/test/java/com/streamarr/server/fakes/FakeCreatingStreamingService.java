@@ -153,6 +153,11 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   @Override
+  public void startAgain(StreamSession session) {
+    streams.startAgain(session);
+  }
+
+  @Override
   public void destroySession(UUID sessionId) {
     var callback = beforeNextDestroy;
     beforeNextDestroy = () -> {};

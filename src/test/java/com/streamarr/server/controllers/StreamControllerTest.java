@@ -37,6 +37,7 @@ import com.streamarr.server.domain.subtitle.SubtitleFont;
 import com.streamarr.server.domain.subtitle.SubtitleFontFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
+import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -53,6 +54,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.DirectPlayMetrics;
 import com.streamarr.server.services.streaming.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.FileBackedStoredSegment;
+import com.streamarr.server.services.streaming.MissingStreamSessions;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
@@ -151,6 +153,14 @@ class StreamControllerTest {
   private StreamController controller;
   private SimpleMeterRegistry meterRegistry;
   private DirectPlayMetrics directPlayMetrics;
+  // Every stream session is present unless a test makes the restart start it later.
+  private volatile boolean restartsLater;
+  private final MissingStreamSessions missingStreamSessions =
+      (_, _, _) -> {
+        if (restartsLater) {
+          throw new StreamSessionStartsLaterException();
+        }
+      };
   private StreamingRig rig;
 
   @TempDir private Path mediaRoot;
@@ -187,7 +197,8 @@ class StreamControllerTest {
             directPlaySources(),
             directPlayMetrics,
             subtitleSegments(),
-            new SubtitleLayerFiles(streamingService, layerFileStore));
+            new SubtitleLayerFiles(streamingService, layerFileStore),
+            missingStreamSessions);
     mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
   }
 
@@ -529,6 +540,30 @@ class StreamControllerTest {
     mockMvc
         .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
         .andExpect(status().isServiceUnavailable());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "multivariant.m3u8",
+        "720p/segment0.m4s",
+        "subtitles/0/original",
+        "fonts/3",
+        "source.mp4"
+      })
+  @DisplayName("Should answer an empty 503 when the missing stream session cannot start yet")
+  void shouldAnswerAnEmpty503WhenTheMissingStreamSessionCannotStartYet(String path)
+      throws Exception {
+    restartsLater = true;
+
+    var result =
+        mockMvc
+            .perform(get(STREAM_SESSION + "/" + path, SESSION_ID))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(ANSWERED_BY_THE_CONTROLLER)
+            .andReturn();
+
+    assertThat(result.getResponse().getContentLength()).isZero();
   }
 
   @Test
@@ -1798,7 +1833,8 @@ class StreamControllerTest {
                 directPlaySources(),
                 directPlayMetrics,
                 subtitleSegments(),
-                new SubtitleLayerFiles(streamingService, layerFileStore)))
+                new SubtitleLayerFiles(streamingService, layerFileStore),
+                missingStreamSessions))
         .build();
   }
 

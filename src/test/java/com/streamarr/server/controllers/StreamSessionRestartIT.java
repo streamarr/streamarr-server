@@ -1,0 +1,921 @@
+package com.streamarr.server.controllers;
+
+import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
+import static com.streamarr.server.support.PostgresLockTestSupport.cancelOnceBlocked;
+import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
+import static java.net.http.HttpResponse.BodyHandlers.ofByteArray;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.jayway.jsonpath.DocumentContext;
+import com.jayway.jsonpath.JsonPath;
+import com.nimbusds.jose.crypto.ECDSASigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.auth.SessionRevocationReason;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
+import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.domain.subtitle.SubtitleFont;
+import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
+import com.streamarr.server.domain.task.ProbePublication;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.auth.AuthSessionRepository;
+import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
+import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.services.auth.TokenSigningKeys;
+import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.SegmentFolderSpace;
+import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.SessionReaper;
+import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.SubtitleRenditionSource;
+import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
+import com.streamarr.server.support.AuthTestSupport;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.convention.TestBean;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * A stream request starts the stream session again from the signed decisions in its URL when the
+ * process holds neither it nor its playback session, as after a restart (ADR 0119). Each test
+ * destroys the playback session through GraphQL, so the process lacks both.
+ */
+@Tag("IntegrationTest")
+@DisplayName("Stream Session Restart Integration Tests")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestPropertySource(properties = "streaming.remote.source-root=${java.io.tmpdir}")
+class StreamSessionRestartIT extends AbstractIntegrationTest {
+
+  private static final int SOURCE_LENGTH = 1000;
+  private static final byte[] SEGMENT_BYTES = {1, 2, 3, 4};
+  private static final Duration ANSWER_TIMEOUT = Duration.ofSeconds(10);
+  private static final String HELD_SEGMENT_REQUESTS = "streamarr.streaming.held_segment_requests";
+  private static final String LIVE_AUTHORITY_TABLES = "auth_session, user_account, media_file";
+  private static final byte[] FONT_BYTES = {5, 6, 7, 8, 9};
+  private static final int FONT_ATTACHMENT = 4;
+  private static final Pattern AUDIO_RENDITION_URI = Pattern.compile("URI=\"(audio/[^\"]+)\"");
+  private static final FakeTranscodeExecutor FAKE_EXECUTOR = new FakeTranscodeExecutor();
+  private static final AtomicReference<StreamSessionSubtitles> STORED_SUBTITLES =
+      new AtomicReference<>(StreamSessionSubtitles.none());
+
+  private static final String CAPABILITIES =
+      """
+      {
+        video: [{
+          codecFamily: H264
+          codecProfiles: [{profile: H264_HIGH, maxLevel: 52}]
+          maxBitDepth: 8, maxWidth: 3840, maxHeight: 2160, maxFrameRate: 60
+          compatibleBases: [SDR], dolbyVisionProfiles: [], hdr10Plus: false
+          hls: true, directPlayContainers: [MATROSKA, MP4, MOV], directPlaySampleEntries: [AVC1]
+        }]
+        audio: [{codec: AAC, maxChannels: 2, hls: true, directPlayContainers: [MATROSKA, MP4, MOV]}]
+        selectsAudioTrackInDirectPlay: false
+      }""";
+
+  @LocalServerPort private int port;
+
+  @Autowired private AuthTestSupport authTestSupport;
+  @Autowired private LibraryRepository libraryRepository;
+  @Autowired private AuthSessionRepository authSessionRepository;
+  @Autowired private MediaFileRepository mediaFileRepository;
+  @Autowired private MediaFileContainerInfoRepository probeResults;
+  @Autowired private StreamingService streamingService;
+  @Autowired private PlaybackSessionService playbackSessionService;
+  @Autowired private ObjectMapper objectMapper;
+  @Autowired private SegmentStore segmentStore;
+  @Autowired private HeldSegmentRequests heldSegmentRequests;
+  @Autowired private MeterRegistry meterRegistry;
+  @Autowired private DataSource dataSource;
+  @Autowired private JdbcTemplate jdbcTemplate;
+  @Autowired private TokenSigningKeys signingKeys;
+  @Autowired private StreamingProperties streamingProperties;
+  @Autowired private ProducerLifecycleService producerLifecycle;
+  @Autowired private ServerSettingsService serverSettings;
+  @Autowired private SegmentFolderSpace segmentFolderSpace;
+  @Autowired private ContainedFailureMetrics containedFailures;
+  @Autowired private SubtitleDocumentStore subtitleDocuments;
+
+  @TestBean TranscodeExecutor transcodeExecutor;
+  @TestBean SubtitleRenditionSource subtitleRenditionSource;
+
+  @TempDir private Path directory;
+
+  private final HttpClient client = HttpClient.newHttpClient();
+  private AuthTestSupport.TestIdentity identity;
+  private byte[] sourceBytes;
+  private Path sourcePath;
+  private MediaFile mediaFile;
+
+  static TranscodeExecutor transcodeExecutor() {
+    return FAKE_EXECUTOR;
+  }
+
+  static SubtitleRenditionSource subtitleRenditionSource() {
+    return (_, _) -> STORED_SUBTITLES.get();
+  }
+
+  @BeforeEach
+  void setUp() throws Exception {
+    FAKE_EXECUTOR.reset();
+    STORED_SUBTITLES.set(StreamSessionSubtitles.none());
+    identity = authTestSupport.createIdentity();
+    sourceBytes = new byte[SOURCE_LENGTH];
+    for (var index = 0; index < SOURCE_LENGTH; index++) {
+      sourceBytes[index] = (byte) (index % 251);
+    }
+
+    sourcePath = Files.write(directory.resolve("movie.mkv"), sourceBytes);
+    mediaFile = sourceFile();
+    publish(snapshotOfTheSource(), h264ProbeBuilder().build());
+  }
+
+  @AfterEach
+  void tearDown() {
+    changeEncoderPreset("AUTOMATIC");
+    streamingService
+        .getAllSessions()
+        .forEach(session -> streamingService.destroySession(session.getSessionId()));
+    authTestSupport.deleteIdentity(identity);
+    client.close();
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve the requested segment from a job started there when the process lacks the"
+          + " stream session")
+  void shouldServeTheRequestedSegmentFromAJobStartedThereWhenTheProcessLacksTheStreamSession()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var segment = firstSegmentOf(playing, 30);
+    stop(playing);
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+
+    var answer = client.sendAsync(HttpRequest.newBuilder(segment).GET().build(), ofByteArray());
+    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
+    var job = FAKE_EXECUTOR.getStartedRequests().getLast();
+    segmentStore.storeSegment(playing.streamSessionId(), storedName(job, 30), SEGMENT_BYTES);
+    heldSegmentRequests.wakeVariant(playing.streamSessionId(), job.variantLabel());
+
+    var response = answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.body()).isEqualTo(SEGMENT_BYTES);
+    assertThat(job.sessionId()).isEqualTo(playing.streamSessionId());
+    assertThat(job.startSequenceNumber()).isEqualTo(30);
+  }
+
+  // The worker sees the same job, and the player the same playlists, as before the restart.
+  @ParameterizedTest
+  @EnumSource(
+      value = VideoQuality.class,
+      names = {"AUTO", "HIGH_720P"})
+  @DisplayName(
+      "Should start the same job and list the same playlists when the stream session starts again")
+  void shouldStartTheSameJobAndListTheSamePlaylistsWhenTheStreamSessionStartsAgain(
+      VideoQuality quality) throws Exception {
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+    var playing = play(quality);
+    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
+    var firstJob = FAKE_EXECUTOR.getStartedRequests().get(jobsBefore);
+    var segment = segmentOf(playing, firstJob.variantLabel(), 0);
+    var playlists = playlistsOf(playing);
+    stop(playing);
+    // The stream session keeps the preset that the server signed (ADR 0098).
+    changeEncoderPreset("VERYSLOW");
+    var jobsBeforeRestart = FAKE_EXECUTOR.getStartedRequests().size();
+
+    var answer = client.sendAsync(HttpRequest.newBuilder(segment).GET().build(), ofByteArray());
+    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBeforeRestart + 1);
+    var restartedJob = FAKE_EXECUTOR.getStartedRequests().getLast();
+    segmentStore.storeSegment(
+        playing.streamSessionId(), storedName(restartedJob, 0), SEGMENT_BYTES);
+    heldSegmentRequests.wakeVariant(playing.streamSessionId(), restartedJob.variantLabel());
+
+    assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
+        .isEqualTo(200);
+    assertThat(restartedJob)
+        .usingRecursiveComparison()
+        .ignoringFields(
+            "attemptId",
+            "transcodeDecision.reasons",
+            "transcodeDecision.videoCapabilityEntryRefusals",
+            "transcodeDecision.dynamicRangeChoice")
+        .isEqualTo(firstJob);
+    assertThat(playlistsOf(playing)).isEqualTo(playlists);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer 404 before any PostgreSQL query when the URL's signed decisions are not valid")
+  void shouldAnswer404BeforeAnyPostgresqlQueryWhenTheUrlsSignedDecisionsAreNotValid()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+    var tampered = playing.withSignedDecisions(playing.signedDecisions() + "A");
+
+    try (var lock = lockLiveAuthorityTables()) {
+      var response = get(tampered.streamUrl());
+
+      assertThat(response.statusCode()).isEqualTo(404);
+      assertThat(waitersBehind(jdbcTemplate, backendPid(lock), "%")).isZero();
+      lock.rollback();
+    }
+
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should start the stream session once when several requests arrive together")
+  void shouldStartTheStreamSessionOnceWhenSeveralRequestsArriveTogether() throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var multivariant = get(playing.streamUrl()).body();
+    stop(playing);
+    var heldBefore = heldRequestCount();
+
+    var answers = new ArrayList<CompletableFuture<HttpResponse<String>>>();
+    try (var lock = lockLiveAuthorityTables()) {
+      for (var request = 0; request < 3; request++) {
+        answers.add(
+            client.sendAsync(
+                HttpRequest.newBuilder(playing.streamUrl()).GET().build(),
+                BodyHandlers.ofString()));
+      }
+
+      // One request checks live authority while the others wait for its start.
+      await()
+          .atMost(ANSWER_TIMEOUT)
+          .untilAsserted(
+              () -> {
+                assertThat(heldRequestCount()).isEqualTo(heldBefore + 2);
+                assertThat(waitersBehind(jdbcTemplate, backendPid(lock), "%")).isEqualTo(1);
+              });
+      lock.rollback();
+    }
+
+    for (var answer : answers) {
+      var response = answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+      assertThat(response.statusCode()).isEqualTo(200);
+      assertThat(response.body()).isEqualTo(multivariant);
+    }
+  }
+
+  @Test
+  @DisplayName("Should answer 404 when the source file changed after the stream session started")
+  void shouldAnswer404WhenTheSourceFileChangedAfterTheStreamSessionStarted() throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+    var changed =
+        new SourceFileSnapshot(
+            SOURCE_LENGTH + 1L, Files.getLastModifiedTime(sourcePath).toInstant().plusSeconds(60));
+    publish(changed, h264ProbeBuilder().build());
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(404);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer 404 when the source file was replaced before a scan read it again after the"
+          + " stream session started")
+  void shouldAnswer404WhenTheSourceFileWasReplacedBeforeAScanReadItAgain() throws Exception {
+    var playing = play(VideoQuality.ORIGINAL);
+    stop(playing);
+    Files.write(sourcePath, new byte[SOURCE_LENGTH + 1]);
+
+    var response =
+        client.send(
+            HttpRequest.newBuilder(playing.streamUrl()).header("Range", "bytes=0-99").GET().build(),
+            ofByteArray());
+
+    assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer 404 when the keyframes no longer give the copy's segment list after the stream"
+          + " session started")
+  void shouldAnswer404WhenTheKeyframesNoLongerGiveTheCopysSegmentList() throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+    var probe = h264ProbeBuilder().build();
+    publish(
+        snapshotOfTheSource(),
+        h264ProbeBuilder()
+            .keyframes(ProbeFixture.keyframesEvery(Duration.ofSeconds(3), probe.duration()))
+            .build());
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(404);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer 404 when the connected workers no longer offer the stream session's encoder")
+  void shouldAnswer404WhenTheConnectedWorkersNoLongerOfferTheStreamSessionsEncoder()
+      throws Exception {
+    var playing = play(VideoQuality.HIGH_720P);
+    stop(playing);
+    FAKE_EXECUTOR.setTargetEncoders(
+        ExecutionTargetId.LOCAL,
+        List.of(
+            WorkerVerifiedEncoder.builder()
+                .backend(
+                    EncoderBackend.builder()
+                        .codecFamily("h264")
+                        .encoder("libopenh264")
+                        .kind(EncoderBackend.Kind.SOFTWARE)
+                        .build())
+                .keyframeVerified(true)
+                .encodeFeatures(Set.of())
+                .build()));
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(404);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should answer 404 when the signed decisions name an unknown format version")
+  void shouldAnswer404WhenTheSignedDecisionsNameAnUnknownFormatVersion() throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+    var original = SignedJWT.parse(playing.signedDecisions());
+    var otherVersion =
+        new SignedJWT(
+            original.getHeader(),
+            new JWTClaimsSet.Builder(original.getJWTClaimsSet()).claim("v", 2).build());
+    otherVersion.sign(new ECDSASigner(signingKeys.signingKey()));
+
+    var response = get(playing.withSignedDecisions(otherVersion.serialize()).streamUrl());
+
+    assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should answer 404 and start nothing when live authority denies the restart")
+  void shouldAnswer404AndStartNothingWhenLiveAuthorityDeniesTheRestart() throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+    authSessionRepository.revoke(
+        identity.session().getId(), SessionRevocationReason.LOGOUT, Instant.now());
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(404);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer an empty 503, then start the stream session on the retry, when no worker"
+          + " session has opened")
+  void shouldAnswerAnEmpty503AndStartOnTheRetryWhenNoWorkerSessionHasOpened() throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+    FAKE_EXECUTOR.setHealthy(false);
+
+    var response = get(playing.streamUrl());
+
+    assertThat(response.statusCode()).isEqualTo(503);
+    assertThat(response.body()).isEmpty();
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+    FAKE_EXECUTOR.setHealthy(true);
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isPresent();
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer an empty 503, then start the stream session on the retry, when PostgreSQL"
+          + " cannot decide live authority")
+  void shouldAnswerAnEmpty503AndStartOnTheRetryWhenPostgresqlCannotDecideLiveAuthority()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+
+    assertThatTheRestartWaitsForPostgresql(playing, LIVE_AUTHORITY_TABLES);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer an empty 503, then start the stream session on the retry, when PostgreSQL"
+          + " cannot read the media file after live authority allowed the restart")
+  void shouldAnswerAnEmpty503AndStartOnTheRetryWhenPostgresqlCannotReadTheMediaFile()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+
+    assertThatTheRestartWaitsForPostgresql(playing, "media_file");
+  }
+
+  // The first request finds PostgreSQL blocked and cancelled; the request after it finds it back.
+  private void assertThatTheRestartWaitsForPostgresql(Playing playing, String lockedTables)
+      throws Exception {
+    try (var lock = lockTables(lockedTables)) {
+      var cancelled = cancelOnceBlocked(dataSource, backendPid(lock), "%");
+
+      var response = get(playing.streamUrl());
+
+      assertThat(cancelled).succeedsWithin(ANSWER_TIMEOUT);
+      assertThat(response.statusCode()).isEqualTo(503);
+      assertThat(response.body()).isEmpty();
+      lock.rollback();
+    }
+
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isPresent();
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve the requested bytes and the signed attempt's fonts when a direct-play stream"
+          + " session starts again from its URL")
+  void shouldServeTheRequestedBytesAndFontsWhenADirectPlayStreamSessionStartsAgain()
+      throws Exception {
+    var attemptId = UUID.randomUUID();
+    storeTheFontOf(attemptId);
+    var playing = play(VideoQuality.ORIGINAL);
+    assertThat(playing.typename()).isEqualTo("DirectPlayStreamSession");
+    stop(playing);
+
+    var response =
+        client.send(
+            HttpRequest.newBuilder(playing.streamUrl()).header("Range", "bytes=0-99").GET().build(),
+            ofByteArray());
+    var font =
+        client.send(
+            HttpRequest.newBuilder(playing.resource("fonts/" + FONT_ATTACHMENT)).GET().build(),
+            ofByteArray());
+
+    assertThat(response.statusCode()).isEqualTo(206);
+    assertThat(response.headers().firstValue("Content-Type")).hasValue("video/x-matroska");
+    assertThat(response.body()).isEqualTo(Arrays.copyOfRange(sourceBytes, 0, 100));
+    assertThat(font.statusCode()).isEqualTo(200);
+    assertThat(font.body()).isEqualTo(FONT_BYTES);
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve the requested bytes when a direct-play stream session starts again before a"
+          + " worker session opens")
+  void
+      shouldServeTheRequestedBytesWhenADirectPlayStreamSessionStartsAgainBeforeAWorkerSessionOpens()
+          throws Exception {
+    var playing = play(VideoQuality.ORIGINAL);
+    stop(playing);
+    FAKE_EXECUTOR.setHealthy(false);
+
+    var response =
+        client.send(
+            HttpRequest.newBuilder(playing.streamUrl()).header("Range", "bytes=0-99").GET().build(),
+            ofByteArray());
+
+    assertThat(response.statusCode()).isEqualTo(206);
+    assertThat(response.body()).isEqualTo(Arrays.copyOfRange(sourceBytes, 0, 100));
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer 404 and start nothing when the media file was deleted after the playback"
+          + " session stopped")
+  void shouldAnswer404AndStartNothingWhenTheMediaFileWasDeletedAfterStop() throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+    mediaFileRepository.deleteById(mediaFile.getId());
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(404);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the requested variant at the audio segment when an audio rendition's segment is"
+          + " the first request after the playback session stopped")
+  void shouldStartTheRequestedVariantAtTheAudioSegmentWhenAnAudioSegmentIsTheFirstRequest()
+      throws Exception {
+    FAKE_EXECUTOR.setDeliversAudioRenditions(true);
+    var playing = play(VideoQuality.AUTO);
+    var audioPlaylist = audioPlaylistOf(playing);
+    var audioSegment = segmentIn(audioPlaylist, 30);
+    var streamIndex = Integer.parseInt(audioPlaylist.getPath().split("/")[6]);
+    stop(playing);
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+
+    var answer =
+        client.sendAsync(HttpRequest.newBuilder(audioSegment).GET().build(), ofByteArray());
+    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
+    var job = FAKE_EXECUTOR.getStartedRequests().getLast();
+    segmentStore.storeSegment(
+        playing.streamSessionId(),
+        SegmentNames.storedAudioRenditionSegmentName(
+            streamIndex, SegmentNames.mediaSegmentName(30)),
+        SEGMENT_BYTES);
+    heldSegmentRequests.wakeAudioRendition(playing.streamSessionId(), streamIndex);
+
+    var response = answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.body()).isEqualTo(SEGMENT_BYTES);
+    assertThat(job.sessionId()).isEqualTo(playing.streamSessionId());
+    assertThat(job.startSequenceNumber()).isEqualTo(30);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer the missing playback session and start nothing when GraphQL asks for a"
+          + " playback session the process lacks")
+  void shouldAnswerTheMissingPlaybackSessionWhenGraphQlAsksForAPlaybackSessionTheProcessLacks()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+
+    var answer =
+        graphql(
+            "query { playbackSession(id: \"%s\") { id } }".formatted(playing.playbackSessionId()));
+
+    assertThat(answer.read("$", Map.class)).doesNotContainKey("errors");
+    assertThat(answer.read("$.data.playbackSession", Object.class)).isNull();
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer 404 and start nothing when the process holds the playback session that"
+          + " replaced the stream session")
+  void shouldAnswer404AndStartNothingWhenTheProcessHoldsThePlaybackSessionThatReplacedIt()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var jobsBeforeReport = FAKE_EXECUTOR.getStartedRequests().size();
+    var reported =
+        graphql(
+            """
+            mutation {
+              reportPlaybackFormatFailure(input: {
+                playbackSessionId: "%s", streamSessionId: "%s", reason: UNSUPPORTED_FORMAT
+              }) { userErrors { __typename } }
+            }"""
+                .formatted(playing.playbackSessionId(), playing.streamSessionId()));
+    assertThat(reported.read("$.data.reportPlaybackFormatFailure.userErrors", List.class))
+        .isEmpty();
+    // The next format attempt's job starts after the replaced stream session ends.
+    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBeforeReport + 1);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(404);
+    assertThat(playbackSessionService.holds(playing.playbackSessionId())).isTrue();
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+    assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore);
+  }
+
+  // The failed stream session stays registered until the reaper ends it, so no request restarts it.
+  @Test
+  @DisplayName(
+      "Should answer 503 and start no job again when the restarted stream session's job fails"
+          + " terminally")
+  void shouldAnswer503AndStartNoJobAgainWhenTheRestartedStreamSessionsJobFailsTerminally()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var segment = firstSegmentOf(playing, 0);
+    stop(playing);
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+    var answer = client.sendAsync(HttpRequest.newBuilder(segment).GET().build(), ofByteArray());
+    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
+    var job = FAKE_EXECUTOR.getStartedRequests().getLast();
+
+    FAKE_EXECUTOR.failTerminally(playing.streamSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+    heldSegmentRequests.wakeVariant(playing.streamSessionId(), job.variantLabel());
+
+    assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
+        .isEqualTo(503);
+    assertThat(
+            client.send(HttpRequest.newBuilder(segment).GET().build(), ofByteArray()).statusCode())
+        .isEqualTo(503);
+    assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore + 1);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isPresent();
+  }
+
+  // No tombstone keeps a stopped stream session from starting again; the reaper ends it.
+  @Test
+  @DisplayName(
+      "Should start the stream session again and let the reaper end it when a request arrives"
+          + " after the playback session stopped")
+  void shouldStartTheStreamSessionAgainAndLetTheReaperEndItWhenARequestArrivesAfterStop()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isPresent();
+
+    reaperAfter(serverSettings.idleSegmentRetention().plusMinutes(1)).reapSessions();
+
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+  }
+
+  private record Playing(
+      UUID playbackSessionId, UUID streamSessionId, String typename, URI streamUrl) {
+
+    // Another resource of the stream session, under the same signed decisions and token.
+    URI resource(String path) {
+      return URI.create(streamUrl.resolve(path) + "?" + streamUrl.getRawQuery());
+    }
+
+    // The stream URL's path is /api/stream/{streamSessionId}/{signedDecisions}/{resource}.
+    String signedDecisions() {
+      return streamUrl.getPath().split("/")[4];
+    }
+
+    Playing withSignedDecisions(String signedDecisions) {
+      return new Playing(
+          playbackSessionId,
+          streamSessionId,
+          typename,
+          URI.create(streamUrl.toString().replace(signedDecisions(), signedDecisions)));
+    }
+  }
+
+  private Playing play(VideoQuality quality) throws Exception {
+    var answer =
+        graphql(
+            """
+            mutation {
+              createPlaybackSession(input: {
+                mediaFileId: "%s", options: {quality: %s}, capabilities: %s
+              }) {
+                playbackSession {
+                  id
+                  currentFormatAttempt {
+                    ... on ReadyPlaybackFormatAttempt { streamSession { __typename id streamUrl } }
+                  }
+                }
+                userErrors { __typename }
+              }
+            }"""
+                .formatted(mediaFile.getId(), quality, CAPABILITIES));
+    assertThat(answer.read("$.data.createPlaybackSession.userErrors", List.class)).isEmpty();
+    var session = "$.data.createPlaybackSession.playbackSession";
+    var streamSession = session + ".currentFormatAttempt.streamSession";
+    return new Playing(
+        UUID.fromString(answer.read(session + ".id")),
+        UUID.fromString(answer.read(streamSession + ".id")),
+        answer.read(streamSession + ".__typename"),
+        URI.create(
+            "http://localhost:%d%s".formatted(port, answer.read(streamSession + ".streamUrl"))));
+  }
+
+  private void stop(Playing playing) throws Exception {
+    var answer =
+        graphql(
+            """
+            mutation {
+              destroyPlaybackSession(input: {playbackSessionId: "%s"}) { userErrors { __typename } }
+            }"""
+                .formatted(playing.playbackSessionId()));
+    assertThat(answer.read("$.data.destroyPlaybackSession.userErrors", List.class)).isEmpty();
+    assertThat(playbackSessionService.holds(playing.playbackSessionId())).isFalse();
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  private DocumentContext graphql(String query) throws Exception {
+    var response =
+        client.send(
+            HttpRequest.newBuilder(URI.create("http://localhost:%d/graphql".formatted(port)))
+                .header("Authorization", "Bearer " + authTestSupport.profileBearer(identity))
+                .header("Content-Type", "application/json")
+                .POST(
+                    HttpRequest.BodyPublishers.ofString(
+                        objectMapper.writeValueAsString(Map.of("query", query))))
+                .build(),
+            BodyHandlers.ofString());
+    assertThat(response.statusCode()).isEqualTo(200);
+    return JsonPath.parse(response.body());
+  }
+
+  private HttpResponse<String> get(URI uri) throws Exception {
+    return client.send(
+        HttpRequest.newBuilder(uri).timeout(ANSWER_TIMEOUT).GET().build(), BodyHandlers.ofString());
+  }
+
+  // The multivariant playlist, then each media playlist it lists.
+  private List<String> playlistsOf(Playing playing) throws Exception {
+    var multivariant = get(playing.streamUrl()).body();
+    var playlists = new ArrayList<>(List.of(multivariant));
+    for (var mediaPlaylist : urisIn(playing.streamUrl(), multivariant)) {
+      playlists.add(get(mediaPlaylist).body());
+    }
+
+    return playlists;
+  }
+
+  private URI audioPlaylistOf(Playing playing) throws Exception {
+    var matcher = AUDIO_RENDITION_URI.matcher(get(playing.streamUrl()).body());
+    assertThat(matcher.find()).isTrue();
+    return playing.streamUrl().resolve(matcher.group(1));
+  }
+
+  // The stream session reads the attempt, which delivered one font of the media file.
+  private void storeTheFontOf(UUID attemptId) throws Exception {
+    STORED_SUBTITLES.set(
+        StreamSessionSubtitles.of(attemptId, List.of())
+            .withFonts(
+                List.of(
+                    SubtitleFont.builder()
+                        .streamIndex(FONT_ATTACHMENT)
+                        .mediaType(Optional.of("font/ttf"))
+                        .outcome(new SubtitleFontOutcome.Delivered(FONT_BYTES.length))
+                        .build())));
+    try (var font =
+        subtitleDocuments.create(
+            new SubtitleAttemptFolder(mediaFile.getId(), attemptId),
+            new SubtitleAttemptFile.Font(FONT_ATTACHMENT))) {
+      font.write(FONT_BYTES);
+    }
+  }
+
+  private void changeEncoderPreset(String preset) {
+    var admin = authTestSupport.createAdminIdentity();
+    try {
+      assertThat(serverSettings.changeEncoderPreset(authTestSupport.identityOf(admin), preset))
+          .isInstanceOf(Outcome.Accepted.class);
+    } finally {
+      authTestSupport.deleteIdentity(admin);
+    }
+  }
+
+  private URI firstSegmentOf(Playing playing, int index) throws Exception {
+    var mediaPlaylist = urisIn(playing.streamUrl(), get(playing.streamUrl()).body()).getFirst();
+    return segmentIn(mediaPlaylist, index);
+  }
+
+  // A copy lists its one media playlist beside the multivariant playlist, an encode below its
+  // label.
+  private URI segmentOf(Playing playing, String variantLabel, int index) throws Exception {
+    var paths =
+        Set.of(
+            playing.streamUrl().resolve("stream.m3u8").getPath(),
+            playing.streamUrl().resolve(variantLabel + "/stream.m3u8").getPath());
+    var mediaPlaylist =
+        urisIn(playing.streamUrl(), get(playing.streamUrl()).body()).stream()
+            .filter(uri -> paths.contains(uri.getPath()))
+            .findFirst()
+            .orElseThrow();
+    return segmentIn(mediaPlaylist, index);
+  }
+
+  private URI segmentIn(URI mediaPlaylist, int index) throws Exception {
+    var first = urisIn(mediaPlaylist, get(mediaPlaylist).body()).getFirst().toString();
+    return URI.create(
+        first.replace(SegmentNames.mediaSegmentName(0), SegmentNames.mediaSegmentName(index)));
+  }
+
+  private static List<URI> urisIn(URI playlistUrl, String playlist) {
+    return playlist
+        .lines()
+        .filter(line -> !line.startsWith("#"))
+        .map(playlistUrl::resolve)
+        .toList();
+  }
+
+  private static String storedName(TranscodeRequest job, int index) {
+    return SegmentNames.storedSegmentName(job.variantLabel(), SegmentNames.mediaSegmentName(index));
+  }
+
+  private double heldRequestCount() {
+    return meterRegistry.get(HELD_SEGMENT_REQUESTS).gauge().value();
+  }
+
+  private Connection lockLiveAuthorityTables() throws Exception {
+    return lockTables(LIVE_AUTHORITY_TABLES);
+  }
+
+  private Connection lockTables(String tables) throws Exception {
+    var lock = dataSource.getConnection();
+    lock.setAutoCommit(false);
+    try (var statement = lock.createStatement()) {
+      statement.execute("LOCK TABLE %s IN ACCESS EXCLUSIVE MODE".formatted(tables));
+    }
+
+    return lock;
+  }
+
+  private SessionReaper reaperAfter(Duration elapsed) {
+    return SessionReaper.builder()
+        .streamingService(streamingService)
+        .properties(streamingProperties)
+        .producerLifecycle(producerLifecycle)
+        .playbackSessionService(playbackSessionService)
+        .serverSettings(serverSettings)
+        .segmentFolderSpace(segmentFolderSpace)
+        .meterRegistry(meterRegistry)
+        .containedFailures(containedFailures)
+        .clock(Clock.offset(Clock.systemUTC(), elapsed))
+        .build();
+  }
+
+  private SourceFileSnapshot snapshotOfTheSource() throws Exception {
+    return new SourceFileSnapshot(
+        Files.size(sourcePath), Files.getLastModifiedTime(sourcePath).toInstant());
+  }
+
+  private MediaFile sourceFile() {
+    var library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    return mediaFileRepository.saveAndFlush(
+        MediaFile.builder()
+            .filepathUri(FilepathCodec.encode(sourcePath))
+            .filename("movie.mkv")
+            .status(MediaFileStatus.MATCHED)
+            .size((long) SOURCE_LENGTH)
+            .libraryId(library.getId())
+            .build());
+  }
+
+  private void publish(SourceFileSnapshot snapshot, MediaProbe probe) {
+    assertThat(
+            probeResults.publish(
+                ProbePublication.builder()
+                    .mediaFileId(mediaFile.getId())
+                    .snapshot(snapshot)
+                    .probeVersion(ProbeVersion.CURRENT)
+                    .outcome(ProbeFixture.completeProbe(probe))
+                    .build()))
+        .isTrue();
+  }
+
+  // An H.264 and stereo AAC file in Matroska.
+  private static MediaProbe.MediaProbeBuilder h264ProbeBuilder() {
+    return StreamSessionFixture.defaultProbeBuilder()
+        .containerFormat(Optional.of("matroska,webm"))
+        .audioChannels(OptionalInt.of(2))
+        .videoPlaybackFacts(
+            Optional.of(
+                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+                    .streamIndex(0)
+                    .videoProperties(
+                        Optional.of(VideoPlaybackFactsFixture.h264HighPropertiesBuilder().build()))
+                    .build()));
+  }
+}

@@ -379,6 +379,32 @@ public class HlsStreamingService implements StreamingService {
                     .isPresent());
   }
 
+  @Override
+  public void startAgain(@NonNull StreamSession session) {
+    var sessionId = session.getSessionId();
+    if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
+      startDirectPlayAgain(session);
+      return;
+    }
+
+    if (session.getNormalEnd().isEmpty()) {
+      startAtTheStartSegment(session);
+    }
+
+    if (!producerLifecycle.tryRegister(session)) {
+      return;
+    }
+
+    unservedSegments.streamSessionStarts(sessionId);
+    log.info("Started streaming session {} again from its signed decisions", sessionId);
+  }
+
+  private void startDirectPlayAgain(StreamSession session) {
+    if (producerLifecycle.tryRegister(session)) {
+      log.info("Started direct-play streaming session {} again", session.getSessionId());
+    }
+  }
+
   // The first-listed variant's first job attempt starts at the segment that holds the start
   // position, on the stream session's own segment timeline.
   private void startAtTheStartSegment(StreamSession session) {

@@ -5326,6 +5326,11 @@ class StreamingResolverTest {
     }
 
     @Override
+    public void startAgain(StreamSession session) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
     public void destroySession(UUID sessionId) {
       sessions.remove(sessionId);
     }

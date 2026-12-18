@@ -195,6 +195,11 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     }
 
     @Override
+    public void startAgain(StreamSession session) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
     public void destroySession(UUID sessionId) {
       registry.removeById(sessionId);
     }

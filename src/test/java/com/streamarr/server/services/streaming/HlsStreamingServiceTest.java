@@ -20,6 +20,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSes
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
@@ -7356,6 +7357,32 @@ class HlsStreamingServiceTest {
         .isInstanceOf(IllegalStateException.class);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(started);
     assertThat(transcodeExecutor.getRunningCount()).isOne();
+    assertThat(runtimeRegistry.findById(id))
+        .isEqualTo(
+            earlier == EarlierStreamSession.REGISTERED ? Optional.of(first) : Optional.empty());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "REGISTERED, HLS",
+    "AWAITING_CLEANUP, HLS",
+    "REGISTERED, DIRECT_PLAY",
+    "AWAITING_CLEANUP, DIRECT_PLAY"
+  })
+  @DisplayName(
+      "Should register nothing when a stream session starts again while its stream ID is still in"
+          + " use")
+  void shouldRegisterNothingWhenAStreamSessionStartsAgainWhileItsStreamIdIsStillInUse(
+      EarlierStreamSession earlier, StreamDelivery delivery) {
+    var first = defaultSessionBuilder().delivery(delivery).build();
+    var id = first.getSessionId();
+    runtimeRegistry.save(first);
+    if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
+      assertThat(producerLifecycle.removeSession(id)).isTrue();
+    }
+
+    service.startAgain(defaultSessionBuilder().sessionId(id).delivery(delivery).build());
+
     assertThat(runtimeRegistry.findById(id))
         .isEqualTo(
             earlier == EarlierStreamSession.REGISTERED ? Optional.of(first) : Optional.empty());
