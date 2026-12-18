@@ -5186,6 +5186,17 @@ class StreamingResolverTest {
             """));
   }
 
+  @Test
+  @WithAccountContext
+  @DisplayName("Should refuse a timeline report when the caller has no selected Profile")
+  void shouldRefuseATimelineReportWhenTheCallerHasNoSelectedProfile() {
+    var sessionId = UUID.randomUUID().toString();
+
+    assertThatThrownBy(
+            () -> resolver.reportStreamSessionTimeline(sessionId, 300, PlaybackState.PLAYING))
+        .isInstanceOf(ProfileRequiredException.class);
+  }
+
   private static class StubStreamingService implements StreamingService {
 
     private StreamSession nextResult;

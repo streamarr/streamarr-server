@@ -2,9 +2,14 @@ package com.streamarr.server.services.watchprogress;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
+import static com.streamarr.server.support.GraphQlTestSupport.graphqlRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.MediaFile;
@@ -51,7 +56,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -85,8 +93,11 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private CommittedWatchStateChanges committed;
   @Autowired private DSLContext dsl;
+  @Autowired private MockMvc mockMvc;
 
   private AuthTestSupport.TestIdentity identity;
+  private AuthTestSupport.TestIdentity serverAdmin;
+  private AuthTestSupport.TestIdentity member;
   private AuthenticatedIdentity profileIdentity;
   private UUID profileId;
   private Library library;
@@ -97,6 +108,8 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
     identity = authTestSupport.createIdentity();
     profileId = identity.profile().getId();
     profileIdentity = authTestSupport.profileIdentityOf(identity);
+    serverAdmin = authTestSupport.createAdminIdentity();
+    member = authTestSupport.createHouseholdMemberIdentity(serverAdmin);
     library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     seriesLibrary = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
   }
@@ -109,6 +122,7 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
   @AfterAll
   void deleteIdentitySeed() {
     authTestSupport.deleteIdentity(identity);
+    authTestSupport.deleteIdentity(serverAdmin);
   }
 
   @Test
@@ -122,6 +136,36 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
     report(session, FINISHED_POSITION_SECONDS, PlaybackState.STOPPED);
 
     assertThat(committed.events).containsExactly(watchStateChange(Set.of(movie.getId())));
+  }
+
+  @Test
+  @DisplayName(
+      "Should carry the acting Account and the member's Profile when a ServerAdmin selects the"
+          + " member's Personal Profile")
+  void
+      shouldCarryTheActingAccountAndTheMembersProfileWhenAServerAdminSelectsTheMembersPersonalProfile()
+          throws Exception {
+    var bearer = selectedProfileBearer(serverAdmin, member.profile().getId());
+    var marked = createMovieWithFile();
+    var reported = createMovieWithFile();
+    var session = openSession(fileOf(reported), member.profile().getId());
+
+    graphql(
+        bearer,
+        "mutation { markWatched(input: {itemId: \"%s\"}) { item { __typename } } }"
+            .formatted(marked.getId()));
+    graphql(
+        bearer,
+        "mutation { markUnwatched(input: {itemId: \"%s\"}) { item { __typename } } }"
+            .formatted(marked.getId()));
+    graphql(
+        bearer,
+        "mutation { reportStreamSessionTimeline(sessionId: \"%s\", positionSeconds: %d, state: PAUSED) }"
+            .formatted(session.getSessionId(), PAUSED_POSITION_SECONDS));
+
+    var markChange = memberChangeByServerAdmin().itemIds(Set.of(marked.getId())).build();
+    var reportChange = memberChangeByServerAdmin().itemIds(Set.of(reported.getId())).build();
+    assertThat(committed.events).containsExactly(markChange, markChange, reportChange);
   }
 
   @Test
@@ -338,17 +382,56 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
   }
 
   private StreamSession openSession(Movie movie) {
-    return openSession(movie.getFiles().iterator().next().getId());
+    return openSession(fileOf(movie));
   }
 
   private StreamSession openSession(UUID mediaFileId) {
+    return openSession(mediaFileId, profileId);
+  }
+
+  private StreamSession openSession(UUID mediaFileId, UUID ownerProfileId) {
     var session =
         defaultSessionBuilder()
             .mediaFileId(mediaFileId)
-            .authority(playbackAuthorityFor(profileId))
+            .authority(playbackAuthorityFor(ownerProfileId))
             .build();
     runtimeRegistry.save(session);
     return session;
+  }
+
+  private static UUID fileOf(Movie movie) {
+    return movie.getFiles().iterator().next().getId();
+  }
+
+  private String selectedProfileBearer(AuthTestSupport.TestIdentity account, UUID profileId)
+      throws Exception {
+    var response =
+        mockMvc
+            .perform(
+                post("/api/auth/select-profile")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header(
+                        HttpHeaders.AUTHORIZATION,
+                        "Bearer " + authTestSupport.accountBearer(account))
+                    .content("{\"profileId\": \"%s\", \"cookieMode\": false}".formatted(profileId)))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    return JsonPath.read(response, "$.accessToken");
+  }
+
+  private void graphql(String bearer, String document) throws Exception {
+    mockMvc
+        .perform(graphqlRequest(bearer, document))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist());
+  }
+
+  private WatchStateChangedEvent.WatchStateChangedEventBuilder memberChangeByServerAdmin() {
+    return WatchStateChangedEvent.builder()
+        .accountId(serverAdmin.account().getId())
+        .profileId(member.profile().getId());
   }
 
   private Optional<Integer> savedPositionOf(StreamSession session) {
