@@ -44,7 +44,7 @@ public class ProfileEventBridge {
     nats.subscribe(NatsSubject.PROFILE_EVENTS, this::receive);
   }
 
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onWatchStateChanged(WatchStateChangedEvent event) {
     var passport =
         Passport.newBuilder()
