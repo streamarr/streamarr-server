@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -127,8 +128,18 @@ public class SubtitleDocumentStore {
     } catch (NoSuchFileException _) {
       // The attempt wrote no file, or an earlier delete removed its folder.
     } catch (IOException e) {
-      throw new UncheckedIOException("Failed to delete the attempt folder: " + folder, e);
+      if (!foundOnlyMissingFiles(e)) {
+        throw new UncheckedIOException("Failed to delete the attempt folder: " + folder, e);
+      }
     }
+  }
+
+  // MoreFiles reports a file or folder that another delete removed first, such as another server
+  // instance's sweep, as a suppressed NoSuchFileException of a failure to delete the folder.
+  private static boolean foundOnlyMissingFiles(IOException failure) {
+    var suppressed = failure.getSuppressed();
+    return suppressed.length > 0
+        && Arrays.stream(suppressed).allMatch(NoSuchFileException.class::isInstance);
   }
 
   /**
