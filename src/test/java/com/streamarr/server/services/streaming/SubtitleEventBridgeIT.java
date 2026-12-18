@@ -64,7 +64,7 @@ class SubtitleEventBridgeIT {
                   (mediaFile, _) -> storedFor(mediaFile.getId()), mediaFiles))
           .eventPublisher(
               event -> {
-                if (event instanceof PlaybackSubtitleExtractionFinishedEvent(var told, var _)) {
+                if (event instanceof PlaybackSubtitleExtractionFinishedEvent(var told, _)) {
                   toldPlaybackSessions.add(told);
                 }
               })
