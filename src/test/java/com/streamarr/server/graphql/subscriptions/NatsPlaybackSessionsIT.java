@@ -12,6 +12,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
@@ -24,6 +25,7 @@ import com.streamarr.server.services.streaming.PlaybackSessionChange;
 import com.streamarr.server.services.streaming.PlaybackSessionDetails;
 import com.streamarr.server.services.streaming.PlaybackSessionMessages;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
+import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlHttpTestClient;
@@ -31,6 +33,7 @@ import com.streamarr.server.support.GraphQlTransportWsTestClient;
 import com.streamarr.server.support.TokenTestSupport;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.nats.client.Connection;
+import io.nats.client.Message;
 import io.nats.client.Subscription;
 import java.net.URI;
 import java.time.Duration;
@@ -54,6 +57,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 @Tag("IntegrationTest")
@@ -86,6 +90,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   @Autowired private MovieRepository movies;
   @Autowired private ServerInstance serverInstance;
   @Autowired private ApplicationEventPublisher events;
+  @Autowired private TransactionTemplate transactions;
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
   private final List<String> openPlaybacks = new ArrayList<>();
   private final List<AuthTestSupport.TestIdentity> outsiders = new ArrayList<>();
@@ -141,10 +146,43 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
 
     var playbackId = startPlayback(savedMovieFile());
 
-    var message = nextReadyChangeOf(published, playbackId);
+    var raw = nextReadyMessageOf(published, playbackId);
+    assertThat(raw.getSubject()).isEqualTo(subjectOf(UUID.fromString(playbackId)));
+    var message = parse(raw.getData());
     assertThat(message.getServerInstanceId()).isEqualTo(serverInstance.id().toString());
     assertThat(PlaybackSessionMessages.fromMessage(message).owner()).isEqualTo(owner);
     assertThat(message.toString()).doesNotContain("&t=");
+    var ready = message.getPlaybackSession().getReady();
+    assertThat(queriedStreamUrl(playbackId))
+        .startsWith("/api/stream/%s/%s/".formatted(ready.getId(), ready.getSignedDecisions()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should publish only the next committed change when a timeline change and a rolled-back"
+          + " change come first")
+  void shouldPublishOnlyTheNextCommittedChangeWhenATimelineChangeAndARolledBackChangeComeFirst()
+      throws InterruptedException {
+    var published = otherProcess.subscribe("streamarr.playback.*");
+    flush();
+    var playbackId = startPlayback(savedMovieFile());
+    var playbackSessionId = UUID.fromString(playbackId);
+    var stream = parse(nextReadyMessageOf(published, playbackId).getData()).getPlaybackSession();
+
+    events.publishEvent(
+        new PlaybackSessionChangedEvent(
+            playbackSessionId, PlaybackSessionChangedEvent.Change.TIMELINE));
+    transactions.executeWithoutResult(
+        transaction -> {
+          events.publishEvent(new PlaybackSessionChangedEvent(playbackSessionId));
+          transaction.setRollbackOnly();
+        });
+    fail(UUID.fromString(stream.getReady().getId()));
+
+    var first = parse(nextMessageOf(published, playbackId).getData());
+    assertThat(first.getPlaybackSession().hasFailed())
+        .as("the failed attempt in %s", first)
+        .isTrue();
   }
 
   @Test
@@ -202,7 +240,8 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     flush();
 
     events.publishEvent(new PlaybackSessionChangedEvent(playbackSessionId));
-    var changedHere = nextReadyChangeOf(published, playbackId).getPlaybackSession();
+    var changedHere =
+        parse(nextReadyMessageOf(published, playbackId).getData()).getPlaybackSession();
     var fence = messageOf(attempt(playbackSessionId, 9), owner);
     otherProcess.publish(subjectOf(fence), fence.toByteArray());
 
@@ -379,17 +418,26 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   }
 
   // Starting a playback session can publish it while its format attempt is pending.
-  private static PlaybackSessionChanged nextReadyChangeOf(Subscription published, String playbackId)
+  private static Message nextReadyMessageOf(Subscription published, String playbackId)
+      throws InterruptedException {
+    while (true) {
+      var message = nextMessageOf(published, playbackId);
+      if (parse(message.getData()).getPlaybackSession().hasReady()) {
+        return message;
+      }
+    }
+  }
+
+  // The subscription may also carry the changes of other playback sessions.
+  private static Message nextMessageOf(Subscription published, String playbackId)
       throws InterruptedException {
     var deadline = System.nanoTime() + BOUND.toNanos();
     while (true) {
       var remaining = Duration.ofNanos(deadline - System.nanoTime());
       var message = remaining.isPositive() ? published.nextMessage(remaining) : null;
-      assertThat(message).as("a ready change of %s within %s", playbackId, BOUND).isNotNull();
-      var change = parse(message.getData());
-      if (change.getPlaybackSession().getId().equals(playbackId)
-          && change.getPlaybackSession().hasReady()) {
-        return change;
+      assertThat(message).as("a change of %s within %s", playbackId, BOUND).isNotNull();
+      if (parse(message.getData()).getPlaybackSession().getId().equals(playbackId)) {
+        return message;
       }
     }
   }
@@ -420,6 +468,30 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     var playbackId = created.at("/data/createPlaybackSession/playbackSession/id").asString();
     openPlaybacks.add(playbackId);
     return playbackId;
+  }
+
+  private void fail(UUID streamSessionId) {
+    events.publishEvent(
+        TerminalTranscodeFailureEvent.builder()
+            .streamSessionId(streamSessionId)
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel("default")
+            .failure(TranscodeFailure.INVALID_SPECIFICATION)
+            .build());
+  }
+
+  private String queriedStreamUrl(String playbackId) {
+    var queried =
+        http.execute(
+            auth.profileBearer(viewer),
+            """
+            query { playbackSession(id: "%s") { %s } }
+            """
+                .formatted(playbackId, STATE));
+    assertThat(queried.path("errors").isMissingNode()).as("errors in %s", queried).isTrue();
+    return queried
+        .at("/data/playbackSession/currentFormatAttempt/streamSession/streamUrl")
+        .asString();
   }
 
   private UUID savedMovieFile() {
