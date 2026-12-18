@@ -27,7 +27,9 @@ import java.util.function.Function;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.stereotype.Component;
 
 /**
@@ -38,7 +40,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 @ConditionalOnNats
-public class NatsMessaging implements SmartLifecycle {
+public class NatsMessaging implements SmartLifecycle, ApplicationListener<ContextClosedEvent> {
 
   // The queue group of every request subject and the durable consumer of every work queue.
   static final String SERVER_INSTANCES = "streamarr-server";
@@ -50,6 +52,7 @@ public class NatsMessaging implements SmartLifecycle {
   private final List<Runnable> reconnectActions = new CopyOnWriteArrayList<>();
   private final AtomicReference<Attempt> current = new AtomicReference<>();
   private Connection subscribedConnection;
+  private volatile boolean closing;
 
   public NatsMessaging(@NonNull NatsProperties properties) {
     this.url = properties.url();
@@ -90,11 +93,15 @@ public class NatsMessaging implements SmartLifecycle {
 
   /**
    * Creates or updates the work queue's stream and durable consumer at each connection and hands
-   * each message to the receiver. Parsing failures and rejections stop the message's delivery.
+   * each message to the receiver. Parsing failures and rejections stop the message's delivery. Once
+   * the context closes, another server instance receives each message after its ack wait.
    */
   public synchronized <T extends Message> void consume(
       @NonNull NatsSubject.WorkQueue<T> queue, @NonNull WorkReceiver<T> receiver) {
-    registrations.add(new WorkConsumer<>(queue, receiver));
+    registrations.add(
+        new WorkConsumer<>(
+            queue,
+            (tokens, message) -> closing ? WorkOutcome.RETRY : receiver.receive(tokens, message)));
   }
 
   /**
@@ -137,6 +144,13 @@ public class NatsMessaging implements SmartLifecycle {
     if (stopping != null) {
       close(stopping.connection());
     }
+  }
+
+  // The background schedulers stop when the context closes, so new work would lose its side
+  // effects. NATS stays connected until the web server stops.
+  @Override
+  public void onApplicationEvent(ContextClosedEvent event) {
+    closing = true;
   }
 
   @Override

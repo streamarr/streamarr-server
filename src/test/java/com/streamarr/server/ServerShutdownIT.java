@@ -26,6 +26,7 @@ import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.ReportingLibraryWatcher;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -251,6 +252,39 @@ class ServerShutdownIT extends AbstractIntegrationTest {
       assertThat(removeTheLibraryWhileTheServerStops(server, nats, () -> {}))
           .as("NATS carries the removal that ended during the web server's graceful shutdown")
           .contains(libraryId);
+    }
+  }
+
+  // The library watcher reports the change once the web server waits for the removal. JetStream
+  // delivers the change to the stopping server instance while its NATS connection stays open.
+  @Test
+  @DisplayName(
+      "Should leave a file change for another server instance when it arrives while the web server"
+          + " waits for its requests")
+  void
+      shouldLeaveAFileChangeForAnotherServerInstanceWhenItArrivesWhileTheWebServerWaitsForItsRequests()
+          throws Exception {
+    var folder = FilepathCodec.decode(libraries.findById(libraryId).orElseThrow().getFilepathUri());
+    try (var nats = NatsServerContainer.dedicated()) {
+      nats.start();
+      var server = startServerOn(nats);
+      try (var watcher = ReportingLibraryWatcher.connect(nats)) {
+        var removal =
+            removeTheLibraryWhileTheServerStops(
+                server,
+                nats,
+                () -> {
+                  watcher.reportDeleted(libraryId, folder.resolve("Movie (2024).mkv"));
+                  watcher.awaitDelivered();
+                });
+
+        assertThat(removal)
+            .as("NATS carries the removal, so the server instance stayed connected")
+            .contains(libraryId);
+        assertThat(watcher.waitingMessages())
+            .as("The file change waits in the work queue for another server instance")
+            .isOne();
+      }
     }
   }
 
