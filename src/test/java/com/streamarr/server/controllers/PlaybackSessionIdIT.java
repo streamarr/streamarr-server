@@ -190,7 +190,8 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should answer a query and a mutation through /graphql?ps= as through /graphql when ps names"
           + " the playback session or another one")
-  void shouldAnswerAQueryAndAMutationThroughGraphQlWithPsAsThroughGraphQl() {
+  void
+      shouldAnswerAQueryAndAMutationThroughGraphQlWithPsAsThroughGraphQlWhenPsNamesThePlaybackSessionOrAnother() {
     var withoutPs = UUID.randomUUID().toString();
     var withPs = UUID.randomUUID().toString();
     var another = UUID.randomUUID().toString();
@@ -202,6 +203,12 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
             .map(client -> read(client, withPs))
             .toList();
     var destroyedWithPs = destroy(graphQlWithPs(another), withPs);
+    var withPsAfterItsDestroy = read(graphQl(), withPs);
+    var withoutPsAfterTheOtherDestroy = read(graphQl(), withoutPs);
+    var streamSessionsAfterTheFirstDestroy =
+        runtimeRegistry.findAll().stream()
+            .map(session -> session.getSessionId().toString())
+            .toList();
     var destroyedWithoutPs = destroy(graphQl(), withoutPs);
 
     assertThat(List.of(createdWithoutPs, createdWithPs))
@@ -213,10 +220,16 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
             });
     assertThat(reads).hasSize(3).allSatisfy(read -> assertThat(read).isEqualTo(reads.getFirst()));
     assertThat(reads.getFirst().at("/data/playbackSession/id").asString()).isEqualTo(withPs);
-    assertThat(destroyedWithPs.at("/data/destroyPlaybackSession/playbackSessionId").asString())
-        .isEqualTo(withPs);
-    assertThat(destroyedWithoutPs.at("/data/destroyPlaybackSession/playbackSessionId").asString())
+    assertThat(List.of(destroyedWithPs, destroyedWithoutPs))
+        .extracting(destroyed -> destroyed.at("/data/destroyPlaybackSession/playbackSessionId"))
+        .extracting(JsonNode::asString)
+        .containsExactly(withPs, withoutPs);
+    assertThat(withPsAfterItsDestroy.at("/data/playbackSession").isNull()).isTrue();
+    assertThat(withoutPsAfterTheOtherDestroy.at("/data/playbackSession/id").asString())
         .isEqualTo(withoutPs);
+    assertThat(streamSessionsAfterTheFirstDestroy)
+        .containsExactly(streamSessionIdOf(createdWithoutPs));
+    assertThat(runtimeRegistry.findAll()).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")
