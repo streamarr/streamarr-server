@@ -46,6 +46,9 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(nightly_suite.classify(Response(503, b"no healthy upstream")), "unexpected")
         self.assertEqual(nightly_suite.classify(Response(404, b"")), "unexpected")
 
+    def test_an_empty_200_is_no_playback(self):
+        self.assertEqual(nightly_suite.classify(Response(200, b"")), "unexpected")
+
     def test_reads_the_variant_default_audio_rendition_and_segments_of_the_playlists(self):
         multivariant = "\n".join([
             "#EXTM3U",

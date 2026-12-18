@@ -252,7 +252,7 @@ class Viewer:
             raise Failure(f"destroyPlaybackSession did not end {ps}: {stopped}")
 
 def classify(response):
-    if response.status == 200:
+    if response.status == 200 and response.body:
         return "ok"
     if response.status == 503 and not response.body:
         return "empty 503"
