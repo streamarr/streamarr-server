@@ -4,6 +4,9 @@ import com.google.protobuf.Message;
 import com.google.protobuf.Parser;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto.ActiveStreamsSnapshot;
 import com.streamarr.library.v1.LibraryEvent;
+import com.streamarr.librarywatcher.v1.FileChange;
+import com.streamarr.librarywatcher.v1.LibraryListReply;
+import com.streamarr.librarywatcher.v1.LibraryListRequest;
 import com.streamarr.probe.v1.ProbeEvent;
 import com.streamarr.profile.v1.ProfileEvent;
 import com.streamarr.subtitle.v1.SubtitleEvent;
@@ -26,6 +29,13 @@ public final class NatsSubject<T extends Message> {
   public static final NatsSubject<ActiveStreamsSnapshot> ACTIVE_STREAMS_SNAPSHOTS =
       new NatsSubject<>("streamarr.instances.snapshots", ActiveStreamsSnapshot.parser());
 
+  public static final Request<LibraryListRequest, LibraryListReply> LIBRARY_LIST =
+      new Request<>("streamarr.library.list", LibraryListRequest.parser());
+
+  // docs/architecture.adoc defines the subject streamarr.library.files.<libraryId>.<pathHash>.
+  public static final WorkQueue<FileChange> LIBRARY_FILES =
+      new WorkQueue<>("LIBRARY_FILES", "streamarr.library.files", FileChange.parser());
+
   private final String name;
   private final Parser<T> parser;
 
@@ -45,5 +55,75 @@ public final class NatsSubject<T extends Message> {
   @Override
   public String toString() {
     return name;
+  }
+
+  /**
+   * A subject on which another process sends a request of type {@code Q}, and one server instance
+   * answers with a reply of type {@code R} on the reply subject that the request names.
+   */
+  public static final class Request<Q extends Message, R extends Message> {
+
+    private final String name;
+    private final Parser<Q> parser;
+
+    private Request(String name, Parser<Q> parser) {
+      this.name = name;
+      this.parser = parser;
+    }
+
+    String name() {
+      return name;
+    }
+
+    Parser<Q> parser() {
+      return parser;
+    }
+
+    byte[] encodeReply(R reply) {
+      return reply.toByteArray();
+    }
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  /**
+   * The subjects below a prefix, which a JetStream work queue keeps until one server instance
+   * handles each message. The stream keeps only the newest message on each subject.
+   */
+  public static final class WorkQueue<T extends Message> {
+
+    private final String stream;
+    private final String prefix;
+    private final Parser<T> parser;
+
+    private WorkQueue(String stream, String prefix, Parser<T> parser) {
+      this.stream = stream;
+      this.prefix = prefix;
+      this.parser = parser;
+    }
+
+    String stream() {
+      return stream;
+    }
+
+    String prefix() {
+      return prefix;
+    }
+
+    String name() {
+      return prefix + ".>";
+    }
+
+    Parser<T> parser() {
+      return parser;
+    }
+
+    @Override
+    public String toString() {
+      return name();
+    }
   }
 }

@@ -14,7 +14,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A NATS server that runs the image {@code docker-compose.yml} pins. */
+/** A NATS server with JetStream that runs the image {@code docker-compose.yml} pins. */
 public final class NatsServerContainer extends GenericContainer<NatsServerContainer> {
 
   private static final int CLIENT_PORT = 4222;
@@ -24,6 +24,7 @@ public final class NatsServerContainer extends GenericContainer<NatsServerContai
   private NatsServerContainer() {
     super(ComposeFile.image("nats"));
     withExposedPorts(CLIENT_PORT, MONITORING_PORT);
+    withCommand("--jetstream", "--http_port", String.valueOf(MONITORING_PORT));
     waitingFor(Wait.forLogMessage(".*Server is ready.*", 1));
   }
 

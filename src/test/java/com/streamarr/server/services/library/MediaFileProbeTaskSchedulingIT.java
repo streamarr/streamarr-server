@@ -23,6 +23,9 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.RefusedInserts;
+import com.streamarr.server.fixtures.ReportingLibraryWatcher;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -47,13 +50,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 @Tag("IntegrationTest")
 @DisplayName("Durable media file probe task scheduling")
+// The context consumes this class's own NATS server, so it closes with the class.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
 
+  private static final NatsServerContainer NATS = NatsServerContainer.dedicated();
   private static final Duration SCAN_BOUND = Duration.ofSeconds(20);
   private static final Duration REQUEST_BOUND = Duration.ofSeconds(10);
+  // JetStream delivers an unacknowledged message again once its 30-second ack wait ends.
+  private static final Duration REDELIVERY_BOUND = Duration.ofSeconds(60);
 
   @TempDir Path directory;
 
@@ -71,6 +82,12 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
   private Library library;
   private MediaFile mediaFile;
   private Path path;
+
+  @DynamicPropertySource
+  static void connectToNats(DynamicPropertyRegistry registry) {
+    NATS.start();
+    registry.add("nats.url", NATS::url);
+  }
 
   @BeforeEach
   void setUp() throws Exception {
@@ -125,34 +142,8 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
             request -> assertThat(request.mediaFileId()).isEqualTo(mediaFile.getId()));
   }
 
-  private AutoCloseable rejectProbeTaskRequests() {
-    jdbc.execute("CREATE SEQUENCE adversarial_probe_request_attempt");
-    jdbc.execute(
-        """
-        CREATE FUNCTION adversarial_reject_probe_request() RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN
-          PERFORM nextval('adversarial_probe_request_attempt');
-          RAISE EXCEPTION 'adversarial probe queue unavailable';
-        END;
-        $$
-        """);
-    try {
-      jdbc.execute(
-          """
-          CREATE TRIGGER adversarial_reject_probe_request BEFORE INSERT ON scheduled_tasks
-          FOR EACH ROW EXECUTE FUNCTION adversarial_reject_probe_request()
-          """);
-    } catch (RuntimeException exception) {
-      jdbc.execute("DROP FUNCTION adversarial_reject_probe_request()");
-      jdbc.execute("DROP SEQUENCE adversarial_probe_request_attempt");
-      throw exception;
-    }
-
-    return () -> {
-      jdbc.execute("DROP TRIGGER IF EXISTS adversarial_reject_probe_request ON scheduled_tasks");
-      jdbc.execute("DROP FUNCTION adversarial_reject_probe_request()");
-      jdbc.execute("DROP SEQUENCE adversarial_probe_request_attempt");
-    };
+  private RefusedInserts rejectProbeTaskRequests() {
+    return RefusedInserts.into(jdbc, "scheduled_tasks");
   }
 
   @Test
@@ -182,15 +173,12 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
             .build();
     try {
       watcher.addDirectory(directory);
-      try (var _ = rejectProbeTaskRequests()) {
+      try (var refused = rejectProbeTaskRequests()) {
         Files.writeString(path, "replacement media");
         assertThat(backingOffWorker)
             .as("the watcher backs off after the rejected request")
             .succeedsWithin(REQUEST_BOUND);
-        assertThat(
-                jdbc.queryForObject(
-                    "SELECT is_called FROM adversarial_probe_request_attempt", Boolean.class))
-            .isTrue();
+        assertThat(refused.wereAttempted()).isTrue();
         assertThat(scheduledRequest()).isEmpty();
       }
 
@@ -209,6 +197,33 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
               });
     } finally {
       watcher.stopWatching();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should record the probe request when JetStream delivers the change again after the database"
+          + " recovers")
+  void shouldRecordTheProbeRequestWhenJetStreamDeliversTheChangeAgainAfterTheDatabaseRecovers()
+      throws Exception {
+    try (var watcher = ReportingLibraryWatcher.connect(NATS)) {
+      try (var refused = rejectProbeTaskRequests()) {
+        Files.writeString(path, "replacement media");
+        watcher.reportChanged(library.getId(), path);
+        await().atMost(REQUEST_BOUND).until(refused::wereAttempted);
+        assertThat(scheduledRequest()).isEmpty();
+        assertThat(watcher.waitingMessages()).isOne();
+      }
+
+      var replacementSize = Files.size(path);
+      await().atMost(REDELIVERY_BOUND).until(() -> scheduledRequest().isPresent());
+      watcher.awaitHandled();
+      assertThat(scheduledRequest())
+          .hasValueSatisfying(
+              request -> {
+                assertThat(request.mediaFileId()).isEqualTo(mediaFile.getId());
+                assertThat(request.snapshot().size()).isEqualTo(replacementSize);
+              });
     }
   }
 

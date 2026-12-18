@@ -36,7 +36,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 /**
  * Requests subtitle extractions after a probe publication or an execution's removal commits or a
  * subtitle file changes, for every probed file at startup, and ahead of the rest for a played file.
- * Each request runs on a thread of its own, outside any transaction, and counts its outcome.
+ * Each request runs outside transactions, on its caller's thread or its own, and counts its result.
  */
 @Slf4j
 @Component
@@ -49,6 +49,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   private static final String CANCELLED = "cancelled";
   private static final String REQUESTED = "requested";
   private static final String NOT_NEEDED = "not_needed";
+  private static final String FAILED = "failed";
   private static final String PROBE_TRIGGER = "probe";
   private static final String BACKFILL_TRIGGER = "backfill";
   private static final String PLAYBACK_TRIGGER = "playback";
@@ -115,6 +116,19 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   }
 
   /**
+   * Requests on the caller's thread, at the probed priority, the extraction of each media file that
+   * the subtitle file belongs to, when it is needed. Throws when a request fails.
+   */
+  public void requestExtractionsBeside(String subtitleFileUri) {
+    try {
+      count(WATCHER_TRIGGER, requestBeside(subtitleFileUri) ? REQUESTED : NOT_NEEDED);
+    } catch (RuntimeException failure) {
+      count(WATCHER_TRIGGER, FAILED);
+      throw failure;
+    }
+  }
+
+  /**
    * Once an extraction execution's removal commits, requests the file's extraction again at the
    * probed priority when a subtitle file changed after the execution last read the folder.
    */
@@ -163,20 +177,24 @@ public class SubtitleExtractionQueue implements AutoCloseable {
 
   private String subtitleFileRequest(String subtitleFileUri) {
     try {
-      var requests =
-          mediaFilesBeside(subtitleFileUri).stream()
-              .map(
-                  mediaFile ->
-                      requester.requestIfNeeded(
-                          mediaFile.getId(),
-                          mediaFile.getFilepathUri(),
-                          SubtitleExtractionPriority.PROBED))
-              .toList();
-      return requests.contains(true) ? REQUESTED : NOT_NEEDED;
+      return requestBeside(subtitleFileUri) ? REQUESTED : NOT_NEEDED;
     } catch (RuntimeException failure) {
       return failedUnlessCancelled(
           "request the subtitle extractions after subtitle file " + subtitleFileUri, failure);
     }
+  }
+
+  private boolean requestBeside(String subtitleFileUri) {
+    var requests =
+        mediaFilesBeside(subtitleFileUri).stream()
+            .map(
+                mediaFile ->
+                    requester.requestIfNeeded(
+                        mediaFile.getId(),
+                        mediaFile.getFilepathUri(),
+                        SubtitleExtractionPriority.PROBED))
+            .toList();
+    return requests.contains(true);
   }
 
   // The media files beside the subtitle file whose base name the subtitle file's name carries.
@@ -250,7 +268,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
     }
 
     log.warn("Could not {}", run, failure);
-    return "failed";
+    return FAILED;
   }
 
   private void count(String trigger, String outcome) {
