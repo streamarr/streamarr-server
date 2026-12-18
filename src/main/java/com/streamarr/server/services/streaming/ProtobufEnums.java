@@ -19,27 +19,33 @@ final class ProtobufEnums {
     return Enum.valueOf(type, prefixOf(type.getEnumConstants()[0]) + constant.name());
   }
 
-  /** Empty for the unspecified value, and for a value that a newer server instance added. */
+  /**
+   * Empty for an unspecified value that the Java enum does not name.
+   *
+   * @throws IllegalArgumentException for a value that this server instance does not know
+   */
   static <P extends Enum<P> & ProtocolMessageEnum, E extends Enum<E>> Optional<E> fromProtobuf(
       P value, Class<E> type) {
     var prefix = prefixOf(value);
-    if (!value.name().startsWith(prefix)) {
-      return Optional.empty();
+    var constant =
+        EnumSet.allOf(type).stream()
+            .filter(candidate -> value.name().equals(prefix + candidate.name()))
+            .findFirst();
+    if (constant.isPresent() || value.name().equals(prefix + UNSPECIFIED)) {
+      return constant;
     }
 
-    var name = value.name().substring(prefix.length());
-    return EnumSet.allOf(type).stream()
-        .filter(constant -> constant.name().equals(name))
-        .findFirst();
+    throw unknown(value, type);
   }
 
   static <P extends Enum<P> & ProtocolMessageEnum, E extends Enum<E>> E requiredFromProtobuf(
       P value, Class<E> type) {
-    return fromProtobuf(value, type)
-        .orElseThrow(
-            () ->
-                new IllegalArgumentException(
-                    "The message names no known " + type.getSimpleName() + ": " + value.name()));
+    return fromProtobuf(value, type).orElseThrow(() -> unknown(value, type));
+  }
+
+  private static IllegalArgumentException unknown(Enum<?> value, Class<?> type) {
+    return new IllegalArgumentException(
+        "The message names no known " + type.getSimpleName() + ": " + value.name());
   }
 
   // Buf's STANDARD lint names the zero value of every enum after the enum, ending in UNSPECIFIED.

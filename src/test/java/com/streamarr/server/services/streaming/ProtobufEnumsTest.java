@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.protobuf.ProtocolMessageEnum;
 import com.streamarr.playback.v1.PlaybackDecisionProto;
@@ -70,6 +71,39 @@ class ProtobufEnumsTest {
         .isNotEmpty()
         .allSatisfy(
             value -> assertThat(ProtobufEnums.fromProtobuf(value, pair.java())).isPresent());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("enumPairs")
+  @DisplayName(
+      "Should read the unspecified value as the Java constant of that name, or as none when the"
+          + " Java enum has none")
+  <E extends Enum<E>, P extends Enum<P> & ProtocolMessageEnum>
+      void shouldReadTheUnspecifiedValueAsTheJavaConstantOfThatNameOrNoneWhenTheJavaEnumHasNone(
+          EnumPair<E, P> pair) {
+    var unspecified =
+        Arrays.stream(pair.protobuf().getEnumConstants())
+            .filter(value -> !value.name().equals("UNRECOGNIZED"))
+            .filter(value -> value.getNumber() == 0)
+            .findFirst()
+            .orElseThrow();
+    var sameName =
+        Arrays.stream(pair.java().getEnumConstants())
+            .filter(constant -> constant.name().equals("UNSPECIFIED"))
+            .findFirst();
+
+    assertThat(ProtobufEnums.fromProtobuf(unspecified, pair.java())).isEqualTo(sameName);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("enumPairs")
+  @DisplayName("Should refuse a protobuf value when this server instance does not know it")
+  <E extends Enum<E>, P extends Enum<P> & ProtocolMessageEnum>
+      void shouldRefuseAProtobufValueWhenThisServerInstanceDoesNotKnowIt(EnumPair<E, P> pair) {
+    var unrecognized = Enum.valueOf(pair.protobuf(), "UNRECOGNIZED");
+
+    assertThatThrownBy(() -> ProtobufEnums.fromProtobuf(unrecognized, pair.java()))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   record EnumPair<E extends Enum<E>, P extends Enum<P> & ProtocolMessageEnum>(

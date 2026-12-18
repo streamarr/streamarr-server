@@ -27,6 +27,7 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -162,6 +163,33 @@ class PlaybackDecisionMessagesTest {
 
     assertThatThrownBy(() -> PlaybackDecisionMessages.fromMessage(unknown))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a message when its video details name a value that this server instance does"
+          + " not know")
+  void shouldRefuseAMessageWhenItsVideoDetailsNameAValueThatThisServerInstanceDoesNotKnow() {
+    var unknownCodecProfile = withSourceDetails(details -> details.setCodecProfileValue(99));
+    var unknownChromaSubsampling =
+        withSourceDetails(details -> details.setChromaSubsamplingValue(99));
+
+    assertThatThrownBy(() -> PlaybackDecisionMessages.fromMessage(unknownCodecProfile))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> PlaybackDecisionMessages.fromMessage(unknownChromaSubsampling))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static PlaybackDecisionProto.PlaybackDecision withSourceDetails(
+      Consumer<PlaybackDecisionProto.VideoFormatDetails.Builder> change) {
+    var source = dolbyVisionSource();
+    var decision =
+        decision()
+            .video(new PlaybackDecision.TrackDelivery<>(PlaybackDelivery.COPY, source, source))
+            .build();
+    var message = PlaybackDecisionMessages.toMessage(decision).toBuilder();
+    change.accept(message.getVideoBuilder().getSourceBuilder().getDetailsBuilder());
+    return message.build();
   }
 
   private static PlaybackDecision travelled(PlaybackDecision decision) {
