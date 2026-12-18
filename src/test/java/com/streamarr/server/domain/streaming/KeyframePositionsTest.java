@@ -108,6 +108,17 @@ class KeyframePositionsTest {
   }
 
   @Test
+  @DisplayName("Should change the fingerprint when only a keyframe's presentation time differs")
+  void shouldChangeTheFingerprintWhenOnlyAKeyframesPresentationTimeDiffers() {
+    var changed =
+        twoKeyframes()
+            .keyframes(List.of(new KeyframePosition(0, 0), new KeyframePosition(183_003, 180_000)))
+            .build();
+
+    assertThat(changed.fingerprint()).isNotEqualTo(twoKeyframes().build().fingerprint());
+  }
+
+  @Test
   @DisplayName("Should write the fingerprint in URL-safe base64 when a URL carries it")
   void shouldWriteTheFingerprintInUrlSafeBase64WhenAUrlCarriesIt() {
     assertThat(twoKeyframes().build().fingerprint()).matches("[A-Za-z0-9_-]{43}");

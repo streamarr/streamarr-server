@@ -8,8 +8,12 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDe
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Named.named;
 
 import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JOSEObjectType;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
@@ -65,16 +69,27 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
 
 @Tag("UnitTest")
 @DisplayName("Signed decisions service")
 class SignedDecisionsServiceTest {
 
   private static final Duration TARGET_SEGMENT_DURATION = Duration.ofSeconds(6);
+  private static final JOSEObjectType SIGNED_DECISIONS_TYPE =
+      new JOSEObjectType("signed-decisions+jwt");
   private static final StreamingProperties STREAMING_PROPERTIES =
       StreamingProperties.builder().targetSegmentDuration(TARGET_SEGMENT_DURATION).build();
   private static final VariantEncoder NVENC =
@@ -464,6 +479,38 @@ class SignedDecisionsServiceTest {
 
       assertThat(service.signedDecisionsOf(session, playbackSessionId)).isEqualTo(first);
     }
+
+    @Test
+    @DisplayName("Should hand out the same signed decisions when two first reads overlap")
+    void shouldHandOutTheSameSignedDecisionsWhenTwoFirstReadsOverlap() throws Exception {
+      var firstSigned = new CompletableFuture<Void>();
+      var release = new CompletableFuture<Void>();
+      var pausingFirst = new AtomicBoolean(true);
+      var signer = config.jwtEncoder(keys);
+      JwtEncoder pausingFirstSigning =
+          parameters -> {
+            var signed = signer.encode(parameters);
+            if (pausingFirst.getAndSet(false)) {
+              firstSigned.complete(null);
+              release.orTimeout(5, TimeUnit.SECONDS).join();
+            }
+
+            return signed;
+          };
+      var overlapping = new SignedDecisionsService(pausingFirstSigning, keys, STREAMING_PROPERTIES);
+      var session = defaultLadderSessionBuilder().build();
+
+      try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        var first =
+            executor.submit(() -> overlapping.signedDecisionsOf(session, playbackSessionId));
+        firstSigned.get(5, TimeUnit.SECONDS);
+        var second = overlapping.signedDecisionsOf(session, playbackSessionId);
+        release.complete(null);
+
+        assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(second);
+        assertThat(overlapping.signedDecisionsOf(session, playbackSessionId)).isEqualTo(second);
+      }
+    }
   }
 
   @Nested
@@ -526,6 +573,46 @@ class SignedDecisionsServiceTest {
       assertThat(
               service.verify(playbackToken, session.getSessionId(), playbackIdentityFor(session)))
           .isInstanceOf(Rejected.class);
+    }
+
+    @Test
+    @DisplayName("Should sign with ES256 under their own type when the decisions are signed")
+    void shouldSignWithEs256UnderTheirOwnTypeWhenTheDecisionsAreSigned() throws Exception {
+      var session = defaultLadderSessionBuilder().build();
+
+      var header =
+          SignedJWT.parse(service.signedDecisionsOf(session, playbackSessionId)).getHeader();
+
+      assertThat(header.getAlgorithm()).isEqualTo(JWSAlgorithm.ES256);
+      assertThat(header.getType()).isEqualTo(SIGNED_DECISIONS_TYPE);
+    }
+
+    @Test
+    @DisplayName("Should verify the signed decisions when they are signed again under their type")
+    void shouldVerifyTheSignedDecisionsWhenTheyAreSignedAgainUnderTheirType() throws Exception {
+      var session = defaultLadderSessionBuilder().build();
+      var signed = service.signedDecisionsOf(session, playbackSessionId);
+
+      assertThat(verify(resignedAs(signed, SIGNED_DECISIONS_TYPE), session))
+          .isInstanceOf(Verified.class);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("typesOtherThanSignedDecisions")
+    @DisplayName("Should reject the signed decisions when their header names another type")
+    void shouldRejectTheSignedDecisionsWhenTheirHeaderNamesAnotherType(JOSEObjectType type)
+        throws Exception {
+      var session = defaultLadderSessionBuilder().build();
+      var signed = service.signedDecisionsOf(session, playbackSessionId);
+
+      assertThat(verify(resignedAs(signed, type), session)).isInstanceOf(Rejected.class);
+    }
+
+    static Stream<Named<JOSEObjectType>> typesOtherThanSignedDecisions() {
+      return Stream.of(
+          named("no type", null),
+          named("JWT", JOSEObjectType.JWT),
+          named("an unrelated type", new JOSEObjectType("media+jwt")));
     }
 
     @Test
@@ -592,6 +679,17 @@ class SignedDecisionsServiceTest {
 
       assertThat(service.verify(unreadable, session.getSessionId(), playbackIdentityFor(session)))
           .isInstanceOf(Rejected.class);
+    }
+
+    @Test
+    @DisplayName("Should reject the signed decisions when their claims hold an unexpected field")
+    void shouldRejectTheSignedDecisionsWhenTheirClaimsHoldAnUnexpectedField() throws Exception {
+      var session = defaultLadderSessionBuilder().build();
+      var signed = service.signedDecisionsOf(session, playbackSessionId);
+
+      var extended = resignedWith(signed, Map.of("x", 1));
+
+      assertThat(verify(extended, session)).isInstanceOf(Rejected.class);
     }
   }
 
@@ -676,7 +774,20 @@ class SignedDecisionsServiceTest {
     var original = SignedJWT.parse(signed);
     var claims = new JWTClaimsSet.Builder(original.getJWTClaimsSet());
     replaced.forEach(claims::claim);
-    var resigned = new SignedJWT(original.getHeader(), claims.build());
+    return signedWithTheCurrentKey(original.getHeader(), claims.build());
+  }
+
+  // Signs the claims again with the current key, under a header that names the given type.
+  private String resignedAs(String signed, JOSEObjectType type)
+      throws ParseException, JOSEException {
+    var original = SignedJWT.parse(signed);
+    var header = new JWSHeader.Builder(original.getHeader()).type(type).build();
+    return signedWithTheCurrentKey(header, original.getJWTClaimsSet());
+  }
+
+  private String signedWithTheCurrentKey(JWSHeader header, JWTClaimsSet claims)
+      throws JOSEException {
+    var resigned = new SignedJWT(header, claims);
     resigned.sign(new ECDSASigner(keys.signingKey()));
     return resigned.serialize();
   }
