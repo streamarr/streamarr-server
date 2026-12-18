@@ -22,40 +22,41 @@ import org.yaml.snakeyaml.Yaml;
 class BufPublicationWorkflowTest {
 
   @Test
-  @DisplayName("Should verify published stubs and retain their immutable pin after publication")
-  void shouldVerifyPublishedStubsAndRetainTheirImmutablePinAfterPublication() throws Exception {
-    var workflow = workflow();
-    var job = map(map(workflow.get("jobs")).get("publish"));
-    var steps = ((List<?>) job.get("steps")).stream().map(BufPublicationWorkflowTest::map).toList();
-    var publication =
-        steps.stream()
-            .filter(step -> map(step.get("with")).containsKey("push"))
-            .findFirst()
-            .orElseThrow();
+  @DisplayName(
+      "Should verify published stubs and retain their immutable pin when the module is published")
+  void shouldVerifyPublishedStubsAndRetainTheirImmutablePinWhenTheModuleIsPublished()
+      throws Exception {
+    var steps = publishSteps();
+    var publication = stepUsing(steps, "bufbuild/buf-action@");
     var verification =
         steps.stream()
             .filter(
                 step -> step.getOrDefault("run", "").toString().contains("verify-buf-consumer.sh"))
             .findFirst()
             .orElseThrow();
-    var artifact =
-        steps.stream()
-            .filter(
-                step ->
-                    step.getOrDefault("uses", "").toString().startsWith("actions/upload-artifact@"))
-            .findFirst()
-            .orElseThrow();
+    var artifact = stepUsing(steps, "actions/upload-artifact@");
 
     assertThat(steps.indexOf(verification)).isGreaterThan(steps.indexOf(publication));
     assertThat(steps.indexOf(artifact)).isGreaterThan(steps.indexOf(verification));
     assertThat(map(artifact.get("with")))
+        .containsEntry("name", "contracts-pin-${{ github.sha }}")
         .containsEntry("path", "target/buf-consumer-pin.properties");
-    assertThat(map(workflow.get("permissions"))).containsExactly(Map.entry("contents", "read"));
+    assertThat(map(workflow().get("permissions"))).containsExactly(Map.entry("contents", "read"));
   }
 
   @Test
-  @DisplayName("Should consume published Java stubs without a server parent or protobuf sources")
-  void shouldConsumePublishedJavaStubsWithoutAServerParentOrProtobufSources() throws Exception {
+  @DisplayName("Should push to the existing module without creating one when publishing")
+  void shouldPushToTheExistingModuleWithoutCreatingOneWhenPublishing() throws Exception {
+    var publication = stepUsing(publishSteps(), "bufbuild/buf-action@");
+
+    assertThat(map(publication.get("with")))
+        .containsEntry("push", true)
+        .containsEntry("push_disable_create", true);
+  }
+
+  @Test
+  @DisplayName("Should use the contracts Java SDK when the consumer builds independently")
+  void shouldUseTheContractsJavaSdkWhenTheConsumerBuildsIndependently() throws Exception {
     var factory = DocumentBuilderFactory.newInstance();
     factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
     var project =
@@ -67,7 +68,7 @@ class BufPublicationWorkflowTest {
     assertThat(xpath.evaluate("/project/dependencies/dependency/groupId", project))
         .isEqualTo("build.buf.gen");
     assertThat(xpath.evaluate("/project/dependencies/dependency/artifactId", project))
-        .isEqualTo("streamarr-org_transcode_grpc_java");
+        .isEqualTo("streamarr-org_contracts_grpc_java");
     assertThat(xpath.evaluate("/project/dependencies/dependency/version", project))
         .isEqualTo("${buf.sdk.version}");
     assertThat(xpath.evaluate("/project/repositories/repository/url", project))
@@ -78,8 +79,8 @@ class BufPublicationWorkflowTest {
   }
 
   @Test
-  @DisplayName("Should publish the server owned Protobuf module under the agreed registry name")
-  void shouldPublishTheServerOwnedProtobufModuleUnderTheAgreedRegistryName() throws Exception {
+  @DisplayName("Should declare only the contracts module when configuring Buf")
+  void shouldDeclareOnlyTheContractsModuleWhenConfiguringBuf() throws Exception {
     try (var input = Files.newInputStream(Path.of("buf.yaml"))) {
       Map<String, Object> module = new Yaml().load(input);
 
@@ -88,7 +89,7 @@ class BufPublicationWorkflowTest {
               "modules",
               List.of(
                   Map.of(
-                      "path", "src/main/protobuf", "name", "buf.build/streamarr-org/transcode")));
+                      "path", "src/main/protobuf", "name", "buf.build/streamarr-org/contracts")));
     }
   }
 
@@ -142,6 +143,18 @@ class BufPublicationWorkflowTest {
     try (var input = Files.newInputStream(Path.of(".github/workflows/buf-publish.yml"))) {
       return new Yaml().load(input);
     }
+  }
+
+  private List<Map<String, Object>> publishSteps() throws Exception {
+    var job = map(map(workflow().get("jobs")).get("publish"));
+    return ((List<?>) job.get("steps")).stream().map(BufPublicationWorkflowTest::map).toList();
+  }
+
+  private static Map<String, Object> stepUsing(List<Map<String, Object>> steps, String action) {
+    return steps.stream()
+        .filter(step -> step.getOrDefault("uses", "").toString().startsWith(action))
+        .findFirst()
+        .orElseThrow();
   }
 
   @SuppressWarnings("unchecked")

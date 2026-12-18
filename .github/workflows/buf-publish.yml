@@ -1,4 +1,4 @@
-name: Publish worker contract
+name: Publish contracts module
 
 'on':
   push:
@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-worker-contract
+  group: publish-contracts-module
   cancel-in-progress: false
 
 jobs:
   publish:
-    name: Publish and verify worker contract
+    name: Publish and verify contracts module
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'streamarr/streamarr-server'
     runs-on: ubuntu-26.04
     steps:
@@ -48,6 +48,6 @@ jobs:
       - name: Retain the verified dependency pin
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: worker-contract-pin-${{ github.sha }}
+          name: contracts-pin-${{ github.sha }}
           path: target/buf-consumer-pin.properties
           if-no-files-found: error
