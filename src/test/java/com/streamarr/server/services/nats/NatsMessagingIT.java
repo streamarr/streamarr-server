@@ -210,7 +210,7 @@ class NatsMessagingIT {
       nats.resetEachConnection();
       messaging.start();
       try {
-        await().atMost(BOUND).until(() -> nats.server().clientConnections().everOpened() >= 1);
+        await().atMost(BOUND).until(() -> nats.server().clientConnections().everOpened() >= 2);
 
         nats.release();
 
