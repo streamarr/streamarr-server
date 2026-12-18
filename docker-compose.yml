@@ -78,7 +78,7 @@ services:
   # through NATS. It mounts the media library at the server's path and runs as the server's user,
   # so the reported paths match and it reads exactly the files that the server reads.
   library-watcher:
-    image: streamarr/streamarr-library-watcher:sha-bf8e0d5ab9ce85365dd8a41cd02480e8e301d311@sha256:130c1322fe19a1df9aff3f0adbc7a04450df2b7f7adda312e5e7d79e55aebdbb
+    image: streamarr/streamarr-library-watcher:0.1.0@sha256:0ae9b7c11fc0e9233cc61c198b21c56de78b4b62c443896248f71fccc4ec5e74
     user: "1002:1001"
     restart: always
     environment:
