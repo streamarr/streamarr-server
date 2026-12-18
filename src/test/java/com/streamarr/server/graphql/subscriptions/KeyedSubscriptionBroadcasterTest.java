@@ -257,6 +257,40 @@ class KeyedSubscriptionBroadcasterTest {
   }
 
   @Test
+  @DisplayName(
+      "Should end the operations of every key with an overflow when the server may have missed"
+          + " changes")
+  void shouldEndTheOperationsOfEveryKeyWithAnOverflowWhenTheServerMayHaveMissedChanges() {
+    var first = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    var second = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    broadcaster.register("profile-a").subscribe(first);
+    broadcaster.register("profile-b").subscribe(second);
+
+    broadcaster.endForMissedChanges();
+
+    assertThat(activeRegistrations()).isZero();
+    assertThat(first.awaitError())
+        .isInstanceOf(SubscriptionOverflowException.class)
+        .hasMessageContaining(FIELD)
+        .hasMessageContaining("may have missed changes");
+    assertThat(second.awaitError()).isInstanceOf(SubscriptionOverflowException.class);
+  }
+
+  @Test
+  @DisplayName("Should keep a registration without a key when the server ends the keyed operations")
+  void shouldKeepARegistrationWithoutAKeyWhenTheServerEndsTheKeyedOperations() {
+    var withoutKey = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    var keyed = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    broadcaster.registerWithoutKey().subscribe(withoutKey);
+    broadcaster.register("profile-a").subscribe(keyed);
+
+    broadcaster.endForMissedChanges();
+
+    assertThat(activeRegistrations()).isEqualTo(1);
+    assertThat(keyed.awaitError()).isInstanceOf(SubscriptionOverflowException.class);
+  }
+
+  @Test
   @DisplayName("Should name its field when asked for the metric tag")
   void shouldNameItsFieldWhenAskedForMetricTag() {
     assertThat(broadcaster.field()).isEqualTo(FIELD);

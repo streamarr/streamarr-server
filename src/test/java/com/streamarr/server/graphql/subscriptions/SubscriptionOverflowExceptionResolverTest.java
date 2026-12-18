@@ -36,6 +36,27 @@ class SubscriptionOverflowExceptionResolverTest {
   }
 
   @Test
+  @DisplayName(
+      "Should resolve the end of an operation to SUBSCRIPTION_OVERFLOW when the server may have"
+          + " missed changes")
+  void shouldResolveTheEndOfAnOperationToSubscriptionOverflowWhenTheServerMayHaveMissedChanges() {
+    var errors =
+        resolver
+            .resolveException(SubscriptionOverflowException.missedChanges("watchStateChanged"))
+            .block(BOUND);
+
+    assertThat(errors)
+        .singleElement()
+        .satisfies(
+            error -> {
+              assertThat(error.getExtensions()).containsEntry("code", "SUBSCRIPTION_OVERFLOW");
+              assertThat(error.getMessage())
+                  .contains("watchStateChanged")
+                  .contains("may have missed changes");
+            });
+  }
+
+  @Test
   @DisplayName("Should leave any other failure to the sanitized default error")
   void shouldLeaveAnyOtherFailureToSanitizedDefaultError() {
     var errors =

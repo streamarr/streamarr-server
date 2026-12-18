@@ -47,8 +47,12 @@ public final class NatsServerContainer extends GenericContainer<NatsServerContai
 
   /** A client of the test's own, which publishes as another process would. */
   public Connection connect() {
+    return connect(url());
+  }
+
+  static Connection connect(String url) {
     try {
-      return Nats.connect(url());
+      return Nats.connect(url);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     } catch (InterruptedException e) {

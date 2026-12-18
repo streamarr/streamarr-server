@@ -55,6 +55,16 @@ class SubscriptionContractTest {
   }
 
   @Test
+  @DisplayName(
+      "Should say that the server may have missed changes when SUBSCRIPTION_OVERFLOW is"
+          + " documented")
+  void shouldSayThatTheServerMayHaveMissedChangesWhenSubscriptionOverflowIsDocumented() {
+    assertThat(descriptionOf(objectType("Subscription")))
+        .containsPattern(
+            "SUBSCRIPTION_OVERFLOW when [^,]+,\\s+or when the\\s+server may have missed changes");
+  }
+
+  @Test
   @DisplayName("Should check extension fields when enforcing the subscription contract")
   void shouldCheckExtensionFieldsWhenEnforcingSubscriptionContract() {
     assertThat(subscriptionFields())

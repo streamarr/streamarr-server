@@ -124,7 +124,7 @@ A client stops and reports these codes instead of reconnecting.
 |The server could not decide authorization. Subscribe again later.
 
 |`SUBSCRIPTION_OVERFLOW`
-|Changes for the operation arrived faster than the server could resolve them, and more than `GRAPHQL_SUBSCRIPTION_OPERATION_BUFFER` waited. The server ends that operation with an `error` message. Subscribe again, then run the field's queries again. A client that stops reading gets close code 4101 instead.
+|Changes for the operation arrived faster than the server could resolve them, and more than `GRAPHQL_SUBSCRIPTION_OPERATION_BUFFER` waited. The server ends that operation with an `error` message. Subscribe again, then run the field's queries again. A client that stops reading gets close code 4101 instead. The server also sends this error when it may have missed changes: a server instance that reconnects to NATS ends each operation that NATS feeds.
 
 |`TOO_MANY_OPERATIONS`
 |The connection already runs `GRAPHQL_SUBSCRIPTION_MAX_OPERATIONS_PER_CONNECTION` operations. Complete one first.
