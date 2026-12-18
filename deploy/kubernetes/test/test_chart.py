@@ -61,10 +61,18 @@ class Resources:
         return self.get("Deployment", name)["spec"]["template"]["spec"]
 
     def container(self, name):
-        return self.pod(name)["containers"][0]
+        containers = self.pod(name)["containers"]
+        if len(containers) != 1:
+            raise AssertionError(f"Deployment/{name} has {len(containers)} containers")
+        return containers[0]
 
     def environment(self, name):
-        return {variable["name"]: variable for variable in self.container(name).get("env", [])}
+        variables = self.container(name).get("env", [])
+        names = [variable["name"] for variable in variables]
+        repeated = sorted({variable for variable in names if names.count(variable) > 1})
+        if repeated:
+            raise AssertionError(f"Deployment/{name} sets {repeated} more than once")
+        return {variable["name"]: variable for variable in variables}
 
     def values(self, name):
         return {key: variable.get("value") for key, variable in self.environment(name).items()}
@@ -78,6 +86,28 @@ class Resources:
 
 def pod_labels(resources, name):
     return resources.get("Deployment", name)["spec"]["template"]["metadata"]["labels"]
+
+
+def worker_session_policy(namespace=NAMESPACE):
+    return {
+        "selector": {"matchLabels": {"app.kubernetes.io/name": SERVER}},
+        "action": "DENY",
+        "rules": [{
+            "from": [{"source": {"notPrincipals": [f"cluster.local/ns/{namespace}/sa/{WORKER}"]}}],
+            "to": [{"operation": {"ports": ["9090"]}}],
+        }],
+    }
+
+
+def worker_image_pin():
+    assignments = [line.strip() for line in (REPOSITORY / "worker-image.env").read_text().splitlines()
+                   if line.strip() and not line.lstrip().startswith("#")]
+    if len(assignments) != 1:
+        raise AssertionError(f"worker-image.env holds {len(assignments)} assignments")
+    match = re.fullmatch(r"STREAMARR_WORKER_IMAGE=([A-Za-z0-9._:/-]+@sha256:[0-9a-f]{64})", assignments[0])
+    if not match:
+        raise AssertionError("worker-image.env must pin STREAMARR_WORKER_IMAGE to an unquoted sha256 digest")
+    return match.group(1)
 
 
 def nats_pod_labels(resources):
@@ -319,14 +349,7 @@ class WorkerSessionTests(unittest.TestCase):
             "selector": {"matchLabels": {"app.kubernetes.io/name": SERVER}},
             "portLevelMtls": {"9090": {"mode": "STRICT"}},
         })
-        self.assertEqual(authorization["spec"], {
-            "selector": {"matchLabels": {"app.kubernetes.io/name": SERVER}},
-            "action": "DENY",
-            "rules": [{
-                "from": [{"source": {"notPrincipals": [f"cluster.local/ns/{NAMESPACE}/sa/{WORKER}"]}}],
-                "to": [{"operation": {"ports": ["9090"]}}],
-            }],
-        })
+        self.assertEqual(authorization["spec"], worker_session_policy())
         self.assertTrue(selects(authorization["spec"]["selector"]["matchLabels"], pod_labels(resources, SERVER)))
 
     def test_worker_session_policy_names_the_worker_account_in_the_release_namespace(self):
@@ -349,14 +372,13 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(resources.values(WORKER)["SERVER_PORT"], "9091")
 
     def test_worker_sizes_its_jvm_processor_count_from_its_cpu_request(self):
-        environment = render().container(WORKER)["env"]
-        names = [variable["name"] for variable in environment]
+        environment = render().environment(WORKER)
+        names = list(environment)
 
         self.assertLess(names.index("CPU_REQUEST"), names.index("JAVA_TOOL_OPTIONS"))
-        self.assertEqual(environment[names.index("CPU_REQUEST")]["valueFrom"],
+        self.assertEqual(environment["CPU_REQUEST"]["valueFrom"],
                          {"resourceFieldRef": {"resource": "requests.cpu", "divisor": "1"}})
-        self.assertEqual(environment[names.index("JAVA_TOOL_OPTIONS")]["value"],
-                         "-XX:ActiveProcessorCount=$(CPU_REQUEST)")
+        self.assertEqual(environment["JAVA_TOOL_OPTIONS"]["value"], "-XX:ActiveProcessorCount=$(CPU_REQUEST)")
 
     def test_worker_requests_at_least_two_cpus(self):
         cpu = str(render().container(WORKER)["resources"]["requests"]["cpu"])
@@ -374,13 +396,17 @@ class WorkerTests(unittest.TestCase):
                                     "valueFrom": {"fieldRef": {"fieldPath": "metadata.uid"}}})
         self.assertEqual(resources.get("Deployment", WORKER)["spec"]["replicas"], 2)
 
+    def test_worker_pod_runs_one_container_named_worker(self):
+        self.assertEqual(render().container(WORKER)["name"], "worker")
+
     def test_worker_runs_the_pinned_image_unless_values_name_another(self):
-        pin = (REPOSITORY / "worker-image.env").read_text().strip().partition("=")[2]
         reference = "streamarr/streamarr-transcode-worker@sha256:" + "a" * 64
 
-        self.assertRegex(pin, r"@sha256:[0-9a-f]{64}$")
-        self.assertEqual(render().container(WORKER)["image"], pin)
-        self.assertEqual(render("--set", "worker.image=" + reference).container(WORKER)["image"], reference)
+        overridden = render("--set", "worker.image=" + reference)
+
+        self.assertEqual(render().container(WORKER)["image"], worker_image_pin())
+        self.assertEqual(overridden.container(WORKER)["image"], reference)
+        self.assertEqual(overridden.get("AuthorizationPolicy", WORKER_SESSIONS)["spec"], worker_session_policy())
 
 
 class LibraryWatcherTests(unittest.TestCase):
@@ -447,6 +473,13 @@ class SharedSettingsTests(unittest.TestCase):
             with self.subTest(deployment=name):
                 self.assertNotRegex(resources.container(name)["image"], r":latest(@|$)")
 
+    def test_no_workload_sets_an_environment_variable_twice(self):
+        resources = render()
+
+        for name in (SERVER, WORKER, WATCHER):
+            with self.subTest(deployment=name):
+                self.assertTrue(resources.environment(name))
+
     def test_every_official_process_keeps_its_image_utf8_locale(self):
         resources = render()
 
@@ -512,6 +545,21 @@ class NatsTests(unittest.TestCase):
         self.assertNotIn('"tls"', configuration)
         self.assertFalse([document for document in resources.documents
                           if document["metadata"]["name"].startswith("streamarr-nats-box")])
+
+    def test_nats_keeps_its_jetstream_store_on_a_claim_that_outlives_its_pod(self):
+        resources = render()
+        nats = resources.get("StatefulSet", "streamarr-nats")
+        configuration = resources.get("ConfigMap", "streamarr-nats-config")["data"]["nats.conf"]
+        store = re.search(r'"store_dir": "([^"]+)"', configuration)
+        claims = [template["metadata"]["name"] for template in nats["spec"].get("volumeClaimTemplates") or []]
+
+        container = next(container for container in nats["spec"]["template"]["spec"]["containers"]
+                         if container["name"] == "nats")
+        mounts = [mount["name"] for mount in container["volumeMounts"] if store and mount["mountPath"] == store.group(1)]
+
+        self.assertIsNotNone(store, "JetStream keeps no file store")
+        self.assertEqual(len(mounts), 1)
+        self.assertIn(mounts[0], claims)
 
     def test_mesh_requires_mutual_tls_for_every_connection_to_nats(self):
         for settings in NATS_RENDERS:
