@@ -31,6 +31,15 @@ class NatsMessagingTest {
   }
 
   @Test
+  @DisplayName("Should not fail the caller when a listen closes before NATS messaging connects")
+  void shouldNotFailTheCallerWhenAListenClosesBeforeNatsMessagingConnects() {
+    var messaging = new NatsMessaging(new NatsProperties("nats://localhost:4222"));
+    var listen = messaging.listen(NatsSubject.playback(UUID.randomUUID()), _ -> {});
+
+    assertThatCode(listen::close).doesNotThrowAnyException();
+  }
+
+  @Test
   @DisplayName("Should keep reconnecting without a limit when NATS stays unreachable")
   void shouldKeepReconnectingWithoutALimitWhenNatsStaysUnreachable() {
     var messaging = new NatsMessaging(new NatsProperties("nats://localhost:4222"));
