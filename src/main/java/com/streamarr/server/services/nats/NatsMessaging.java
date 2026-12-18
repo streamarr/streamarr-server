@@ -247,7 +247,8 @@ public class NatsMessaging implements SmartLifecycle {
                   parse(subject.name(), subject.parser(), message.getData())
                       .map(responder)
                       .ifPresent(
-                          reply -> connected.publish(message.getReplyTo(), reply.toByteArray())))
+                          reply ->
+                              connected.publish(message.getReplyTo(), subject.encodeReply(reply))))
           .subscribe(subject.name(), SERVER_INSTANCES);
     }
   }

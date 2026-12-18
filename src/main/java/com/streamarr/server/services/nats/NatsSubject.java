@@ -79,6 +79,10 @@ public final class NatsSubject<T extends Message> {
       return parser;
     }
 
+    byte[] encodeReply(R reply) {
+      return reply.toByteArray();
+    }
+
     @Override
     public String toString() {
       return name;
