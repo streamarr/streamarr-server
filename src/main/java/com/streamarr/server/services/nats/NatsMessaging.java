@@ -254,10 +254,9 @@ public class NatsMessaging implements SmartLifecycle {
     }
   }
 
-  // Creates the stream and the consumer at each connection, in case NATS lost them, and starts a
-  // new
-  // pull: NATS drops a pull's requests at a reconnect. JetStream can refuse the setup while the
-  // connection stays open, as while it elects a leader, so a refused setup tries again.
+  // At each connection, sets up the stream and consumer again in case NATS lost them, and starts a
+  // new pull, since NATS drops a pull's requests at a reconnect. JetStream can refuse the setup
+  // while the connection stays open, as while it elects a leader, so a refused setup tries again.
   private static final class WorkConsumer<T extends Message> implements Registration {
 
     private final NatsSubject.WorkQueue<T> queue;
