@@ -19,9 +19,9 @@ import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
-import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification;
@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
@@ -91,7 +92,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   @Autowired private MediaFileRepository mediaFileRepository;
   @Autowired private MediaFileContainerInfoRepository probeResults;
   @Autowired private RuntimeStreamSessionRegistry runtimeRegistry;
-  @Autowired private StreamingService streamingService;
+  @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private SignedDecisionsService signedDecisionsService;
   @Autowired private JwtDecoder jwtDecoder;
 
@@ -114,12 +115,10 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     mediaFile = probedSource();
   }
 
-  // Destroying a stream session stops its producers before it deletes its stored segments.
+  // Closing a playback session ends its stream sessions, so no test's ID stays in use.
   @AfterEach
   void tearDown() {
-    runtimeRegistry
-        .findAll()
-        .forEach(session -> streamingService.destroySession(session.getSessionId()));
+    playbackSessions.closeMediaFiles(Set.of(mediaFile.getId()));
     clients.forEach(GraphQlHttpTestClient::close);
     http.close();
     authTestSupport.deleteIdentity(identity);
