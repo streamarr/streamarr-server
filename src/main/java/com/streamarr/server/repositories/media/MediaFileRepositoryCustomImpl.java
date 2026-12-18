@@ -42,6 +42,15 @@ public class MediaFileRepositoryCustomImpl implements MediaFileRepositoryCustom 
   }
 
   @Override
+  @Transactional
+  public void updateFilename(UUID mediaFileId, String filename) {
+    dsl.update(MEDIA_FILE)
+        .set(MEDIA_FILE.FILENAME, filename)
+        .where(MEDIA_FILE.ID.eq(mediaFileId))
+        .execute();
+  }
+
+  @Override
   public List<UUID> findMediaFileIdsByMediaIds(Collection<UUID> mediaIds) {
     return dsl.select(MEDIA_FILE.ID)
         .from(MEDIA_FILE)

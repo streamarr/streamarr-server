@@ -15,6 +15,7 @@ import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryBackend;
 import com.streamarr.server.domain.LibraryStatus;
+import com.streamarr.server.domain.auth.SystemActor;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
@@ -94,13 +95,7 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
       throws Exception {
     var library = createLibrary(MediaType.MOVIE);
     var file = createFile("Inception (2010)/Inception (2010).mkv");
-    wireMock.stubFor(
-        get(urlPathEqualTo("/search/movie"))
-            .willReturn(
-                okJson(
-                    """
-                    {"page": 1, "results": [], "total_results": 0, "total_pages": 0}
-                    """)));
+    stubEmptyMovieSearch();
 
     try (var inserts = new HeldInserts("media_file")) {
       discoverAtOnce(library, List.of(file, file), inserts::releaseOnceBothWait);
@@ -235,6 +230,45 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
         .isEqualTo(storedByAnotherInstance.getId());
   }
 
+  @Test
+  @DisplayName(
+      "Should keep the match that another server instance stores when this instance updates the"
+          + " stored file's name")
+  void shouldKeepTheMatchAnotherServerInstanceStoresWhenThisInstanceUpdatesTheStoredFilesName()
+      throws Exception {
+    var library = createLibrary(MediaType.MOVIE);
+    var file = createFile("Inception (2010)/Inception (2010).mkv");
+    var movie = storeMovie(library, INCEPTION);
+    var stored =
+        mediaFileRepository.saveAndFlush(
+            MediaFile.builder()
+                .status(MediaFileStatus.UNMATCHED)
+                .filename("an older name.mkv")
+                .filepathUri(FilepathCodec.encode(file))
+                .libraryId(library.getId())
+                .build());
+    stubEmptyMovieSearch();
+
+    try (var otherInstance =
+        openHeldTransaction(
+            "UPDATE media_file SET status = 'MATCHED', media_id = ? WHERE id = ?",
+            movie.getId(),
+            stored.getId())) {
+      var walk = discover(library, file);
+      otherInstance.awaitWaiters("%update%media_file%", 1);
+      otherInstance.connection().commit();
+      walk.await(BOUND);
+    }
+
+    assertThat(mediaFileRepository.findById(stored.getId()))
+        .hasValueSatisfying(
+            kept -> {
+              assertThat(kept.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+              assertThat(kept.getMediaId()).isEqualTo(movie.getId());
+              assertThat(kept.getFilename()).isEqualTo("Inception (2010).mkv");
+            });
+  }
+
   // --- Helpers ---
 
   // Each writer is a file discovery on its own thread, so neither waits for the other. Either
@@ -312,6 +346,16 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
     return Files.createFile(file);
   }
 
+  private void stubEmptyMovieSearch() {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/movie"))
+            .willReturn(
+                okJson(
+                    """
+                    {"page": 1, "results": [], "total_results": 0, "total_pages": 0}
+                    """)));
+  }
+
   private void stubSeriesSearch() {
     wireMock.stubFor(
         get(urlPathEqualTo("/search/tv"))
@@ -383,29 +427,58 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
   private final class HeldInserts implements AutoCloseable {
 
     private final String table;
-    private final Connection connection;
-    private final int holder;
+    private final HeldTransaction transaction;
 
     private HeldInserts(String table) throws SQLException {
       this.table = table;
-      connection = dataSource.getConnection();
-      connection.setAutoCommit(false);
-      try (var statement = connection.createStatement()) {
-        statement.execute("LOCK TABLE " + table + " IN SHARE MODE");
-      }
-
-      holder = PostgresLockTestSupport.backendPid(connection);
+      transaction = openHeldTransaction("LOCK TABLE " + table + " IN SHARE MODE");
     }
 
     private void releaseOnceBothWait() throws SQLException {
+      transaction.awaitWaiters("%insert into%" + table + "%", 2);
+      transaction.connection().rollback();
+    }
+
+    @Override
+    public void close() throws SQLException {
+      transaction.close();
+    }
+  }
+
+  // Another server instance's transaction, open on its own connection until the test ends it.
+  private HeldTransaction openHeldTransaction(String sql, Object... parameters)
+      throws SQLException {
+    var connection = dataSource.getConnection();
+    try {
+      connection.setAutoCommit(false);
+      try (var actor =
+              connection.prepareStatement("SELECT set_config('streamarr.actor_id', ?, true)");
+          var statement = connection.prepareStatement(sql)) {
+        actor.setString(1, SystemActor.ID.toString());
+        actor.execute();
+        for (var index = 0; index < parameters.length; index++) {
+          statement.setObject(index + 1, parameters[index]);
+        }
+
+        statement.execute();
+      }
+
+      return new HeldTransaction(connection, PostgresLockTestSupport.backendPid(connection));
+    } catch (SQLException | RuntimeException failure) {
+      connection.close();
+      throw failure;
+    }
+  }
+
+  private record HeldTransaction(Connection connection, int holder) implements AutoCloseable {
+
+    private void awaitWaiters(String queryPattern, int waiters) {
       await()
           .atMost(BOUND)
           .until(
               () ->
-                  PostgresLockTestSupport.waitersBehind(
-                          jdbcTemplate, holder, "%insert into%" + table + "%")
-                      == 2);
-      connection.rollback();
+                  PostgresLockTestSupport.waitersBehind(connection, holder, queryPattern)
+                      == waiters);
     }
 
     @Override

@@ -332,8 +332,8 @@ public class LibraryFileWalk {
 
     var filename = FilepathCodec.filenameOf(absoluteFilepath);
     if (!filename.equals(mediaFile.getFilename())) {
+      mediaFileRepository.updateFilename(mediaFile.getId(), filename);
       mediaFile.setFilename(filename);
-      mediaFileRepository.save(mediaFile);
     }
 
     return Optional.of(mediaFile);

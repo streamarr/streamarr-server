@@ -31,6 +31,11 @@ public class FakeMediaFileRepository extends FakeJpaRepository<MediaFile>
   }
 
   @Override
+  public void updateFilename(UUID mediaFileId, String filename) {
+    findById(mediaFileId).ifPresent(file -> file.setFilename(filename));
+  }
+
+  @Override
   public Optional<MediaFile> findFirstByFilepathUri(String filepathUri) {
     return database.values().stream()
         .filter(file -> filepathUri.equals(file.getFilepathUri()))

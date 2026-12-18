@@ -15,6 +15,9 @@ public interface MediaFileRepositoryCustom {
   /** Stores the media file unless a media file with its path is already stored. */
   void insertIfAbsent(MediaFile mediaFile);
 
+  /** Stores the file's new name and leaves every other column as another writer stored it. */
+  void updateFilename(UUID mediaFileId, String filename);
+
   List<UUID> findMediaFileIdsByMediaIds(Collection<UUID> mediaIds);
 
   Optional<UUID> findMediaIdByMediaFileId(UUID mediaFileId);
