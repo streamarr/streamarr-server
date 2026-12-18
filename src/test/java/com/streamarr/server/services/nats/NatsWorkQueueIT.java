@@ -123,6 +123,38 @@ class NatsWorkQueueIT {
   }
 
   @Test
+  @DisplayName(
+      "Should deliver changes when JetStream refuses the work queue at connection and accepts it"
+          + " later")
+  void shouldDeliverChangesWhenJetStreamRefusesTheWorkQueueAtConnectionAndAcceptsItLater()
+      throws Exception {
+    try (var otherProcess = nats.connect()) {
+      var management = otherProcess.jetStreamManagement();
+      // JetStream refuses a stream whose subjects overlap another stream's.
+      management.addStream(
+          StreamConfiguration.builder()
+              .name("OVERLAPPING")
+              .subjects("streamarr.library.>")
+              .build());
+      var refusalsBefore = management.getAccountStatistics().getApi().getErrorCount();
+      var received = new LinkedBlockingQueue<FileChange>();
+      serverInstance(done(received)).start();
+      await()
+          .atMost(BOUND)
+          .until(() -> management.getAccountStatistics().getApi().getErrorCount() > refusalsBefore);
+
+      management.deleteStream("OVERLAPPING");
+
+      try (var watcher = ReportingLibraryWatcher.connect(nats)) {
+        watcher.reportChanged(LIBRARY_ID, Path.of("/media/film.mkv"));
+
+        assertThat(take(received))
+            .isEqualTo(change("/media/film.mkv", FileChangeKind.FILE_CHANGE_KIND_CHANGED));
+      }
+    }
+  }
+
+  @Test
   @DisplayName("Should stop delivering a message when the message is not of its subject's type")
   void shouldStopDeliveringAMessageWhenTheMessageIsNotOfItsSubjectsType() throws Exception {
     var received = new LinkedBlockingQueue<FileChange>();

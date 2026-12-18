@@ -14,6 +14,7 @@ import io.nats.client.api.ConsumerConfiguration;
 import io.nats.client.api.RetentionPolicy;
 import io.nats.client.api.StreamConfiguration;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -39,6 +40,7 @@ public class NatsMessaging implements SmartLifecycle {
   // The queue group of every request subject and the durable consumer of every work queue.
   static final String SERVER_INSTANCES = "streamarr-server";
   private static final int STREAM_NAME_IN_USE = 10058;
+  private static final Duration SETUP_RETRY_DELAY = Duration.ofSeconds(5);
 
   private final String url;
   private final List<Registration> registrations = new ArrayList<>();
@@ -251,12 +253,15 @@ public class NatsMessaging implements SmartLifecycle {
   }
 
   // Creates the stream and the consumer again at a reconnect, in case NATS lost them, and starts
-  // consuming once on each connection.
+  // consuming once on each connection. JetStream can refuse the setup while the connection stays
+  // open, as while it elects a leader, so a refused setup tries again until the connection closes.
   private static final class WorkConsumer<T extends Message> implements Registration {
 
     private final NatsSubject.WorkQueue<T> queue;
     private final WorkReceiver<T> receiver;
     private Connection consuming;
+    private Connection latest;
+    private boolean retrying;
 
     private WorkConsumer(NatsSubject.WorkQueue<T> queue, WorkReceiver<T> receiver) {
       this.queue = queue;
@@ -264,7 +269,30 @@ public class NatsMessaging implements SmartLifecycle {
     }
 
     @Override
-    public void connected(Connection connected, boolean reconnected) {
+    public synchronized void connected(Connection connected, boolean reconnected) {
+      latest = connected;
+      if (!setUp(connected) && !retrying) {
+        retrying = true;
+        Thread.ofVirtual().name("nats-work-queue-setup").start(this::retrySetUp);
+      }
+    }
+
+    private void retrySetUp() {
+      try {
+        do {
+          Thread.sleep(SETUP_RETRY_DELAY);
+        } while (isStillRefused());
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+    }
+
+    private synchronized boolean isStillRefused() {
+      retrying = latest.getStatus() != Connection.Status.CLOSED && !setUp(latest);
+      return retrying;
+    }
+
+    private boolean setUp(Connection connected) {
       try {
         var management = connected.jetStreamManagement();
         createOrUpdateStream(management);
@@ -286,8 +314,11 @@ public class NatsMessaging implements SmartLifecycle {
                   });
           consuming = connected;
         }
+
+        return true;
       } catch (IOException | JetStreamApiException e) {
         log.error("Could not consume the work queue {}.", queue, e);
+        return false;
       }
     }
 

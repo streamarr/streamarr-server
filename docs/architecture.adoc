@@ -295,6 +295,7 @@ For library `7f3c2a9e-1b4d-4e8f-9a6c-0d5e2f1b3a7c`, the library watcher reports 
 * `/media/Am`, the byte `0xE9`, then `lie.mkv` (ISO 8859-1, not valid UTF-8) on `streamarr.library.files.7f3c2a9e-1b4d-4e8f-9a6c-0d5e2f1b3a7c.266f5e17d38978bb6773fd7dba2850e2d8f598547b7e98b625d4050f4347c0e8`
 
 Each server instance creates or updates the `LIBRARY_FILES` stream and its durable consumer `streamarr-server` whenever it connects to NATS, so all instances share one work queue.
+When JetStream refuses that setup, the instance tries again every five seconds while its connection stays open.
 The stream keeps only the newest message for each subject, so a newer report for a path replaces a report that still waits.
 A server instance acknowledges a message once its transaction commits.
 When the database fails, the instance leaves the message unacknowledged, and JetStream delivers it again after the acknowledgment wait.

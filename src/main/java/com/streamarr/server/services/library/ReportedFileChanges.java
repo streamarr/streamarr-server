@@ -3,6 +3,7 @@ package com.streamarr.server.services.library;
 import com.streamarr.librarywatcher.v1.FileChange;
 import com.streamarr.server.domain.subtitle.SubtitleFileName;
 import com.streamarr.server.exceptions.ProbeTaskSchedulingException;
+import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.nats.ConditionalOnNats;
@@ -32,6 +33,7 @@ import org.springframework.stereotype.Component;
 @ConditionalOnNats
 public class ReportedFileChanges {
 
+  private final LibraryRepository libraries;
   private final LibraryManagementService libraryManagementService;
   private final IgnoredFileValidator ignoredFileValidator;
   private final SubtitleExtractionQueue subtitleExtractionQueue;
@@ -39,9 +41,11 @@ public class ReportedFileChanges {
   @Builder
   ReportedFileChanges(
       @NonNull NatsMessaging nats,
+      @NonNull LibraryRepository libraries,
       @NonNull LibraryManagementService libraryManagementService,
       @NonNull IgnoredFileValidator ignoredFileValidator,
       @NonNull SubtitleExtractionQueue subtitleExtractionQueue) {
+    this.libraries = libraries;
     this.libraryManagementService = libraryManagementService;
     this.ignoredFileValidator = ignoredFileValidator;
     this.subtitleExtractionQueue = subtitleExtractionQueue;
@@ -57,8 +61,7 @@ public class ReportedFileChanges {
     }
 
     try {
-      apply(report.get());
-      return WorkOutcome.DONE;
+      return apply(report.get());
     } catch (RuntimeException failure) {
       return outcomeOf(report.get().path(), failure);
     }
@@ -86,13 +89,19 @@ public class ReportedFileChanges {
     }
   }
 
-  private void apply(ReportedChange report) {
+  private WorkOutcome apply(ReportedChange report) {
+    if (!libraries.existsById(report.libraryId())) {
+      log.warn("Rejected a reported change to {}, whose library does not exist.", report.path());
+      return WorkOutcome.REJECTED;
+    }
+
     if (report.deleted()) {
       deleted(report.path());
-      return;
+      return WorkOutcome.DONE;
     }
 
     changed(report.libraryId(), report.path());
+    return WorkOutcome.DONE;
   }
 
   private void deleted(Path path) {

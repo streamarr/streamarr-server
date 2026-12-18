@@ -44,6 +44,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
@@ -104,7 +105,7 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
           + " library list")
   void shouldAnswerWithEveryLibrarysIdAndFolderWhenTheLibraryWatcherRequestsTheLibraryList()
       throws IOException {
-    var otherFolder = Files.createDirectory(folder.resolve("Other Films"));
+    var otherFolder = Files.createDirectory(folder.resolve("Caf\u00e9 Films"));
     var other = saveLibrary(otherFolder);
     try {
       var reply = watcher.requestLibraryList();
@@ -209,6 +210,22 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
     assertThat(scheduledExtractionsOf(probed)).isZero();
   }
 
+  @ParameterizedTest
+  @EnumSource(names = {"FILE_CHANGE_KIND_CHANGED", "FILE_CHANGE_KIND_DELETED"})
+  @DisplayName(
+      "Should request no extraction when the library watcher reports a subtitle file of a missing"
+          + " library")
+  void shouldRequestNoExtractionWhenTheLibraryWatcherReportsASubtitleFileOfAMissingLibrary(
+      FileChangeKind kind) throws IOException {
+    var probed = probedMediaFile("Movie (2024).mkv");
+    var subtitleFile = Files.writeString(folder.resolve("Movie (2024).en.srt"), "1");
+
+    watcher.report(UUID.randomUUID(), subtitleFile, kind);
+    watcher.awaitHandled();
+
+    assertThat(scheduledExtractionsOf(probed)).isZero();
+  }
+
   @Test
   @DisplayName("Should apply a change once when JetStream delivers the change twice")
   void shouldApplyAChangeOnceWhenJetStreamDeliversTheChangeTwice() throws IOException {
@@ -308,7 +325,7 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
   private static LibraryFolder libraryFolder(UUID libraryId, Path libraryFolder) {
     return LibraryFolder.newBuilder()
         .setLibraryId(libraryId.toString())
-        .setFolder(ByteString.copyFrom(libraryFolder.toString(), StandardCharsets.US_ASCII))
+        .setFolder(ByteString.copyFrom(libraryFolder.toString(), StandardCharsets.UTF_8))
         .build();
   }
 
