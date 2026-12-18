@@ -110,16 +110,16 @@ final class StreamSessionDecisions {
       SessionAudioDelivery delivery) {
     return switch (delivery) {
       case SessionAudioDelivery.Multiplexed _ -> Optional.empty();
-      case SessionAudioDelivery.Renditions renditions ->
+      case SessionAudioDelivery.Renditions(
+              var defaultTrackStreamIndex,
+              var renditions,
+              var replacementAudioTrackStreamIndexes) ->
           Optional.of(
               SignedDecisions.AudioRenditions.builder()
-                  .defaultTrackStreamIndex(renditions.defaultTrackStreamIndex())
+                  .defaultTrackStreamIndex(defaultTrackStreamIndex)
                   .renditions(
-                      renditions.renditions().stream()
-                          .map(StreamSessionDecisions::audioRenditionOf)
-                          .toList())
-                  .replacementAudioTrackStreamIndexes(
-                      renditions.replacementAudioTrackStreamIndexes())
+                      renditions.stream().map(StreamSessionDecisions::audioRenditionOf).toList())
+                  .replacementAudioTrackStreamIndexes(replacementAudioTrackStreamIndexes)
                   .build());
     };
   }
