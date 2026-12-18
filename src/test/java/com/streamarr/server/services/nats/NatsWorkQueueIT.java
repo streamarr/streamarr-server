@@ -8,6 +8,7 @@ import com.streamarr.librarywatcher.v1.FileChange;
 import com.streamarr.librarywatcher.v1.FileChangeKind;
 import com.streamarr.server.fixtures.LibraryFileSubject;
 import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.fixtures.ReportingLibraryWatcher;
 import com.streamarr.server.properties.NatsProperties;
 import io.nats.client.api.RetentionPolicy;
@@ -155,6 +156,62 @@ class NatsWorkQueueIT {
   }
 
   @Test
+  @DisplayName("Should deliver changes when the server instance's connection is cut and restored")
+  void shouldDeliverChangesWhenTheServerInstancesConnectionIsCutAndRestored() throws Exception {
+    try (var proxied = ProxiedNatsServer.start()) {
+      var received = new LinkedBlockingQueue<FileChange>();
+      serverInstance(proxied.url(), done(received)).start();
+      try (var watcher = ReportingLibraryWatcher.connect(proxied.server())) {
+        cutAndRestore(proxied, () -> {});
+
+        watcher.reportChanged(LIBRARY_ID, Path.of("/media/film.mkv"));
+
+        assertThat(take(received))
+            .isEqualTo(change("/media/film.mkv", FileChangeKind.FILE_CHANGE_KIND_CHANGED));
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver changes when NATS loses the work queue while the server instance's connection"
+          + " is cut")
+  void shouldDeliverChangesWhenNatsLosesTheWorkQueueWhileTheServerInstancesConnectionIsCut()
+      throws Exception {
+    try (var proxied = ProxiedNatsServer.start();
+        var otherProcess = proxied.server().connect()) {
+      var received = new LinkedBlockingQueue<FileChange>();
+      serverInstance(proxied.url(), done(received)).start();
+      ReportingLibraryWatcher.connect(proxied.server()).close();
+
+      cutAndRestore(
+          proxied,
+          () -> otherProcess.jetStreamManagement().deleteStream(ReportingLibraryWatcher.STREAM));
+
+      try (var watcher = ReportingLibraryWatcher.connect(proxied.server())) {
+        watcher.reportChanged(LIBRARY_ID, Path.of("/media/film.mkv"));
+
+        assertThat(take(received))
+            .isEqualTo(change("/media/film.mkv", FileChangeKind.FILE_CHANGE_KIND_CHANGED));
+      }
+    }
+  }
+
+  // Waits until NATS has dropped the server instance's connection, so the client reconnects.
+  private static void cutAndRestore(ProxiedNatsServer proxied, WhileCut whileCut) throws Exception {
+    var others = proxied.server().clientConnections().open() - 1;
+    proxied.cut();
+    await().atMost(BOUND).until(() -> proxied.server().clientConnections().open() == others);
+    whileCut.run();
+    proxied.restore();
+  }
+
+  @FunctionalInterface
+  private interface WhileCut {
+    void run() throws Exception;
+  }
+
+  @Test
   @DisplayName("Should stop delivering a message when the message is not of its subject's type")
   void shouldStopDeliveringAMessageWhenTheMessageIsNotOfItsSubjectsType() throws Exception {
     var received = new LinkedBlockingQueue<FileChange>();
@@ -215,7 +272,11 @@ class NatsWorkQueueIT {
   }
 
   private NatsMessaging serverInstance(WorkReceiver<FileChange> receiver) {
-    var serverInstance = new NatsMessaging(new NatsProperties(nats.url()));
+    return serverInstance(nats.url(), receiver);
+  }
+
+  private NatsMessaging serverInstance(String url, WorkReceiver<FileChange> receiver) {
+    var serverInstance = new NatsMessaging(new NatsProperties(url));
     serverInstance.consume(NatsSubject.LIBRARY_FILES, receiver);
     serverInstances.add(serverInstance);
     return serverInstance;

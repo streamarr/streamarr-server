@@ -8,6 +8,7 @@ import io.nats.client.Connection;
 import io.nats.client.ConnectionListener;
 import io.nats.client.JetStreamApiException;
 import io.nats.client.JetStreamManagement;
+import io.nats.client.MessageConsumer;
 import io.nats.client.Nats;
 import io.nats.client.Options;
 import io.nats.client.api.ConsumerConfiguration;
@@ -253,15 +254,17 @@ public class NatsMessaging implements SmartLifecycle {
     }
   }
 
-  // Creates the stream and the consumer again at a reconnect, in case NATS lost them, and starts
-  // consuming once on each connection. JetStream can refuse the setup while the connection stays
-  // open, as while it elects a leader, so a refused setup tries again until the connection closes.
+  // Creates the stream and the consumer at each connection, in case NATS lost them, and starts a
+  // new
+  // pull: NATS drops a pull's requests at a reconnect. JetStream can refuse the setup while the
+  // connection stays open, as while it elects a leader, so a refused setup tries again.
   private static final class WorkConsumer<T extends Message> implements Registration {
 
     private final NatsSubject.WorkQueue<T> queue;
     private final WorkReceiver<T> receiver;
-    private Connection consuming;
     private Connection latest;
+    private MessageConsumer pull;
+    private boolean pulling;
     private boolean retrying;
 
     private WorkConsumer(NatsSubject.WorkQueue<T> queue, WorkReceiver<T> receiver) {
@@ -272,7 +275,8 @@ public class NatsMessaging implements SmartLifecycle {
     @Override
     public synchronized void connected(Connection connected, boolean reconnected) {
       latest = connected;
-      if (!setUp(connected) && !retrying) {
+      pulling = setUp();
+      if (!pulling && !retrying) {
         retrying = true;
         Thread.ofVirtual().name("nats-work-queue-setup").start(this::retrySetUp);
       }
@@ -289,33 +293,39 @@ public class NatsMessaging implements SmartLifecycle {
     }
 
     private synchronized boolean isStillRefused() {
-      retrying = latest.getStatus() != Connection.Status.CLOSED && !setUp(latest);
+      var open = latest.getStatus() != Connection.Status.CLOSED;
+      if (open && !pulling) {
+        pulling = setUp();
+      }
+
+      retrying = open && !pulling;
       return retrying;
     }
 
-    private boolean setUp(Connection connected) {
+    private boolean setUp() {
       try {
-        var management = connected.jetStreamManagement();
+        var management = latest.jetStreamManagement();
         createOrUpdateStream(management);
         management.addOrUpdateConsumer(
             queue.stream(), ConsumerConfiguration.builder().durable(SERVER_INSTANCES).build());
-        if (connected != consuming) {
-          connected
-              .getStreamContext(queue.stream())
-              .getConsumerContext(SERVER_INSTANCES)
-              .consume(
-                  message -> {
-                    switch (outcome(message.getSubject(), message.getData())) {
-                      case DONE -> message.ack();
-                      case REJECTED -> message.term();
-                      case RETRY -> {
-                        // JetStream delivers the message again once its ack wait ends.
-                      }
-                    }
-                  });
-          consuming = connected;
+        if (pull != null) {
+          pull.stop();
         }
 
+        pull =
+            latest
+                .getStreamContext(queue.stream())
+                .getConsumerContext(SERVER_INSTANCES)
+                .consume(
+                    message -> {
+                      switch (outcome(message.getSubject(), message.getData())) {
+                        case DONE -> message.ack();
+                        case REJECTED -> message.term();
+                        case RETRY -> {
+                          // JetStream delivers the message again once its ack wait ends.
+                        }
+                      }
+                    });
         return true;
       } catch (IOException | JetStreamApiException e) {
         log.error("Could not consume the work queue {}.", queue, e);
