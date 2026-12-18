@@ -107,6 +107,52 @@ class PlaybackDecisionMessagesTest {
   }
 
   @Test
+  @DisplayName("Should read back every stated fact when a probe states only some of them")
+  void shouldReadBackEveryStatedFactWhenAProbeStatesOnlySomeOfThem() {
+    var profileFiveWithoutLevel =
+        DolbyVision.Present.builder()
+            .declared(
+                Optional.of(
+                    DolbyVisionConfiguration.builder()
+                        .profile(OptionalInt.of(5))
+                        .level(OptionalInt.empty())
+                        .baseLayerCompatibilityId(OptionalInt.of(0))
+                        .build()))
+            .observedRpu(Presence.PRESENT)
+            .build();
+    var details =
+        VideoFormatDetails.builder()
+            .codecProfile(Optional.of(VideoCodecProfile.HEVC_MAIN_10))
+            .codecLevel(OptionalInt.of(153))
+            .bitDepth(OptionalInt.of(10))
+            .chromaSubsampling(Optional.of(ChromaSubsampling.CHROMA_420))
+            .dynamicRange(
+                new VideoDynamicRange(
+                    CompatibleBase.NONE, Presence.ABSENT, profileFiveWithoutLevel))
+            .masteringDisplay(Optional.empty())
+            .contentLightLevel(Optional.empty())
+            .bitstreamRewrites(List.of())
+            .build();
+    var source = dolbyVisionSource().toBuilder().details(Optional.of(details)).build();
+    var unstatedAudio =
+        AudioFormat.builder()
+            .codec("eac3")
+            .channels(OptionalInt.empty())
+            .bitrate(OptionalLong.empty())
+            .build();
+    var decision =
+        decision()
+            .video(new PlaybackDecision.TrackDelivery<>(PlaybackDelivery.COPY, source, source))
+            .audio(
+                Optional.of(
+                    new PlaybackDecision.TrackDelivery<>(
+                        PlaybackDelivery.ENCODE, unstatedAudio, surround("aac"))))
+            .build();
+
+    assertThat(travelled(decision)).isEqualTo(decision);
+  }
+
+  @Test
   @DisplayName(
       "Should refuse a message when it names a value that this server instance does not know")
   void shouldRefuseAMessageWhenItNamesAValueThatThisServerInstanceDoesNotKnow() {
