@@ -240,7 +240,7 @@ removeLibrary()
 Side effects triggered by transactional operations use `@TransactionalEventListener(AFTER_COMMIT)` to ensure they only execute after a successful commit. Non-transactional publishers use `@EventListener` for synchronous, same-thread delivery.
 
 Spring application events reach only listeners in the same server instance.
-When `NATS_URL` names a NATS server, a bridge publishes each committed library event to the `streamarr.library.events` subject after the commit.
+When `NATS_URL` names a NATS server, a bridge publishes library additions, removals and status changes, library item changes for every Profile, and library item counts to the `streamarr.library.events` subject after they commit (`LibraryEventBridge`).
 The message carries the identifiers of the change and the publishing server instance's random identifier.
 Each server instance skips its own messages and hands the others to the same subscription listeners that handle its local events, which read current state from PostgreSQL.
 A server instance still delivers its own events directly to its subscribers, also while NATS is unavailable.
