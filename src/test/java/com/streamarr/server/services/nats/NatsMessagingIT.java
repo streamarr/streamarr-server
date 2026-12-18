@@ -12,9 +12,6 @@ import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.properties.NatsProperties;
 import io.nats.client.Connection;
 import io.nats.client.Options;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -33,20 +30,22 @@ class NatsMessagingIT {
   private static final String LIBRARY_EVENTS = "streamarr.library.events";
 
   @Test
-  @DisplayName("Should receive messages when NATS starts after the server instance")
-  void shouldReceiveMessagesWhenNatsStartsAfterTheServerInstance() throws InterruptedException {
-    var port = unusedPort();
-    var messaging = new NatsMessaging(new NatsProperties("nats://localhost:" + port));
-    var received = receiving(messaging);
-    messaging.start();
+  @DisplayName("Should receive messages when its first connection to NATS fails")
+  void shouldReceiveMessagesWhenItsFirstConnectionToNatsFails() throws InterruptedException {
+    try (var nats = ProxiedNatsServer.start()) {
+      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+      var received = receiving(messaging);
+      try (var otherProcess = nats.server().connect()) {
+        nats.resetEachConnection();
+        messaging.start();
+        await().atMost(BOUND).until(() -> nats.server().clientConnections().everOpened() >= 2);
 
-    try (var nats = NatsServerContainer.onHostPort(port)) {
-      nats.start();
-      try (var otherProcess = nats.connect()) {
+        nats.release();
+
         awaitReceiving(otherProcess, received);
+      } finally {
+        messaging.stop();
       }
-    } finally {
-      messaging.stop();
     }
   }
 
@@ -100,23 +99,57 @@ class NatsMessagingIT {
   @DisplayName("Should leave no connection open when it stops after restarting before connecting")
   void shouldLeaveNoConnectionOpenWhenItStopsAfterRestartingBeforeConnecting()
       throws InterruptedException {
-    try (var nats = NatsServerContainer.dedicated()) {
-      nats.start();
+    try (var nats = ProxiedNatsServer.start()) {
       var messaging = new NatsMessaging(new NatsProperties(nats.url()));
       var received = receiving(messaging);
-      try (var otherProcess = nats.connect()) {
+      try (var otherProcess = nats.server().connect()) {
+        nats.holdServerReplies();
         messaging.start();
         messaging.stop();
         messaging.start();
+        await().atMost(BOUND).until(() -> nats.server().clientConnections().everOpened() >= 3);
+        nats.release();
         awaitReceiving(otherProcess, received);
-        // The first start's connection reaches the server too; this one counts no other test's.
-        await().atMost(BOUND).until(() -> nats.clientConnections().everOpened() == 3);
+        var event = libraryAdded();
+        var next = libraryAdded();
+        otherProcess.publish(LIBRARY_EVENTS, event.toByteArray());
+        otherProcess.publish(LIBRARY_EVENTS, next.toByteArray());
+        assertThat(take(received)).isEqualTo(event);
+        assertThat(take(received)).isEqualTo(next);
 
         messaging.stop();
 
         await()
             .atMost(BOUND)
-            .untilAsserted(() -> assertThat(nats.clientConnections().open()).isEqualTo(1));
+            .untilAsserted(() -> assertThat(nats.server().clientConnections().open()).isEqualTo(1));
+      } finally {
+        messaging.stop();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("Should receive each message once when NATS restores the same connection")
+  void shouldReceiveEachMessageOnceWhenNatsRestoresTheSameConnection() throws InterruptedException {
+    try (var nats = ProxiedNatsServer.start()) {
+      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+      var received = receiving(messaging);
+      messaging.start();
+      try (var otherProcess = nats.server().connect()) {
+        awaitReceiving(otherProcess, received);
+        nats.cut();
+        await().atMost(BOUND).until(() -> nats.server().clientConnections().open() == 1);
+        nats.restore();
+        awaitReceiving(otherProcess, received);
+        var first = libraryAdded();
+        var second = libraryAdded();
+
+        otherProcess.publish(LIBRARY_EVENTS, first.toByteArray());
+        otherProcess.publish(LIBRARY_EVENTS, second.toByteArray());
+
+        assertThat(take(received)).isEqualTo(first);
+        assertThat(take(received)).isEqualTo(second);
+        assertThat(nats.server().clientSubscriptions()).isEqualTo(1);
       } finally {
         messaging.stop();
       }
@@ -198,8 +231,8 @@ class NatsMessagingIT {
 
   // The client connects and subscribes on threads of its own, so the test publishes until a
   // message arrives. One connection's messages arrive in order, so the fence is the last probe.
-  private static void awaitReceiving(
-      Connection otherProcess, BlockingQueue<LibraryEvent> received) {
+  private static void awaitReceiving(Connection otherProcess, BlockingQueue<LibraryEvent> received)
+      throws InterruptedException {
     var probe = libraryAdded().toByteArray();
     await()
         .atMost(CONNECT_BOUND)
@@ -210,17 +243,12 @@ class NatsMessagingIT {
             });
     var fence = libraryAdded();
     otherProcess.publish(LIBRARY_EVENTS, fence.toByteArray());
-    await().atMost(BOUND).until(() -> takeThrough(received, fence));
-  }
-
-  private static boolean takeThrough(BlockingQueue<LibraryEvent> received, LibraryEvent fence) {
-    for (var event = received.poll(); event != null; event = received.poll()) {
-      if (event.equals(fence)) {
-        return true;
-      }
+    var deadline = System.nanoTime() + BOUND.toNanos();
+    for (var event = received.poll(BOUND.toNanos(), TimeUnit.NANOSECONDS);
+        !fence.equals(event);
+        event = received.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+      assertThat(event).as("the fence within %s", BOUND).isNotNull();
     }
-
-    return false;
   }
 
   private static LibraryEvent take(BlockingQueue<LibraryEvent> received) {
@@ -239,13 +267,5 @@ class NatsMessagingIT {
         .setServerInstanceId(UUID.randomUUID().toString())
         .setLibraryAdded(LibraryAdded.newBuilder().setLibraryId(UUID.randomUUID().toString()))
         .build();
-  }
-
-  private static int unusedPort() {
-    try (var socket = new ServerSocket(0)) {
-      return socket.getLocalPort();
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
   }
 }

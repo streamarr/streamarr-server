@@ -13,7 +13,6 @@ public final class ProxiedNatsServer implements AutoCloseable {
 
   private static final String PROXY_IMAGE = "ghcr.io/shopify/toxiproxy:2.12.0";
   private static final int PROXY_PORT = 8666;
-  private static final String HOLD = "hold";
 
   private final Network network = Network.newNetwork();
   private final NatsServerContainer server =
@@ -64,13 +63,21 @@ public final class ProxiedNatsServer implements AutoCloseable {
 
   /** Holds everything the server sends through the proxy until {@link #release()}. */
   public void holdServerReplies() {
-    unchecked(() -> proxy.toxics().timeout(HOLD, ToxicDirection.DOWNSTREAM, 0));
+    unchecked(() -> proxy.toxics().timeout("hold", ToxicDirection.DOWNSTREAM, 0));
+  }
+
+  /** Resets each connection through the proxy once it reaches the server, until released. */
+  public void resetEachConnection() {
+    unchecked(() -> proxy.toxics().resetPeer("reset", ToxicDirection.DOWNSTREAM, 0));
   }
 
   public void release() {
     unchecked(
         () -> {
-          proxy.toxics().get(HOLD).remove();
+          for (var toxic : proxy.toxics().getAll()) {
+            toxic.remove();
+          }
+
           return proxy;
         });
   }

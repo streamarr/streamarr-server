@@ -1,8 +1,5 @@
 package com.streamarr.server.fixtures;
 
-import com.github.dockerjava.api.model.ExposedPort;
-import com.github.dockerjava.api.model.PortBinding;
-import com.github.dockerjava.api.model.Ports;
 import com.streamarr.server.config.observability.ComposeFile;
 import io.nats.client.Connection;
 import io.nats.client.Nats;
@@ -14,6 +11,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** A NATS server that runs the image {@code docker-compose.yml} pins. */
@@ -43,19 +41,6 @@ public final class NatsServerContainer extends GenericContainer<NatsServerContai
     return new NatsServerContainer();
   }
 
-  /** A server that listens on the given host port once a test starts it. */
-  public static NatsServerContainer onHostPort(int hostPort) {
-    return new NatsServerContainer()
-        .withCreateContainerCmdModifier(
-            command ->
-                command
-                    .getHostConfig()
-                    .withPortBindings(
-                        new PortBinding(
-                            Ports.Binding.bindPort(hostPort), ExposedPort.tcp(CLIENT_PORT)),
-                        new PortBinding(Ports.Binding.empty(), ExposedPort.tcp(MONITORING_PORT))));
-  }
-
   public String url() {
     return "nats://" + getHost() + ":" + getMappedPort(CLIENT_PORT);
   }
@@ -74,14 +59,29 @@ public final class NatsServerContainer extends GenericContainer<NatsServerContai
 
   /** The client connections the server reports: open now, and opened since it started. */
   public ClientConnections clientConnections() {
-    var varz = URI.create("http://" + getHost() + ":" + getMappedPort(MONITORING_PORT) + "/varz");
+    var report = monitoring("varz");
+    return new ClientConnections(
+        report.get("connections").asInt(), report.get("total_connections").asLong());
+  }
+
+  /** The subscriptions that the server's open client connections hold. */
+  public int clientSubscriptions() {
+    var subscriptions = 0;
+    for (var connection : monitoring("connz").get("connections")) {
+      subscriptions += connection.get("subscriptions").asInt();
+    }
+
+    return subscriptions;
+  }
+
+  private JsonNode monitoring(String endpoint) {
+    var uri =
+        URI.create("http://" + getHost() + ":" + getMappedPort(MONITORING_PORT) + "/" + endpoint);
     try (var http = HttpClient.newHttpClient()) {
       var body =
-          http.send(HttpRequest.newBuilder(varz).build(), HttpResponse.BodyHandlers.ofString())
+          http.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofString())
               .body();
-      var report = JsonMapper.builder().build().readTree(body);
-      return new ClientConnections(
-          report.get("connections").asInt(), report.get("total_connections").asLong());
+      return JsonMapper.builder().build().readTree(body);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     } catch (InterruptedException e) {
