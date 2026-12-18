@@ -87,17 +87,6 @@ public class NatsMessaging implements SmartLifecycle {
     return current.get() != null;
   }
 
-  // The client subscribes again by itself after a reconnect; a start after stop opens a new
-  // connection.
-  private synchronized void openSubscriptions(Connection connected) {
-    if (connected == subscribedConnection) {
-      return;
-    }
-
-    subscribedConnection = connected;
-    receivers.forEach(receiver -> receiver.open(connected));
-  }
-
   private static void close(Connection closing) {
     if (closing == null) {
       return;
@@ -132,6 +121,19 @@ public class NatsMessaging implements SmartLifecycle {
 
     private Connection connection() {
       return connection.get();
+    }
+
+    // The client subscribes again by itself after a reconnect; a start after stop opens a new
+    // connection. Holds the same lock as subscribe.
+    private void openSubscriptions(Connection connected) {
+      synchronized (NatsMessaging.this) {
+        if (connected == subscribedConnection) {
+          return;
+        }
+
+        subscribedConnection = connected;
+        receivers.forEach(receiver -> receiver.open(connected));
+      }
     }
   }
 
