@@ -105,9 +105,10 @@ class NatsMessagingIT {
       try (var otherProcess = nats.server().connect()) {
         nats.holdServerReplies();
         messaging.start();
+        awaitOpenConnections(nats, 2);
         messaging.stop();
         messaging.start();
-        await().atMost(BOUND).until(() -> nats.server().clientConnections().everOpened() >= 3);
+        awaitOpenConnections(nats, 3);
         nats.release();
         awaitReceiving(otherProcess, received);
         var event = libraryAdded();
@@ -116,6 +117,7 @@ class NatsMessagingIT {
         otherProcess.publish(LIBRARY_EVENTS, next.toByteArray());
         assertThat(take(received)).isEqualTo(event);
         assertThat(take(received)).isEqualTo(next);
+        assertThat(nats.server().clientConnections().everOpened()).isEqualTo(3);
 
         messaging.stop();
 
@@ -221,6 +223,14 @@ class NatsMessagingIT {
 
     assertThatCode(() -> messaging.publish(NatsSubject.LIBRARY_EVENTS, libraryAdded()))
         .doesNotThrowAnyException();
+  }
+
+  // The held handshakes must reach the server before the client's two-second connect timeout.
+  private static void awaitOpenConnections(ProxiedNatsServer nats, int open) {
+    await()
+        .atMost(BOUND)
+        .pollInterval(Duration.ofMillis(10))
+        .until(() -> nats.server().clientConnections().open() == open);
   }
 
   private static BlockingQueue<LibraryEvent> receiving(NatsMessaging messaging) {

@@ -5,6 +5,7 @@ import eu.rekawek.toxiproxy.ToxiproxyClient;
 import eu.rekawek.toxiproxy.model.ToxicDirection;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import org.testcontainers.containers.Network;
 import org.testcontainers.toxiproxy.ToxiproxyContainer;
 
@@ -13,6 +14,7 @@ public final class ProxiedNatsServer implements AutoCloseable {
 
   private static final String PROXY_IMAGE = "ghcr.io/shopify/toxiproxy:2.12.0";
   private static final int PROXY_PORT = 8666;
+  private static final Duration HOLD = Duration.ofMinutes(1);
 
   private final Network network = Network.newNetwork();
   private final NatsServerContainer server =
@@ -61,9 +63,9 @@ public final class ProxiedNatsServer implements AutoCloseable {
         });
   }
 
-  /** Holds everything the server sends through the proxy until {@link #release()}. */
+  /** Delays everything the server sends through the proxy until {@link #release()} forwards it. */
   public void holdServerReplies() {
-    unchecked(() -> proxy.toxics().timeout("hold", ToxicDirection.DOWNSTREAM, 0));
+    unchecked(() -> proxy.toxics().latency("hold", ToxicDirection.DOWNSTREAM, HOLD.toMillis()));
   }
 
   /** Resets each connection through the proxy once it reaches the server, until released. */
