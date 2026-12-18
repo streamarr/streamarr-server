@@ -1659,10 +1659,19 @@ class StreamingResolverTest {
   }
 
   private SignedDecisionsVerification verifiedDecisionsIn(String streamUrl) {
-    var segments = streamUrl.substring(0, streamUrl.indexOf('?')).split("/");
     var playbackToken = decodeToken(streamUrl.substring(streamUrl.indexOf("?t=") + 3));
     return signedDecisionsService.verify(
-        segments[4], UUID.fromString(segments[3]), AuthenticatedIdentity.fromJwt(playbackToken));
+        signedDecisionsIn(streamUrl),
+        UUID.fromString(pathSegmentsOf(streamUrl)[3]),
+        AuthenticatedIdentity.fromJwt(playbackToken));
+  }
+
+  private static String signedDecisionsIn(String streamUrl) {
+    return pathSegmentsOf(streamUrl)[4];
+  }
+
+  private static String[] pathSegmentsOf(String streamUrl) {
+    return streamUrl.substring(0, streamUrl.indexOf('?')).split("/");
   }
 
   // Every URL of a stream session carries the playback token of its stream URL.
