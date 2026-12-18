@@ -268,8 +268,8 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
             execution -> {
               assertThat(execution.getData()).isEqualTo(request);
               assertThat(execution.getExecutionTime())
-                  .as("A quiet period would move the probe request later than now")
-                  .isBeforeOrEqualTo(clock.instant());
+                  .as("PostgreSQL stores microseconds; a quiet period would move the request later")
+                  .isCloseTo(clock.instant(), within(1, ChronoUnit.MICROS));
             });
   }
 
