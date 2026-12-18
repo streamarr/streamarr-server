@@ -5,7 +5,7 @@ meta {
 }
 
 get {
-  url: {{BASE_URL}}/api/stream/{{STREAM_SESSION_ID}}/stream.m3u8?t={{PLAYBACK_TOKEN}}
+  url: {{BASE_URL}}{{STREAM_ROOT}}stream.m3u8?t={{PLAYBACK_TOKEN}}
   body: none
   auth: none
 }

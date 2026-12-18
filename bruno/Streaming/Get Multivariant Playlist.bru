@@ -12,7 +12,9 @@ get {
 
 docs {
   Run GraphQL/Create Stream Session first: it captures STREAM_URL,
-  STREAM_SESSION_ID, and PLAYBACK_TOKEN. Stream routes authenticate
+  STREAM_ROOT, STREAM_SESSION_ID, and PLAYBACK_TOKEN. STREAM_ROOT is the
+  stream URL's path through its signed decisions, which every playlist and
+  segment URL keeps. Stream routes authenticate
   only through the short-lived ?t= playback token embedded in the
   URL — never a bearer header.
 }

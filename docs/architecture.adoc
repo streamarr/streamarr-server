@@ -280,7 +280,8 @@ In Original, the first format attempt direct-plays a file that the declaration c
 One video entry must accept the video stream and list the file's source container, and audio entries that list the container must accept every audio track.
 A video entry that lists MP4 or MOV also lists the sample entries that the player opens, and an MP4 or MOV file plays directly only when that entry lists its video stream's sample entry.
 A direct-play stream session needs no worker and starts no job attempt.
-`/api/stream/{sessionId}/source.{extension}` serves the source file with byte ranges, and each request passes the live playback-authority check.
+`/api/stream/{sessionId}/{signedDecisions}/source.{extension}` serves the source file with byte ranges, and each request passes the live playback-authority check.
+Clients use the stream URL that the server issues rather than building this path.
 A failed direct play falls back to HLS at original quality.
 
 An HLS decision carries no container.
