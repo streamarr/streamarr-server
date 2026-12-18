@@ -257,11 +257,15 @@ class NatsWorkQueueIT {
         take(received);
         var before = proxied.server().clientSubscriptions();
 
-        watcher.reportChanged(LIBRARY_ID, Path.of("/media/held.mkv"));
-        holding.get(BOUND.toMillis(), TimeUnit.MILLISECONDS);
-        cutAndRestore(proxied, () -> {});
-        reconnected.get(BOUND.toMillis(), TimeUnit.MILLISECONDS);
-        release.complete(null);
+        try {
+          watcher.reportChanged(LIBRARY_ID, Path.of("/media/held.mkv"));
+          holding.get(BOUND.toMillis(), TimeUnit.MILLISECONDS);
+          cutAndRestore(proxied, () -> {});
+          reconnected.get(BOUND.toMillis(), TimeUnit.MILLISECONDS);
+        } finally {
+          release.complete(null);
+        }
+
         watcher.reportChanged(LIBRARY_ID, Path.of("/media/other.mkv"));
         watcher.awaitHandled();
 
