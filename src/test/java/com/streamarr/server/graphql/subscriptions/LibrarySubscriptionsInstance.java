@@ -25,6 +25,10 @@ import reactor.core.scheduler.Schedulers;
 final class LibrarySubscriptionsInstance implements AutoCloseable {
 
   static final Duration CONNECT_BOUND = Duration.ofSeconds(30);
+  private static final int OPERATION_BUFFER = 64;
+  private static final int MAX_OPERATIONS_PER_CONNECTION = 32;
+  private static final DataSize CONNECTION_SEND_BUFFER = DataSize.ofMegabytes(1);
+  private static final Duration DELIVERY_FETCH_TIMEOUT = Duration.ofSeconds(10);
 
   private final NatsMessaging nats;
   private final LibraryBroadcasters broadcasters;
@@ -34,7 +38,11 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
   LibrarySubscriptionsInstance(String natsUrl, LibraryQueryService libraryQueries) {
     var meterRegistry = new SimpleMeterRegistry();
     var properties =
-        new SubscriptionProperties(64, 32, DataSize.ofMegabytes(1), Duration.ofSeconds(10));
+        new SubscriptionProperties(
+            OPERATION_BUFFER,
+            MAX_OPERATIONS_PER_CONNECTION,
+            CONNECTION_SEND_BUFFER,
+            DELIVERY_FETCH_TIMEOUT);
     broadcasters = new LibraryBroadcasters(meterRegistry, Schedulers.immediate(), properties);
     contentsBroadcasters =
         new LibraryContentsBroadcasters(meterRegistry, Schedulers.immediate(), properties);

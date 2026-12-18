@@ -4,8 +4,8 @@ import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_MOVIE;
 import static com.streamarr.server.graphql.subscriptions.LibrarySubscriptionsInstance.awaitReceivingFrom;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.google.protobuf.ByteString;
 import com.google.protobuf.UnknownFieldSet;
+import com.streamarr.library.v1.LibraryAdded;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.library.v1.LibraryItemAdded;
 import com.streamarr.library.v1.LibraryItemCountChanged;
@@ -27,6 +27,7 @@ import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
 import com.streamarr.server.services.library.LibraryQueryService;
 import io.nats.client.Connection;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +35,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Flux;
 
 @Tag("IntegrationTest")
@@ -208,17 +211,28 @@ class LibraryEventBridgeIT {
       "Should skip the event and keep receiving when another server instance publishes a kind of"
           + " event this instance does not know")
   void shouldSkipTheEventAndKeepReceivingWhenAnotherInstancePublishesAnUnknownKindOfEvent() {
-    var libraryId = UUID.randomUUID();
+    var library = libraryData.save(LibraryFixtureCreator.buildFakeLibrary());
+    var libraryId = library.getId();
+    var marker = UUID.randomUUID();
     var libraryAdditions = recording(receiving.getBroadcasters().getAdditions().register());
     var libraryRemovals = recording(receiving.getBroadcasters().getRemovedLibraries().register());
     var statuses = recording(receiving.getBroadcasters().getStatusChanges().register());
-    var counts = recording(receiving.getContentsBroadcasters().getCounts().register(libraryId));
+    var contents = receiving.getContentsBroadcasters();
+    var itemAdditions = recording(contents.getAdditions().register(libraryId));
+    var itemUpdates = recording(contents.getUpdates().register(libraryId));
+    var itemRemovals = recording(contents.getRemovals().register(libraryId));
+    var counts = recording(contents.getCounts().register(libraryId));
+    var markerCounts = recording(contents.getCounts().register(marker));
     var newerKind =
         UnknownFieldSet.newBuilder()
             .addField(
                 99,
                 UnknownFieldSet.Field.newBuilder()
-                    .addLengthDelimited(ByteString.copyFromUtf8(libraryId.toString()))
+                    .addLengthDelimited(
+                        LibraryAdded.newBuilder()
+                            .setLibraryId(libraryId.toString())
+                            .build()
+                            .toByteString())
                     .build())
             .build();
 
@@ -226,19 +240,27 @@ class LibraryEventBridgeIT {
     publishFromAnotherInstance(
         LibraryEvent.newBuilder()
             .setLibraryItemCountChanged(
-                LibraryItemCountChanged.newBuilder().setLibraryId(libraryId.toString())));
+                LibraryItemCountChanged.newBuilder().setLibraryId(marker.toString())));
 
-    assertThat(counts.take()).isEqualTo(libraryId);
-    assertThat(libraryAdditions.hasValues()).isFalse();
-    assertThat(libraryRemovals.hasValues()).isFalse();
-    assertThat(statuses.hasValues()).isFalse();
+    assertThat(markerCounts.take()).isEqualTo(marker);
+    assertThat(
+            List.of(
+                libraryAdditions,
+                libraryRemovals,
+                statuses,
+                itemAdditions,
+                itemUpdates,
+                itemRemovals,
+                counts))
+        .noneMatch(RecordingSubscriber::hasValues);
   }
 
-  @Test
+  @ParameterizedTest(name = "kind {0}")
+  @ValueSource(ints = {0, 99})
   @DisplayName(
       "Should skip an item change when another server instance names a kind of item this instance"
           + " does not know")
-  void shouldSkipAnItemChangeWhenAnotherServerInstanceNamesAnUnknownKindOfItem() {
+  void shouldSkipAnItemChangeWhenAnotherServerInstanceNamesAnUnknownKindOfItem(int kind) {
     var libraryId = UUID.randomUUID();
     var additions =
         recording(receiving.getContentsBroadcasters().getAdditions().register(libraryId));
@@ -247,7 +269,7 @@ class LibraryEventBridgeIT {
 
     publishFromAnotherInstance(
         LibraryEvent.newBuilder()
-            .setLibraryItemAdded(itemAdded(libraryId, unknownKindItem).setKindValue(99)));
+            .setLibraryItemAdded(itemAdded(libraryId, unknownKindItem).setKindValue(kind)));
     publishFromAnotherInstance(
         LibraryEvent.newBuilder()
             .setLibraryItemAdded(itemAdded(libraryId, movie).setKind(MEDIA_TYPE_MOVIE)));
