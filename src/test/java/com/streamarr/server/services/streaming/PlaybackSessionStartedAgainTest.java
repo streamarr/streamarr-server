@@ -31,6 +31,7 @@ import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEven
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -351,6 +352,27 @@ class PlaybackSessionStartedAgainTest {
     assertThat(service.holds(playbackSessionId)).isFalse();
     assertThat(streams.getAllSessions()).singleElement().isSameAs(earlier);
     assertThat(streams.getDestroyedIds()).isEmpty();
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should show no activity while the start is refused, and publish no change after it, when"
+          + " this process still holds its stream ID")
+  void shouldShowNoActivityWhileTheStartIsRefusedWhenThisProcessStillHoldsItsStreamId() {
+    var earlier = copy(defaultProbeBuilder().build());
+    streams.addSession(earlier);
+    var replayed = defaultSessionBuilder().sessionId(earlier.getSessionId()).build();
+    var reads = new ArrayList<Optional<PlaybackSessionActivity>>();
+    streams.whileStartingAgain(
+        () -> {
+          reads.add(service.activity(playbackSessionId));
+          reads.add(service.activity().stream().findFirst());
+        });
+
+    service.startAgain(startAgain(replayed));
+
+    assertThat(reads).containsExactly(Optional.empty(), Optional.empty());
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
   }
 

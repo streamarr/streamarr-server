@@ -98,6 +98,9 @@ class PlaybackSession {
   private final Set<UUID> hardwareEncoderFailedAsItStarted = new HashSet<>();
   // Once the service discards the playback session, every later event changes nothing.
   private boolean closed;
+  // A playback session that a stream request started again shows no activity until its stream
+  // session starts, so a refused start leaves nothing in the active-streams view.
+  private boolean awaitingItsStreamSession;
   private final ReentrantLock lock = new ReentrantLock();
 
   /** A playback session whose first format attempt, {@code first}, is pending. */
@@ -164,6 +167,7 @@ class PlaybackSession {
     streamIds.add(playing.getSessionId());
     offeredChoices = List.of(VideoQuality.ORIGINAL, VideoQuality.AUTO);
     imageSubtitleTracks = ImageSubtitleTrack.allOf(playing.getMediaProbe());
+    awaitingItsStreamSession = true;
     adopt(playing, choice);
   }
 
@@ -175,6 +179,15 @@ class PlaybackSession {
   /** Whether a stream request started the playback session again, as after a restart. */
   boolean startedAgain() {
     return command.isEmpty();
+  }
+
+  /** Shows the activity of a playback session started again once its stream session started. */
+  void streamSessionStartedAgain() {
+    locked(
+        () -> {
+          awaitingItsStreamSession = false;
+          return null;
+        });
   }
 
   private <T> T locked(Supplier<T> action) {
@@ -592,11 +605,14 @@ class PlaybackSession {
     return locked(() -> isCurrentAttempt(streamSessionId) && endedNormally());
   }
 
-  /** What the current format attempt plays, or empty once the playback session closed. */
+  /**
+   * What the current format attempt plays, or empty once the playback session closed or while a
+   * stream request starts it again.
+   */
   Optional<PlaybackSessionActivity> activity() {
     return locked(
         () -> {
-          if (closed) {
+          if (closed || awaitingItsStreamSession) {
             return Optional.empty();
           }
 

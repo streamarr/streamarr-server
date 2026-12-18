@@ -215,6 +215,7 @@ public class PlaybackSessionService implements AutoCloseable {
       throw failure;
     }
 
+    playback.streamSessionStartedAgain();
     changed(playback);
   }
 
