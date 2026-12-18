@@ -21,11 +21,17 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.BitstreamRewrite;
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ChannelLayout;
+import com.streamarr.server.domain.streaming.DolbyVisionOutput;
+import com.streamarr.server.domain.streaming.DolbyVisionProfile;
+import com.streamarr.server.domain.streaming.EncodeCodecProfile;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderPreset;
+import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
-import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeMode;
@@ -33,6 +39,7 @@ import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.properties.AuthTokenProperties;
@@ -44,6 +51,7 @@ import com.streamarr.server.services.streaming.signed.SignedDecisionsVerificatio
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.UnknownFormatVersion;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.Verified;
 import com.streamarr.server.support.TokenTestSupport;
+import java.nio.file.Path;
 import java.text.ParseException;
 import java.time.Clock;
 import java.time.Duration;
@@ -138,18 +146,45 @@ class SignedDecisionsServiceTest {
                                       .softwareEncoder(false)
                                       .bitstreamRewrites(List.of())
                                       .dolbyVisionOutput(Optional.empty())
-                                      .assumedSourceMatrix(Optional.empty())
                                       .build())
                               .audioStreamIndex(OptionalInt.empty())
                               .audio(Optional.of(stereoAac()))
                               .audioRenditions(Optional.empty())
                               .burnedInSubtitle(Optional.empty())
+                              .encoder(
+                                  Optional.of(
+                                      SignedDecisions.Encoder.builder()
+                                          .name("h264_nvenc")
+                                          .kind(EncoderBackend.Kind.HARDWARE)
+                                          .keyframeVerified(true)
+                                          .preset(EncoderPreset.FAST)
+                                          .build()))
                               .ladder(
                                   List.of(
-                                      encodedVariant("480p", 854, 480, 1_500_000L),
-                                      encodedVariant("1080p", 1920, 1080, 5_000_000L),
-                                      encodedVariant("720p", 1280, 720, 3_000_000L),
-                                      encodedVariant("360p", 640, 360, 800_000L)))
+                                      variantBuilder()
+                                          .label("480p")
+                                          .width(854)
+                                          .height(480)
+                                          .videoBitrate(1_500_000L)
+                                          .build(),
+                                      variantBuilder()
+                                          .label("1080p")
+                                          .width(1920)
+                                          .height(1080)
+                                          .videoBitrate(5_000_000L)
+                                          .build(),
+                                      variantBuilder()
+                                          .label("720p")
+                                          .width(1280)
+                                          .height(720)
+                                          .videoBitrate(3_000_000L)
+                                          .build(),
+                                      variantBuilder()
+                                          .label("360p")
+                                          .width(640)
+                                          .height(360)
+                                          .videoBitrate(800_000L)
+                                          .build()))
                               .segments(
                                   SignedDecisions.Segments.builder()
                                       .targetDurationNanos(TARGET_SEGMENT_DURATION.toNanos())
@@ -163,13 +198,13 @@ class SignedDecisionsServiceTest {
     @Test
     @DisplayName("Should read every audio rendition when the stream session lists renditions")
     void shouldReadEveryAudioRenditionWhenTheStreamSessionListsRenditions() {
-      var copiedAc3 =
+      var copiedAac =
           AudioDecision.builder()
               .mode(AudioMode.COPY)
-              .codec("ac3")
+              .codec("aac")
               .channels(6)
-              .bitrate(640_000L)
-              .sourceCodecString(Optional.of("ac-3"))
+              .bitrate(384_000L)
+              .sourceCodecString(Optional.of("mp4a.40.2"))
               .build();
       var session =
           defaultLadderSessionBuilder()
@@ -181,7 +216,7 @@ class SignedDecisionsServiceTest {
                               1,
                               List.of(
                                   new AudioRendition(1, AudioDecision.stereoAac()),
-                                  new AudioRendition(2, copiedAc3)),
+                                  new AudioRendition(2, copiedAac)),
                               List.of(3)))
                       .build())
               .build();
@@ -192,22 +227,154 @@ class SignedDecisionsServiceTest {
       assertThat(hls.audioRenditions())
           .contains(
               SignedDecisions.AudioRenditions.builder()
-                  .defaultTrackStreamIndex(1)
                   .renditions(
                       List.of(
-                          new SignedDecisions.AudioRendition(1, stereoAac()),
+                          new SignedDecisions.AudioRendition(1, stereoAac().decision()),
                           new SignedDecisions.AudioRendition(
                               2,
                               SignedDecisions.Audio.builder()
                                   .mode(AudioMode.COPY)
-                                  .codec("ac3")
-                                  .channels(6)
-                                  .bitrate(640_000L)
+                                  .channels(OptionalInt.of(6))
+                                  .bitrate(OptionalLong.of(384_000L))
                                   .channelLayout(Optional.empty())
                                   .writtenSamples(Optional.empty())
                                   .build())))
                   .replacementAudioTrackStreamIndexes(List.of(3))
                   .build());
+    }
+
+    // ADR 0043: an encode of the default track pads the session's copy of it that runs short.
+    @Test
+    @DisplayName(
+        "Should keep the default track's own rendition when it pads a copy that runs short")
+    void shouldKeepTheDefaultTracksOwnRenditionWhenItPadsACopyThatRunsShort() {
+      var shortCopy =
+          AudioDecision.builder()
+              .mode(AudioMode.COPY)
+              .codec("aac")
+              .channels(2)
+              .bitrate(128_000L)
+              .sourceCodecString(Optional.of("mp4a.40.2"))
+              .build();
+      var session =
+          defaultLadderSessionBuilder()
+              .transcodeDecision(
+                  fullTranscodeDecision("h264").toBuilder()
+                      .audioDecision(shortCopy)
+                      .audioStreamIndex(OptionalInt.of(1))
+                      .audioDelivery(
+                          new SessionAudioDelivery.Renditions(
+                              1,
+                              List.of(new AudioRendition(1, AudioDecision.stereoAac())),
+                              List.of()))
+                      .build())
+              .build();
+
+      var hls = hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session));
+
+      assertThat(hls.audio().map(audio -> audio.decision().mode())).contains(AudioMode.COPY);
+      assertThat(hls.audioRenditions().map(SignedDecisions.AudioRenditions::renditions))
+          .contains(List.of(new SignedDecisions.AudioRendition(1, stereoAac().decision())));
+    }
+
+    @Test
+    @DisplayName(
+        "Should read the encode's profile, burned-in track and lossless audio when the stream"
+            + " session encodes them")
+    void shouldReadTheEncodesProfileBurnedInTrackAndLosslessAudioWhenTheStreamSessionEncodesThem() {
+      var stereoFlac = flacDecision(ChannelLayout.STEREO);
+      var session =
+          defaultLadderSessionBuilder()
+              .fixedMediaEnd(Optional.of(Duration.ofMinutes(95)))
+              .transcodeDecision(
+                  fullTranscodeDecision("hevc").toBuilder()
+                      .encodeCodecProfile(Optional.of(EncodeCodecProfile.HEVC_MAIN_10))
+                      .videoEncodeFormat(EncodeFormat.hdr(VideoRange.PQ))
+                      .burnedInSubtitle(
+                          Optional.of(new BurnedInSubtitle(3, ImageSubtitleFormat.PGS)))
+                      .audioDecision(stereoFlac)
+                      .audioStreamIndex(OptionalInt.of(1))
+                      .audioDelivery(
+                          SessionAudioDelivery.Renditions.builder()
+                              .defaultTrackStreamIndex(1)
+                              .renditions(
+                                  List.of(
+                                      new AudioRendition(1, stereoFlac),
+                                      new AudioRendition(
+                                          2, flacDecision(ChannelLayout.FIVE_POINT_ONE))))
+                              .replacementAudioTrackStreamIndexes(List.of())
+                              .build())
+                      .build())
+              .build();
+
+      var hls = hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session));
+
+      assertThat(hls.video().encodeCodecProfile()).contains(EncodeCodecProfile.HEVC_MAIN_10);
+      assertThat(hls.video().encodeRange()).isEqualTo(VideoRange.PQ);
+      assertThat(hls.video().encodeBitDepth()).isEqualTo(10);
+      assertThat(hls.burnedInSubtitle())
+          .contains(new SignedDecisions.BurnedIn(3, ImageSubtitleFormat.PGS));
+      assertThat(hls.audio())
+          .contains(new SignedDecisions.SessionAudio("flac", flacEncode(ChannelLayout.STEREO)));
+      assertThat(hls.audioRenditions())
+          .contains(
+              new SignedDecisions.AudioRenditions(
+                  List.of(
+                      new SignedDecisions.AudioRendition(1, flacEncode(ChannelLayout.STEREO)),
+                      new SignedDecisions.AudioRendition(
+                          2, flacEncode(ChannelLayout.FIVE_POINT_ONE))),
+                  List.of()));
+      assertThat(hls.segments().mediaEndNanos()).isEqualTo(Duration.ofMinutes(95).toNanos());
+    }
+
+    @Test
+    @DisplayName(
+        "Should read the bitstream rewrites and Dolby Vision output when the stream session copies"
+            + " the video")
+    void shouldReadTheBitstreamRewritesAndDolbyVisionOutputWhenTheStreamSessionCopiesTheVideo() {
+      var session =
+          defaultSessionBuilder()
+              .transcodeDecision(
+                  remuxDecisionBuilder()
+                      .videoBitstreamRewrites(
+                          List.of(BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1))
+                      .videoDolbyVisionOutput(
+                          Optional.of(new DolbyVisionOutput(DolbyVisionProfile.PROFILE_8_1, 6)))
+                      .build())
+              .build();
+
+      var video =
+          hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session)).video();
+
+      assertThat(video.bitstreamRewrites())
+          .containsExactly(BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1);
+      assertThat(video.dolbyVisionOutput())
+          .contains(new SignedDecisions.DolbyVision(DolbyVisionProfile.PROFILE_8_1, 6));
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep the file's path and track titles out of the claims when the decisions are"
+            + " signed")
+    void shouldKeepTheFilesPathAndTrackTitlesOutOfTheClaimsWhenTheDecisionsAreSigned()
+        throws Exception {
+      var session =
+          defaultLadderSessionBuilder()
+              .sourcePath(Path.of("/media/Distinctive Film (2026)/film.mkv"))
+              .mediaProbe(
+                  defaultProbeBuilder()
+                      .streams(
+                          List.of(
+                              ProbeFixture.audioStreamBuilder("aac")
+                                  .index(1)
+                                  .title(Optional.of("Distinctive Commentary"))
+                                  .build()))
+                      .build())
+              .build();
+
+      var signed = SignedJWT.parse(service.signedDecisionsOf(session, playbackSessionId));
+
+      assertThat(signed.getPayload().toString()).doesNotContain("Distinctive");
     }
 
     @Test
@@ -262,8 +429,8 @@ class SignedDecisionsServiceTest {
     }
 
     @Test
-    @DisplayName("Should read the source container and audio track when the session plays directly")
-    void shouldReadTheSourceContainerAndAudioTrackWhenTheSessionPlaysDirectly() {
+    @DisplayName("Should read the audio track position when the stream session plays directly")
+    void shouldReadTheAudioTrackPositionWhenTheStreamSessionPlaysDirectly() {
       var session =
           directPlaySessionBuilder().directPlayAudioTrackPosition(OptionalInt.of(1)).build();
 
@@ -274,8 +441,7 @@ class SignedDecisionsServiceTest {
               Verified.class,
               verified ->
                   assertThat(verified.decisions().delivery())
-                      .isEqualTo(
-                          new SignedDecisions.DirectPlay(SourceContainer.MP4, OptionalInt.of(1))));
+                      .isEqualTo(new SignedDecisions.DirectPlay(OptionalInt.of(1))));
     }
 
     // The stream URL carries every claim, so an absent decision takes no room in it.
@@ -286,7 +452,7 @@ class SignedDecisionsServiceTest {
 
       var signed = SignedJWT.parse(service.signedDecisionsOf(session, playbackSessionId));
 
-      assertThat(signed.getPayload().toString()).doesNotContain("null");
+      assertThat(signed.getPayload().toString()).doesNotContain("null").doesNotContain("[]");
     }
 
     @Test
@@ -464,36 +630,44 @@ class SignedDecisionsServiceTest {
         .streamSessionId(session.getSessionId());
   }
 
-  private static SignedDecisions.Audio stereoAac() {
+  // The layout of an encode holds its channel count.
+  private static SignedDecisions.SessionAudio stereoAac() {
+    return new SignedDecisions.SessionAudio(
+        "aac",
+        SignedDecisions.Audio.builder()
+            .mode(AudioMode.TRANSCODE)
+            .channels(OptionalInt.empty())
+            .bitrate(OptionalLong.of(128_000L))
+            .channelLayout(Optional.of(ChannelLayout.STEREO))
+            .writtenSamples(Optional.empty())
+            .build());
+  }
+
+  // A FLAC encode's written samples and channels give its bitrate.
+  private static SignedDecisions.Audio flacEncode(ChannelLayout layout) {
     return SignedDecisions.Audio.builder()
         .mode(AudioMode.TRANSCODE)
-        .codec("aac")
-        .channels(2)
-        .bitrate(128_000L)
-        .channelLayout(Optional.of(ChannelLayout.STEREO))
-        .writtenSamples(Optional.empty())
+        .channels(OptionalInt.empty())
+        .bitrate(OptionalLong.empty())
+        .channelLayout(Optional.of(layout))
+        .writtenSamples(Optional.of(new SignedDecisions.WrittenSamples(48_000, 16)))
         .build();
   }
 
-  private static SignedDecisions.Variant encodedVariant(
-      String label, int width, int height, long videoBitrate) {
-    return SignedDecisions.Variant.builder()
-        .label(label)
-        .width(width)
-        .height(height)
-        .videoBitrate(videoBitrate)
-        .frameRateNumerator(24)
-        .frameRateDenominator(1)
-        .encoder(
-            Optional.of(
-                SignedDecisions.Encoder.builder()
-                    .name("h264_nvenc")
-                    .kind(EncoderBackend.Kind.HARDWARE)
-                    .keyframeVerified(true)
-                    .encodeFeatures(Set.of(VideoEncodeFeature.TEN_BIT))
-                    .preset(EncoderPreset.FAST)
-                    .build()))
+  private static AudioDecision flacDecision(ChannelLayout layout) {
+    var samples = new WrittenSamples(48_000, 16);
+    return AudioDecision.builder()
+        .mode(AudioMode.TRANSCODE)
+        .codec("flac")
+        .channels(layout.getChannels())
+        .bitrate(samples.averageBitrate(layout.getChannels()))
+        .channelLayout(Optional.of(layout))
+        .writtenSamples(Optional.of(samples))
         .build();
+  }
+
+  private static SignedDecisions.Variant.VariantBuilder variantBuilder() {
+    return SignedDecisions.Variant.builder().frameRateNumerator(24).frameRateDenominator(1);
   }
 
   // Signs the claims again with the current key, with some of them replaced.

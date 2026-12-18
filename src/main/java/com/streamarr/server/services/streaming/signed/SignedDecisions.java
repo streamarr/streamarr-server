@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming.signed;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import com.streamarr.server.domain.streaming.AssumedSourceMatrix;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.ChannelLayout;
@@ -12,15 +11,12 @@ import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
-import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.TranscodeMode;
-import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoRange;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
-import java.util.Set;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
@@ -57,22 +53,23 @@ public record SignedDecisions(
   })
   public sealed interface Delivery permits DirectPlay, Hls {}
 
-  /** The source file as it is, which the player's own audio track selection plays. */
-  @Builder
-  public record DirectPlay(
-      @JsonProperty("c") @NonNull SourceContainer container,
-      @JsonProperty("at") @NonNull OptionalInt audioTrackPosition)
+  /** The source file as it is, in the container that its probe names. */
+  public record DirectPlay(@JsonProperty("at") @NonNull OptionalInt audioTrackPosition)
       implements Delivery {}
 
-  /** HLS media that workers produce from the source. */
+  /**
+   * HLS media that workers produce from the source. Every variant of the ladder runs {@code
+   * encoder}; a session without audio has no {@code audio}.
+   */
   @Builder
   public record Hls(
       @JsonProperty("m") @NonNull TranscodeMode transcodeMode,
       @JsonProperty("v") @NonNull Video video,
       @JsonProperty("ai") @NonNull OptionalInt audioStreamIndex,
-      @JsonProperty("a") @NonNull Optional<Audio> audio,
+      @JsonProperty("a") @NonNull Optional<SessionAudio> audio,
       @JsonProperty("ar") @NonNull Optional<AudioRenditions> audioRenditions,
       @JsonProperty("bi") @NonNull Optional<BurnedIn> burnedInSubtitle,
+      @JsonProperty("e") @NonNull Optional<Encoder> encoder,
       @JsonProperty("l") @NonNull List<Variant> ladder,
       @JsonProperty("g") @NonNull Segments segments)
       implements Delivery {
@@ -82,7 +79,7 @@ public record SignedDecisions(
     }
   }
 
-  /** The video decision that every variant shares. */
+  /** The video decision that every variant shares; the probe gives any assumed source matrix. */
   @Builder
   public record Video(
       @JsonProperty("cf") @NonNull String codecFamily,
@@ -91,8 +88,7 @@ public record SignedDecisions(
       @JsonProperty("bd") int encodeBitDepth,
       @JsonProperty("sw") boolean softwareEncoder,
       @JsonProperty("br") @NonNull List<BitstreamRewrite> bitstreamRewrites,
-      @JsonProperty("dv") @NonNull Optional<DolbyVision> dolbyVisionOutput,
-      @JsonProperty("am") @NonNull Optional<AssumedSourceMatrix> assumedSourceMatrix) {
+      @JsonProperty("dv") @NonNull Optional<DolbyVision> dolbyVisionOutput) {
 
     public Video {
       bitstreamRewrites = List.copyOf(bitstreamRewrites);
@@ -102,23 +98,31 @@ public record SignedDecisions(
   public record DolbyVision(
       @JsonProperty("p") @NonNull DolbyVisionProfile profile, @JsonProperty("l") int level) {}
 
-  /** An audio decision; a copy takes its codec string from the source's probe. */
+  /** The session's audio decision, whose codec every audio rendition shares (ADR 0043). */
+  public record SessionAudio(
+      @JsonProperty("c") @NonNull String codec, @JsonProperty("d") @NonNull Audio decision) {}
+
+  /**
+   * A copy or an encode in the session's audio codec. Only a copy names its channel count, which an
+   * encode's layout holds; a FLAC or ALAC encode's samples and channels give its bitrate.
+   */
   @Builder
   public record Audio(
       @JsonProperty("m") @NonNull AudioMode mode,
-      @JsonProperty("c") @NonNull String codec,
-      @JsonProperty("ch") int channels,
-      @JsonProperty("b") long bitrate,
+      @JsonProperty("ch") @NonNull OptionalInt channels,
+      @JsonProperty("b") @NonNull OptionalLong bitrate,
       @JsonProperty("cl") @NonNull Optional<ChannelLayout> channelLayout,
       @JsonProperty("ws") @NonNull Optional<WrittenSamples> writtenSamples) {}
 
   public record WrittenSamples(
       @JsonProperty("r") int sampleRateHz, @JsonProperty("d") int bitDepth) {}
 
-  /** The audio renditions that the multivariant playlist lists. */
+  /**
+   * The audio renditions that the multivariant playlist lists. The session's audio stream is the
+   * default track's.
+   */
   @Builder
   public record AudioRenditions(
-      @JsonProperty("dt") int defaultTrackStreamIndex,
       @JsonProperty("r") @NonNull List<AudioRendition> renditions,
       @JsonProperty("rt") @NonNull List<Integer> replacementAudioTrackStreamIndexes) {
 
@@ -135,7 +139,7 @@ public record SignedDecisions(
   public record BurnedIn(
       @JsonProperty("i") int streamIndex, @JsonProperty("f") @NonNull ImageSubtitleFormat format) {}
 
-  /** One variant of the quality ladder with the encoder that every job attempt of it runs. */
+  /** One variant of the quality ladder. */
   @Builder
   public record Variant(
       @JsonProperty("l") @NonNull String label,
@@ -143,22 +147,18 @@ public record SignedDecisions(
       @JsonProperty("h") int height,
       @JsonProperty("b") long videoBitrate,
       @JsonProperty("fn") int frameRateNumerator,
-      @JsonProperty("fd") int frameRateDenominator,
-      @JsonProperty("e") @NonNull Optional<Encoder> encoder) {}
+      @JsonProperty("fd") int frameRateDenominator) {}
 
-  /** An encoder backend of the video decision's codec family, with its preset. */
+  /**
+   * An encoder backend of the video decision's codec family, with its preset. A restart reads its
+   * encode features from the matching worker's current offer.
+   */
   @Builder
   public record Encoder(
       @JsonProperty("n") @NonNull String name,
       @JsonProperty("k") @NonNull EncoderBackend.Kind kind,
       @JsonProperty("kv") boolean keyframeVerified,
-      @JsonProperty("f") @NonNull Set<VideoEncodeFeature> encodeFeatures,
-      @JsonProperty("p") @NonNull EncoderPreset preset) {
-
-    public Encoder {
-      encodeFeatures = Set.copyOf(encodeFeatures);
-    }
-  }
+      @JsonProperty("p") @NonNull EncoderPreset preset) {}
 
   /**
    * The segment list: a plain grid's target duration and media end, plus a fingerprint of the

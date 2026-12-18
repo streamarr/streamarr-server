@@ -13,6 +13,7 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.properties.StreamingProperties;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
 
@@ -54,10 +55,7 @@ final class StreamSessionDecisions {
   private static SignedDecisions.Delivery deliveryOf(
       StreamSession session, StreamingProperties properties) {
     return switch (session.getDelivery()) {
-      case DIRECT_PLAY ->
-          new SignedDecisions.DirectPlay(
-              session.getSourceContainer().orElseThrow(),
-              session.getDirectPlayAudioTrackPosition());
+      case DIRECT_PLAY -> new SignedDecisions.DirectPlay(session.getDirectPlayAudioTrackPosition());
       case HLS -> hlsOf(session, properties);
     };
   }
@@ -76,10 +74,8 @@ final class StreamSessionDecisions {
                 .map(
                     burnedIn ->
                         new SignedDecisions.BurnedIn(burnedIn.streamIndex(), burnedIn.format())))
-        .ladder(
-            session.getVariants().stream()
-                .map(variant -> variantOf(variant, session.getVariantEncoder(variant.label())))
-                .toList())
+        .encoder(ladderEncoderOf(session))
+        .ladder(session.getVariants().stream().map(StreamSessionDecisions::variantOf).toList())
         .segments(segmentsOf(session, properties))
         .build();
   }
@@ -96,23 +92,24 @@ final class StreamSessionDecisions {
             decision
                 .videoDolbyVisionOutput()
                 .map(output -> new SignedDecisions.DolbyVision(output.profile(), output.level())))
-        .assumedSourceMatrix(decision.assumedSourceMatrix())
         .build();
   }
 
   // A session without audio, AudioDecision.none(), signs none.
-  private static Optional<SignedDecisions.Audio> sessionAudioOf(AudioDecision decision) {
+  private static Optional<SignedDecisions.SessionAudio> sessionAudioOf(AudioDecision decision) {
     return Optional.of(decision)
         .filter(audio -> audio.mode() != AudioMode.NONE)
-        .map(StreamSessionDecisions::audioOf);
+        .map(audio -> new SignedDecisions.SessionAudio(audio.codec(), audioOf(audio)));
   }
 
+  // An encode's layout holds its channel count; a FLAC or ALAC encode's samples give its bitrate.
   private static SignedDecisions.Audio audioOf(AudioDecision decision) {
+    var encodes = decision.channelLayout().isPresent();
+    var lossless = decision.writtenSamples().isPresent();
     return SignedDecisions.Audio.builder()
         .mode(decision.mode())
-        .codec(decision.codec())
-        .channels(decision.channels())
-        .bitrate(decision.bitrate())
+        .channels(encodes ? OptionalInt.empty() : OptionalInt.of(decision.channels()))
+        .bitrate(lossless ? OptionalLong.empty() : OptionalLong.of(decision.bitrate()))
         .channelLayout(decision.channelLayout())
         .writtenSamples(
             decision
@@ -129,12 +126,11 @@ final class StreamSessionDecisions {
     return switch (delivery) {
       case SessionAudioDelivery.Multiplexed _ -> Optional.empty();
       case SessionAudioDelivery.Renditions(
-              var defaultTrackStreamIndex,
+              var _,
               var renditions,
               var replacementAudioTrackStreamIndexes) ->
           Optional.of(
               SignedDecisions.AudioRenditions.builder()
-                  .defaultTrackStreamIndex(defaultTrackStreamIndex)
                   .renditions(
                       renditions.stream().map(StreamSessionDecisions::audioRenditionOf).toList())
                   .replacementAudioTrackStreamIndexes(replacementAudioTrackStreamIndexes)
@@ -147,8 +143,15 @@ final class StreamSessionDecisions {
         rendition.streamIndex(), audioOf(rendition.decision()));
   }
 
-  private static SignedDecisions.Variant variantOf(
-      QualityVariant variant, Optional<VariantEncoder> encoder) {
+  // HlsStreamingService gives every variant of the ladder the same encoder.
+  private static Optional<SignedDecisions.Encoder> ladderEncoderOf(StreamSession session) {
+    return session.getVariants().stream()
+        .findFirst()
+        .flatMap(variant -> session.getVariantEncoder(variant.label()))
+        .map(StreamSessionDecisions::encoderOf);
+  }
+
+  private static SignedDecisions.Variant variantOf(QualityVariant variant) {
     return SignedDecisions.Variant.builder()
         .label(variant.label())
         .width(variant.width())
@@ -156,7 +159,6 @@ final class StreamSessionDecisions {
         .videoBitrate(variant.videoBitrate())
         .frameRateNumerator(variant.frameRate().numerator())
         .frameRateDenominator(variant.frameRate().denominator())
-        .encoder(encoder.map(StreamSessionDecisions::encoderOf))
         .build();
   }
 
@@ -166,7 +168,6 @@ final class StreamSessionDecisions {
         .name(verified.backend().encoder())
         .kind(verified.backend().kind())
         .keyframeVerified(verified.keyframeVerified())
-        .encodeFeatures(verified.encodeFeatures())
         .preset(encoder.preset())
         .build();
   }

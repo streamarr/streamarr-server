@@ -1,6 +1,10 @@
 package com.streamarr.server.services.streaming.signed;
 
+import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -20,6 +24,7 @@ import com.streamarr.server.services.streaming.signed.SignedDecisionsVerificatio
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.Verified;
 import java.text.ParseException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,11 +51,18 @@ public class SignedDecisionsService {
   private static final String TYPE = "signed-decisions+jwt";
   private static final String FORMAT_VERSION_CLAIM = "v";
   private static final long FORMAT_VERSION = 1;
-  // Claims leave out absent decisions, which read back as empty, to keep stream URLs short.
+  // Claims leave out absent decisions and empty lists, which read back as empty, to keep stream
+  // URLs short.
   private static final JsonMapper JSON =
       JsonMapper.builder()
           .changeDefaultPropertyInclusion(
               inclusion -> inclusion.withValueInclusion(JsonInclude.Include.NON_ABSENT))
+          .withConfigOverride(
+              List.class,
+              lists ->
+                  lists
+                      .setInclude(JsonInclude.Value.construct(NON_EMPTY, NON_EMPTY))
+                      .setNullHandling(JsonSetter.Value.forValueNulls(Nulls.AS_EMPTY)))
           .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
           .build();
 
