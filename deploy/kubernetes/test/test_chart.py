@@ -1,9 +1,11 @@
 """Check the Kubernetes resources that the Helm chart renders."""
 
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import unittest
 from xml.etree import ElementTree
 
@@ -22,10 +24,14 @@ POSTGRESQL = ("--set", "postgresql.url=jdbc:postgresql://postgresql:5432/streama
 
 
 def setUpModule():
-    result = subprocess.run(["helm", "dependency", "build", str(CHART)], capture_output=True, text=True,
-                            timeout=120, check=False)
+    # A fresh Helm, as in CI, has no chart repositories configured.
+    with tempfile.TemporaryDirectory() as home:
+        environment = os.environ | {name: str(Path(home) / name) for name in
+                                    ("HELM_CONFIG_HOME", "HELM_CACHE_HOME", "HELM_DATA_HOME")}
+        result = subprocess.run(["helm", "dependency", "update", str(CHART)], capture_output=True, text=True,
+                                timeout=120, check=False, env=environment)
     if result.returncode != 0:
-        raise RuntimeError("helm dependency build failed: " + result.stderr)
+        raise RuntimeError("helm dependency update failed: " + result.stderr)
 
 
 def render(*settings, namespace=NAMESPACE):

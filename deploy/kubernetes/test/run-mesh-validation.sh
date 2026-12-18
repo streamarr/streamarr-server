@@ -63,7 +63,7 @@ prepare_cluster() {
   "$istioctl_bin" install --set profile=minimal --set tag=1.31.0 \
     --set meshConfig.accessLogFile=/dev/stdout --skip-confirmation > "$runtime/istio-install.log" 2>&1
 
-  "$helm_bin" dependency build deploy/kubernetes/streamarr > "$runtime/helm.log" 2>&1
+  "$helm_bin" dependency update deploy/kubernetes/streamarr > "$runtime/helm.log" 2>&1
   "$helm_bin" template streamarr deploy/kubernetes/streamarr --namespace streamarr \
     --set postgresql.url=jdbc:postgresql://postgresql:5432/streamarr \
     --set-string worker.image="$worker_image" > "$runtime/deployment.yaml"

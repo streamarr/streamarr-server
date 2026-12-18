@@ -422,7 +422,7 @@ kubectl -n streamarr create secret generic streamarr-postgresql \
 kubectl -n streamarr create secret generic streamarr-token-signing-key \
   --from-literal=token-signing-key="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
     | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)"
-helm dependency build deploy/kubernetes/streamarr
+helm dependency update deploy/kubernetes/streamarr
 helm install streamarr deploy/kubernetes/streamarr --namespace streamarr --take-ownership \
   --set postgresql.url=jdbc:postgresql://postgresql.example:5432/streamarr
 ----
