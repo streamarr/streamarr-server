@@ -60,6 +60,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fakes.MutableNanoClock;
 import com.streamarr.server.fixtures.BitrateScanChunkFixture;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.fixtures.ProbeFixture;
@@ -105,6 +106,7 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -113,7 +115,9 @@ import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jooq.DSLContext;
+import org.jooq.ExecuteListener;
 import org.jooq.impl.DSL;
+import org.jooq.impl.DefaultExecuteListenerProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -186,15 +190,35 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   @Test
   @DisplayName("Should report each waiting bitrate scan when scans wait in the scan table")
   void shouldReportEachWaitingBitrateScanWhenScansWaitInTheScanTable() throws Exception {
-    var waiting = new SimpleMeterRegistry();
-    new ProbeSchedulingConfiguration().bitrateScansWaitingMeter(dsl).bindTo(waiting);
+    var registry = new SimpleMeterRegistry();
+    var begunCounts = new Semaphore(0);
+    var waiting =
+        new ProbeSchedulingConfiguration()
+            .bitrateScansWaiting(
+                DSL.using(
+                    dsl.configuration()
+                        .derive(
+                            new DefaultExecuteListenerProvider(
+                                ExecuteListener.onExecuteStart(_ -> begunCounts.release())))),
+                Duration.ofMillis(50),
+                new MutableNanoClock());
+    waiting.bindTo(registry);
     var files = requestUnchangedFiles(3);
 
     probe(copyableOutcome(OptionalLong.empty())).execute(files.get(0), ProbePriority.BACKGROUND);
     probe(copyableOutcome(OptionalLong.empty())).execute(files.get(1), ProbePriority.BACKGROUND);
     probe(packetScanRequired()).execute(files.get(2), ProbePriority.BACKGROUND);
 
-    assertThat(waiting.get("streamarr.probes.bitrate_scans_waiting").gauge().value()).isEqualTo(2);
+    waiting.start();
+    try {
+      // The gauge begins its next count only after it stores the last count's answer.
+      assertThat(begunCounts.tryAcquire(2, 10, TimeUnit.SECONDS)).isTrue();
+
+      assertThat(registry.get("streamarr.probes.bitrate_scans_waiting").gauge().value())
+          .isEqualTo(2);
+    } finally {
+      waiting.stop();
+    }
   }
 
   @Test

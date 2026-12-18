@@ -67,7 +67,7 @@ public record ArtworkSchedulerStarter(
     return scheduler;
   }
 
-  private static String tableOf(ArtworkPriority priority) {
+  public static String tableOf(ArtworkPriority priority) {
     return switch (priority) {
       case PRIMARY -> PRIMARY_TABLE;
       case BACKGROUND -> BACKGROUND_TABLE;

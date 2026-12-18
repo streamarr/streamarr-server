@@ -111,7 +111,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     }
 
     producerLifecycle.segmentRequestWaits(examined);
-    if (!tryAwait(wake, examined)) {
+    if (!tryAwait(wake, examined) || heldRequests.isShuttingDown()) {
       return new Pass(examined, Optional.of(new SegmentDelivery.Cancelled()));
     }
 
@@ -241,7 +241,12 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     return new SegmentDelivery.Ready(segment.get());
   }
 
+  // The request took its wake before this check, so a shutdown that begins after it fires the wake.
   private boolean tryAwait(HeldSegmentRequests.Wake wake, SegmentRequest request) {
+    if (heldRequests.isShuttingDown()) {
+      return false;
+    }
+
     try {
       awaitNextPass(wake, request);
       return true;

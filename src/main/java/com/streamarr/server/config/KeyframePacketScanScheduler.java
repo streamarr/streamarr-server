@@ -2,14 +2,9 @@ package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
-import com.github.kagkarlsson.scheduler.SchedulerName;
-import com.github.kagkarlsson.scheduler.TaskResolver;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
-import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
-import com.github.kagkarlsson.scheduler.jdbc.AutodetectJdbcCustomization;
-import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.domain.task.BitrateScanPriority;
@@ -85,16 +80,8 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
     var transactionalDataSource = new SchedulerTransactionDataSource(dataSource);
     var serializer = overridesFactory.getSerializer();
     var scanTasks =
-        new JdbcTaskRepository(
-            transactionalDataSource,
-            false,
-            new AutodetectJdbcCustomization(dataSource),
-            KeyframeScanScheduledTasks.TABLE_NAME,
-            new TaskResolver(SchedulerListeners.NOOP, clock::instant, List.of()),
-            new SchedulerName.Fixed("keyframe-scan-completion"),
-            serializer,
-            false,
-            clock::instant);
+        overridesFactory.taskRepository(
+            KeyframeScanScheduledTasks.TABLE_NAME, "keyframe-scan-completion", clock);
     var completion =
         KeyframePacketScanCompletion.builder()
             .outcomes(outcomes)
@@ -134,7 +121,7 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
                 dataSource,
                 List.of(task, bitrateScanTask),
                 schedulerListeners,
-                List.of());
+                List.of(new ReleaseAtShutdown(scanTasks)));
     return new KeyframePacketScanScheduler(
         new Tasks(task, bitrateScanTask), client, newScheduler, clock, autoStartup);
   }

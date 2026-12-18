@@ -1,16 +1,16 @@
 package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.PollingStrategyConfig;
-import com.github.kagkarlsson.scheduler.SchedulerName;
+import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SystemClock;
 import com.github.kagkarlsson.scheduler.TaskRepository;
-import com.github.kagkarlsson.scheduler.TaskResolver;
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
-import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
-import com.github.kagkarlsson.scheduler.jdbc.AutodetectJdbcCustomization;
+import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
+import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
@@ -18,6 +18,7 @@ import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
+import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.library.BitrateScanExecution;
 import com.streamarr.server.services.library.KeyframePacketScanExecution;
 import com.streamarr.server.services.library.MediaProbeTask;
@@ -26,16 +27,18 @@ import com.streamarr.server.services.library.ProbeTaskCompletion;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
-import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.binder.MeterBinder;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -101,11 +104,44 @@ public class ProbeSchedulingConfiguration {
         .build();
   }
 
-  /** The overrides that the db-scheduler starter builds the probe scheduler with. */
+  /** The overrides that the probe scheduler builds from, as the db-scheduler starter would. */
   @Bean
   public DbSchedulerOverrides dbSchedulerOverrides(
       SchedulerOverridesFactory schedulerOverridesFactory) {
     return schedulerOverridesFactory.newOverrides();
+  }
+
+  /**
+   * The probe scheduler, built as the db-scheduler starter builds it, which then backs off. It
+   * releases what a shutdown cuts off, and {@link ProbeSchedulerStop} stops it in the shared
+   * shutdown phase instead of when the context destroys it.
+   */
+  @Bean(destroyMethod = "")
+  @ConditionalOnProperty(name = "db-scheduler.enabled", havingValue = "true", matchIfMissing = true)
+  @DependsOnDatabaseInitialization
+  public Scheduler probeScheduler(
+      DbSchedulerProperties properties,
+      DbSchedulerOverrides dbSchedulerOverrides,
+      StatsRegistry statsRegistry,
+      DataSource dataSource,
+      List<Task<?>> tasks,
+      List<SchedulerListener> listeners,
+      TaskRepository probeTaskRepository) {
+    return DbSchedulerConfigurationSupport.buildScheduler(
+        properties,
+        dbSchedulerOverrides,
+        statsRegistry,
+        new SystemClock(),
+        dataSource,
+        tasks,
+        listeners,
+        List.of(new ReleaseAtShutdown(probeTaskRepository)));
+  }
+
+  @Bean
+  @ConditionalOnProperty(name = "db-scheduler.enabled", havingValue = "true", matchIfMissing = true)
+  public ProbeSchedulerStop probeSchedulerStop(Scheduler probeScheduler) {
+    return new ProbeSchedulerStop(probeScheduler);
   }
 
   @Bean
@@ -154,19 +190,21 @@ public class ProbeSchedulingConfiguration {
 
   /** Reports how many bitrate scans wait in the keyframe packet scan table (ADR 0054). */
   @Bean
-  public MeterBinder bitrateScansWaitingMeter(DSLContext dsl) {
-    return registry ->
-        Gauge.builder(
-                "streamarr.probes.bitrate_scans_waiting",
-                dsl,
-                context ->
-                    context.fetchCount(
-                        DSL.table(DSL.name(KeyframeScanScheduledTasks.TABLE_NAME)),
-                        DSL.field(DSL.name("task_name"), String.class)
-                            .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME)
-                            .and(DSL.field(DSL.name("picked"), Boolean.class).isFalse())))
-            .description("Bitrate scans that wait in the scan table for their next chunk")
-            .register(registry);
+  public BitrateScansWaiting bitrateScansWaiting(
+      DSLContext dsl,
+      @Value("${management.otlp.metrics.export.step:1m}") Duration refreshInterval,
+      NanoClock nanoClock) {
+    return BitrateScansWaiting.builder()
+        .count(
+            () ->
+                dsl.fetchCount(
+                    DSL.table(DSL.name(KeyframeScanScheduledTasks.TABLE_NAME)),
+                    DSL.field(DSL.name("task_name"), String.class)
+                        .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME)
+                        .and(DSL.field(DSL.name("picked"), Boolean.class).isFalse())))
+        .refreshInterval(refreshInterval)
+        .nanoClock(nanoClock)
+        .build();
   }
 
   /**
@@ -174,17 +212,8 @@ public class ProbeSchedulingConfiguration {
    * ExecutionOperations}, its selective reschedule can leave the failure history untouched.
    */
   @Bean
-  public TaskRepository probeTaskRepository(DataSource dataSource, Serializer probeTaskSerializer) {
-    var clock = new SystemClock();
-    return new JdbcTaskRepository(
-        new SchedulerTransactionDataSource(dataSource),
-        false,
-        new AutodetectJdbcCustomization(dataSource),
-        JdbcTaskRepository.DEFAULT_TABLE_NAME,
-        new TaskResolver(SchedulerListeners.NOOP, clock, List.of()),
-        new SchedulerName.Fixed("probe-task-completion"),
-        probeTaskSerializer,
-        false,
-        clock);
+  public TaskRepository probeTaskRepository(SchedulerOverridesFactory schedulerOverridesFactory) {
+    return schedulerOverridesFactory.taskRepository(
+        JdbcTaskRepository.DEFAULT_TABLE_NAME, "probe-task-completion", Clock.systemUTC());
   }
 }

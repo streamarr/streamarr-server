@@ -33,6 +33,7 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
   // rendition's request waits on the requested variant's attempt, not on a wake of its own
   // (ADR 0043).
   private final ConcurrentHashMap<VariantKey, Integer> renditionDemands = new ConcurrentHashMap<>();
+  private volatile boolean shuttingDown;
 
   public HeldSegmentRequests(@NonNull MeterRegistry meterRegistry) {
     Gauge.builder(HELD_REQUESTS_METRIC, this, HeldSegmentRequests::heldRequestCount)
@@ -67,6 +68,18 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
           return renditions;
         });
     return new Wake(taken[0], state -> forgetRenditionWake(sessionId, key, state));
+  }
+
+  /** Wakes every held request because the server shuts down. */
+  public void wakeEveryRequestForShutdown() {
+    shuttingDown = true;
+    wakes.keySet().forEach(key -> fire(wakes.remove(key)));
+    renditionWakes.keySet().forEach(this::fireRenditionWakes);
+  }
+
+  /** Whether the server shuts down, so a held request ends instead of waiting again. */
+  public boolean isShuttingDown() {
+    return shuttingDown;
   }
 
   /**

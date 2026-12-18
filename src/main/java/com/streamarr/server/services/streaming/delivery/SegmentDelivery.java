@@ -28,6 +28,9 @@ public sealed interface SegmentDelivery {
   /** No job attempt will store the segment; the request maps to 404. */
   record PassedOver() implements SegmentDelivery {}
 
-  /** The waiting thread was interrupted (server lifecycle); the request maps to 503. */
+  /**
+   * The server shuts down, or the waiting thread was interrupted; the request maps to 503, which a
+   * player retries, while a dropped connection ends its playback.
+   */
   record Cancelled() implements SegmentDelivery {}
 }

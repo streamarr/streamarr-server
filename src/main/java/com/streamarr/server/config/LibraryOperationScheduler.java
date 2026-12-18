@@ -68,6 +68,8 @@ public final class LibraryOperationScheduler extends OnDemandScheduler
             .tableName(TABLE_NAME)
             .serializer(overridesFactory.getSerializer())
             .build();
+    var operationTasks =
+        overridesFactory.taskRepository(TABLE_NAME, "library-operation-release", clock);
     schedulerProperties.setTableName(TABLE_NAME);
     schedulerProperties.setThreads(threads);
     var schedulerListeners = listenersOrNone(listeners);
@@ -81,7 +83,7 @@ public final class LibraryOperationScheduler extends OnDemandScheduler
                 dataSource,
                 List.of(task),
                 schedulerListeners,
-                List.of());
+                List.of(new ReleaseAtShutdown(operationTasks)));
     return new LibraryOperationScheduler(task, client, newScheduler, clock, autoStartup);
   }
 

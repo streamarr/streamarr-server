@@ -2,6 +2,7 @@ package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.Scheduler;
 import java.util.function.Supplier;
+import lombok.NonNull;
 import org.springframework.context.SmartLifecycle;
 
 /**
@@ -40,6 +41,11 @@ abstract class OnDemandScheduler implements SmartLifecycle {
   }
 
   @Override
+  public final void stop(@NonNull Runnable callback) {
+    BackgroundWorkStop.onItsOwnThread(getClass().getSimpleName() + "-stop", this::stop, callback);
+  }
+
+  @Override
   public final synchronized boolean isRunning() {
     return running != null;
   }
@@ -47,6 +53,11 @@ abstract class OnDemandScheduler implements SmartLifecycle {
   @Override
   public final boolean isAutoStartup() {
     return autoStartup;
+  }
+
+  @Override
+  public final int getPhase() {
+    return BackgroundWorkStop.PHASE;
   }
 
   final synchronized void triggerCheckForDueExecutions() {
