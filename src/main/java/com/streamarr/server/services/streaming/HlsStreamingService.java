@@ -383,8 +383,7 @@ public class HlsStreamingService implements StreamingService {
   public void startAgain(@NonNull StreamSession session) {
     var sessionId = session.getSessionId();
     if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
-      runtimeRegistry.save(session);
-      log.info("Started direct-play streaming session {} again", sessionId);
+      startDirectPlayAgain(session);
       return;
     }
 
@@ -392,9 +391,18 @@ public class HlsStreamingService implements StreamingService {
       startAtTheStartSegment(session);
     }
 
-    producerLifecycle.registerHls(session);
+    if (!producerLifecycle.tryRegister(session)) {
+      return;
+    }
+
     unservedSegments.streamSessionStarts(sessionId);
     log.info("Started streaming session {} again from its signed decisions", sessionId);
+  }
+
+  private void startDirectPlayAgain(StreamSession session) {
+    if (producerLifecycle.tryRegister(session)) {
+      log.info("Started direct-play streaming session {} again", session.getSessionId());
+    }
   }
 
   // The first-listed variant's first job attempt starts at the segment that holds the start

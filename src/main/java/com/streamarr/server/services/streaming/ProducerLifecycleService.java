@@ -243,19 +243,26 @@ public class ProducerLifecycleService {
         });
   }
 
+  void registerHls(@NonNull StreamSession session) {
+    if (!tryRegister(session)) {
+      throw new IllegalStateException(
+          "Stream session " + session.getSessionId() + " is still registered or awaiting cleanup");
+    }
+  }
+
   // Refuses a stream ID until its earlier stream session's delivery cleanup has run, so no
   // lifecycle state of one registration reaches the next.
-  void registerHls(@NonNull StreamSession session) {
+  boolean tryRegister(@NonNull StreamSession session) {
     var id = session.getSessionId();
-    withSessionLock(
+    return withSessionLock(
         id,
         () -> {
           if (awaitingCleanup.contains(id) || runtimeRegistry.findById(id).isPresent()) {
-            throw new IllegalStateException(
-                "Stream session " + id + " is still registered or awaiting cleanup");
+            return false;
           }
 
           runtimeRegistry.save(session);
+          return true;
         });
   }
 
