@@ -115,7 +115,8 @@ class PlaybackSessionPublicationTest {
             "another sign-in of the same Profile",
             caller -> caller.authSessionId(UUID.randomUUID())),
         Named.of("another Profile", caller -> caller.profileId(UUID.randomUUID())),
-        Named.of("another Household", caller -> caller.householdId(UUID.randomUUID())));
+        Named.of("another Household", caller -> caller.householdId(UUID.randomUUID())),
+        Named.of("another Account", caller -> caller.accountId(UUID.randomUUID())));
   }
 
   @Test

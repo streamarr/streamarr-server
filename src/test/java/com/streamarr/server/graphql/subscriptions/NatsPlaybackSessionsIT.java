@@ -88,6 +88,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   @Autowired private ApplicationEventPublisher events;
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
   private final List<String> openPlaybacks = new ArrayList<>();
+  private final List<AuthTestSupport.TestIdentity> outsiders = new ArrayList<>();
   private final UUID otherInstance = UUID.randomUUID();
   private ActiveSubscriptions activeSubscriptions;
   private GraphQlHttpTestClient http;
@@ -125,6 +126,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     otherProcess.close();
     http.close();
     activeSubscriptions.awaitNoneActive();
+    outsiders.forEach(auth::deleteIdentity);
     auth.deleteIdentity(viewer);
   }
 
@@ -209,20 +211,23 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
         .containsOnlyOnce(changedHere.getFormatAttemptCount());
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(PlaybackSubscriptionIT.Outsider.class)
   @DisplayName(
-      "Should deliver nothing when another sign-in of the same Profile owns the change that"
-          + " another server instance publishes")
-  void shouldDeliverNothingWhenAnotherSignInOfTheSameProfileOwnsThePublishedChange() {
-    var otherSignIn = auth.profileIdentityOf(auth.signInAgain(viewer)).playbackAuthority();
+      "Should deliver nothing when an outsider owns the change that another server instance"
+          + " publishes")
+  void shouldDeliverNothingWhenAnOutsiderOwnsThePublishedChange(
+      PlaybackSubscriptionIT.Outsider outsider) {
+    var stranger = outsider.of(auth, viewer);
+    outsiders.add(stranger);
+    var strangersAuthority = auth.profileIdentityOf(stranger).playbackAuthority();
     var playbackSessionId = UUID.randomUUID();
     var socket = follow(playbackSessionId, CHANGED);
-    var refused = messageOf(attempt(playbackSessionId, 2), otherSignIn);
+    var refused = messageOf(attempt(playbackSessionId, 2), strangersAuthority);
     var probe = messageOf(attempt(playbackSessionId, 1), owner);
 
     publishUntilDelivered(socket, CHANGED, refused, probe);
 
-    assertThat(otherSignIn.profileId()).isEqualTo(owner.profileId());
     assertThat(attemptCountsOf(socket, CHANGED)).containsOnly(1);
   }
 
