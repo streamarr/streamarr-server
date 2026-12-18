@@ -22,7 +22,6 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
-import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.av1Nvenc;
@@ -105,7 +104,6 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
-import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
@@ -188,9 +186,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -269,7 +269,7 @@ class HlsStreamingServiceTest {
 
     assertThat(service.createSession(command))
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(service.getActiveSessionCount()).isZero();
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
     assertThat(capacityRefusals("no_connected_worker")).isOne();
@@ -380,7 +380,7 @@ class HlsStreamingServiceTest {
 
     assertThat(service.createSession(command))
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(meters.get("streamarr.streaming.stream_copy_refusals").counter().count())
         .isEqualTo(1.0);
     assertThat(service.getActiveSessionCount()).isZero();
@@ -513,7 +513,7 @@ class HlsStreamingServiceTest {
 
     assertThat(outcome)
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(capacityRefusals("no_connected_worker")).isOne();
     assertThat(missingEncoderSessions()).isZero();
   }
@@ -533,7 +533,7 @@ class HlsStreamingServiceTest {
 
     assertThat(outcome)
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(missingEncoderSessions()).isZero();
   }
 
@@ -569,7 +569,7 @@ class HlsStreamingServiceTest {
 
     assertThat(outcome)
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isOne();
     assertThat(missingEncoderSessions()).isZero();
   }
@@ -2818,7 +2818,7 @@ class HlsStreamingServiceTest {
 
     assertThat(outcome)
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
 
@@ -3966,7 +3966,6 @@ class HlsStreamingServiceTest {
 
   private static StreamingProperties streamingProperties() {
     return StreamingProperties.builder()
-        .maxConcurrentTranscodes(3)
         .targetSegmentDuration(Duration.ofSeconds(6))
         .sessionTimeout(Duration.ofSeconds(60))
         .build();
@@ -4501,7 +4500,7 @@ class HlsStreamingServiceTest {
 
     assertThat(service.createSession(command))
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isOne();
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
@@ -4568,7 +4567,7 @@ class HlsStreamingServiceTest {
             createSessionDeclaring(
                 declarationBuilderFor(HEVC, H264).build(), OVER_THE_MAXIMUM_BITRATE))
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(capacityRefusals("no_connected_worker")).isOne();
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
@@ -4594,7 +4593,7 @@ class HlsStreamingServiceTest {
             createSessionDeclaring(
                 declarationBuilderFor(HEVC, H264).build(), OVER_THE_MAXIMUM_BITRATE))
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(capacityRefusals("no_connected_worker")).isOne();
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
@@ -4640,7 +4639,7 @@ class HlsStreamingServiceTest {
             createSessionDeclaring(
                 declarationBuilderFor(HEVC, H264).build(), OVER_THE_MAXIMUM_BITRATE))
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isOne();
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
@@ -4662,7 +4661,7 @@ class HlsStreamingServiceTest {
                 declarationBuilderFor(HEVC, busy.acceptedEncode()).build(),
                 OVER_THE_MAXIMUM_BITRATE))
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isOne();
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
@@ -6093,7 +6092,7 @@ class HlsStreamingServiceTest {
 
     assertThat(outcome)
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isOne();
   }
@@ -6753,24 +6752,6 @@ class HlsStreamingServiceTest {
                     .build()));
 
     assertThat(session.getTranscodeDecision().reasons()).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should take no transcode place for an open direct-play session")
-  void shouldTakeNoTranscodePlaceForAnOpenDirectPlaySession() {
-    probeResults.setDefaultProbe(directPlayableProbeBuilder().build());
-    accepted(service.createSession(directPlayCommand(seedMediaFile().getId()).build()));
-
-    for (int i = 0; i < streamingProperties().maxConcurrentTranscodes(); i++) {
-      var command =
-          createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-              .capabilityDeclaration(directPlayDeclaration())
-              .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
-              .build();
-      assertThat(service.createSession(command)).isInstanceOf(Outcome.Accepted.class);
-    }
-
-    assertThat(transcodeExecutor.getStartedRequests()).hasSize(3);
   }
 
   // ADR 0045: a player that cannot select an audio track in a directly played file plays the
@@ -7962,124 +7943,29 @@ class HlsStreamingServiceTest {
         .containsExactly("Simulated segment deletion failure");
   }
 
-  @ParameterizedTest
-  @CsvSource({"0, no_free_worker_slot", "1, no_free_configured_transcode_slot"})
-  @DisplayName(
-      "Should report the first slot shortage when the configured transcode limit is reached")
-  void shouldReportTheFirstSlotShortageWhenTheConfiguredTranscodeLimitIsReached(
-      int workerSlots, String refusal) {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-
-    var options = StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build();
-
-    for (int i = 0; i < 3; i++) {
-      var file = seedMediaFile();
-      createSession(file.getId(), UUID.randomUUID(), options);
-    }
-
-    transcodeExecutor.setAvailableSlots(workerSlots);
-    var oneMore = seedMediaFile();
-    var oneMoreId = oneMore.getId();
-    var profileId = UUID.randomUUID();
-
-    assertThat(service.createSession(createStreamSessionCommand(oneMoreId, profileId, options)))
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
-    assertThat(capacityRefusals(refusal)).isOne();
-    assertThat(
-            capacityRefusals("no_free_configured_transcode_slot")
-                + capacityRefusals("no_free_worker_slot"))
-        .isOne();
-  }
-
-  @Test
-  @DisplayName("Should not count a session against the transcode limit when suspended")
-  void shouldNotCountSessionAgainstTranscodeLimitWhenSuspended() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-
-    var options = StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build();
-
-    var sessions = new ArrayList<StreamSession>();
-    for (int i = 0; i < 3; i++) {
-      var file = seedMediaFile();
-      sessions.add(createSession(file.getId(), UUID.randomUUID(), options));
-    }
-
-    var suspended = sessions.getFirst();
-    suspended.setHandle(mintHandle(1L, TranscodeStatus.SUSPENDED));
-
-    var oneMore = seedMediaFile();
-    var newSession = createSession(oneMore.getId(), UUID.randomUUID(), options);
-
-    assertThat(newSession).isNotNull();
-  }
-
-  @Test
-  @DisplayName("Should allow remux sessions when at transcode concurrency limit")
-  void shouldAllowRemuxSessionsWhenAtTranscodeConcurrencyLimit() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-
-    var transcodeOptions = StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build();
-
-    for (int i = 0; i < 3; i++) {
-      var file = seedMediaFile();
-      createSession(file.getId(), UUID.randomUUID(), transcodeOptions);
-    }
-
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).build());
-
-    var remuxOptions = StreamingOptions.builder().build();
-    var file = seedMediaFile();
-
-    var session = createSession(file.getId(), UUID.randomUUID(), remuxOptions);
-
-    assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-  }
-
-  @Test
-  @DisplayName("Should start a copy that encodes the audio when the transcode limit is reached")
-  void shouldStartACopyThatEncodesTheAudioWhenTheTranscodeLimitIsReached() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-    var transcodeOptions = StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build();
-    for (int i = 0; i < 3; i++) {
-      createSession(seedMediaFile().getId(), UUID.randomUUID(), transcodeOptions);
-    }
-
-    var copy =
-        createDtsSession(
-            defaultProbeBuilder(),
-            8,
-            StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build());
-
-    assertThat(copy.getTranscodeDecision().transcodeMode())
-        .isEqualTo(TranscodeMode.AUDIO_TRANSCODE);
-    assertThat(transcodeExecutor.isRunning(copy.getSessionId(), StreamSession.defaultVariant()))
-        .isTrue();
-  }
-
+  // Several server instances send encodes to the same workers, so only a worker counts them.
   @Test
   @DisplayName(
-      "Should start an encode when copies that encode the audio run up to the transcode limit")
-  void shouldStartAnEncodeWhenCopiesThatEncodeTheAudioRunUpToTheTranscodeLimit() {
-    var copyOptions = StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build();
-    for (int i = 0; i < 3; i++) {
-      createDtsSession(defaultProbeBuilder(), 8, copyOptions);
-    }
-
+      "Should start every stream session that encodes the video when the workers have free slots"
+          + " for each")
+  void shouldStartEveryStreamSessionThatEncodesTheVideoWhenTheWorkersHaveFreeSlotsForEach() {
     probeResults.setDefaultProbe(
         defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-    var encode =
-        service.createSession(
-            createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-                .options(StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build())
-                .build());
+    var options = StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build();
 
-    assertThat(accepted(encode).getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
+    var sessions =
+        IntStream.range(0, 9)
+            .mapToObj(_ -> createSession(seedMediaFile().getId(), UUID.randomUUID(), options))
+            .toList();
+
+    assertThat(sessions)
+        .hasSize(9)
+        .allSatisfy(
+            session ->
+                assertThat(
+                        transcodeExecutor.isRunning(
+                            session.getSessionId(), StreamSession.defaultVariant()))
+                    .isTrue());
   }
 
   @Test
@@ -8119,7 +8005,7 @@ class HlsStreamingServiceTest {
 
     assertThat(service.createSession(command))
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(service.getActiveSessionCount()).isZero();
     assertThat(transcodeExecutor.getRunningCount()).isZero();
     assertThat(capacityRefusals("no_free_worker_slot")).isOne();
@@ -8825,117 +8711,11 @@ class HlsStreamingServiceTest {
 
   @Test
   @DisplayName(
-      "Should count only running job attempts against the transcode limit when stream sessions"
-          + " offer a ladder")
-  void shouldCountOnlyRunningJobAttemptsAgainstTheTranscodeLimitWhenStreamSessionsOfferALadder() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder()
-            .framerate(OptionalDouble.of(23.976))
-            .videoCodec("hevc")
-            .bitrate(8_000_000L)
-            .build());
-
-    for (int i = 0; i < 3; i++) {
-      var file = seedMediaFile();
-      assertThat(createSession(file.getId(), UUID.randomUUID(), defaultOptions()).getVariants())
-          .hasSize(4);
-    }
-
-    var oneMore =
-        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    assertThat(service.createSession(oneMore))
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
-  }
-
-  @Test
-  @DisplayName(
-      "Should count a variant that a request started against the transcode limit when another"
-          + " stream session is created")
-  void
-      shouldCountAVariantThatARequestStartedAgainstTheTranscodeLimitWhenAnotherStreamSessionIsCreated() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder()
-            .framerate(OptionalDouble.of(23.976))
-            .videoCodec("hevc")
-            .bitrate(8_000_000L)
-            .build());
-    var first = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    segmentStore.addSegment(first.getSessionId(), "1080p/init.mp4", new byte[] {1});
-
-    assertThat(coordinator.deliver(first.getSessionId(), "1080p", "1080p/init.mp4"))
-        .isInstanceOf(SegmentDelivery.Ready.class);
-
-    assertThat(first.getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    var oneMore =
-        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    assertThat(service.createSession(oneMore))
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
-  }
-
-  @Test
-  @DisplayName(
-      "Should start no job attempt past the transcode limit when an initialization segment request"
-          + " needs a variant")
-  void
-      shouldStartNoJobAttemptPastTheTranscodeLimitWhenAnInitializationSegmentRequestNeedsAVariant() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder()
-            .framerate(OptionalDouble.of(23.976))
-            .videoCodec("hevc")
-            .bitrate(8_000_000L)
-            .build());
-    var first = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    var startedBefore = transcodeExecutor.getStartedRequests().size();
-
-    var delivery = coordinator.deliver(first.getSessionId(), "1080p", "1080p/init.mp4");
-
-    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-    assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
-    assertThat(first.getVariantHandles()).containsOnlyKeys("480p");
-  }
-
-  @Test
-  @DisplayName(
-      "Should start the requested variant at the transcode limit when its media segment request"
-          + " stops the stream session's other variant")
-  void
-      shouldStartTheRequestedVariantAtTheTranscodeLimitWhenItsMediaSegmentRequestStopsTheStreamSessionsOtherVariant()
-          throws Exception {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder()
-            .framerate(OptionalDouble.of(23.976))
-            .videoCodec("hevc")
-            .bitrate(8_000_000L)
-            .build());
-    var first = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    var startedBefore = transcodeExecutor.getStartedRequests().size();
-    var looks = transcodeExecutor.livenessChecks();
-
-    var delivery =
-        CompletableFuture.supplyAsync(
-            () -> coordinator.deliver(first.getSessionId(), "1080p", "1080p/segment1.m4s"));
-    transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
-    transcodeExecutor.awaitLivenessCheckCount(looks + 1);
-    upload(first.getSessionId(), "1080p", "1080p/segment1.m4s");
-
-    assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(first.getVariantHandles()).containsOnlyKeys("1080p");
-  }
-
-  @Test
-  @DisplayName(
-      "Should stop another stream session's left variant to admit a stream session when the"
-          + " transcode limit is reached")
-  void
-      shouldStopAnotherStreamSessionsLeftVariantToAdmitAStreamSessionWhenTheTranscodeLimitIsReached()
-          throws Exception {
+      "Should stop another stream session's left variant to admit a stream session when no"
+          + " worker job slot is free")
+  void shouldStopAnotherStreamSessionsLeftVariantToAdmitAStreamSessionWhenNoWorkerJobSlotIsFree()
+      throws Exception {
+    transcodeExecutor.limitJobSlots(3);
     probeResults.setDefaultProbe(
         defaultProbeBuilder()
             .framerate(OptionalDouble.of(23.976))
@@ -8953,7 +8733,7 @@ class HlsStreamingServiceTest {
     assertThat(admitted.getVariantHandles()).containsOnlyKeys("480p");
     assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
     assertThat(transcodeExecutor.isRunning(other.getSessionId(), "480p")).isTrue();
-    assertThat(capacityRefusals("no_free_configured_transcode_slot")).isZero();
+    assertThat(capacityRefusals("no_free_worker_slot")).isZero();
     upload(switchingId, "1080p", "1080p/segment1.m4s");
     assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
   }
@@ -9362,7 +9142,7 @@ class HlsStreamingServiceTest {
 
     assertThat(outcome)
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(capacityRefusals("no_software_encoder_after_hardware_failure")).isOne();
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
@@ -9390,7 +9170,7 @@ class HlsStreamingServiceTest {
 
     assertThat(outcome)
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(capacityRefusals("no_software_encoder_after_hardware_failure")).isOne();
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
@@ -9442,7 +9222,7 @@ class HlsStreamingServiceTest {
 
     assertThat(outcome)
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
     assertThat(capacityRefusals("no_software_encoder_after_hardware_failure")).isOne();
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
@@ -9518,47 +9298,6 @@ class HlsStreamingServiceTest {
         .build();
   }
 
-  // The H.264 worker keeps a free slot, so H.264 is decided before the stop. The stop frees a
-  // place under the transcode limit and a slot on the worker that encodes AV1 in hardware.
-  @Test
-  @DisplayName(
-      "Should encode AV1 when stopping a left variant to free a place under the transcode limit"
-          + " frees the only worker that encodes AV1 in hardware")
-  void
-      shouldEncodeAv1WhenStoppingALeftVariantToFreeAPlaceUnderTheTranscodeLimitFreesTheOnlyWorkerThatEncodesAv1InHardware()
-          throws Exception {
-    useAnAv1WorkerWithTwoSlotsAndAnH264WorkerWithOne(av1Nvenc());
-    transcodeExecutor.limitJobSlots(H264_WORKER, 2);
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder()
-            .framerate(OptionalDouble.of(23.976))
-            .videoCodec("hevc")
-            .bitrate(8_000_000L)
-            .build());
-    var switching = createSession(seedMediaFile().getId(), av1AndH264Declaration());
-    var switchingId = switching.getSessionId();
-    var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switchingId);
-    createSession(
-        seedMediaFile().getId(),
-        UUID.randomUUID(),
-        StreamingOptions.builder().quality(VideoQuality.HIGH_720P).build());
-    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).containsExactly("h264");
-
-    var admitted = accepted(service.createSession(createCommandDeclaring(av1AndH264Declaration())));
-
-    assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
-    assertThat(admitted.getVariantHandles().keySet())
-        .singleElement()
-        .satisfies(
-            started ->
-                assertThat(
-                        transcodeExecutor.runningExecutionTarget(admitted.getSessionId(), started))
-                    .contains(AV1_WORKER));
-    assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
-  }
-
   @Test
   @DisplayName(
       "Should keep another stream session's left variant when a stream session whose encode has no"
@@ -9589,8 +9328,9 @@ class HlsStreamingServiceTest {
   }
 
   @Test
-  @DisplayName("Should reject ABR session when all transcode slots are full")
-  void shouldRejectAbrSessionWhenAllTranscodeSlotsAreFull() {
+  @DisplayName("Should reject ABR session when every worker job slot is taken")
+  void shouldRejectAbrSessionWhenEveryWorkerJobSlotIsTaken() {
+    transcodeExecutor.limitJobSlots(3);
     probeResults.setDefaultProbe(
         defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
 
@@ -9609,7 +9349,44 @@ class HlsStreamingServiceTest {
 
     assertThat(service.createSession(createStreamSessionCommand(abrFileId, profileId, abrOptions)))
         .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a stream session for lack of capacity when another start takes the last worker job slot after its admission")
+  void
+      shouldRefuseAStreamSessionForLackOfCapacityWhenAnotherStartTakesTheLastWorkerJobSlotAfterItsAdmission() {
+    var startOnNextSave = new AtomicReference<Runnable>();
+    runtimeRegistry =
+        new FakeRuntimeStreamSessionRegistry() {
+          @Override
+          public void save(StreamSession session) {
+            super.save(session);
+            Optional.ofNullable(startOnNextSave.getAndSet(null)).ifPresent(Runnable::run);
+          }
+        };
+    service = serviceWith(transcodeExecutor, runtimeRegistry);
+    transcodeExecutor.limitJobSlots(1);
+    probeResults.setDefaultProbe(
+        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
+    var interloper =
+        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var refused =
+        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var interloperOutcome =
+        new AtomicReference<Outcome<StreamSession, CreateStreamSessionRejection>>();
+    startOnNextSave.set(() -> interloperOutcome.set(service.createSession(interloper)));
+
+    var outcome = service.createSession(refused);
+
+    assertThat(interloperOutcome.get()).isInstanceOf(Outcome.Accepted.class);
+    assertThat(outcome)
+        .isEqualTo(
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+    assertThat(runtimeRegistry.findById(refused.streamSessionId())).isEmpty();
+    assertThat(transcodeExecutor.getRunningCount()).isOne();
+    assertThat(capacityRefusals("no_free_worker_slot")).isOne();
   }
 
   // One worker encodes only AV1 with the given encoder and has two job slots; another encodes only

@@ -6,38 +6,26 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.exceptions.TranscodeException;
-import com.streamarr.server.properties.StreamingProperties;
 import java.util.Optional;
 import java.util.Set;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
-/** Admission and dispatch for all variants. A replacement attempt bypasses configured capacity. */
+/** Dispatch for all variants. Each worker counts its own job attempts. */
 @Slf4j
 @Builder
 final class VariantDispatcher {
   @Getter private final TranscodeExecutor executor;
   @Getter private final RuntimeStreamSessionRegistry registry;
   private final VariantJobRequests requests;
-  private final StreamingProperties properties;
-  private final TranscodeLimit limit = new TranscodeLimit();
-
-  long freeSlots() {
-    return limit.freeSlots(properties, registry);
-  }
-
-  Optional<TranscodeLimit.Reservation> reserve(StreamSession session) {
-    return limit.tryReserve(session, properties, registry);
-  }
 
   SlotShortage shortage(VariantRequirements requirements) {
-    var configured = TranscodeLimit.countsAgainstLimit(requirements.decision()) && freeSlots() <= 0;
     if (executor.availableSlots(requirements) > 0) {
-      return SlotShortage.withoutWorkerShortage(configured);
+      return SlotShortage.NONE;
     }
 
-    return SlotShortage.workerJobSlots(configured, executor.executionTargets(requirements));
+    return SlotShortage.workerJobSlots(executor.executionTargets(requirements));
   }
 
   static VariantRequirements requirements(StreamSession session, String label) {

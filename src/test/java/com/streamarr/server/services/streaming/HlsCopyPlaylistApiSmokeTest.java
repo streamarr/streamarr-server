@@ -191,7 +191,6 @@ class HlsCopyPlaylistApiSmokeTest {
     var transcodeExecutor = new RemoteTranscodeExecutor(workerSessions, namespaceId, sourceRoot);
     var properties =
         StreamingProperties.builder()
-            .maxConcurrentTranscodes(3)
             .targetSegmentDuration(Duration.ofSeconds(SEGMENT_SECONDS))
             .sessionTimeout(Duration.ofSeconds(60))
             .producerStallThreshold(Duration.ofSeconds(10))

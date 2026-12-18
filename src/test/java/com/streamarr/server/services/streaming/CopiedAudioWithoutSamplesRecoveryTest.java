@@ -67,7 +67,6 @@ class CopiedAudioWithoutSamplesRecoveryTest {
 
   private static final StreamingProperties PROPERTIES =
       StreamingProperties.builder()
-          .maxConcurrentTranscodes(4)
           .targetSegmentDuration(Duration.ofSeconds(6))
           .sessionTimeout(Duration.ofSeconds(60))
           .build();

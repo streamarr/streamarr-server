@@ -35,14 +35,6 @@ class StreamingPropertiesTest {
   @EnableConfigurationProperties(StreamingProperties.class)
   static class StreamingPropertiesConfiguration {}
 
-  @Test
-  @DisplayName("Should default max concurrent transcodes to 8 when unset")
-  void shouldDefaultMaxConcurrentTranscodesToEightWhenUnset() {
-    var properties = StreamingProperties.builder().build();
-
-    assertThat(properties.maxConcurrentTranscodes()).isEqualTo(8);
-  }
-
   // ADR 0052: direct play, a copy, the copy without Dolby Vision and an encode fit one budget.
   @Test
   @DisplayName("Should permit four format attempts by default")
@@ -74,24 +66,13 @@ class StreamingPropertiesTest {
         .run(context -> assertThat(context).hasFailed());
   }
 
-  @ParameterizedTest
-  @ValueSource(ints = {0, -1})
-  @DisplayName("Should reject max concurrent transcodes when not positive")
-  void shouldRejectMaxConcurrentTranscodesWhenNotPositive(int configured) {
-    var builder = StreamingProperties.builder().maxConcurrentTranscodes(configured);
-
-    assertThatThrownBy(builder::build)
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("max-concurrent-transcodes");
-  }
-
-  @ParameterizedTest
-  @ValueSource(ints = {0, -1})
-  @DisplayName("Should fail startup when configured max concurrent transcodes is not positive")
-  void shouldFailStartupWhenConfiguredMaxConcurrentTranscodesIsNotPositive(int configured) {
+  // Each worker keeps its own maximum number of encodes, so the server reads no transcode setting.
+  @Test
+  @DisplayName("Should start when a deployment still sets the removed max concurrent transcodes")
+  void shouldStartWhenADeploymentStillSetsTheRemovedMaxConcurrentTranscodes() {
     CONTEXT_RUNNER
-        .withPropertyValues("streaming.max-concurrent-transcodes=" + configured)
-        .run(context -> assertThat(context).hasFailed());
+        .withPropertyValues("streaming.max-concurrent-transcodes=0")
+        .run(context -> assertThat(context).hasNotFailed());
   }
 
   @ParameterizedTest

@@ -182,10 +182,7 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
 
   private Outcome<?, ?> startStreamSession() {
     var properties =
-        StreamingProperties.builder()
-            .maxConcurrentTranscodes(8)
-            .targetSegmentDuration(Duration.ofSeconds(6))
-            .build();
+        StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
     var transcodeExecutor =
         new RemoteTranscodeExecutor(workerSessions, SOURCE_NAMESPACE_ID, STREAMING_SOURCE_ROOT);
     var segmentStore = new FakeSegmentStore();

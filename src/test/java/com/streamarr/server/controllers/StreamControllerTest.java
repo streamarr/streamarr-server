@@ -166,7 +166,6 @@ class StreamControllerTest {
     transcodeExecutor = new FakeTranscodeExecutor();
     properties =
         StreamingProperties.builder()
-            .maxConcurrentTranscodes(8)
             .targetSegmentDuration(Duration.ofSeconds(6))
             .sessionTimeout(Duration.ofSeconds(60))
             .producerStallThreshold(Duration.ofMillis(200))

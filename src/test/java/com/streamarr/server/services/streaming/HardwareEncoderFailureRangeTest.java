@@ -87,7 +87,6 @@ class HardwareEncoderFailureRangeTest {
 
   private static final StreamingProperties PROPERTIES =
       StreamingProperties.builder()
-          .maxConcurrentTranscodes(3)
           .targetSegmentDuration(Duration.ofSeconds(6))
           .sessionTimeout(Duration.ofSeconds(60))
           .build();
@@ -241,8 +240,7 @@ class HardwareEncoderFailureRangeTest {
                 assertThat(attempt.reason())
                     .isEqualTo(
                         new PlaybackSessionFailure.CreationRejected(
-                            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(
-                                PROPERTIES.maxConcurrentTranscodes()))));
+                            new CreateStreamSessionRejection.TranscodeCapacityUnavailable())));
     assertThat(workers.getStartedRequests()).hasSize(1);
   }
 
@@ -396,8 +394,7 @@ class HardwareEncoderFailureRangeTest {
                 assertThat(attempt.reason())
                     .isEqualTo(
                         new PlaybackSessionFailure.CreationRejected(
-                            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(
-                                PROPERTIES.maxConcurrentTranscodes()))));
+                            new CreateStreamSessionRejection.TranscodeCapacityUnavailable())));
     assertThat(workers.getStartedRequests()).hasSize(1);
     assertThat(failed.decisions()).hasSize(1);
   }
@@ -457,8 +454,7 @@ class HardwareEncoderFailureRangeTest {
                 assertThat(attempt.reason())
                     .isEqualTo(
                         new PlaybackSessionFailure.CreationRejected(
-                            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(
-                                PROPERTIES.maxConcurrentTranscodes()))));
+                            new CreateStreamSessionRejection.TranscodeCapacityUnavailable())));
     assertThat(workers.getStartedRequests()).hasSize(1);
   }
 
@@ -567,8 +563,7 @@ class HardwareEncoderFailureRangeTest {
                 assertThat(attempt.reason())
                     .isEqualTo(
                         new PlaybackSessionFailure.CreationRejected(
-                            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(
-                                PROPERTIES.maxConcurrentTranscodes()))));
+                            new CreateStreamSessionRejection.TranscodeCapacityUnavailable())));
     assertThat(workers.getStartedRequests()).hasSize(1);
   }
 
@@ -697,8 +692,7 @@ class HardwareEncoderFailureRangeTest {
                 assertThat(attempt.reason())
                     .isEqualTo(
                         new PlaybackSessionFailure.CreationRejected(
-                            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(
-                                PROPERTIES.maxConcurrentTranscodes()))));
+                            new CreateStreamSessionRejection.TranscodeCapacityUnavailable())));
     assertThat(failed.formatAttemptCount()).isEqualTo(1);
     assertThat(workers.getStartedRequests()).hasSize(1);
   }

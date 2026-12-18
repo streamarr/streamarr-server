@@ -124,8 +124,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
     }
 
     if (encodes(session) && encodingStreamSessions() >= transcodeSlots) {
-      return Outcome.rejected(
-          new CreateStreamSessionRejection.TranscodeCapacityUnavailable(transcodeSlots));
+      return Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
     }
 
     streams.addSession(session);

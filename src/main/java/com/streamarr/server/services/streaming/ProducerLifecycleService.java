@@ -9,7 +9,6 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
-import com.streamarr.server.exceptions.TranscodeLimitReachedException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
@@ -73,7 +72,6 @@ public class ProducerLifecycleService {
         VariantDispatcher.builder()
             .executor(transcodeExecutor)
             .registry(runtimeRegistry)
-            .properties(properties)
             .requests(requests)
             .build();
   }
@@ -271,19 +269,9 @@ public class ProducerLifecycleService {
     awaitingCleanup.remove(id);
   }
 
-  void discardFailedStartup(UUID id) {
-    withSessionLock(
-        id,
-        () -> {
-          runtimeRegistry.removeById(id);
-          forget(id);
-        });
-  }
-
   /**
    * Starts the variant the multivariant playlist lists first at the session's current segment (ADR
-   * 0089). Throws {@link TranscodeLimitReachedException} and starts nothing when the transcode
-   * limit leaves no place for a stream session that encodes the video.
+   * 0089).
    */
   public StreamSession startFirstListedVariant(StreamSession session) {
     var sessionId = session.getSessionId();
@@ -390,7 +378,7 @@ public class ProducerLifecycleService {
 
   private record PlayedVariant(@NonNull String label, @NonNull TranscodeHandle handle) {}
 
-  // The producing variant that a switch away from it may stop before the limit refuses the start.
+  // The producing variant that a switch away from it may stop before a worker refuses the start.
   private Optional<PlayedVariant> playedVariant(SegmentRequest request) {
     var sessionId = request.sessionId();
     return switches
@@ -407,7 +395,7 @@ public class ProducerLifecycleService {
   }
 
   // A refused switch keeps the played variant it stopped as suspended, so the player resumes it
-  // without a place, as a suspended stream session resumes (ADR 0019).
+  // as a suspended stream session resumes (ADR 0019).
   private void keepSuspended(UUID sessionId, PlayedVariant played) {
     var session =
         runtimeRegistry
@@ -615,15 +603,6 @@ public class ProducerLifecycleService {
             offered(delivered).ifPresent(variant -> owner.completeSwitch(variant, delivered));
           }
         });
-  }
-
-  /**
-   * The configured transcode limit minus the running job attempts of every stream session that
-   * encodes the video and the places that starts hold while their job attempts dispatch. A
-   * suspended or stopped variant has no running job attempt.
-   */
-  public long freeConfiguredTranscodeSlots() {
-    return dispatch.freeSlots();
   }
 
   public void suspend(UUID sessionId) {

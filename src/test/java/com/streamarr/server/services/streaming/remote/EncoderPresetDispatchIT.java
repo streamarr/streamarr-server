@@ -93,10 +93,7 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
     channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
     worker = LoopbackWorker.registrar(sessions).register(channel);
     var properties =
-        StreamingProperties.builder()
-            .maxConcurrentTranscodes(8)
-            .targetSegmentDuration(Duration.ofSeconds(6))
-            .build();
+        StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
     var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
     var registry = new FakeRuntimeStreamSessionRegistry();
     var rig =

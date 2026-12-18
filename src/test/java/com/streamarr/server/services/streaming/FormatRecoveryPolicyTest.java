@@ -65,7 +65,7 @@ class FormatRecoveryPolicyTest {
   static Stream<Arguments> failuresOfAutosLastFormatAttempt() {
     var lackOfCapacity =
         new PlaybackSessionFailure.CreationRejected(
-            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3));
+            new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
     var noVideoFormat =
         new PlaybackSessionFailure.CreationRejected(
             new CreateStreamSessionRejection.NoEligibleVideoFormat());

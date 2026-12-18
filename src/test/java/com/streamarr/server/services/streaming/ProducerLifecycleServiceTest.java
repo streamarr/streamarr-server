@@ -49,7 +49,6 @@ import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
-import com.streamarr.server.exceptions.TranscodeLimitReachedException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -136,7 +135,6 @@ class ProducerLifecycleServiceTest {
             .segmentStore(segmentStore)
             .properties(
                 StreamingProperties.builder()
-                    .maxConcurrentTranscodes(3)
                     .targetSegmentDuration(Duration.ofSeconds(6))
                     .sessionTimeout(Duration.ofSeconds(60))
                     .build())
@@ -563,23 +561,6 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should start a remux stream session's variant on demand when transcodes fill the transcode limit")
-  void shouldStartARemuxStreamSessionsVariantOnDemandWhenTranscodesFillTheTranscodeLimit() {
-    startedLadderSession();
-    startedLadderSession();
-    startedLadderSession();
-    var remuxSession = defaultSessionBuilder().build();
-    lifecycle.registerHls(remuxSession);
-
-    lifecycle.prepareRequestedVariant(
-        remuxSession.getSessionId(), StreamSession.defaultVariant(), "segment4.m4s");
-
-    assertThat(transcodeExecutor.getStartedRequests().getLast().startSequenceNumber()).isEqualTo(4);
-    assertThat(remuxSession.getVariantHandle(StreamSession.defaultVariant())).isPresent();
-  }
-
-  @Test
-  @DisplayName(
       "Should stop no video variant when a media segment of a variant that the player has since left is delivered")
   void shouldStopNoVideoVariantWhenAMediaSegmentOfAVariantThatThePlayerHasSinceLeftIsDelivered() {
     var session = startedLadderSession();
@@ -627,9 +608,10 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should stop only the stream session's own variant that the player leaves when the transcode limit leaves no room for the switched variant")
+      "Should stop only the stream session's own variant that the player leaves when no worker job slot is free for the switched variant")
   void
-      shouldStopOnlyTheStreamSessionsOwnVariantThatThePlayerLeavesWhenTheTranscodeLimitLeavesNoRoomForTheSwitchedVariant() {
+      shouldStopOnlyTheStreamSessionsOwnVariantThatThePlayerLeavesWhenNoWorkerJobSlotIsFreeForTheSwitchedVariant() {
+    transcodeExecutor.limitJobSlots(3);
     var others = List.of(startedLadderSession(), startedLadderSession());
     var session = startedLadderSession();
     var sessionId = session.getSessionId();
@@ -680,54 +662,12 @@ class ProducerLifecycleServiceTest {
     assertThat(transcodeExecutor.runningExecutionTarget(sessionId, "1080p")).contains(NVENC_WORKER);
   }
 
-  @Test
-  @DisplayName(
-      "Should stop the stream session's own left variant to start the switched variant when the transcode limit still counts the left variant's ended job attempt")
-  void
-      shouldStopTheStreamSessionsOwnLeftVariantToStartTheSwitchedVariantWhenTheTranscodeLimitStillCountsTheLeftVariantsEndedJobAttempt() {
-    var limited = lifecycleWith(new MutexFactory<>(), 1);
-    var session = defaultLadderSessionBuilder().build();
-    var sessionId = session.getSessionId();
-    limited.registerHls(session);
-    limited.startFirstListedVariant(session);
-    limited.completeVariantSwitch(
-        limited.prepareRequestedVariant(sessionId, "480p", "480p/segment0.m4s"));
-    transcodeExecutor.endAfterNextLivenessCheck(sessionId, "480p");
-
-    limited.prepareRequestedVariant(sessionId, "1080p", "1080p/segment1.m4s");
-
-    assertThat(session.getVariantHandles()).containsOnlyKeys("1080p");
-    assertThat(transcodeExecutor.isRunning(sessionId, "1080p")).isTrue();
-  }
-
-  @Test
-  @DisplayName(
-      "Should start nothing when the transcode limit leaves no place for a stream session's first-listed variant")
-  void shouldStartNothingWhenTheTranscodeLimitLeavesNoPlaceForAStreamSessionsFirstListedVariant() {
-    var limited = lifecycleWith(new MutexFactory<>(), 1);
-    var running = defaultLadderSessionBuilder().build();
-    limited.registerHls(running);
-    limited.startFirstListedVariant(running);
-    var refused = defaultLadderSessionBuilder().build();
-    limited.registerHls(refused);
-
-    assertThatThrownBy(() -> limited.startFirstListedVariant(refused))
-        .isInstanceOf(TranscodeLimitReachedException.class);
-
-    assertThat(refused.getVariantHandles()).isEmpty();
-    assertThat(transcodeExecutor.getStartedRequests())
-        .extracting(TranscodeRequest::sessionId)
-        .containsExactly(running.getSessionId());
-  }
-
-  private ProducerLifecycleService lifecycleWith(
-      MutexFactory<UUID> sessionMutex, int maxConcurrentTranscodes) {
+  private ProducerLifecycleService lifecycleWith(MutexFactory<UUID> sessionMutex) {
     return StreamingRigFixture.streamingRigBuilder()
         .transcodeExecutor(transcodeExecutor)
         .segmentStore(segmentStore)
         .properties(
             StreamingProperties.builder()
-                .maxConcurrentTranscodes(maxConcurrentTranscodes)
                 .targetSegmentDuration(Duration.ofSeconds(6))
                 .sessionTimeout(Duration.ofSeconds(60))
                 .build())
@@ -759,10 +699,10 @@ class ProducerLifecycleServiceTest {
       shouldStopEachOnesLeftVariantWithoutADeadlockWhenTwoStreamSessionsThatKeepALeftVariantLookForRoomInEachOtherAtOnce()
           throws Exception {
     var sessionMutex = new ParkingMutexFactory(2);
-    var parkingLifecycle = lifecycleWith(sessionMutex, 4);
+    var parkingLifecycle = lifecycleWith(sessionMutex);
+    transcodeExecutor.limitJobSlots(4);
     var first = switchingLadderSession(parkingLifecycle);
     var second = switchingLadderSession(parkingLifecycle);
-    assertThat(parkingLifecycle.freeConfiguredTranscodeSlots()).isZero();
     var stoppedBefore = transcodeExecutor.getStoppedVariants().size();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -809,27 +749,6 @@ class ProducerLifecycleServiceTest {
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
     assertThat(transcodeExecutor.isRunning(session.getSessionId(), "480p")).isTrue();
     assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
-  }
-
-  @Test
-  @DisplayName("Should free both slots when a worker becomes eligible under the transcode limit")
-  void shouldFreeBothSlotsWhenAWorkerBecomesEligibleUnderTheTranscodeLimit() {
-    var limited = lifecycleWith(new MutexFactory<>(), 2);
-    var switching = switchingLadderSession(limited);
-    transcodeExecutor.limitJobSlots(2);
-    transcodeExecutor.setExecutionTargets(List.of());
-    var session = defaultLadderSessionBuilder().build();
-    limited.registerHls(session);
-
-    assertThatThrownBy(() -> limited.startFirstListedVariant(session))
-        .isInstanceOf(TranscodeLimitReachedException.class);
-    assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
-
-    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
-    limited.startFirstListedVariant(session);
-
-    assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
-    assertThat(transcodeExecutor.isRunning(session.getSessionId(), "480p")).isTrue();
   }
 
   @ParameterizedTest
@@ -885,7 +804,7 @@ class ProducerLifecycleServiceTest {
             }
           }
         };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     var donor = switchingLadderSession(lifecycle);
     var session = defaultLadderSessionBuilder().build();
     lifecycle.registerHls(session);
@@ -925,7 +844,7 @@ class ProducerLifecycleServiceTest {
             return super.start(request);
           }
         };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     var donor = switchingLadderSession(lifecycle);
     var session = defaultLadderSessionBuilder().build();
     lifecycle.registerHls(session);
@@ -942,7 +861,7 @@ class ProducerLifecycleServiceTest {
   void shouldLeaveANewerRequestInControlWhenItArrivesDuringAnotherSessionsReclaim()
       throws Exception {
     var mutexes = new ParkingMutexFactory(1);
-    lifecycle = lifecycleWith(mutexes, 3);
+    lifecycle = lifecycleWith(mutexes);
     var donor = switchingLadderSession(lifecycle);
     var session = defaultLadderSessionBuilder().build();
     lifecycle.registerHls(session);
@@ -976,7 +895,7 @@ class ProducerLifecycleServiceTest {
   @Test
   @DisplayName("Should stop retrying when another session's reclaimed slot is still unavailable")
   void shouldStopRetryingWhenAnotherSessionsReclaimedSlotIsStillUnavailable() {
-    lifecycle = lifecycleWith(new MutexFactory<>(), 10);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     var donors = List.of(switchingLadderSession(lifecycle), switchingLadderSession(lifecycle));
     var session = defaultLadderSessionBuilder().build();
     lifecycle.registerHls(session);
@@ -1010,7 +929,7 @@ class ProducerLifecycleServiceTest {
             setExecutionTargets(List.of(LIBX264_WORKER, ExecutionTargetId.LOCAL));
           }
         };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     var switching = switchingLadderSession(lifecycle);
     var recovering = startedLadderSession().getSessionId();
     var request = lifecycle.prepareRequestedVariant(recovering, "480p", "480p/segment1.m4s");
@@ -1029,7 +948,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName(
       "Should reclaim at most one other session's left variant when the replacement still finds no worker slot")
   void shouldReclaimAtMostOneOtherSessionsLeftVariantWhenTheReplacementStillFindsNoWorkerSlot() {
-    lifecycle = lifecycleWith(new MutexFactory<>(), 10);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     var firstSwitch = switchingLadderSession(lifecycle);
     var secondSwitch = switchingLadderSession(lifecycle);
     var recovering = startedLadderSession().getSessionId();
@@ -1051,7 +970,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldRefuseToLookForAnotherStreamSessionsLeftVariantWhenTheCallerHoldsAStreamSessionMutex() {
     var sessionMutex = new MutexFactory<UUID>();
-    var guardedLifecycle = lifecycleWith(sessionMutex, 3);
+    var guardedLifecycle = lifecycleWith(sessionMutex);
     var session = switchingLadderSession(guardedLifecycle);
     var sessionId = session.getSessionId();
     var held = sessionMutex.getMutex(sessionId);
@@ -1449,7 +1368,7 @@ class ProducerLifecycleServiceTest {
             return super.segmentExists(sessionId, name);
           }
         };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     return beforeLookup;
   }
 
@@ -1467,7 +1386,7 @@ class ProducerLifecycleServiceTest {
             return super.executionTargets(requirements);
           }
         };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     return changes;
   }
 
@@ -1521,9 +1440,8 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName(
-      "Should use copy timing and take no configured transcode slot when only audio is encoded")
-  void shouldUseCopyTimingAndTakeNoConfiguredTranscodeSlotWhenOnlyAudioIsEncoded() {
+  @DisplayName("Should use copy timing when only audio is encoded")
+  void shouldUseCopyTimingWhenOnlyAudioIsEncoded() {
     var session = startedAudioOnlyEncode();
     storeDefaultSegments(session, 0, 1);
     var seek =
@@ -1534,7 +1452,6 @@ class ProducerLifecycleServiceTest {
 
     assertThat(session.getHandle().orElseThrow().startSequenceNumber()).isEqualTo(20);
     assertThat(timeUntilStall(session)).isEqualTo(Duration.ofSeconds(16));
-    assertThat(lifecycle.freeConfiguredTranscodeSlots()).isEqualTo(3);
   }
 
   @Test
@@ -2105,7 +2022,7 @@ class ProducerLifecycleServiceTest {
             super.stopVariant(sessionId, label, attemptId);
           }
         };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     return newer;
   }
 
@@ -2203,7 +2120,7 @@ class ProducerLifecycleServiceTest {
             return observations.remove();
           }
         };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     var session = startedSession();
     if (status == TranscodeStatus.SUSPENDED) {
       lifecycle.suspend(session.getSessionId());
@@ -2261,7 +2178,7 @@ class ProducerLifecycleServiceTest {
             return super.executionTargets(requirements);
           }
         };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    lifecycle = lifecycleWith(new MutexFactory<>());
   }
 
   @Test
@@ -2449,7 +2366,7 @@ class ProducerLifecycleServiceTest {
             return start;
           }
         };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     var id = startedSession().getSessionId();
     var variant = StreamSession.defaultVariant();
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
@@ -2484,7 +2401,7 @@ class ProducerLifecycleServiceTest {
             super.save(session);
           }
         };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     var session = startedSession();
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
     transcodeExecutor.markDead(session.getSessionId());

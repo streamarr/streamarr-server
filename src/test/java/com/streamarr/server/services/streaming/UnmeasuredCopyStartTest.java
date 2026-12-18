@@ -54,7 +54,6 @@ class UnmeasuredCopyStartTest {
   void setUp() {
     var properties =
         StreamingProperties.builder()
-            .maxConcurrentTranscodes(3)
             .targetSegmentDuration(Duration.ofSeconds(6))
             .sessionTimeout(Duration.ofSeconds(60))
             .build();

@@ -105,7 +105,6 @@ class HlsEncodedEndSmokeTest {
             workerFixture.workerSessions(), workerFixture.sourceNamespaceId(), sourceRoot);
     var properties =
         StreamingProperties.builder()
-            .maxConcurrentTranscodes(3)
             .targetSegmentDuration(TARGET_SEGMENT_DURATION)
             .sessionTimeout(Duration.ofSeconds(120))
             .producerStallThreshold(Duration.ofSeconds(10))

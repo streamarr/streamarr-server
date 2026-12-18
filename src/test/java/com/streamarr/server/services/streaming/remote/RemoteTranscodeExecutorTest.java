@@ -11,6 +11,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
@@ -20,6 +21,8 @@ import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.exceptions.NoFreeJobSlotException;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamSessionFixture;
@@ -381,6 +384,58 @@ class RemoteTranscodeExecutorTest {
             executor.start(av1EncodeRequestBuilder().transcodeDecision(h264).build(), target);
 
         assertThat(second).isEqualTo(new TargetedStart.Refused(StartRefusal.NO_FREE_JOB_SLOT));
+      } finally {
+        channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse an untargeted encode for lack of a job slot when the only worker that can run it runs its only encode")
+  void
+      shouldRefuseAnUntargetedEncodeForLackOfAJobSlotWhenTheOnlyWorkerThatCanRunItRunsItsOnlyEncode()
+          throws Exception {
+    var av1WorkerId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    try (var sessions = sessions()) {
+      sessions.start();
+      var channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
+      var av1Channel = plaintextChannelBuilder(server.port(), av1WorkerId).build();
+      try (var _ = LoopbackWorker.registrar(sessions).register(channel, 1);
+          var _ =
+              LoopbackWorker.registrar(sessions)
+                  .register(
+                      av1Channel,
+                      av1WorkerId,
+                      softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1"))) {
+        var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+        var h264 = StreamSessionFixture.fullTranscodeDecision("h264");
+        executor.start(av1EncodeRequestBuilder().transcodeDecision(h264).build());
+        var second = av1EncodeRequestBuilder().transcodeDecision(h264).build();
+
+        assertThatThrownBy(() -> executor.start(second)).isInstanceOf(NoFreeJobSlotException.class);
+      } finally {
+        channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+        av1Channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should fail an untargeted encode without a job slot refusal when no worker can run the encode")
+  void shouldFailAnUntargetedEncodeWithoutAJobSlotRefusalWhenNoWorkerCanRunTheEncode()
+      throws Exception {
+    try (var sessions = sessions()) {
+      sessions.start();
+      var channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
+      try (var _ = LoopbackWorker.registrar(sessions).register(channel, 1)) {
+        var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+        var av1 = av1EncodeRequestBuilder().build();
+
+        assertThatThrownBy(() -> executor.start(av1))
+            .isInstanceOf(TranscodeException.class)
+            .isNotInstanceOf(NoFreeJobSlotException.class);
       } finally {
         channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
       }

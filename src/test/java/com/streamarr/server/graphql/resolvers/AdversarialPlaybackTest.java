@@ -340,7 +340,6 @@ class AdversarialPlaybackTest {
     private final FakePlaybackAuthorityGate authorityGate = new FakePlaybackAuthorityGate();
     private final StreamingProperties properties =
         StreamingProperties.builder()
-            .maxConcurrentTranscodes(8)
             .targetSegmentDuration(Duration.ofSeconds(6))
             .sessionTimeout(Duration.ofMinutes(1))
             .build();

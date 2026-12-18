@@ -70,7 +70,6 @@ class AudioRenditionDeliveryTest {
             .properties(
                 StreamingProperties.builder()
                     // Each round's stream session keeps its job attempts until the test ends.
-                    .maxConcurrentTranscodes(RACE_ROUNDS * 2)
                     .targetSegmentDuration(Duration.ofSeconds(6))
                     .producerStallThreshold(STALL_THRESHOLD)
                     .build())
@@ -660,6 +659,43 @@ class AudioRenditionDeliveryTest {
                 .streamSessionId(sessionId)
                 .variantLabel(OTHER_VARIANT)
                 .build());
+  }
+
+  // 480p stored video segment 1 but none of its audio before its job attempt ended. The refused
+  // switch leaves the player on stored 480p video, so only an audio request can resume 480p.
+  @Test
+  @DisplayName(
+      "Should resume the played variant at the segment and deliver an audio rendition's missing"
+          + " segment when a refused switch fell back to stored video and a job slot frees")
+  void shouldResumeThePlayedVariantForAMissingAudioSegmentWhenARefusedSwitchFellBackToStoredVideo()
+      throws Exception {
+    var sessionId = startedRenditionsSession();
+    uploadVideo(sessionId, FIRST_LISTED_VARIANT, 0);
+    storeBothRenditions(sessionId, 0, 0);
+    assertThat(
+            coordinator.deliver(
+                sessionId, FIRST_LISTED_VARIANT, videoName(FIRST_LISTED_VARIANT, 0)))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    uploadVideo(sessionId, FIRST_LISTED_VARIANT, 1);
+    transcodeExecutor.markDead(sessionId, FIRST_LISTED_VARIANT);
+    transcodeExecutor.limitJobSlots(1);
+    var otherId = startedRenditionsSession();
+
+    assertThat(answer(videoAsync(sessionId, OTHER_VARIANT, 1)))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(
+            coordinator.deliver(
+                sessionId, FIRST_LISTED_VARIANT, videoName(FIRST_LISTED_VARIANT, 1)))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    transcodeExecutor.stop(otherId);
+    var startsBefore = starts(sessionId).size();
+    var audio = relocatingAudio(sessionId, DEFAULT_TRACK, "segment1.m4s");
+    uploadRendition(sessionId, DEFAULT_TRACK, "segment1.m4s");
+
+    assertThat(StoredSegments.bytes(answer(audio)))
+        .isEqualTo(renditionBytes(DEFAULT_TRACK, "segment1.m4s"));
+    var startsAfter = starts(sessionId);
+    assertThat(startsAfter.subList(startsBefore, startsAfter.size())).containsExactly("480p@1");
   }
 
   // An initialization segment's request starts its variant on demand; the player still requests

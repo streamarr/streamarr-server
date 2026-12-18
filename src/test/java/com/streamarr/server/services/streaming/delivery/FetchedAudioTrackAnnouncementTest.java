@@ -62,7 +62,6 @@ class FetchedAudioTrackAnnouncementTest {
             .segmentStore(segmentStore)
             .properties(
                 StreamingProperties.builder()
-                    .maxConcurrentTranscodes(4)
                     .targetSegmentDuration(Duration.ofSeconds(6))
                     .producerStallThreshold(Duration.ofMinutes(10))
                     .build())

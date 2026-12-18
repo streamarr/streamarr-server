@@ -38,7 +38,7 @@ class OpenTrackSwitchTest {
   private static final UUID RECOVERY_ID = UUID.randomUUID();
   private static final ReplacementFailure.Refusal NO_CAPACITY =
       new ReplacementFailure.StreamSessionRefused(
-          new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1));
+          new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
   private static final StreamSessionFailure REPLACED_COPY_FAILED =
       new StreamSessionFailure.CopyFailed(
           UUID.randomUUID(), new PlaybackSessionFailure.OutputMismatch());

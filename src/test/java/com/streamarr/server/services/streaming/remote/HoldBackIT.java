@@ -109,10 +109,7 @@ class HoldBackIT {
     sessions.start();
 
     var properties =
-        StreamingProperties.builder()
-            .maxConcurrentTranscodes(8)
-            .targetSegmentDuration(Duration.ofSeconds(6))
-            .build();
+        StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
     var transcodeExecutor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
     var rig =
         StreamingRigFixture.streamingRigBuilder()

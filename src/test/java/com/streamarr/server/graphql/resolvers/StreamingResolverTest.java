@@ -1834,7 +1834,7 @@ class StreamingResolverTest {
   static Stream<Arguments> audioSwitchRejections() {
     return Stream.of(
         Arguments.of(
-            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(8),
+            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(),
             "TranscodeCapacityUnavailableError"),
         Arguments.of(
             new CreateStreamSessionRejection.StartPositionOutOfRange(),
@@ -1883,7 +1883,7 @@ class StreamingResolverTest {
     STUB_SERVICE.duringNextCreate(
         _ -> {
           STUB_SERVICE.setRejection(
-              new CreateStreamSessionRejection.TranscodeCapacityUnavailable(8));
+              new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
           throw new TranscodeException("No connected transcode worker can run this variant");
         });
 
@@ -2616,7 +2616,7 @@ class StreamingResolverTest {
   void shouldReturnTheCapacityErrorWhenTheStreamSessionForASubtitleSwitchIsRefused() {
     var created = startPlaybackBeforeItsExtractionIsStored();
     storeExtractionOf(subtitleTrack(0, "English"));
-    STUB_SERVICE.setRejection(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(8));
+    STUB_SERVICE.setRejection(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
 
     var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
 
@@ -3735,7 +3735,7 @@ class StreamingResolverTest {
   @Test
   @DisplayName("Should return a typed capacity error when playback has no transcode slots")
   void shouldReturnATypedCapacityErrorWhenPlaybackHasNoTranscodeSlots() {
-    STUB_SERVICE.setRejection(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3));
+    STUB_SERVICE.setRejection(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
     var context = requestSession(UUID.randomUUID().toString());
 
     assertThat(context.read("data.createPlaybackSession.playbackSession", Object.class)).isNull();

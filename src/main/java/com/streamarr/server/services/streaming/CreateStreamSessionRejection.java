@@ -6,8 +6,7 @@ import lombok.NonNull;
 
 public sealed interface CreateStreamSessionRejection extends StartPlaybackSessionRejection {
 
-  record TranscodeCapacityUnavailable(int maximumConcurrent)
-      implements CreateStreamSessionRejection {}
+  record TranscodeCapacityUnavailable() implements CreateStreamSessionRejection {}
 
   record MediaFileNotFound(@NonNull UUID mediaFileId) implements CreateStreamSessionRejection {}
 

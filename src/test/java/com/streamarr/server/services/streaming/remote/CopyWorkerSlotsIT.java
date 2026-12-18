@@ -51,7 +51,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Creates stream sessions that copy or encode the video while a loopback worker with one job slot
- * receives their job attempts over a real worker session, under a transcode limit of one.
+ * receives their job attempts over a real worker session.
  */
 @Tag("IntegrationTest")
 @DisplayName("Copy Worker Slots Integration Tests")
@@ -85,10 +85,7 @@ class CopyWorkerSlotsIT {
     channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
 
     var properties =
-        StreamingProperties.builder()
-            .maxConcurrentTranscodes(1)
-            .targetSegmentDuration(Duration.ofSeconds(6))
-            .build();
+        StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
     var transcodeExecutor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
     var registry = new FakeRuntimeStreamSessionRegistry();
     var rig =
@@ -142,8 +139,7 @@ class CopyWorkerSlotsIT {
           + " slot")
   void shouldStartTwoCopiesAndAnEncodeAndRefuseASecondEncodeWhenTheWorkerHasOneSlot()
       throws Exception {
-    // The encode starts beside a copy, and the second copy while the encode holds the only slot
-    // and the only place under the transcode limit.
+    // The encode starts beside a copy, and the second copy while the encode holds the only slot.
     var remux = startedSession(defaultProbeBuilder().build());
     var encode = startedSession(hevcProbe());
     var copyWithAudioEncode = startedSession(defaultProbeBuilder().audioCodec("flac").build());

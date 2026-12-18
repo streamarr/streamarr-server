@@ -2291,7 +2291,7 @@ class PlaybackSessionServiceTest {
           + " attempt finds no eligible video format")
   void
       shouldEndPlaybackForTheContinuationsLackOfCapacityWhenAutosNextAttemptFindsNoEligibleFormat() {
-    var lackOfCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3);
+    var lackOfCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
 
     var failed =
         failAPqEncodeThatCannotContinue(
@@ -2311,7 +2311,7 @@ class PlaybackSessionServiceTest {
       "Should end playback for the lack of capacity of Auto's next format attempt when the software"
           + " continuation before it found no eligible video format")
   void shouldEndPlaybackForTheNextAttemptsLackOfCapacityWhenTheContinuationFoundNoEligibleFormat() {
-    var lackOfCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3);
+    var lackOfCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
 
     var failed =
         failAPqEncodeThatCannotContinue(
@@ -2357,7 +2357,7 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = copiedRenditions(1, 2);
     var command = startCommand().build();
     var continued = continueAutosEncodeInSoftware(command, hdr);
-    streams.nextRejections.add(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3));
+    streams.nextRejections.add(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
     streams.encodeFormat = EncodeFormat.SDR_8_BIT;
 
     service.onCopiedStreamsWithoutSamples(withoutSamples(continued, Set.of(2)));
@@ -2393,7 +2393,7 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
     var command = startCommand().build();
     var continued = continueAutosEncodeInSoftware(command, hdr);
-    var lackOfCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3);
+    var lackOfCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     streams.nextRejections.add(lackOfCapacity);
     streams.nextRejections.add(lackOfCapacity);
     streams.encodeFormat = EncodeFormat.SDR_8_BIT;
@@ -2566,7 +2566,7 @@ class PlaybackSessionServiceTest {
 
   private void failTheNextCreation(boolean refused) {
     if (refused) {
-      streams.nextRejections.add(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3));
+      streams.nextRejections.add(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
       return;
     }
 
@@ -3936,7 +3936,7 @@ class PlaybackSessionServiceTest {
   void shouldKeepDirectPlayAndReportTheRefusalWhenTheHlsStreamSessionForAnAudioSwitchIsRefused() {
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
     var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
-    streams.rejection = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(8);
+    streams.rejection = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
 
     var outcome = service.switchAudioTrack(audioSwitch(directPlay, command, 1));
 
@@ -3944,7 +3944,7 @@ class PlaybackSessionServiceTest {
         .isEqualTo(
             Outcome.rejected(
                 new AudioTrackSwitchRejection.StreamSessionRefused(
-                    new CreateStreamSessionRejection.TranscodeCapacityUnavailable(8))));
+                    new CreateStreamSessionRejection.TranscodeCapacityUnavailable())));
     assertThat(service.access(request(directPlay, command))).contains(directPlay);
     assertThat(streams.sessions).containsKey(directPlay.currentFormatAttempt().streamSessionId());
   }

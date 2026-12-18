@@ -562,7 +562,7 @@ class SubtitleTrackSwitchTest {
   void shouldKeepTheReplacedStreamSessionPlayingWhenTheReplacementIsRefused() {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
-    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(2);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     streams.rejectNextCreation(noCapacity);
 
     var outcome = switchTo(started, OptionalInt.of(0));
@@ -920,7 +920,7 @@ class SubtitleTrackSwitchTest {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
     whileTheNextStreamSessionStarts = () -> failTheCopyOf(started);
-    streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(2));
+    streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
 
     var recovered = accepted(switchTo(started, OptionalInt.of(0)));
 
@@ -1086,7 +1086,7 @@ class SubtitleTrackSwitchTest {
   void shouldStartTheEarlierSubtitleChoiceAgainWhenTheReplacementOfAnEncodeIsRefused() {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
-    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     streams.rejectNextCreation(noCapacity);
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
@@ -1111,7 +1111,7 @@ class SubtitleTrackSwitchTest {
   void shouldEndPlaybackAndRefuseTheSwitchWithThatFailureWhenTheEarlierChoiceIsRefusedToo() {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
-    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     streams.rejectNextCreation(noCapacity);
     whileTheNextStreamSessionStarts = () -> streams.rejectNextCreation(noCapacity);
 
@@ -1367,7 +1367,7 @@ class SubtitleTrackSwitchTest {
   void shouldEndPlaybackWithTheEarlierChoicesFailureWhenItCannotStartAfterTheReplacementFails() {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
-    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     whileTheNextStreamSessionStarts =
         () -> {
           streams.rejectNextCreation(noCapacity);
@@ -1508,7 +1508,7 @@ class SubtitleTrackSwitchTest {
   void shouldEndPlaybackWhenTheReplacementFailsWhileTheReplacedEndsAndTheEarlierCannotStart() {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH, FRENCH);
-    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     var failing = failTheReplacementWhileTheReplacedStreamSessionEnds();
     whileTheNextStreamSessionStarts =
         () -> {
@@ -1637,7 +1637,7 @@ class SubtitleTrackSwitchTest {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
     var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
-    streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1));
+    streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
 
     playback.onRequestedVariantHardwareEncoderFailed(
         new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
@@ -1740,7 +1740,7 @@ class SubtitleTrackSwitchTest {
       shouldRefuseTheSwitchWithPlaybacksFailureWhenTheContinuationAndItsReturnFailBeforeTheAnswer() {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
-    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     onceTheLastStreamSessionIsReady =
         Optional.of(
             () -> {
@@ -1774,7 +1774,7 @@ class SubtitleTrackSwitchTest {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
     var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
-    streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1));
+    streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
     whileTheNextStreamSessionStarts =
         () -> reportTheFormatFailureOf(creations.getLast().streamSessionId(), encoding);
 
@@ -1942,7 +1942,7 @@ class SubtitleTrackSwitchTest {
   void shouldStartNoStreamSessionOnTheEarlierChoiceWhenThePlaybackSessionEndsMeanwhile() {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
-    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     streams.rejectNextCreation(noCapacity);
     whileTheNextStreamSessionStarts = () -> playback.close(playbackRequest(encoding, command));
 
