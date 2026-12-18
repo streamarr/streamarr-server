@@ -11,7 +11,7 @@ spec:
   mtls:
     mode: STRICT
 ---
-# A DENY applies even when another policy allows the namespace's traffic, so workers never reach NATS.
+# A DENY applies even when another policy allows the namespace's traffic.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

@@ -517,7 +517,7 @@ The worker ID comes from the Pod UID. Scaling the Deployment produces distinct i
 
 The mesh requires mutual TLS for every connection to the NATS pods.
 An `AuthorizationPolicy` denies NATS to every ServiceAccount except the server's and the library watcher's, even when another policy allows the namespace's traffic.
-Workers and other workloads therefore cannot reach NATS.
+NATS greets every new connection, but the mesh rejects the first command from any other account, so a worker cannot open a NATS client session.
 If the namespace already has an allow policy, it must also permit the server and the library watcher to reach NATS.
 NATS's own TLS stays off.
 The server and the library watcher connect to `nats://streamarr-nats:4222`, so the chart reserves that Service name and port: leave `nats.fullnameOverride`, `nats.service.name` and `nats.config.nats.port` unchanged.
