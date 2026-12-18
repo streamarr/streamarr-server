@@ -255,7 +255,8 @@ A server instance that reconnects to NATS may have missed other instances' messa
 `playbackSessionChanged` and `activeStreamsChanged` receive only local events, so they keep running.
 Only `services.nats` uses the NATS client, and it accepts and returns only protobuf messages (`ArchitectureTest`).
 Without `NATS_URL`, the server instance runs alone and exchanges no events.
-It then receives no file changes from the library watcher, so only a scan picks up a file that was added, changed or removed.
+It then receives no file changes from the library watcher, so only a scan picks up a media file that was added, changed or removed.
+A scan skips subtitle files. A playback request rechecks the subtitle files beside its media file.
 See https://github.com/streamarr/streamarr-adr/blob/main/adr/0120-streamarr-processes-exchange-protobuf-messages-through-nats-and-playback-never-depends-on-nats.adoc[ADR 0120].
 
 With NATS, each server instance also publishes a snapshot of its active streams to `streamarr.instances.snapshots` every 5 seconds and after each playback session change (`ActiveStreamSnapshotBridge`).
