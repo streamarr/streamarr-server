@@ -75,6 +75,11 @@ public final class ReportingLibraryWatcher implements AutoCloseable {
     await().atMost(BOUND).until(this::isHandled);
   }
 
+  /** Waits until JetStream has delivered every waiting message to a server instance. */
+  public void awaitDelivered() {
+    await().atMost(BOUND).until(this::isDelivered);
+  }
+
   /** The number of messages that wait in the work queue, delivered or not. */
   public long waitingMessages() {
     return unchecked(() -> management.getStreamInfo(STREAM).getStreamState().getMsgCount());
@@ -99,6 +104,10 @@ public final class ReportingLibraryWatcher implements AutoCloseable {
   private boolean workQueueExists() throws IOException, JetStreamApiException {
     management.getConsumerInfo(STREAM, CONSUMER);
     return true;
+  }
+
+  private boolean isDelivered() throws IOException, JetStreamApiException {
+    return management.getConsumerInfo(STREAM, CONSUMER).getNumPending() == 0;
   }
 
   private boolean isHandled() throws IOException, JetStreamApiException {
