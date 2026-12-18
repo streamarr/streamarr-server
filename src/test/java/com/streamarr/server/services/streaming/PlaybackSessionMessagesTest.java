@@ -82,7 +82,8 @@ class PlaybackSessionMessagesTest {
             .subtitleTracks(List.of())
             .pgsDocuments(List.of())
             .fonts(List.of())
-            .audioSelection(Optional.empty())
+            .audioSelection(
+                Optional.of(new StreamSessionDetails.AudioSelection(0, false, Optional.empty())))
             .delivery(hls)
             .build();
     var directPlay =
@@ -99,8 +100,7 @@ class PlaybackSessionMessagesTest {
                         .language(Optional.empty())
                         .originalDocument(Optional.empty())
                         .build()))
-            .audioSelection(
-                Optional.of(new StreamSessionDetails.AudioSelection(0, false, Optional.empty())))
+            .audioSelection(Optional.empty())
             .delivery(directPlay)
             .build();
     var imageTrack =
