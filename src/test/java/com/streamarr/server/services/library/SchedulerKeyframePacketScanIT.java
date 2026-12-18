@@ -3,12 +3,15 @@ package com.streamarr.server.services.library;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.support.StoppedInstanceExecution.FEWER_THAN_FOUR_MISSED_HEARTBEATS;
+import static com.streamarr.server.support.StoppedInstanceExecution.MORE_THAN_FOUR_MISSED_HEARTBEATS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
+import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.streamarr.server.config.KeyframePacketScanScheduler;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -46,6 +49,7 @@ import com.streamarr.server.services.streaming.KeyframePacketScanner;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
+import com.streamarr.server.support.StoppedInstanceExecution;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeFailure;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -78,6 +82,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
 @TestPropertySource(properties = "PROBE_KEYFRAME_PACKET_SCAN_SCHEDULER_THREADS=1")
@@ -129,6 +134,7 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
   @Autowired private MediaFileProbeTaskScheduler probeTaskScheduler;
   @Autowired private BitrateScanExecution bitrateScanExecution;
   @Autowired private KeyframePacketScanExecution keyframePacketScanExecution;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   private final BlockingQueue<ExecutionComplete> scanCompletions = new LinkedBlockingQueue<>();
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
@@ -188,6 +194,31 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
     assertThat(scanCompletions.poll(30, TimeUnit.SECONDS)).isNotNull();
     assertThat(storedKeyframes(request)).isEqualTo(SCANNED);
     assertThat(scheduledScans()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should scan again only the scan whose server instance missed four heartbeats when another"
+          + " instance starts")
+  void shouldScanAgainOnlyTheScanWhoseServerInstanceMissedFourHeartbeatsWhenAnotherStarts()
+      throws Exception {
+    var requests = requestUnchangedFiles(2);
+    for (var request : requests) {
+      packetScanRequiredProbe().execute(request, ProbePriority.BACKGROUND);
+    }
+
+    var stopped = requests.getFirst();
+    var recent = requests.getLast();
+    leftPicked(stopped, MORE_THAN_FOUR_MISSED_HEARTBEATS).leave(jdbcTemplate);
+    var stillHeartbeating = leftPicked(recent, FEWER_THAN_FOUR_MISSED_HEARTBEATS);
+    stillHeartbeating.leave(jdbcTemplate);
+
+    startScanScheduler(_ -> success(SCANNED), Clock.systemUTC());
+
+    assertThat(scanCompletions.poll(30, TimeUnit.SECONDS)).isNotNull();
+    assertThat(storedKeyframes(stopped)).isEqualTo(SCANNED);
+    assertThat(storedKeyframes(recent)).isEqualTo(PACKET_SCAN_REQUIRED.keyframes());
+    assertThat(stillHeartbeating.stillPicked(jdbcTemplate)).isTrue();
   }
 
   @Test
@@ -650,6 +681,17 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
         }
       }
     };
+  }
+
+  private static StoppedInstanceExecution leftPicked(ProbeTaskRequest request, Duration ago) {
+    return StoppedInstanceExecution.builder()
+        .table(KeyframeScanScheduledTasks.TABLE_NAME)
+        .instance(
+            TaskInstanceId.of(
+                KeyframeScanScheduledTasks.KEYFRAME_PACKET_SCAN_TASK_NAME,
+                request.mediaFileId().toString()))
+        .lastHeartbeatAgo(ago)
+        .build();
   }
 
   private KeyframeKnowledge storedKeyframes(ProbeTaskRequest request) {

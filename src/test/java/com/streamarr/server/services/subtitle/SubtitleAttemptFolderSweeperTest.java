@@ -170,6 +170,34 @@ class SubtitleAttemptFolderSweeperTest {
   }
 
   @Test
+  @DisplayName(
+      "Should delete a superseded attempt's folder that only another server instance's stream"
+          + " session reads when this instance sweeps twice")
+  void shouldDeleteAFolderOnlyAnotherInstancesSessionReadsWhenThisInstanceSweepsTwice()
+      throws IOException {
+    var mediaFileId = UUID.randomUUID();
+    var superseded = writtenAttempt(mediaFileId, LONG_AGO);
+    var accepted = writtenAttempt(mediaFileId, LONG_AGO);
+    accept(accepted);
+    sessions.save(sessionReading(superseded));
+    var readersInstance = newSweeper();
+    var otherInstance =
+        sweeperBuilder()
+            .foldersInUse(new StreamSessionSubtitleAttempts(new FakeRuntimeStreamSessionRegistry()))
+            .build();
+
+    readersInstance.sweep();
+    readersInstance.sweep();
+    var keptByTheReadersInstance = Files.isDirectory(pathOf(superseded));
+    otherInstance.sweep();
+    otherInstance.sweep();
+
+    assertThat(keptByTheReadersInstance).isTrue();
+    assertThat(pathOf(superseded)).doesNotExist();
+    assertThat(pathOf(accepted)).isDirectory();
+  }
+
+  @Test
   @DisplayName("Should keep the accepted attempt's folder when every sweep runs")
   void shouldKeepTheAcceptedAttemptsFolderWhenEverySweepRuns() throws IOException {
     var accepted = writtenAttempt(UUID.randomUUID(), LONG_AGO);

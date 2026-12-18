@@ -7,12 +7,16 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.streamarr.server.fakes.TestImages.createTestImage;
 import static com.streamarr.server.support.HeldResponses.held;
+import static com.streamarr.server.support.StoppedInstanceExecution.FEWER_THAN_FOUR_MISSED_HEARTBEATS;
+import static com.streamarr.server.support.StoppedInstanceExecution.MORE_THAN_FOUR_MISSED_HEARTBEATS;
+import static com.streamarr.server.support.StoppedInstanceExecution.completingWhenStoppedInstancesAreChecked;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.github.kagkarlsson.scheduler.CurrentlyExecuting;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
+import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.streamarr.server.config.ArtworkPrioritySchedulers;
 import com.streamarr.server.config.LibraryOperationScheduler;
@@ -46,6 +50,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.ArtworkSchedulerStarter;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.LibraryOperationSchedulerStarter;
+import com.streamarr.server.support.StoppedInstanceExecution;
 import com.streamarr.server.support.StoredLibraryOperations;
 import com.streamarr.server.support.security.SignedInAccount;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -485,6 +490,24 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should leave the scan to the server instance that picked it when that instance missed fewer"
+          + " than four heartbeats")
+  void shouldLeaveTheScanToTheServerInstanceThatPickedItWhenItMissedFewerThanFourHeartbeats()
+      throws Exception {
+    var library = createMovieLibrary();
+    libraryOperationService.startLibraryScan(authTestSupport.identityOf(admin), library.getId());
+    var stillHeartbeating = leftPicked(FEWER_THAN_FOUR_MISSED_HEARTBEATS);
+    stillHeartbeating.leave(jdbcTemplate);
+    var checked = new CompletableFuture<Void>();
+
+    startScheduler(completingWhenStoppedInstancesAreChecked(checked));
+    checked.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+
+    assertThat(stillHeartbeating.stillPicked(jdbcTemplate)).isTrue();
+  }
+
+  @Test
+  @DisplayName(
       "Should remove nothing and end the scan FAILED with the library UNHEALTHY when the scan runs"
           + " again after a restart and the library folder was emptied in between")
   void shouldRemoveNothingAndEndTheScanFailedWhenTheLibraryFolderEmptiesBeforeTheScanRunsAgain()
@@ -570,13 +593,17 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
   }
 
   private void leaveExecutionPickedByADeadInstance() {
-    var picked =
-        jdbcTemplate.update(
-            "UPDATE "
-                + LibraryOperationScheduler.TABLE_NAME
-                + " SET picked = true, picked_by = 'dead-instance', version = version + 1,"
-                + " last_heartbeat = now() - interval '1 day'");
-    assertThat(picked).isOne();
+    leftPicked(MORE_THAN_FOUR_MISSED_HEARTBEATS).leave(jdbcTemplate);
+  }
+
+  private StoppedInstanceExecution leftPicked(Duration lastHeartbeatAgo) {
+    return StoppedInstanceExecution.builder()
+        .table(LibraryOperationScheduler.TABLE_NAME)
+        .instance(
+            TaskInstanceId.of(
+                LibraryOperationTaskDefinition.NAME, storedLibraryOperationId().toString()))
+        .lastHeartbeatAgo(lastHeartbeatAgo)
+        .build();
   }
 
   private LibraryOperationScheduler startScheduler(AbstractSchedulerListener listener) {

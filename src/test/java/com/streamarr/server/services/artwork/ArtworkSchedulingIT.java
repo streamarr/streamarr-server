@@ -7,10 +7,14 @@ import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 import static com.streamarr.server.fakes.TestImages.createTestImage;
 import static com.streamarr.server.fixtures.ImageFixture.imageBuilder;
 import static com.streamarr.server.support.HeldResponses.held;
+import static com.streamarr.server.support.StoppedInstanceExecution.FEWER_THAN_FOUR_MISSED_HEARTBEATS;
+import static com.streamarr.server.support.StoppedInstanceExecution.MORE_THAN_FOUR_MISSED_HEARTBEATS;
+import static com.streamarr.server.support.StoppedInstanceExecution.completingWhenStoppedInstancesAreChecked;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
+import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.streamarr.server.AbstractWireMockIntegrationTest;
 import com.streamarr.server.config.ArtworkPrioritySchedulers;
@@ -46,6 +50,7 @@ import com.streamarr.server.services.concurrency.CpuPermits;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
 import com.streamarr.server.support.ArtworkSchedulerStarter;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.StoppedInstanceExecution;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -62,6 +67,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -161,11 +168,8 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
     stubImage("/poster.jpg");
     stubImage("/backdrop.jpg");
     var run = requestMovieArtwork(ImageRefreshMode.PRESERVE, POSTER, BACKDROP);
-    jdbcTemplate.update(
-        "UPDATE "
-            + PRIMARY_TABLE
-            + " SET picked = true, picked_by = 'crashed-server',"
-            + " last_heartbeat = now() - interval '1 hour'");
+    leftPicked(ArtworkPriority.PRIMARY, movie(), MORE_THAN_FOUR_MISSED_HEARTBEATS)
+        .leave(jdbcTemplate);
 
     var completed = new CompletableFuture<ExecutionComplete>();
 
@@ -176,6 +180,27 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
     // afterwards.
     completed.get(BOUND.toSeconds(), TimeUnit.SECONDS);
     assertThat(scheduledArtworkTasks(PRIMARY_TABLE)).isZero();
+  }
+
+  @ParameterizedTest
+  @EnumSource(ArtworkPriority.class)
+  @DisplayName(
+      "Should leave the steps to the server instance that picked them when that instance missed"
+          + " fewer than four heartbeats")
+  void shouldLeaveTheStepsToTheServerInstanceThatPickedThemWhenItMissedFewerThanFourHeartbeats(
+      ArtworkPriority priority) throws Exception {
+    var target = requestArtwork(priority);
+    var stillHeartbeating = leftPicked(priority, target, FEWER_THAN_FOUR_MISSED_HEARTBEATS);
+    stillHeartbeating.leave(jdbcTemplate);
+    var checked = new CompletableFuture<Void>();
+
+    startedSchedulers.add(
+        primaryScheduler()
+            .build()
+            .start(priority, completingWhenStoppedInstancesAreChecked(checked)));
+    checked.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+
+    assertThat(stillHeartbeating.stillPicked(jdbcTemplate)).isTrue();
   }
 
   @Test
@@ -327,25 +352,9 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
   @DisplayName("Should keep artwork executions out of the probe table when artwork is requested")
   void shouldKeepArtworkExecutionsOutOfTheProbeTableWhenArtworkIsRequested() {
     var probeExecutionsBefore = scheduledArtworkTasks(PROBE_TABLE);
-    var personId =
-        personRepository
-            .saveAndFlush(
-                Person.builder()
-                    .name("Artwork Person")
-                    .sourceId(UUID.randomUUID().toString())
-                    .build())
-            .getId();
 
     requestMovieArtwork(ImageRefreshMode.PRESERVE, POSTER);
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            artworkRequestService.requestBackgroundArtwork(
-                ArtworkSources.builder()
-                    .targetId(personId)
-                    .targetType(ImageEntityType.PERSON)
-                    .sources(List.of(new TmdbImageSource(ImageType.PROFILE, "/profile.jpg")))
-                    .build(),
-                ImageRefreshMode.PRESERVE));
+    requestPersonArtwork();
 
     assertThat(scheduledArtworkTasks(PRIMARY_TABLE)).isOne();
     assertThat(scheduledArtworkTasks(BACKGROUND_TABLE)).isOne();
@@ -384,6 +393,55 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
   private ArtworkSchedulerStarter.ArtworkSchedulerStarterBuilder primaryScheduler() {
     return ArtworkSchedulerStarter.fromContext(applicationContext).toBuilder()
         .stepsRunner(artworkStepsRunner);
+  }
+
+  private ArtworkTarget requestArtwork(ArtworkPriority priority) {
+    return switch (priority) {
+      case PRIMARY -> {
+        requestMovieArtwork(ImageRefreshMode.PRESERVE, POSTER);
+        yield movie();
+      }
+      case BACKGROUND -> requestPersonArtwork();
+    };
+  }
+
+  private ArtworkTarget requestPersonArtwork() {
+    var personId =
+        personRepository
+            .saveAndFlush(
+                Person.builder()
+                    .name("Artwork Person")
+                    .sourceId(UUID.randomUUID().toString())
+                    .build())
+            .getId();
+    transactionTemplate.executeWithoutResult(
+        _ ->
+            artworkRequestService.requestBackgroundArtwork(
+                ArtworkSources.builder()
+                    .targetId(personId)
+                    .targetType(ImageEntityType.PERSON)
+                    .sources(List.of(new TmdbImageSource(ImageType.PROFILE, "/profile.jpg")))
+                    .build(),
+                ImageRefreshMode.PRESERVE));
+    return new ArtworkTarget(personId, ImageEntityType.PERSON);
+  }
+
+  private static StoppedInstanceExecution leftPicked(
+      ArtworkPriority priority, ArtworkTarget target, Duration lastHeartbeatAgo) {
+    var leftPicked = StoppedInstanceExecution.builder().lastHeartbeatAgo(lastHeartbeatAgo);
+    var instanceId = ArtworkStepsTask.instanceId(target);
+    return switch (priority) {
+      case PRIMARY ->
+          leftPicked
+              .table(PRIMARY_TABLE)
+              .instance(TaskInstanceId.of("primary-artwork-steps", instanceId))
+              .build();
+      case BACKGROUND ->
+          leftPicked
+              .table(BACKGROUND_TABLE)
+              .instance(TaskInstanceId.of("background-artwork-steps", instanceId))
+              .build();
+    };
   }
 
   private ArtworkRun requestMovieArtwork(ImageRefreshMode refreshMode, ImageSource... sources) {
