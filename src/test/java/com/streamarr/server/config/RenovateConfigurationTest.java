@@ -19,6 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 class RenovateConfigurationTest {
 
   private static final String SHARED_WORKFLOWS = "streamarr/streamarr-workflows";
+  private static final String FORMATTER = "com.google.googlejavaformat:google-java-format";
   // Renovate reads the ref after the commit pin from its comment, then follows that branch's head.
   private static final Pattern TRACKED_SHARED_WORKFLOW =
       Pattern.compile("\\s*(?:- )?uses: " + SHARED_WORKFLOWS + "/\\S+@[a-f0-9]{40} # main");
@@ -69,6 +70,23 @@ class RenovateConfigurationTest {
     assertThat(annotated)
         .as("annotated properties, which a referenced property must not be")
         .containsExactlyInAnyOrderElementsOf(unreferenced);
+  }
+
+  @Test
+  @DisplayName("Should update the formatter version when Spotless pins google-java-format")
+  void shouldUpdateTheFormatterVersionWhenSpotlessPinsGoogleJavaFormat() throws IOException {
+    var pom = Files.readString(Path.of("pom.xml"));
+    var formatterVersions =
+        renovate()
+            .path("customManagers")
+            .valueStream()
+            .filter(manager -> manager.path("depNameTemplate").asString().equals(FORMATTER))
+            .flatMap(manager -> manager.path("matchStrings").valueStream())
+            .flatMap(matchString -> Pattern.compile(matchString.asString()).matcher(pom).results())
+            .map(match -> match.group("currentValue"))
+            .toList();
+
+    assertThat(formatterVersions).singleElement().asString().matches("\\d+(\\.\\d+)+");
   }
 
   private static JsonNode renovate() throws IOException {
