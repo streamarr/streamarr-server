@@ -31,7 +31,7 @@ final class StreamSessionDecisions {
   }
 
   // A stream session that starts again in this one's place on the same choices, as after a refused
-  // switch (ADR 0106), signs where it starts and the subtitle extraction stored by then.
+  // track switch under ADR 0106, signs where it starts and the subtitle extraction stored by then.
   static SignedDecisions longestInItsPlace(
       StreamSession session, UUID playbackSessionId, StreamingProperties properties) {
     return builderOf(session, playbackSessionId, properties)

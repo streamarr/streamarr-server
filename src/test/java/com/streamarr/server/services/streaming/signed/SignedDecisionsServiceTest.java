@@ -811,7 +811,6 @@ class SignedDecisionsServiceTest {
     return signedWithTheCurrentKey(original.getHeader(), claims.build());
   }
 
-  // Signs the claims again with the current key, under a header that names the given type.
   // A Dolby Vision profile 7 source: a 10-bit PQ base layer with a full enhancement layer.
   private static VideoPlaybackFacts hevcProfileSevenPqFacts() {
     var profileSeven =
@@ -838,6 +837,7 @@ class SignedDecisionsServiceTest {
         .build();
   }
 
+  // Signs the claims again with the current key, under a header that names the given type.
   private String resignedAs(String signed, JOSEObjectType type)
       throws ParseException, JOSEException {
     var original = SignedJWT.parse(signed);
