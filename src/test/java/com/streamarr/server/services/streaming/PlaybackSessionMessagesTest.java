@@ -250,7 +250,7 @@ class PlaybackSessionMessagesTest {
 
   private static Stream<CreateStreamSessionRejection> creationRejections() {
     return Stream.of(
-        new CreateStreamSessionRejection.TranscodeCapacityUnavailable(4),
+        new CreateStreamSessionRejection.TranscodeCapacityUnavailable(),
         new CreateStreamSessionRejection.MediaFileNotFound(UUID.randomUUID()),
         new CreateStreamSessionRejection.NoEligibleVideoFormat(),
         new CreateStreamSessionRejection.ProbeNotReady(),

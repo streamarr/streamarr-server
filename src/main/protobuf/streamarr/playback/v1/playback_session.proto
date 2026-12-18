@@ -132,9 +132,7 @@ message CreateStreamSessionRejection {
   }
 }
 
-message TranscodeCapacityUnavailable {
-  int32 maximum_concurrent = 1;
-}
+message TranscodeCapacityUnavailable {}
 
 message MediaFileNotFound {
   string media_file_id = 1;

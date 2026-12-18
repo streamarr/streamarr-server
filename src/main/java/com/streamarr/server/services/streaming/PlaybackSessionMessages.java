@@ -192,10 +192,9 @@ public final class PlaybackSessionMessages {
     var message = PlaybackSessionProto.CreateStreamSessionRejection.newBuilder();
     var withRejection =
         switch (rejection) {
-          case CreateStreamSessionRejection.TranscodeCapacityUnavailable(var maximum) ->
+          case CreateStreamSessionRejection.TranscodeCapacityUnavailable() ->
               message.setTranscodeCapacityUnavailable(
-                  PlaybackSessionProto.TranscodeCapacityUnavailable.newBuilder()
-                      .setMaximumConcurrent(maximum));
+                  PlaybackSessionProto.TranscodeCapacityUnavailable.getDefaultInstance());
           case CreateStreamSessionRejection.MediaFileNotFound(var mediaFileId) ->
               message.setMediaFileNotFound(
                   PlaybackSessionProto.MediaFileNotFound.newBuilder()
@@ -229,8 +228,7 @@ public final class PlaybackSessionMessages {
       PlaybackSessionProto.CreateStreamSessionRejection message) {
     return switch (message.getRejectionCase()) {
       case TRANSCODE_CAPACITY_UNAVAILABLE ->
-          new CreateStreamSessionRejection.TranscodeCapacityUnavailable(
-              message.getTranscodeCapacityUnavailable().getMaximumConcurrent());
+          new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
       case MEDIA_FILE_NOT_FOUND ->
           new CreateStreamSessionRejection.MediaFileNotFound(
               UUID.fromString(message.getMediaFileNotFound().getMediaFileId()));
