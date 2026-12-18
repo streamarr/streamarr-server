@@ -202,7 +202,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
         .andExpect(status().isOk());
 
     streamingSessionCleanupListener.onLibraryRemoved(
-        new LibraryRemovedEvent(UUID.randomUUID(), "/media", Set.of(session.getMediaFileId())));
+        new LibraryRemovedEvent(UUID.randomUUID(), Set.of(session.getMediaFileId())));
 
     mockMvc
         .perform(get(STREAM_SESSION + "/segment0.m4s", session.getSessionId()).param("t", token))

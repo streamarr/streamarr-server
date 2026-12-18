@@ -132,7 +132,7 @@ class LibraryEventListenerTest {
     var library = libraryRepository.save(LibraryFixtureCreator.buildFakeLibrary());
     var delivered = collect(broadcasters.getAdditions());
 
-    listener.onLibraryAdded(new LibraryAddedEvent(library.getId(), library.getFilepathUri()));
+    listener.onLibraryAdded(new LibraryAddedEvent(library.getId()));
 
     assertThat(delivered)
         .singleElement()
@@ -151,10 +151,7 @@ class LibraryEventListenerTest {
         new LibraryEventListener(
             libraryQueries(new UnavailableLibraryRepository()), broadcasters, meterRegistry);
 
-    assertThatCode(
-            () ->
-                failingListener.onLibraryAdded(
-                    new LibraryAddedEvent(UUID.randomUUID(), "file:///added")))
+    assertThatCode(() -> failingListener.onLibraryAdded(new LibraryAddedEvent(UUID.randomUUID())))
         .doesNotThrowAnyException();
 
     assertThat(
@@ -172,7 +169,7 @@ class LibraryEventListenerTest {
   void shouldBroadcastNothingAndCountNoFailureWhenAddedLibraryNoLongerExists() {
     var delivered = collect(broadcasters.getAdditions());
 
-    listener.onLibraryAdded(new LibraryAddedEvent(UUID.randomUUID(), "file:///added"));
+    listener.onLibraryAdded(new LibraryAddedEvent(UUID.randomUUID()));
 
     assertThat(delivered).isEmpty();
     assertThat(meterRegistry.find(LibraryEventListener.PUBLICATION_FAILURES_METRIC).counters())
@@ -185,7 +182,7 @@ class LibraryEventListenerTest {
     var libraryId = UUID.randomUUID();
     var delivered = collect(broadcasters.getRemovedLibraries());
 
-    listener.onLibraryRemoved(new LibraryRemovedEvent(libraryId, "file:///removed", Set.of()));
+    listener.onLibraryRemoved(new LibraryRemovedEvent(libraryId, Set.of()));
 
     assertThat(delivered).containsExactly(new RemovedLibrary(libraryId));
   }

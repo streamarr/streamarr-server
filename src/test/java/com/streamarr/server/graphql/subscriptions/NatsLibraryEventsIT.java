@@ -141,9 +141,7 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
     assertThat(otherRemovals.take()).isEqualTo(new RemovedLibrary(library.getId()));
     var laterLibraryId = UUID.randomUUID();
 
-    otherInstance
-        .getBridge()
-        .onLibraryRemoved(new LibraryRemovedEvent(laterLibraryId, "file:///later", Set.of()));
+    otherInstance.getBridge().onLibraryRemoved(new LibraryRemovedEvent(laterLibraryId, Set.of()));
 
     assertThat(localRemovals.take()).isEqualTo(new RemovedLibrary(library.getId()));
     assertThat(localRemovals.take()).isEqualTo(new RemovedLibrary(laterLibraryId));
@@ -166,9 +164,7 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
               LibraryFixtureCreator.buildFakeLibrary().toBuilder().name("Shared Library").build());
       libraryIds.add(library.getId());
 
-      otherInstance
-          .getBridge()
-          .onLibraryAdded(new LibraryAddedEvent(library.getId(), library.getFilepathUri()));
+      otherInstance.getBridge().onLibraryAdded(new LibraryAddedEvent(library.getId()));
 
       var payload = socket.nextMessageFor("added").path("payload");
       assertThat(payload.path("errors").isMissingNode()).isTrue();
@@ -223,7 +219,7 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
                   nats.publish(NatsSubject.LIBRARY_EVENTS, beforeCompletion);
                 }
               });
-          events.publishEvent(new LibraryRemovedEvent(libraryId, "file:///removed", Set.of()));
+          events.publishEvent(new LibraryRemovedEvent(libraryId, Set.of()));
         });
 
     assertThat(receiptsThrough(published, libraryRemoved(libraryId))).contains(beforeCompletion);
@@ -246,14 +242,14 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
     return Stream.of(
         new BridgedEvent(
             "library added",
-            ids -> new LibraryAddedEvent(ids.library(), "file:///added"),
+            ids -> new LibraryAddedEvent(ids.library()),
             ids ->
                 LibraryEvent.newBuilder()
                     .setLibraryAdded(
                         LibraryAdded.newBuilder().setLibraryId(ids.library().toString()))),
         new BridgedEvent(
             "library removed",
-            ids -> new LibraryRemovedEvent(ids.library(), "file:///removed", Set.of()),
+            ids -> new LibraryRemovedEvent(ids.library(), Set.of()),
             ids -> libraryRemoved(ids.library())),
         new BridgedEvent(
             "library status changed",

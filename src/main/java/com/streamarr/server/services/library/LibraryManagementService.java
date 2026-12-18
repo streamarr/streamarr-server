@@ -106,8 +106,7 @@ public class LibraryManagementService {
                   refuseConflictingPath(folder);
                   // The insert is flushed first, because the first scan locks the library's row.
                   var saved = libraryRepository.saveAndFlush(libraryToSave);
-                  eventPublisher.publishEvent(
-                      new LibraryAddedEvent(saved.getId(), saved.getFilepathUri()));
+                  eventPublisher.publishEvent(new LibraryAddedEvent(saved.getId()));
                   return libraryOperationService.storeFirstLibraryScan(saved.getId());
                 }),
         _ -> Optional.empty());
@@ -219,8 +218,7 @@ public class LibraryManagementService {
     deleteLibraryContent(libraryId, mediaFiles);
     libraryRepository.delete(library);
 
-    eventPublisher.publishEvent(
-        new LibraryRemovedEvent(libraryId, library.getFilepathUri(), mediaFileIds));
+    eventPublisher.publishEvent(new LibraryRemovedEvent(libraryId, mediaFileIds));
   }
 
   private Set<UUID> extractMediaFileIds(List<MediaFile> mediaFiles) {

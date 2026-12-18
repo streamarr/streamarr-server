@@ -78,12 +78,8 @@ class LibraryEventBridgeIT {
     var later = libraryData.save(LibraryFixtureCreator.buildFakeLibrary());
     var additions = recording(receiving.getBroadcasters().getAdditions().register());
 
-    publishing
-        .getBridge()
-        .onLibraryAdded(new LibraryAddedEvent(library.getId(), library.getFilepathUri()));
-    publishing
-        .getBridge()
-        .onLibraryAdded(new LibraryAddedEvent(later.getId(), later.getFilepathUri()));
+    publishing.getBridge().onLibraryAdded(new LibraryAddedEvent(library.getId()));
+    publishing.getBridge().onLibraryAdded(new LibraryAddedEvent(later.getId()));
 
     assertThat(additions.take().getId()).isEqualTo(library.getId());
     assertThat(additions.take().getId()).isEqualTo(later.getId());
@@ -99,9 +95,7 @@ class LibraryEventBridgeIT {
     var itemAdditions =
         receiving.getContentsBroadcasters().getAdditions().register(libraryId).then().toFuture();
 
-    publishing
-        .getBridge()
-        .onLibraryRemoved(new LibraryRemovedEvent(libraryId, "file:///removed", Set.of()));
+    publishing.getBridge().onLibraryRemoved(new LibraryRemovedEvent(libraryId, Set.of()));
 
     assertThat(removals.take()).isEqualTo(new RemovedLibrary(libraryId));
     assertThat(itemAdditions).succeedsWithin(BOUND);

@@ -49,8 +49,7 @@ class StreamingSessionCleanupListenerTest {
 
     new StreamingSessionCleanupListener(streams, playback)
         .onLibraryRemoved(
-            new LibraryRemovedEvent(
-                UUID.randomUUID(), "/library/path", Set.of(command.mediaFileId())));
+            new LibraryRemovedEvent(UUID.randomUUID(), Set.of(command.mediaFileId())));
 
     assertThat(playback.access(playbackRequest(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
@@ -77,8 +76,7 @@ class StreamingSessionCleanupListenerTest {
 
     new StreamingSessionCleanupListener(streams, playback)
         .onLibraryRemoved(
-            new LibraryRemovedEvent(
-                UUID.randomUUID(), "/library/path", Set.of(removed.mediaFileId())));
+            new LibraryRemovedEvent(UUID.randomUUID(), Set.of(removed.mediaFileId())));
     work.forEach(Runnable::run);
 
     assertThat(playback.access(playbackRequest(initial, removed))).isEmpty();
@@ -96,7 +94,7 @@ class StreamingSessionCleanupListenerTest {
     var session = buildSessionForMediaFile(mediaFileId);
     fakeStreamingService.addSession(session);
 
-    var event = new LibraryRemovedEvent(UUID.randomUUID(), "/library/path", Set.of(mediaFileId));
+    var event = new LibraryRemovedEvent(UUID.randomUUID(), Set.of(mediaFileId));
     listener.onLibraryRemoved(event);
 
     assertThat(fakeStreamingService.getAllSessions()).isEmpty();
@@ -111,8 +109,7 @@ class StreamingSessionCleanupListenerTest {
     fakeStreamingService.addSession(unrelatedSession);
 
     var removedMediaFileId = UUID.randomUUID();
-    var event =
-        new LibraryRemovedEvent(UUID.randomUUID(), "/library/path", Set.of(removedMediaFileId));
+    var event = new LibraryRemovedEvent(UUID.randomUUID(), Set.of(removedMediaFileId));
     listener.onLibraryRemoved(event);
 
     assertThat(fakeStreamingService.getAllSessions()).hasSize(1);
@@ -126,7 +123,7 @@ class StreamingSessionCleanupListenerTest {
     var session = buildSessionForMediaFile(UUID.randomUUID());
     fakeStreamingService.addSession(session);
 
-    var event = new LibraryRemovedEvent(UUID.randomUUID(), "/library/path", Set.of());
+    var event = new LibraryRemovedEvent(UUID.randomUUID(), Set.of());
     listener.onLibraryRemoved(event);
 
     assertThat(fakeStreamingService.getAllSessions()).hasSize(1);
