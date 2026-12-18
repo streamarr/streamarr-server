@@ -2,6 +2,7 @@ package com.streamarr.server.controllers;
 
 import static java.net.http.HttpResponse.BodyHandlers.ofByteArray;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Named.named;
 
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
@@ -43,15 +44,18 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -211,31 +215,42 @@ class DirectPlayIT extends AbstractIntegrationTest {
 
   // Playlists name their media playlists and segments relative to their own URLs, so the
   // stored segment is served below the same signed decisions.
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("filesThatPlayOverHls")
   @DisplayName(
       "Should serve the playlists and a segment below the signed decisions when the server returns"
           + " an HLS URL")
-  void shouldServeThePlaylistsAndASegmentBelowTheSignedDecisionsWhenTheServerReturnsAnHlsUrl()
-      throws Exception {
-    var streamSession = createPlaybackSession(mediaFile, VideoQuality.AUTO);
+  void shouldServeThePlaylistsAndASegmentBelowTheSignedDecisionsWhenTheServerReturnsAnHlsUrl(
+      MediaProbe probe) throws Exception {
+    var streamSession = createPlaybackSession(probedSource("hls.mkv", probe), VideoQuality.AUTO);
     var streamUrl =
         URI.create("http://localhost:%d%s".formatted(port, streamSession.read("$.streamUrl")));
+    var sessionRoot = streamUrl.resolve(".").getPath();
 
     var multivariant = get(streamUrl);
+    assertThat(multivariant.statusCode()).isEqualTo(200);
     var mediaPlaylistUrl = streamUrl.resolve(firstUriIn(multivariant.body()));
     var mediaPlaylist = get(mediaPlaylistUrl);
+    assertThat(mediaPlaylist.statusCode()).isEqualTo(200);
     var segmentUrl = mediaPlaylistUrl.resolve(firstUriIn(mediaPlaylist.body()));
-    var sessionRoot = streamUrl.resolve(".").getPath();
+    assertThat(List.of(mediaPlaylistUrl.getPath(), segmentUrl.getPath()))
+        .allMatch(path -> path.startsWith(sessionRoot));
     segmentStore.storeSegment(
         UUID.fromString(streamSession.read("$.id")),
         segmentUrl.getPath().substring(sessionRoot.length()),
         SEGMENT_BYTES);
     var segment = client.send(HttpRequest.newBuilder(segmentUrl).GET().build(), ofByteArray());
 
-    assertThat(multivariant.statusCode()).isEqualTo(200);
-    assertThat(mediaPlaylist.statusCode()).isEqualTo(200);
     assertThat(segment.statusCode()).isEqualTo(200);
     assertThat(segment.body()).isEqualTo(SEGMENT_BYTES);
+  }
+
+  private static Stream<Named<MediaProbe>> filesThatPlayOverHls() {
+    return Stream.of(
+        named("an H.264 and AAC file", h264ProbeBuilder().build()),
+        named(
+            "an H.264 file without audio",
+            h264ProbeBuilder().audioCodec(null).audioChannels(OptionalInt.empty()).build()));
   }
 
   @ParameterizedTest

@@ -13,7 +13,6 @@ import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.SourceContainer;
-import com.streamarr.server.domain.streaming.SubtitleMode;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoRange;
@@ -39,6 +38,8 @@ public record SignedDecisions(
     @JsonProperty("mf") @NonNull UUID mediaFileId,
     @JsonProperty("src") @NonNull Optional<Source> source,
     @JsonProperty("sx") @NonNull Optional<UUID> subtitleExtractionAttemptId,
+    // The track number, within the subtitle extraction attempt, of the starting text rendition.
+    @JsonProperty("st") @NonNull OptionalInt startingSubtitleTrackNumber,
     @JsonProperty("sp") @NonNull OptionalLong startPositionNanos,
     @JsonProperty("d") @NonNull Delivery delivery) {
 
@@ -69,9 +70,9 @@ public record SignedDecisions(
       @JsonProperty("m") @NonNull TranscodeMode transcodeMode,
       @JsonProperty("v") @NonNull Video video,
       @JsonProperty("ai") @NonNull OptionalInt audioStreamIndex,
-      @JsonProperty("a") @NonNull Audio audio,
+      @JsonProperty("a") @NonNull Optional<Audio> audio,
       @JsonProperty("ar") @NonNull Optional<AudioRenditions> audioRenditions,
-      @JsonProperty("s") @NonNull Subtitles subtitles,
+      @JsonProperty("bi") @NonNull Optional<BurnedIn> burnedInSubtitle,
       @JsonProperty("l") @NonNull List<Variant> ladder,
       @JsonProperty("g") @NonNull Segments segments)
       implements Delivery {
@@ -130,16 +131,7 @@ public record SignedDecisions(
   public record AudioRendition(
       @JsonProperty("i") int streamIndex, @JsonProperty("a") @NonNull Audio audio) {}
 
-  /**
-   * How the video carries subtitles; the subtitle extraction attempt decides the subtitle
-   * renditions.
-   */
-  @Builder
-  public record Subtitles(
-      @JsonProperty("m") @NonNull SubtitleMode mode,
-      @JsonProperty("i") @NonNull OptionalInt streamIndex,
-      @JsonProperty("bi") @NonNull Optional<BurnedIn> burnedIn) {}
-
+  /** The image subtitle track that the encode burns into the video. */
   public record BurnedIn(
       @JsonProperty("i") int streamIndex, @JsonProperty("f") @NonNull ImageSubtitleFormat format) {}
 

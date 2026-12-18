@@ -2179,6 +2179,39 @@ class StreamingResolverTest {
         .isEqualTo("SUBTITLE_TRACK_SWITCHED");
   }
 
+  // Another process restores the starting text track from the stream URL alone (ADR 0096).
+  @Test
+  @DisplayName(
+      "Should sign the chosen text track into the new stream URL when the viewer switches subtitle"
+          + " tracks")
+  void shouldSignTheChosenTextTrackIntoTheNewStreamUrlWhenTheViewerSwitchesSubtitleTracks() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"), subtitleTrack(1, "French"));
+    STUB_SERVICE.setNextResult(
+        sessionBuilderLike(buildSession(UUID.randomUUID()))
+            .subtitles(storedExtraction)
+            .startingSubtitleRendition(Optional.of(subtitleTrack(1, "French").build()))
+            .build());
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 1, positionSeconds: 95.5");
+
+    assertThat(switched.<List<Object>>read(SUBTITLE_SWITCH + ".userErrors")).isEmpty();
+    var streamSession = SUBTITLE_SWITCH + ".playbackSession.currentFormatAttempt.streamSession";
+    var newStreamId = switched.read(streamSession + ".id", String.class);
+    assertThat(newStreamId).isNotEqualTo(created.streamSessionId());
+    assertThat(verifiedDecisionsIn(switched.read(streamSession + ".streamUrl", String.class)))
+        .isInstanceOfSatisfying(
+            SignedDecisionsVerification.Verified.class,
+            verified -> {
+              var decisions = verified.decisions();
+              assertThat(decisions.streamSessionId()).hasToString(newStreamId);
+              assertThat(decisions.playbackSessionId()).hasToString(created.playbackSessionId());
+              assertThat(decisions.subtitleExtractionAttemptId())
+                  .isEqualTo(storedExtraction.attemptId());
+              assertThat(decisions.startingSubtitleTrackNumber()).hasValue(1);
+            });
+  }
+
   // ADR 0097: the stream session that burns in the image track replaces the one that plays.
   @Test
   @DisplayName(
@@ -2575,7 +2608,7 @@ class StreamingResolverTest {
             playbackSession {
               id playbackChoice formatChange
               currentFormatAttempt {
-                ... on ReadyPlaybackFormatAttempt { streamSession { id } }
+                ... on ReadyPlaybackFormatAttempt { streamSession { id streamUrl } }
               }
             }
             userErrors {

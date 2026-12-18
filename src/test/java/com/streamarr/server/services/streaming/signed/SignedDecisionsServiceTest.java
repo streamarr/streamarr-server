@@ -28,7 +28,6 @@ import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
-import com.streamarr.server.domain.streaming.SubtitleMode;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
@@ -125,6 +124,7 @@ class SignedDecisionsServiceTest {
                                   Instant.parse("2026-03-01T10:15:30Z").getEpochSecond(),
                                   123_456_000)))
                       .subtitleExtractionAttemptId(Optional.of(attemptId))
+                      .startingSubtitleTrackNumber(OptionalInt.empty())
                       .startPositionNanos(OptionalLong.of(90_500_000_000L))
                       .delivery(
                           SignedDecisions.Hls.builder()
@@ -141,14 +141,9 @@ class SignedDecisionsServiceTest {
                                       .assumedSourceMatrix(Optional.empty())
                                       .build())
                               .audioStreamIndex(OptionalInt.empty())
-                              .audio(stereoAac())
+                              .audio(Optional.of(stereoAac()))
                               .audioRenditions(Optional.empty())
-                              .subtitles(
-                                  SignedDecisions.Subtitles.builder()
-                                      .mode(SubtitleMode.EXCLUDE)
-                                      .streamIndex(OptionalInt.empty())
-                                      .burnedIn(Optional.empty())
-                                      .build())
+                              .burnedInSubtitle(Optional.empty())
                               .ladder(
                                   List.of(
                                       encodedVariant("480p", 854, 480, 1_500_000L),
@@ -213,6 +208,22 @@ class SignedDecisionsServiceTest {
                                   .build())))
                   .replacementAudioTrackStreamIndexes(List.of(3))
                   .build());
+    }
+
+    @Test
+    @DisplayName("Should read no audio when the stream session delivers video alone")
+    void shouldReadNoAudioWhenTheStreamSessionDeliversVideoAlone() {
+      var session =
+          defaultLadderSessionBuilder()
+              .transcodeDecision(
+                  fullTranscodeDecision("h264").toBuilder()
+                      .audioDecision(AudioDecision.none())
+                      .build())
+              .build();
+
+      var hls = hlsOf(verify(service.signedDecisionsOf(session, playbackSessionId), session));
+
+      assertThat(hls.audio()).isEqualTo(Optional.empty());
     }
 
     @Test

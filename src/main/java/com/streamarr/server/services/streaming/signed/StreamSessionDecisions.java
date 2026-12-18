@@ -2,11 +2,13 @@ package com.streamarr.server.services.streaming.signed;
 
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.properties.StreamingProperties;
@@ -30,6 +32,10 @@ final class StreamSessionDecisions {
         .mediaFileId(session.getMediaFileId())
         .source(session.getMediaProbe().sourceSnapshot().map(StreamSessionDecisions::sourceOf))
         .subtitleExtractionAttemptId(session.getSubtitles().attemptId())
+        .startingSubtitleTrackNumber(
+            session.getStartingSubtitleRendition().stream()
+                .mapToInt(SubtitleRendition::trackNumber)
+                .findFirst())
         .startPositionNanos(
             session
                 .getStartPosition()
@@ -62,9 +68,14 @@ final class StreamSessionDecisions {
         .transcodeMode(decision.transcodeMode())
         .video(videoOf(decision))
         .audioStreamIndex(decision.audioStreamIndex())
-        .audio(audioOf(decision.audioDecision()))
+        .audio(sessionAudioOf(decision.audioDecision()))
         .audioRenditions(audioRenditionsOf(decision.audioDelivery()))
-        .subtitles(subtitlesOf(decision))
+        .burnedInSubtitle(
+            decision
+                .burnedInSubtitle()
+                .map(
+                    burnedIn ->
+                        new SignedDecisions.BurnedIn(burnedIn.streamIndex(), burnedIn.format())))
         .ladder(
             session.getVariants().stream()
                 .map(variant -> variantOf(variant, session.getVariantEncoder(variant.label())))
@@ -87,6 +98,13 @@ final class StreamSessionDecisions {
                 .map(output -> new SignedDecisions.DolbyVision(output.profile(), output.level())))
         .assumedSourceMatrix(decision.assumedSourceMatrix())
         .build();
+  }
+
+  // A session without audio, AudioDecision.none(), signs none.
+  private static Optional<SignedDecisions.Audio> sessionAudioOf(AudioDecision decision) {
+    return Optional.of(decision)
+        .filter(audio -> audio.mode() != AudioMode.NONE)
+        .map(StreamSessionDecisions::audioOf);
   }
 
   private static SignedDecisions.Audio audioOf(AudioDecision decision) {
@@ -127,19 +145,6 @@ final class StreamSessionDecisions {
   private static SignedDecisions.AudioRendition audioRenditionOf(AudioRendition rendition) {
     return new SignedDecisions.AudioRendition(
         rendition.streamIndex(), audioOf(rendition.decision()));
-  }
-
-  private static SignedDecisions.Subtitles subtitlesOf(TranscodeDecision decision) {
-    return SignedDecisions.Subtitles.builder()
-        .mode(decision.subtitleDecision().mode())
-        .streamIndex(decision.subtitleDecision().streamIndex())
-        .burnedIn(
-            decision
-                .burnedInSubtitle()
-                .map(
-                    burnedIn ->
-                        new SignedDecisions.BurnedIn(burnedIn.streamIndex(), burnedIn.format())))
-        .build();
   }
 
   private static SignedDecisions.Variant variantOf(
