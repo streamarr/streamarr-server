@@ -30,16 +30,22 @@ Use Java 25, Docker, Python 3, and kubectl. Download official
 Verify them against the release checksum files. The test pins Kubernetes 1.36.4 and the Java fixture
 image by digest. Kubernetes 1.36 is supported by this Istio release.
 
+Pass the worker image by a local tag. kind cannot load an image that has only a digest, and the
+worker Pod never pulls. Use a verified local image during draft validation. For the final cutover,
+pull the published digest from `worker-image.env` and tag that exact image:
+
 ```sh
-STREAMARR_WORKER_IMAGE=your-worker-image:tested \
+pin=$(sed -n 's/^STREAMARR_WORKER_IMAGE=//p' worker-image.env)
+docker pull "$pin"
+docker tag "$pin" streamarr-transcode-worker:mesh-test
+STREAMARR_WORKER_IMAGE=streamarr-transcode-worker:mesh-test \
 KIND_BIN=/absolute/temporary/path/kind \
 ISTIOCTL_BIN=/absolute/temporary/path/istioctl \
 HELM_BIN=/absolute/temporary/path/helm \
 bash deploy/kubernetes/test/run-mesh-validation.sh
 ```
 
-Use a verified local image during draft validation and the published immutable digest for the
-final cutover. The harness renders the Helm chart with `helm template` and the supplied worker image.
+The chart keeps the published digest. The harness renders the Helm chart with `helm template` and the supplied worker image.
 It runs one server Pod from the chart's server Deployment, with the fixture in place of the server.
 It always deploys one worker using the chart's normal command,
 environment, security context, and Actuator probes. It replaces the library volume with a read-only
