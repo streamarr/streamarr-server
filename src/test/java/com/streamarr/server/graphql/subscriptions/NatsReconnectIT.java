@@ -166,8 +166,8 @@ class NatsReconnectIT extends AbstractIntegrationTest {
   @Test
   @DisplayName(
       "Should deliver a change of a playback session that this server instance holds to its owner"
-          + " while NATS is unavailable")
-  void shouldDeliverAChangeHereToItsOwnerWhileNatsIsUnavailable() throws InterruptedException {
+          + " when NATS is unavailable")
+  void shouldDeliverAChangeHereToItsOwnerWhenNatsIsUnavailable() throws InterruptedException {
     var viewer = auth.createIdentity();
     identities.add(viewer);
     var start = startPlaybackBuilder().identity(auth.profileIdentityOf(viewer)).build();
