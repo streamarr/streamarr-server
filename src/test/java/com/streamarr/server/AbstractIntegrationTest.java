@@ -46,7 +46,7 @@ public abstract class AbstractIntegrationTest {
 
   @ServiceConnection
   static PostgreSQLContainer postgres =
-      new PostgreSQLContainer(ComposeFile.service("postgres").path("image").asString())
+      new PostgreSQLContainer(ComposeFile.image("postgres"))
           .withDatabaseName("streamarr")
           .withUsername("test")
           .withPassword("test")

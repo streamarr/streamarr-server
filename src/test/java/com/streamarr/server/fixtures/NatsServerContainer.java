@@ -22,7 +22,7 @@ public final class NatsServerContainer extends GenericContainer<NatsServerContai
   private static final NatsServerContainer SHARED = new NatsServerContainer();
 
   private NatsServerContainer() {
-    super(ComposeFile.service("nats").path("image").asString());
+    super(ComposeFile.image("nats"));
     withExposedPorts(CLIENT_PORT, MONITORING_PORT);
     waitingFor(Wait.forLogMessage(".*Server is ready.*", 1));
   }

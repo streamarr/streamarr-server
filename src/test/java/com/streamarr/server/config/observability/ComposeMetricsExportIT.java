@@ -146,7 +146,7 @@ class ComposeMetricsExportIT extends AbstractIntegrationTest {
             .map(ComposeFile::withDefaults)
             .toArray(String[]::new);
     var container =
-        new GenericContainer<>(service.path("image").asString())
+        new GenericContainer<>(ComposeFile.image("prometheus"))
             .withCommand(command)
             .withExposedPorts(9090)
             .waitingFor(Wait.forHttp("/-/ready").forPort(9090));

@@ -63,6 +63,15 @@ public final class ComposeFile {
     return read().path("services").path(name);
   }
 
+  public static String image(String service) {
+    var image = service(service).path("image").asString();
+    if (image.isBlank()) {
+      throw new IllegalStateException("docker-compose.yml sets no services." + service + ".image");
+    }
+
+    return image;
+  }
+
   public static JsonNode volumes() {
     return read().path("volumes");
   }
