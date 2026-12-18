@@ -3,6 +3,7 @@ package com.streamarr.server.services.subtitle;
 import static com.streamarr.server.fixtures.SubtitleAttemptFixture.reportingEveryTrackExtracted;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
+import static com.streamarr.server.support.ExecutionThreads.SYSTEM_WORK;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
@@ -50,6 +51,7 @@ import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.support.ExecutionThreads;
 import com.streamarr.server.support.StoppedInstanceExecution;
 import com.streamarr.server.support.UnstartedSchedulerConfiguration;
 import io.micrometer.core.instrument.Counter;
@@ -126,6 +128,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   private final FakeSubtitleExtractor extractor = new FakeSubtitleExtractor();
   private final BlockingQueue<ExecutionComplete> completions = new LinkedBlockingQueue<>();
+  private final ExecutionThreads extractionThreads = new ExecutionThreads();
   private final List<MediaFile> createdFiles = new ArrayList<>();
   private final List<UUID> createdLibraries = new ArrayList<>();
   private SubtitleExtractionScheduler scheduler;
@@ -307,6 +310,28 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     assertThat(pendingExecutionTime())
         .isEqualTo(deferred.getTimeDone().plus(probeScheduling.busyWorkerRetryDelay()));
     assertThat(extractor.attempts()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should run each extraction on a virtual thread as the System actor when the scheduler"
+          + " starts again after a stop")
+  void shouldRunEachExtractionOnAVirtualThreadAsTheSystemActorWhenTheSchedulerStartsAgain()
+      throws Exception {
+    var first = probedFile();
+    var second = probedFile();
+    extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(first, SubtitleExtractionPriority.PROBED);
+    scheduler.start();
+    awaitCompletions(1);
+    scheduler.stop();
+    scheduler.request(second, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+
+    awaitCompletions(1);
+    assertThat(extractionThreads.started()).containsExactly(SYSTEM_WORK, SYSTEM_WORK);
   }
 
   @Test
@@ -735,7 +760,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         .probeProperties(probeScheduling)
         .properties(SubtitleExtractionProperties.builder().schedulerThreads(1).build())
         .clock(clock)
-        .listeners(List.of(recordingCompletions()));
+        .listeners(List.of(recordingCompletions(), extractionThreads));
   }
 
   private Optional<SubtitleExtractionAttemptEnd> reportingEveryTrackWithItsDocument(
