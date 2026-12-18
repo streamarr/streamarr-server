@@ -141,9 +141,9 @@ class ActiveStreamServiceTest {
 
   @Test
   @DisplayName(
-      "Should describe another server instance's stream as that instance does when its snapshot"
+      "Should describe another server instance's streams as that instance does when its snapshot"
           + " arrived")
-  void shouldDescribeAnotherServerInstancesStreamAsThatInstanceDoesWhenItsSnapshotArrived()
+  void shouldDescribeAnotherServerInstancesStreamsAsThatInstanceDoesWhenItsSnapshotArrived()
       throws InvalidProtocolBufferException {
     var profile = profiles.save(ProfileFixture.defaultProfileBuilder().name("Ava").build());
     var authSession =
@@ -160,10 +160,17 @@ class ActiveStreamServiceTest {
             .identity(identityFor(authority))
             .mediaFileId(matchedFile(episode.getId()))
             .build();
-    var session = readySession(acceptedPlayback(playbackSessions.start(command)));
+    var playing = acceptedPlayback(playbackSessions.start(command));
+    var session = readySession(playing);
     session.updatePlaybackState(40, PlaybackState.PAUSED);
     runOn(WORKER, session);
     store(session, StreamSession.defaultVariant(), 5, 6, 7);
+    var preparing =
+        preparingPlaybackOf(
+            startPlaybackBuilder()
+                .identity(identityFor(authority))
+                .mediaFileId(unmatchedFile())
+                .build());
     var otherSnapshots = snapshots();
     var otherInstance =
         serviceBuilder()
@@ -183,17 +190,41 @@ class ActiveStreamServiceTest {
     var described = otherInstance.activeStreams(identity);
 
     assertThat(described)
-        .isEqualTo(service.activeStreams(identity))
-        .singleElement()
-        .satisfies(
+        .containsExactlyInAnyOrderElementsOf(service.activeStreams(identity))
+        .satisfiesExactlyInAnyOrder(
             stream -> {
+              assertThat(stream.playbackSessionId()).isEqualTo(playing.playbackSessionId());
               assertThat(stream.profileName()).contains("Ava");
               assertThat(stream.deviceName()).contains("Living Room");
               assertThat(stream.media()).containsSame(episode);
               assertThat(stream.decision()).isPresent();
               assertThat(stream.producedRange()).contains(rangeOf(30, 48));
               assertThat(stream.workers()).containsExactly(WORKER.value());
+            },
+            stream -> {
+              assertThat(stream.playbackSessionId()).isEqualTo(preparing.playbackSessionId());
+              assertThat(stream.profileName()).contains("Ava");
+              assertThat(stream.timeline()).isEmpty();
+              assertThat(stream.decision()).isEmpty();
+              assertThat(stream.workers()).isEmpty();
             });
+  }
+
+  @Test
+  @DisplayName(
+      "Should list a playback session once when the snapshots of two other server instances hold"
+          + " it")
+  void shouldListAPlaybackSessionOnceWhenTheSnapshotsOfTwoOtherServerInstancesHoldIt() {
+    var first = remoteStream().workers(List.of("worker-session-2")).build();
+    var second = first.toBuilder().workers(List.of("worker-session-3")).build();
+    snapshots.keep(UUID.randomUUID(), List.of(first));
+    snapshots.keep(UUID.randomUUID(), List.of(second));
+
+    var streamsNow = service.activeStreams(authorization.currentIdentity());
+
+    assertThat(streamsNow)
+        .extracting(ActiveStream::playbackSessionId)
+        .containsExactly(first.playbackSessionId());
   }
 
   @Test
@@ -300,15 +331,8 @@ class ActiveStreamServiceTest {
           + " worker while its format attempt prepares")
   void shouldDescribeAStreamWithItsMediaButWithoutTimelineDecisionRangeOrWorkerWhileItPrepares() {
     var movie = movies.save(Movie.builder().build());
-    var command = startPlaybackBuilder().mediaFileId(matchedFile(movie.getId())).build();
-    var snapshot = acceptedPlayback(playbackSessions.start(command));
-    playbackSessions.reportFormatFailure(
-        ReportPlaybackFormatFailureCommand.builder()
-            .playbackSessionId(snapshot.playbackSessionId())
-            .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
-            .identity(command.identity())
-            .reason(PlaybackFormatFailure.DECODE_ERROR)
-            .build());
+    var snapshot =
+        preparingPlaybackOf(startPlaybackBuilder().mediaFileId(matchedFile(movie.getId())).build());
 
     var stream = service.activeStream(snapshot.playbackSessionId());
 
@@ -525,6 +549,19 @@ class ActiveStreamServiceTest {
   private UUID startedPlaybackOf(UUID mediaFileId) {
     var command = startPlaybackBuilder().mediaFileId(mediaFileId).build();
     return acceptedPlayback(playbackSessions.start(command)).playbackSessionId();
+  }
+
+  // The format failure queues the next format attempt's start, which the test never runs.
+  private PlaybackSessionSnapshot preparingPlaybackOf(StartPlaybackSessionCommand command) {
+    var snapshot = acceptedPlayback(playbackSessions.start(command));
+    playbackSessions.reportFormatFailure(
+        ReportPlaybackFormatFailureCommand.builder()
+            .playbackSessionId(snapshot.playbackSessionId())
+            .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
+            .identity(command.identity())
+            .reason(PlaybackFormatFailure.DECODE_ERROR)
+            .build());
+    return snapshot;
   }
 
   private static StreamSession readySession(PlaybackSessionSnapshot snapshot) {
