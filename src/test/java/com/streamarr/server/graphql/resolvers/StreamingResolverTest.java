@@ -118,6 +118,7 @@ import com.streamarr.server.services.streaming.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
+import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
@@ -183,7 +184,9 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwtEncodingException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.util.MultiValueMap;
 import org.springframework.util.unit.DataSize;
+import org.springframework.web.util.UriComponentsBuilder;
 import reactor.core.Disposable;
 import reactor.core.Disposables;
 import reactor.core.publisher.Flux;
@@ -748,7 +751,7 @@ class StreamingResolverTest {
             """
             mutation {
               createPlaybackSession(
-                input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+                input: {playbackSessionId: "%s", mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
               ) {
                 playbackSession {
                   currentFormatAttempt {
@@ -763,7 +766,7 @@ class StreamingResolverTest {
               }
             }
             """
-                .formatted(UUID.randomUUID(), CAPABILITIES));
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
 
     var streamSession = CREATED_PLAYBACK + ".currentFormatAttempt.streamSession";
     assertThat(context.read(streamSession + ".__typename", String.class))
@@ -774,7 +777,7 @@ class StreamingResolverTest {
     var streamUrl = context.read(streamSession + ".streamUrl", String.class);
     var sessionId = context.read(streamSession + ".id", String.class);
     assertThat(streamUrl).matches(streamUrlPattern(sessionId, "source.mkv"));
-    var decoded = decodeToken(streamUrl.substring(streamUrl.indexOf("?t=") + 3));
+    var decoded = decodeToken(playbackTokenIn(streamUrl));
     assertThat(Duration.between(decoded.getIssuedAt(), decoded.getExpiresAt()))
         .isEqualTo(probe.duration().plus(Duration.ofHours(1)));
   }
@@ -799,7 +802,7 @@ class StreamingResolverTest {
             """
             mutation {
               createPlaybackSession(
-                input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+                input: {playbackSessionId: "%s", mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
               ) {
                 playbackSession {
                   audioSelection { position chosenByViewer renditionName }
@@ -815,7 +818,7 @@ class StreamingResolverTest {
               }
             }
             """
-                .formatted(UUID.randomUUID(), CAPABILITIES));
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
 
     var streamSession = CREATED_PLAYBACK + ".currentFormatAttempt.streamSession";
     assertThat(context.read(streamSession + ".__typename", String.class))
@@ -868,7 +871,7 @@ class StreamingResolverTest {
             """
             mutation {
               createPlaybackSession(
-                input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+                input: {playbackSessionId: "%s", mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
               ) {
                 playbackSession {
                   currentFormatAttempt {
@@ -884,7 +887,7 @@ class StreamingResolverTest {
               }
             }
             """
-                .formatted(UUID.randomUUID(), CAPABILITIES));
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
 
     List<Map<String, Object>> tracks =
         context.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.audioTracks");
@@ -932,16 +935,16 @@ class StreamingResolverTest {
                 """
                 [
                   {"number": 0, "position": 0, "name": "English", "language": "en", "forced": false,
-                   "originalDocument": {"format": "ASS", "url": "%1$s/subtitles/0/original?t=%2$s"}},
+                   "originalDocument": {"format": "ASS", "url": "%1$s/subtitles/0/original?%2$s"}},
                   {"number": 2, "position": 2, "name": "English Forced", "language": "en",
                    "forced": true,
                    "originalDocument":
-                     {"format": "SUBRIP", "url": "%1$s/subtitles/2/original?t=%2$s"}},
+                     {"format": "SUBRIP", "url": "%1$s/subtitles/2/original?%2$s"}},
                   {"number": 3, "position": 3, "name": "Signs", "language": null, "forced": false,
                    "originalDocument": null}
                 ]
                 """
-                    .formatted(streamRootOf(created), playbackTokenOf(created))));
+                    .formatted(streamRootOf(created), streamUrlQueryOf(created))));
   }
 
   // ADR 0112: a PGS track has only its original document, for a subtitle layer that draws PGS.
@@ -966,12 +969,12 @@ class StreamingResolverTest {
                 """
                 [
                   {"position": 2,
-                   "originalDocument": {"format": "PGS", "url": "%1$s/subtitles/1/original?t=%2$s"}},
+                   "originalDocument": {"format": "PGS", "url": "%1$s/subtitles/1/original?%2$s"}},
                   {"position": 5,
-                   "originalDocument": {"format": "PGS", "url": "%1$s/subtitles/3/original?t=%2$s"}}
+                   "originalDocument": {"format": "PGS", "url": "%1$s/subtitles/3/original?%2$s"}}
                 ]
                 """
-                    .formatted(streamRootOf(created), playbackTokenOf(created))));
+                    .formatted(streamRootOf(created), streamUrlQueryOf(created))));
   }
 
   // ADR 0097: an image track takes a position among the file's subtitle tracks, and no number in
@@ -1035,11 +1038,11 @@ class StreamingResolverTest {
                 """
                 [
                   {"fileName": "Example Serif Bold.otf", "mediaType": "font/otf",
-                   "url": "%1$s/fonts/5?t=%2$s"},
-                  {"fileName": null, "mediaType": null, "url": "%1$s/fonts/7?t=%2$s"}
+                   "url": "%1$s/fonts/5?%2$s"},
+                  {"fileName": null, "mediaType": null, "url": "%1$s/fonts/7?%2$s"}
                 ]
                 """
-                    .formatted(streamRootOf(created), playbackTokenOf(created))));
+                    .formatted(streamRootOf(created), streamUrlQueryOf(created))));
   }
 
   // Issue #60: a stream session that started before its file's extraction finished lists nothing.
@@ -1122,6 +1125,7 @@ class StreamingResolverTest {
         mutation {
           createPlaybackSession(
             input: {
+              playbackSessionId: "%s"
               mediaFileId: "%s"
               options: {quality: ORIGINAL, subtitleLanguage: EN}
               capabilities: %s
@@ -1138,7 +1142,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(mediaFileId, CAPABILITIES));
+            .formatted(UUID.randomUUID(), mediaFileId, CAPABILITIES));
   }
 
   // The probe states no video stream, so each media end is the container's duration.
@@ -1154,7 +1158,7 @@ class StreamingResolverTest {
             """
             mutation {
               createPlaybackSession(
-                input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+                input: {playbackSessionId: "%s", mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
               ) {
                 playbackSession {
                   currentFormatAttempt {
@@ -1170,7 +1174,7 @@ class StreamingResolverTest {
               }
             }
             """
-                .formatted(UUID.randomUUID(), CAPABILITIES));
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
 
     assertThat(created.<Object>read(CREATED_STREAM_SESSION + ".replacementAudioTracks"))
         .isEqualTo(
@@ -1231,7 +1235,7 @@ class StreamingResolverTest {
             """
             mutation {
               createPlaybackSession(
-                input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+                input: {playbackSessionId: "%s", mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
               ) {
                 playbackSession {
                   currentFormatAttempt {
@@ -1241,7 +1245,7 @@ class StreamingResolverTest {
               }
             }
             """
-                .formatted(UUID.randomUUID(), CAPABILITIES));
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
 
     assertThat(created.getErrors()).isEmpty();
     assertThat(created.isDataPresent()).isTrue();
@@ -1664,7 +1668,7 @@ class StreamingResolverTest {
         """
         mutation {
           createPlaybackSession(
-            input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+            input: {playbackSessionId: "%s", mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
           ) {
             playbackSession {
               currentFormatAttempt {
@@ -1683,7 +1687,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(UUID.randomUUID(), CAPABILITIES));
+            .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
   }
 
   // The path below which the stream session's URLs name its resources.
@@ -1696,19 +1700,23 @@ class StreamingResolverTest {
     return root;
   }
 
-  // A stream URL of the resource with signed decisions right after the stream session's ID.
+  // A stream URL of the resource with signed decisions right after the stream session's ID, and
+  // the playback session ID before the playback token.
   private static String streamUrlPattern(Object streamSessionId, String resource) {
     return Pattern.quote("/api/stream/" + streamSessionId + "/")
         + SIGNED_DECISIONS_SEGMENT
-        + Pattern.quote("/" + resource + "?t=")
-        + "[A-Za-z0-9._-]+";
+        + Pattern.quote("/" + resource + "?ps=")
+        + "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}&t=[A-Za-z0-9._-]+";
   }
 
   private SignedDecisionsVerification verifiedDecisionsIn(String streamUrl) {
-    var playbackToken = decodeToken(streamUrl.substring(streamUrl.indexOf("?t=") + 3));
+    var query = queryParamsOf(streamUrl);
+    var playbackToken = decodeToken(query.getFirst("t"));
     return signedDecisionsService.verify(
-        signedDecisionsIn(streamUrl),
-        UUID.fromString(pathSegmentsOf(streamUrl)[3]),
+        new StreamRequestUrl(
+            UUID.fromString(pathSegmentsOf(streamUrl)[3]),
+            signedDecisionsIn(streamUrl),
+            Optional.ofNullable(query.getFirst("ps"))),
         AuthenticatedIdentity.fromJwt(playbackToken));
   }
 
@@ -1720,10 +1728,18 @@ class StreamingResolverTest {
     return streamUrl.substring(0, streamUrl.indexOf('?')).split("/");
   }
 
-  // Every URL of a stream session carries the playback token of its stream URL.
-  private static String playbackTokenOf(DocumentContext created) {
+  // Every URL of a stream session carries the query of its stream URL.
+  private static String streamUrlQueryOf(DocumentContext created) {
     var streamUrl = created.read(CREATED_STREAM_SESSION + ".streamUrl", String.class);
-    return streamUrl.substring(streamUrl.indexOf("?t=") + 3);
+    return UriComponentsBuilder.fromUriString(streamUrl).build().getQuery();
+  }
+
+  private static String playbackTokenIn(String streamUrl) {
+    return queryParamsOf(streamUrl).getFirst("t");
+  }
+
+  private static MultiValueMap<String, String> queryParamsOf(String streamUrl) {
+    return UriComponentsBuilder.fromUriString(streamUrl).build().getQueryParams();
   }
 
   private static Object json(String text) {
@@ -3008,7 +3024,7 @@ class StreamingResolverTest {
         mutation {
           createPlaybackSession(
             input: {
-              mediaFileId: "%s", options: {quality: HIGH_720P, dynamicRange: %s}, capabilities: %s
+              playbackSessionId: "%s", mediaFileId: "%s", options: {quality: HIGH_720P, dynamicRange: %s}, capabilities: %s
             }
           ) {
             playbackSession { id }
@@ -3016,7 +3032,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(UUID.randomUUID(), choice, CAPABILITIES));
+            .formatted(UUID.randomUUID(), UUID.randomUUID(), choice, CAPABILITIES));
 
     assertThat(STUB_SERVICE.getLastReceivedOptions().dynamicRange()).isEqualTo(choice);
   }
@@ -3055,7 +3071,7 @@ class StreamingResolverTest {
             mutation {
               createPlaybackSession(
                 input: {
-                  mediaFileId: "%s", options: {quality: HIGH_720P, dynamicRange: HDR}, capabilities: %s
+                  playbackSessionId: "%s", mediaFileId: "%s", options: {quality: HIGH_720P, dynamicRange: HDR}, capabilities: %s
                 }
               ) {
                 playbackSession {
@@ -3070,7 +3086,7 @@ class StreamingResolverTest {
               }
             }
             """
-                .formatted(UUID.randomUUID(), CAPABILITIES));
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
 
     assertThat(created.read(CREATED_PLAYBACK + ".playbackChoice", String.class))
         .isEqualTo("HIGH_720P");
@@ -3155,7 +3171,7 @@ class StreamingResolverTest {
         """
         mutation {
           createPlaybackSession(
-            input: {mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
+            input: {playbackSessionId: "%s", mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
           ) {
             playbackSession {
               currentFormatAttempt {
@@ -3167,7 +3183,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(UUID.randomUUID(), CAPABILITIES));
+            .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
   }
 
   private DocumentContext startPlaybackReadingStartingSubtitleRendition() {
@@ -3175,7 +3191,7 @@ class StreamingResolverTest {
         """
         mutation {
           createPlaybackSession(
-            input: {mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
+            input: {playbackSessionId: "%s", mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
           ) {
             playbackSession {
               currentFormatAttempt {
@@ -3189,7 +3205,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(UUID.randomUUID(), CAPABILITIES));
+            .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
   }
 
   private DocumentContext startPlaybackReadingChoices(VideoQuality quality) {
@@ -3197,7 +3213,7 @@ class StreamingResolverTest {
         """
         mutation {
           createPlaybackSession(
-            input: {mediaFileId: "%s", options: {quality: %s}, capabilities: %s}
+            input: {playbackSessionId: "%s", mediaFileId: "%s", options: {quality: %s}, capabilities: %s}
           ) {
             playbackSession {
               id requestedChoice playbackChoice formatChange offeredChoices
@@ -3211,7 +3227,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(UUID.randomUUID(), quality, CAPABILITIES));
+            .formatted(UUID.randomUUID(), UUID.randomUUID(), quality, CAPABILITIES));
   }
 
   // ADR 0052: a fixed quality's failed copy plays the fixed quality's encode, which is SDR until
@@ -3580,7 +3596,7 @@ class StreamingResolverTest {
         """
         mutation {
           createPlaybackSession(
-            input: {mediaFileId: "%s", options: {quality: %s}, capabilities: %s}
+            input: {playbackSessionId: "%s", mediaFileId: "%s", options: {quality: %s}, capabilities: %s}
           ) {
             playbackSession {
               id
@@ -3592,7 +3608,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(UUID.randomUUID(), quality, CAPABILITIES));
+            .formatted(UUID.randomUUID(), UUID.randomUUID(), quality, CAPABILITIES));
   }
 
   // Every audio rendition adds its own decision to the signed decisions in each stream URL.
@@ -3707,7 +3723,7 @@ class StreamingResolverTest {
         dgsQueryExecutor.execute(
             """
         mutation {
-          createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+          createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
             playbackSession {
               id formatAttemptCount maximumFormatAttempts
               currentFormatAttempt {
@@ -3719,7 +3735,7 @@ class StreamingResolverTest {
           }
         }
         """
-                .formatted(session.getMediaFileId(), CAPABILITIES));
+                .formatted(UUID.randomUUID(), session.getMediaFileId(), CAPABILITIES));
 
     assertThat(result.getErrors()).isEmpty();
     var context = JsonPath.parse(result.toSpecification());
@@ -3734,6 +3750,78 @@ class StreamingResolverTest {
                 "data.createPlaybackSession.playbackSession.currentFormatAttempt['__typename']",
                 String.class))
         .isEqualTo("ReadyPlaybackFormatAttempt");
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the playback session under the ID the client chose when the ID is a canonical"
+          + " lowercase UUID")
+  void shouldStartThePlaybackSessionUnderTheIdTheClientChoseWhenTheIdIsACanonicalLowercaseUuid() {
+    var chosen = UUID.randomUUID().toString();
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+
+    var created = startPlaybackUnder(chosen);
+
+    assertThat(created.read(CREATED_PLAYBACK + ".id", String.class)).isEqualTo(chosen);
+    var streamUrl = created.read(CREATED_STREAM_SESSION + ".streamUrl", String.class);
+    assertThat(queryParamsOf(streamUrl).getFirst("ps")).isEqualTo(chosen);
+  }
+
+  @ParameterizedTest(name = "\"{0}\"")
+  @ValueSource(strings = {"5E474EFA-DF47-407A-9716-B97FB2F04E12", "1-2-3-4-5", "not-a-uuid"})
+  @DisplayName("Should refuse the playback session ID when it is not a canonical lowercase UUID")
+  void shouldRefuseThePlaybackSessionIdWhenItIsNotACanonicalLowercaseUuid(String id) {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+
+    var created = startPlaybackUnder(id);
+
+    assertThat(created.read(CREATED_PLAYBACK, Object.class)).isNull();
+    assertThat(created.read(CREATED_USER_ERRORS + "[0].__typename", String.class))
+        .isEqualTo("InvalidIdError");
+    List<String> inputPath = created.read(CREATED_USER_ERRORS + "[0].inputPath");
+    assertThat(inputPath).containsExactly("playbackSessionId");
+    assertThat(STUB_SERVICE.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the playback session ID when another playback session already uses it")
+  void shouldRefuseThePlaybackSessionIdWhenAnotherPlaybackSessionAlreadyUsesIt() {
+    var chosen = UUID.randomUUID().toString();
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var first = startPlaybackUnder(chosen);
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+
+    var second = startPlaybackUnder(chosen);
+
+    assertThat(second.read(CREATED_PLAYBACK, Object.class)).isNull();
+    assertThat(second.read(CREATED_USER_ERRORS + "[0].__typename", String.class))
+        .isEqualTo("PlaybackSessionIdInUseError");
+    List<String> inputPath = second.read(CREATED_USER_ERRORS + "[0].inputPath");
+    assertThat(inputPath).containsExactly("playbackSessionId");
+    assertThat(STUB_SERVICE.getAllSessions())
+        .extracting(session -> session.getSessionId().toString())
+        .containsExactly(first.read(CREATED_STREAM_SESSION + ".id", String.class));
+  }
+
+  private DocumentContext startPlaybackUnder(String playbackSessionId) {
+    return dgsQueryExecutor.executeAndGetDocumentContext(
+        """
+        mutation {
+          createPlaybackSession(
+            input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}
+          ) {
+            playbackSession {
+              id
+              currentFormatAttempt {
+                ... on ReadyPlaybackFormatAttempt { streamSession { id streamUrl } }
+              }
+            }
+            userErrors { __typename ... on InputMutationError { inputPath } }
+          }
+        }
+        """
+            .formatted(playbackSessionId, UUID.randomUUID(), CAPABILITIES));
   }
 
   @Test
@@ -3863,7 +3951,7 @@ class StreamingResolverTest {
         """
         mutation {
           createPlaybackSession(input: {
-            mediaFileId: "%s", subtitleTrackPosition: %d, capabilities: %s
+            playbackSessionId: "%s", mediaFileId: "%s", subtitleTrackPosition: %d, capabilities: %s
           }) {
             playbackSession { id }
             userErrors {
@@ -3874,7 +3962,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(UUID.randomUUID(), subtitleTrackPosition, CAPABILITIES));
+            .formatted(UUID.randomUUID(), UUID.randomUUID(), subtitleTrackPosition, CAPABILITIES));
   }
 
   private DocumentContext startPlaybackAt(String mediaFileId, String startPositionSeconds) {
@@ -3882,7 +3970,7 @@ class StreamingResolverTest {
         """
         mutation {
           createPlaybackSession(input: {
-            mediaFileId: "%s", startPositionSeconds: %s, capabilities: %s
+            playbackSessionId: "%s", mediaFileId: "%s", startPositionSeconds: %s, capabilities: %s
           }) {
             playbackSession {
               currentFormatAttempt {
@@ -3902,7 +3990,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(mediaFileId, startPositionSeconds, CAPABILITIES));
+            .formatted(UUID.randomUUID(), mediaFileId, startPositionSeconds, CAPABILITIES));
   }
 
   @Test
@@ -4041,6 +4129,7 @@ class StreamingResolverTest {
             """
         mutation {
           createPlaybackSession(input: {
+            playbackSessionId: "%s"
             mediaFileId: "%s"
             options: {quality: HIGH_720P}
             capabilities: {
@@ -4072,7 +4161,7 @@ class StreamingResolverTest {
           }
         }
         """
-                .formatted(session.getMediaFileId()));
+                .formatted(UUID.randomUUID(), session.getMediaFileId()));
 
     assertThat(
             context.read(
@@ -4100,7 +4189,7 @@ class StreamingResolverTest {
             streamUrlPattern(
                 STUB_SERVICE.getAllSessions().iterator().next().getSessionId(),
                 "multivariant.m3u8"));
-    var decoded = decodeToken(streamUrl.substring(streamUrl.indexOf("?t=") + 3));
+    var decoded = decodeToken(playbackTokenIn(streamUrl));
     assertThat(Duration.between(decoded.getIssuedAt(), decoded.getExpiresAt()))
         .isEqualTo(session.getMediaProbe().duration().plus(Duration.ofHours(1)));
     assertThat(STUB_SERVICE.getLastCreateProfileId()).isEqualTo(TestIdentityConstants.PROFILE_ID);
@@ -4165,12 +4254,12 @@ class StreamingResolverTest {
         dgsQueryExecutor.execute(
             """
             mutation {
-              createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+              createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
                 userErrors { __typename }
               }
             }
             """
-                .formatted(UUID.randomUUID(), capabilities));
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), capabilities));
 
     assertThat(result.getErrors()).isEmpty();
     assertThat(STUB_SERVICE.getLastReceivedDeclaration().subtitleLayerFormats())
@@ -4197,17 +4286,17 @@ class StreamingResolverTest {
         dgsQueryExecutor.execute(
             """
         mutation {
-          createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+          createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
             playbackSession { id currentFormatAttempt { ... on ReadyPlaybackFormatAttempt { streamSession { id streamUrl } } } }
             userErrors { __typename }
           }
         }
         """
-                .formatted(UUID.randomUUID(), CAPABILITIES));
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
 
     assertThat(result.getErrors()).hasSize(1);
     assertThat(result.getErrors().getFirst().getMessage()).contains("Streaming session not found:");
-    assertThat(result.toSpecification().toString()).doesNotContain("?t=");
+    assertThat(result.toSpecification().toString()).doesNotContain("&t=");
     assertThat(STUB_SERVICE.getActiveSessionCount()).isZero();
   }
 
@@ -4383,7 +4472,7 @@ class StreamingResolverTest {
     return dgsQueryExecutor.executeAndGetDocumentContext(
         """
         mutation {
-          createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+          createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
             playbackSession { id }
             userErrors {
               __typename
@@ -4393,7 +4482,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(mediaFileId, CAPABILITIES));
+            .formatted(UUID.randomUUID(), mediaFileId, CAPABILITIES));
   }
 
   private static final StubStreamingService STUB_SERVICE = new StubStreamingService();
@@ -4605,7 +4694,7 @@ class StreamingResolverTest {
         """
         mutation {
           createPlaybackSession(
-            input: {mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
+            input: {playbackSessionId: "%s", mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
           ) {
             playbackSession {
               imageSubtitleTracks { position name format language forced hearingImpaired }
@@ -4614,7 +4703,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(UUID.randomUUID(), CAPABILITIES));
+            .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
   }
 
   private static StreamSession.StreamSessionBuilder sessionBuilderLike(StreamSession session) {
@@ -4685,12 +4774,12 @@ class StreamingResolverTest {
         String.format(
             """
             mutation {
-              createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+              createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
                 playbackSession { currentFormatAttempt { ... on ReadyPlaybackFormatAttempt { streamSession { streamUrl } } } }
               }
             }
             """,
-            UUID.randomUUID(), CAPABILITIES);
+            UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES);
 
     String streamUrl =
         dgsQueryExecutor.executeAndExtractJsonPath(
@@ -4702,7 +4791,7 @@ class StreamingResolverTest {
             streamUrlPattern(
                 STUB_SERVICE.getAllSessions().iterator().next().getSessionId(),
                 "multivariant.m3u8"));
-    assertThat(streamUrl.substring(streamUrl.indexOf("?t=") + 3)).matches("[A-Za-z0-9._-]+");
+    assertThat(playbackTokenIn(streamUrl)).matches("[A-Za-z0-9._-]+");
   }
 
   // A file that was written to a pipe states no duration, so its header reads as zero. A token
@@ -4799,19 +4888,19 @@ class StreamingResolverTest {
         String.format(
             """
             mutation {
-              createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+              createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
                 playbackSession { currentFormatAttempt { ... on ReadyPlaybackFormatAttempt { streamSession { streamUrl } } } }
               }
             }
             """,
-            UUID.randomUUID(), CAPABILITIES);
+            UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES);
 
     String streamUrl =
         dgsQueryExecutor.executeAndExtractJsonPath(
             mutation,
             "data.createPlaybackSession.playbackSession.currentFormatAttempt.streamSession.streamUrl");
 
-    var decoded = decodeToken(streamUrl.substring(streamUrl.indexOf("?t=") + 3));
+    var decoded = decodeToken(playbackTokenIn(streamUrl));
     return Duration.between(decoded.getIssuedAt(), decoded.getExpiresAt());
   }
 
@@ -4828,12 +4917,12 @@ class StreamingResolverTest {
         String.format(
             """
             mutation {
-              createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+              createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
                 playbackSession { id }
               }
             }
             """,
-            UUID.randomUUID(), CAPABILITIES);
+            UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES);
 
     dgsQueryExecutor.executeAndExtractJsonPath(
         mutation, "data.createPlaybackSession.playbackSession.id");
@@ -4869,6 +4958,7 @@ class StreamingResolverTest {
             """
             mutation {
               createPlaybackSession(input: {
+                playbackSessionId: "%s"
                 mediaFileId: "%s"
                 capabilities: {
                   video: [{
@@ -4888,7 +4978,7 @@ class StreamingResolverTest {
               }
             }
             """
-                .formatted(UUID.randomUUID()));
+                .formatted(UUID.randomUUID(), UUID.randomUUID()));
 
     List<Object> errors = context.read("data.createPlaybackSession.userErrors");
     assertThat(errors).isEmpty();
@@ -4911,6 +5001,7 @@ class StreamingResolverTest {
             """
             mutation {
               createPlaybackSession(input: {
+                playbackSessionId: "%s"
                 mediaFileId: "%s"
                 capabilities: {
                   video: [{
@@ -4930,7 +5021,7 @@ class StreamingResolverTest {
               }
             }
             """
-                .formatted(UUID.randomUUID()));
+                .formatted(UUID.randomUUID(), UUID.randomUUID()));
 
     assertThat(context.read(CREATED_PLAYBACK, Object.class)).isNull();
     List<Map<String, Object>> errors = context.read("data.createPlaybackSession.userErrors");
@@ -4954,6 +5045,7 @@ class StreamingResolverTest {
             """
             mutation {
               createPlaybackSession(input: {
+                playbackSessionId: "%s"
                 mediaFileId: "%s"
                 capabilities: {
                   video: [{
@@ -4974,7 +5066,7 @@ class StreamingResolverTest {
               }
             }
             """
-                .formatted(UUID.randomUUID()));
+                .formatted(UUID.randomUUID(), UUID.randomUUID()));
 
     assertThat(context.read(CREATED_PLAYBACK, Object.class)).isNull();
     List<Map<String, Object>> errors = context.read("data.createPlaybackSession.userErrors");
@@ -5008,6 +5100,7 @@ class StreamingResolverTest {
             """
             mutation {
               createPlaybackSession(input: {
+                playbackSessionId: "%s"
                 mediaFileId: "%s"
                 capabilities: {
                   video: [{
@@ -5028,7 +5121,7 @@ class StreamingResolverTest {
               }
             }
             """
-                .formatted(UUID.randomUUID()));
+                .formatted(UUID.randomUUID(), UUID.randomUUID()));
 
     assertThat(context.read(CREATED_PLAYBACK, Object.class)).isNull();
     List<Map<String, Object>> errors = context.read("data.createPlaybackSession.userErrors");
@@ -5054,12 +5147,12 @@ class StreamingResolverTest {
         dgsQueryExecutor.execute(
             """
             mutation {
-              createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+              createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
                 playbackSession { id }
               }
             }
             """
-                .formatted(UUID.randomUUID(), capabilities));
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), capabilities));
 
     assertThat(result.getErrors())
         .singleElement()
@@ -5116,12 +5209,12 @@ class StreamingResolverTest {
         dgsQueryExecutor.execute(
             """
             mutation {
-              createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+              createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
                 playbackSession { id }
               }
             }
             """
-                .formatted(UUID.randomUUID(), capabilities));
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), capabilities));
 
     assertThat(result.getErrors())
         .singleElement()
@@ -5139,12 +5232,12 @@ class StreamingResolverTest {
         dgsQueryExecutor.execute(
             """
             mutation {
-              createPlaybackSession(input: {mediaFileId: "%s"}) {
+              createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s"}) {
                 playbackSession { id }
               }
             }
             """
-                .formatted(UUID.randomUUID()));
+                .formatted(UUID.randomUUID(), UUID.randomUUID()));
 
     assertThat(result.getErrors())
         .singleElement()

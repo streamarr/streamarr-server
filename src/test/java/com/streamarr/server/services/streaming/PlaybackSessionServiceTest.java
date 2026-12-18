@@ -161,6 +161,46 @@ class PlaybackSessionServiceTest {
             });
   }
 
+  // The client chooses the playback session ID (ADR 0119), so another Profile's start can name it.
+  @Test
+  @DisplayName(
+      "Should refuse a start when another playback session already uses its playback session ID")
+  void shouldRefuseAStartWhenAnotherPlaybackSessionAlreadyUsesItsPlaybackSessionId() {
+    var command = startCommand().build();
+    var first = accepted(service.start(command));
+
+    var refused =
+        service.start(startCommand().playbackSessionId(command.playbackSessionId()).build());
+
+    assertThat(refused)
+        .isEqualTo(Outcome.rejected(new StartPlaybackSessionRejection.PlaybackSessionIdInUse()));
+    assertThat(service.access(request(first, command))).contains(first);
+    assertThat(streams.getAllSessions()).containsExactly(readySession(first));
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a start with the same playback session ID when the first start still creates"
+          + " its stream session")
+  void
+      shouldRefuseAStartWithTheSamePlaybackSessionIdWhenTheFirstStartStillCreatesItsStreamSession() {
+    var command = startCommand().build();
+    var startedMeanwhile =
+        new AtomicReference<Outcome<PlaybackSessionSnapshot, StartPlaybackSessionRejection>>();
+    streams.beforeNextCreation =
+        _ ->
+            startedMeanwhile.set(
+                service.start(
+                    startCommand().playbackSessionId(command.playbackSessionId()).build()));
+
+    var first = accepted(service.start(command));
+
+    assertThat(startedMeanwhile)
+        .hasValue(Outcome.rejected(new StartPlaybackSessionRejection.PlaybackSessionIdInUse()));
+    assertThat(service.access(request(first, command))).contains(first);
+    assertThat(streams.getAllSessions()).containsExactly(readySession(first));
+  }
+
   @Test
   @DisplayName(
       "Should keep the stream decision's reasons, source and output when playback starts with an"

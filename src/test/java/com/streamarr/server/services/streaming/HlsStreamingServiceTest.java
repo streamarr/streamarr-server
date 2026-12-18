@@ -31,6 +31,7 @@ import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.hevcNve
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libsvtav1;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx265;
+import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -6408,7 +6409,11 @@ class HlsStreamingServiceTest {
     var codecString = started.videoEncodeDecision().orElseThrow().codecString();
 
     assertThat(session.getVariants()).hasSizeGreaterThan(1);
-    assertThat(playlist.get(playlist.indexOf(started.variantLabel() + "/stream.m3u8?t=token") - 1))
+    assertThat(
+            playlist.get(
+                playlist.indexOf(
+                        started.variantLabel() + "/stream.m3u8?" + streamUrlQuery(session, "token"))
+                    - 1))
         .contains("CODECS=\"" + codecString + ",");
   }
 
@@ -8090,11 +8095,13 @@ class HlsStreamingServiceTest {
 
     // The 1080p tier's box turns with the picture. The 360p tier's 360x640 at 60 fps needs 55,200
     // macroblocks per second: H.264 level 3.1.
-    assertThat(playlist.get(playlist.indexOf("1080p/stream.m3u8?t=t") - 1))
+    assertThat(
+            playlist.get(playlist.indexOf("1080p/stream.m3u8?" + streamUrlQuery(session, "t")) - 1))
         .contains("RESOLUTION=1080x1920,")
         .contains("CODECS=\"avc1.64002A,")
         .contains("FRAME-RATE=60.000");
-    assertThat(playlist.get(playlist.indexOf("360p/stream.m3u8?t=t") - 1))
+    assertThat(
+            playlist.get(playlist.indexOf("360p/stream.m3u8?" + streamUrlQuery(session, "t")) - 1))
         .contains("RESOLUTION=360x640,")
         .contains("CODECS=\"avc1.64001F,");
   }
@@ -8136,7 +8143,7 @@ class HlsStreamingServiceTest {
             tuple("720p", 1280, 720),
             tuple("480p", 854, 480),
             tuple("360p", 640, 360));
-    assertThat(playlist).contains("900p/stream.m3u8?t=t").doesNotContain("1080p/");
+    assertThat(playlist).contains("900p/stream.m3u8?").doesNotContain("1080p/");
   }
 
   @Test
@@ -8294,8 +8301,11 @@ class HlsStreamingServiceTest {
     var playlist =
         new HlsPlaylistService(streamingProperties()).generateMultivariantPlaylist(session, "t");
 
-    assertThat(playlist.lines().filter(line -> line.endsWith("/stream.m3u8?t=t")))
-        .containsExactly("480p/stream.m3u8?t=t", "720p/stream.m3u8?t=t", "360p/stream.m3u8?t=t");
+    assertThat(playlist.lines().filter(line -> line.contains("/stream.m3u8?")))
+        .containsExactly(
+            "480p/stream.m3u8?" + streamUrlQuery(session, "t"),
+            "720p/stream.m3u8?" + streamUrlQuery(session, "t"),
+            "360p/stream.m3u8?" + streamUrlQuery(session, "t"));
   }
 
   @Test

@@ -5,7 +5,7 @@ meta {
 }
 
 post {
-  url: {{BASE_URL}}/graphql
+  url: {{BASE_URL}}/graphql?ps={{PLAYBACK_SESSION_ID}}
   body: graphql
   auth: inherit
 }

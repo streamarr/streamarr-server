@@ -61,6 +61,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.auth.TokenSigningKeys;
+import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.Rejected;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.UnknownFormatVersion;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.Verified;
@@ -552,7 +553,12 @@ class SignedDecisionsServiceTest {
   @DisplayName("Binding to the request")
   class BindingToTheRequest {
 
-    private final StreamSession session = defaultLadderSessionBuilder().build();
+    // Its hexadecimal letters have an uppercase form.
+    private static final UUID PLAYBACK_SESSION_ID =
+        UUID.fromString("5e474efa-df47-407a-9716-b97fb2f04e12");
+
+    private final StreamSession session =
+        defaultLadderSessionBuilder().playbackSessionId(PLAYBACK_SESSION_ID).build();
     private final String signedDecisions = service.signedDecisionsOf(session);
 
     @Test
@@ -560,7 +566,7 @@ class SignedDecisionsServiceTest {
     void shouldRejectTheSignedDecisionsWhenThePlaybackTokenNamesAnotherAccount() {
       var token = playbackIdentityBuilderFor(session).accountId(UUID.randomUUID()).build();
 
-      assertThat(service.verify(signedDecisions, session.getSessionId(), token))
+      assertThat(service.verify(urlOf(session, signedDecisions), token))
           .isInstanceOf(Rejected.class);
     }
 
@@ -569,15 +575,38 @@ class SignedDecisionsServiceTest {
     void shouldRejectTheSignedDecisionsWhenThePlaybackTokenNamesAnotherProfile() {
       var token = playbackIdentityBuilderFor(session).profileId(UUID.randomUUID()).build();
 
-      assertThat(service.verify(signedDecisions, session.getSessionId(), token))
+      assertThat(service.verify(urlOf(session, signedDecisions), token))
           .isInstanceOf(Rejected.class);
     }
 
     @Test
     @DisplayName("Should reject the signed decisions when the path names another stream session")
     void shouldRejectTheSignedDecisionsWhenThePathNamesAnotherStreamSession() {
-      assertThat(service.verify(signedDecisions, UUID.randomUUID(), playbackIdentityFor(session)))
-          .isInstanceOf(Rejected.class);
+      var url =
+          new StreamRequestUrl(
+              UUID.randomUUID(), signedDecisions, Optional.of(playbackSessionIdOf(session)));
+
+      assertThat(service.verify(url, playbackIdentityFor(session))).isInstanceOf(Rejected.class);
+    }
+
+    // Envoy hashes the raw text of ps, so only the exact text that the server wrote routes the
+    // playback session's requests to one server instance (ADR 0119).
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("psOtherThanTheSignedPlaybackSessionId")
+    @DisplayName(
+        "Should reject the signed decisions when ps differs from the signed playback session ID")
+    void shouldRejectTheSignedDecisionsWhenPsDiffersFromTheSignedPlaybackSessionId(
+        Optional<String> ps) {
+      var url = new StreamRequestUrl(session.getSessionId(), signedDecisions, ps);
+
+      assertThat(service.verify(url, playbackIdentityFor(session))).isInstanceOf(Rejected.class);
+    }
+
+    static Stream<Named<Optional<String>>> psOtherThanTheSignedPlaybackSessionId() {
+      return Stream.of(
+          named("another playback session", Optional.of(UUID.randomUUID().toString())),
+          named("the signed ID in uppercase", Optional.of("5E474EFA-DF47-407A-9716-B97FB2F04E12")),
+          named("no ps", Optional.empty()));
     }
 
     @Test
@@ -586,7 +615,7 @@ class SignedDecisionsServiceTest {
     void shouldRejectTheSignedDecisionsWhenThePlaybackTokenNamesAnotherStreamSession() {
       var token = playbackIdentityBuilderFor(session).streamSessionId(UUID.randomUUID()).build();
 
-      assertThat(service.verify(signedDecisions, session.getSessionId(), token))
+      assertThat(service.verify(urlOf(session, signedDecisions), token))
           .isInstanceOf(Rejected.class);
     }
   }
@@ -605,8 +634,7 @@ class SignedDecisionsServiceTest {
               .issue(identity, playbackTokenGrantFor(session).build())
               .value();
 
-      assertThat(
-              service.verify(playbackToken, session.getSessionId(), playbackIdentityFor(session)))
+      assertThat(service.verify(urlOf(session, playbackToken), playbackIdentityFor(session)))
           .isInstanceOf(Rejected.class);
     }
 
@@ -659,8 +687,7 @@ class SignedDecisionsServiceTest {
 
       var rotated = serviceWith(keysOf(newKey(), List.of(retired)));
 
-      assertThat(
-              rotated.verify(signedDecisions, session.getSessionId(), playbackIdentityFor(session)))
+      assertThat(rotated.verify(urlOf(session, signedDecisions), playbackIdentityFor(session)))
           .isInstanceOf(Verified.class);
     }
 
@@ -670,8 +697,7 @@ class SignedDecisionsServiceTest {
       var session = defaultLadderSessionBuilder().build();
       var signedDecisions = serviceWith(keysOf(newKey(), List.of())).signedDecisionsOf(session);
 
-      assertThat(
-              service.verify(signedDecisions, session.getSessionId(), playbackIdentityFor(session)))
+      assertThat(service.verify(urlOf(session, signedDecisions), playbackIdentityFor(session)))
           .isInstanceOf(Rejected.class);
     }
 
@@ -680,7 +706,7 @@ class SignedDecisionsServiceTest {
     void shouldRejectTheSignedDecisionsWhenTheyAreNotASignedToken() {
       var session = defaultLadderSessionBuilder().build();
 
-      assertThat(service.verify("decisions", session.getSessionId(), playbackIdentityFor(session)))
+      assertThat(service.verify(urlOf(session, "decisions"), playbackIdentityFor(session)))
           .isInstanceOf(Rejected.class);
     }
   }
@@ -698,7 +724,7 @@ class SignedDecisionsServiceTest {
 
       var otherVersion = resignedWith(signed, Map.of("v", 2));
 
-      assertThat(service.verify(otherVersion, session.getSessionId(), playbackIdentityFor(session)))
+      assertThat(service.verify(urlOf(session, otherVersion), playbackIdentityFor(session)))
           .isInstanceOf(UnknownFormatVersion.class);
     }
 
@@ -710,7 +736,7 @@ class SignedDecisionsServiceTest {
 
       var unreadable = resignedWith(signed, Map.of("d", "hls"));
 
-      assertThat(service.verify(unreadable, session.getSessionId(), playbackIdentityFor(session)))
+      assertThat(service.verify(urlOf(session, unreadable), playbackIdentityFor(session)))
           .isInstanceOf(Rejected.class);
     }
 
@@ -727,7 +753,17 @@ class SignedDecisionsServiceTest {
   }
 
   private SignedDecisionsVerification verify(String signedDecisions, StreamSession session) {
-    return service.verify(signedDecisions, session.getSessionId(), playbackIdentityFor(session));
+    return service.verify(urlOf(session, signedDecisions), playbackIdentityFor(session));
+  }
+
+  // The URL that the server hands out for the stream session, with these signed decisions.
+  private static StreamRequestUrl urlOf(StreamSession session, String signedDecisions) {
+    return new StreamRequestUrl(
+        session.getSessionId(), signedDecisions, Optional.of(playbackSessionIdOf(session)));
+  }
+
+  private static String playbackSessionIdOf(StreamSession session) {
+    return session.getPlaybackSessionId().toString();
   }
 
   private String fingerprintOf(StreamSession session) {

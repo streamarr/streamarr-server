@@ -750,13 +750,16 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     return """
         mutation {
           createPlaybackSession(
-            input: {mediaFileId: "%s", options: {subtitleLanguage: EN}, capabilities: %s}
+            input: {
+              playbackSessionId: "%s", mediaFileId: "%s", options: {subtitleLanguage: EN}
+              capabilities: %s
+            }
           ) {
             playbackSession { id }
           }
         }
         """
-        .formatted(mediaFileId, CAPABILITIES);
+        .formatted(UUID.randomUUID(), mediaFileId, CAPABILITIES);
   }
 
   private static String destroyMutation(String playbackId) {

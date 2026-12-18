@@ -109,6 +109,9 @@ class TextSubtitleRenditionsTest {
   private static final Duration MEDIA_DURATION = Duration.ofSeconds(18);
   private static final SourceFileSnapshot SNAPSHOT = SubtitleExtractionFixture.SNAPSHOT;
   private static final String TOKEN = "playback-token";
+  private static final UUID PLAYBACK_SESSION_ID =
+      UUID.fromString("5e474efa-df47-407a-9716-b97fb2f04e12");
+  private static final String QUERY = "ps=" + PLAYBACK_SESSION_ID + "&t=" + TOKEN;
   private static final Pattern NAME = Pattern.compile("NAME=\"([^\"]*)\"");
   private static final Pattern URI_ATTRIBUTE = Pattern.compile("URI=\"([^\"]*)\"");
   private static final String SDH_CHARACTERISTICS =
@@ -156,8 +159,7 @@ class TextSubtitleRenditionsTest {
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
         .containsExactly("English · SRT", "French · SRT");
     assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
-        .containsExactly(
-            "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/1/stream.m3u8?t=" + TOKEN);
+        .containsExactly("subtitles/0/stream.m3u8?" + QUERY, "subtitles/1/stream.m3u8?" + QUERY);
     assertThat(streamInfLines(multivariant))
         .isNotEmpty()
         .allSatisfy(line -> assertThat(line).contains("SUBTITLES=\"subs\""));
@@ -487,8 +489,7 @@ class TextSubtitleRenditionsTest {
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
         .containsExactly("English · SRT", "Spanish · SRT");
     assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
-        .containsExactly(
-            "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/2/stream.m3u8?t=" + TOKEN);
+        .containsExactly("subtitles/0/stream.m3u8?" + QUERY, "subtitles/2/stream.m3u8?" + QUERY);
   }
 
   // The extraction numbers the Spanish track 1, after the English one; the PGS track between them
@@ -550,8 +551,7 @@ class TextSubtitleRenditionsTest {
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
         .containsExactly("English · SRT", "Unknown · SRT");
     assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
-        .containsExactly(
-            "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/1/stream.m3u8?t=" + TOKEN);
+        .containsExactly("subtitles/0/stream.m3u8?" + QUERY, "subtitles/1/stream.m3u8?" + QUERY);
   }
 
   @ParameterizedTest
@@ -672,7 +672,7 @@ class TextSubtitleRenditionsTest {
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
     assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
-        .containsExactly("subtitles/0/stream.m3u8?t=" + TOKEN);
+        .containsExactly("subtitles/0/stream.m3u8?" + QUERY);
   }
 
   // The extraction numbers the PGS track 1, after the SubRip track. The VobSub track that no
@@ -782,7 +782,7 @@ class TextSubtitleRenditionsTest {
     var attributes = new LinkedHashMap<String, String>();
     attributes.put("TYPE", "SUBTITLES");
     attributes.put("GROUP-ID", "\"subs\"");
-    attributes.put("URI", "\"subtitles/0/stream.m3u8?t=" + TOKEN + "\"");
+    attributes.put("URI", "\"subtitles/0/stream.m3u8?" + QUERY + "\"");
     Stream.of(these).forEach(attribute -> attributes.put(attribute.getKey(), attribute.getValue()));
     return attributes;
   }
@@ -1008,7 +1008,9 @@ class TextSubtitleRenditionsTest {
   private StreamSession startSession(MediaFile file) {
     return accepted(
         streaming.createSession(
-            createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID()).build()));
+            createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+                .playbackSessionId(PLAYBACK_SESSION_ID)
+                .build()));
   }
 
   private String multivariantOf(StreamSession session) {

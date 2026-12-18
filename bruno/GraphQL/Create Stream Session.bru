@@ -5,17 +5,24 @@ meta {
 }
 
 post {
-  url: {{BASE_URL}}/graphql
+  url: {{BASE_URL}}/graphql?ps={{PLAYBACK_SESSION_ID}}
   body: graphql
   auth: inherit
 }
 
 body:graphql {
   mutation CreatePlaybackSession(
+    $playbackSessionId: ID!
     $mediaFileId: ID!
     $capabilities: ClientCapabilityDeclarationInput!
   ) {
-    createPlaybackSession(input: { mediaFileId: $mediaFileId, capabilities: $capabilities }) {
+    createPlaybackSession(
+      input: {
+        playbackSessionId: $playbackSessionId
+        mediaFileId: $mediaFileId
+        capabilities: $capabilities
+      }
+    ) {
       playbackSession {
         id
         formatAttemptCount
@@ -67,6 +74,7 @@ body:graphql {
 
 body:graphql:vars {
   {
+    "playbackSessionId": "{{PLAYBACK_SESSION_ID}}",
     "mediaFileId": "{{MEDIA_FILE_ID}}",
     "capabilities": {
       "video": [
@@ -93,6 +101,11 @@ body:graphql:vars {
       "selectsAudioTrackInDirectPlay": false
     }
   }
+}
+
+script:pre-request {
+  const { v4: uuidv4 } = require("uuid");
+  bru.setVar("PLAYBACK_SESSION_ID", uuidv4());
 }
 
 script:post-response {

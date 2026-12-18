@@ -35,4 +35,7 @@ public sealed interface PlaybackSessionError extends MutationError {
 
   record StreamSessionReplacedError(@NonNull String message, @NonNull List<String> inputPath)
       implements PlaybackSessionError, InputMutationError {}
+
+  record PlaybackSessionIdInUseError(String message, List<String> inputPath)
+      implements PlaybackSessionError, InputMutationError {}
 }

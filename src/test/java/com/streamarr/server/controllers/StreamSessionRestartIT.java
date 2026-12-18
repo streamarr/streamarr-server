@@ -763,7 +763,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
             """
             mutation {
               createPlaybackSession(input: {
-                mediaFileId: "%s", options: {quality: %s}, capabilities: %s
+                playbackSessionId: "%s", mediaFileId: "%s", options: {quality: %s},
+                capabilities: %s
               }) {
                 playbackSession {
                   id
@@ -774,7 +775,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
                 userErrors { __typename }
               }
             }"""
-                .formatted(mediaFile.getId(), quality, CAPABILITIES));
+                .formatted(UUID.randomUUID(), mediaFile.getId(), quality, CAPABILITIES));
     assertThat(answer.read("$.data.createPlaybackSession.userErrors", List.class)).isEmpty();
     var session = "$.data.createPlaybackSession.playbackSession";
     var streamSession = session + ".currentFormatAttempt.streamSession";

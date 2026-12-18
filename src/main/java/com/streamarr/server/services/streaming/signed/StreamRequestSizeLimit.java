@@ -14,7 +14,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class StreamRequestSizeLimit implements StreamUrlLimit {
   // Beside the stream session ID and signed decisions, a stream request's path, resource name,
-  // playback token, request line and a browser's headers and cookies take at most this much.
+  // ps, playback token, request line and a browser's headers and cookies take at most this much.
   private static final long REQUEST_ALLOWANCE_BYTES = 3_072;
 
   @NonNull private final SignedDecisionsService signedDecisions;

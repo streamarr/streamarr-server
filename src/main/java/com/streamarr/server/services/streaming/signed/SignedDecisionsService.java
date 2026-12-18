@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.TokenSigningKeys;
+import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.Rejected;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.UnknownFormatVersion;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.Verified;
@@ -27,7 +28,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import lombok.NonNull;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -97,15 +97,10 @@ public class SignedDecisionsService {
     return sign(StreamSessionDecisions.longestInItsPlace(session, properties)).length();
   }
 
-  /**
-   * Verifies the signed decisions of a stream URL whose path names the stream session and whose
-   * playback token has this identity.
-   */
+  /** Verifies the signed decisions of a stream URL whose playback token has this identity. */
   public SignedDecisionsVerification verify(
-      @NonNull String signedDecisions,
-      @NonNull UUID pathStreamSessionId,
-      @NonNull AuthenticatedIdentity playbackIdentity) {
-    var claims = verifiedClaims(signedDecisions);
+      @NonNull StreamRequestUrl url, @NonNull AuthenticatedIdentity playbackIdentity) {
+    var claims = verifiedClaims(url.signedDecisions());
     if (claims.isEmpty()) {
       return new Rejected();
     }
@@ -115,7 +110,8 @@ public class SignedDecisionsService {
     }
 
     return decisionsIn(claims.get())
-        .filter(decisions -> decisions.streamSessionId().equals(pathStreamSessionId))
+        .filter(decisions -> decisions.streamSessionId().equals(url.streamSessionId()))
+        .filter(decisions -> carriesItsPlaybackSession(url, decisions))
         .filter(decisions -> isSignedFor(decisions, playbackIdentity))
         .<SignedDecisionsVerification>map(Verified::new)
         .orElseGet(Rejected::new);
@@ -148,6 +144,15 @@ public class SignedDecisionsService {
     } catch (JacksonException _) {
       return Optional.empty();
     }
+  }
+
+  // The client chose the playback session ID as a canonical lowercase UUID, which is the text that
+  // UUID.toString() writes and the gateway hashes (ADR 0119).
+  private static boolean carriesItsPlaybackSession(
+      StreamRequestUrl url, SignedDecisions decisions) {
+    return url.playbackSessionId()
+        .filter(decisions.playbackSessionId().toString()::equals)
+        .isPresent();
   }
 
   private static boolean isSignedFor(

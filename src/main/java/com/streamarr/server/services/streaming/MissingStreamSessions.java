@@ -10,5 +10,5 @@ public interface MissingStreamSessions {
 
   /** Reads no signed decisions while the process holds the stream session (ADR 0119). */
   void startIfMissing(
-      UUID streamSessionId, Supplier<String> signedDecisions, AuthenticatedIdentity identity);
+      UUID streamSessionId, Supplier<StreamRequestUrl> url, AuthenticatedIdentity identity);
 }

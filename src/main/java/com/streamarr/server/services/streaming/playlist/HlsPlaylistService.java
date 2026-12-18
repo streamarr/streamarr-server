@@ -40,7 +40,7 @@ public class HlsPlaylistService {
   private static final String AUDIO_GROUP_ID = "audio";
   private static final String SUBTITLES_GROUP_ID = "subs";
   private static final String GROUP_ID_ATTRIBUTE = ",GROUP-ID=\"";
-  private static final String MEDIA_PLAYLIST_WITH_TOKEN = "/stream.m3u8?t=";
+  private static final String MEDIA_PLAYLIST_BEFORE_QUERY = "/stream.m3u8?";
   private static final int FRAME_RATE_DIGITS = 3;
 
   private static final String HEADER_TAG = "#EXTM3U\n";
@@ -55,6 +55,7 @@ public class HlsPlaylistService {
   private final StreamingProperties properties;
 
   public String generateMultivariantPlaylist(StreamSession session, String token) {
+    var query = StreamUrlQuery.of(session, token);
     var audio = session.getTranscodeDecision().defaultTrackAudio();
     var hasAudio = audio.mode() != AudioMode.NONE;
     var renditions = countedRenditions(session);
@@ -67,9 +68,9 @@ public class HlsPlaylistService {
 
     appendStart(sb, session);
     if (hasAudio) {
-      appendAudioRenditions(sb, session, token);
+      appendAudioRenditions(sb, session, query);
     }
-    appendSubtitleRenditions(sb, session.getSubtitles().renditions(), token);
+    appendSubtitleRenditions(sb, session.getSubtitles().renditions(), query);
 
     // Only a copy runs without a ladder. It keeps the source's video bitrate, the displayed source
     // dimensions and, when it is known, the source's frame rate.
@@ -85,7 +86,7 @@ public class HlsPlaylistService {
       appendSubtitleGroupReference(sb, session);
       appendClosedCaptions(sb, session);
       sb.append("\n");
-      sb.append("stream.m3u8?t=").append(token).append("\n");
+      sb.append("stream.m3u8?").append(query).append("\n");
       return sb.toString();
     }
 
@@ -105,7 +106,7 @@ public class HlsPlaylistService {
       appendSubtitleGroupReference(sb, session);
       appendClosedCaptions(sb, session);
       sb.append("\n");
-      sb.append(variant.label()).append(MEDIA_PLAYLIST_WITH_TOKEN).append(token).append("\n");
+      sb.append(variant.label()).append(MEDIA_PLAYLIST_BEFORE_QUERY).append(query).append("\n");
     }
 
     return sb.toString();
@@ -259,13 +260,13 @@ public class HlsPlaylistService {
         .allMatch(variant -> isKeyframeVerified(session, variant.label()));
   }
 
-  private void appendAudioRenditions(StringBuilder sb, StreamSession session, String token) {
+  private void appendAudioRenditions(StringBuilder sb, StreamSession session, String query) {
     var decision = session.getTranscodeDecision();
     switch (decision.audioDelivery()) {
       case SessionAudioDelivery.Multiplexed _ -> appendMultiplexedAudioRendition(sb, session);
       case SessionAudioDelivery.Renditions renditions ->
           AudioRenditionTags.of(session, renditions)
-              .forEach(tag -> appendAudioRenditionTag(sb, tag, token));
+              .forEach(tag -> appendAudioRenditionTag(sb, tag, query));
     }
   }
 
@@ -293,7 +294,7 @@ public class HlsPlaylistService {
   }
 
   private static void appendAudioRenditionTag(
-      StringBuilder sb, AudioRenditionTag tag, String token) {
+      StringBuilder sb, AudioRenditionTag tag, String query) {
     sb.append("#EXT-X-MEDIA:");
     sb.append("TYPE=AUDIO");
     sb.append(GROUP_ID_ATTRIBUTE).append(AUDIO_GROUP_ID).append("\"");
@@ -308,23 +309,23 @@ public class HlsPlaylistService {
     sb.append(",CHANNELS=\"").append(tag.channels()).append("\"");
     sb.append(",URI=\"audio/")
         .append(tag.streamIndex())
-        .append(MEDIA_PLAYLIST_WITH_TOKEN)
-        .append(token)
+        .append(MEDIA_PLAYLIST_BEFORE_QUERY)
+        .append(query)
         .append("\"");
     sb.append("\n");
   }
 
   private static void appendSubtitleRenditions(
-      StringBuilder sb, List<SubtitleRendition> renditions, String token) {
+      StringBuilder sb, List<SubtitleRendition> renditions, String query) {
     for (var rendition : renditions) {
-      appendSubtitleRendition(sb, rendition, token);
+      appendSubtitleRendition(sb, rendition, query);
     }
   }
 
   // No rendition carries DEFAULT=YES, which RFC 8216 allows only with AUTOSELECT=YES; a client
   // finds the starting rendition by the stream session's name and language.
   private static void appendSubtitleRendition(
-      StringBuilder sb, SubtitleRendition rendition, String token) {
+      StringBuilder sb, SubtitleRendition rendition, String query) {
     sb.append("#EXT-X-MEDIA:TYPE=SUBTITLES");
     sb.append(GROUP_ID_ATTRIBUTE).append(SUBTITLES_GROUP_ID).append("\"");
     sb.append(",NAME=\"").append(rendition.name().name()).append("\"");
@@ -339,8 +340,8 @@ public class HlsPlaylistService {
     appendCharacteristics(sb, rendition.name().characteristics());
     sb.append(",URI=\"subtitles/")
         .append(rendition.trackNumber())
-        .append(MEDIA_PLAYLIST_WITH_TOKEN)
-        .append(token)
+        .append(MEDIA_PLAYLIST_BEFORE_QUERY)
+        .append(query)
         .append("\"");
     sb.append("\n");
   }
@@ -491,7 +492,11 @@ public class HlsPlaylistService {
         .append("\n");
     sb.append("#EXT-X-MEDIA-SEQUENCE:0\n");
     sb.append("#EXT-X-PLAYLIST-TYPE:VOD\n");
-    appendExtinfSegments(sb, extinfDurations, token, HlsPlaylistService::subtitleSegmentName);
+    appendExtinfSegments(
+        sb,
+        extinfDurations,
+        StreamUrlQuery.of(session, token),
+        HlsPlaylistService::subtitleSegmentName);
     sb.append("#EXT-X-ENDLIST\n");
 
     return sb.toString();
@@ -506,11 +511,11 @@ public class HlsPlaylistService {
   private static void appendExtinfSegments(
       StringBuilder sb,
       List<BigDecimal> extinfDurations,
-      String token,
+      String query,
       IntFunction<String> segmentNames) {
     for (int i = 0; i < extinfDurations.size(); i++) {
       sb.append("#EXTINF:").append(extinfDurations.get(i).toPlainString()).append(",\n");
-      sb.append(segmentNames.apply(i)).append("?t=").append(token).append("\n");
+      sb.append(segmentNames.apply(i)).append("?").append(query).append("\n");
     }
   }
 
@@ -550,6 +555,7 @@ public class HlsPlaylistService {
   }
 
   private void appendMediaPlaylistBody(StringBuilder sb, StreamSession session, String token) {
+    var query = StreamUrlQuery.of(session, token);
     var timeline = MediaSegmentTimelines.of(session, properties);
     var extinfDurations = ExtinfDurations.of(timeline);
 
@@ -560,11 +566,11 @@ public class HlsPlaylistService {
     sb.append("#EXT-X-PLAYLIST-TYPE:VOD\n");
     sb.append("#EXT-X-MAP:URI=\"")
         .append(SegmentNames.INITIALIZATION_SEGMENT_NAME)
-        .append("?t=")
-        .append(token)
+        .append("?")
+        .append(query)
         .append("\"\n");
 
-    appendExtinfSegments(sb, extinfDurations, token, SegmentNames::mediaSegmentName);
+    appendExtinfSegments(sb, extinfDurations, query, SegmentNames::mediaSegmentName);
 
     sb.append("#EXT-X-ENDLIST\n");
   }
