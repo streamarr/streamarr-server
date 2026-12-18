@@ -28,7 +28,6 @@ import com.streamarr.server.properties.LibraryScanProperties;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.SeriesService;
-import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.concurrency.Sleeper;
 import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -146,8 +145,7 @@ class FileEventProcessorTest {
             new ExternalIdVideoFileMetadataParser(),
             new MovieMetadataProviderResolver(List.of(tmdbProvider)),
             movieService,
-            mediaFileRepository,
-            new MutexFactoryProvider());
+            mediaFileRepository);
 
     var seriesFileProcessor = mock(SeriesFileProcessor.class);
     var seriesService = mock(SeriesService.class);
@@ -174,7 +172,6 @@ class FileEventProcessorTest {
                     .fileSystem(fileSystem)
                     .fileDiscoveryRuns(fileDiscoveryRuns)
                     .skippedFileRepository(new FakeSkippedFileRepository())
-                    .mutexFactoryProvider(new MutexFactoryProvider())
                     .build())
             .libraryRepository(libraryRepository)
             .libraryMetadataRepository(new FakeLibraryMetadataRepository())

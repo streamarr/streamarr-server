@@ -1,0 +1,420 @@
+package com.streamarr.server.services.library;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.streamarr.server.support.HeldResponses.held;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.github.tomakehurst.wiremock.client.MappingBuilder;
+import com.streamarr.server.domain.ExternalAgentStrategy;
+import com.streamarr.server.domain.ExternalIdentifier;
+import com.streamarr.server.domain.ExternalSourceType;
+import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.LibraryBackend;
+import com.streamarr.server.domain.LibraryStatus;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.MediaType;
+import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.domain.media.Season;
+import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.media.EpisodeRepository;
+import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.repositories.media.MovieRepository;
+import com.streamarr.server.repositories.media.SeasonRepository;
+import com.streamarr.server.repositories.media.SeriesRepository;
+import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.LibraryOperationDriver;
+import com.streamarr.server.support.PostgresLockTestSupport;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+@Isolated
+@Tag("IntegrationTest")
+@DisplayName("Library Write Conflict Integration Tests")
+class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
+
+  private static final Duration BOUND = Duration.ofSeconds(20);
+
+  private static final TmdbMovie INCEPTION = new TmdbMovie("27205", "Inception", "2010-07-16");
+  private static final TmdbMovie INTERSTELLAR =
+      new TmdbMovie("157336", "Interstellar", "2014-11-05");
+
+  @Autowired private LibraryManagementService libraryManagementService;
+  @Autowired private LibraryOperationDriver libraryOperationDriver;
+  @Autowired private LibraryRepository libraryRepository;
+  @Autowired private MediaFileRepository mediaFileRepository;
+  @Autowired private MovieRepository movieRepository;
+  @Autowired private SeriesRepository seriesRepository;
+  @Autowired private SeasonRepository seasonRepository;
+  @Autowired private EpisodeRepository episodeRepository;
+  @Autowired private JdbcTemplate jdbcTemplate;
+  @Autowired private DataSource dataSource;
+
+  @TempDir Path tempDir;
+
+  @BeforeEach
+  void cleanupDatabase() {
+    wireMock.resetAll();
+    jdbcTemplate.update("DELETE FROM primary_artwork_scheduled_tasks");
+    mediaFileRepository.deleteAll();
+    episodeRepository.deleteAll();
+    seasonRepository.deleteAll();
+    seriesRepository.deleteAll();
+    movieRepository.deleteAll();
+    libraryRepository.deleteAll();
+  }
+
+  @Test
+  @DisplayName(
+      "Should store one media file without failing either writer when two writers store the same"
+          + " path at once")
+  void shouldStoreOneMediaFileWithoutFailingEitherWriterWhenTwoWritersStoreTheSamePathAtOnce()
+      throws Exception {
+    var library = createLibrary(MediaType.MOVIE);
+    var file = createFile("Inception (2010)/Inception (2010).mkv");
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/movie"))
+            .willReturn(
+                okJson(
+                    """
+                    {"page": 1, "results": [], "total_results": 0, "total_pages": 0}
+                    """)));
+
+    try (var inserts = new HeldInserts("media_file")) {
+      discoverAtOnce(library, List.of(file, file), inserts::releaseOnceBothWait);
+    }
+
+    assertThat(mediaFileRepository.findByLibraryId(library.getId()))
+        .singleElement()
+        .extracting(MediaFile::getFilepathUri)
+        .isEqualTo(FilepathCodec.encode(file));
+  }
+
+  @Test
+  @DisplayName(
+      "Should create one movie holding both files when two writers match versions of the same"
+          + " movie at once")
+  void shouldCreateOneMovieHoldingBothFilesWhenTwoWritersMatchVersionsOfTheSameMovieAtOnce()
+      throws Exception {
+    var library = createLibrary(MediaType.MOVIE);
+    var first = createFile("Inception (2010)/Inception (2010).mkv");
+    var second = createFile("Inception (2010) 4K/Inception (2010).mkv");
+    wireMock.stubFor(INCEPTION.search());
+    wireMock.stubFor(held(INCEPTION.metadata()));
+
+    discoverAtOnce(library, List.of(first, second), this::releaseBothHeldResponses);
+
+    var movies = movieRepository.findByLibrary_Id(library.getId());
+    assertThat(movies).hasSize(1);
+    assertThat(matchedItemIds(library)).containsOnly(movies.getFirst().getId()).hasSize(2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should create one series when two writers match episodes of the same series at once")
+  void shouldCreateOneSeriesWhenTwoWritersMatchEpisodesOfTheSameSeriesAtOnce() throws Exception {
+    var library = createLibrary(MediaType.SERIES);
+    var first = createFile("Breaking Bad/Season 01/breaking.bad.s01e01.mkv");
+    var second = createFile("Breaking Bad/Season 02/breaking.bad.s02e01.mkv");
+    stubSeriesSearch();
+    wireMock.stubFor(held(seriesMetadata()));
+    wireMock.stubFor(seasonDetails(1));
+    wireMock.stubFor(seasonDetails(2));
+
+    discoverAtOnce(library, List.of(first, second), this::releaseBothHeldResponses);
+
+    var series = onlySeriesIn(library);
+    assertThat(matchedItemIds(library))
+        .containsExactlyInAnyOrder(episodeIdOf(series, 1, 1), episodeIdOf(series, 2, 1));
+  }
+
+  @Test
+  @DisplayName(
+      "Should create one season when two writers match episodes of the same season at once")
+  void shouldCreateOneSeasonWhenTwoWritersMatchEpisodesOfTheSameSeasonAtOnce() throws Exception {
+    var library = createLibrary(MediaType.SERIES);
+    stubSeriesSearch();
+    wireMock.stubFor(seriesMetadata());
+    wireMock.stubFor(seasonDetails(2));
+    wireMock.stubFor(held(seasonDetails(1)));
+    var storedFirst = createFile("Breaking Bad/Season 02/breaking.bad.s02e01.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), storedFirst);
+    var first = createFile("Breaking Bad/Season 01/breaking.bad.s01e01.mkv");
+    var second = createFile("Breaking Bad/Season 01/breaking.bad.s01e02.mkv");
+
+    discoverAtOnce(library, List.of(first, second), this::releaseBothHeldResponses);
+
+    var series = onlySeriesIn(library);
+    assertThat(seasonRepository.findBySeriesIdOrderBySeasonNumber(series.getId()))
+        .extracting(Season::getSeasonNumber)
+        .containsExactly(1, 2);
+    assertThat(matchedItemIds(library))
+        .containsExactlyInAnyOrder(
+            episodeIdOf(series, 1, 1), episodeIdOf(series, 1, 2), episodeIdOf(series, 2, 1));
+  }
+
+  @Test
+  @DisplayName(
+      "Should create one episode when two writers match versions of an episode the provider does"
+          + " not list at once")
+  void shouldCreateOneEpisodeWhenTwoWritersMatchVersionsOfAnEpisodeTheProviderDoesNotListAtOnce()
+      throws Exception {
+    var library = createLibrary(MediaType.SERIES);
+    stubSeriesSearch();
+    wireMock.stubFor(seriesMetadata());
+    wireMock.stubFor(seasonDetails(1));
+    var storedFirst = createFile("Breaking Bad/Season 01/breaking.bad.s01e01.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), storedFirst);
+    var first = createFile("Breaking Bad/Season 01/breaking.bad.s01e99.mkv");
+    var second = createFile("Breaking Bad/Season 01/breaking.bad.s01e99.1080p.mkv");
+
+    try (var inserts = new HeldInserts("base_collectable")) {
+      discoverAtOnce(library, List.of(first, second), inserts::releaseOnceBothWait);
+    }
+
+    var series = onlySeriesIn(library);
+    var unlisted = episodeIdOf(series, 1, 99);
+    assertThat(matchedItemIds(library))
+        .containsExactlyInAnyOrder(episodeIdOf(series, 1, 1), unlisted, unlisted);
+  }
+
+  @Test
+  @DisplayName(
+      "Should use the movie another server instance stored and finish the scan healthy when both"
+          + " create the same movie")
+  void shouldUseTheMovieAnotherServerInstanceStoredAndFinishTheScanHealthyWhenBothCreateIt()
+      throws Exception {
+    var library = createLibrary(MediaType.MOVIE);
+    var inceptionFile = createFile("Inception (2010)/Inception (2010).mkv");
+    createFile("Interstellar (2014)/Interstellar (2014).mkv");
+    wireMock.stubFor(INCEPTION.search());
+    wireMock.stubFor(held(INCEPTION.metadata()));
+    wireMock.stubFor(INTERSTELLAR.search());
+    wireMock.stubFor(INTERSTELLAR.metadata());
+    startProbeScheduler();
+
+    Movie storedByAnotherInstance;
+    try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
+      heldResponses.awaitHeldResponses(1, BOUND);
+      storedByAnotherInstance = storeMovie(library, INCEPTION);
+      heldResponses.release();
+      scan.await(BOUND);
+    }
+
+    assertThat(libraryRepository.findById(library.getId()).orElseThrow().getStatus())
+        .isEqualTo(LibraryStatus.HEALTHY);
+    assertThat(movieRepository.findByLibrary_Id(library.getId()))
+        .extracting(Movie::getTitle)
+        .containsExactlyInAnyOrder("Inception", "Interstellar");
+    assertThat(matchedItemIds(library)).hasSize(2);
+    assertThat(mediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(inceptionFile)))
+        .get()
+        .extracting(MediaFile::getMediaId)
+        .isEqualTo(storedByAnotherInstance.getId());
+  }
+
+  // --- Helpers ---
+
+  // Each writer is a file discovery on its own thread, so neither waits for the other. Either
+  // writer's failure fails the test.
+  private void discoverAtOnce(Library library, List<Path> files, BoundedTask.Action whileRunning)
+      throws Exception {
+    try (var first = discover(library, files.getFirst());
+        var second = discover(library, files.getLast())) {
+      whileRunning.run();
+      first.await(BOUND);
+      second.await(BOUND);
+    }
+  }
+
+  private BoundedTask<Void> discover(Library library, Path file) {
+    return BoundedTask.start(
+        () -> libraryManagementService.processDiscoveredFile(library.getId(), file));
+  }
+
+  private void releaseBothHeldResponses() throws InterruptedException {
+    heldResponses.awaitHeldResponses(2, BOUND);
+    heldResponses.release();
+  }
+
+  private Movie storeMovie(Library library, TmdbMovie movie) {
+    return movieRepository.saveAndFlush(
+        Movie.builder()
+            .title(movie.title())
+            .library(library)
+            .externalIds(
+                Set.of(
+                    ExternalIdentifier.builder()
+                        .externalSourceType(ExternalSourceType.TMDB)
+                        .externalId(movie.tmdbId())
+                        .build()))
+            .build());
+  }
+
+  private List<UUID> matchedItemIds(Library library) {
+    var files = mediaFileRepository.findByLibraryId(library.getId());
+    assertThat(files).extracting(MediaFile::getStatus).containsOnly(MediaFileStatus.MATCHED);
+    return files.stream().map(MediaFile::getMediaId).toList();
+  }
+
+  private Series onlySeriesIn(Library library) {
+    var series = seriesRepository.findByLibrary_Id(library.getId());
+    assertThat(series).hasSize(1);
+    return series.getFirst();
+  }
+
+  private UUID episodeIdOf(Series series, int seasonNumber, int episodeNumber) {
+    var season =
+        seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), seasonNumber).orElseThrow();
+    return episodeRepository
+        .findBySeasonIdAndEpisodeNumber(season.getId(), episodeNumber)
+        .orElseThrow()
+        .getId();
+  }
+
+  private Library createLibrary(MediaType type) {
+    return libraryRepository.saveAndFlush(
+        Library.builder()
+            .name("Library Write Conflicts")
+            .backend(LibraryBackend.LOCAL)
+            .status(LibraryStatus.HEALTHY)
+            .filepathUri(FilepathCodec.encode(tempDir))
+            .externalAgentStrategy(ExternalAgentStrategy.TMDB)
+            .type(type)
+            .build());
+  }
+
+  private Path createFile(String relativePath) throws IOException {
+    var file = tempDir.resolve(relativePath);
+    Files.createDirectories(file.getParent());
+    return Files.createFile(file);
+  }
+
+  private void stubSeriesSearch() {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/tv"))
+            .withQueryParam("query", equalTo("Breaking Bad"))
+            .willReturn(
+                okJson(
+                    """
+                    {"page": 1, "total_results": 1, "total_pages": 1, "results": [{"id": 1396,
+                      "name": "Breaking Bad", "original_name": "Breaking Bad",
+                      "first_air_date": "2008-01-20", "popularity": 100.0}]}
+                    """)));
+  }
+
+  private static MappingBuilder seriesMetadata() {
+    return get(urlPathEqualTo("/tv/1396"))
+        .willReturn(
+            okJson(
+                """
+                {"id": 1396, "name": "Breaking Bad", "original_name": "Breaking Bad",
+                  "first_air_date": "2008-01-20", "overview": "A teacher turns to crime.",
+                  "episode_run_time": [], "genres": [], "production_companies": [],
+                  "credits": {"id": 1396, "cast": [], "crew": []},
+                  "content_ratings": {"results": []}, "external_ids": {}}
+                """));
+  }
+
+  private static MappingBuilder seasonDetails(int seasonNumber) {
+    return get(urlPathEqualTo("/tv/1396/season/" + seasonNumber))
+        .willReturn(
+            okJson(
+                """
+                {"id": %1$d, "name": "Season %1$d", "season_number": %1$d, "episodes": [
+                  {"id": %1$d01, "episode_number": 1, "season_number": %1$d, "name": "One"},
+                  {"id": %1$d02, "episode_number": 2, "season_number": %1$d, "name": "Two"}]}
+                """
+                    .formatted(seasonNumber)));
+  }
+
+  private record TmdbMovie(String tmdbId, String title, String releaseDate) {
+
+    MappingBuilder search() {
+      return get(urlPathEqualTo("/search/movie"))
+          .withQueryParam("query", equalTo(title))
+          .willReturn(
+              okJson(
+                  """
+                  {"page": 1, "total_results": 1, "total_pages": 1, "results": [{"id": %s,
+                    "title": "%s", "original_title": "%s", "release_date": "%s",
+                    "popularity": 100.0}]}
+                  """
+                      .formatted(tmdbId, title, title, releaseDate)));
+    }
+
+    MappingBuilder metadata() {
+      return get(urlPathEqualTo("/movie/" + tmdbId))
+          .willReturn(
+              okJson(
+                  """
+                  {"id": %s, "title": "%s", "original_title": "%s", "release_date": "%s",
+                    "overview": "", "runtime": 148, "genres": [], "production_companies": [],
+                    "credits": {"id": %s, "cast": [], "crew": []}, "release_dates": {"results": []}}
+                  """
+                      .formatted(tmdbId, title, title, releaseDate, tmdbId)));
+    }
+  }
+
+  // Holds back every insert into the table until released, so that both writers reach their
+  // insert before either one stores its row.
+  private final class HeldInserts implements AutoCloseable {
+
+    private final String table;
+    private final Connection connection;
+    private final int holder;
+
+    private HeldInserts(String table) throws SQLException {
+      this.table = table;
+      connection = dataSource.getConnection();
+      connection.setAutoCommit(false);
+      try (var statement = connection.createStatement()) {
+        statement.execute("LOCK TABLE " + table + " IN SHARE MODE");
+      }
+
+      holder = PostgresLockTestSupport.backendPid(connection);
+    }
+
+    private void releaseOnceBothWait() throws SQLException {
+      await()
+          .atMost(BOUND)
+          .until(
+              () ->
+                  PostgresLockTestSupport.waitersBehind(
+                          jdbcTemplate, holder, "%insert into%" + table + "%")
+                      == 2);
+      connection.rollback();
+    }
+
+    @Override
+    public void close() throws SQLException {
+      try {
+        connection.rollback();
+      } finally {
+        connection.close();
+      }
+    }
+  }
+}

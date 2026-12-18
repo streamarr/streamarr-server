@@ -228,7 +228,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("Should return empty when series not found by TMDB ID")
     void shouldReturnEmptyWhenSeriesNotFoundByTmdbId() {
-      saveSeriesWithTmdbId(savedLibrary, "different-tmdb-id");
+      saveSeriesWithTmdbId(savedLibrary, "different-tmdb-" + UUID.randomUUID());
 
       var result = seriesService.findInLibraryByTmdbId(savedLibrary.getId(), "99999");
 
@@ -239,7 +239,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
     @DisplayName("Should find series by TMDB ID when series exists")
     void shouldFindSeriesByTmdbIdWhenSeriesExists() {
       var tmdbId = "find-tmdb-" + UUID.randomUUID();
-      saveSeriesWithTmdbId(savedLibrary, "different-tmdb-id");
+      saveSeriesWithTmdbId(savedLibrary, "different-tmdb-" + UUID.randomUUID());
       var expected =
           seriesRepository.saveAndFlush(
               Series.builder()

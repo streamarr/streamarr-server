@@ -12,8 +12,6 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.artwork.ArtworkRunWaiter;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.concurrency.AdmittedTaskReport;
-import com.streamarr.server.services.concurrency.MutexFactory;
-import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.filepath.FilepathSoftLinks;
 import com.streamarr.server.services.validation.IgnoredFileValidator;
@@ -54,7 +52,6 @@ public class LibraryFileWalk {
   private final LibraryOperationAdmissions libraryOperationAdmissions;
   private final ArtworkRunWaiter artworkRunWaiter;
   private final SkippedFileRepository skippedFileRepository;
-  private final MutexFactory<String> mutexFactory;
 
   @Builder
   public LibraryFileWalk(
@@ -67,8 +64,7 @@ public class LibraryFileWalk {
       FileDiscoveryRuns fileDiscoveryRuns,
       LibraryOperationAdmissions libraryOperationAdmissions,
       ArtworkRunWaiter artworkRunWaiter,
-      SkippedFileRepository skippedFileRepository,
-      MutexFactoryProvider mutexFactoryProvider) {
+      SkippedFileRepository skippedFileRepository) {
     this.ignoredFileValidator = ignoredFileValidator;
     this.videoExtensionValidator = videoExtensionValidator;
     this.movieFileProcessor = movieFileProcessor;
@@ -79,7 +75,6 @@ public class LibraryFileWalk {
     this.libraryOperationAdmissions = libraryOperationAdmissions;
     this.artworkRunWaiter = artworkRunWaiter;
     this.skippedFileRepository = skippedFileRepository;
-    this.mutexFactory = mutexFactoryProvider.getMutexFactory();
   }
 
   /**
@@ -326,35 +321,26 @@ public class LibraryFileWalk {
   // holds. The result is empty for such a file.
   private Optional<MediaFile> findOrCreateLibraryMediaFile(Library library, Path path) {
     var absoluteFilepath = FilepathCodec.encode(path);
-    var filepathMutex = mutexFactory.getMutex(absoluteFilepath);
+    var mediaFile =
+        mediaFileRepository
+            .findFirstByFilepathUri(absoluteFilepath)
+            .orElseGet(() -> storeNewMediaFile(library, path, absoluteFilepath));
 
-    filepathMutex.lock();
-    try {
-      var optionalMediaFile = mediaFileRepository.findFirstByFilepathUri(absoluteFilepath);
-
-      if (optionalMediaFile.isEmpty()) {
-        return Optional.of(createNewMediaFile(library, path, absoluteFilepath));
-      }
-
-      var mediaFile = optionalMediaFile.orElseThrow();
-      if (!library.getId().equals(mediaFile.getLibraryId())) {
-        return Optional.empty();
-      }
-
-      var filename = FilepathCodec.filenameOf(absoluteFilepath);
-      if (!filename.equals(mediaFile.getFilename())) {
-        mediaFile.setFilename(filename);
-        mediaFileRepository.save(mediaFile);
-      }
-
-      log.info("MediaFile id: '{}' already exists, not adding again.", mediaFile.getId());
-      return Optional.of(mediaFile);
-    } finally {
-      filepathMutex.unlock();
+    if (!library.getId().equals(mediaFile.getLibraryId())) {
+      return Optional.empty();
     }
+
+    var filename = FilepathCodec.filenameOf(absoluteFilepath);
+    if (!filename.equals(mediaFile.getFilename())) {
+      mediaFile.setFilename(filename);
+      mediaFileRepository.save(mediaFile);
+    }
+
+    return Optional.of(mediaFile);
   }
 
-  private MediaFile createNewMediaFile(Library library, Path path, String absoluteFilepath) {
+  // Another server instance can store the same path first. Every writer then uses the stored file.
+  private MediaFile storeNewMediaFile(Library library, Path path, String absoluteFilepath) {
     long fileSize = 0;
 
     try {
@@ -363,7 +349,7 @@ public class LibraryFileWalk {
       log.error("Could not get filesize at path: {} media might be corrupt.", absoluteFilepath, ex);
     }
 
-    return mediaFileRepository.save(
+    mediaFileRepository.insertIfAbsent(
         MediaFile.builder()
             .status(MediaFileStatus.UNMATCHED)
             .filename(FilepathCodec.filenameOf(absoluteFilepath))
@@ -371,6 +357,7 @@ public class LibraryFileWalk {
             .size(fileSize)
             .libraryId(library.getId())
             .build());
+    return mediaFileRepository.findFirstByFilepathUri(absoluteFilepath).orElseThrow();
   }
 
   private boolean isAlreadyMatched(MediaFile file) {

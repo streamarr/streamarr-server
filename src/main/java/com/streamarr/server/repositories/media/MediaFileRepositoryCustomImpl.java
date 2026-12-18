@@ -3,6 +3,7 @@ package com.streamarr.server.repositories.media;
 import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 
 import com.streamarr.server.domain.media.MatchingFailure;
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.jooq.generated.enums.ItemResultFailureReason;
 import com.streamarr.server.repositories.JooqQueryHelper;
@@ -25,6 +26,20 @@ public class MediaFileRepositoryCustomImpl implements MediaFileRepositoryCustom 
 
   private final DSLContext dsl;
   private final EntityManager entityManager;
+
+  @Override
+  @Transactional
+  public void insertIfAbsent(MediaFile mediaFile) {
+    dsl.insertInto(MEDIA_FILE)
+        .set(MEDIA_FILE.STATUS, toJooq(mediaFile.getStatus()))
+        .set(MEDIA_FILE.FILENAME, mediaFile.getFilename())
+        .set(MEDIA_FILE.FILEPATH_URI, mediaFile.getFilepathUri())
+        .set(MEDIA_FILE.SIZE, mediaFile.getSize())
+        .set(MEDIA_FILE.LIBRARY_ID, mediaFile.getLibraryId())
+        .onConflict(MEDIA_FILE.FILEPATH_URI)
+        .doNothing()
+        .execute();
+  }
 
   @Override
   public List<UUID> findMediaFileIdsByMediaIds(Collection<UUID> mediaIds) {

@@ -26,7 +26,6 @@ import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.FileDiscoveryRunsFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.services.SeriesService;
-import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.events.library.CollectablesChangedEvent;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
@@ -79,54 +78,7 @@ class SeriesFileProcessorTest {
           fakeMediaFileRepository,
           fakeSeasonRepository,
           fakeEpisodeRepository,
-          new MutexFactoryProvider(),
           _ -> {});
-
-  @Test
-  @DisplayName("Should restore interrupt flag when enrichment throws InterruptedException")
-  void shouldRestoreInterruptFlagWhenEnrichmentThrowsInterruptedException() {
-    var library = LibraryFixtureCreator.buildFakeSeriesLibrary();
-
-    var mediaFile =
-        fakeMediaFileRepository.save(
-            MediaFile.builder()
-                .libraryId(library.getId())
-                .filepathUri("file:///library/Breaking%20Bad/Season%2001/Breaking.Bad.S01E01.mkv")
-                .filename("Breaking.Bad.S01E01.mkv")
-                .status(MediaFileStatus.UNMATCHED)
-                .build());
-
-    when(seriesMetadataProvider.getAgentStrategy()).thenReturn(ExternalAgentStrategy.TMDB);
-
-    when(seriesMetadataProvider.search(any(VideoFileParserResult.class)))
-        .thenReturn(
-            new Found(
-                RemoteSearchResult.builder()
-                    .title("Breaking Bad")
-                    .externalId("1396")
-                    .externalSourceType(ExternalSourceType.TMDB)
-                    .build()));
-
-    when(seriesService.findInLibraryByTmdbId(eq(library.getId()), anyString()))
-        .thenReturn(Optional.empty());
-
-    when(seriesMetadataProvider.getMetadata(any(RemoteSearchResult.class), any(Library.class)))
-        .thenAnswer(
-            invocation -> {
-              throw new InterruptedException("simulated interrupt during metadata fetch");
-            });
-
-    try {
-      seriesFileProcessor.process(discoveryOf(library), mediaFile);
-
-      assertThat(Thread.currentThread().isInterrupted())
-          .as("Interrupt flag should be restored after InterruptedException is caught")
-          .isTrue();
-    } finally {
-      // Clear the interrupt flag so it doesn't affect other tests
-      Thread.interrupted();
-    }
-  }
 
   @Test
   @DisplayName("Should mark ENRICHMENT_FAILED when series metadata fetch fails")
@@ -471,7 +423,6 @@ class SeriesFileProcessorTest {
             files,
             fakeSeasonRepository,
             fakeEpisodeRepository,
-            new MutexFactoryProvider(),
             events::add);
 
     processor.process(discoveryOf(library), file);

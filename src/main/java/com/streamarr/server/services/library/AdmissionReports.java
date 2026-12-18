@@ -17,7 +17,7 @@ final class AdmissionReports {
   static AdmittedTaskReport forMatching(MatchingOutcome outcome) {
     return switch (outcome) {
       case MatchingOutcome.Matched _ -> AdmittedTaskReport.LATENCY;
-      case MatchingOutcome.Skipped _, MatchingOutcome.Interrupted _ -> AdmittedTaskReport.IGNORED;
+      case MatchingOutcome.Skipped _ -> AdmittedTaskReport.IGNORED;
       case MatchingOutcome.NotMatched(var failure) -> forMatchingFailure(failure);
     };
   }

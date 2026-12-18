@@ -20,7 +20,4 @@ public sealed interface MatchingOutcome {
 
   /** Another library holds the file, so this library leaves the file to that library. */
   record SkippedAsAnotherLibrarysFile() implements Skipped {}
-
-  /** Matching was interrupted, and the file keeps its earlier status. */
-  record Interrupted() implements MatchingOutcome {}
 }

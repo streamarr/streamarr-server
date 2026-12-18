@@ -24,6 +24,13 @@ public class FakeMediaFileRepository extends FakeJpaRepository<MediaFile>
   }
 
   @Override
+  public synchronized void insertIfAbsent(MediaFile mediaFile) {
+    if (findFirstByFilepathUri(mediaFile.getFilepathUri()).isEmpty()) {
+      save(mediaFile);
+    }
+  }
+
+  @Override
   public Optional<MediaFile> findFirstByFilepathUri(String filepathUri) {
     return database.values().stream()
         .filter(file -> filepathUri.equals(file.getFilepathUri()))

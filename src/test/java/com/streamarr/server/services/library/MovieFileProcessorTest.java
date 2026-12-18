@@ -29,7 +29,6 @@ import com.streamarr.server.fixtures.MetadataFixture;
 import com.streamarr.server.repositories.PersonRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
-import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
 import com.streamarr.server.services.metadata.MetadataProvider;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
@@ -68,49 +67,6 @@ class MovieFileProcessorTest {
   private final ArtworkRequestService artworkRequestService = artwork.artworkRequestService();
   private final MovieFileProcessor movieFileProcessor =
       movieFileProcessorSavingPeopleIn(new FakePersonRepository());
-
-  @Test
-  @DisplayName("Should restore interrupt flag when enrichment throws InterruptedException")
-  void shouldRestoreInterruptFlagWhenEnrichmentThrowsInterruptedException() {
-    var library = LibraryFixtureCreator.buildFakeLibrary();
-
-    var mediaFile =
-        fakeMediaFileRepository.save(
-            MediaFile.builder()
-                .libraryId(library.getId())
-                .filepathUri("file:///library/About%20Time/About%20Time%20(2013).mkv")
-                .filename("About Time (2013).mkv")
-                .status(MediaFileStatus.UNMATCHED)
-                .build());
-
-    when(tmdbMovieProvider.getAgentStrategy()).thenReturn(ExternalAgentStrategy.TMDB);
-
-    when(tmdbMovieProvider.search(any(VideoFileParserResult.class)))
-        .thenReturn(
-            new Found(
-                RemoteSearchResult.builder()
-                    .title("About Time")
-                    .externalId("123")
-                    .externalSourceType(ExternalSourceType.TMDB)
-                    .build()));
-
-    when(tmdbMovieProvider.getMetadata(any(RemoteSearchResult.class), any(Library.class)))
-        .thenAnswer(
-            invocation -> {
-              throw new InterruptedException("simulated interrupt during metadata fetch");
-            });
-
-    try {
-      movieFileProcessor.process(discoveryOf(library), mediaFile);
-
-      assertThat(Thread.currentThread().isInterrupted())
-          .as("Interrupt flag should be restored after InterruptedException is caught")
-          .isTrue();
-    } finally {
-      // Clear the interrupt flag so it doesn't affect other tests
-      Thread.interrupted();
-    }
-  }
 
   @Test
   @DisplayName("Should return a parsing failure without searching when the filename has no title")
@@ -384,8 +340,7 @@ class MovieFileProcessorTest {
         new ExternalIdVideoFileMetadataParser(),
         movieMetadataProviderResolver,
         movieService,
-        fakeMediaFileRepository,
-        new MutexFactoryProvider());
+        fakeMediaFileRepository);
   }
 
   private static final class FailingInsertPersonRepository extends FakePersonRepository {

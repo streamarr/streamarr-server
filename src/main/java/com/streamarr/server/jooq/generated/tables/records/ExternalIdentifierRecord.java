@@ -134,6 +134,20 @@ public class ExternalIdentifierRecord extends UpdatableRecordImpl<ExternalIdenti
         return (UUID) get(7);
     }
 
+    /**
+     * Setter for <code>public.external_identifier.library_id</code>.
+     */
+    public void setLibraryId(UUID value) {
+        set(8, value);
+    }
+
+    /**
+     * Getter for <code>public.external_identifier.library_id</code>.
+     */
+    public UUID getLibraryId() {
+        return (UUID) get(8);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -157,7 +171,7 @@ public class ExternalIdentifierRecord extends UpdatableRecordImpl<ExternalIdenti
     /**
      * Create a detached, initialised ExternalIdentifierRecord
      */
-    public ExternalIdentifierRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, ExternalSourceType externalSourceType, String externalId, UUID entityId) {
+    public ExternalIdentifierRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, ExternalSourceType externalSourceType, String externalId, UUID entityId, UUID libraryId) {
         super(ExternalIdentifier.EXTERNAL_IDENTIFIER);
 
         setId(id);
@@ -168,6 +182,7 @@ public class ExternalIdentifierRecord extends UpdatableRecordImpl<ExternalIdenti
         setExternalSourceType(externalSourceType);
         setExternalId(externalId);
         setEntityId(entityId);
+        setLibraryId(libraryId);
         resetTouchedOnNotNull();
     }
 }
