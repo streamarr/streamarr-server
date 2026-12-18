@@ -114,6 +114,17 @@ class PlaybackSessionDtosTest {
   }
 
   @Test
+  @DisplayName("Should mint another playback token when the owner reads the same details again")
+  void shouldMintAnotherPlaybackTokenWhenTheOwnerReadsTheSameDetailsAgain() {
+    var details = playbackOwnedBy(viewerProfileId);
+
+    var first = tokenIdOf(dtos.of(details, viewer(), List::of));
+    var second = tokenIdOf(dtos.of(details, viewer(), List::of));
+
+    assertThat(second).isNotEqualTo(first);
+  }
+
+  @Test
   @DisplayName("Should refuse the playback session when the caller does not own its stream session")
   void shouldRefuseThePlaybackSessionWhenTheCallerDoesNotOwnItsStreamSession() {
     var someoneElses = playbackOwnedBy(UUID.randomUUID());
@@ -164,6 +175,16 @@ class PlaybackSessionDtosTest {
 
   private AuthenticatedIdentity viewer() {
     return identityFor(defaultPlaybackAuthorityBuilder().profileId(viewerProfileId).build());
+  }
+
+  private String tokenIdOf(PlaybackSessionDto dto) {
+    if (dto.currentFormatAttempt()
+            instanceof PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt ready
+        && ready.streamSession() instanceof StreamSessionDto.HlsStreamSession hls) {
+      return TokenTestSupport.decode(tokenOf(hls.streamUrl()), properties).getId();
+    }
+
+    throw new AssertionError("No ready HLS stream session in " + dto);
   }
 
   private static String tokenOf(String url) {

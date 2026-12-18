@@ -44,13 +44,15 @@ class PlaybackTokenIssuerTest {
   @Test
   @DisplayName("Should bind identity and stream session when issuing")
   void shouldBindIdentityAndStreamSessionWhenIssuing() {
-    var streamSession = sessionOwnedBy(profileId);
-    var streamSessionId = streamSession.getSessionId();
+    var streamSessionId = UUID.randomUUID();
+    var grant =
+        PlaybackTokenGrant.builder()
+            .streamSessionId(streamSessionId)
+            .ownerProfileId(profileId)
+            .validity(Duration.ofHours(24))
+            .build();
 
-    var token =
-        issuer.issue(
-            profileIdentity(),
-            playbackTokenGrantFor(streamSession).validity(Duration.ofHours(24)).build());
+    var token = issuer.issue(profileIdentity(), grant);
 
     assertThat(token.scope()).isEqualTo(TokenScope.PLAYBACK);
     var decoded = decode(token.value());
@@ -99,25 +101,6 @@ class PlaybackTokenIssuerTest {
     // asks, an unowned session must never become a token, and reads as missing.
     assertThatThrownBy(() -> issuer.issue(identity, foreignGrant))
         .isInstanceOf(SessionNotFoundException.class);
-  }
-
-  @Test
-  @DisplayName("Should open the granted stream session when the grant names no held stream session")
-  void shouldOpenTheGrantedStreamSessionWhenTheGrantNamesNoHeldStreamSession() {
-    var streamSessionId = UUID.randomUUID();
-    var grant =
-        PlaybackTokenGrant.builder()
-            .streamSessionId(streamSessionId)
-            .ownerProfileId(profileId)
-            .validity(Duration.ofMinutes(90))
-            .build();
-
-    var decoded = decode(issuer.issue(profileIdentity(), grant).value());
-
-    assertThat(decoded.getClaimAsString("stream_session_id")).isEqualTo(streamSessionId.toString());
-    assertThat(decoded.getClaimAsString(TokenClaims.PROFILE_ID)).isEqualTo(profileId.toString());
-    assertThat(Duration.between(decoded.getIssuedAt(), decoded.getExpiresAt()))
-        .isEqualTo(Duration.ofMinutes(90));
   }
 
   private AuthenticatedIdentity profileIdentity() {
