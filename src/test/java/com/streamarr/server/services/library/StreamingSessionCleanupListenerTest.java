@@ -57,8 +57,9 @@ class StreamingSessionCleanupListenerTest {
 
   @Test
   @DisplayName(
-      "Should close pending playback for removed media while preserving unrelated playback")
-  void shouldClosePendingPlaybackForRemovedMediaWhilePreservingUnrelatedPlayback() {
+      "Should close pending playback for removed media and keep unrelated playback when its library"
+          + " is removed")
+  void shouldClosePendingPlaybackForRemovedMediaAndKeepUnrelatedPlaybackWhenItsLibraryIsRemoved() {
     var streams = new FakeCreatingStreamingService();
     var work = new ArrayDeque<Runnable>();
     var playback = playbackServiceBuilder(streams).executor(work::add).build();
@@ -118,8 +119,8 @@ class StreamingSessionCleanupListenerTest {
   }
 
   @Test
-  @DisplayName("Should handle empty media file IDs gracefully without terminating any sessions")
-  void shouldHandleEmptyMediaFileIdsGracefully() {
+  @DisplayName("Should terminate no session when a removed library has no media files")
+  void shouldTerminateNoSessionWhenARemovedLibraryHasNoMediaFiles() {
     var session = buildSessionForMediaFile(UUID.randomUUID());
     fakeStreamingService.addSession(session);
 
