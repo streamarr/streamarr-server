@@ -240,9 +240,15 @@ removeLibrary()
 Side effects triggered by transactional operations use `@TransactionalEventListener(AFTER_COMMIT)` to ensure they only execute after a successful commit. Non-transactional publishers use `@EventListener` for synchronous, same-thread delivery.
 
 Spring application events reach only listeners in the same server instance.
-When `NATS_URL` names a NATS server, a bridge publishes library additions, removals and status changes, library item changes for every Profile, and library item counts to the `streamarr.library.events` subject after they commit (`LibraryEventBridge`).
+When `NATS_URL` names a NATS server, bridges publish these events after they commit, each subject carrying one protobuf message type (`NatsSubject`):
+
+* `streamarr.library.events`: library additions, removals and status changes, library item changes for every Profile, and library item counts (`LibraryEventBridge`).
+* `streamarr.probe.events`: the end of a probe attempt, which wakes the playback requests that wait for that media file's probe (`ProbeEventBridge`).
+* `streamarr.profile.events`: a Profile's watch-state change, with a `Passport` that names the Account and Profile (`ProfileEventBridge`).
+* `streamarr.subtitle.events`: a finished subtitle extraction, which the `SubtitleExtractionAnnouncer` tells the media file's playback sessions about (`SubtitleEventBridge`).
+
 The message carries the identifiers of the change and the publishing server instance's random identifier.
-Each server instance skips its own messages and hands the others to the same subscription listeners that handle its local events, which read current state from PostgreSQL.
+Each server instance skips its own messages and hands the others to the same listeners that handle its local events, which read current state from PostgreSQL.
 A server instance still delivers its own events directly to its subscribers, also while NATS is unavailable.
 Only `services.nats` uses the NATS client, and it accepts and returns only protobuf messages (`ArchitectureTest`).
 Without `NATS_URL`, the server instance runs alone and exchanges no events.
