@@ -314,7 +314,7 @@ public class NatsMessaging implements SmartLifecycle {
         management.addOrUpdateConsumer(
             queue.stream(), ConsumerConfiguration.builder().durable(SERVER_INSTANCES).build());
         if (pull != null) {
-          pull.stop();
+          closeReplaced(pull);
         }
 
         pull =
@@ -336,6 +336,16 @@ public class NatsMessaging implements SmartLifecycle {
       } catch (IOException | JetStreamApiException e) {
         log.error("Could not consume the work queue {}.", queue, e);
         return false;
+      }
+    }
+
+    private void closeReplaced(MessageConsumer replaced) {
+      try {
+        replaced.close();
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      } catch (Exception e) {
+        log.warn("Could not close the replaced pull of the work queue {}.", queue, e);
       }
     }
 

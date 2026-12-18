@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -220,6 +221,51 @@ class NatsWorkQueueIT {
 
         assertThat(before).isPositive();
         assertThat(threadsRunning(dispatcher)).isLessThanOrEqualTo(before);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should hold no more subscriptions when the server instance's connection is restored while"
+          + " it processes a change")
+  void
+      shouldHoldNoMoreSubscriptionsWhenTheServerInstancesConnectionIsRestoredWhileItProcessesAChange()
+          throws Exception {
+    try (var proxied = ProxiedNatsServer.start()) {
+      var held = change("/media/held.mkv", FileChangeKind.FILE_CHANGE_KIND_CHANGED);
+      var holding = new CompletableFuture<Void>();
+      var release = new CompletableFuture<Void>();
+      var received = new LinkedBlockingQueue<FileChange>();
+      var serverInstance =
+          serverInstance(
+              proxied.url(),
+              (_, change) -> {
+                if (change.equals(held)) {
+                  holding.complete(null);
+                  release.join();
+                }
+
+                received.add(change);
+                return WorkOutcome.DONE;
+              });
+      var reconnected = new CompletableFuture<Void>();
+      serverInstance.whenReconnected(() -> reconnected.complete(null));
+      serverInstance.start();
+      try (var watcher = ReportingLibraryWatcher.connect(proxied.server())) {
+        watcher.reportChanged(LIBRARY_ID, Path.of("/media/film.mkv"));
+        take(received);
+        var before = proxied.server().clientSubscriptions();
+
+        watcher.reportChanged(LIBRARY_ID, Path.of("/media/held.mkv"));
+        holding.get(BOUND.toMillis(), TimeUnit.MILLISECONDS);
+        cutAndRestore(proxied, () -> {});
+        reconnected.get(BOUND.toMillis(), TimeUnit.MILLISECONDS);
+        release.complete(null);
+        watcher.reportChanged(LIBRARY_ID, Path.of("/media/other.mkv"));
+        watcher.awaitHandled();
+
+        assertThat(proxied.server().clientSubscriptions()).isEqualTo(before);
       }
     }
   }
