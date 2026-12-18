@@ -79,6 +79,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -329,6 +330,11 @@ class AdversarialPlaybackTest {
 
   @TestConfiguration
   static class TestConfig {
+    @Bean
+    ServerProperties serverProperties() {
+      return new ServerProperties();
+    }
+
     private final FakeMediaFileRepository files = new FakeMediaFileRepository();
     private final FakeMediaFileContainerInfoRepository outcomes =
         new FakeMediaFileContainerInfoRepository();

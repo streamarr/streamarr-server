@@ -44,6 +44,7 @@ import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CapabilityEntryDelivery;
+import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
@@ -82,6 +83,7 @@ import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoSampleEntry;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.domain.subtitle.SubtitleFont;
 import com.streamarr.server.domain.subtitle.SubtitleFontFailureReason;
@@ -173,6 +175,7 @@ import org.reactivestreams.Publisher;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
@@ -403,6 +406,35 @@ class StreamingResolverTest {
               assertThat(verified.decisions().streamSessionId()).hasToString(streamSessionId);
               assertThat(verified.decisions().playbackSessionId()).hasToString(playbackId);
             });
+  }
+
+  // A browser's headers and cookies and the longest resource name take 2 KiB beside the URL.
+  @Test
+  @DisplayName("Should hand out the stream URL when its requests fit the server's header limit")
+  void shouldHandOutTheStreamUrlWhenItsRequestsFitTheServersHeaderLimit() {
+    STUB_SERVICE.setNextResult(sessionEncodingEachAudioTrackToStereoFlac(32));
+
+    var created = startPlaybackReadingItsStreamUrl();
+
+    assertThat(created.<List<Object>>read("data.createPlaybackSession.userErrors")).isEmpty();
+    assertThat(created.read(CREATED_STREAM_SESSION + ".streamUrl", String.class))
+        .startsWith("/api/stream/");
+  }
+
+  @Test
+  @DisplayName(
+      "Should fail the start with a playback error and hand out no URL when a stream URL is longer"
+          + " than the server accepts")
+  void
+      shouldFailTheStartWithAPlaybackErrorAndHandOutNoUrlWhenAStreamUrlIsLongerThanTheServerAccepts() {
+    STUB_SERVICE.setNextResult(sessionEncodingEachAudioTrackToStereoFlac(128));
+
+    var created = startPlaybackReadingItsStreamUrl();
+
+    assertThat(created.read(CREATED_PLAYBACK, Object.class)).isNull();
+    assertThat(created.read("data.createPlaybackSession.userErrors[0].__typename", String.class))
+        .isEqualTo("PlaybackStartupFailedError");
+    assertThat(created.jsonString()).doesNotContain("/api/stream/");
   }
 
   @Test
@@ -3359,6 +3391,50 @@ class StreamingResolverTest {
             .formatted(UUID.randomUUID(), quality, CAPABILITIES));
   }
 
+  private DocumentContext startPlaybackReadingItsStreamUrl() {
+    return dgsQueryExecutor.executeAndGetDocumentContext(
+        """
+        mutation {
+          createPlaybackSession(
+            input: {mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
+          ) {
+            playbackSession {
+              currentFormatAttempt {
+                ... on ReadyPlaybackFormatAttempt { streamSession { streamUrl } }
+              }
+            }
+            userErrors { __typename ... on MutationError { message } }
+          }
+        }
+        """
+            .formatted(UUID.randomUUID(), CAPABILITIES));
+  }
+
+  // Every audio rendition adds its own decision to the signed decisions in each stream URL.
+  private StreamSession sessionEncodingEachAudioTrackToStereoFlac(int audioTracks) {
+    var samples = new WrittenSamples(48_000, 16);
+    var stereoFlac =
+        AudioDecision.builder()
+            .mode(AudioMode.TRANSCODE)
+            .codec("flac")
+            .channels(2)
+            .bitrate(samples.averageBitrate(2))
+            .channelLayout(Optional.of(ChannelLayout.STEREO))
+            .writtenSamples(Optional.of(samples))
+            .build();
+    var renditions =
+        IntStream.rangeClosed(1, audioTracks)
+            .mapToObj(streamIndex -> new AudioRendition(streamIndex, stereoFlac))
+            .toList();
+    return buildSessionDeciding(
+        UUID.randomUUID(),
+        fullTranscodeDecision("h264").toBuilder()
+            .audioDecision(stereoFlac)
+            .audioStreamIndex(OptionalInt.of(1))
+            .audioDelivery(new SessionAudioDelivery.Renditions(1, renditions, List.of()))
+            .build());
+  }
+
   private DocumentContext reportFailure(String playbackId, String streamId, String reason) {
     return dgsQueryExecutor.executeAndGetDocumentContext(
         """
@@ -4148,6 +4224,12 @@ class StreamingResolverTest {
 
   @TestConfiguration
   static class TestConfig {
+    // The request header limit of the server's own defaults, 8 KB.
+    @Bean
+    ServerProperties serverProperties() {
+      return new ServerProperties();
+    }
+
     @Bean
     StreamingService streamingService() {
       return STUB_SERVICE;
