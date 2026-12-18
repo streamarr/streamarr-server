@@ -498,6 +498,7 @@ class ActiveStreamServiceTest {
   private static ActiveStreamState.ActiveStreamStateBuilder remoteStream() {
     return ActiveStreamState.builder()
         .playbackSessionId(UUID.randomUUID())
+        .accountId(UUID.randomUUID())
         .profileId(UUID.randomUUID())
         .authSessionId(UUID.randomUUID())
         .mediaFileId(UUID.randomUUID())

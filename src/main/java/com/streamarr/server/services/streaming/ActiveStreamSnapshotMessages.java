@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import static com.streamarr.server.services.streaming.ProtobufEnums.requiredFromProtobuf;
 import static com.streamarr.server.services.streaming.ProtobufEnums.toProtobuf;
 
+import com.streamarr.identity.v1.Passport;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.PlaybackState;
@@ -39,7 +40,10 @@ final class ActiveStreamSnapshotMessages {
     var message =
         ActiveStreamsSnapshotProto.ActiveStream.newBuilder()
             .setPlaybackSessionId(stream.playbackSessionId().toString())
-            .setProfileId(stream.profileId().toString())
+            .setPassport(
+                Passport.newBuilder()
+                    .setAccountId(stream.accountId().toString())
+                    .setProfileId(stream.profileId().toString()))
             .setAuthSessionId(stream.authSessionId().toString())
             .setMediaFileId(stream.mediaFileId().toString())
             .addAllWorkers(stream.workers());
@@ -54,7 +58,8 @@ final class ActiveStreamSnapshotMessages {
   private static ActiveStreamState state(ActiveStreamsSnapshotProto.ActiveStream message) {
     return ActiveStreamState.builder()
         .playbackSessionId(UUID.fromString(message.getPlaybackSessionId()))
-        .profileId(UUID.fromString(message.getProfileId()))
+        .accountId(UUID.fromString(message.getPassport().getAccountId()))
+        .profileId(UUID.fromString(message.getPassport().getProfileId()))
         .authSessionId(UUID.fromString(message.getAuthSessionId()))
         .mediaFileId(UUID.fromString(message.getMediaFileId()))
         .timeline(

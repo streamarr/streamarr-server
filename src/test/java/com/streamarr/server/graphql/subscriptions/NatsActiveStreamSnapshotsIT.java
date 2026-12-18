@@ -3,6 +3,7 @@ package com.streamarr.server.graphql.subscriptions;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.InvalidProtocolBufferException;
+import com.streamarr.identity.v1.Passport;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.media.MediaFile;
@@ -176,7 +177,10 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
         .singleElement()
         .satisfies(
             stream -> {
-              assertThat(stream.getProfileId()).isEqualTo(viewer.profile().getId().toString());
+              assertThat(stream.getPassport().getAccountId())
+                  .isEqualTo(viewer.account().getId().toString());
+              assertThat(stream.getPassport().getProfileId())
+                  .isEqualTo(viewer.profile().getId().toString());
               assertThat(stream.getDecision().getFormatAttempt()).isEqualTo(1);
             });
   }
@@ -184,7 +188,10 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
   private ActiveStreamsSnapshotProto.ActiveStream streamPlaying(UUID mediaFileId) {
     return ActiveStreamsSnapshotProto.ActiveStream.newBuilder()
         .setPlaybackSessionId(UUID.randomUUID().toString())
-        .setProfileId(viewer.profile().getId().toString())
+        .setPassport(
+            Passport.newBuilder()
+                .setAccountId(viewer.account().getId().toString())
+                .setProfileId(viewer.profile().getId().toString()))
         .setAuthSessionId(UUID.randomUUID().toString())
         .setMediaFileId(mediaFileId.toString())
         .setTimeline(

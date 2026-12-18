@@ -141,6 +141,7 @@ public class ActiveStreamService {
     var ready = readySession(activity);
     return ActiveStreamState.builder()
         .playbackSessionId(activity.playbackSessionId())
+        .accountId(authority.accountId())
         .profileId(authority.profileId())
         .authSessionId(authority.authSessionId())
         .mediaFileId(activity.mediaFileId())

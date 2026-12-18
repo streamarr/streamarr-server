@@ -3,6 +3,7 @@ syntax = "proto3";
 package streamarr.instances.v1;
 
 import "google/protobuf/duration.proto";
+import "streamarr/identity/v1/passport.proto";
 import "streamarr/playback/v1/playback_decision.proto";
 
 option java_multiple_files = false;
@@ -16,7 +17,7 @@ message ActiveStreamsSnapshot {
 
 message ActiveStream {
   string playback_session_id = 1;
-  string profile_id = 2;
+  streamarr.identity.v1.Passport passport = 2;
   string auth_session_id = 3;
   string media_file_id = 4;
   PlaybackTimeline timeline = 5;

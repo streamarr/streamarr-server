@@ -14,6 +14,7 @@ import lombok.NonNull;
 @Builder(toBuilder = true)
 public record ActiveStreamState(
     @NonNull UUID playbackSessionId,
+    @NonNull UUID accountId,
     @NonNull UUID profileId,
     @NonNull UUID authSessionId,
     @NonNull UUID mediaFileId,

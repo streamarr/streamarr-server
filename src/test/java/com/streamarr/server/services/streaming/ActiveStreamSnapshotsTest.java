@@ -184,6 +184,7 @@ class ActiveStreamSnapshotsTest {
   private static ActiveStreamState.ActiveStreamStateBuilder stream() {
     return ActiveStreamState.builder()
         .playbackSessionId(UUID.randomUUID())
+        .accountId(UUID.randomUUID())
         .profileId(UUID.randomUUID())
         .authSessionId(UUID.randomUUID())
         .mediaFileId(UUID.randomUUID())
