@@ -91,8 +91,9 @@ public class SignedDecisionsService {
         () -> sign(StreamSessionDecisions.of(session, playbackSessionId, properties)));
   }
 
-  // The longest signed decisions of any stream session that starts again in this one's place on
-  // the same choices. ES256 signatures share one length, so an unkept signing measures them.
+  // The length of these signed decisions with the start position, subtitle extraction and starting
+  // text track at their longest. Every ES256 signature has one length, so an unkept signing
+  // measures it.
   int longestSignedDecisionsLength(StreamSession session, UUID playbackSessionId) {
     return sign(StreamSessionDecisions.longestInItsPlace(session, playbackSessionId, properties))
         .length();

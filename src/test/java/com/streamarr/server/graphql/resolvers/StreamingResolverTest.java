@@ -448,8 +448,9 @@ class StreamingResolverTest {
     }
   }
 
-  // ADR 0106: playback starts a stream session again where the viewer is, which signs a start
-  // position that a stream session from the beginning lacks.
+  // A stream session from the beginning lacks the start position, subtitle extraction and starting
+  // text track that its return can sign, so the check reserves all three at their longest. A return
+  // decides again and can still fail if its record grows in other ways.
   @Test
   @DisplayName(
       "Should fail the start with an error naming the request size limit when its stream session"
@@ -2397,8 +2398,9 @@ class StreamingResolverTest {
         .containsExactly(created.streamSessionId());
   }
 
-  // ADR 0106: the encode ends before its switch starts, so a refused switch starts the earlier
-  // track again where the viewer is.
+  // A switch away from an encode ends the encode first. ADR 0106: the earlier track then plays on
+  // at the viewer's position in a stream session that decides again, which fails too if its record
+  // outgrows the limit.
   @Test
   @DisplayName(
       "Should start the earlier track again where the viewer is when a switch away from an encode"

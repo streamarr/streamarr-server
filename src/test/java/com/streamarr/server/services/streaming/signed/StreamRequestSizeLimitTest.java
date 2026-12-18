@@ -45,18 +45,13 @@ class StreamRequestSizeLimitTest {
           + " subtitle extraction and starting text track at their longest")
   void
       shouldAdmitAStreamSessionWhenItsRequestsFillTheLimitWithItsStartPositionSubtitleExtractionAndStartingTextTrackAtTheirLongest() {
-    var session =
-        encodeBuilder()
-            .startPosition(LATEST_START_POSITION)
-            .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(HIGHEST_TEXT_TRACK)))
-            .startingSubtitleRendition(Optional.of(HIGHEST_TEXT_TRACK))
-            .build();
+    var session = withTheLongestReturnValues().build();
 
     assertThat(limitThatItsRequestsFill(session).admits(session, playbackSessionId)).isTrue();
   }
 
-  // ADR 0106: a refused switch away from an encode starts the earlier track again where the viewer
-  // is, which the stream session that started from the beginning did not sign.
+  // A return to the earlier track after a refused switch starts where the viewer is, a position
+  // that the stream session from the beginning did not sign.
   @Test
   @DisplayName(
       "Should refuse a stream session that starts from the beginning when it would not fit if it"
@@ -111,12 +106,22 @@ class StreamRequestSizeLimitTest {
     return defaultSessionBuilder().transcodeDecision(fullTranscodeDecision("h264"));
   }
 
+  private static StreamSession.StreamSessionBuilder withTheLongestReturnValues() {
+    return encodeBuilder()
+        .startPosition(LATEST_START_POSITION)
+        .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(HIGHEST_TEXT_TRACK)))
+        .startingSubtitleRendition(Optional.of(HIGHEST_TEXT_TRACK));
+  }
+
   // The limit at which the requests of the session's own stream URLs fit with no byte to spare.
   private StreamRequestSizeLimit limitThatItsRequestsFill(StreamSession session) {
-    var signed = signedDecisions.signedDecisionsOf(session, playbackSessionId);
-    var requestBytes =
-        session.getSessionId().toString().length() + signed.length() + REQUEST_ALLOWANCE_BYTES;
+    var requestBytes = requestBytesOf(session);
     return new StreamRequestSizeLimit(signedDecisions, () -> requestBytes);
+  }
+
+  private long requestBytesOf(StreamSession session) {
+    var signed = signedDecisions.signedDecisionsOf(session, playbackSessionId);
+    return session.getSessionId().toString().length() + signed.length() + REQUEST_ALLOWANCE_BYTES;
   }
 
   private SignedDecisionsService signedDecisionsService() {

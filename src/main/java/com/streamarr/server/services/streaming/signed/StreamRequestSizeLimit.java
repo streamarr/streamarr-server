@@ -8,8 +8,9 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Admits a stream session when the requests of its stream URLs, and of any stream session that
- * starts again in its place on the same choices, fit the server's request header size limit.
+ * Admits a stream session when its stream URL requests fit the server's request header size limit
+ * with its start position, subtitle extraction and starting text track at their longest. A return
+ * decides its delivery again, so it can sign a longer record and still be refused as too long.
  */
 @RequiredArgsConstructor
 public class StreamRequestSizeLimit implements StreamUrlLimit {
