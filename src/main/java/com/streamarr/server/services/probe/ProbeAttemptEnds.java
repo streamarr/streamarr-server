@@ -12,9 +12,8 @@ import lombok.NonNull;
 import org.springframework.stereotype.Component;
 
 /**
- * Wakes the playback requests that wait for a media file's probe when an attempt at the probe ends.
- * The probe dispatcher runs on this server, so the attempt's end reaches the waiting requests in
- * process; each request then reads the stored result.
+ * Wakes the playback requests that wait for a media file's probe when an attempt at the probe ends,
+ * on this server instance or, through NATS, on another. Each request then reads the stored result.
  */
 @Component
 public class ProbeAttemptEnds {

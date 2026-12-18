@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package streamarr.profile.v1;
+
+import "streamarr/identity/v1/passport.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ProfileEventProto";
+option java_package = "com.streamarr.profile.v1";
+
+message ProfileEvent {
+  string server_instance_id = 1;
+  oneof event {
+    WatchStateChanged watch_state_changed = 2;
+  }
+}
+
+message WatchStateChanged {
+  streamarr.identity.v1.Passport passport = 1;
+  repeated string item_ids = 2;
+}

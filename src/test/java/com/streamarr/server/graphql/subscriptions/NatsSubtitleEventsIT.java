@@ -1,0 +1,317 @@
+package com.streamarr.server.graphql.subscriptions;
+
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.NatsTraffic;
+import com.streamarr.server.properties.NatsProperties;
+import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.media.MovieRepository;
+import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
+import com.streamarr.server.services.nats.NatsMessaging;
+import com.streamarr.server.services.nats.ServerInstance;
+import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
+import com.streamarr.server.services.streaming.SubtitleEventBridge;
+import com.streamarr.server.services.streaming.SubtitleExtractionAnnouncer;
+import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
+import com.streamarr.server.support.ActiveSubscriptions;
+import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.GraphQlHttpTestClient;
+import com.streamarr.server.support.GraphQlTransportWsTestClient;
+import com.streamarr.subtitle.v1.SubtitleEvent;
+import com.streamarr.subtitle.v1.SubtitleExtractionFinished;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.nats.client.Connection;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.event.EventListener;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+@Tag("IntegrationTest")
+@DisplayName("NATS Subtitle Events Integration Tests")
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = "spring.main.allow-bean-definition-overriding=true")
+@Import({
+  PlaybackSubscriptionIT.StreamsWithoutAWorker.class,
+  NatsSubtitleEventsIT.InlineSubtitleChecks.class,
+  NatsSubtitleEventsIT.ToldPlaybackSessions.class
+})
+// The context stays connected to the shared NATS server, so it closes with the class.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+class NatsSubtitleEventsIT extends AbstractIntegrationTest {
+
+  private static final String SUBTITLE_EVENTS = "streamarr.subtitle.events";
+  private static final String FIELD = "playbackSubtitleExtractionFinished";
+  private static final String TRACK_NAME = "Director's Commentary";
+
+  @LocalServerPort private int port;
+
+  @Autowired private AuthTestSupport auth;
+  @Autowired private LibraryRepository libraries;
+  @Autowired private MovieRepository movies;
+  @Autowired private MeterRegistry meterRegistry;
+  @Autowired private ApplicationEventPublisher events;
+  @Autowired private ServerInstance serverInstance;
+  @Autowired private FakeCreatingStreamingService streams;
+  @Autowired private PlaybackSubscriptionIT.StoredExtractions storedExtractions;
+  @Autowired private ToldPlaybackSessions told;
+  @Autowired private ReplacementSubtitleTracks replacementTracks;
+  private final List<NatsMessaging> otherInstances = new ArrayList<>();
+  private final List<Movie> createdMovies = new ArrayList<>();
+  private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
+  private AuthTestSupport.TestIdentity viewer;
+  private Library library;
+  private GraphQlHttpTestClient http;
+  private Connection otherProcess;
+
+  /**
+   * Replaces the announcer with one that checks on the changing thread, so a playback session's
+   * first check ends before its start returns and before a test stores its extraction.
+   */
+  @TestConfiguration(proxyBeanMethods = false)
+  static class InlineSubtitleChecks {
+
+    @Bean
+    SubtitleExtractionAnnouncer subtitleExtractionAnnouncer(
+        PlaybackSessionService playbackSessions,
+        ReplacementSubtitleTracks replacementTracks,
+        ApplicationEventPublisher eventPublisher,
+        ContainedFailureMetrics containedFailures) {
+      return SubtitleExtractionAnnouncer.builder()
+          .playbackSessions(playbackSessions)
+          .replacementTracks(replacementTracks)
+          .eventPublisher(eventPublisher)
+          .containedFailures(containedFailures)
+          .checkExecutor(Runnable::run)
+          .build();
+    }
+  }
+
+  /** Records each playback session that the announcer tells, in the order it tells them. */
+  @TestConfiguration(proxyBeanMethods = false)
+  static class ToldPlaybackSessions {
+
+    private final BlockingQueue<UUID> playbackSessionIds = new LinkedBlockingQueue<>();
+
+    @EventListener
+    void onTold(PlaybackSubtitleExtractionFinishedEvent notice) {
+      playbackSessionIds.add(notice.playbackSessionId());
+    }
+
+    UUID next() throws InterruptedException {
+      var playbackSessionId =
+          playbackSessionIds.poll(NatsTraffic.BOUND.toMillis(), TimeUnit.MILLISECONDS);
+      assertThat(playbackSessionId)
+          .as("a told playback session within %s", NatsTraffic.BOUND)
+          .isNotNull();
+      return playbackSessionId;
+    }
+  }
+
+  @DynamicPropertySource
+  static void connectToNats(DynamicPropertyRegistry registry) {
+    registry.add("nats.url", () -> NatsServerContainer.shared().url());
+  }
+
+  @BeforeEach
+  void connectAnotherProcess() {
+    streams.shapeSessions(session -> session);
+    viewer = auth.createIdentity();
+    library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    http = new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)));
+    otherProcess = NatsServerContainer.shared().connect();
+    var probed = startedPlayback();
+    NatsTraffic.publishUntil(
+        otherProcess,
+        SUBTITLE_EVENTS,
+        extractionFinished(UUID.randomUUID(), probed.mediaFileId()).toByteArray(),
+        () -> told.playbackSessionIds.contains(probed.playbackSessionId()));
+    told.playbackSessionIds.clear();
+  }
+
+  @AfterEach
+  void releaseResources() throws InterruptedException {
+    sockets.forEach(GraphQlTransportWsTestClient::close);
+    new ActiveSubscriptions(meterRegistry).awaitNoneActive();
+    http.close();
+    otherInstances.forEach(NatsMessaging::stop);
+    otherProcess.close();
+    auth.deleteIdentity(viewer);
+    movies.deleteAll(createdMovies);
+    libraries.delete(library);
+  }
+
+  @Test
+  @DisplayName(
+      "Should publish the media file and tell its local playback session once when its subtitle"
+          + " extraction finishes on this server instance")
+  void shouldPublishTheMediaFileAndTellItsLocalPlaybackSessionOnceWhenItsExtractionFinishesHere()
+      throws InterruptedException {
+    var finished = startedPlayback();
+    var later = startedPlayback();
+    var published = NatsTraffic.listen(otherProcess, SUBTITLE_EVENTS, SubtitleEvent.parser());
+
+    events.publishEvent(new SubtitleExtractionFinishedEvent(finished.mediaFileId()));
+
+    assertThat(published.through(extractionFinished(serverInstance.id(), finished.mediaFileId())))
+        .isNotEmpty();
+    assertThat(told.next()).isEqualTo(finished.playbackSessionId());
+    otherProcess.publish(
+        SUBTITLE_EVENTS, extractionFinished(UUID.randomUUID(), later.mediaFileId()).toByteArray());
+    assertThat(told.next()).isEqualTo(later.playbackSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver the stream session's replacement subtitle tracks to the playback's"
+          + " subscriber when another server instance finishes the extraction")
+  void
+      shouldDeliverTheReplacementSubtitleTracksToThePlaybacksSubscriberWhenAnotherInstanceFinishes() {
+    var readiness = startedPlayback();
+    var started = startedPlayback();
+    var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer));
+    sockets.add(socket);
+    socket.subscribe(
+        FIELD, PlaybackSubscriptionIT.subscription(started.playbackSessionId().toString()));
+    new ActiveSubscriptions(meterRegistry).awaitCount(FIELD, 1);
+    var otherInstance = anotherServerInstance();
+    NatsTraffic.publishUntil(
+        () ->
+            otherInstance.onSubtitleExtractionFinished(
+                new SubtitleExtractionFinishedEvent(readiness.mediaFileId())),
+        () -> told.playbackSessionIds.contains(readiness.playbackSessionId()));
+
+    otherInstance.onSubtitleExtractionFinished(
+        new SubtitleExtractionFinishedEvent(started.mediaFileId()));
+
+    var delivered = socket.nextMessageFor(FIELD);
+    assertThat(delivered.path("payload").has("errors")).as("errors in %s", delivered).isFalse();
+    var playback = delivered.at("/payload/data/" + FIELD);
+    assertThat(playback.path("id").asString()).isEqualTo(started.playbackSessionId().toString());
+    var streamSession = playback.at("/currentFormatAttempt/streamSession");
+    assertThat(streamSession.path("id").asString()).isEqualTo(started.streamSessionId().toString());
+    assertThat(streamSession.path("replacementSubtitleTracks"))
+        .singleElement()
+        .satisfies(track -> assertThat(track.path("name").asString()).isEqualTo(TRACK_NAME));
+  }
+
+  // Another server instance has its own playback sessions, and this one plays nothing.
+  private SubtitleEventBridge anotherServerInstance() {
+    var otherNats = new NatsMessaging(new NatsProperties(NatsServerContainer.shared().url()));
+    otherInstances.add(otherNats);
+    var bridge =
+        SubtitleEventBridge.builder()
+            .nats(otherNats)
+            .serverInstance(new ServerInstance())
+            .announcer(
+                SubtitleExtractionAnnouncer.builder()
+                    .playbackSessions(
+                        playbackServiceBuilder(new FakeCreatingStreamingService()).build())
+                    .replacementTracks(replacementTracks)
+                    .eventPublisher(_ -> {})
+                    .containedFailures(new ContainedFailureMetrics(new SimpleMeterRegistry()))
+                    .checkExecutor(Runnable::run)
+                    .build())
+            .build();
+    otherNats.start();
+    return bridge;
+  }
+
+  // Each stream session starts before its file's extraction is stored, as ADR 0097 describes.
+  private StartedPlayback startedPlayback() {
+    var file =
+        MediaFile.builder()
+            .libraryId(library.getId())
+            .filename(UUID.randomUUID() + ".mkv")
+            .filepathUri("file:///media/subtitled-" + UUID.randomUUID() + ".mkv")
+            .status(MediaFileStatus.MATCHED)
+            .build();
+    var movie =
+        movies.saveAndFlush(
+            Movie.builder()
+                .title("Subtitled")
+                .titleSort("Subtitled")
+                .library(library)
+                .files(Set.of(file))
+                .build());
+    createdMovies.add(movie);
+    var mediaFileId = movie.getFiles().iterator().next().getId();
+    var created =
+        http.execute(
+            auth.profileBearer(viewer),
+            """
+            mutation {
+              createPlaybackSession(
+                input: {mediaFileId: "%s", options: {subtitleLanguage: EN}, capabilities: %s}
+              ) {
+                playbackSession {
+                  id
+                  currentFormatAttempt {
+                    ... on ReadyPlaybackFormatAttempt { streamSession { id } }
+                  }
+                }
+              }
+            }
+            """
+                .formatted(mediaFileId, PlaybackSubscriptionIT.CAPABILITIES));
+    assertThat(created.path("errors").isMissingNode()).as("errors in %s", created).isTrue();
+    var playback = created.at("/data/createPlaybackSession/playbackSession");
+    storedExtractions.store(
+        mediaFileId,
+        SubtitleRendition.builder()
+            .trackNumber(2)
+            .position(3)
+            .name(new RenditionName(TRACK_NAME, Set.of()))
+            .languageTag(Optional.of("en"))
+            .build());
+    return new StartedPlayback(
+        UUID.fromString(playback.path("id").asString()),
+        UUID.fromString(playback.at("/currentFormatAttempt/streamSession/id").asString()),
+        mediaFileId);
+  }
+
+  private static SubtitleEvent extractionFinished(UUID serverInstanceId, UUID mediaFileId) {
+    return SubtitleEvent.newBuilder()
+        .setServerInstanceId(serverInstanceId.toString())
+        .setSubtitleExtractionFinished(
+            SubtitleExtractionFinished.newBuilder().setMediaFileId(mediaFileId.toString()))
+        .build();
+  }
+
+  private record StartedPlayback(UUID playbackSessionId, UUID streamSessionId, UUID mediaFileId) {}
+}
