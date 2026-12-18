@@ -11,11 +11,12 @@ option java_outer_classname = "PlaybackSessionProto";
 option java_package = "com.streamarr.playback.v1";
 
 message PlaybackSessionChanged {
-  streamarr.identity.v1.Passport passport = 1;
-  string auth_session_id = 2;
-  string household_id = 3;
-  PlaybackSession playback_session = 4;
-  repeated ReplacementSubtitleTrack replacement_subtitle_tracks = 5;
+  string server_instance_id = 1;
+  streamarr.identity.v1.Passport passport = 2;
+  string auth_session_id = 3;
+  string household_id = 4;
+  PlaybackSession playback_session = 5;
+  repeated ReplacementSubtitleTrack replacement_subtitle_tracks = 6;
 }
 
 message PlaybackSession {

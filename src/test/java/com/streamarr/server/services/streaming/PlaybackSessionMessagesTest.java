@@ -60,16 +60,14 @@ class PlaybackSessionMessagesTest {
             .trackSwitchFailure(Optional.of(SwitchedTrack.SUBTITLE))
             .build();
     var change =
-        change(details).replacementSubtitleTracks(List.of(replacementSubtitleTrack())).build();
+        change(details)
+            .replacementSubtitleTracks(List.of(replacementSubtitleTrack().build()))
+            .build();
 
     assertThat(travelled(change)).isEqualTo(change);
   }
 
-  @Test
-  @DisplayName(
-      "Should read back a playback session without optional values when its change travels as a"
-          + " message")
-  void shouldReadBackAPlaybackSessionWithoutOptionalValuesWhenItsChangeTravelsAsAMessage() {
+  static Stream<PlaybackSessionChange> changesWithoutOptionalValues() {
     var hls =
         StreamSessionDetails.Hls.builder()
             .transcodeMode(TranscodeMode.REMUX)
@@ -78,7 +76,7 @@ class PlaybackSessionMessagesTest {
             .startingSubtitleRendition(Optional.empty())
             .burnedInSubtitleTrackPosition(OptionalInt.empty())
             .build();
-    var streamSession =
+    var withoutParts =
         streamSession()
             .startPosition(Optional.empty())
             .subtitleTracks(List.of())
@@ -87,13 +85,72 @@ class PlaybackSessionMessagesTest {
             .audioSelection(Optional.empty())
             .delivery(hls)
             .build();
-    var details =
-        playbackSession()
-            .currentFormatAttempt(new PlaybackSessionDetails.FormatAttempt.Ready(streamSession))
+    var directPlay =
+        StreamSessionDetails.DirectPlay.builder()
+            .sourceContainer(SourceContainer.AVI)
+            .audioTrackPosition(OptionalInt.empty())
+            .audioTracks(List.of())
             .build();
-    var change = change(details).build();
+    var partsWithoutOptionalValues =
+        streamSession()
+            .subtitleTracks(
+                List.of(
+                    subtitleTrack()
+                        .language(Optional.empty())
+                        .originalDocument(Optional.empty())
+                        .build()))
+            .audioSelection(
+                Optional.of(new StreamSessionDetails.AudioSelection(0, false, Optional.empty())))
+            .delivery(directPlay)
+            .build();
+    var imageTrack =
+        ImageSubtitleTrack.builder()
+            .position(0)
+            .name("Track 1")
+            .format(ImageSubtitleFormat.PGS)
+            .language(Optional.empty())
+            .forced(false)
+            .hearingImpaired(false)
+            .build();
+    var forcedReplacement =
+        replacementSubtitleTrack().language(Optional.empty()).forced(true).preferred(false).build();
+    return Stream.of(
+        change(
+                playbackSession()
+                    .currentFormatAttempt(
+                        new PlaybackSessionDetails.FormatAttempt.Ready(withoutParts))
+                    .build())
+            .build(),
+        change(
+                playbackSession()
+                    .imageSubtitleTracks(List.of(imageTrack))
+                    .currentFormatAttempt(
+                        new PlaybackSessionDetails.FormatAttempt.Ready(partsWithoutOptionalValues))
+                    .build())
+            .replacementSubtitleTracks(List.of(forcedReplacement))
+            .build());
+  }
 
+  @ParameterizedTest
+  @MethodSource("changesWithoutOptionalValues")
+  @DisplayName(
+      "Should read back a playback session without optional values when its change travels as a"
+          + " message")
+  void shouldReadBackAPlaybackSessionWithoutOptionalValuesWhenItsChangeTravelsAsAMessage(
+      PlaybackSessionChange change) {
     assertThat(travelled(change)).isEqualTo(change);
+  }
+
+  @Test
+  @DisplayName("Should name the publishing server instance when it writes a change as a message")
+  void shouldNameThePublishingServerInstanceWhenItWritesAChangeAsAMessage() {
+    var serverInstanceId = UUID.randomUUID();
+
+    var message =
+        PlaybackSessionMessages.toMessage(
+            serverInstanceId, change(playbackSession().build()).build());
+
+    assertThat(message.getServerInstanceId()).isEqualTo(serverInstanceId.toString());
   }
 
   static Stream<PlaybackSessionDetails.FormatAttempt> formatAttempts() {
@@ -140,9 +197,13 @@ class PlaybackSessionMessagesTest {
 
   static Stream<Consumer<PlaybackSessionProto.PlaybackSessionChanged.Builder>> unreadable() {
     return Stream.of(
+        PlaybackSessionProto.PlaybackSessionChanged.Builder::clearPassport,
+        message -> message.getPassportBuilder().clearAccountId(),
         message -> message.getPassportBuilder().clearProfileId(),
-        message -> message.clearAuthSessionId(),
-        message -> message.clearHouseholdId(),
+        PlaybackSessionProto.PlaybackSessionChanged.Builder::clearAuthSessionId,
+        PlaybackSessionProto.PlaybackSessionChanged.Builder::clearHouseholdId,
+        message -> message.getPlaybackSessionBuilder().getReadyBuilder().clearMediaEnd(),
+        message -> message.getPlaybackSessionBuilder().getReadyBuilder().setSignedDecisions(""),
         message -> message.getPlaybackSessionBuilder().setRequestedChoiceValue(99),
         message -> message.getPlaybackSessionBuilder().setFormatChangeValue(99),
         message -> message.getPlaybackSessionBuilder().clearCurrentFormatAttempt(),
@@ -169,14 +230,15 @@ class PlaybackSessionMessagesTest {
   @ParameterizedTest
   @MethodSource("unreadable")
   @DisplayName(
-      "Should refuse a message when it leaves out an id or a case, or names an unknown value")
-  void shouldRefuseAMessageWhenItLeavesOutAnIdOrACaseOrNamesAnUnknownValue(
+      "Should refuse a message when it leaves out a required part or names an unknown value")
+  void shouldRefuseAMessageWhenItLeavesOutARequiredPartOrNamesAnUnknownValue(
       Consumer<PlaybackSessionProto.PlaybackSessionChanged.Builder> change) {
     var ready =
         new PlaybackSessionDetails.FormatAttempt.Ready(
             streamSession().delivery(hlsWithEveryValue()).build());
     var message =
         PlaybackSessionMessages.toMessage(
+            UUID.randomUUID(),
             change(playbackSession().currentFormatAttempt(ready).build()).build())
             .toBuilder();
     change.accept(message);
@@ -204,7 +266,7 @@ class PlaybackSessionMessagesTest {
     try {
       return PlaybackSessionMessages.fromMessage(
           PlaybackSessionProto.PlaybackSessionChanged.parseFrom(
-              PlaybackSessionMessages.toMessage(change).toByteArray()));
+              PlaybackSessionMessages.toMessage(UUID.randomUUID(), change).toByteArray()));
     } catch (InvalidProtocolBufferException e) {
       throw new AssertionError("A written change did not parse", e);
     }
@@ -247,7 +309,7 @@ class PlaybackSessionMessagesTest {
         .signedDecisions("signed.decisions")
         .videoRange(VideoRange.HLG)
         .startPosition(Optional.of(Duration.ofSeconds(95, 500_000_000)))
-        .subtitleTracks(List.of(subtitleTrack()))
+        .subtitleTracks(List.of(subtitleTrack().build()))
         .pgsDocuments(List.of(new PgsDocument(4, 6)))
         .fonts(
             List.of(
@@ -275,30 +337,29 @@ class PlaybackSessionMessagesTest {
                     .mediaEnd(Duration.ofSeconds(7_200))
                     .build()))
         .normalEnd(Optional.of(Duration.ofSeconds(7_100, 250_000_000)))
-        .startingSubtitleRendition(Optional.of(subtitleTrack()))
+        .startingSubtitleRendition(Optional.of(subtitleTrack().build()))
         .burnedInSubtitleTrackPosition(OptionalInt.of(5))
         .build();
   }
 
-  private static StreamSessionDetails.SubtitleTrack subtitleTrack() {
+  private static StreamSessionDetails.SubtitleTrack.SubtitleTrackBuilder subtitleTrack() {
     return StreamSessionDetails.SubtitleTrack.builder()
         .number(2)
         .position(1)
         .name("English Forced")
         .language(Optional.of("en"))
         .forced(true)
-        .originalDocument(Optional.of(OriginalDocumentFormat.ASS))
-        .build();
+        .originalDocument(Optional.of(OriginalDocumentFormat.ASS));
   }
 
-  private static StreamSessionDetails.ReplacementSubtitleTrack replacementSubtitleTrack() {
+  private static StreamSessionDetails.ReplacementSubtitleTrack.ReplacementSubtitleTrackBuilder
+      replacementSubtitleTrack() {
     return StreamSessionDetails.ReplacementSubtitleTrack.builder()
         .position(9)
         .name("German")
         .language(Optional.of("de"))
         .forced(false)
-        .preferred(true)
-        .build();
+        .preferred(true);
   }
 
   private static PlaybackDecision decision(int formatAttempt) {

@@ -28,17 +28,18 @@ import java.util.function.Supplier;
 import lombok.NonNull;
 
 /**
- * Writes a playback session's change into its protobuf message and reads it back whole. Reading
- * refuses a message that names a value or a case that this server instance does not know.
+ * Writes a playback session's change into its protobuf message and reads it back. Reading refuses a
+ * message that leaves out a required part or names a value that this server instance does not know.
  */
 public final class PlaybackSessionMessages {
 
   private PlaybackSessionMessages() {}
 
   public static PlaybackSessionProto.PlaybackSessionChanged toMessage(
-      @NonNull PlaybackSessionChange change) {
+      @NonNull UUID serverInstanceId, @NonNull PlaybackSessionChange change) {
     var owner = change.owner();
     return PlaybackSessionProto.PlaybackSessionChanged.newBuilder()
+        .setServerInstanceId(serverInstanceId.toString())
         .setPassport(
             Passport.newBuilder()
                 .setAccountId(owner.accountId().toString())
@@ -276,8 +277,8 @@ public final class PlaybackSessionMessages {
     return StreamSessionDetails.builder()
         .id(UUID.fromString(message.getId()))
         .ownerProfileId(UUID.fromString(message.getOwnerProfileId()))
-        .mediaEnd(duration(message.getMediaEnd()))
-        .signedDecisions(message.getSignedDecisions())
+        .mediaEnd(duration(required(message.hasMediaEnd(), message::getMediaEnd, "media end")))
+        .signedDecisions(nonBlank(message.getSignedDecisions(), "signed decisions"))
         .videoRange(requiredFromProtobuf(message.getVideoRange(), VideoRange.class))
         .startPosition(
             optional(message.hasStartPosition(), () -> duration(message.getStartPosition())))
@@ -539,8 +540,24 @@ public final class PlaybackSessionMessages {
     return present ? Optional.of(value.get()) : Optional.empty();
   }
 
+  private static <T> T required(boolean present, Supplier<T> value, String what) {
+    return optional(present, value).orElseThrow(() -> missing(what));
+  }
+
+  private static String nonBlank(String value, String what) {
+    if (value.isBlank()) {
+      throw missing(what);
+    }
+
+    return value;
+  }
+
   private static OptionalInt optionalInt(boolean present, int value) {
     return present ? OptionalInt.of(value) : OptionalInt.empty();
+  }
+
+  private static IllegalArgumentException missing(String what) {
+    return new IllegalArgumentException("The message leaves out the " + what);
   }
 
   private static IllegalArgumentException unknown(String what) {
