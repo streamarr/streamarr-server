@@ -72,6 +72,7 @@ class PlaybackTokenTraceRedactionTest {
         var chain = chain(applicationFilters, telemetryFilter, terminal);
 
         chain.doFilter(request, new MockHttpServletResponse());
+        openTelemetry.getTracer("control").spanBuilder("pathless").startSpan().end();
       }
     }
 
@@ -79,26 +80,34 @@ class PlaybackTokenTraceRedactionTest {
         .hasValue(STREAM_SESSION_PATH + SIGNED_DECISIONS + "/multivariant.m3u8");
     assertThat(observedToken).hasValue(PLAYBACK_TOKEN);
     assertThat(exporter.spans())
-        .singleElement()
-        .satisfies(
+        .hasSize(2)
+        .anySatisfy(
+            span -> {
+              assertThat(span.getName()).isEqualTo("pathless");
+              assertThat(span.getAttributes().get(URL_PATH)).isNull();
+            })
+        .anySatisfy(
             span -> {
               assertThat(span.getAttributes().get(URL_PATH))
                   .isEqualTo(STREAM_SESSION_PATH + "{signedDecisions}/multivariant.m3u8");
               assertThat(span.getAttributes().get(URL_QUERY)).isEqualTo("quality=auto&offset=12");
-              assertThat(span.toString())
-                  .doesNotContain(SIGNED_DECISIONS)
-                  .doesNotContain(PLAYBACK_TOKEN);
             });
+    assertThat(exporter.spans().toString())
+        .doesNotContain(SIGNED_DECISIONS)
+        .doesNotContain(PLAYBACK_TOKEN);
   }
 
   // The OpenTelemetry starter applies the application's customizers to the SDK that it builds.
+  // These properties override the machine's own, so the SDK records every span and exports none.
   private static OpenTelemetrySdk openTelemetryOf(
       AnnotationConfigApplicationContext context, SpanExporter exporter) {
     var sdk =
         AutoConfiguredOpenTelemetrySdk.builder()
-            .addPropertiesSupplier(
-                () ->
+            .addPropertiesCustomizer(
+                _ ->
                     Map.of(
+                        "otel.sdk.disabled", "false",
+                        "otel.traces.sampler", "always_on",
                         "otel.traces.exporter", "none",
                         "otel.metrics.exporter", "none",
                         "otel.logs.exporter", "none"))

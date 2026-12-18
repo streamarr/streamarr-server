@@ -35,6 +35,7 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
+import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
@@ -46,6 +47,7 @@ import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.AuthTokenProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -274,6 +276,7 @@ class SignedDecisionsServiceTest {
           defaultLadderSessionBuilder()
               .transcodeDecision(
                   fullTranscodeDecision("h264").toBuilder()
+                      .transcodeMode(TranscodeMode.VIDEO_TRANSCODE)
                       .audioDecision(shortCopy)
                       .audioStreamIndex(OptionalInt.of(1))
                       .audioDelivery(
@@ -346,10 +349,24 @@ class SignedDecisionsServiceTest {
         "Should read the bitstream rewrites and Dolby Vision output when the stream session copies"
             + " the video")
     void shouldReadTheBitstreamRewritesAndDolbyVisionOutputWhenTheStreamSessionCopiesTheVideo() {
+      var hevc =
+          defaultProbeBuilder()
+              .videoCodec("hevc")
+              .videoPlaybackFacts(
+                  Optional.of(
+                      VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+                          .streamIndex(0)
+                          .codecFamily(Optional.of(ProbedCodecFamily.HEVC))
+                          .codecString(Optional.of("hvc1.2.4.L153.B0"))
+                          .build()))
+              .build();
       var session =
           defaultSessionBuilder()
+              .mediaProbe(hevc)
               .transcodeDecision(
                   remuxDecisionBuilder()
+                      .videoCodecFamily("hevc")
+                      .videoSource(hevc.videoPlaybackFacts())
                       .videoBitstreamRewrites(
                           List.of(BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1))
                       .videoDolbyVisionOutput(
@@ -396,8 +413,10 @@ class SignedDecisionsServiceTest {
     void shouldReadNoAudioWhenTheStreamSessionDeliversVideoAlone() {
       var session =
           defaultLadderSessionBuilder()
+              .mediaProbe(defaultProbeBuilder().audioCodec(null).build())
               .transcodeDecision(
                   fullTranscodeDecision("h264").toBuilder()
+                      .transcodeMode(TranscodeMode.VIDEO_TRANSCODE)
                       .audioDecision(AudioDecision.none())
                       .build())
               .build();
@@ -462,7 +481,18 @@ class SignedDecisionsServiceTest {
     @Test
     @DisplayName("Should leave absent decisions out of the claims when the decisions are signed")
     void shouldLeaveAbsentDecisionsOutOfTheClaimsWhenTheDecisionsAreSigned() throws Exception {
-      var session = defaultLadderSessionBuilder().build();
+      var session =
+          defaultLadderSessionBuilder()
+              .transcodeDecision(
+                  fullTranscodeDecision("h264").toBuilder()
+                      .audioStreamIndex(OptionalInt.of(1))
+                      .audioDelivery(
+                          new SessionAudioDelivery.Renditions(
+                              1,
+                              List.of(new AudioRendition(1, AudioDecision.stereoAac())),
+                              List.of()))
+                      .build())
+              .build();
 
       var signed = SignedJWT.parse(service.signedDecisionsOf(session, playbackSessionId));
 

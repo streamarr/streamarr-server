@@ -2263,14 +2263,15 @@ class StreamingResolverTest {
           + " tracks")
   void shouldSignTheChosenTextTrackIntoTheNewStreamUrlWhenTheViewerSwitchesSubtitleTracks() {
     var created = startPlaybackBeforeItsExtractionIsStored();
-    storeExtractionOf(subtitleTrack(0, "English"), subtitleTrack(1, "French"));
+    var french = subtitleTrack(1, "French").position(3);
+    storeExtractionOf(subtitleTrack(0, "English"), french);
     STUB_SERVICE.setNextResult(
         sessionBuilderLike(buildSession(UUID.randomUUID()))
             .subtitles(storedExtraction)
-            .startingSubtitleRendition(Optional.of(subtitleTrack(1, "French").build()))
+            .startingSubtitleRendition(Optional.of(french.build()))
             .build());
 
-    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 1, positionSeconds: 95.5");
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 3, positionSeconds: 95.5");
 
     assertThat(switched.<List<Object>>read(SUBTITLE_SWITCH + ".userErrors")).isEmpty();
     var streamSession = SUBTITLE_SWITCH + ".playbackSession.currentFormatAttempt.streamSession";
