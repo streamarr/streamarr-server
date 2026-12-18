@@ -133,6 +133,9 @@ kind: PersistentVolumeClaim
 metadata:
   name: streamarr-data
   namespace: {{ .Release.Namespace }}
+  # PostgreSQL outlives the release and still names the artwork and subtitle files here.
+  annotations:
+    helm.sh/resource-policy: keep
 spec:
   accessModes:
     - ReadWriteMany

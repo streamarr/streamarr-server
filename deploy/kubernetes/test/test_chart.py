@@ -222,6 +222,7 @@ class ServerTests(unittest.TestCase):
         mount, volume = resources.mount(SERVER, "/data")
         claim = resources.get("PersistentVolumeClaim", volume["persistentVolumeClaim"]["claimName"])
 
+        self.assertEqual(volume["persistentVolumeClaim"]["claimName"], "streamarr-data")
         self.assertEqual(values["IMAGE_STORAGE_PATH"], "/data/artwork")
         self.assertEqual(values["SUBTITLE_STORAGE_PATH"], "/data/subtitles")
         self.assertFalse(mount.get("readOnly", False))
@@ -229,6 +230,14 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(claim["spec"]["accessModes"], ["ReadWriteMany"])
         self.assertEqual(claim["spec"]["resources"], {"requests": {"storage": "10Gi"}})
         self.assertNotIn("storageClassName", claim["spec"], "An empty class would turn off dynamic provisioning")
+
+    def test_uninstall_keeps_the_shared_claim_whose_files_postgresql_still_names(self):
+        resources = render()
+
+        _, volume = resources.mount(SERVER, "/data")
+        claim = resources.get("PersistentVolumeClaim", volume["persistentVolumeClaim"]["claimName"])
+
+        self.assertEqual(claim["metadata"].get("annotations"), {"helm.sh/resource-policy": "keep"})
 
     def test_shared_claim_uses_the_storage_class_and_size_from_values(self):
         claim = render("--set", "sharedStorage.storageClassName=nfs-client",

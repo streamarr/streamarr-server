@@ -427,8 +427,9 @@ helm install streamarr deploy/kubernetes/streamarr --namespace streamarr --take-
   --set postgresql.url=jdbc:postgresql://postgresql.example:5432/streamarr
 ----
 
-`helm uninstall` keeps the namespace, the Secrets in it and the NATS JetStream volume.
-It deletes the shared volume.
+`helm uninstall` keeps the namespace, the Secrets in it, the shared volume and the NATS JetStream volume.
+PostgreSQL names the artwork and subtitle files on the shared volume, so a reinstall into the namespace reuses the `streamarr-data` claim and its files.
+Delete the claim with `kubectl -n streamarr delete pvc streamarr-data` only when you also drop the database.
 
 These values configure the chart:
 
