@@ -10,4 +10,3 @@ securityContext:
   seccompProfile:
     type: RuntimeDefault
 {{- end }}
-
