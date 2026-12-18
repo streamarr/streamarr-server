@@ -234,7 +234,7 @@ class ReleaseAtShutdownTest {
   private <T> void complete(Picked picked, CompletionHandler<T> completion) {
     completion.complete(
         ExecutionComplete.success(picked.execution(), DUE, DUE),
-        new ExecutionOperations<>(tasks, SchedulerListeners.NOOP, picked.execution()));
+        new ExecutionOperations<>(tasks, SchedulerListeners.NOOP, picked.execution(), () -> DUE));
   }
 
   private record Picked(ExecutionHandler<Void> handler, Execution execution) {}

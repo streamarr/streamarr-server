@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.KeyframePacketScanReason;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.task.KeyframePacketScanTaskRequest;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -147,14 +148,14 @@ class ServerShutdownIT extends AbstractIntegrationTest {
       requestHeldWork(server, held);
       awaitStartedProbeAndScan(worker, held);
       probeAtStop = scheduledRow(PROBE_TABLE, held.probed());
-      scanAtStop = scheduledRow(KeyframePacketScanScheduler.TABLE_NAME, held.scanned());
+      scanAtStop = scheduledRow(KeyframeScanScheduledTasks.TABLE_NAME, held.scanned());
       BoundedTask.runWithin(STOP_BOUND, server::close);
     }
 
     assertThat(scheduledRow(PROBE_TABLE, held.probed()))
         .as("The probe is claimable at once, at its due time, and counts no failure")
         .isEqualTo(new ScheduledRow(false, 0, probeAtStop.executionTime()));
-    assertThat(scheduledRow(KeyframePacketScanScheduler.TABLE_NAME, held.scanned()))
+    assertThat(scheduledRow(KeyframeScanScheduledTasks.TABLE_NAME, held.scanned()))
         .as("The keyframe packet scan is claimable at once, at its due time, and counts no failure")
         .isEqualTo(new ScheduledRow(false, 0, scanAtStop.executionTime()));
 
@@ -324,7 +325,7 @@ class ServerShutdownIT extends AbstractIntegrationTest {
 
       try (var held = PostgresLockTestSupport.lockRow(mediaFileRow(probed));
           var observer = dataSource.getConnection()) {
-        worker.reply(failed(started.getStartProbe().getRequest(), answer));
+        worker.report(failed(started.getStartProbe().getRequest(), answer));
         PostgresLockTestSupport.awaitBlockedBackendPid(
             observer, held.backendPid(), "transactionid");
 
@@ -432,7 +433,7 @@ class ServerShutdownIT extends AbstractIntegrationTest {
 
   private void deleteScheduledWork() {
     jdbc.update("DELETE FROM " + PROBE_TABLE);
-    jdbc.update("DELETE FROM " + KeyframePacketScanScheduler.TABLE_NAME);
+    jdbc.update("DELETE FROM " + KeyframeScanScheduledTasks.TABLE_NAME);
   }
 
   private record HeldWork(MediaFile probed, MediaFile scanned) {}
