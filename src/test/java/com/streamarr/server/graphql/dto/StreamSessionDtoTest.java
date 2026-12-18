@@ -23,18 +23,26 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Stream Session DTO Tests")
 class StreamSessionDtoTest {
 
-  private static final String TOKEN = "raw-playback-token";
+  private static final String SIGNED_DECISIONS = "signed-decisions-sentinel";
+  private static final String TOKEN = "playback-token-sentinel";
   private static final String SESSION_ID = "0b0f6f0e-5c1e-4a53-9a39-3f1f3f5e7a11";
-  private static final String STREAM_URL = "/api/stream/" + SESSION_ID + "/master.m3u8?t=" + TOKEN;
-  private static final String ORIGINAL_URL =
-      "/api/stream/" + SESSION_ID + "/subtitles/0/original?t=" + TOKEN;
-  private static final String FONT_URL = "/api/stream/" + SESSION_ID + "/fonts/7?t=" + TOKEN;
+  private static final String STREAM_ROOT =
+      "/api/stream/" + SESSION_ID + "/" + SIGNED_DECISIONS + "/";
+  private static final String STREAM_URL = STREAM_ROOT + "multivariant.m3u8?t=" + TOKEN;
+  private static final String ORIGINAL_URL = STREAM_ROOT + "subtitles/0/original?t=" + TOKEN;
+  private static final String FONT_URL = STREAM_ROOT + "fonts/7?t=" + TOKEN;
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("renderingsOfValuesThatCarryAUrl")
-  @DisplayName("Should omit the playback token when a value that carries a URL is rendered as text")
-  void shouldOmitThePlaybackTokenWhenAValueThatCarriesAUrlIsRenderedAsText(String rendered) {
-    assertThat(rendered).contains("REDACTED").doesNotContain(TOKEN);
+  @DisplayName(
+      "Should omit the signed decisions and the playback token when a value that carries a URL is"
+          + " rendered as text")
+  void shouldOmitTheSignedDecisionsAndThePlaybackTokenWhenAValueThatCarriesAUrlIsRenderedAsText(
+      String rendered) {
+    assertThat(rendered)
+        .contains("REDACTED")
+        .doesNotContain(SIGNED_DECISIONS)
+        .doesNotContain(TOKEN);
   }
 
   @ParameterizedTest(name = "{0}")

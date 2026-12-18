@@ -47,6 +47,7 @@ import org.springframework.context.event.EventListener;
 @Slf4j
 public class PlaybackSessionService implements AutoCloseable {
   private final StreamingService streamingService;
+  private final StreamUrlLimit streamUrlLimit;
   private final PlaybackAuthorityGate authorityGate;
   private final Executor executor;
   private final Optional<ExecutorService> ownedExecutor;
@@ -61,6 +62,7 @@ public class PlaybackSessionService implements AutoCloseable {
   @Builder
   public PlaybackSessionService(
       @NonNull StreamingService streamingService,
+      StreamUrlLimit streamUrlLimit,
       @NonNull PlaybackAuthorityGate authorityGate,
       Executor executor,
       int maximumFormatAttempts,
@@ -69,6 +71,8 @@ public class PlaybackSessionService implements AutoCloseable {
     this.eventPublisher = eventPublisher;
     this.recoveryPolicy = new FormatRecoveryPolicy(maximumFormatAttempts);
     this.streamingService = streamingService;
+    // Without a limit, the server accepts every stream URL.
+    this.streamUrlLimit = streamUrlLimit == null ? (_, _) -> true : streamUrlLimit;
     this.authorityGate = authorityGate;
     this.clock = clock == null ? Clock.systemUTC() : clock;
     if (executor == null) {
@@ -105,7 +109,7 @@ public class PlaybackSessionService implements AutoCloseable {
             UUID.randomUUID(), requestedQuality(command));
     var playback = register(command, first);
     try {
-      var outcome = streamingService.createSession(playback.commandFor(first));
+      var outcome = createStreamSession(playback, playback.commandFor(first));
       return switch (outcome) {
         case Outcome.Accepted(var session) when !holdsTheNamedSubtitleTrack(command, session) -> {
           streamingService.destroySession(session.getSessionId());
@@ -126,6 +130,20 @@ public class PlaybackSessionService implements AutoCloseable {
       discardAfterFailure(playback, failure);
       throw failure;
     }
+  }
+
+  // Playback never adopts a stream session whose stream URLs the server would refuse, so a refused
+  // switch or format attempt fails as when the streaming service refuses its stream session.
+  private Outcome<StreamSession, CreateStreamSessionRejection> createStreamSession(
+      PlaybackSession playback, CreateStreamSessionCommand command) {
+    var outcome = streamingService.createSession(command);
+    if (outcome instanceof Outcome.Accepted(var session)
+        && !streamUrlLimit.admits(session, playback.id())) {
+      streamingService.destroySession(session.getSessionId());
+      return Outcome.rejected(new CreateStreamSessionRejection.StreamUrlTooLong());
+    }
+
+    return outcome;
   }
 
   // As a switch does, a start names an image track, which the stream session burns in or the
@@ -381,8 +399,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private Outcome<StreamSession, ReplacementFailure> createReplacement(
       PlaybackSession playback, TrackSwitchId id) {
     try {
-      return streamingService
-          .createSession(playback.commandBeside(id))
+      return createStreamSession(playback, playback.commandBeside(id))
           .fold(
               Outcome::accepted,
               rejections ->
@@ -683,7 +700,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
       var next = pendingAttempt.orElseThrow();
       var streamId = next.streamSessionId();
-      var outcome = streamingService.createSession(playback.commandFor(next));
+      var outcome = createStreamSession(playback, playback.commandFor(next));
       switch (outcome) {
         case Outcome.Accepted(var session) -> settle(playback, session, next.playsWhenEncoding());
         case Outcome.Rejected(var rejections) -> {

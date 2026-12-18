@@ -75,6 +75,7 @@ import com.streamarr.server.services.streaming.SwitchPlaybackSubtitleTrackComman
 import com.streamarr.server.services.streaming.SwitchedTrack;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
@@ -107,11 +108,15 @@ public class StreamingResolver {
       "The audio track can't change now. Keep the current audio track, or try again later.";
   private static final String SUBTITLE_TRACK_SWITCH_FAILED =
       "The subtitle track can't change now. Keep watching, or try again later.";
+  private static final String STREAM_URL_TOO_LONG =
+      "This video can't stream: its stream address is longer than the server accepts. Ask the"
+          + " server's admin to raise the server's request header size limit.";
   private static final double NANOSECONDS_PER_SECOND = 1_000_000_000d;
 
   private final PlaybackSessionService playbackSessions;
   private final AuthorizationService authorizationService;
   private final PlaybackTokenIssuer playbackTokenIssuer;
+  private final SignedDecisionsService signedDecisionsService;
   private final ServerSettingsService serverSettingsService;
   private final SessionProgressService sessionProgressService;
   private final WatchStatusService watchStatusService;
@@ -178,7 +183,7 @@ public class StreamingResolver {
     };
   }
 
-  private CreateStreamSessionError createSessionError(CreateStreamSessionRejection rejection) {
+  private MutationError createSessionError(CreateStreamSessionRejection rejection) {
     return switch (rejection) {
       case CreateStreamSessionRejection.TranscodeCapacityUnavailable _ ->
           new CreateStreamSessionError.TranscodeCapacityUnavailableError(
@@ -206,6 +211,8 @@ public class StreamingResolver {
           new CreateStreamSessionError.StartPositionOutOfRangeError(
               "This video can't start at that point. Play it from the beginning instead.",
               InputPath.of("startPositionSeconds"));
+      case CreateStreamSessionRejection.StreamUrlTooLong() ->
+          new PlaybackSessionError.PlaybackStartupFailedError(STREAM_URL_TOO_LONG);
     };
   }
 
@@ -518,7 +525,8 @@ public class StreamingResolver {
           case PlaybackFormatAttempt.Pending(var streamId) ->
               new PlaybackFormatAttemptDto.PendingPlaybackFormatAttempt(streamId.toString());
           case PlaybackFormatAttempt.Ready(var session) ->
-              new PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt(toDto(session, caller));
+              new PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt(
+                  toDto(session, streamUrlsOf(session, snapshot.playbackSessionId(), caller)));
           case PlaybackFormatAttempt.Failed(var streamId, var reason) ->
               new PlaybackFormatAttemptDto.FailedPlaybackFormatAttempt(
                   streamId.toString(), playbackFailure(reason));
@@ -687,8 +695,7 @@ public class StreamingResolver {
         .build();
   }
 
-  private StreamSessionDto toDto(StreamSession session, AuthenticatedIdentity caller) {
-    var urls = streamUrlsOf(session, caller);
+  private StreamSessionDto toDto(StreamSession session, StreamUrls urls) {
     return switch (session.getDelivery()) {
       case HLS ->
           StreamSessionDto.HlsStreamSession.builder()
@@ -838,16 +845,24 @@ public class StreamingResolver {
 
   // The issuer refuses to mint for sessions the caller does not own — every DTO carries a playback
   // token, so the ownership check rides along wherever this is called from.
-  private StreamUrls streamUrlsOf(StreamSession session, AuthenticatedIdentity caller) {
+  private StreamUrls streamUrlsOf(
+      StreamSession session, UUID playbackSessionId, AuthenticatedIdentity caller) {
     var token = playbackTokenIssuer.issue(caller, session, playbackTokenValidity(session));
-    return new StreamUrls(session.getSessionId(), token);
+    return new StreamUrls(
+        session.getSessionId(),
+        signedDecisionsService.signedDecisionsOf(session, playbackSessionId),
+        token);
   }
 
-  /** The URLs of one stream session's resources, which all carry one playback token. */
-  private record StreamUrls(UUID sessionId, AccessToken token) {
+  /**
+   * The URLs of one stream session's resources, which all carry its signed decisions right after
+   * its ID, and one playback token.
+   */
+  private record StreamUrls(UUID sessionId, String signedDecisions, AccessToken token) {
 
     String of(String resource) {
-      return "/api/stream/" + sessionId + "/" + resource + "?t=" + token.value();
+      return "/api/stream/%s/%s/%s?t=%s"
+          .formatted(sessionId, signedDecisions, resource, token.value());
     }
   }
 

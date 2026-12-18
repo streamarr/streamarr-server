@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.handler;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
@@ -109,6 +110,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -117,6 +119,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class StreamControllerTest {
 
   private static final UUID SESSION_ID = UUID.randomUUID();
+  // Tells a 404 that the controller answers from one for a path that matches no route.
+  private static final ResultMatcher ANSWERED_BY_THE_CONTROLLER =
+      handler().handlerType(StreamController.class);
   private static final String VALIDATED_TOKEN = "validated-context-token";
   private static final String SPOOFED_PARAM = "spoofed<script>-param";
   // Bytes outside ASCII cannot match a multipart answer's part headers.
@@ -289,6 +294,8 @@ class StreamControllerTest {
         "stream.m3u8",
         "segment0.m4s",
         "init.mp4",
+        "720p/stream.m3u8",
+        "source.mp4",
         "subtitles/0/stream.m3u8",
         "subtitles/0/segment0.vtt",
         "subtitles/0/original",
@@ -333,7 +340,8 @@ class StreamControllerTest {
     boundStreamSession.set(missingId);
     mockMvc
         .perform(get(STREAM_SESSION + "/" + path, missingId).param("t", "unit-token"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @Test
@@ -434,7 +442,8 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get(STREAM_SESSION + "/segment0.m4s", SESSION_ID))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @Test
@@ -456,7 +465,10 @@ class StreamControllerTest {
     session.setHandle(handle);
     runtimeRegistry.save(session);
 
-    mockMvc.perform(get(STREAM_SESSION + "/foo.m4s", SESSION_ID)).andExpect(status().isNotFound());
+    mockMvc
+        .perform(get(STREAM_SESSION + "/foo.m4s", SESSION_ID))
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
 
     assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
     assertThat(transcodeExecutor.isRunning(SESSION_ID, StreamSession.defaultVariant())).isTrue();
@@ -495,7 +507,8 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get(STREAM_SESSION + "/segment99999999999999999999.m4s", SESSION_ID))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @ParameterizedTest
@@ -613,7 +626,8 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get(STREAM_SESSION + "/audio/{streamIndex}/segment0.m4s", SESSION_ID, 2))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @Test
@@ -627,7 +641,8 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get(STREAM_SESSION + "/audio/{streamIndex}/init.mp4", SESSION_ID, 3))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @Test
@@ -662,7 +677,8 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get(STREAM_SESSION + "/audio/{streamIndex}/stream.m3u8", SESSION_ID, 2))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @Test
@@ -675,7 +691,8 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get(STREAM_SESSION + "/audio/{streamIndex}/stream.m3u8", SESSION_ID, 3))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @Test
@@ -781,14 +798,27 @@ class StreamControllerTest {
       strings = {
         "subtitles/1/stream.m3u8",
         "subtitles/1/segment0.vtt",
-        "subtitles/0/segment1200.vtt",
-        "subtitles/0/segment0.srt"
+        "subtitles/0/segment1200.vtt"
       })
   @DisplayName(
       "Should return 404 when the session serves no such subtitle rendition or WebVTT segment")
   void shouldReturn404WhenTheSessionServesNoSuchSubtitleRenditionOrWebVttSegment(String path)
       throws Exception {
     streamingService.setSession(buildSubtitledSession());
+
+    mockMvc
+        .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
+  }
+
+  // No route matches these paths, so no handler answers them.
+  @ParameterizedTest
+  @ValueSource(strings = {"subtitles/0/segment0.srt", "fonts/seven"})
+  @DisplayName("Should return 404 when the path names a resource in a form that no route serves")
+  void shouldReturn404WhenThePathNamesAResourceInAFormThatNoRouteServes(String path)
+      throws Exception {
+    startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.of("font/otf"));
 
     mockMvc
         .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
@@ -807,7 +837,8 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   // An HLS stream session with a rendition of track 0, whose WebVTT document is stored.
@@ -1195,12 +1226,10 @@ class StreamControllerTest {
     "HLS, subtitles/9/original",
     "HLS, fonts/8",
     "HLS, fonts/9",
-    "HLS, fonts/seven",
     "DIRECT_PLAY, subtitles/2/original",
     "DIRECT_PLAY, subtitles/9/original",
     "DIRECT_PLAY, fonts/8",
-    "DIRECT_PLAY, fonts/9",
-    "DIRECT_PLAY, fonts/seven"
+    "DIRECT_PLAY, fonts/9"
   })
   @DisplayName(
       "Should return 404 when the stream session serves no original document of the track or no"
@@ -1211,7 +1240,8 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @ParameterizedTest(name = "{0} session, {1}")
@@ -1230,7 +1260,8 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   private static MockHttpServletRequestBuilder supRequest() {
@@ -1344,7 +1375,8 @@ class StreamControllerTest {
         .perform(
             get(STREAM_SESSION + "/{variantLabel}/stream.m3u8", SESSION_ID, "360p")
                 .param("t", "unit-token"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @Test
@@ -1371,7 +1403,8 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get(STREAM_SESSION + "/{variantLabel}/segment0.m4s", SESSION_ID, "360p"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @Test
@@ -1497,7 +1530,8 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get(STREAM_SESSION + "/{variantLabel}/init.mp4", SESSION_ID, "360p"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @Test

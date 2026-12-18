@@ -73,6 +73,62 @@ class KeyframePositionsTest {
     assertThatNullPointerException().isThrownBy(() -> positions.timeOf(0, null));
   }
 
+  @Test
+  @DisplayName("Should give the same fingerprint when positions hold the same keyframes")
+  void shouldGiveTheSameFingerprintWhenPositionsHoldTheSameKeyframes() {
+    var stored = twoKeyframes().build();
+    var readAgain = twoKeyframes().source(KeyframePositionSource.PACKET_SCAN).build();
+
+    assertThat(readAgain.fingerprint()).isEqualTo(stored.fingerprint());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "1, 1, 90000, 0, 180000",
+    "0, 1001, 90000, 0, 180000",
+    "0, 1, 48000, 0, 180000",
+    "0, 1, 90000, 3003, 180000",
+    "0, 1, 90000, 0, 183003"
+  })
+  @DisplayName("Should change the fingerprint when the stream, time base or a keyframe differs")
+  void shouldChangeTheFingerprintWhenTheStreamTimeBaseOrAKeyframeDiffers(
+      int streamIndex, int numerator, int denominator, long firstDecodeTime, long secondTime) {
+    var changed =
+        twoKeyframes()
+            .streamIndex(streamIndex)
+            .timeBaseNumerator(numerator)
+            .timeBaseDenominator(denominator)
+            .keyframes(
+                List.of(
+                    new KeyframePosition(0, firstDecodeTime),
+                    new KeyframePosition(secondTime, secondTime)))
+            .build();
+
+    assertThat(changed.fingerprint()).isNotEqualTo(twoKeyframes().build().fingerprint());
+  }
+
+  @Test
+  @DisplayName("Should change the fingerprint when only a keyframe's presentation time differs")
+  void shouldChangeTheFingerprintWhenOnlyAKeyframesPresentationTimeDiffers() {
+    var changed =
+        twoKeyframes()
+            .keyframes(List.of(new KeyframePosition(0, 0), new KeyframePosition(183_003, 180_000)))
+            .build();
+
+    assertThat(changed.fingerprint()).isNotEqualTo(twoKeyframes().build().fingerprint());
+  }
+
+  @Test
+  @DisplayName("Should write the fingerprint in URL-safe base64 when a URL carries it")
+  void shouldWriteTheFingerprintInUrlSafeBase64WhenAUrlCarriesIt() {
+    assertThat(twoKeyframes().build().fingerprint()).matches("[A-Za-z0-9_-]{43}");
+  }
+
+  private static KeyframePositions.KeyframePositionsBuilder twoKeyframes() {
+    return validPositions()
+        .keyframes(List.of(new KeyframePosition(0, 0), new KeyframePosition(180_000, 180_000)));
+  }
+
   private static KeyframePositions.KeyframePositionsBuilder validPositions() {
     return KeyframePositions.builder()
         .streamIndex(0)

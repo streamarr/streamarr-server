@@ -106,6 +106,7 @@ script:post-response {
   bru.setVar("PLAYBACK_SESSION_ID", session?.id ?? "");
   bru.setVar("STREAM_SESSION_ID", stream?.id ?? "");
   bru.setVar("STREAM_URL", stream?.streamUrl ?? "");
+  bru.setVar("STREAM_ROOT", stream?.streamUrl?.split("?")[0].replace(/[^/]*$/, "") ?? "");
   bru.setVar("PLAYBACK_TOKEN", stream?.streamUrl?.match(/[?&]t=([^&\s]+)/)?.[1] ?? "");
 }
 

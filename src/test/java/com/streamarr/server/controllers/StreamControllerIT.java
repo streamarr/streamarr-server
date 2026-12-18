@@ -4,6 +4,7 @@ import static com.streamarr.server.support.StreamPaths.STREAM_SESSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.handler;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -123,7 +124,8 @@ class StreamControllerIT extends AbstractIntegrationTest {
         .perform(
             get(STREAM_SESSION + "/{resource}", session.getSessionId(), resource)
                 .param("t", playbackToken(session.getSessionId())))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(handler().handlerType(StreamController.class));
 
     assertThat(FAKE_EXECUTOR.getStarted()).doesNotContain(session.getSessionId());
   }
@@ -139,7 +141,8 @@ class StreamControllerIT extends AbstractIntegrationTest {
             get(STREAM_SESSION + "/source.mp4", session.getSessionId())
                 .param("t", playbackToken(session.getSessionId()))
                 .header("Range", "bytes=0-9"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(handler().handlerType(StreamController.class));
   }
 
   @Test
@@ -150,7 +153,8 @@ class StreamControllerIT extends AbstractIntegrationTest {
         .perform(
             get(STREAM_SESSION + "/multivariant.m3u8", missingSessionId)
                 .param("t", playbackToken(missingSessionId)))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(handler().handlerType(StreamController.class));
   }
 
   @Test
@@ -178,7 +182,8 @@ class StreamControllerIT extends AbstractIntegrationTest {
         .perform(
             get(STREAM_SESSION + "/segment99.m4s", session.getSessionId())
                 .param("t", playbackToken(session.getSessionId())))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(handler().handlerType(StreamController.class));
   }
 
   @Test

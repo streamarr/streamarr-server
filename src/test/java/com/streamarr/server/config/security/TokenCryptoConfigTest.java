@@ -1,5 +1,6 @@
 package com.streamarr.server.config.security;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
 import static com.streamarr.server.support.TokenTestSupport.TEST_SIGNING_KEY;
@@ -13,17 +14,20 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.proc.BadJOSEException;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.properties.AuthTokenProperties;
+import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.auth.TokenClaims;
 import com.streamarr.server.services.auth.TokenIdentityValidator;
 import com.streamarr.server.services.auth.TokenScope;
 import com.streamarr.server.services.auth.TokenSigningKeys;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -44,6 +48,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
@@ -94,6 +100,7 @@ class TokenCryptoConfigTest {
     var parsed = SignedJWT.parse(token);
     assertThat(parsed.getHeader().getAlgorithm()).isEqualTo(JWSAlgorithm.ES256);
     assertThat(parsed.getHeader().getKeyID()).isEqualTo(keys.signingKey().getKeyID());
+    assertThat(parsed.getHeader().getType()).isNull();
 
     var decoded = decoder(keys).decode(token);
     assertThat(decoded.getSubject()).isEqualTo(accountId.toString());
@@ -144,6 +151,40 @@ class TokenCryptoConfigTest {
     var jwtDecoder = decoder(config.tokenSigningKeys(properties(KEY_A, List.of())));
 
     assertThatThrownBy(() -> jwtDecoder.decode(token)).isInstanceOf(BadJwtException.class);
+  }
+
+  // The playback token's processor accepts only an absent type or JWT, never signed decisions'.
+  @Test
+  @DisplayName("Should reject signed decisions when they are presented as a token")
+  void shouldRejectSignedDecisionsWhenTheyArePresentedAsAToken() {
+    var keys = config.tokenSigningKeys(properties(KEY_A, List.of()));
+    var signedDecisions =
+        new SignedDecisionsService(
+                config.jwtEncoder(keys), keys, StreamingProperties.builder().build())
+            .signedDecisionsOf(defaultLadderSessionBuilder().build(), UUID.randomUUID());
+
+    var jwtDecoder = decoder(keys);
+
+    assertRejectedForItsType(jwtDecoder, signedDecisions);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"JWT", "jwt", "Jwt"})
+  @DisplayName("Should verify a token when its type names a JWT in any case")
+  void shouldVerifyATokenWhenItsTypeNamesAJwtInAnyCase(String type) {
+    var keys = config.tokenSigningKeys(properties(KEY_A, List.of()));
+    var token = mint(typed(config.jwtEncoder(keys), type));
+
+    assertThat(decoder(keys).decode(token).getSubject()).isEqualTo(accountId.toString());
+  }
+
+  @Test
+  @DisplayName("Should reject a token when its type names signed decisions")
+  void shouldRejectATokenWhenItsTypeNamesSignedDecisions() {
+    var keys = config.tokenSigningKeys(properties(KEY_A, List.of()));
+    var token = mint(typed(config.jwtEncoder(keys), "signed-decisions+jwt"));
+
+    assertRejectedForItsType(decoder(keys), token);
   }
 
   @Test
@@ -536,6 +577,24 @@ class TokenCryptoConfigTest {
             JwtEncoderParameters.from(
                 JwsHeader.with(SignatureAlgorithm.ES256).build(), claims.build()))
         .getTokenValue();
+  }
+
+  // Encodes under a header that names the given type.
+  private static JwtEncoder typed(JwtEncoder encoder, String type) {
+    return parameters ->
+        encoder.encode(
+            JwtEncoderParameters.from(
+                JwsHeader.with(SignatureAlgorithm.ES256).type(type).build(),
+                parameters.getClaims()));
+  }
+
+  // The processor refuses the header's type before Spring validates any claim.
+  private static void assertRejectedForItsType(JwtDecoder jwtDecoder, String token) {
+    assertThatThrownBy(() -> jwtDecoder.decode(token))
+        .isExactlyInstanceOf(BadJwtException.class)
+        .cause()
+        .isInstanceOf(BadJOSEException.class)
+        .hasMessageContaining("typ (type)");
   }
 
   private JwtDecoder decoder(TokenSigningKeys keys) {

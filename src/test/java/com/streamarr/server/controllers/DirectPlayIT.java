@@ -1,6 +1,8 @@
 package com.streamarr.server.controllers;
 
+import static java.net.http.HttpResponse.BodyHandlers.ofByteArray;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Named.named;
 
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
@@ -21,14 +23,20 @@ import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification;
 import com.streamarr.server.support.AuthTestSupport;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -36,17 +44,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import tools.jackson.databind.ObjectMapper;
@@ -63,6 +77,7 @@ import tools.jackson.databind.ObjectMapper;
 class DirectPlayIT extends AbstractIntegrationTest {
 
   private static final int SOURCE_LENGTH = 1000;
+  private static final byte[] SEGMENT_BYTES = {1, 2, 3, 4};
   private static final FakeTranscodeExecutor FAKE_EXECUTOR = new FakeTranscodeExecutor();
 
   // H.264 and AAC capability entries that apply to HLS and list Matroska, MP4 and MOV for direct
@@ -88,7 +103,11 @@ class DirectPlayIT extends AbstractIntegrationTest {
   @Autowired private MediaFileRepository mediaFileRepository;
   @Autowired private MediaFileContainerInfoRepository probeResults;
   @Autowired private RuntimeStreamSessionRegistry runtimeRegistry;
+  @Autowired private StreamingService streamingService;
   @Autowired private ObjectMapper objectMapper;
+  @Autowired private SignedDecisionsService signedDecisionsService;
+  @Autowired private JwtDecoder jwtDecoder;
+  @Autowired private SegmentStore segmentStore;
 
   @TestBean TranscodeExecutor transcodeExecutor;
 
@@ -114,11 +133,12 @@ class DirectPlayIT extends AbstractIntegrationTest {
     mediaFile = probedSource("movie.mkv", h264ProbeBuilder().build());
   }
 
+  // Destroying a stream session stops its producers before it deletes its stored segments.
   @AfterEach
   void tearDown() {
     runtimeRegistry
         .findAll()
-        .forEach(session -> runtimeRegistry.removeById(session.getSessionId()));
+        .forEach(session -> streamingService.destroySession(session.getSessionId()));
     authTestSupport.deleteIdentity(identity);
     client.close();
   }
@@ -194,6 +214,76 @@ class DirectPlayIT extends AbstractIntegrationTest {
 
     assertThat(streamSession.read("$.__typename", String.class)).isEqualTo("HlsStreamSession");
     assertThat(streamSession.read("$.streamUrl", String.class)).contains("/multivariant.m3u8?t=");
+  }
+
+  // Playlists name their media playlists and segments relative to their own URLs, so the
+  // stored segment is served below the same signed decisions.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("filesThatPlayOverHls")
+  @DisplayName(
+      "Should serve the playlists and a segment below the signed decisions when the server returns"
+          + " an HLS URL")
+  void shouldServeThePlaylistsAndASegmentBelowTheSignedDecisionsWhenTheServerReturnsAnHlsUrl(
+      MediaProbe probe) throws Exception {
+    var streamSession = createPlaybackSession(probedSource("hls.mkv", probe), VideoQuality.AUTO);
+    var streamUrl =
+        URI.create("http://localhost:%d%s".formatted(port, streamSession.read("$.streamUrl")));
+    var sessionRoot = streamUrl.resolve(".").getPath();
+
+    var multivariant = get(streamUrl);
+    assertThat(multivariant.statusCode()).isEqualTo(200);
+    var mediaPlaylistUrl = streamUrl.resolve(firstUriIn(multivariant.body()));
+    var mediaPlaylist = get(mediaPlaylistUrl);
+    assertThat(mediaPlaylist.statusCode()).isEqualTo(200);
+    var segmentUrl = mediaPlaylistUrl.resolve(firstUriIn(mediaPlaylist.body()));
+    assertThat(List.of(mediaPlaylistUrl.getPath(), segmentUrl.getPath()))
+        .allMatch(path -> path.startsWith(sessionRoot));
+    segmentStore.storeSegment(
+        UUID.fromString(streamSession.read("$.id")),
+        segmentUrl.getPath().substring(sessionRoot.length()),
+        SEGMENT_BYTES);
+    var segment = client.send(HttpRequest.newBuilder(segmentUrl).GET().build(), ofByteArray());
+
+    assertThat(segment.statusCode()).isEqualTo(200);
+    assertThat(segment.body()).isEqualTo(SEGMENT_BYTES);
+  }
+
+  private static Stream<Named<MediaProbe>> filesThatPlayOverHls() {
+    return Stream.of(
+        named("an H.264 and AAC file", h264ProbeBuilder().build()),
+        named(
+            "an H.264 file without audio",
+            h264ProbeBuilder().audioCodec(null).audioChannels(OptionalInt.empty()).build()));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = VideoQuality.class,
+      names = {"ORIGINAL", "AUTO"})
+  @DisplayName(
+      "Should carry the stream session's signed decisions right after its ID when the server"
+          + " returns its stream URL")
+  void shouldCarryTheStreamSessionsSignedDecisionsRightAfterItsIdWhenTheServerReturnsItsUrl(
+      VideoQuality quality) throws Exception {
+    var streamSession = createPlaybackSession(mediaFile, quality);
+
+    var streamUrl = streamSession.read("$.streamUrl", String.class);
+
+    var path = streamUrl.substring(0, streamUrl.indexOf('?')).split("/");
+    var playbackToken =
+        AuthenticatedIdentity.fromJwt(
+            jwtDecoder.decode(streamUrl.substring(streamUrl.indexOf("?t=") + 3)));
+    assertThat(path[3]).isEqualTo(streamSession.read("$.id", String.class));
+    assertThat(signedDecisionsService.verify(path[4], UUID.fromString(path[3]), playbackToken))
+        .isInstanceOf(SignedDecisionsVerification.Verified.class);
+  }
+
+  private HttpResponse<String> get(URI uri) throws Exception {
+    return client.send(HttpRequest.newBuilder(uri).GET().build(), BodyHandlers.ofString());
+  }
+
+  private static String firstUriIn(String playlist) {
+    return playlist.lines().filter(line -> !line.startsWith("#")).findFirst().orElseThrow();
   }
 
   // The server reads probe outcomes only up to version 6 until #728 raises it to 7, so the MP4 and

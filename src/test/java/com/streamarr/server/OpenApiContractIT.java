@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -135,21 +136,21 @@ class OpenApiContractIT extends AbstractIntegrationTest {
       /api/images/{imageId}, 304
       /api/images/{imageId}, 404
       /api/images/{imageId}, 500
-      /api/stream/{sessionId}/multivariant.m3u8, 404
-      /api/stream/{sessionId}/stream.m3u8, 404
-      /api/stream/{sessionId}/init.mp4, 404
-      /api/stream/{sessionId}/init.mp4, 503
-      /api/stream/{sessionId}/{segmentName}, 400
-      /api/stream/{sessionId}/{segmentName}, 404
-      /api/stream/{sessionId}/{segmentName}, 503
-      /api/stream/{sessionId}/{variantLabel}/stream.m3u8, 400
-      /api/stream/{sessionId}/{variantLabel}/stream.m3u8, 404
-      /api/stream/{sessionId}/{variantLabel}/init.mp4, 400
-      /api/stream/{sessionId}/{variantLabel}/init.mp4, 404
-      /api/stream/{sessionId}/{variantLabel}/init.mp4, 503
-      /api/stream/{sessionId}/{variantLabel}/{segmentName}, 400
-      /api/stream/{sessionId}/{variantLabel}/{segmentName}, 404
-      /api/stream/{sessionId}/{variantLabel}/{segmentName}, 503
+      /api/stream/{sessionId}/{signedDecisions}/multivariant.m3u8, 404
+      /api/stream/{sessionId}/{signedDecisions}/stream.m3u8, 404
+      /api/stream/{sessionId}/{signedDecisions}/init.mp4, 404
+      /api/stream/{sessionId}/{signedDecisions}/init.mp4, 503
+      /api/stream/{sessionId}/{signedDecisions}/{segmentName}, 400
+      /api/stream/{sessionId}/{signedDecisions}/{segmentName}, 404
+      /api/stream/{sessionId}/{signedDecisions}/{segmentName}, 503
+      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/stream.m3u8, 400
+      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/stream.m3u8, 404
+      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, 400
+      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, 404
+      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, 503
+      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, 400
+      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, 404
+      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, 503
       """)
   @DisplayName("Should declare an empty body when a media response has no content")
   void shouldDeclareEmptyBodyWhenMediaResponseHasNoContent(String path, String responseCode)
@@ -195,6 +196,42 @@ class OpenApiContractIT extends AbstractIntegrationTest {
                         }));
   }
 
+  @Test
+  @DisplayName(
+      "Should place the signed decisions right after the stream session ID when stream operations"
+          + " are documented")
+  void shouldPlaceTheSignedDecisionsRightAfterTheStreamSessionIdWhenStreamOperationsAreDocumented()
+      throws Exception {
+    var streamPaths =
+        servedContract()
+            .path("paths")
+            .propertyStream()
+            .filter(path -> path.getKey().startsWith("/api/stream/"))
+            .toList();
+
+    assertThat(streamPaths)
+        .isNotEmpty()
+        .allSatisfy(
+            path -> {
+              assertThat(path.getKey()).startsWith("/api/stream/{sessionId}/{signedDecisions}/");
+              assertThat(
+                      Stream.of("get", "head")
+                          .map(method -> path.getValue().path(method))
+                          .filter(operation -> !operation.isMissingNode()))
+                  .isNotEmpty()
+                  .allSatisfy(
+                      operation ->
+                          assertThat(operation.path("parameters").valueStream())
+                              .anySatisfy(
+                                  parameter -> {
+                                    assertThat(parameter.path("name").asString())
+                                        .isEqualTo("signedDecisions");
+                                    assertThat(parameter.path("in").asString()).isEqualTo("path");
+                                    assertThat(parameter.path("required").asBoolean()).isTrue();
+                                  }));
+            });
+  }
+
   @ParameterizedTest
   @CsvSource(
       textBlock =
@@ -202,10 +239,10 @@ class OpenApiContractIT extends AbstractIntegrationTest {
       /api/images/{imageId}, image/jpeg
       /api/images/{imageId}, image/png
       /api/images/{imageId}, application/octet-stream
-      /api/stream/{sessionId}/init.mp4, video/mp4
-      /api/stream/{sessionId}/{variantLabel}/init.mp4, video/mp4
-      /api/stream/{sessionId}/{segmentName}, video/mp4
-      /api/stream/{sessionId}/{variantLabel}/{segmentName}, video/mp4
+      /api/stream/{sessionId}/{signedDecisions}/init.mp4, video/mp4
+      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4, video/mp4
+      /api/stream/{sessionId}/{signedDecisions}/{segmentName}, video/mp4
+      /api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}, video/mp4
       """)
   @DisplayName("Should declare raw binary content when media bytes are served")
   void shouldDeclareRawBinaryContentWhenMediaBytesAreServed(String path, String mediaType)

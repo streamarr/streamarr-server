@@ -35,9 +35,12 @@ import com.streamarr.server.services.streaming.local.FileStoreSegmentFolderSpace
 import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegistry;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.local.SegmentFolderLeftovers;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
+import com.streamarr.server.services.streaming.signed.StreamRequestSizeLimit;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -48,11 +51,16 @@ public class StreamingConfig {
   @Bean
   public PlaybackSessionService playbackSessionService(
       StreamingService streamingService,
+      SignedDecisionsService signedDecisions,
+      ServerProperties serverProperties,
       PlaybackAuthorityGate authorityGate,
       StreamingProperties properties,
       ApplicationEventPublisher eventPublisher) {
     return PlaybackSessionService.builder()
         .streamingService(streamingService)
+        .streamUrlLimit(
+            new StreamRequestSizeLimit(
+                signedDecisions, () -> serverProperties.getMaxHttpRequestHeaderSize().toBytes()))
         .eventPublisher(eventPublisher)
         .authorityGate(authorityGate)
         .maximumFormatAttempts(properties.maxFormatAttempts())
