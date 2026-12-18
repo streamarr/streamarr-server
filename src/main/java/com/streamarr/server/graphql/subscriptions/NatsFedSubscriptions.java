@@ -23,7 +23,8 @@ class NatsFedSubscriptions {
       @NonNull KeyedSubscriptionBroadcaster<UUID, WatchStateChange> watchStateChangeBroadcaster,
       @NonNull
           KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
-              playbackSubtitleExtractionFinishedBroadcaster) {
+              playbackSubtitleExtractionFinishedBroadcaster,
+      @NonNull ActiveStreamBroadcaster activeStreams) {
     nats.whenReconnected(
         () -> {
           libraries.getStatusChanges().endForMissedChanges();
@@ -35,6 +36,7 @@ class NatsFedSubscriptions {
           libraryContents.getItemCountChanges().endForMissedChanges();
           watchStateChangeBroadcaster.endForMissedChanges();
           playbackSubtitleExtractionFinishedBroadcaster.endForMissedChanges();
+          activeStreams.getChanges().endForMissedChanges();
         });
   }
 }

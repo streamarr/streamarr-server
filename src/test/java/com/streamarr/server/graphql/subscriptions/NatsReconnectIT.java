@@ -8,7 +8,6 @@ import com.streamarr.profile.v1.WatchStateChanged;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
-import com.streamarr.server.graphql.dto.ActiveStreamDto;
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
@@ -130,7 +129,8 @@ class NatsReconnectIT extends AbstractIntegrationTest {
                 operation(libraryContents.getItemCountChanges().register(key())),
             "watchStateChanged", operation(watchStateChangeBroadcaster.register(key())),
             "playbackSubtitleExtractionFinished",
-                operation(playbackSubtitleExtractionFinishedBroadcaster.register(key())));
+                operation(playbackSubtitleExtractionFinishedBroadcaster.register(key())),
+            "activeStreamsChanged", operation(activeStreams.getChanges().register()));
     var reconnected = reconnection();
 
     NATS.restartServer();
@@ -155,18 +155,14 @@ class NatsReconnectIT extends AbstractIntegrationTest {
       throws InterruptedException {
     var playbackSessionId = UUID.randomUUID();
     var playbackChanges = operation(playbackSessionChangedBroadcaster.register(playbackSessionId));
-    var activeStreamChanges = operation(activeStreams.getChanges().register());
     var reconnected = reconnection();
 
     NATS.restartServer();
 
     awaitReconnection(reconnected);
     var playbackChange = new PlaybackSessionChangedEvent(playbackSessionId);
-    var activeStreamChange = new ActiveStreamDto.ChangeDto(playbackSessionId.toString(), null);
     playbackSessionChangedBroadcaster.broadcast(playbackSessionId, playbackChange);
-    activeStreams.getChanges().broadcast(activeStreamChange);
     assertThat(playbackChanges.take()).isEqualTo(playbackChange);
-    assertThat(activeStreamChanges.take()).isEqualTo(activeStreamChange);
   }
 
   private <T> RecordingSubscriber<T> operation(Flux<T> registration) {
