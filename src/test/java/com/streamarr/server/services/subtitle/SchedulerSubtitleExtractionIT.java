@@ -3,6 +3,7 @@ package com.streamarr.server.services.subtitle;
 import static com.streamarr.server.fixtures.SubtitleAttemptFixture.reportingEveryTrackExtracted;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
+import static com.streamarr.server.support.ExecutionThreads.SYSTEM_WORK;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
@@ -14,13 +15,13 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.config.ProbeCapacityJdbcCustomization;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
+import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.config.SubtitleExtractionScheduler;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileContainerInfo;
@@ -50,6 +51,7 @@ import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.support.ExecutionThreads;
 import com.streamarr.server.support.StoppedInstanceExecution;
 import com.streamarr.server.support.UnstartedSchedulerConfiguration;
 import io.micrometer.core.instrument.Counter;
@@ -73,7 +75,9 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -105,7 +109,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   private static final Duration COMPLETION_WAIT = Duration.ofSeconds(30);
   private static final String CUE = "1\n00:00:01,000 --> 00:00:02,000\nA line\n";
 
-  @Autowired private DbSchedulerCustomizer customizer;
+  @Autowired private SchedulerOverridesFactory overridesFactory;
   @Autowired private DataSource dataSource;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private Environment environment;
@@ -126,6 +130,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   private final FakeSubtitleExtractor extractor = new FakeSubtitleExtractor();
   private final BlockingQueue<ExecutionComplete> completions = new LinkedBlockingQueue<>();
+  private final ExecutionThreads extractionThreads = new ExecutionThreads();
   private final List<MediaFile> createdFiles = new ArrayList<>();
   private final List<UUID> createdLibraries = new ArrayList<>();
   private SubtitleExtractionScheduler scheduler;
@@ -307,6 +312,62 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     assertThat(pendingExecutionTime())
         .isEqualTo(deferred.getTimeDone().plus(probeScheduling.busyWorkerRetryDelay()));
     assertThat(extractor.attempts()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave the extraction unclaimed until an extraction unit frees when no unit is free")
+  void shouldLeaveTheExtractionUnclaimedUntilAnExtractionUnitFreesWhenNoUnitIsFree()
+      throws Exception {
+    var file = probedFile();
+    extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
+    var freeUnits = new AtomicInteger();
+    var capacityReads = new Semaphore(0);
+    scheduler =
+        schedulerBuilder(Clock.systemUTC())
+            .overridesFactory(
+                overridesFactoryWith(
+                    () -> {
+                      capacityReads.release();
+                      return SubtitleExtractionCapacity.builder()
+                          .freeUnits(freeUnits.get())
+                          .build();
+                    }))
+            .eventPublisher(_ -> {})
+            .build();
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+    scheduler.start();
+    // Each claim reads the capacity first, so the second read follows a whole claim.
+    assertThat(capacityReads.tryAcquire(2, 30, TimeUnit.SECONDS)).isTrue();
+    var waitingWithoutAFreeUnit = waitingExtractions();
+
+    freeUnits.set(1);
+
+    awaitCompletions(1);
+    assertThat(waitingWithoutAFreeUnit).isOne();
+    assertThat(extractor.attempts()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should run each extraction on a virtual thread as the System actor when the scheduler"
+          + " starts again after a stop")
+  void shouldRunEachExtractionOnAVirtualThreadAsTheSystemActorWhenTheSchedulerStartsAgain()
+      throws Exception {
+    var first = probedFile();
+    var second = probedFile();
+    extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(first, SubtitleExtractionPriority.PROBED);
+    scheduler.start();
+    awaitCompletions(1);
+    scheduler.stop();
+    scheduler.request(second, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+
+    awaitCompletions(1);
+    assertThat(extractionThreads.started()).containsExactly(SYSTEM_WORK, SYSTEM_WORK);
   }
 
   @Test
@@ -727,7 +788,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
       Clock clock) {
     return SubtitleExtractionScheduler.builder()
         .schedulerProperties(UnstartedSchedulerConfiguration.schedulerProperties(environment))
-        .customizer(customizerWithFreeUnits())
+        .overridesFactory(overridesFactoryWithFreeUnits())
         .dataSource(dataSource)
         .transactionManager(transactionManager)
         .execution(execution.toBuilder().extractor(extractor).build())
@@ -735,7 +796,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         .probeProperties(probeScheduling)
         .properties(SubtitleExtractionProperties.builder().schedulerThreads(1).build())
         .clock(clock)
-        .listeners(List.of(recordingCompletions()));
+        .listeners(List.of(recordingCompletions(), extractionThreads));
   }
 
   private Optional<SubtitleExtractionAttemptEnd> reportingEveryTrackWithItsDocument(
@@ -799,16 +860,21 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   }
 
   // The fake extractor stands in for the workers, so every claim finds a free unit.
-  private DbSchedulerCustomizer customizerWithFreeUnits() {
+  private SchedulerOverridesFactory overridesFactoryWithFreeUnits() {
+    return overridesFactoryWith(
+        () -> SubtitleExtractionCapacity.builder().freeUnits(1_000).build());
+  }
+
+  private SchedulerOverridesFactory overridesFactoryWith(
+      SubtitleExtractionCapacitySource extractionCapacity) {
     return new ProbeSchedulingConfiguration()
-        .dbSchedulerCustomizer(
-            customizer.serializer().orElseThrow(),
+        .schedulerOverridesFactory(
+            overridesFactory.getSerializer(),
             dataSource,
             ProbeCapacityJdbcCustomization.builder()
                 .capacitySource(() -> ProbeCapacity.NONE)
                 .playbackProbeClaims(playbackProbeClaims)
-                .extractionCapacitySource(
-                    () -> SubtitleExtractionCapacity.builder().freeUnits(1_000).build())
+                .extractionCapacitySource(extractionCapacity)
                 .extractionSchedulerUpperLimit(1)
                 .build());
   }
@@ -875,6 +941,12 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   private int scheduledExtractions() {
     return dsl.fetchCount(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME));
+  }
+
+  private int waitingExtractions() {
+    return dsl.fetchCount(
+        DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME),
+        DSL.field(DSL.name("picked"), Boolean.class).isFalse());
   }
 
   // Stands in for a backfill or stream session request whose transaction has not committed yet.

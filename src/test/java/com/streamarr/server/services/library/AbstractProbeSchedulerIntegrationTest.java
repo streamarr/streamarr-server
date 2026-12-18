@@ -146,7 +146,7 @@ abstract class AbstractProbeSchedulerIntegrationTest extends AbstractIntegration
   KeyframePacketScanScheduler.KeyframePacketScanSchedulerBuilder scanSchedulerBuilder() {
     return KeyframePacketScanScheduler.builder()
         .schedulerProperties(UnstartedSchedulerConfiguration.schedulerProperties(environment))
-        .customizer(probeSchedulerStarter().pickingCustomizer())
+        .overridesFactory(probeSchedulerStarter().pickingOverridesFactory())
         .dataSource(dataSource)
         .transactionManager(transactionManager)
         .outcomes(outcomes)

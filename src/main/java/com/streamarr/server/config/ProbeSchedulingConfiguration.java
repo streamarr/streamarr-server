@@ -5,11 +5,10 @@ import com.github.kagkarlsson.scheduler.SchedulerName;
 import com.github.kagkarlsson.scheduler.SystemClock;
 import com.github.kagkarlsson.scheduler.TaskRepository;
 import com.github.kagkarlsson.scheduler.TaskResolver;
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
 import com.github.kagkarlsson.scheduler.jdbc.AutodetectJdbcCustomization;
-import com.github.kagkarlsson.scheduler.jdbc.JdbcCustomization;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.github.kagkarlsson.scheduler.task.Task;
@@ -19,7 +18,6 @@ import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
-import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.library.BitrateScanExecution;
 import com.streamarr.server.services.library.KeyframePacketScanExecution;
 import com.streamarr.server.services.library.MediaProbeTask;
@@ -33,10 +31,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;
 import java.time.Clock;
 import java.util.List;
-import java.util.Optional;
-import java.util.concurrent.ExecutorService;
 import javax.sql.DataSource;
-import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -91,16 +86,26 @@ public class ProbeSchedulingConfiguration {
   }
 
   /**
-   * Every db-scheduler built from this customizer shares the JDBC customization. Only the probe,
-   * keyframe packet scan and subtitle extraction schedulers' claims follow the workers' free units.
+   * Every db-scheduler built from this factory's overrides shares the JDBC customization. Only the
+   * probe, keyframe packet scan and subtitle extraction schedulers' claims follow free units.
    */
   @Bean
-  public DbSchedulerCustomizer dbSchedulerCustomizer(
+  public SchedulerOverridesFactory schedulerOverridesFactory(
       Serializer probeTaskSerializer,
       DataSource dataSource,
       ProbeCapacityJdbcCustomization probeCapacityJdbcCustomization) {
-    return new VirtualThreadCustomizer(
-        probeTaskSerializer, dataSource, probeCapacityJdbcCustomization);
+    return SchedulerOverridesFactory.builder()
+        .serializer(probeTaskSerializer)
+        .dataSource(dataSource)
+        .jdbcCustomization(probeCapacityJdbcCustomization)
+        .build();
+  }
+
+  /** The overrides that the db-scheduler starter builds the probe scheduler with. */
+  @Bean
+  public DbSchedulerOverrides dbSchedulerOverrides(
+      SchedulerOverridesFactory schedulerOverridesFactory) {
+    return schedulerOverridesFactory.newOverrides();
   }
 
   @Bean
@@ -116,7 +121,7 @@ public class ProbeSchedulingConfiguration {
   @Bean
   @SuppressWarnings("java:S107") // Spring injects each collaborator by type.
   public KeyframePacketScanScheduler keyframePacketScanScheduler(
-      DbSchedulerCustomizer dbSchedulerCustomizer,
+      SchedulerOverridesFactory schedulerOverridesFactory,
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
       KeyframePacketScanExecution execution,
@@ -133,7 +138,7 @@ public class ProbeSchedulingConfiguration {
             .orElseGet(DbSchedulerProperties::new);
     return KeyframePacketScanScheduler.builder()
         .schedulerProperties(schedulerProperties)
-        .customizer(dbSchedulerCustomizer)
+        .overridesFactory(schedulerOverridesFactory)
         .dataSource(dataSource)
         .transactionManager(transactionManager)
         .execution(execution)
@@ -181,39 +186,5 @@ public class ProbeSchedulingConfiguration {
         probeTaskSerializer,
         false,
         clock);
-  }
-
-  @RequiredArgsConstructor
-  private static final class VirtualThreadCustomizer implements DbSchedulerCustomizer {
-
-    private final Serializer serializer;
-    private final DataSource dataSource;
-    private final JdbcCustomization jdbcCustomization;
-
-    @Override
-    public Optional<DataSource> dataSource() {
-      return Optional.of(new SchedulerTransactionDataSource(dataSource));
-    }
-
-    // Every scheduler built from this customizer runs its executions, with their completion and
-    // failure handlers, as the System actor. Each call returns a new executor, because a scheduler
-    // shuts down its executor when it stops.
-    @Override
-    public Optional<ExecutorService> executorService() {
-      return Optional.of(SystemWork.newExecutorRunningAsSystemActor("scheduled-task-"));
-    }
-
-    // The library's PostgreSQL claim nests its LIMIT in the UPDATE's IN subquery, and a per-row
-    // rescan of that subquery can claim every due execution. The generic claim that
-    // ProbeCapacityJdbcCustomization extends selects the limited rows first.
-    @Override
-    public Optional<JdbcCustomization> jdbcCustomization() {
-      return Optional.of(jdbcCustomization);
-    }
-
-    @Override
-    public Optional<Serializer> serializer() {
-      return Optional.of(serializer);
-    }
   }
 }

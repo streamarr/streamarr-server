@@ -3,8 +3,8 @@ package com.streamarr.server.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
+import com.github.kagkarlsson.scheduler.jdbc.DefaultJdbcCustomization;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.streamarr.server.fakes.FakeLibraryOperationRepository;
 import com.streamarr.server.fakes.FakeLibraryRepository;
@@ -13,7 +13,6 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -27,7 +26,8 @@ import org.springframework.jdbc.datasource.AbstractDataSource;
 class LibraryOperationSchedulerTest {
 
   @ParameterizedTest
-  @ValueSource(strings = {"schedulerProperties", "customizer", "dataSource", "execution", "clock"})
+  @ValueSource(
+      strings = {"schedulerProperties", "overridesFactory", "dataSource", "execution", "clock"})
   @DisplayName(
       "Should reject a library-operation scheduler when a required collaborator is missing")
   void shouldRejectALibraryOperationSchedulerWhenARequiredCollaboratorIsMissing(String missing) {
@@ -64,7 +64,14 @@ class LibraryOperationSchedulerTest {
         Map.<String, Consumer<LibraryOperationScheduler.LibraryOperationSchedulerBuilder>>of(
             "schedulerProperties",
                 builder -> builder.schedulerProperties(new DbSchedulerProperties()),
-            "customizer", builder -> builder.customizer(new JavaSerializingCustomizer()),
+            "overridesFactory",
+                builder ->
+                    builder.overridesFactory(
+                        SchedulerOverridesFactory.builder()
+                            .serializer(Serializer.DEFAULT_JAVA_SERIALIZER)
+                            .dataSource(new UnreachableDataSource())
+                            .jdbcCustomization(new DefaultJdbcCustomization(false))
+                            .build()),
             "dataSource", builder -> builder.dataSource(new UnreachableDataSource()),
             "execution", builder -> builder.execution(execution),
             "clock", builder -> builder.clock(Clock.systemUTC()));
@@ -76,14 +83,6 @@ class LibraryOperationSchedulerTest {
           }
         });
     return builder;
-  }
-
-  private static final class JavaSerializingCustomizer implements DbSchedulerCustomizer {
-
-    @Override
-    public Optional<Serializer> serializer() {
-      return Optional.of(Serializer.DEFAULT_JAVA_SERIALIZER);
-    }
   }
 
   // Building the scheduler's client asks the database for its product name. A unit test has no

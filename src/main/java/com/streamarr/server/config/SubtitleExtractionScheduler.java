@@ -5,7 +5,6 @@ import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.SchedulerName;
 import com.github.kagkarlsson.scheduler.TaskResolver;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
@@ -58,13 +57,13 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
 
   /**
    * Builds the extraction scheduler from the application's db-scheduler settings, overriding the
-   * table and the threads. Executions run on the customizer's executor.
+   * table and the threads. Executions run on the executor of the factory's overrides.
    */
   @Builder
   @SuppressWarnings("java:S107") // The builder names each argument at the call site.
   public static SubtitleExtractionScheduler create(
       @NonNull DbSchedulerProperties schedulerProperties,
-      @NonNull DbSchedulerCustomizer customizer,
+      @NonNull SchedulerOverridesFactory overridesFactory,
       @NonNull DataSource dataSource,
       @NonNull PlatformTransactionManager transactionManager,
       @NonNull SubtitleExtractionExecution execution,
@@ -76,7 +75,7 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
       List<SchedulerListener> listeners,
       boolean autoStartup) {
     var transactionalDataSource = new SchedulerTransactionDataSource(dataSource);
-    var serializer = customizer.serializer().orElseThrow();
+    var serializer = overridesFactory.getSerializer();
     var extractionTasks =
         new JdbcTaskRepository(
             transactionalDataSource,
@@ -112,7 +111,7 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
         () ->
             DbSchedulerConfigurationSupport.buildScheduler(
                 schedulerProperties,
-                customizer,
+                overridesFactory.newOverrides(),
                 StatsRegistry.NOOP,
                 clock::instant,
                 dataSource,

@@ -1,8 +1,8 @@
 package com.streamarr.server.support;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.streamarr.server.config.LibraryOperationScheduler;
+import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.services.library.LibraryOperationExecution;
 import java.time.Clock;
 import java.time.Duration;
@@ -18,7 +18,7 @@ import org.springframework.core.env.Environment;
  */
 @Builder(toBuilder = true)
 public record LibraryOperationSchedulerStarter(
-    DbSchedulerCustomizer customizer,
+    SchedulerOverridesFactory overridesFactory,
     DataSource dataSource,
     LibraryOperationExecution execution,
     Environment environment,
@@ -28,7 +28,7 @@ public record LibraryOperationSchedulerStarter(
 
   public static LibraryOperationSchedulerStarter fromContext(ApplicationContext context) {
     return LibraryOperationSchedulerStarter.builder()
-        .customizer(context.getBean(DbSchedulerCustomizer.class))
+        .overridesFactory(context.getBean(SchedulerOverridesFactory.class))
         .dataSource(context.getBean(DataSource.class))
         .execution(context.getBean(LibraryOperationExecution.class))
         .environment(context.getEnvironment())
@@ -45,7 +45,7 @@ public record LibraryOperationSchedulerStarter(
     var scheduler =
         LibraryOperationScheduler.builder()
             .schedulerProperties(properties)
-            .customizer(customizer)
+            .overridesFactory(overridesFactory)
             .dataSource(dataSource)
             .execution(execution)
             .threads(threads)

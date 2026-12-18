@@ -2,7 +2,6 @@ package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.streamarr.server.AbstractIntegrationTest;
@@ -35,7 +34,7 @@ class LibraryOperationSchedulerIT extends AbstractIntegrationTest {
   private static final Duration POLLING_INTERVAL = Duration.ofHours(1);
 
   @Autowired private LibraryOperationScheduler contextScheduler;
-  @Autowired private DbSchedulerCustomizer customizer;
+  @Autowired private SchedulerOverridesFactory overridesFactory;
   @Autowired private DataSource dataSource;
   @Autowired private LibraryOperationExecution execution;
   @Autowired private Environment environment;
@@ -110,7 +109,7 @@ class LibraryOperationSchedulerIT extends AbstractIntegrationTest {
     properties.setShutdownMaxWait(Duration.ofMillis(200));
     return LibraryOperationScheduler.builder()
         .schedulerProperties(properties)
-        .customizer(customizer)
+        .overridesFactory(overridesFactory)
         .dataSource(dataSource)
         .execution(execution)
         .threads(2)

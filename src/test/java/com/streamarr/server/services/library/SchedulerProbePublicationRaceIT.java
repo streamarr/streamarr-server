@@ -8,7 +8,7 @@ import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.SchedulerName;
 import com.github.kagkarlsson.scheduler.TaskRepository;
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.github.kagkarlsson.scheduler.task.CompletionHandler;
@@ -86,7 +86,7 @@ class SchedulerProbePublicationRaceIT extends AbstractIntegrationTest {
   @Autowired private DSLContext dsl;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ProbeTaskCompletion probeTaskCompletion;
-  @Autowired private DbSchedulerCustomizer schedulerCustomizer;
+  @Autowired private DbSchedulerOverrides schedulerOverrides;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private TaskRepository probeTasks;
   @Autowired private ProbeSchedulingProperties probeScheduling;
@@ -434,7 +434,7 @@ class SchedulerProbePublicationRaceIT extends AbstractIntegrationTest {
 
   private void startScheduler() {
     scheduler =
-        Scheduler.create(schedulerCustomizer.dataSource().orElse(dataSource), task)
+        Scheduler.create(schedulerOverrides.dataSource().orElseThrow(), task)
             .threads(1)
             .pollingInterval(Duration.ofMillis(200))
             .executorService(Executors.newVirtualThreadPerTaskExecutor())

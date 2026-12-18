@@ -3,12 +3,12 @@ package com.streamarr.server.services.library;
 import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.streamarr.server.config.ProbeCapacityJdbcCustomization;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
+import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
@@ -30,7 +30,7 @@ import org.springframework.core.env.Environment;
 // context's ProbeCapacitySource for a real worker session.
 @Builder(toBuilder = true)
 record ProbeSchedulerStarter(
-    DbSchedulerCustomizer customizer,
+    SchedulerOverridesFactory overridesFactory,
     ProbeCapacitySource probeCapacity,
     PlaybackProbeClaims playbackProbeClaims,
     ProbeTaskCompletion completion,
@@ -55,7 +55,7 @@ record ProbeSchedulerStarter(
 
   static ProbeSchedulerStarter fromContext(ApplicationContext context) {
     return ProbeSchedulerStarter.builder()
-        .customizer(context.getBean(DbSchedulerCustomizer.class))
+        .overridesFactory(context.getBean(SchedulerOverridesFactory.class))
         .probeCapacity(FAKE_WORKERS)
         .playbackProbeClaims(context.getBean(PlaybackProbeClaims.class))
         .completion(context.getBean(ProbeTaskCompletion.class))
@@ -77,11 +77,11 @@ record ProbeSchedulerStarter(
     properties.setPollingInterval(pollingInterval);
     var listeners = new ArrayList<SchedulerListener>(applicationListeners);
     listeners.add(listener);
-    var serializer = customizer.serializer().orElseThrow();
+    var serializer = overridesFactory.getSerializer();
     var scheduler =
         DbSchedulerConfigurationSupport.buildScheduler(
             properties,
-            pickingCustomizer(),
+            pickingOverridesFactory().newOverrides(),
             StatsRegistry.NOOP,
             clock::instant,
             dataSource,
@@ -94,13 +94,13 @@ record ProbeSchedulerStarter(
   }
 
   /**
-   * The application's scheduler customization, claiming probes and keyframe packet scans up to the
+   * The application's scheduler overrides, claiming probes and keyframe packet scans up to the
    * probe capacity that this starter reads.
    */
-  DbSchedulerCustomizer pickingCustomizer() {
+  SchedulerOverridesFactory pickingOverridesFactory() {
     return new ProbeSchedulingConfiguration()
-        .dbSchedulerCustomizer(
-            customizer.serializer().orElseThrow(),
+        .schedulerOverridesFactory(
+            overridesFactory.getSerializer(),
             dataSource,
             ProbeCapacityJdbcCustomization.builder()
                 .capacitySource(probeCapacity)

@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.SchedulerName;
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
@@ -85,7 +85,7 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private DSLContext dsl;
   @Autowired private ProbeTaskCompletion completion;
-  @Autowired private DbSchedulerCustomizer schedulerCustomizer;
+  @Autowired private DbSchedulerOverrides schedulerOverrides;
   @Autowired private LibraryWatcherProperties watcherProperties;
   @Autowired private PlaybackProbeService playbackProbeService;
   @Autowired private PlatformTransactionManager transactionManager;
@@ -343,7 +343,7 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     // request is stored. With a free thread left after the earlier probe, it polls no further,
     // so only a trigger from the request runs the requested probe within the bound.
     scheduler =
-        Scheduler.create(schedulerCustomizer.dataSource().orElse(dataSource), task)
+        Scheduler.create(schedulerOverrides.dataSource().orElseThrow(), task)
             .threads(2)
             .pollUsingLockAndFetch(0.5, 1.0)
             .pollingInterval(Duration.ofHours(1))

@@ -3,6 +3,7 @@ package com.streamarr.server.services.library;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.support.ExecutionThreads.SYSTEM_WORK;
 import static com.streamarr.server.support.StoppedInstanceExecution.FEWER_THAN_FOUR_MISSED_HEARTBEATS;
 import static com.streamarr.server.support.StoppedInstanceExecution.MORE_THAN_FOUR_MISSED_HEARTBEATS;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,6 +50,7 @@ import com.streamarr.server.services.streaming.KeyframePacketScanner;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
+import com.streamarr.server.support.ExecutionThreads;
 import com.streamarr.server.support.StoppedInstanceExecution;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeFailure;
@@ -138,6 +140,7 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
 
   private final BlockingQueue<ExecutionComplete> scanCompletions = new LinkedBlockingQueue<>();
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+  private final ExecutionThreads scanThreads = new ExecutionThreads();
   private KeyframePacketScanScheduler scanScheduler;
 
   @Test
@@ -219,6 +222,27 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
     assertThat(storedKeyframes(stopped)).isEqualTo(SCANNED);
     assertThat(storedKeyframes(recent)).isEqualTo(PACKET_SCAN_REQUIRED.keyframes());
     assertThat(stillHeartbeating.stillPicked(jdbcTemplate)).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should run each scan on a virtual thread as the System actor when the scan scheduler starts"
+          + " again after a stop")
+  void shouldRunEachScanOnAVirtualThreadAsTheSystemActorWhenTheScanSchedulerStartsAgain()
+      throws Exception {
+    var requests = requestUnchangedFiles(2);
+    packetScanRequiredProbe().execute(requests.getFirst(), ProbePriority.BACKGROUND);
+    startScanScheduler(_ -> success(SCANNED), Clock.systemUTC());
+    assertThat(scanCompletions.poll(30, TimeUnit.SECONDS)).isNotNull();
+    scanScheduler.stop();
+    packetScanRequiredProbe().execute(requests.getLast(), ProbePriority.BACKGROUND);
+
+    scanScheduler.start();
+
+    assertThat(scanCompletions.poll(30, TimeUnit.SECONDS))
+        .as("The scan scheduled while the scheduler was stopped completes")
+        .isNotNull();
+    assertThat(scanThreads.started()).containsExactly(SYSTEM_WORK, SYSTEM_WORK);
   }
 
   @Test
@@ -656,7 +680,7 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
             .bitrateScanExecution(bitrateScanExecution)
             .meterRegistry(meterRegistry)
             .clock(clock)
-            .listeners(List.of(recordingScanCompletions()))
+            .listeners(List.of(recordingScanCompletions(), scanThreads))
             .build();
     scanScheduler.start();
   }
