@@ -429,8 +429,9 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should answer an empty 503 until a worker session opens, then start the stream session")
-  void shouldAnswerAnEmpty503UntilAWorkerSessionOpens() throws Exception {
+      "Should answer an empty 503, then start the stream session on the retry, when no worker"
+          + " session has opened")
+  void shouldAnswerAnEmpty503AndStartOnTheRetryWhenNoWorkerSessionHasOpened() throws Exception {
     var playing = play(VideoQuality.AUTO);
     stop(playing);
     FAKE_EXECUTOR.setHealthy(false);
@@ -447,9 +448,10 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should answer an empty 503 until PostgreSQL can decide live authority, then start the stream"
-          + " session")
-  void shouldAnswerAnEmpty503UntilPostgresqlCanDecideLiveAuthority() throws Exception {
+      "Should answer an empty 503, then start the stream session on the retry, when PostgreSQL"
+          + " cannot decide live authority")
+  void shouldAnswerAnEmpty503AndStartOnTheRetryWhenPostgresqlCannotDecideLiveAuthority()
+      throws Exception {
     var playing = play(VideoQuality.AUTO);
     stop(playing);
 
@@ -458,9 +460,10 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should answer an empty 503 until PostgreSQL reads the media file after live authority allowed"
-          + " the restart, then start the stream session")
-  void shouldAnswerAnEmpty503UntilPostgresqlReadsTheMediaFile() throws Exception {
+      "Should answer an empty 503, then start the stream session on the retry, when PostgreSQL"
+          + " cannot read the media file after live authority allowed the restart")
+  void shouldAnswerAnEmpty503AndStartOnTheRetryWhenPostgresqlCannotReadTheMediaFile()
+      throws Exception {
     var playing = play(VideoQuality.AUTO);
     stop(playing);
 
