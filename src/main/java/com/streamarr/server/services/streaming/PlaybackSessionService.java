@@ -6,6 +6,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
+import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
@@ -193,6 +194,57 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
+   * Holds the playback session of a stream session that a stream request rebuilt, then starts that
+   * stream session as its ready format attempt (ADR 0119). Starts nothing while this process holds
+   * either, and throws {@link StreamSessionStartsLaterException} once it closed.
+   */
+  public void startAgain(@NonNull StartPlaybackSessionAgainCommand command) {
+    var registered = registerAgain(command);
+    if (registered.isEmpty()) {
+      return;
+    }
+
+    var playback = registered.get();
+    try {
+      if (!streamingService.startAgain(command.streamSession())) {
+        // The stream ID still names an earlier stream session, which this playback session leaves.
+        forgetClosed(playback, playback.close());
+      }
+    } catch (RuntimeException failure) {
+      discardAfterFailure(playback, failure);
+      throw failure;
+    }
+  }
+
+  // Two stream sessions of one playback session can start again at once, and only one plays.
+  private Optional<PlaybackSession> registerAgain(StartPlaybackSessionAgainCommand command) {
+    synchronized (registration) {
+      if (closed) {
+        throw new StreamSessionStartsLaterException();
+      }
+
+      if (sessions.containsKey(command.playbackSessionId())) {
+        return Optional.empty();
+      }
+
+      var playing = command.streamSession();
+      var playback =
+          PlaybackSession.startedAgainBuilder()
+              .id(command.playbackSessionId())
+              .identity(command.identity())
+              .playing(playing)
+              .clock(clock)
+              .recoveryPolicy(recoveryPolicy)
+              .streamingService(streamingService)
+              .streamOwners(streamOwners)
+              .build();
+      sessions.put(playback.id(), playback);
+      streamOwners.add(playing.getSessionId(), playback);
+      return Optional.of(playback);
+    }
+  }
+
+  /**
    * Refuses a caller who may not play, as {@link #start} does. It reads no playback session, so its
    * answer says nothing about one.
    */
@@ -231,6 +283,9 @@ public class PlaybackSessionService implements AutoCloseable {
   public Optional<PlaybackSessionSnapshot> reportFormatFailure(
       @NonNull ReportPlaybackFormatFailureCommand command) {
     return accessibleSession(command.playbackSessionId(), command.identity())
+        // Without the declaration, no format attempt follows, so the client starts a new playback
+        // session (ADR 0119).
+        .filter(playback -> !playback.startedAgain())
         .flatMap(
             playback -> {
               playback
@@ -356,6 +411,8 @@ public class PlaybackSessionService implements AutoCloseable {
           answeringOnce(playback, id, () -> startReplacement(playback, id));
       case TrackSwitch.StartsAfter(var id) ->
           answeringOnce(playback, id, () -> startAfterTheEncode(playback, id));
+      case TrackSwitch.NewPlaybackSessionNeeded() ->
+          Outcome.rejected(new ReplacementFailure.PlaybackSessionClosed());
     };
   }
 

@@ -20,6 +20,7 @@ public final class FakeStreamingService implements StreamingService {
   private final FakeRuntimeStreamSessionRegistry registry;
   private final List<UUID> destroyedIds = new CopyOnWriteArrayList<>();
   private final Map<UUID, RuntimeException> accessFailures = new ConcurrentHashMap<>();
+  private RuntimeException startAgainFailure;
 
   public FakeStreamingService() {
     this(new FakeRuntimeStreamSessionRegistry());
@@ -39,6 +40,11 @@ public final class FakeStreamingService implements StreamingService {
 
   public void failAccess(UUID sessionId, RuntimeException failure) {
     accessFailures.put(sessionId, failure);
+  }
+
+  /** Every later start of a stream session again saves it, then throws {@code failure}. */
+  public void failStartAgain(RuntimeException failure) {
+    startAgainFailure = failure;
   }
 
   public List<UUID> getDestroyedIds() {
@@ -64,8 +70,17 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   @Override
-  public void startAgain(StreamSession session) {
+  public boolean startAgain(StreamSession session) {
+    if (registry.findById(session.getSessionId()).isPresent()) {
+      return false;
+    }
+
     registry.save(session);
+    if (startAgainFailure != null) {
+      throw startAgainFailure;
+    }
+
+    return true;
   }
 
   @Override

@@ -153,8 +153,8 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   @Override
-  public void startAgain(StreamSession session) {
-    streams.startAgain(session);
+  public boolean startAgain(StreamSession session) {
+    return streams.startAgain(session);
   }
 
   @Override

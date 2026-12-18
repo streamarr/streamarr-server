@@ -16,6 +16,7 @@ import com.streamarr.server.services.streaming.MissingStreamSessions;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.PlaybackProbeService;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.StartPlaybackSessionAgainCommand;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
@@ -37,9 +38,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.CannotCreateTransactionException;
 
 /**
- * Starts a stream session again from the signed decisions in its stream URL when this process holds
- * neither it nor its playback session, as after a restart (ADR 0119). One request starts it, and
- * every other request for it waits as a held segment request (ADR 0019).
+ * Starts a stream session and its playback session again from the signed decisions in its stream
+ * URL when this process holds neither, as after a restart (ADR 0119). One request starts them, and
+ * every other request for the stream session waits as a held segment request (ADR 0019).
  */
 @Service
 @RequiredArgsConstructor
@@ -125,7 +126,12 @@ public class StreamSessionRestarts implements MissingStreamSessions {
         .ifPresent(
             session -> {
               session.keepSignedDecisions(() -> signedDecisions);
-              streamingService.startAgain(session);
+              playbackSessions.startAgain(
+                  StartPlaybackSessionAgainCommand.builder()
+                      .playbackSessionId(decisions.playbackSessionId())
+                      .identity(identity)
+                      .streamSession(session)
+                      .build());
             });
   }
 
