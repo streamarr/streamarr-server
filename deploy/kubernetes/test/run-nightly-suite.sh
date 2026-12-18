@@ -89,13 +89,15 @@ stop_viewer() {
 }
 
 check_viewer() {
+  local counts
   nightly wait-played --viewer "$client/viewers/$1" --segments 3
-  echo "$1 requests: $(nightly check-viewer --viewer "$client/viewers/$1")"
+  counts=$(nightly check-viewer --viewer "$client/viewers/$1")
+  echo "$1 requests: $counts"
 }
 
 # Prints the address of the server instance that served the viewer's latest stream request.
 holder() {
-  gateway_log > "$client/gateway.log"
+  gateway_log > "$client/gateway.log" || return
   nightly holder --log "$client/gateway.log" --ps "$(cat "$client/viewers/$1/ps")"
 }
 
@@ -260,14 +262,15 @@ scenario_rolling_update() {
 scenario_server_instance_fails() {
   step "Scenarios 3 and 6: a server pod is deleted with no grace period while a worker encodes for it and another"
   place_viewers_for_failure
-  local failed viewer attempt
+  local failed viewer attempt current
   failed=$(cat "$runtime/failure/holder")
   echo "Deleting $(server_pod_at "$failed") at $failed"
   kubectl -n streamarr delete pod "$(server_pod_at "$failed")" --grace-period=0 --force > /dev/null 2>&1
   while read -r viewer <&3; do
     check_viewer "$viewer"
-    if [[ $(holder "$viewer") == "$failed" ]]; then
-      echo "FAILED: $viewer still plays from $failed" && return 1
+    current=$(holder "$viewer")
+    if [[ -z $current || $current == "$failed" ]]; then
+      echo "FAILED: $viewer plays from '$current', not from another server instance than $failed" && return 1
     fi
   done 3< "$runtime/failure/moved"
   passed "scenario 3: another server instance started each moved stream session again"
@@ -284,13 +287,14 @@ scenario_server_instance_fails() {
 
 # Starts viewers until one worker encodes for two server instances, and chooses one of them to fail.
 place_viewers_for_failure() {
-  local count before
+  local count before address
   mkdir -p "$runtime/failure"
   : > "$runtime/failure/placements"
   for count in 1 2 3 4 5; do
     before=$(job_attempts)
     start_viewer "failure-$count"
-    echo "failure-$count $(holder "failure-$count") $(job_attempts | grep -vxF -- "$before" || true)" \
+    address=$(holder "failure-$count")
+    echo "failure-$count $address $(job_attempts | grep -vxF -- "$before" || true)" \
       | tee -a "$runtime/failure/placements"
     nightly choose-failure --placements "$runtime/failure/placements" --folder "$runtime/failure"
     if [[ -f "$runtime/failure/holder" ]]; then
