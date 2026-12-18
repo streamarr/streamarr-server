@@ -1,27 +1,16 @@
 package com.streamarr.server.graphql.subscriptions;
 
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.PlaybackSessionEventBridgeFixture.unconnectedBridgeBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
-import static com.streamarr.server.support.TokenTestSupport.tokenProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-import com.streamarr.server.config.security.TokenCryptoConfig;
 import com.streamarr.server.domain.media.MediaFile;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
-import com.streamarr.server.properties.NatsProperties;
-import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.nats.NatsMessaging;
-import com.streamarr.server.services.nats.ServerInstance;
-import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
-import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
-import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
-import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,7 +24,6 @@ class PlaybackSessionEventBridgeTest {
 
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
-  private final TokenCryptoConfig crypto = new TokenCryptoConfig();
 
   @Test
   @DisplayName(
@@ -44,23 +32,7 @@ class PlaybackSessionEventBridgeTest {
     var mediaFiles = new UnavailableMediaFiles();
     var playbackSessions = playbackServiceBuilder(streams).build();
     var bridge =
-        PlaybackSessionEventBridge.builder()
-            .nats(new NatsMessaging(new NatsProperties("nats://localhost:4222")))
-            .serverInstance(new ServerInstance())
-            .playbackSessions(playbackSessions)
-            .signedDecisions(
-                new SignedDecisionsService(
-                    crypto.jwtEncoder(crypto.tokenSigningKeys(tokenProperties())),
-                    crypto.tokenSigningKeys(tokenProperties()),
-                    StreamingProperties.builder().build()))
-            .replacementTracks(
-                new ReplacementSubtitleTrackDetails(
-                    new ReplacementSubtitleTracks(
-                        (_, _) -> StreamSessionSubtitles.none(), mediaFiles),
-                    new PreferredSubtitleTrack(
-                        mediaFiles, noLanguagePreferences(), playbackSessions)))
-            .meterRegistry(meterRegistry)
-            .build();
+        unconnectedBridgeBuilder(playbackSessions, mediaFiles).meterRegistry(meterRegistry).build();
     var playback = acceptedPlayback(playbackSessions.start(startPlaybackBuilder().build()));
     var changed = new PlaybackSessionChangedEvent(playback.playbackSessionId());
 

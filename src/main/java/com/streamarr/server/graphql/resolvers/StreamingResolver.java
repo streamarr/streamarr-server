@@ -416,7 +416,7 @@ public class StreamingResolver {
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var request = playbackRequest(parseUuid(playbackSessionId));
     if (!playbackSessions.ownsOpenSession(request)) {
-      return publishedChanges(request, field);
+      return ownersChanges(request, field);
     }
 
     return playbackChanges
@@ -433,11 +433,11 @@ public class StreamingResolver {
 
   // Another server instance may hold the playback session. The operation starts with the next
   // change that the holder publishes, and the service checks the caller before any token is minted.
-  private Flux<DataFetcherResult<PlaybackSessionDto>> publishedChanges(
+  private Flux<DataFetcherResult<PlaybackSessionDto>> ownersChanges(
       PlaybackSessionRequest request, DataFetchingEnvironment field) {
     var caller = request.identity();
     return playbackChanges
-        .heldElsewhere(request.playbackSessionId(), caller.playbackAuthority())
+        .owned(request.playbackSessionId(), caller.playbackAuthority())
         .handle(
             (published, delivery) ->
                 playbackSessions

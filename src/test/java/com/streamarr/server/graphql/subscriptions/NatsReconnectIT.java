@@ -135,8 +135,7 @@ class NatsReconnectIT extends AbstractIntegrationTest {
             entry(
                 "playbackSessionChanged",
                 operation(
-                    playbackChanges.heldElsewhere(
-                        key(), defaultPlaybackAuthorityBuilder().build()))));
+                    playbackChanges.owned(key(), defaultPlaybackAuthorityBuilder().build()))));
     var reconnected = reconnection();
 
     NATS.restartServer();

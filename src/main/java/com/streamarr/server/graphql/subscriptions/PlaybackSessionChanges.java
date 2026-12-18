@@ -35,11 +35,11 @@ public class PlaybackSessionChanges {
    * Registers for the caller's changes that the server instance holding the session publishes, and
    * listens for them through NATS while the operation is open.
    */
-  public Flux<PlaybackSessionChange> heldElsewhere(
+  public Flux<PlaybackSessionChange> owned(
       @NonNull UUID playbackSessionId, @NonNull PlaybackAuthority caller) {
     var changes =
         broadcaster
-            .register(new Audience.HeldElsewhere(playbackSessionId, caller))
+            .register(new Audience.Owner(playbackSessionId, caller))
             .ofType(Notice.Published.class)
             .map(Notice.Published::change);
     var bridge = bridges.getIfAvailable();
@@ -56,8 +56,7 @@ public class PlaybackSessionChanges {
 
   public void published(@NonNull PlaybackSessionChange change) {
     broadcaster.broadcast(
-        new Audience.HeldElsewhere(change.details().id(), change.owner()),
-        new Notice.Published(change));
+        new Audience.Owner(change.details().id(), change.owner()), new Notice.Published(change));
   }
 
   private synchronized Listening follow(PlaybackSessionEventBridge bridge, UUID playbackSessionId) {
@@ -86,7 +85,7 @@ public class PlaybackSessionChanges {
 
     // The owner is part of the key, so another caller's operation never receives the change and
     // cannot overflow on it, which would tell its caller that the playback session exists.
-    record HeldElsewhere(@NonNull UUID playbackSessionId, @NonNull PlaybackAuthority owner)
+    record Owner(@NonNull UUID playbackSessionId, @NonNull PlaybackAuthority owner)
         implements Audience {}
   }
 
