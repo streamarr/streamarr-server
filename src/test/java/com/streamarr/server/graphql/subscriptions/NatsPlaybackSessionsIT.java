@@ -214,12 +214,12 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
           + " when several operations follow it")
   void shouldListenOnceAndHandEachChangeToEveryOperationWhenSeveralOperationsFollowIt() {
     var server = NatsServerContainer.shared();
-    var before = server.clientSubscriptions();
     var playbackSessionId = UUID.randomUUID();
+    var subject = "streamarr.playback." + playbackSessionId;
     var socket = follow(playbackSessionId, "first");
     socket.subscribe("second", changes(playbackSessionId));
     activeSubscriptions.awaitCount(CHANGED, 2);
-    await().atMost(BOUND).until(() -> server.clientSubscriptions() == before + 1);
+    await().atMost(BOUND).until(() -> server.subscriptionsOn(subject) == 1);
     publishUntilDelivered(socket, "second", messageOf(attempt(playbackSessionId, 1), owner));
 
     for (var count : List.of(2, 3)) {
@@ -234,7 +234,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
 
     socket.complete("first");
     socket.complete("second");
-    await().atMost(BOUND).until(() -> server.clientSubscriptions() == before);
+    await().atMost(BOUND).until(() -> server.subscriptionsOn(subject) == 0);
   }
 
   private enum SkippedMessage {
