@@ -7,7 +7,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -28,6 +33,10 @@ class RenovateConfigurationTest {
   private static final Pattern ANNOTATED_VERSION_PROPERTY =
       Pattern.compile(
           "<!-- renovate: depName=[^\\s:]+:[^\\s:]+ -->\\s+<(?<name>[\\w.-]+\\.version)>[^<]+</");
+  private static final Pattern PROPERTY_REFERENCE = Pattern.compile("\\$\\{(?<name>[^}]+)}");
+  // Renovate's Maven manager reads a <version> only inside these elements.
+  private static final Set<String> COORDINATES =
+      Set.of("dependency", "plugin", "extension", "parent");
 
   @Test
   @DisplayName("Should follow the shared Streamarr policy when Renovate proposes updates")
@@ -51,14 +60,20 @@ class RenovateConfigurationTest {
 
   @Test
   @DisplayName("Should update a version property when no dependency in the POM references it")
-  void shouldUpdateAVersionPropertyWhenNoDependencyInThePomReferencesIt() throws IOException {
+  void shouldUpdateAVersionPropertyWhenNoDependencyInThePomReferencesIt() throws Exception {
     var pom = Files.readString(Path.of("pom.xml"));
-    var unreferenced =
+    var versionReferences = versionReferencesByCoordinate();
+    var inCoordinates = versionReferences.get(true);
+    var outsideCoordinates = versionReferences.get(false);
+    var unseen =
         VERSION_PROPERTY
             .matcher(pom)
             .results()
             .map(property -> property.group("name"))
-            .filter(name -> !pom.contains("${" + name + "}"))
+            .filter(
+                name ->
+                    !pom.contains("${" + name + "}")
+                        || (outsideCoordinates.contains(name) && !inCoordinates.contains(name)))
             .toList();
     var annotated =
         ANNOTATED_VERSION_PROPERTY
@@ -67,10 +82,35 @@ class RenovateConfigurationTest {
             .map(match -> match.group("name"))
             .toList();
 
-    assertThat(unreferenced).as("version properties no dependency references").isNotEmpty();
+    assertThat(unseen)
+        .as("version properties that Renovate's Maven manager cannot see")
+        .isNotEmpty();
     assertThat(annotated)
-        .as("annotated properties, which a referenced property must not be")
-        .containsExactlyInAnyOrderElementsOf(unreferenced);
+        .as("annotated properties, which a property in a dependency version must not be")
+        .containsExactlyInAnyOrderElementsOf(unseen);
+  }
+
+  private static Map<Boolean, Set<String>> versionReferencesByCoordinate() throws Exception {
+    var factory = DocumentBuilderFactory.newNSInstance();
+    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+    var versions =
+        factory
+            .newDocumentBuilder()
+            .parse(Path.of("pom.xml").toFile())
+            .getElementsByTagNameNS("*", "version");
+
+    return IntStream.range(0, versions.getLength())
+        .mapToObj(versions::item)
+        .collect(
+            Collectors.partitioningBy(
+                version -> COORDINATES.contains(version.getParentNode().getLocalName()),
+                Collectors.flatMapping(
+                    version ->
+                        PROPERTY_REFERENCE
+                            .matcher(version.getTextContent())
+                            .results()
+                            .map(reference -> reference.group("name")),
+                    Collectors.toSet())));
   }
 
   private static List<String> workflowLines() throws IOException {

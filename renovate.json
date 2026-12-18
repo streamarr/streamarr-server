@@ -58,6 +58,13 @@
       "automerge": false
     },
     {
+      "description": "Propose google-java-format updates in their own PR: a new formatter version can reformat the sources or fail to format them, which must not hold back the other dependency updates",
+      "matchPackageNames": [
+        "com.google.googlejavaformat:google-java-format"
+      ],
+      "groupName": "google-java-format"
+    },
+    {
       "description": "Review worker upgrades against server compatibility tests",
       "matchDatasources": [
         "docker"
