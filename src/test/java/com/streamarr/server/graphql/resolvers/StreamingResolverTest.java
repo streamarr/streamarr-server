@@ -503,6 +503,7 @@ class StreamingResolverTest {
 
     REPLACEMENT_TASKS.remove().run();
 
+    assertThat(STUB_SERVICE.getAllSessions()).isEmpty();
     assertThat(List.of(playbackStatus(playbackId), playbackStatus(playbackId)))
         .allSatisfy(
             status -> {

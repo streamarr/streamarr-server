@@ -28,6 +28,10 @@ import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ChannelLayout;
+import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.DolbyVision;
+import com.streamarr.server.domain.streaming.DolbyVisionConfiguration;
+import com.streamarr.server.domain.streaming.DolbyVisionEnhancementLayer;
 import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
@@ -35,13 +39,16 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
+import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.VariantEncoder;
+import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
+import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.domain.streaming.WrittenSamples;
@@ -125,6 +132,10 @@ class SignedDecisionsServiceTest {
                               new SourceFileSnapshot(
                                   4_000_000_000L, Instant.parse("2026-03-01T10:15:30.123456Z"))))
                       .build())
+              .transcodeDecision(
+                  fullTranscodeDecision("h264").toBuilder()
+                      .encodeCodecProfile(Optional.of(EncodeCodecProfile.H264_HIGH))
+                      .build())
               .startPosition(Duration.ofMillis(90_500))
               .subtitles(StreamSessionSubtitles.of(attemptId, List.of()))
               .variantEncoders(Map.of("480p", NVENC, "1080p", NVENC, "720p", NVENC, "360p", NVENC))
@@ -156,7 +167,7 @@ class SignedDecisionsServiceTest {
                               .transcodeMode(TranscodeMode.FULL_TRANSCODE)
                               .video(
                                   SignedDecisions.Video.builder()
-                                      .encodeCodecProfile(Optional.empty())
+                                      .encodeCodecProfile(Optional.of(EncodeCodecProfile.H264_HIGH))
                                       .encodeRange(VideoRange.SDR)
                                       .encodeBitDepth(8)
                                       .softwareEncoder(false)
@@ -352,13 +363,7 @@ class SignedDecisionsServiceTest {
       var hevc =
           defaultProbeBuilder()
               .videoCodec("hevc")
-              .videoPlaybackFacts(
-                  Optional.of(
-                      VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-                          .streamIndex(0)
-                          .codecFamily(Optional.of(ProbedCodecFamily.HEVC))
-                          .codecString(Optional.of("hvc1.2.4.L153.B0"))
-                          .build()))
+              .videoPlaybackFacts(Optional.of(hevcProfileSevenPqFacts()))
               .build();
       var session =
           defaultSessionBuilder()
@@ -807,6 +812,32 @@ class SignedDecisionsServiceTest {
   }
 
   // Signs the claims again with the current key, under a header that names the given type.
+  // A Dolby Vision profile 7 source: a 10-bit PQ base layer with a full enhancement layer.
+  private static VideoPlaybackFacts hevcProfileSevenPqFacts() {
+    var profileSeven =
+        DolbyVision.Present.builder()
+            .declared(
+                Optional.of(
+                    DolbyVisionConfiguration.builder()
+                        .profile(OptionalInt.of(7))
+                        .level(OptionalInt.of(6))
+                        .baseLayerCompatibilityId(OptionalInt.of(6))
+                        .baseLayer(true)
+                        .enhancementLayer(true)
+                        .rpu(true)
+                        .build()))
+            .observedRpu(Presence.PRESENT)
+            .enhancementLayer(DolbyVisionEnhancementLayer.FEL)
+            .build();
+    return VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+        .streamIndex(0)
+        .codecFamily(Optional.of(ProbedCodecFamily.HEVC))
+        .codecString(Optional.of("hvc1.2.4.L153.B0"))
+        .dynamicRange(new VideoDynamicRange(CompatibleBase.PQ, Presence.ABSENT, profileSeven))
+        .bitDepth(OptionalInt.of(10))
+        .build();
+  }
+
   private String resignedAs(String signed, JOSEObjectType type)
       throws ParseException, JOSEException {
     var original = SignedJWT.parse(signed);
