@@ -57,12 +57,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.boot.context.TypeExcludeFilter;
-import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.web.server.context.WebServerGracefulShutdownLifecycle;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.core.type.classreading.MetadataReader;
-import org.springframework.core.type.classreading.MetadataReaderFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.SimpleAsyncTaskScheduler;
 
@@ -346,17 +342,12 @@ class ServerShutdownIT extends AbstractIntegrationTest {
         .build();
   }
 
-  // The server runs as a process runs it: db-scheduler is on, and the test's own configuration
-  // classes stay out of its component scan.
+  // The server runs as a process runs it, with db-scheduler on. Spring Boot's test initializer
+  // keeps the test's own configuration classes out of its component scan.
   private ConfigurableApplicationContext startServer() {
     var server =
         new SpringApplicationBuilder(StreamarrServerApplication.class)
             .profiles("test")
-            .initializers(
-                context ->
-                    context
-                        .getBeanFactory()
-                        .registerSingleton("testComponentExclusion", new TestComponentExclusion()))
             .run(
                 "--spring.datasource.url=" + postgres.getJdbcUrl(),
                 "--spring.datasource.username=" + postgres.getUsername(),
@@ -438,14 +429,4 @@ class ServerShutdownIT extends AbstractIntegrationTest {
   private record HeldWork(MediaFile probed, MediaFile scanned) {}
 
   private record ScheduledRow(boolean picked, int consecutiveFailures, Instant executionTime) {}
-
-  // The test context framework keeps test configuration out of a test's own context. A server
-  // started by hand has no such filter, so it gets this one.
-  private static final class TestComponentExclusion extends TypeExcludeFilter {
-
-    @Override
-    public boolean match(MetadataReader reader, MetadataReaderFactory factory) {
-      return reader.getAnnotationMetadata().isAnnotated(TestComponent.class.getName());
-    }
-  }
 }
