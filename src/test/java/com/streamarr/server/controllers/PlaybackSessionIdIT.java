@@ -226,7 +226,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
           + " playback session ID")
   void shouldRefuseTheSignedDecisionsWhenTheStreamUrlsPsDiffersFromTheSignedPlaybackSessionId(
       UnaryOperator<Optional<String>> differing) {
-    var chosen = UUID.randomUUID().toString();
+    var chosen = aPlaybackSessionIdWithLetters();
     var streamUrl = URI.create(streamUrlOf(create(graphQlWithPs(chosen), chosen)));
     var path = streamUrl.getPath().split("/");
     var playbackIdentity =
@@ -244,6 +244,11 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
 
     assertThat(asIssued).isInstanceOf(SignedDecisionsVerification.Verified.class);
     assertThat(withDifferingPs).isInstanceOf(SignedDecisionsVerification.Rejected.class);
+  }
+
+  // A random UUID can hold only digits, which uppercase leaves unchanged.
+  private static String aPlaybackSessionIdWithLetters() {
+    return "abcdef00" + UUID.randomUUID().toString().substring(8);
   }
 
   static Stream<Named<UnaryOperator<Optional<String>>>> differingPs() {
