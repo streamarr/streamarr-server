@@ -6,6 +6,8 @@ import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
+import static com.streamarr.server.support.StoppedInstanceExecution.FEWER_THAN_FOUR_MISSED_HEARTBEATS;
+import static com.streamarr.server.support.StoppedInstanceExecution.MORE_THAN_FOUR_MISSED_HEARTBEATS;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -15,6 +17,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
+import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.config.ProbeCapacityJdbcCustomization;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
@@ -47,6 +50,7 @@ import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.support.StoppedInstanceExecution;
 import com.streamarr.server.support.UnstartedSchedulerConfiguration;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -90,6 +94,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -115,6 +120,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   @Autowired private ApplicationEventPublisher events;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private SubtitleDocumentStore documents;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   @TempDir private Path folder;
 
@@ -355,6 +361,32 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     assertThat(extractor.attempts()).hasSize(3);
     assertThat(storedOutcome(file)).isPresent();
     assertThat(scheduledExtractions()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should extract again only the extraction whose server instance missed four heartbeats when"
+          + " another instance starts")
+  void shouldExtractAgainOnlyTheExtractionWhoseServerInstanceMissedFourHeartbeatsWhenAnotherStarts()
+      throws Exception {
+    var stopped = probedFile();
+    var recent = probedFile();
+    extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(stopped, SubtitleExtractionPriority.PROBED);
+    scheduler.request(recent, SubtitleExtractionPriority.PROBED);
+    leftPicked(stopped, MORE_THAN_FOUR_MISSED_HEARTBEATS).leave(jdbcTemplate);
+    var stillHeartbeating = leftPicked(recent, FEWER_THAN_FOUR_MISSED_HEARTBEATS);
+    stillHeartbeating.leave(jdbcTemplate);
+
+    scheduler.start();
+
+    assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
+    assertThat(storedOutcome(stopped))
+        .hasValueSatisfying(
+            outcome -> assertThat(outcome).isInstanceOf(SubtitleExtractionOutcome.Extracted.class));
+    assertThat(storedOutcome(recent)).isEmpty();
+    assertThat(stillHeartbeating.stillPicked(jdbcTemplate)).isTrue();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -912,6 +944,17 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
               events.publishEvent(
                   new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri()));
             });
+  }
+
+  private static StoppedInstanceExecution leftPicked(
+      SubtitleExtractionTaskRequest file, Duration ago) {
+    return StoppedInstanceExecution.builder()
+        .table(SubtitleExtractionScheduledTasks.TABLE_NAME)
+        .instance(
+            TaskInstanceId.of(
+                SubtitleExtractionScheduledTasks.TASK_NAME, file.mediaFileId().toString()))
+        .lastHeartbeatAgo(ago)
+        .build();
   }
 
   private Optional<SubtitleExtractionOutcome> storedOutcome(SubtitleExtractionTaskRequest file) {

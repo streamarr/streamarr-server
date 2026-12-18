@@ -244,6 +244,39 @@ class SessionReaperTest {
   }
 
   @Test
+  @DisplayName(
+      "Should end only its own server instance's expired stream session when each instance runs its"
+          + " reaper")
+  void shouldEndOnlyItsOwnServerInstancesExpiredStreamSessionWhenEachInstanceRunsItsReaper() {
+    var otherRegistry = new FakeRuntimeStreamSessionRegistry();
+    var otherStreaming = new FakeCreatingStreamingService(otherRegistry);
+    var otherReaper =
+        reaperBuilder()
+            .streamingService(otherStreaming)
+            .producerLifecycle(
+                StreamingRigFixture.streamingRigBuilder()
+                    .transcodeExecutor(new FakeTranscodeExecutor())
+                    .segmentStore(new FakeSegmentStore())
+                    .properties(properties)
+                    .runtimeRegistry(otherRegistry)
+                    .build()
+                    .lifecycle())
+            .playbackSessionService(playbackServiceBuilder(otherStreaming).build())
+            .build();
+    var expired = buildSession(clock.instant().minusSeconds(90_000));
+    streamingService.addSession(expired);
+    otherStreaming.addSession(buildSession(clock.instant().minusSeconds(90_000)));
+
+    otherReaper.reapSessions();
+    var keptUntilItsOwnReaperRuns = streamingService.getAllSessions().contains(expired);
+    reaper.reapSessions();
+
+    assertThat(keptUntilItsOwnReaperRuns).isTrue();
+    assertThat(otherStreaming.getAllSessions()).isEmpty();
+    assertThat(streamingService.getAllSessions()).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should end a direct-play session when the retention passes without requests")
   void shouldEndDirectPlaySessionWhenRetentionPassesWithoutRequests() {
     var expired = StreamSessionFixture.directPlaySessionBuilder().build();

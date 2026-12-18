@@ -10,14 +10,20 @@ import com.streamarr.server.domain.auth.SystemActor;
 import com.streamarr.server.repositories.auth.DeviceAuthorizationRepository;
 import com.streamarr.server.repositories.auth.DeviceRegistrationRepository;
 import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.PostgresLockTestSupport;
+import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @Tag("IntegrationTest")
 @DisplayName("Device Authorization Sweeper Integration Tests")
@@ -30,6 +36,10 @@ class DeviceAuthorizationSweeperIT extends AbstractIntegrationTest {
   @Autowired private DeviceRegistrationRepository registrationRepository;
 
   @Autowired private AuthTestSupport authTestSupport;
+
+  @Autowired private DataSource dataSource;
+
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   @AfterEach
   void deleteSeededRows() {
@@ -80,6 +90,38 @@ class DeviceAuthorizationSweeperIT extends AbstractIntegrationTest {
     assertThat(authorizationRepository.findAll())
         .extracting(DeviceAuthorization::getId)
         .containsExactlyInAnyOrder(livePending, liveApproved);
+  }
+
+  @Test
+  @DisplayName(
+      "Should delete every expired row and fail neither sweep when two server instances sweep at"
+          + " once")
+  void shouldDeleteEveryExpiredRowAndFailNeitherSweepWhenTwoServerInstancesSweepAtOnce()
+      throws Exception {
+    var held = save(DeviceAuthorizationStatus.PENDING, Duration.ofMinutes(-5));
+    save(DeviceAuthorizationStatus.CONSUMED, Duration.ofMinutes(-5));
+    var live = save(DeviceAuthorizationStatus.PENDING, Duration.ofMinutes(10));
+
+    try (var instances = Executors.newVirtualThreadPerTaskExecutor();
+        var heldRow =
+            PostgresLockTestSupport.lockRow(
+                RowLockTarget.builder()
+                    .dataSource(dataSource)
+                    .table("device_authorization")
+                    .rowId(held)
+                    .build())) {
+      var first = instances.submit(sweeper::sweep);
+      var second = instances.submit(sweeper::sweep);
+      PostgresLockTestSupport.awaitWaitersBehind(jdbcTemplate, heldRow.backendPid(), 2);
+      heldRow.release();
+
+      first.get(10, TimeUnit.SECONDS);
+      second.get(10, TimeUnit.SECONDS);
+    }
+
+    assertThat(authorizationRepository.findAll())
+        .extracting(DeviceAuthorization::getId)
+        .containsExactly(live);
   }
 
   @Test
