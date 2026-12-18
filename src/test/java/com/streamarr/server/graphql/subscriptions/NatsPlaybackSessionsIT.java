@@ -279,6 +279,12 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     }
 
     socket.complete("first");
+    activeSubscriptions.awaitCount(CHANGED, 1);
+    var afterFirst = messageOf(attempt(playbackSessionId, 4), owner);
+    otherProcess.publish(subjectOf(afterFirst), afterFirst.toByteArray());
+    awaitAttemptCount(socket, "second", 4);
+    assertThat(attemptCountsOf(socket, "second")).containsOnlyOnce(4);
+
     socket.complete("second");
     await().atMost(BOUND).until(() -> server.subscriptionsOn(subject) == 0);
   }
