@@ -1039,7 +1039,7 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * The open playback session and its owner, for the other server instances. Like a subscription
+   * The open playback session that this server instance holds, and its owner. Like a subscription
    * delivery, reading it leaves the viewer's last access time alone.
    */
   public Optional<HeldPlaybackSession> held(@NonNull UUID playbackSessionId) {

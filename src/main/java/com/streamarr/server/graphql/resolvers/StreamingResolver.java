@@ -436,23 +436,35 @@ public class StreamingResolver {
   // before any token is minted.
   private Flux<DataFetcherResult<PlaybackSessionDto>> ownersChanges(
       PlaybackSessionRequest request, DataFetchingEnvironment field) {
-    var caller = request.identity();
     return playbackChanges
-        .owned(request.playbackSessionId(), caller.playbackAuthority())
+        .owned(request.playbackSessionId(), request.identity().playbackAuthority())
         .handle(
-            (published, delivery) ->
-                playbackSessions
-                    .observePublished(request, published)
-                    .map(
-                        change ->
-                            payloads.read(
-                                field,
-                                () ->
-                                    playbackSessionDtos.of(
-                                        change.details(),
-                                        caller,
-                                        change::replacementSubtitleTracks)))
-                    .ifPresent(delivery::next));
+            (notice, delivery) -> ownersChange(request, notice, field).ifPresent(delivery::next));
+  }
+
+  private Optional<DataFetcherResult<PlaybackSessionDto>> ownersChange(
+      PlaybackSessionRequest request,
+      PlaybackSessionChanges.Notice notice,
+      DataFetchingEnvironment field) {
+    var caller = request.identity();
+    return switch (notice) {
+      case PlaybackSessionChanges.Notice.Changed() ->
+          playbackSessions
+              .observe(request)
+              .map(snapshot -> payloads.read(field, () -> toPlaybackDto(snapshot, caller)));
+      case PlaybackSessionChanges.Notice.Published(var change) ->
+          playbackSessions
+              .observePublished(request, change)
+              .map(
+                  published ->
+                      payloads.read(
+                          field,
+                          () ->
+                              playbackSessionDtos.of(
+                                  published.details(),
+                                  caller,
+                                  published::replacementSubtitleTracks)));
+    };
   }
 
   // Each delivery reads the playback session as its caller again (ADR 0042), and only a refusal

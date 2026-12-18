@@ -18,7 +18,6 @@ import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import lombok.Builder;
@@ -61,25 +60,26 @@ public class PlaybackSessionEventBridge {
   }
 
   /**
-   * Publishes the current state of a playback session that this server instance holds, and returns
-   * it for the operations here. Empty once the playback session ended or when reading it fails.
+   * Publishes the current state of a playback session that this server instance holds. Publishes
+   * nothing once the playback session ended or when reading it fails.
    */
-  public Optional<PlaybackSessionChange> publish(@NonNull UUID playbackSessionId) {
+  public void publish(@NonNull UUID playbackSessionId) {
     try {
-      var change = playbackSessions.held(playbackSessionId).map(this::changeOf);
-      change.ifPresent(
-          held ->
-              nats.publish(
-                  NatsSubject.playback(playbackSessionId),
-                  PlaybackSessionMessages.toMessage(serverInstance.id(), held)));
-      return change;
+      playbackSessions
+          .held(playbackSessionId)
+          .map(this::changeOf)
+          .ifPresent(
+              change ->
+                  nats.publish(
+                      NatsSubject.playback(playbackSessionId),
+                      PlaybackSessionMessages.toMessage(serverInstance.id(), change)));
     } catch (RuntimeException e) {
-      // Publication never fails playback. The operations wait for the next change.
+      // Publication never fails playback. Other server instances' operations wait for the next
+      // change.
       meterRegistry
           .counter(LibraryEventListener.PUBLICATION_FAILURES_METRIC, "field", FIELD)
           .increment();
       log.warn("Could not publish a {} change through NATS.", FIELD, e);
-      return Optional.empty();
     }
   }
 

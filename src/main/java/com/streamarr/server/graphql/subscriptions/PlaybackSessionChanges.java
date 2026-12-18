@@ -3,6 +3,7 @@ package com.streamarr.server.graphql.subscriptions;
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.services.nats.NatsListen;
 import com.streamarr.server.services.streaming.PlaybackSessionChange;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -24,6 +25,7 @@ public class PlaybackSessionChanges {
 
   private final KeyedSubscriptionBroadcaster<Audience, Notice> broadcaster;
   private final ObjectProvider<PlaybackSessionEventBridge> bridges;
+  private final PlaybackSessionService playbackSessions;
   // The operations here that follow one playback session share one listen on its subject.
   private final Map<UUID, Listening> listenings = new HashMap<>();
 
@@ -41,19 +43,14 @@ public class PlaybackSessionChanges {
    * Registers for the caller's changes of the playback session, and listens through NATS for the
    * changes that another server instance publishes while the operation is open.
    */
-  public Flux<PlaybackSessionChange> owned(
-      @NonNull UUID playbackSessionId, @NonNull PlaybackAuthority caller) {
-    var changes =
-        broadcaster
-            .register(new Audience.Owner(playbackSessionId, caller))
-            .ofType(Notice.Published.class)
-            .map(Notice.Published::change);
+  public Flux<Notice> owned(@NonNull UUID playbackSessionId, @NonNull PlaybackAuthority caller) {
+    var notices = broadcaster.register(new Audience.Owner(playbackSessionId, caller));
     var bridge = bridges.getIfAvailable();
     if (bridge == null) {
-      return changes;
+      return notices;
     }
 
-    return Flux.using(() -> follow(bridge, playbackSessionId), _ -> changes, this::unfollow);
+    return Flux.using(() -> follow(bridge, playbackSessionId), _ -> notices, this::unfollow);
   }
 
   /** Hands a change here to the operations that follow it, and to the other server instances. */
@@ -64,7 +61,13 @@ public class PlaybackSessionChanges {
       return;
     }
 
-    bridge.publish(playbackSessionId).ifPresent(this::published);
+    playbackSessions
+        .held(playbackSessionId)
+        .ifPresent(
+            held ->
+                broadcaster.broadcast(
+                    new Audience.Owner(playbackSessionId, held.owner()), new Notice.Changed()));
+    bridge.publish(playbackSessionId);
   }
 
   public void published(@NonNull PlaybackSessionChange change) {
