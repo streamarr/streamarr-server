@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package streamarr.library_watcher.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "FileChangeProto";
+option java_package = "com.streamarr.librarywatcher.v1";
+
+message FileChange {
+  bytes path = 1;
+  FileChangeKind kind = 2;
+}
+
+enum FileChangeKind {
+  FILE_CHANGE_KIND_UNSPECIFIED = 0;
+  FILE_CHANGE_KIND_CHANGED = 1;
+  FILE_CHANGE_KIND_DELETED = 2;
+}

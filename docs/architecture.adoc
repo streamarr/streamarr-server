@@ -250,6 +250,35 @@ See https://github.com/streamarr/streamarr-adr/blob/main/adr/0120-streamarr-proc
 
 See https://github.com/streamarr/streamarr-adr/blob/main/adr/0010-spring-application-events.adoc[ADR 0010] for full rationale.
 
+=== Library Watcher Messages
+
+The library watcher exchanges two kinds of messages with server instances through NATS (https://github.com/streamarr/streamarr-adr/blob/main/adr/0121-a-separate-rust-library-watcher-reports-changed-and-deleted-paths-and-the-server-decides-which-changes-matter.adoc[ADR 0121]).
+The `streamarr.library_watcher.v1` package of the `contracts` Buf module defines the messages.
+Each subject carries one message type.
+
+[cols="3,2,4"]
+|===
+| NATS subject | Message type | Exchange
+
+| `streamarr.library.list`
+| `LibraryListRequest`, answered with `LibraryListReply`
+| The library watcher requests every library's id and folder. One server instance answers.
+
+| `streamarr.library.files.<libraryId>.<pathHash>`
+| `FileChange`
+| The library watcher reports a changed or deleted path to a JetStream work queue. One server instance handles each message.
+|===
+
+A path or folder travels as the bytes that name it in the file system, so a name that is not valid UTF-8 keeps its bytes (https://github.com/streamarr/streamarr-adr/blob/main/adr/0012-filepath-uri-encoding.adoc[ADR 0012]).
+`<libraryId>` is the library's id as the library list reply gives it: a lowercase UUID with hyphens.
+`<pathHash>` is the SHA-256 digest of the path's bytes, written as 64 lowercase hexadecimal digits.
+Each path therefore has exactly one subject, and every subject token stays valid in NATS.
+
+For library `7f3c2a9e-1b4d-4e8f-9a6c-0d5e2f1b3a7c`, the library watcher reports these paths on these subjects (`LibraryFileSubjectTest`):
+
+* `/media/film.mkv` on `streamarr.library.files.7f3c2a9e-1b4d-4e8f-9a6c-0d5e2f1b3a7c.d1b37919088f8e49902dba276c17df33ce9ab6cde4dbfd8872af4aab7e72bf42`
+* `/media/Am`, the byte `0xE9`, then `lie.mkv` (ISO 8859-1, not valid UTF-8) on `streamarr.library.files.7f3c2a9e-1b4d-4e8f-9a6c-0d5e2f1b3a7c.266f5e17d38978bb6773fd7dba2850e2d8f598547b7e98b625d4050f4347c0e8`
+
 == Streaming Pipeline
 
 ----
