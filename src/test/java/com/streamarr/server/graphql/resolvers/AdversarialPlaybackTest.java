@@ -56,7 +56,7 @@ import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfigu
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
-import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
+import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
 import com.streamarr.server.services.watchprogress.WatchStatusService;
 import com.streamarr.server.support.security.WithProfileContext;
@@ -108,8 +108,7 @@ class AdversarialPlaybackTest {
   @MockitoBean UserAccountRepository accounts;
   @MockitoBean PlaybackTokenIssuer tokens;
   @MockitoBean SignedDecisionsService signedDecisions;
-  @MockitoBean ReplacementSubtitleTracks replacementSubtitleTracks;
-  @MockitoBean PreferredSubtitleTrack preferredSubtitleTrack;
+  @MockitoBean ReplacementSubtitleTrackDetails replacementSubtitleTracks;
   @MockitoBean SessionProgressService progress;
   @MockitoBean WatchStatusService watched;
 

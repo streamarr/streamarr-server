@@ -30,6 +30,7 @@ import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.StreamSessionDetails;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
+import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import com.streamarr.server.support.TokenTestSupport;
 import java.time.Clock;
 import java.time.Duration;
@@ -63,13 +64,14 @@ class PlaybackSessionDtosTest {
                   crypto.tokenSigningKeys(properties),
                   StreamingProperties.builder().build()))
           .serverSettingsService(defaultServerSettings())
-          .replacementTracks(
-              new ReplacementSubtitleTracks((_, _) -> StreamSessionSubtitles.none(), mediaFiles))
-          .preferredSubtitleTrack(
-              new PreferredSubtitleTrack(
-                  mediaFiles,
-                  noLanguagePreferences(),
-                  playbackServiceBuilder(new FakeCreatingStreamingService()).build()))
+          .replacementSubtitleTracks(
+              new ReplacementSubtitleTrackDetails(
+                  new ReplacementSubtitleTracks(
+                      (_, _) -> StreamSessionSubtitles.none(), mediaFiles),
+                  new PreferredSubtitleTrack(
+                      mediaFiles,
+                      noLanguagePreferences(),
+                      playbackServiceBuilder(new FakeCreatingStreamingService()).build())))
           .build();
   private final UUID viewerProfileId = UUID.randomUUID();
   private final UUID streamSessionId = UUID.randomUUID();
