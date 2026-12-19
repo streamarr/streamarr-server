@@ -504,10 +504,8 @@ public interface ArtworkRequestRepositoryContract {
   }
 
   @Test
-  @DisplayName(
-      "Should find the targets of an operation's primary requests that have an image without a"
-          + " result for the operation")
-  default void shouldFindTheTargetsOfAnOperationsPrimaryRequestsThatHaveAnImageWithoutAResult() {
+  @DisplayName("Should return only unfinished primary targets when an operation has mixed results")
+  default void shouldReturnOnlyUnfinishedPrimaryTargetsWhenAnOperationHasMixedResults() {
     var operation = UUID.randomUUID();
     var movie = createMovie();
     var saved = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER, BACKDROP);
