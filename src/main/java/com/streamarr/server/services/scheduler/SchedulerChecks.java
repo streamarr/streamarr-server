@@ -98,18 +98,7 @@ public class SchedulerChecks {
    * comes due.
    */
   public void scheduled(@NonNull ServerScheduler scheduler, @NonNull Instant executionTime) {
-    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-      stored(scheduler, executionTime);
-      return;
-    }
-
-    TransactionSynchronizationManager.registerSynchronization(
-        new TransactionSynchronization() {
-          @Override
-          public void afterCommit() {
-            stored(scheduler, executionTime);
-          }
-        });
+    afterCommit(() -> stored(scheduler, executionTime));
   }
 
   /**
@@ -142,6 +131,21 @@ public class SchedulerChecks {
       case KEYFRAME_PACKET_SCAN -> ServerScheduler.KEYFRAME_AND_BITRATE_SCAN;
       case SUBTITLE_EXTRACTION -> ServerScheduler.SUBTITLE_EXTRACTION;
     };
+  }
+
+  private static void afterCommit(Runnable action) {
+    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+      action.run();
+      return;
+    }
+
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            action.run();
+          }
+        });
   }
 
   private void stored(ServerScheduler scheduler, Instant executionTime) {
