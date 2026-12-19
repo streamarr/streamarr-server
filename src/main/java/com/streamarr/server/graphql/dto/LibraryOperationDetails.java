@@ -14,7 +14,8 @@ public record LibraryOperationDetails(
     UUID requestedBy,
     String startedOn,
     String endedOn,
-    LibraryOperationConclusion conclusion) {
+    LibraryOperationConclusion conclusion,
+    LibraryOperation operation) {
 
   public static LibraryOperationDetails from(LibraryOperation operation) {
     return LibraryOperationDetails.builder()
@@ -24,6 +25,7 @@ public record LibraryOperationDetails(
         .startedOn(operation.createdOn().toString())
         .endedOn(operation.end().map(end -> end.endedAt().toString()).orElse(null))
         .conclusion(operation.end().map(LibraryOperationEnd::conclusion).orElse(null))
+        .operation(operation)
         .build();
   }
 }

@@ -53,6 +53,8 @@ import com.streamarr.server.repositories.LibraryOperationRepository.StoreOutcome
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.SkippedFileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
+import com.streamarr.server.repositories.media.ArtworkRequestRepository;
+import com.streamarr.server.repositories.media.LibraryProbeCountRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -177,6 +179,10 @@ class LibraryResolverTest {
   @MockitoBean private UserAccountRepository userAccountRepository;
 
   @MockitoBean private LibraryRepository libraryRepository;
+
+  @MockitoBean private LibraryProbeCountRepository libraryProbeCountRepository;
+
+  @MockitoBean private ArtworkRequestRepository artworkRequestRepository;
 
   @TestBean private LibraryManagementService libraryManagementService;
 

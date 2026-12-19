@@ -66,6 +66,24 @@ type LibraryOperation {
     endedOn: String
     "Null until the operation ends."
     conclusion: LibraryOperationConclusion
+    "What the server has stored so far for the open operation. Null once the operation ends."
+    progress: LibraryOperationProgress
+}
+
+type LibraryOperationProgress {
+    "The probes requested for the library's media files, including probes that no operation requested."
+    probes: LibraryProbeCounts!
+    "The images of the operation's primary artwork that still need a result."
+    primaryImagesPending: Int!
+}
+
+type LibraryProbeCounts {
+    "Probes with a stored probe result for the file's current source, a media error included."
+    saved: Int!
+    "Probes whose latest attempt failed. The server retries them in the background."
+    failed: Int!
+    "Probes that wait for an attempt, including probes that wait for a worker."
+    pending: Int!
 }
 
 enum LibraryOperationKind {

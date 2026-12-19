@@ -2,11 +2,14 @@ package com.streamarr.server.services.library;
 
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryOperation;
+import com.streamarr.server.domain.LibraryOperationProgress;
 import com.streamarr.server.domain.LibraryOperationRejection;
 import com.streamarr.server.domain.LibraryOperationStopRejection;
 import com.streamarr.server.domain.SkippedFile;
 import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.repositories.LibraryOperationRepository;
+import com.streamarr.server.repositories.media.ArtworkRequestRepository;
+import com.streamarr.server.repositories.media.LibraryProbeCountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
@@ -29,6 +32,8 @@ public class LibraryAdministrationService {
   private final LibrarySkippedFilesList librarySkippedFilesList;
   private final LibraryOperationRepository libraryOperations;
   private final LibraryOperationHistoryList libraryOperationHistoryList;
+  private final LibraryProbeCountRepository libraryProbeCounts;
+  private final ArtworkRequestRepository artworkRequests;
 
   public Outcome<Library, AddLibraryRejection> addLibrary(
       AuthenticatedIdentity identity, Library library) {
@@ -69,6 +74,25 @@ public class LibraryAdministrationService {
       AuthenticatedIdentity identity, UUID libraryId) {
     authorizationService.requireAllowed(identity, new Intent.ViewLibraryAdministration());
     return libraryOperations.findCurrentLibraryOperation(libraryId);
+  }
+
+  /**
+   * What PostgreSQL holds for the operation's progress, read for an identity that may view library
+   * administration. Empty once the operation has ended.
+   */
+  public Optional<LibraryOperationProgress> libraryOperationProgress(
+      AuthenticatedIdentity identity, LibraryOperation operation) {
+    authorizationService.requireAllowed(identity, new Intent.ViewLibraryAdministration());
+    if (operation.end().isPresent()) {
+      return Optional.empty();
+    }
+
+    return Optional.of(
+        LibraryOperationProgress.builder()
+            .probes(libraryProbeCounts.countProbes(operation.libraryId()))
+            .primaryImagesPending(
+                artworkRequests.countPrimaryImagesAwaitingResultForLibraryOperation(operation.id()))
+            .build());
   }
 
   /**
