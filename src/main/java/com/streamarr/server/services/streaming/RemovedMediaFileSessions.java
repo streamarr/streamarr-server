@@ -37,11 +37,16 @@ public class RemovedMediaFileSessions {
   }
 
   /**
-   * Ends this server instance's sessions whose media files no longer exist, because another server
-   * instance's message names only the removed library and its media file rows are gone.
+   * Ends this server instance's sessions whose media files no longer exist, after another server
+   * instance removed a library or after a reconnect to NATS that may have missed such a removal.
    */
   public void endWhereMediaFilesNoLongerExist() {
-    end(missingMediaFilesPlayingHere());
+    // Returns normally, so a failure never skips the NATS reconnect actions that run after it.
+    try {
+      end(missingMediaFilesPlayingHere());
+    } catch (RuntimeException failure) {
+      log.warn("Failed to find the sessions of media files that no longer exist", failure);
+    }
   }
 
   private Set<UUID> missingMediaFilesPlayingHere() {

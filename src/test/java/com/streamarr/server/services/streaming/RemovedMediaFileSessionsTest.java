@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -14,10 +15,12 @@ import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.util.ArrayDeque;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 @Tag("UnitTest")
 @DisplayName("Removed Media File Sessions Tests")
@@ -69,6 +72,28 @@ class RemovedMediaFileSessionsTest {
 
     assertThat(playback.access(playbackRequest(initial, removed))).isEmpty();
     assertThat(playback.access(playbackRequest(retained, stored))).contains(retained);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep sessions and return normally when PostgreSQL cannot tell which media files"
+          + " exist")
+  void shouldKeepSessionsAndReturnNormallyWhenPostgresqlCannotTellWhichMediaFilesExist() {
+    var unavailable =
+        new FakeMediaFileRepository() {
+          @Override
+          public List<MediaFile> findAllById(Iterable<UUID> ids) {
+            throw new DataAccessResourceFailureException("PostgreSQL is unavailable");
+          }
+        };
+    var streams = new FakeStreamingService();
+    var session = buildSessionForMediaFile(UUID.randomUUID());
+    streams.addSession(session);
+    var checking =
+        new RemovedMediaFileSessions(streams, playbackServiceBuilder(streams).build(), unavailable);
+
+    assertThatCode(checking::endWhereMediaFilesNoLongerExist).doesNotThrowAnyException();
+    assertThat(streams.getAllSessions()).containsExactly(session);
   }
 
   private MediaFile storedMediaFile() {

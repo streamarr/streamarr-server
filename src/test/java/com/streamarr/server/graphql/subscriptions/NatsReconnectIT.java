@@ -11,11 +11,20 @@ import com.streamarr.identity.v1.Passport;
 import com.streamarr.profile.v1.ProfileEvent;
 import com.streamarr.profile.v1.WatchStateChanged;
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.graphql.dto.WatchStateChange;
+import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.nats.NatsMessaging;
+import com.streamarr.server.services.streaming.PlaybackSessionActivity;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.support.ActiveSubscriptions;
@@ -26,6 +35,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -73,6 +83,9 @@ class NatsReconnectIT extends AbstractIntegrationTest {
 
   @Autowired private PlaybackSessionChanges playbackChanges;
   @Autowired private PlaybackSessionService playbackSessions;
+  @Autowired private StreamingService streams;
+  @Autowired private LibraryRepository libraryRows;
+  @Autowired private MediaFileRepository mediaFiles;
   @Autowired private ApplicationEventPublisher events;
 
   @Autowired
@@ -82,6 +95,8 @@ class NatsReconnectIT extends AbstractIntegrationTest {
   private final List<RecordingSubscriber<?>> operations = new ArrayList<>();
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
   private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
+  private final List<UUID> mediaFileIds = new ArrayList<>();
+  private final List<UUID> libraryIds = new ArrayList<>();
 
   @DynamicPropertySource
   static void connectThroughTheProxy(DynamicPropertyRegistry registry) {
@@ -112,6 +127,9 @@ class NatsReconnectIT extends AbstractIntegrationTest {
     sockets.forEach(GraphQlTransportWsTestClient::close);
     operations.forEach(RecordingSubscriber::dispose);
     new ActiveSubscriptions(meterRegistry).awaitNoneActive();
+    playbackSessions.closeMediaFiles(Set.copyOf(mediaFileIds));
+    mediaFileIds.forEach(mediaFiles::deleteById);
+    libraryIds.forEach(libraryRows::deleteById);
     identities.forEach(auth::deleteIdentity);
   }
 
@@ -196,6 +214,42 @@ class NatsReconnectIT extends AbstractIntegrationTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "Should end only playback of media removed while NATS was unavailable when this server"
+          + " instance reconnects")
+  void shouldEndOnlyPlaybackOfMediaRemovedWhileNatsWasUnavailableWhenTheInstanceReconnects()
+      throws InterruptedException {
+    var viewer = auth.createIdentity();
+    identities.add(viewer);
+    var removedLibrary = libraryRows.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var keptLibrary = libraryRows.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    libraryIds.add(keptLibrary.getId());
+    var removed = startedPlayback(viewer, storedMediaFile(removedLibrary));
+    var kept = startedPlayback(viewer, storedMediaFile(keptLibrary));
+    mediaFileIds.add(kept.mediaFileId());
+    var reconnected = reconnection();
+    NATS.cut();
+
+    // Another server instance removes the library now, and its LibraryRemoved message cannot
+    // reach this instance, because plain NATS keeps no message for a disconnected subscriber.
+    mediaFiles.deleteById(removed.mediaFileId());
+    libraryRows.deleteById(removedLibrary.getId());
+    NATS.restore();
+
+    awaitReconnection(reconnected);
+    assertThat(playbackSessions.activity())
+        .extracting(PlaybackSessionActivity::playbackSessionId)
+        .as("this server instance's open playback sessions after the reconnect")
+        .contains(kept.playbackSessionId())
+        .doesNotContain(removed.playbackSessionId());
+    assertThat(streams.getAllSessions())
+        .extracting(StreamSession::getSessionId)
+        .as("this server instance's stream sessions after the reconnect")
+        .contains(kept.streamSessionId())
+        .doesNotContain(removed.streamSessionId());
+  }
+
   private <T> RecordingSubscriber<T> operation(Flux<T> registration) {
     var operation = new RecordingSubscriber<T>(Long.MAX_VALUE);
     operations.add(operation);
@@ -216,6 +270,32 @@ class NatsReconnectIT extends AbstractIntegrationTest {
         .as("a reconnection to NATS within %s", RECONNECT_BOUND)
         .isTrue();
   }
+
+  private MediaFile storedMediaFile(Library library) {
+    return mediaFiles.saveAndFlush(
+        MediaFile.builder()
+            .libraryId(library.getId())
+            .status(MediaFileStatus.MATCHED)
+            .filename(UUID.randomUUID() + ".mkv")
+            .filepathUri("file:///media/" + UUID.randomUUID() + ".mkv")
+            .build());
+  }
+
+  private StartedPlayback startedPlayback(AuthTestSupport.TestIdentity viewer, MediaFile file) {
+    var started =
+        acceptedPlayback(
+            playbackSessions.start(
+                startPlaybackBuilder()
+                    .identity(auth.profileIdentityOf(viewer))
+                    .mediaFileId(file.getId())
+                    .build()));
+    return new StartedPlayback(
+        started.playbackSessionId(),
+        started.currentFormatAttempt().streamSessionId(),
+        file.getId());
+  }
+
+  private record StartedPlayback(UUID playbackSessionId, UUID streamSessionId, UUID mediaFileId) {}
 
   private static UUID key() {
     return UUID.randomUUID();
