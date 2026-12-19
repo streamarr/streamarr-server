@@ -434,6 +434,7 @@ class TMDBSeriesProviderTest {
 
       slowerAnswer = slowLookup.get(5, TimeUnit.SECONDS);
     }
+
     var laterAnswer = provider.getAvailableSeasonNumbers(libraryId, "1396");
 
     assertThat(found(fasterAnswer))
