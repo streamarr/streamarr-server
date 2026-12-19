@@ -388,12 +388,15 @@ class LibraryOperationServiceIT extends AbstractIntegrationTest {
   private LibraryOperation libraryOperation(Library library) {
     var id =
         jdbcTemplate.queryForObject(
-            "SELECT id FROM library_operation WHERE library_id = ?", UUID.class, library.getId());
+            "SELECT id FROM library_operation WHERE library_id = ? AND ended_at IS NULL",
+            UUID.class,
+            library.getId());
     return libraryOperations.findLibraryOperation(id).orElseThrow();
   }
 
   private int storedLibraryOperations() {
-    return jdbcTemplate.queryForObject("SELECT count(*) FROM library_operation", Integer.class);
+    return jdbcTemplate.queryForObject(
+        "SELECT count(*) FROM library_operation WHERE ended_at IS NULL", Integer.class);
   }
 
   private int scheduledLibraryOperations() {

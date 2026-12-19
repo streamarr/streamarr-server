@@ -14,13 +14,18 @@ import com.streamarr.server.domain.LibraryOperationStopRejection;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.NewLibraryOperation;
 import com.streamarr.server.domain.media.ImageRefreshMode;
+import com.streamarr.server.domain.pagination.Row;
+import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.jooq.generated.tables.records.LibraryOperationRecord;
 import jakarta.persistence.EntityManager;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
@@ -34,6 +39,14 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
   // A start, a stop, an end and removeLibrary each hold the library's row for a few statements, so
   // a longer wait means a stuck transaction, and the request fails as busy instead of hanging.
   private static final Duration LIBRARY_ROW_LOCK_TIMEOUT = Duration.ofSeconds(5);
+
+  private static final Condition OPEN = LIBRARY_OPERATION.ENDED_AT.isNull();
+
+  private static final Keyset<OffsetDateTime> BY_END =
+      Keyset.<OffsetDateTime>builder()
+          .sortValue(LIBRARY_OPERATION.ENDED_AT)
+          .itemId(LIBRARY_OPERATION.ID)
+          .build();
 
   private final DSLContext dsl;
   private final EntityManager entityManager;
@@ -108,11 +121,7 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
       return new StopOutcome.Rejected(new LibraryOperationStopRejection.LibraryNotFound());
     }
 
-    var operation =
-        dsl.selectFrom(LIBRARY_OPERATION)
-            .where(LIBRARY_OPERATION.LIBRARY_ID.eq(libraryId))
-            .fetchOptional()
-            .map(JooqLibraryOperationRepository::toLibraryOperation);
+    var operation = findCurrentLibraryOperation(libraryId);
     if (operation.isEmpty() || operation.get().kind() != stop.kind()) {
       return new StopOutcome.Rejected(
           new LibraryOperationStopRejection.NotInProgress(
@@ -158,8 +167,30 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
   public Optional<LibraryOperation> findLibraryOperation(UUID libraryOperationId) {
     return dsl.selectFrom(LIBRARY_OPERATION)
         .where(LIBRARY_OPERATION.ID.eq(libraryOperationId))
+        .and(OPEN)
         .fetchOptional()
         .map(JooqLibraryOperationRepository::toLibraryOperation);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<LibraryOperation> findCurrentLibraryOperation(UUID libraryId) {
+    return dsl.selectFrom(LIBRARY_OPERATION)
+        .where(LIBRARY_OPERATION.LIBRARY_ID.eq(libraryId))
+        .and(OPEN)
+        .fetchOptional()
+        .map(JooqLibraryOperationRepository::toLibraryOperation);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<Row<LibraryOperation>> endedLibraryOperationsBeyond(UUID libraryId, Seek seek) {
+    return BY_END
+        .rowsBeyond(
+            dsl.selectFrom(LIBRARY_OPERATION),
+            LIBRARY_OPERATION.LIBRARY_ID.eq(libraryId).and(LIBRARY_OPERATION.ENDED_AT.isNotNull()),
+            seek)
+        .fetch(row -> new Row<>(toLibraryOperation(row), BY_END.rowOf(row).position()));
   }
 
   @Override
@@ -167,7 +198,11 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
   public boolean hasStoredStop(UUID libraryOperationId) {
     return dsl.fetchExists(
         LIBRARY_OPERATION,
-        LIBRARY_OPERATION.ID.eq(libraryOperationId).and(LIBRARY_OPERATION.STOP_REQUESTED));
+        LIBRARY_OPERATION
+            .ID
+            .eq(libraryOperationId)
+            .and(OPEN)
+            .and(LIBRARY_OPERATION.STOP_REQUESTED));
   }
 
   @Override
@@ -179,6 +214,7 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
             dsl.select(LIBRARY_OPERATION.ID)
                 .from(LIBRARY_OPERATION)
                 .where(LIBRARY_OPERATION.ID.eq(libraryOperationId))
+                .and(OPEN)
                 .forKeyShare()
                 .fetchOptional()
                 .isPresent());
@@ -197,7 +233,8 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
                   .forShare()
                   .fetchOptional();
           return library.isPresent()
-              && !dsl.fetchExists(LIBRARY_OPERATION, LIBRARY_OPERATION.LIBRARY_ID.eq(libraryId));
+              && !dsl.fetchExists(
+                  LIBRARY_OPERATION, LIBRARY_OPERATION.LIBRARY_ID.eq(libraryId).and(OPEN));
         });
   }
 
@@ -208,8 +245,9 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
         LIBRARY_ROW_LOCK_TIMEOUT, () -> tryEndUnderLibraryLock(end));
   }
 
-  // The stop is read from the deleted row under the library's row lock, so a stop that committed
-  // before the end always decides the library's status.
+  // The stop is read under the library's row lock, so a stop that committed before the end always
+  // decides the conclusion. FOR UPDATE makes the end wait for every holder of the operation's key
+  // share, which a plain update of non-key columns would not.
   private Optional<LibraryOperationConclusion> tryEndUnderLibraryLock(LibraryOperationEnd end) {
     var libraryId = findLibraryIdOfLibraryOperation(end.libraryOperationId());
     if (libraryId.isEmpty()) {
@@ -217,21 +255,27 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
     }
 
     lockLibraryStatus(libraryId.get());
-    var deleted =
-        dsl.deleteFrom(LIBRARY_OPERATION)
+    var open =
+        dsl.selectFrom(LIBRARY_OPERATION)
             .where(LIBRARY_OPERATION.ID.eq(end.libraryOperationId()))
-            .returning()
+            .and(OPEN)
+            .forUpdate()
             .fetchOptional();
-    if (deleted.isEmpty()) {
+    if (open.isEmpty()) {
       return Optional.empty();
     }
 
-    var operation = toLibraryOperation(deleted.get());
+    var operation = toLibraryOperation(open.get());
     var conclusion = end.conclusion();
     if (operation.stopRequested()) {
       conclusion = conclusion.afterStop();
     }
 
+    dsl.update(LIBRARY_OPERATION)
+        .set(LIBRARY_OPERATION.ENDED_AT, end.endedAt().atOffset(ZoneOffset.UTC))
+        .set(LIBRARY_OPERATION.CONCLUSION, toJooq(conclusion))
+        .where(LIBRARY_OPERATION.ID.eq(operation.id()))
+        .execute();
     var update =
         dsl.update(LIBRARY)
             .set(
@@ -261,13 +305,14 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
         .map(status -> LibraryStatus.valueOf(status.getLiteral()));
   }
 
-  // A busy library always has its operation row, because the start and the end change both in
+  // A busy library always has its open operation, because the start and the end change both in
   // one transaction under the library's row lock.
   private LibraryOperationRejection busy(UUID libraryId, LibraryStatus status) {
     var runningKind =
         dsl.select(LIBRARY_OPERATION.KIND)
             .from(LIBRARY_OPERATION)
             .where(LIBRARY_OPERATION.LIBRARY_ID.eq(libraryId))
+            .and(OPEN)
             .fetchSingle(LIBRARY_OPERATION.KIND);
     return new LibraryOperationRejection.LibraryBusy(status, toDomain(runningKind));
   }
@@ -291,6 +336,15 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
         .stopRequested(row.getStopRequested())
         .createdBy(row.getCreatedBy())
         .createdOn(row.getCreatedOn().toInstant())
+        .end(
+            Optional.ofNullable(row.getEndedAt())
+                .map(endedAt ->
+                    LibraryOperationEnd.builder()
+                        .libraryOperationId(row.getId())
+                        .conclusion(
+                            LibraryOperationConclusion.valueOf(row.getConclusion().getLiteral()))
+                        .endedAt(endedAt.toInstant())
+                        .build()))
         .build();
   }
 
@@ -311,6 +365,13 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
   private static com.streamarr.server.jooq.generated.enums.LibraryStatus toJooq(
       LibraryStatus status) {
     return com.streamarr.server.jooq.generated.enums.LibraryStatus.lookupLiteral(status.name());
+  }
+
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static com.streamarr.server.jooq.generated.enums.LibraryOperationConclusion toJooq(
+      LibraryOperationConclusion conclusion) {
+    return com.streamarr.server.jooq.generated.enums.LibraryOperationConclusion.lookupLiteral(
+        conclusion.name());
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")

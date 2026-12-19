@@ -4,9 +4,11 @@
 package com.streamarr.server.jooq.generated.tables;
 
 
+import com.streamarr.server.jooq.generated.Indexes;
 import com.streamarr.server.jooq.generated.Keys;
 import com.streamarr.server.jooq.generated.Public;
 import com.streamarr.server.jooq.generated.enums.ImageRefreshMode;
+import com.streamarr.server.jooq.generated.enums.LibraryOperationConclusion;
 import com.streamarr.server.jooq.generated.enums.LibraryOperationKind;
 import com.streamarr.server.jooq.generated.enums.LibraryStatus;
 import com.streamarr.server.jooq.generated.tables.Library.LibraryPath;
@@ -22,6 +24,7 @@ import org.jooq.Check;
 import org.jooq.Condition;
 import org.jooq.Field;
 import org.jooq.ForeignKey;
+import org.jooq.Index;
 import org.jooq.InverseForeignKey;
 import org.jooq.Name;
 import org.jooq.Path;
@@ -114,6 +117,16 @@ public class LibraryOperation extends TableImpl<LibraryOperationRecord> {
      */
     public final TableField<LibraryOperationRecord, Boolean> STOP_REQUESTED = createField(DSL.name("stop_requested"), SQLDataType.BOOLEAN.nullable(false).defaultValue(DSL.field(DSL.raw("false"), SQLDataType.BOOLEAN)), this, "");
 
+    /**
+     * The column <code>public.library_operation.ended_at</code>.
+     */
+    public final TableField<LibraryOperationRecord, OffsetDateTime> ENDED_AT = createField(DSL.name("ended_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
+
+    /**
+     * The column <code>public.library_operation.conclusion</code>.
+     */
+    public final TableField<LibraryOperationRecord, LibraryOperationConclusion> CONCLUSION = createField(DSL.name("conclusion"), SQLDataType.VARCHAR.asEnumDataType(LibraryOperationConclusion.class), this, "");
+
     private LibraryOperation(Name alias, Table<LibraryOperationRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -182,13 +195,13 @@ public class LibraryOperation extends TableImpl<LibraryOperationRecord> {
     }
 
     @Override
-    public UniqueKey<LibraryOperationRecord> getPrimaryKey() {
-        return Keys.LIBRARY_OPERATION_PKEY;
+    public List<Index> getIndexes() {
+        return Arrays.asList(Indexes.LIBRARY_OPERATION_LIBRARY_ID_ENDED_AT_IDX, Indexes.LIBRARY_OPERATION_OPEN_LIBRARY_ID_KEY);
     }
 
     @Override
-    public List<UniqueKey<LibraryOperationRecord>> getUniqueKeys() {
-        return Arrays.asList(Keys.LIBRARY_OPERATION_LIBRARY_ID_KEY);
+    public UniqueKey<LibraryOperationRecord> getPrimaryKey() {
+        return Keys.LIBRARY_OPERATION_PKEY;
     }
 
     @Override
@@ -211,6 +224,7 @@ public class LibraryOperation extends TableImpl<LibraryOperationRecord> {
     @Override
     public List<Check<LibraryOperationRecord>> getChecks() {
         return Arrays.asList(
+            Internal.createCheck(this, DSL.name("library_operation_end_check"), "(((ended_at IS NULL) = (conclusion IS NULL)))", true),
             Internal.createCheck(this, DSL.name("library_operation_refresh_mode_check"), "(((kind = 'REFRESH'::library_operation_kind) = (image_refresh_mode IS NOT NULL)))", true),
             Internal.createCheck(this, DSL.name("library_operation_status_before_operation_check"), "((status_before_operation = ANY (ARRAY['HEALTHY'::library_status, 'UNHEALTHY'::library_status])))", true)
         );

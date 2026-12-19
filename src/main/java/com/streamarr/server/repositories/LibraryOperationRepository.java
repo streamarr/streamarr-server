@@ -8,13 +8,16 @@ import com.streamarr.server.domain.LibraryOperationRejection;
 import com.streamarr.server.domain.LibraryOperationStop;
 import com.streamarr.server.domain.LibraryOperationStopRejection;
 import com.streamarr.server.domain.NewLibraryOperation;
+import com.streamarr.server.domain.pagination.Row;
+import com.streamarr.server.domain.pagination.Seek;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.NonNull;
 
 /**
  * Stores, reads and ends library operations. Every writer locks the library's row first and the
- * operation's row second, so the library's status and its operation change together.
+ * operation's row second, so the library's status and its open operation change together.
  */
 public interface LibraryOperationRepository {
 
@@ -42,19 +45,26 @@ public interface LibraryOperationRepository {
    */
   Optional<LibraryOperationRejection> lockLibraryForLibraryRemoval(UUID libraryId);
 
+  /** The operation while it is open; empty once it has ended. */
   Optional<LibraryOperation> findLibraryOperation(UUID libraryOperationId);
+
+  /** The library's open operation, also while a stop is stored with it. */
+  Optional<LibraryOperation> findCurrentLibraryOperation(UUID libraryId);
+
+  /** The library's ended operations beyond the seek, ordered by end time, then ID. */
+  List<Row<LibraryOperation>> endedLibraryOperationsBeyond(UUID libraryId, Seek seek);
 
   /**
    * Reads whether a ServerAdmin's stop is stored with the operation, as every execution of the
    * operation does before it admits a task.
    *
-   * @return false when no stop is stored or the operation no longer exists
+   * @return false when no stop is stored or the operation has ended
    */
   boolean hasStoredStop(UUID libraryOperationId);
 
   /**
-   * Shares the operation's key in the caller's transaction, so no end deletes it meanwhile while a
-   * stop can still be stored. False when an execution already ended the operation.
+   * Shares the operation's key in the caller's transaction, so no end stores itself meanwhile while
+   * a stop can still be stored. False when an execution already ended the operation.
    *
    * @throws org.springframework.dao.PessimisticLockingFailureException past the bounded lock wait
    */
@@ -69,9 +79,9 @@ public interface LibraryOperationRepository {
   boolean tryLockLibraryWithoutLibraryOperation(UUID libraryId);
 
   /**
-   * Deletes the operation and gives the library its conclusion's status, in the caller's
-   * transaction; a stored stop turns a finished operation into a stopped one. Empty when another
-   * execution already ended it.
+   * Stores the end with the operation and gives the library its conclusion's status, in the
+   * caller's transaction; a stored stop turns a finished operation into a stopped one. Empty when
+   * another execution already ended it.
    */
   Optional<LibraryOperationConclusion> tryEndLibraryOperation(LibraryOperationEnd end);
 
