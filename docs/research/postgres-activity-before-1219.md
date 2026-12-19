@@ -41,8 +41,9 @@ both images.
   arrived after 3.07 s. The window of 3.42 s held 264 statements.
   - 48 were scheduler checks and 2 were claims: the probe, and the subtitle extraction that the probe
     requested.
-  - 1 read the probe state. 9 scheduled, read, raised and completed the executions of the probe and
-    the extraction.
+  - 1 read the probe state. 9 scheduled, read and completed the executions of the probe and the
+    extraction. The server tried to raise both executions' priority, but only the extraction's
+    update changed a row. The probe's changed none.
   - 106 were transaction control. 98 were Other: mostly the probe result's and the extraction's
     reads and writes, the bitrate measurement and authentication checks.
 
@@ -88,8 +89,10 @@ project, `streamarr-pg-activity-` and a random suffix, runs the three scenarios 
 project and its volumes, even when a step or saving the logs fails. If the removal fails, the error
 names the project. It writes `results.md`, `results.json` and `compose.log`. It ignores the shell's
 `STREAMARR_`, `POSTGRES_`, `TMDB_`, `COMPOSE_` and `AUTH_TOKEN_` settings, except
-`STREAMARR_SERVER_IMAGE`, so a run never uses an installation's data, token keys or another worker.
-Without `STREAMARR_SERVER_IMAGE`, Compose runs the image that `docker-compose.yml` names.
+`STREAMARR_SERVER_IMAGE` and the two instances' host ports, `STREAMARR_MEASURE_PORT` and
+`STREAMARR_MEASURE_PORT_2` (18080 and 18081 by default). So a run never uses an installation's data,
+token keys or another worker. Without `STREAMARR_SERVER_IMAGE`, Compose runs the image that
+`docker-compose.yml` names.
 `--movies` and `--idle-seconds` change the defaults. `--render <results.json>` groups an earlier
 run's statements again. `--compare` compares two runs (see below). The run took about 12 minutes.
 
