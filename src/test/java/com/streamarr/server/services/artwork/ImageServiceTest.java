@@ -43,6 +43,7 @@ import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeItemResultRepository;
 import com.streamarr.server.fixtures.AmbientArtworkFixture;
 import com.streamarr.server.properties.ImageProperties;
+import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.metadata.ImageVariantService;
 import java.awt.Color;
 import java.io.IOException;
@@ -53,6 +54,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -74,6 +76,7 @@ class ImageServiceTest {
   private FakeImageRepository imageRepository;
   private ImageService imageService;
   private FileSystem fileSystem;
+  private Consumer<Object> listeners;
 
   @BeforeEach
   void setUp() {
@@ -81,6 +84,7 @@ class ImageServiceTest {
     fileSystem = Jimfs.newFileSystem(Configuration.unix());
     var imageProperties = new ImageProperties("/data/images");
     var imageVariantService = new ImageVariantService();
+    listeners = _ -> {};
     imageService =
         new ImageService(
             imageRepository,
@@ -88,7 +92,7 @@ class ImageServiceTest {
             imageProperties,
             fileSystem,
             new FakeItemResultRepository(),
-            _ -> {});
+            event -> listeners.accept(event));
   }
 
   @Test
@@ -583,6 +587,44 @@ class ImageServiceTest {
       imageService.replaceImages(replacement, attemptFor(replacement.images()));
 
       assertThat(existingArtwork.absolutePath()).exists();
+
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(TransactionSynchronization::afterCommit);
+
+      assertThat(existingArtwork.absolutePath()).doesNotExist();
+      assertThat(replacement.writtenFiles()).allSatisfy(path -> assertThat(path).exists());
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+      imageService.deleteFiles(replacement.writtenFiles());
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the new files and delete the replaced files after commit when a listener of the"
+          + " stored results fails")
+  void
+      shouldKeepTheNewFilesAndDeleteTheReplacedFilesAfterCommitWhenAListenerOfTheStoredResultsFails()
+          throws IOException {
+    var entityId = UUID.randomUUID();
+    var existingArtwork = persistExistingArtwork(entityId);
+    var replacement =
+        imageService.processImage(
+            createSolidPngImage(600, 900, 0x00A0A0),
+            ImageType.POSTER,
+            entityId,
+            ImageEntityType.MOVIE,
+            "/new-poster.jpg");
+    listeners =
+        event -> {
+          if (event instanceof ArtworkResultsStoredEvent) {
+            throw new IllegalStateException("A listener of stored results failed");
+          }
+        };
+    TransactionSynchronizationManager.initSynchronization();
+
+    try {
+      imageService.replaceImages(replacement, attemptFor(replacement.images()));
 
       TransactionSynchronizationManager.getSynchronizations()
           .forEach(TransactionSynchronization::afterCommit);

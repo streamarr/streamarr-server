@@ -35,6 +35,7 @@ import com.streamarr.server.repositories.media.ImageRepository;
 import com.streamarr.server.repositories.media.ItemResultRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.MovieService;
+import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.concurrency.CpuPermits;
 import com.streamarr.server.services.concurrency.ResultWait;
 import com.streamarr.server.services.concurrency.Sleeper;
@@ -61,6 +62,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -71,7 +73,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEvent;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.PayloadApplicationEvent;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -95,6 +101,7 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
   @Autowired private CpuPermits cpuPermits;
   @Autowired private ApplicationEventPublisher eventPublisher;
   @Autowired private ArtworkAttemptEnds attemptEnds;
+  @Autowired private ConfigurableApplicationContext context;
 
   private UUID entityId;
   private ArtworkTarget movie;
@@ -187,6 +194,50 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
         .isEqualTo(new ArtworkStepsOutcome.Finished(generation));
     assertThat(storedPosterKeys()).containsOnly("/poster.jpg");
     assertThat(posterResult().outcome()).isEqualTo(new ItemOutcome.Succeeded());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the saved image's files when a listener of its stored results first fails after"
+          + " the commit")
+  void shouldKeepTheSavedImagesFilesWhenAListenerOfItsStoredResultsFirstFailsAfterTheCommit()
+      throws IOException {
+    stubImage("/poster.jpg");
+    var generation = request("/poster.jpg", ImageRefreshMode.PRESERVE);
+
+    var outcome = failTheFirstStoredResultListenerWhile(() -> artworkStepsRunner.runSteps(movie));
+
+    assertThat(outcome).isEqualTo(new ArtworkStepsOutcome.Finished(generation));
+    assertThat(storedPosterKeys()).containsOnly("/poster.jpg");
+    assertThat(posterResult().outcome()).isEqualTo(new ItemOutcome.Succeeded());
+    assertThat(storedArtworkFiles()).isNotEmpty().hasSameElementsAs(filesOfStoredImages());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the new files and delete the replaced files when a listener of the replacement's"
+          + " stored results first fails after the commit")
+  void
+      shouldKeepTheNewFilesAndDeleteTheReplacedFilesWhenAListenerOfTheReplacementsStoredResultsFirstFailsAfterTheCommit()
+          throws IOException {
+    stubImage("/poster.jpg");
+    wireMock.stubFor(
+        get(urlEqualTo("/new-poster.jpg"))
+            .willReturn(aResponse().withStatus(200).withBody(createTestImage(400, 600))));
+    request("/poster.jpg", ImageRefreshMode.PRESERVE);
+    artworkStepsRunner.runSteps(movie);
+    var replacedFiles = storedArtworkFiles();
+    var generation = request("/new-poster.jpg", ImageRefreshMode.FORCE_REFRESH);
+
+    var outcome = failTheFirstStoredResultListenerWhile(() -> artworkStepsRunner.runSteps(movie));
+
+    assertThat(outcome).isEqualTo(new ArtworkStepsOutcome.Finished(generation));
+    assertThat(storedPosterKeys()).containsOnly("/new-poster.jpg");
+    assertThat(replacedFiles).isNotEmpty();
+    assertThat(storedArtworkFiles())
+        .isNotEmpty()
+        .hasSameElementsAs(filesOfStoredImages())
+        .doesNotContainAnyElementsOf(replacedFiles);
   }
 
   @Test
@@ -478,6 +529,31 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
 
     try (var files = Files.walk(directory)) {
       return files.filter(Files::isRegularFile).toList();
+    }
+  }
+
+  private List<Path> filesOfStoredImages() {
+    return imageRepository.findByEntityIdAndEntityType(entityId, ImageEntityType.MOVIE).stream()
+        .map(image -> Path.of(imageProperties.storagePath()).resolve(image.getPath()))
+        .toList();
+  }
+
+  private <T> T failTheFirstStoredResultListenerWhile(Supplier<T> action) {
+    var failed = new AtomicBoolean();
+    ApplicationListener<ApplicationEvent> failing =
+        event -> {
+          if (event instanceof PayloadApplicationEvent<?> payload
+              && payload.getPayload() instanceof ArtworkResultsStoredEvent stored
+              && stored.targetId().equals(entityId)
+              && failed.compareAndSet(false, true)) {
+            throw new IllegalStateException("A listener of stored results failed");
+          }
+        };
+    context.addApplicationListener(failing);
+    try {
+      return action.get();
+    } finally {
+      context.removeApplicationListener(failing);
     }
   }
 

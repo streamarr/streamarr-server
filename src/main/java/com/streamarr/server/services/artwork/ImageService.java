@@ -192,7 +192,17 @@ public class ImageService {
   private void announceStoredResult(Image image) {
     if (ArtworkPriority.of(image.getEntityType()) == ArtworkPriority.PRIMARY) {
       var stored = new ArtworkResultsStoredEvent(image.getEntityId());
-      runAfterCommit(() -> events.publishEvent(stored));
+      runAfterCommit(() -> announce(stored));
+    }
+  }
+
+  // The image has committed, so a failed listener must not delete its files or stop the cleanup
+  // that follows; a wait still finds the result at its next full read.
+  private void announce(ArtworkResultsStoredEvent stored) {
+    try {
+      events.publishEvent(stored);
+    } catch (RuntimeException e) {
+      log.warn("Could not announce the stored artwork results of {}", stored.targetId(), e);
     }
   }
 
