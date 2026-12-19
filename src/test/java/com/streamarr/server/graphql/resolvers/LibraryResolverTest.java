@@ -1385,6 +1385,32 @@ class LibraryResolverTest {
           .isEqualTo(hasPreviousPage);
     }
 
+    @ParameterizedTest(name = "Should report INVALID_INPUT when items takes ({0})")
+    @CsvSource(
+        delimiter = '|',
+        value = {"last: -1", "first: null, last: -1"})
+    @DisplayName("Should report INVALID_INPUT when items takes a negative last without a first")
+    void shouldReportInvalidInputWhenItemsTakesANegativeLastWithoutAFirst(String sizes) {
+      var libraryId = UUID.randomUUID();
+      when(libraryRepository.findById(libraryId))
+          .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
+
+      var result =
+          dgsQueryExecutor.execute(
+              """
+              query($id: ID!) {
+                library(id: $id) { items(%s) { edges { node { ... on Movie { title } } } } }
+              }
+              """
+                  .formatted(sizes),
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors())
+          .singleElement()
+          .satisfies(
+              error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_INPUT"));
+    }
+
     @ParameterizedTest(name = "Should reject an items cursor when {0} is \"{1}\"")
     @CsvSource({
       "after, not-a-cursor",

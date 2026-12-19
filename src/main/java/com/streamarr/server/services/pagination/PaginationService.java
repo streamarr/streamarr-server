@@ -12,9 +12,11 @@ public class PaginationService {
   private static final int MAX_PAGE_SIZE = 500;
 
   public PaginationOptions getPaginationOptions(int first, String after, int last, String before) {
+    validateNonNegativeAndWithinMax("first", first);
+    validateNonNegativeAndWithinMax("last", last);
     var cursor = getCursor(after, before);
     var direction = getDirection(after, before, last);
-    var limit = getLimit(first, last, direction);
+    var limit = direction == PaginationDirection.REVERSE ? last : first;
 
     return PaginationOptions.builder()
         .cursor(cursor)
@@ -52,13 +54,7 @@ public class PaginationService {
     return afterIsBlank ? Optional.of(before) : Optional.of(after);
   }
 
-  private int getLimit(int first, int last, PaginationDirection direction) {
-    return direction == PaginationDirection.REVERSE
-        ? validateNonNegativeAndWithinMax("last", last)
-        : validateNonNegativeAndWithinMax("first", first);
-  }
-
-  private int validateNonNegativeAndWithinMax(String fieldName, int pageSize) {
+  private void validateNonNegativeAndWithinMax(String fieldName, int pageSize) {
 
     if (pageSize < 0) {
       throw new InvalidPaginationArgumentException(fieldName + " must not be negative.");
@@ -68,8 +64,6 @@ public class PaginationService {
       throw new InvalidPaginationArgumentException(
           fieldName + " must not exceed " + MAX_PAGE_SIZE + ".");
     }
-
-    return pageSize;
   }
 
   /** Checks the opposite boundary when a missing or moved media anchor cannot establish it. */
