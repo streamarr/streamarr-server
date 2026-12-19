@@ -1,9 +1,11 @@
 package com.streamarr.server.compose;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.fail;
 
 import com.streamarr.server.fixtures.Fmp4Fixture;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -28,14 +30,14 @@ final class Player {
   }
 
   static Player start(StreamarrClient client, String streamUrl) {
-    var multivariant = StreamarrClient.SERVER.resolve(streamUrl);
+    var multivariant = resolve(StreamarrClient.SERVER, streamUrl, "multivariant playlist");
     var lines = client.text(multivariant).lines().toList();
     var streamInf =
         IntStream.range(0, lines.size())
             .filter(index -> lines.get(index).startsWith("#EXT-X-STREAM-INF"))
             .findFirst();
     assertThat(streamInf).as("#EXT-X-STREAM-INF tag in the multivariant playlist").isPresent();
-    var variant = multivariant.resolve(lines.get(streamInf.getAsInt() + 1));
+    var variant = resolve(multivariant, lines.get(streamInf.getAsInt() + 1), "variant playlist");
     var playlist = client.text(variant);
     var map = MAP_URI.matcher(playlist);
     assertThat(map.find()).as("#EXT-X-MAP tag in the variant playlist").isTrue();
@@ -43,9 +45,20 @@ final class Player {
         playlist
             .lines()
             .filter(line -> !line.isBlank() && !line.startsWith("#"))
-            .map(variant::resolve)
+            .map(line -> resolve(variant, line, "media segment"))
             .toList();
-    return new Player(client, variant.resolve(map.group(1)), segments);
+    var initialization = resolve(variant, map.group(1), "initialization segment");
+    return new Player(client, initialization, segments);
+  }
+
+  // URISyntaxException repeats the whole URL, playback token included, so the failure names only
+  // the resource.
+  private static URI resolve(URI base, String reference, String resource) {
+    try {
+      return base.resolve(new URI(reference));
+    } catch (URISyntaxException _) {
+      return fail("The URL of the %s does not parse", resource);
+    }
   }
 
   byte[] initializationSegment() {
