@@ -97,7 +97,10 @@ class ServerShutdownIT extends AbstractIntegrationTest {
   private static final Duration WARM_UP_BOUND = Duration.ofSeconds(30);
   private static final Duration NATS_BOUND = Duration.ofSeconds(5);
   private static final String LIBRARY_EVENTS = "streamarr.library.events";
-  private static final String HOURLY_PROBE_CHECKS = "--db-scheduler.polling-interval=1h";
+  // The probe wait limit must hold three probe polls.
+  private static final String[] HOURLY_PROBE_CHECKS = {
+    "--db-scheduler.polling-interval=1h", "--streaming.probe-wait-limit=3h"
+  };
 
   @TempDir Path sourceRoot;
 

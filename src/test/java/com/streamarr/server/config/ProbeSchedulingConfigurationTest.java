@@ -2,18 +2,24 @@ package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
+import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
+import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.streamarr.server.config.persistence.SecurityAuditActorSource;
 import com.streamarr.server.domain.audit.AuditActor;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
+import com.streamarr.server.fakes.FakeTaskRepository;
 import com.streamarr.server.fixtures.SchedulerChecksFixture;
+import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.scheduler.SchedulerChecks;
 import com.streamarr.server.services.scheduler.ServerScheduler;
@@ -22,7 +28,9 @@ import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -34,6 +42,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.jdbc.datasource.ConnectionHolder;
 import org.springframework.jdbc.datasource.ConnectionProxy;
@@ -286,6 +295,48 @@ class ProbeSchedulingConfigurationTest {
             customization.createGenericSelectForUpdateQuery(
                 SubtitleExtractionScheduledTasks.TABLE_NAME, 2, "", true))
         .endsWith(" LIMIT 1");
+  }
+
+  // A playback probe whose wake-up is lost waits for the probe scheduler's next poll.
+  @ParameterizedTest
+  @CsvSource({"PT5S, PT3S", "PT30S, PT15S", "PT5.001S, PT15S"})
+  @DisplayName(
+      "Should refuse to build the probe scheduler when its polling interval is more than a third of"
+          + " the probe wait limit")
+  void shouldRefuseToBuildTheProbeSchedulerWhenItsPollingIntervalIsMoreThanAThirdOfTheWaitLimit(
+      Duration pollingInterval, Duration probeWaitLimit) {
+    assertThatThrownBy(() -> probeScheduler(pollingInterval, probeWaitLimit))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("db-scheduler.polling-interval")
+        .hasMessageContaining("streaming.probe-wait-limit")
+        .hasMessageContaining("a third");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"PT5S, PT15S", "PT1S, PT3S"})
+  @DisplayName(
+      "Should build the probe scheduler when its polling interval is at most a third of the probe"
+          + " wait limit")
+  void shouldBuildTheProbeSchedulerWhenItsPollingIntervalIsAtMostAThirdOfTheProbeWaitLimit(
+      Duration pollingInterval, Duration probeWaitLimit) {
+    assertThat(probeScheduler(pollingInterval, probeWaitLimit)).isNotNull();
+  }
+
+  private Scheduler probeScheduler(Duration pollingInterval, Duration probeWaitLimit) {
+    var properties = new DbSchedulerProperties();
+    properties.setPollingInterval(pollingInterval);
+    var dataSource = new DriverManagerDataSource();
+    var factory = overridesFactory(dataSource);
+    return configuration.probeScheduler(
+        properties,
+        StreamingProperties.builder().probeWaitLimit(probeWaitLimit).build(),
+        configuration.dbSchedulerOverrides(factory),
+        factory,
+        StatsRegistry.NOOP,
+        dataSource,
+        List.of(),
+        List.of(),
+        new FakeTaskRepository());
   }
 
   private DbSchedulerOverrides overrides(SchedulerBuilder builder) {

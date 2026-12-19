@@ -16,6 +16,7 @@ import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SchedulerPollingProperties;
+import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -129,6 +130,7 @@ public class ProbeSchedulingConfiguration {
   @SuppressWarnings("java:S107") // Spring injects each collaborator by type.
   public Scheduler probeScheduler(
       DbSchedulerProperties properties,
+      StreamingProperties streamingProperties,
       DbSchedulerOverrides dbSchedulerOverrides,
       SchedulerOverridesFactory schedulerOverridesFactory,
       StatsRegistry statsRegistry,
@@ -136,6 +138,8 @@ public class ProbeSchedulingConfiguration {
       List<Task<?>> tasks,
       List<SchedulerListener> listeners,
       TaskRepository probeTaskRepository) {
+    requirePollingWithinProbeWaitLimit(
+        properties.getPollingInterval(), streamingProperties.probeWaitLimit());
     var scheduler =
         DbSchedulerConfigurationSupport.buildScheduler(
             properties,
@@ -150,6 +154,22 @@ public class ProbeSchedulingConfiguration {
         .getChecks()
         .register(ServerScheduler.PROBE, scheduler::triggerCheckForDueExecutions);
     return scheduler;
+  }
+
+  // A playback probe whose wake-up is lost waits for the next poll, which must leave the probe
+  // time.
+  private static void requirePollingWithinProbeWaitLimit(
+      Duration pollingInterval, Duration probeWaitLimit) {
+    if (pollingInterval.multipliedBy(3).compareTo(probeWaitLimit) <= 0) {
+      return;
+    }
+
+    throw new IllegalArgumentException(
+        "db-scheduler.polling-interval (PROBE_POLLING_INTERVAL) must be at most a third of"
+            + " streaming.probe-wait-limit (STREAMING_PROBE_WAIT_LIMIT), got "
+            + pollingInterval
+            + " and "
+            + probeWaitLimit);
   }
 
   @Bean

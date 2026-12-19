@@ -97,6 +97,7 @@ The server sends a playback probe to a worker with a free playback probe unit fi
 A probe that waits for capacity stays pending without a failure.
 When a probe finishes, or a worker grants probe capacity, the server that holds the worker's session checks for the next due probe at once, at most once per second.
 Without such a prompt, a server checks every `PROBE_POLLING_INTERVAL`, which defaults to `5s`.
+The server refuses to start when `PROBE_POLLING_INTERVAL` is more than a third of `STREAMING_PROBE_WAIT_LIMIT`, so a playback probe whose wake-up is lost still runs within the wait.
 The schedulers that run keyframe packet scans, subtitle extractions, artwork steps and library operations check every `SCHEDULER_POLLING_INTERVAL` without a prompt, which defaults to `30s`.
 One server runs at most `PROBE_SCHEDULER_THREADS` probes at once, 128 by default, and at most `PROBE_KEYFRAME_PACKET_SCAN_SCHEDULER_THREADS` keyframe packet scans, 16 by default.
 Raise `PROBE_SCHEDULER_THREADS` when the connected workers grant more probe units than that.
@@ -182,7 +183,7 @@ Extraction version 3 writes one SUP document for each PGS track of a media file,
 A stream session delivers its audio tracks as renditions (https://github.com/streamarr/streamarr-adr/blob/main/adr/0043-audio-tracks-and-text-subtitles-are-hls-renditions.adoc[ADR 0043]) only when a connected worker that reads the source namespace lists `AUDIO_FEATURE_RENDITIONS` in `WorkerCapabilities.audio_features`, and the server sends a job with renditions only to such a worker. Otherwise the variant's segments carry the audio.
 A stream session that burns an image subtitle into its pictures (https://github.com/streamarr/streamarr-adr/blob/main/adr/0097-clients-draw-subtitles-in-their-own-layer-and-the-server-falls-back-to-webvtt-renditions-and-burn-in.adoc[ADR 0097]) encodes only on a worker that lists the subtitle's format in `WorkerCapabilities.burn_in_subtitle_formats`.
 When playback asks for a file that has no probe outcome, the server moves the file's probe to the front of the queue and waits for the outcome.
-`STREAMING_PROBE_WAIT_LIMIT` bounds that wait. It defaults to `15s`.
+`STREAMING_PROBE_WAIT_LIMIT` bounds that wait. It defaults to `15s` and must be at least three times `PROBE_POLLING_INTERVAL`.
 `GRAPHQL_HTTP_REQUEST_TIMEOUT` sets how long a GraphQL request over HTTP may run. It defaults to `30s`.
 Keep the probe wait limit at most half of the request timeout, so the stream session can still start after the wait.
 When the wait reaches the limit, `createStreamSession` returns `MediaFileProbeNotReadyError` and the probe keeps running.
