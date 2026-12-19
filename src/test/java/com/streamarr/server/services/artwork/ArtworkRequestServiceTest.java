@@ -1093,7 +1093,8 @@ class ArtworkRequestServiceTest {
     @DisplayName(
         "Should schedule the steps again when an operation takes over a pending request and not"
             + " when the same operation requests it again")
-    void shouldScheduleTheStepsAgainWhenAnOperationTakesOverAPendingRequest() {
+    void
+        shouldScheduleTheStepsAgainWhenAnOperationTakesOverAPendingRequestAndNotWhenTheSameOperationRequestsItAgain() {
       var scheduled = new CopyOnWriteArrayList<ArtworkTarget>();
       var requestService =
           new ArtworkRequestService(

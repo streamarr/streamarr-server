@@ -248,8 +248,12 @@ class ImageControllerTest {
   }
 
   @Test
-  @DisplayName("Should keep cached image bytes stable across concurrent enrichment")
-  void shouldKeepCachedImageBytesStableAcrossConcurrentEnrichment() throws Exception {
+  @DisplayName(
+      "Should keep the cached image bytes stable when the same artwork is saved again after another"
+          + " service found no image")
+  void
+      shouldKeepTheCachedImageBytesStableWhenTheSameArtworkIsSavedAgainAfterAnotherServiceFoundNoImage()
+          throws Exception {
     var entityId = UUID.randomUUID();
     var firstImageData = createTestImage(600, 900);
     var secondImageData = createTestImage(600, 600);
