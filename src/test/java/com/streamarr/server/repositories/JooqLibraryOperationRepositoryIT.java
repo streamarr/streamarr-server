@@ -267,16 +267,20 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
     var scan = storeScan(library);
     stopAsSystemActor(new LibraryOperationStop(library.getId(), SCAN));
 
-    var ended =
-        endAsSystemActor(
-            LibraryOperationEnd.builder()
-                .libraryOperationId(scan.id())
-                .conclusion(LibraryOperationConclusion.FAILED)
-                .endedAt(Instant.now())
-                .build());
+    var end =
+        LibraryOperationEnd.builder()
+            .libraryOperationId(scan.id())
+            .conclusion(LibraryOperationConclusion.FAILED)
+            .endedAt(Instant.now().truncatedTo(ChronoUnit.MICROS))
+            .build();
+
+    var ended = endAsSystemActor(end);
 
     assertThat(ended).contains(LibraryOperationConclusion.FAILED);
     assertThat(statusOf(library)).isEqualTo(LibraryStatus.UNHEALTHY);
+    assertThat(historyOf(library))
+        .singleElement()
+        .isEqualTo(scan.toBuilder().stopRequested(true).end(Optional.of(end)).build());
   }
 
   @Test

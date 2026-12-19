@@ -262,9 +262,9 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
         LIBRARY_ROW_LOCK_TIMEOUT, () -> tryEndUnderLibraryLock(end));
   }
 
-  // The stop is read under the library's row lock, so a stop that committed before the end always
-  // decides the conclusion. FOR UPDATE makes the end wait for every holder of the operation's key
-  // share, which a plain update of non-key columns would not.
+  // The stop is read under the library's row lock, so the end sees every stop that committed before
+  // it. FOR UPDATE makes the end wait for every holder of the operation's key share, which a plain
+  // update of non-key columns would not.
   private Optional<LibraryOperationConclusion> tryEndUnderLibraryLock(LibraryOperationEnd end) {
     var libraryId = findLibraryIdOfLibraryOperation(end.libraryOperationId());
     if (libraryId.isEmpty()) {
