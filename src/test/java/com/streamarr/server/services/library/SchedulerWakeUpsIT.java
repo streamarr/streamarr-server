@@ -228,16 +228,19 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     var requests = createUnchangedFiles(1_600);
     var localChecks = new ConcurrentLinkedQueue<Long>();
     var otherInstanceChecks = new ConcurrentLinkedQueue<Long>();
+    var twoLocalChecks = new CountDownLatch(2);
+    var twoOtherChecks = new CountDownLatch(2);
     overridesFactory
         .getChecks()
-        .register(ServerScheduler.PROBE, () -> localChecks.add(System.nanoTime()));
-    otherChecks.register(ServerScheduler.PROBE, () -> otherInstanceChecks.add(System.nanoTime()));
+        .register(ServerScheduler.PROBE, recording(localChecks, twoLocalChecks));
+    otherChecks.register(ServerScheduler.PROBE, recording(otherInstanceChecks, twoOtherChecks));
     var sentBefore = count(meterRegistry, "streamarr.scheduler.wake_ups_sent");
     var started = System.nanoTime();
 
     requests.forEach(probeTaskRequests::request);
 
-    await().atMost(BOUND).until(() -> localChecks.size() > 1 && otherInstanceChecks.size() > 1);
+    assertThat(twoLocalChecks.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    assertThat(twoOtherChecks.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
     var seconds = (long) Math.ceil((System.nanoTime() - started) / 1e9);
     assertThat(gaps(localChecks)).allSatisfy(gap -> assertThat(gap).isGreaterThan(ALMOST_A_SECOND));
     assertThat(gaps(otherInstanceChecks))
@@ -371,6 +374,13 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
         new FakeFfprobeService(),
         listener);
     await().atMost(BOUND).until(() -> checks(otherMeters, "poll") > 0);
+  }
+
+  private static Runnable recording(Collection<Long> nanoTimes, CountDownLatch checks) {
+    return () -> {
+      nanoTimes.add(System.nanoTime());
+      checks.countDown();
+    };
   }
 
   // The starter claims through a customization of its own, which counts its claims as these checks.
