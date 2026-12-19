@@ -3,6 +3,7 @@ package com.streamarr.server.graphql.subscriptions;
 import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_MOVIE;
 import static com.streamarr.server.graphql.subscriptions.LibrarySubscriptionsInstance.awaitReceivingFrom;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.google.protobuf.UnknownFieldSet;
 import com.streamarr.library.v1.LibraryAdded;
@@ -16,6 +17,8 @@ import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.graphql.dto.RemovedLibrary;
+import com.streamarr.server.services.concurrency.ResultWait;
+import com.streamarr.server.services.concurrency.Sleeper;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAudience;
@@ -25,11 +28,15 @@ import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
 import com.streamarr.server.services.library.LibraryQueryService;
+import com.streamarr.server.support.BoundedTask;
 import io.nats.client.Connection;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -115,6 +122,35 @@ class LibraryEventBridgeIT {
     assertThat(statuses.take())
         .extracting(Library::getId, Library::getStatus)
         .containsExactly(library.getId(), LibraryStatus.SCANNING);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end a scan's wait for probes on another server instance when a stop is stored for"
+          + " its library")
+  void shouldEndAScansWaitForProbesOnAnotherServerInstanceWhenAStopIsStoredForItsLibrary()
+      throws Exception {
+    var library = libraryData.save(LibraryFixtureCreator.buildFakeLibrary());
+    var stopStored = new AtomicBoolean();
+    var probeWait =
+        ResultWait.<UUID>builder()
+            .events(receiving.getAttemptEnds().forScans())
+            .clock(Clock.systemUTC())
+            .sleeper(Sleeper.parking())
+            .checkInterval(Duration.ofHours(1))
+            .pending(Set.of(UUID.randomUUID()))
+            .readAll(UnaryOperator.identity())
+            .readNamed(UnaryOperator.identity())
+            .ended(stopStored::get)
+            .build();
+
+    try (var scan = BoundedTask.start(probeWait::await)) {
+      await().atMost(BOUND).until(scan::isWaiting);
+      stopStored.set(true);
+      publishing.getBridge().onLibraryStatusChanged(new LibraryStatusChangedEvent(library.getId()));
+
+      assertThat(scan.await(Duration.ofSeconds(2))).hasSize(1);
+    }
   }
 
   @ParameterizedTest(name = "{0}")
