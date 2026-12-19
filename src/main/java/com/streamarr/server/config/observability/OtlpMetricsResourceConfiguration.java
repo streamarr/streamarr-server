@@ -83,12 +83,11 @@ class OtlpMetricsResourceConfiguration {
     var attributes = new LinkedHashMap<String, String>();
     resource
         .getAttributes()
-        .forEach(
-            (key, value) -> {
-              if (!key.getKey().startsWith(TELEMETRY_NAMESPACE)) {
-                attributes.put(key.getKey(), text(value));
-              }
-            });
+        .forEach((key, value) -> {
+          if (!key.getKey().startsWith(TELEMETRY_NAMESPACE)) {
+            attributes.put(key.getKey(), text(value));
+          }
+        });
     return Map.copyOf(attributes);
   }
 
@@ -112,11 +111,10 @@ class OtlpMetricsResourceConfiguration {
 
     @Override
     public void customize(AutoConfigurationCustomizer customizer) {
-      customizer.addResourceCustomizer(
-          (built, config) -> {
-            resource = built;
-            return built;
-          });
+      customizer.addResourceCustomizer((built, config) -> {
+        resource = built;
+        return built;
+      });
     }
 
     @Override

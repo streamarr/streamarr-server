@@ -35,11 +35,10 @@ public final class MultivariantPlaylistOrder {
     var nearest =
         highestFirst.stream()
             .min(
-                Comparator.comparingLong(
-                    variant ->
-                        Math.abs(
-                            variant.averageBandwidth(playlistAudioBitrate)
-                                - FIRST_LISTED_AVERAGE_BANDWIDTH)))
+                Comparator.comparingLong(variant ->
+                    Math.abs(
+                        variant.averageBandwidth(playlistAudioBitrate)
+                            - FIRST_LISTED_AVERAGE_BANDWIDTH)))
             .orElseThrow();
     highestFirst.remove(nearest);
     highestFirst.addFirst(nearest);

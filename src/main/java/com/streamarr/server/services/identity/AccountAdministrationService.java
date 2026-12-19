@@ -83,10 +83,8 @@ public class AccountAdministrationService {
             .operation("revokeServerAdmin")
             .reason(reason)
             .transition(() -> userAccountRepository.tryRevokeServerAdmin(accountId))
-            .afterTransition(
-                () ->
-                    invalidateIssuedCredentials(
-                        accountId, IssuerAuthorityLoss.SERVER_ADMIN_REVOKED))
+            .afterTransition(() ->
+                invalidateIssuedCredentials(accountId, IssuerAuthorityLoss.SERVER_ADMIN_REVOKED))
             .notFound(AdministrationRejections.AccountNotFound::new)
             .reauthenticationRequired(AdministrationRejections.ReauthenticationRequired::new)
             .constraint(CHK_ENABLED_SERVER_ADMIN, AdministrationRejections.LastServerAdmin::new)
@@ -130,14 +128,13 @@ public class AccountAdministrationService {
         TransitionPlan.<AdministrationRejections.DisableAccount>builder()
             .operation("disableAccount")
             .transition(() -> userAccountRepository.tryDisable(accountId))
-            .afterTransition(
-                () -> {
-                  authSessionRepository.revokeAllForAccount(
-                      accountId, SessionRevocationReason.ADMIN_REVOCATION, clock.instant());
-                  registrationLifecycle.revokeAllByAccount(
-                      accountId, "authorizing Account disabled", clock.instant());
-                  invalidateIssuedCredentials(accountId, IssuerAuthorityLoss.ACCOUNT_DISABLED);
-                })
+            .afterTransition(() -> {
+              authSessionRepository.revokeAllForAccount(
+                  accountId, SessionRevocationReason.ADMIN_REVOCATION, clock.instant());
+              registrationLifecycle.revokeAllByAccount(
+                  accountId, "authorizing Account disabled", clock.instant());
+              invalidateIssuedCredentials(accountId, IssuerAuthorityLoss.ACCOUNT_DISABLED);
+            })
             .notFound(AdministrationRejections.AccountNotFound::new)
             .constraint(CHK_ENABLED_SERVER_ADMIN, AdministrationRejections.LastServerAdmin::new)
             .build());

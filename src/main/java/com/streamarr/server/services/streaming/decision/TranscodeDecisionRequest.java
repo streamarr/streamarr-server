@@ -99,10 +99,9 @@ public record TranscodeDecisionRequest(
   public TranscodeDecisionRequest withTheAwaitedSoftwareEncoders() {
     var awaited =
         excludedHardwareEncodeCodecFamilies.stream()
-            .filter(
-                family ->
-                    verifiedVideoEncoders.stream()
-                        .noneMatch(encoder -> encoder.backend().codecFamily().equals(family)))
+            .filter(family ->
+                verifiedVideoEncoders.stream()
+                    .noneMatch(encoder -> encoder.backend().codecFamily().equals(family)))
             .map(TranscodeDecisionRequest::aSoftwareEncoderOfEveryFeature)
             .toList();
     return toBuilder()

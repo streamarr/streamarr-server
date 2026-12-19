@@ -157,10 +157,9 @@ public class TMDBSeriesProvider implements SeriesMetadataProvider {
         seriesBuilder.firstAirDate(LocalDate.parse(tmdbSeries.getFirstAirDate()));
       }
 
-      tvRating.ifPresent(
-          rating ->
-              seriesBuilder.contentRating(
-                  new ContentRating("TV Parental Guidelines", rating.getRating(), "US")));
+      tvRating.ifPresent(rating ->
+          seriesBuilder.contentRating(
+              new ContentRating("TV Parental Guidelines", rating.getRating(), "US")));
 
       var imageSources =
           TmdbMetadataMapper.buildPosterAndBackdropSources(
@@ -269,14 +268,13 @@ public class TMDBSeriesProvider implements SeriesMetadataProvider {
 
     return summaries.stream()
         .filter(s -> StringUtils.isNotBlank(s.getAirDate()))
-        .filter(
-            s -> {
-              try {
-                return LocalDate.parse(s.getAirDate()).getYear() == parsedSeasonNumber;
-              } catch (DateTimeParseException _) {
-                return false;
-              }
-            })
+        .filter(s -> {
+          try {
+            return LocalDate.parse(s.getAirDate()).getYear() == parsedSeasonNumber;
+          } catch (DateTimeParseException _) {
+            return false;
+          }
+        })
         .map(TmdbTvSeasonSummary::getSeasonNumber)
         .<MetadataFetchOutcome<Integer>>map(MetadataFetchOutcome.Found::new)
         .findFirst()
@@ -315,15 +313,14 @@ public class TMDBSeriesProvider implements SeriesMetadataProvider {
     }
 
     return fetchSeasonSummaries(seriesExternalId)
-        .map(
-            fetched -> {
-              var existing = libraryCache.putIfAbsent(seriesExternalId, fetched);
-              if (existing != null) {
-                return existing;
-              }
+        .map(fetched -> {
+          var existing = libraryCache.putIfAbsent(seriesExternalId, fetched);
+          if (existing != null) {
+            return existing;
+          }
 
-              return fetched;
-            });
+          return fetched;
+        });
   }
 
   private MetadataFetchOutcome<List<TmdbTvSeasonSummary>> fetchSeasonSummaries(

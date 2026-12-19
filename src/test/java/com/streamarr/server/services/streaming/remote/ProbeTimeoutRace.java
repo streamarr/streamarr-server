@@ -107,34 +107,30 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
       var failed = mock(JobAttemptFailed.class);
       var id = job().getJobAttemptId();
       when(failed.getJobAttemptId())
-          .thenAnswer(
-              _ -> {
-                if (pause == Pause.READING_ID) {
-                  pauseHere();
-                }
+          .thenAnswer(_ -> {
+            if (pause == Pause.READING_ID) {
+              pauseHere();
+            }
 
-                return id;
-              });
+            return id;
+          });
       when(failed.getFailure())
-          .thenAnswer(
-              _ -> {
-                if (pause == Pause.CLASSIFYING) {
-                  pauseHere();
-                }
+          .thenAnswer(_ -> {
+            if (pause == Pause.CLASSIFYING) {
+              pauseHere();
+            }
 
-                return JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
-              });
+            return JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
+          });
       var cancelled = racingAProbeTimeout ? Optional.of(probe()) : Optional.<Future<?>>empty();
       witness = racingAProbeTimeout ? Optional.of(probe()) : Optional.empty();
       report = BoundedTask.start(() -> worker.reportFailed(failed));
       cancel =
-          cancelled.map(
-              probe ->
-                  BoundedTask.start(
-                      () -> {
-                        assertThat(paused.await(5, TimeUnit.SECONDS)).isTrue();
-                        return probe.cancel(true);
-                      }));
+          cancelled.map(probe ->
+              BoundedTask.start(() -> {
+                assertThat(paused.await(5, TimeUnit.SECONDS)).isTrue();
+                return probe.cancel(true);
+              }));
     }
 
     private void pauseHere() throws InterruptedException {

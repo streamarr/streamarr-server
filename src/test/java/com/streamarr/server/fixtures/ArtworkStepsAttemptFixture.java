@@ -58,16 +58,15 @@ public final class ArtworkStepsAttemptFixture {
             .sources(List.of())
             .build();
     var generation =
-        transactionTemplate.execute(
-            _ ->
-                requests
-                    .saveRequest(
-                        NewArtworkRequest.builder()
-                            .artwork(artwork)
-                            .refreshMode(ImageRefreshMode.FORCE_REFRESH)
-                            .requestedAt(ATTEMPTED_AT)
-                            .build())
-                    .generation());
+        transactionTemplate.execute(_ ->
+            requests
+                .saveRequest(
+                    NewArtworkRequest.builder()
+                        .artwork(artwork)
+                        .refreshMode(ImageRefreshMode.FORCE_REFRESH)
+                        .requestedAt(ATTEMPTED_AT)
+                        .build())
+                .generation());
     return ArtworkStepsAttempt.builder()
         .target(target)
         .generation(generation)

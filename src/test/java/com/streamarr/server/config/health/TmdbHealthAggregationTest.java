@@ -75,62 +75,56 @@ class TmdbHealthAggregationTest {
   @Test
   @DisplayName("Should keep aggregate health UP when TMDB is unreachable")
   void shouldKeepAggregateHealthUpWhenTmdbIsUnreachable() {
-    CONTEXT_RUNNER.run(
-        context -> {
-          var health = context.getBean(HealthEndpoint.class).health();
+    CONTEXT_RUNNER.run(context -> {
+      var health = context.getBean(HealthEndpoint.class).health();
 
-          assertThat(health.getStatus()).isEqualTo(Status.UP);
-        });
+      assertThat(health.getStatus()).isEqualTo(Status.UP);
+    });
   }
 
   @Test
   @DisplayName("Should preserve DOWN when aggregate health includes degraded TMDB")
   void shouldPreserveDownWhenAggregateHealthIncludesDegradedTmdb() {
-    CONTEXT_RUNNER.run(
-        context -> {
-          var primaryGroup = context.getBean(HealthEndpointGroups.class).getPrimary();
+    CONTEXT_RUNNER.run(context -> {
+      var primaryGroup = context.getBean(HealthEndpointGroups.class).getPrimary();
 
-          var aggregateStatus =
-              primaryGroup
-                  .getStatusAggregator()
-                  .getAggregateStatus(Set.of(Status.DOWN, Status.UP, TmdbHealthIndicator.DEGRADED));
+      var aggregateStatus =
+          primaryGroup
+              .getStatusAggregator()
+              .getAggregateStatus(Set.of(Status.DOWN, Status.UP, TmdbHealthIndicator.DEGRADED));
 
-          assertThat(aggregateStatus).isEqualTo(Status.DOWN);
-        });
+      assertThat(aggregateStatus).isEqualTo(Status.DOWN);
+    });
   }
 
   @Test
   @DisplayName("Should rank DEGRADED when it is the only primary aggregate status")
   void shouldRankDegradedWhenItIsOnlyPrimaryAggregateStatus() {
-    CONTEXT_RUNNER.run(
-        context -> {
-          var primaryGroup = context.getBean(HealthEndpointGroups.class).getPrimary();
+    CONTEXT_RUNNER.run(context -> {
+      var primaryGroup = context.getBean(HealthEndpointGroups.class).getPrimary();
 
-          var aggregateStatus =
-              primaryGroup
-                  .getStatusAggregator()
-                  .getAggregateStatus(Set.of(TmdbHealthIndicator.DEGRADED));
+      var aggregateStatus =
+          primaryGroup
+              .getStatusAggregator()
+              .getAggregateStatus(Set.of(TmdbHealthIndicator.DEGRADED));
 
-          assertThat(aggregateStatus).isEqualTo(TmdbHealthIndicator.DEGRADED);
-        });
+      assertThat(aggregateStatus).isEqualTo(TmdbHealthIndicator.DEGRADED);
+    });
   }
 
   @Test
   @DisplayName("Should configure TMDB reachability when metadata health group loads")
   void shouldConfigureTmdbReachabilityWhenMetadataHealthGroupLoads() {
-    CONTEXT_RUNNER.run(
-        context -> {
-          var group = context.getBean(HealthEndpointGroups.class).get("metadata");
+    CONTEXT_RUNNER.run(context -> {
+      var group = context.getBean(HealthEndpointGroups.class).get("metadata");
 
-          assertThat(group).isNotNull();
-          assertThat(group.isMember("tmdb")).isTrue();
-          assertThat(
-                  group
-                      .getStatusAggregator()
-                      .getAggregateStatus(Set.of(TmdbHealthIndicator.DEGRADED)))
-              .isEqualTo(TmdbHealthIndicator.DEGRADED);
-          assertThat(group.getHttpCodeStatusMapper().getStatusCode(TmdbHealthIndicator.DEGRADED))
-              .isEqualTo(503);
-        });
+      assertThat(group).isNotNull();
+      assertThat(group.isMember("tmdb")).isTrue();
+      assertThat(
+              group.getStatusAggregator().getAggregateStatus(Set.of(TmdbHealthIndicator.DEGRADED)))
+          .isEqualTo(TmdbHealthIndicator.DEGRADED);
+      assertThat(group.getHttpCodeStatusMapper().getStatusCode(TmdbHealthIndicator.DEGRADED))
+          .isEqualTo(503);
+    });
   }
 }

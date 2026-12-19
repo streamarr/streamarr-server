@@ -66,11 +66,10 @@ class IntegrationTestShardFilterTest {
 
     var testsPerShard =
         IntStream.rangeClosed(1, 2)
-            .mapToObj(
-                shard -> {
-                  System.setProperty(IntegrationTestShardFilter.PROPERTY, shard + "/2");
-                  return discoveredTests();
-                })
+            .mapToObj(shard -> {
+              System.setProperty(IntegrationTestShardFilter.PROPERTY, shard + "/2");
+              return discoveredTests();
+            })
             .toList();
 
     assertThat(testsPerShard.get(keeper - 1)).as("tests in shard %s", keeper).isEqualTo(everyTest);
@@ -120,11 +119,10 @@ class IntegrationTestShardFilterTest {
 
       assertThat(filters)
           .hasSize(2)
-          .allSatisfy(
-              filter ->
-                  assertThatThrownBy(() -> filter.apply(test))
-                      .isInstanceOf(IllegalStateException.class)
-                      .hasMessageContaining(test.getUniqueId().toString()));
+          .allSatisfy(filter ->
+              assertThatThrownBy(() -> filter.apply(test))
+                  .isInstanceOf(IllegalStateException.class)
+                  .hasMessageContaining(test.getUniqueId().toString()));
     }
   }
 
@@ -143,11 +141,10 @@ class IntegrationTestShardFilterTest {
 
   private static List<IntegrationTestShardFilter> everyShardOf(int count) {
     return IntStream.rangeClosed(1, count)
-        .mapToObj(
-            shard -> {
-              System.setProperty(IntegrationTestShardFilter.PROPERTY, shard + "/" + count);
-              return new IntegrationTestShardFilter();
-            })
+        .mapToObj(shard -> {
+          System.setProperty(IntegrationTestShardFilter.PROPERTY, shard + "/" + count);
+          return new IntegrationTestShardFilter();
+        })
         .toList();
   }
 

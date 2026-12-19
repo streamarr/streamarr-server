@@ -298,11 +298,10 @@ class RemoteSubtitleExtractionReportTest {
               new SubtitleExtractionAttemptEnd.Reported(
                   new SubtitleExtractionOutcome.Extracted(
                       IntStream.range(0, tracks.size())
-                          .mapToObj(
-                              position ->
-                                  new SubtitleTrackResult(
-                                      tracks.get(position),
-                                      new SubtitleTrackOutcome.Failed(reasons.get(position))))
+                          .mapToObj(position ->
+                              new SubtitleTrackResult(
+                                  tracks.get(position),
+                                  new SubtitleTrackOutcome.Failed(reasons.get(position))))
                           .toList(),
                       List.of())));
     }
@@ -1304,12 +1303,10 @@ class RemoteSubtitleExtractionReportTest {
 
   private static List<SubtitleTrackResult> everyTrackFailedResults() {
     return TRACKS.stream()
-        .map(
-            track ->
-                new SubtitleTrackResult(
-                    track,
-                    new SubtitleTrackOutcome.Failed(
-                        SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC)))
+        .map(track ->
+            new SubtitleTrackResult(
+                track,
+                new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC)))
         .toList();
   }
 

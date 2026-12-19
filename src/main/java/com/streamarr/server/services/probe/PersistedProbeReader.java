@@ -33,15 +33,14 @@ public class PersistedProbeReader {
     try {
       return repository
           .findByMediaFileId(mediaFileId)
-          .map(
-              row ->
-                  new PersistedProbeOutcome(
-                      row.getSnapshot(),
-                      row.getProbeVersion(),
-                      row.getOutcome(
-                          () -> repository.findKeyframeKnowledge(mediaFileId).orElseThrow(),
-                          () -> chapterKnowledge(mediaFileId),
-                          () -> streamMeasurements(mediaFileId))))
+          .map(row ->
+              new PersistedProbeOutcome(
+                  row.getSnapshot(),
+                  row.getProbeVersion(),
+                  row.getOutcome(
+                      () -> repository.findKeyframeKnowledge(mediaFileId).orElseThrow(),
+                      () -> chapterKnowledge(mediaFileId),
+                      () -> streamMeasurements(mediaFileId))))
           .filter(outcome -> outcome.isCompatibleWith(ProbeVersion.CURRENT));
     } catch (MalformedKeyframePositionsException | ContradictoryDynamicRangeException _) {
       // Without an outcome, the scheduler requests a probe, and its publication replaces the row.

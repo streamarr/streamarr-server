@@ -706,14 +706,12 @@ class LibraryManagementServiceTest {
         .containsOnly(MediaFileStatus.MATCHED);
     assertThat(fakeMovieRepository.findAll())
         .singleElement()
-        .satisfies(
-            movie -> {
-              assertThat(files).extracting(MediaFile::getMediaId).containsOnly(movie.getId());
-              assertThat(movie.getFiles())
-                  .extracting(MediaFile::getId)
-                  .containsExactlyInAnyOrderElementsOf(
-                      files.stream().map(MediaFile::getId).toList());
-            });
+        .satisfies(movie -> {
+          assertThat(files).extracting(MediaFile::getMediaId).containsOnly(movie.getId());
+          assertThat(movie.getFiles())
+              .extracting(MediaFile::getId)
+              .containsExactlyInAnyOrderElementsOf(files.stream().map(MediaFile::getId).toList());
+        });
   }
 
   @Test
@@ -749,18 +747,16 @@ class LibraryManagementServiceTest {
     assertThat(matchedSeasons.findAll()).hasSize(1);
     assertThat(matchedEpisodes.findAll())
         .singleElement()
-        .satisfies(
-            episode -> {
-              var files = fakeMediaFileRepository.findByLibraryId(library.getId());
-              assertThat(files)
-                  .hasSize(2)
-                  .extracting(MediaFile::getMediaId)
-                  .containsOnly(episode.getId());
-              assertThat(files)
-                  .extracting(MediaFile::getFilepathUri)
-                  .containsExactlyInAnyOrder(
-                      FilepathCodec.encode(first), FilepathCodec.encode(second));
-            });
+        .satisfies(episode -> {
+          var files = fakeMediaFileRepository.findByLibraryId(library.getId());
+          assertThat(files)
+              .hasSize(2)
+              .extracting(MediaFile::getMediaId)
+              .containsOnly(episode.getId());
+          assertThat(files)
+              .extracting(MediaFile::getFilepathUri)
+              .containsExactlyInAnyOrder(FilepathCodec.encode(first), FilepathCodec.encode(second));
+        });
   }
 
   @Test
@@ -1530,11 +1526,10 @@ class LibraryManagementServiceTest {
 
       assertThat(libraryMutationTransaction.executions())
           .singleElement()
-          .satisfies(
-              execution -> {
-                assertThat(execution.identity()).isEqualTo(identity);
-                assertThat(execution.intent()).isEqualTo(new Intent.AddLibrary());
-              });
+          .satisfies(execution -> {
+            assertThat(execution.identity()).isEqualTo(identity);
+            assertThat(execution.intent()).isEqualTo(new Intent.AddLibrary());
+          });
     }
 
     @Test

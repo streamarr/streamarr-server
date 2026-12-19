@@ -133,11 +133,10 @@ record ConformanceCell(
     var pattern = Pattern.compile("[:,]" + name + "=(\"[^\"]*\"|[^,]*)");
     return streamInfs.stream()
         .map(pattern::matcher)
-        .map(
-            matcher ->
-                matcher.find()
-                    ? Optional.of(matcher.group(1).replace("\"", ""))
-                    : Optional.<String>empty())
+        .map(matcher ->
+            matcher.find()
+                ? Optional.of(matcher.group(1).replace("\"", ""))
+                : Optional.<String>empty())
         .toList();
   }
 

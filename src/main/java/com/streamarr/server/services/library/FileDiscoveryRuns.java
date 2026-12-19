@@ -65,10 +65,9 @@ public class FileDiscoveryRuns {
       throws InterruptedException, ExecutionException {
     try (var executor = SystemWork.newExecutorRunningAsSystemActor("library-scan-probes-")) {
       var probes =
-          executor.submit(
-              () ->
-                  probeRuns.awaitResults(
-                      discovery.probeRun(), scanDescription(discovery.library()), admissionEnd));
+          executor.submit(() ->
+              probeRuns.awaitResults(
+                  discovery.probeRun(), scanDescription(discovery.library()), admissionEnd));
       try {
         var artwork = artworkRunWaiter.awaitLibraryOperationResults(discovery.artworkRun());
         return ScanResults.builder()

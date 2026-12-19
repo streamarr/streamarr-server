@@ -27,10 +27,9 @@ class ListOrderTest {
 
   static Stream<Arguments> kindsAndValues() {
     return Arrays.stream(SortValueKind.values())
-        .flatMap(
-            kind ->
-                VALUE_OF_KIND.entrySet().stream()
-                    .map(value -> Arguments.of(kind, value.getValue(), value.getKey() == kind)));
+        .flatMap(kind ->
+            VALUE_OF_KIND.entrySet().stream()
+                .map(value -> Arguments.of(kind, value.getValue(), value.getKey() == kind)));
   }
 
   @ParameterizedTest(name = "{0} admits {1}: {2}")

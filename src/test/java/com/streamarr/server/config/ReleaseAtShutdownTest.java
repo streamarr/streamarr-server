@@ -51,12 +51,11 @@ class ReleaseAtShutdownTest {
           + " fails it while its scheduler shuts down")
   void shouldReleaseTheExecutionWhenTheShutdownsInterruptFailsItWhileItsSchedulerShutsDown() {
     var picked =
-        picked(
-            (_, _) -> {
-              // The scheduler's interrupt ends a wait, and the thread keeps the flag.
-              Thread.currentThread().interrupt();
-              throw new IllegalStateException("The interrupt closed the connection");
-            });
+        picked((_, _) -> {
+          // The scheduler's interrupt ends a wait, and the thread keeps the flag.
+          Thread.currentThread().interrupt();
+          throw new IllegalStateException("The interrupt closed the connection");
+        });
     schedulerState.setIsShuttingDown();
 
     complete(picked, executeThroughTheRelease(picked));
@@ -75,10 +74,9 @@ class ReleaseAtShutdownTest {
   void shouldReleaseTheExecutionWhenAFailureThatAnInterruptCausedEndsItWhileItsSchedulerShutsDown(
       Exception interruptCause) {
     var picked =
-        picked(
-            (_, _) -> {
-              throw new IllegalStateException("The interrupt ended a wait", interruptCause);
-            });
+        picked((_, _) -> {
+          throw new IllegalStateException("The interrupt ended a wait", interruptCause);
+        });
     schedulerState.setIsShuttingDown();
 
     complete(picked, executeThroughTheRelease(picked));
@@ -94,10 +92,9 @@ class ReleaseAtShutdownTest {
   void shouldHandTheFailureToTheTaskWhenAFailureThatTheShutdownDidNotCauseEndsTheExecution(
       RuntimeException failure) {
     var picked =
-        picked(
-            (_, _) -> {
-              throw failure;
-            });
+        picked((_, _) -> {
+          throw failure;
+        });
     schedulerState.setIsShuttingDown();
 
     assertThatThrownBy(() -> executeThroughTheRelease(picked)).isSameAs(failure);
@@ -112,14 +109,13 @@ class ReleaseAtShutdownTest {
   void shouldHandTheFailureToTheTaskWhenAFailureEndsTheExecutionWhileItsSchedulerRuns(
       TaskFailure taskFailure) {
     var picked =
-        picked(
-            (_, _) -> {
-              if (taskFailure.flagsTheThread()) {
-                Thread.currentThread().interrupt();
-              }
+        picked((_, _) -> {
+          if (taskFailure.flagsTheThread()) {
+            Thread.currentThread().interrupt();
+          }
 
-              throw taskFailure.failure();
-            });
+          throw taskFailure.failure();
+        });
 
     assertThatThrownBy(() -> executeThroughTheRelease(picked)).isSameAs(taskFailure.failure());
     assertThat(tasks.released()).isEmpty();
@@ -146,11 +142,10 @@ class ReleaseAtShutdownTest {
       "Should release the execution when its completion fails while its scheduler shuts down")
   void shouldReleaseTheExecutionWhenItsCompletionFailsWhileItsSchedulerShutsDown() {
     var picked =
-        picked(
-            (_, _) ->
-                (_, _) -> {
-                  throw new IllegalStateException("The database did not answer");
-                });
+        picked((_, _) ->
+            (_, _) -> {
+              throw new IllegalStateException("The database did not answer");
+            });
     schedulerState.setIsShuttingDown();
 
     complete(picked, executeThroughTheRelease(picked));
@@ -165,15 +160,14 @@ class ReleaseAtShutdownTest {
           + " began while its scheduler ran and the shutdown's interrupt fails it")
   void shouldReleaseTheExecutionWhenItsCompletionBeganWhileItsSchedulerRanAndTheInterruptFailsIt() {
     var picked =
-        picked(
-            (_, _) ->
-                (_, _) -> {
-                  // The completion waits for a row lock until the scheduler stops and interrupts
-                  // it, and the interrupt ends the wait.
-                  schedulerState.setIsShuttingDown();
-                  Thread.currentThread().interrupt();
-                  throw new IllegalStateException("The interrupt closed the connection");
-                });
+        picked((_, _) ->
+            (_, _) -> {
+              // The completion waits for a row lock until the scheduler stops and interrupts
+              // it, and the interrupt ends the wait.
+              schedulerState.setIsShuttingDown();
+              Thread.currentThread().interrupt();
+              throw new IllegalStateException("The interrupt closed the connection");
+            });
 
     complete(picked, executeThroughTheRelease(picked));
 
@@ -205,14 +199,12 @@ class ReleaseAtShutdownTest {
   static Stream<Named<TaskFailure>> failuresWhileTheSchedulerRuns() {
     return Stream.concat(
         interruptCauses()
-            .map(
-                cause ->
-                    Named.of(
-                        cause.getName(),
-                        new TaskFailure(
-                            new IllegalStateException(
-                                "An interrupt ended a wait", cause.getPayload()),
-                            false))),
+            .map(cause ->
+                Named.of(
+                    cause.getName(),
+                    new TaskFailure(
+                        new IllegalStateException("An interrupt ended a wait", cause.getPayload()),
+                        false))),
         Stream.of(
             Named.of(
                 "the thread's interrupt flag",

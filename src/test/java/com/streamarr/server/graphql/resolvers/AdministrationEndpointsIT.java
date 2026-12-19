@@ -205,11 +205,10 @@ class AdministrationEndpointsIT extends AbstractIntegrationTest {
         .isFalse();
     assertThat(dsl.selectFrom(SECURITY_AUDIT_EVENT).fetch())
         .singleElement()
-        .satisfies(
-            audit -> {
-              assertThat(audit.getOperation()).isEqualTo("revokeServerAdmin");
-              assertThat(audit.getReason()).isEqualTo("rotation");
-            });
+        .satisfies(audit -> {
+          assertThat(audit.getOperation()).isEqualTo("revokeServerAdmin");
+          assertThat(audit.getReason()).isEqualTo("rotation");
+        });
   }
 
   @Test
@@ -373,11 +372,10 @@ class AdministrationEndpointsIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should return a typed error when revoking the last enabled ServerAdmin")
   void shouldReturnTypedErrorWhenRevokingLastEnabledServerAdmin() throws Exception {
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            dsl.insertInto(SERVER_BOOTSTRAP)
-                .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, serverAdmin.account().getId())
-                .execute());
+    transactionTemplate.executeWithoutResult(_ ->
+        dsl.insertInto(SERVER_BOOTSTRAP)
+            .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, serverAdmin.account().getId())
+            .execute());
 
     graphql(
             authTestSupport.freshAccountBearer(serverAdmin),
@@ -404,11 +402,10 @@ class AdministrationEndpointsIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should translate disabling the Account when it is the last enabled ServerAdmin")
   void shouldTranslateDisablingAccountWhenLastEnabledServerAdmin() throws Exception {
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            dsl.insertInto(SERVER_BOOTSTRAP)
-                .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, serverAdmin.account().getId())
-                .execute());
+    transactionTemplate.executeWithoutResult(_ ->
+        dsl.insertInto(SERVER_BOOTSTRAP)
+            .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, serverAdmin.account().getId())
+            .execute());
 
     graphql(
             authTestSupport.freshAccountBearer(serverAdmin),
@@ -829,16 +826,13 @@ class AdministrationEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should continue Household pagination when the cursor Household is renamed")
   void shouldContinueHouseholdPaginationWhenCursorHouseholdIsRenamed() throws Exception {
     assertThat(
-            transactionTemplate.<Boolean>execute(
-                _ ->
-                    householdRepository.tryRename(
-                        serverAdmin.household().getId(), "! cursor household")))
+            transactionTemplate.<Boolean>execute(_ ->
+                householdRepository.tryRename(
+                    serverAdmin.household().getId(), "! cursor household")))
         .isTrue();
     assertThat(
-            transactionTemplate.<Boolean>execute(
-                _ ->
-                    householdRepository.tryRename(
-                        resident.household().getId(), "! cursor successor")))
+            transactionTemplate.<Boolean>execute(_ ->
+                householdRepository.tryRename(resident.household().getId(), "! cursor successor")))
         .isTrue();
 
     var firstPage = householdPage(1, null);
@@ -848,10 +842,9 @@ class AdministrationEndpointsIT extends AbstractIntegrationTest {
     var after =
         firstPage.path("data").path("households").path("pageInfo").path("endCursor").asString();
 
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            householdRepository.tryRename(
-                UUID.fromString(firstNode.path("id").asString()), "zzzzzzzzzz"));
+    transactionTemplate.executeWithoutResult(_ ->
+        householdRepository.tryRename(
+            UUID.fromString(firstNode.path("id").asString()), "zzzzzzzzzz"));
 
     var secondPage = householdPage(1, after);
     assertThat(
@@ -1066,11 +1059,11 @@ class AdministrationEndpointsIT extends AbstractIntegrationTest {
 
   private static String mutation(String invocation, String resource) {
     return """
-        mutation { %s {
-          %s { id }
-          userErrors { __typename ... on InputMutationError { message inputPath } }
-        } }
-        """
+    mutation { %s {
+      %s { id }
+      userErrors { __typename ... on InputMutationError { message inputPath } }
+    } }
+    """
         .formatted(invocation, resource);
   }
 
@@ -1117,42 +1110,40 @@ class AdministrationEndpointsIT extends AbstractIntegrationTest {
   }
 
   private UserAccount joinHousehold(AuthTestSupport.TestIdentity into, HouseholdRole role) {
-    return transactionTemplate.execute(
-        _ -> {
-          var household = into.household();
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
-          var account =
-              userAccountRepository.saveAndFlush(
-                  AccountFixture.defaultAccountBuilder()
-                      .householdId(household.getId())
-                      .householdRole(role)
-                      .personalProfileId(profile.getId())
-                      .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var household = into.household();
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
+      var account =
+          userAccountRepository.saveAndFlush(
+              AccountFixture.defaultAccountBuilder()
                   .householdId(household.getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
+                  .householdRole(role)
+                  .personalProfileId(profile.getId())
                   .build());
-          return account;
-        });
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(household.getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
+      return account;
+    });
   }
 
   private void restrictUnderSupervision(AuthTestSupport.TestIdentity admin, UserAccount member) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(admin.account().getId())
-                  .profileId(member.getPersonalProfileId())
-                  .build());
-          var profile = profileRepository.findById(member.getPersonalProfileId()).orElseThrow();
-          profile.setMaximumAllowedRatingAge(12);
-          profileRepository.saveAndFlush(profile);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(admin.account().getId())
+              .profileId(member.getPersonalProfileId())
+              .build());
+      var profile = profileRepository.findById(member.getPersonalProfileId()).orElseThrow();
+      profile.setMaximumAllowedRatingAge(12);
+      profileRepository.saveAndFlush(profile);
+    });
   }
 
   private AuthTestSupport.TestIdentity identityFor(UserAccount account) {

@@ -105,8 +105,8 @@ class ClientAddressJournalingIT extends AbstractIntegrationTest {
               anonymousRequest("/api/auth/login", remoteAddress)
                   .content(
                       """
-                    {"email": "%s", "password": "%s", "deviceName": "IPv6 client", "cookieMode": false}
-                    """
+                      {"email": "%s", "password": "%s", "deviceName": "IPv6 client", "cookieMode": false}
+                      """
                           .formatted(identity.account().getEmail(), authTestSupport.password())))
           .andExpect(status().isOk());
 

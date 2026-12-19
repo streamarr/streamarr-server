@@ -216,17 +216,15 @@ class DolbyVisionWithoutACompatibleBaseTest {
                 declarationBuilderFor(ProbedCodecFamily.HEVC, ProbedCodecFamily.H264).build()),
             Named.of(
                 "a client that declares every base and profile 8.1 at level 13", profile81Client()))
-        .flatMap(
-            client ->
-                Stream.of(
-                    Arguments.of(client, VideoQuality.AUTO, VideoQuality.AUTO, Optional.empty()),
-                    Arguments.of(
-                        client,
-                        VideoQuality.FULL_HD_1080P,
-                        VideoQuality.FULL_HD_1080P,
-                        Optional.empty()),
-                    Arguments.of(
-                        client, VideoQuality.ORIGINAL, VideoQuality.AUTO, startedWithEncode)));
+        .flatMap(client ->
+            Stream.of(
+                Arguments.of(client, VideoQuality.AUTO, VideoQuality.AUTO, Optional.empty()),
+                Arguments.of(
+                    client,
+                    VideoQuality.FULL_HD_1080P,
+                    VideoQuality.FULL_HD_1080P,
+                    Optional.empty()),
+                Arguments.of(client, VideoQuality.ORIGINAL, VideoQuality.AUTO, startedWithEncode)));
   }
 
   // #401 and ADR 0052: profiles 5 and 10.0 have no base a stripped copy could play, so an encode

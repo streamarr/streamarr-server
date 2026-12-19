@@ -61,17 +61,16 @@ class RefreshRotationConcurrencyIT extends AbstractIntegrationTest {
 
     try {
       for (int i = 0; i < threadCount; i++) {
-        executor.submit(
-            () -> {
-              try {
-                startLatch.await();
-                results.add(refreshTokenService.redeem(issued.rawToken()));
-              } catch (Exception e) {
-                exceptions.add(e);
-              } finally {
-                doneLatch.countDown();
-              }
-            });
+        executor.submit(() -> {
+          try {
+            startLatch.await();
+            results.add(refreshTokenService.redeem(issued.rawToken()));
+          } catch (Exception e) {
+            exceptions.add(e);
+          } finally {
+            doneLatch.countDown();
+          }
+        });
       }
 
       startLatch.countDown();

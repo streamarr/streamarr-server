@@ -78,10 +78,9 @@ public final class RemoteWorkerFixtures {
     await()
         .atMost(Duration.ofSeconds(5))
         .pollDelay(Duration.ZERO)
-        .until(
-            () ->
-                sessions.verifiedVideoCodecFamiliesByWorker(sourceNamespaceId).stream()
-                    .anyMatch(worker -> worker.workerId().equals(workerId)));
+        .until(() ->
+            sessions.verifiedVideoCodecFamiliesByWorker(sourceNamespaceId).stream()
+                .anyMatch(worker -> worker.workerId().equals(workerId)));
   }
 
   public static Future<ProbeAttemptReport> dispatched(ProbeDispatch dispatch) {

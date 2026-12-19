@@ -890,9 +890,8 @@ class TextSubtitleRenditionsTest {
     var readStreams = streamsReadBy(file, builtTracks);
     var results =
         builtTracks.stream()
-            .map(
-                track ->
-                    new SubtitleTrackResult(extractionTrackOf(readStreams, track), track.outcome()))
+            .map(track ->
+                new SubtitleTrackResult(extractionTrackOf(readStreams, track), track.outcome()))
             .toList();
     var version = versionOf(results);
     var inputs =

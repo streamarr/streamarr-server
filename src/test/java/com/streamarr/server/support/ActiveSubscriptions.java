@@ -31,22 +31,19 @@ public final class ActiveSubscriptions {
   // Registration and release send no protocol message (ADR 0042), so tests wait on the gauge.
   public void awaitCount(String field, int expected) {
     awaitGauge()
-        .untilAsserted(
-            () ->
-                assertThat(count(field)).as("registered %s operations", field).isEqualTo(expected));
+        .untilAsserted(() ->
+            assertThat(count(field)).as("registered %s operations", field).isEqualTo(expected));
   }
 
   /** Waits until no field has a registered operation, so the next test starts from zero. */
   public void awaitNoneActive() {
     awaitGauge()
-        .untilAsserted(
-            () ->
-                assertThat(meterRegistry.find(METRIC).gauges())
-                    .allSatisfy(
-                        gauge ->
-                            assertThat(gauge.value())
-                                .as("registered %s operations", gauge.getId().getTag("field"))
-                                .isZero()));
+        .untilAsserted(() ->
+            assertThat(meterRegistry.find(METRIC).gauges())
+                .allSatisfy(gauge ->
+                    assertThat(gauge.value())
+                        .as("registered %s operations", gauge.getId().getTag("field"))
+                        .isZero()));
   }
 
   // The gauge is an in-memory read, so checking at once and often costs nothing.

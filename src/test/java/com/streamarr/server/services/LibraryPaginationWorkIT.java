@@ -69,13 +69,12 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
   @AfterAll
   void deleteTheLibrary() {
     new TransactionTemplate(transactions)
-        .executeWithoutResult(
-            _ -> {
-              jdbc.update(
-                  "DELETE FROM movie WHERE id IN (SELECT id FROM base_collectable WHERE library_id = ?)",
-                  library.getId());
-              jdbc.update("DELETE FROM base_collectable WHERE library_id = ?", library.getId());
-            });
+        .executeWithoutResult(_ -> {
+          jdbc.update(
+              "DELETE FROM movie WHERE id IN (SELECT id FROM base_collectable WHERE library_id = ?)",
+              library.getId());
+          jdbc.update("DELETE FROM base_collectable WHERE library_id = ?", library.getId());
+        });
     libraries.deleteById(library.getId());
   }
 
@@ -100,24 +99,21 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
 
     var plans =
         new TransactionTemplate(transactions)
-            .execute(
-                _ -> {
-                  preferAnyIndexThatServesTheOrder();
-                  return AnalyzedSelects.builder()
-                      .dsl(dsl)
-                      .jdbc(jdbc)
-                      .json(objectMapper)
-                      .build()
-                      .of(
-                          () -> {
-                            var page =
-                                service.getMoviesWithFilter(
-                                    filter,
-                                    rowsAfter(50, new Row<>(anchor, positionOf(anchor, sort))));
-                            assertThat(page.rows()).hasSize(50);
-                            assertThat(page.hasNextPage()).isTrue();
-                          });
-                });
+            .execute(_ -> {
+              preferAnyIndexThatServesTheOrder();
+              return AnalyzedSelects.builder()
+                  .dsl(dsl)
+                  .jdbc(jdbc)
+                  .json(objectMapper)
+                  .build()
+                  .of(() -> {
+                    var page =
+                        service.getMoviesWithFilter(
+                            filter, rowsAfter(50, new Row<>(anchor, positionOf(anchor, sort))));
+                    assertThat(page.rows()).hasSize(50);
+                    assertThat(page.hasNextPage()).isTrue();
+                  });
+            });
 
     assertThat(plans).isNotEmpty();
     for (var plan : plans) {

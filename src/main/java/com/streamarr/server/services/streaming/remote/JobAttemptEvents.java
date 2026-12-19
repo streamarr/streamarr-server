@@ -193,16 +193,14 @@ final class JobAttemptEvents {
   void reportProgress(UUID workerId, UUID workerSessionId, JobAttemptProgress progress) {
     registry
         .currentConnection(workerId, workerSessionId)
-        .flatMap(
-            connection ->
-                jobAttempts.activeAttempt(connection, fromProto(progress.getJobAttemptId())))
+        .flatMap(connection ->
+            jobAttempts.activeAttempt(connection, fromProto(progress.getJobAttemptId())))
         .map(attempt -> attempt.job)
-        .ifPresent(
-            job ->
-                publishProgress(
-                    job.getStreamSessionId(),
-                    job.getJobAttemptId(),
-                    job.getVariant().getVariantLabel()));
+        .ifPresent(job ->
+            publishProgress(
+                job.getStreamSessionId(),
+                job.getJobAttemptId(),
+                job.getVariant().getVariantLabel()));
   }
 
   // A held request's pass re-measures its stall deadline and counts as an access of the stream
@@ -237,11 +235,10 @@ final class JobAttemptEvents {
         .filter(end -> end.getEndTime().getSeconds() >= 0)
         .filter(
             end -> end.getEndTime().getNanos() >= 0 && end.getEndTime().getNanos() < 1_000_000_000)
-        .map(
-            end ->
-                new SourceStreamEnd(
-                    end.getStreamIndex(),
-                    Duration.ofSeconds(end.getEndTime().getSeconds(), end.getEndTime().getNanos())))
+        .map(end ->
+            new SourceStreamEnd(
+                end.getStreamIndex(),
+                Duration.ofSeconds(end.getEndTime().getSeconds(), end.getEndTime().getNanos())))
         .toList();
   }
 

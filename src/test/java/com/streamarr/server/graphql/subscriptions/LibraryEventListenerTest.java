@@ -58,11 +58,10 @@ class LibraryEventListenerTest {
 
     assertThat(delivered)
         .singleElement()
-        .satisfies(
-            payload -> {
-              assertThat(payload.getId()).isEqualTo(library.getId());
-              assertThat(payload.getStatus()).isEqualTo(LibraryStatus.SCANNING);
-            });
+        .satisfies(payload -> {
+          assertThat(payload.getId()).isEqualTo(library.getId());
+          assertThat(payload.getStatus()).isEqualTo(LibraryStatus.SCANNING);
+        });
   }
 
   @Test
@@ -75,13 +74,12 @@ class LibraryEventListenerTest {
 
     assertThat(delivered)
         .singleElement()
-        .satisfies(
-            payload -> {
-              assertThat(payload.getCreatedOn()).isNotNull().isEqualTo(library.getCreatedOn());
-              assertThat(payload.getLastModifiedOn())
-                  .isNotNull()
-                  .isEqualTo(library.getLastModifiedOn());
-            });
+        .satisfies(payload -> {
+          assertThat(payload.getCreatedOn()).isNotNull().isEqualTo(library.getCreatedOn());
+          assertThat(payload.getLastModifiedOn())
+              .isNotNull()
+              .isEqualTo(library.getLastModifiedOn());
+        });
   }
 
   @Test
@@ -106,9 +104,8 @@ class LibraryEventListenerTest {
     // A thread parked on a lock offers no callback, so the test polls the thread's state.
     await()
         .atMost(BOUND)
-        .until(
-            () ->
-                newerPublication.getState() == Thread.State.WAITING || !newerPublication.isAlive());
+        .until(() ->
+            newerPublication.getState() == Thread.State.WAITING || !newerPublication.isAlive());
     pausingRepository.releaseFirstRead();
     assertThat(olderPublication.join(BOUND)).isTrue();
     assertThat(newerPublication.join(BOUND)).isTrue();
@@ -136,11 +133,10 @@ class LibraryEventListenerTest {
 
     assertThat(delivered)
         .singleElement()
-        .satisfies(
-            payload -> {
-              assertThat(payload.getId()).isEqualTo(library.getId());
-              assertThat(payload.getName()).isEqualTo(library.getName());
-            });
+        .satisfies(payload -> {
+          assertThat(payload.getId()).isEqualTo(library.getId());
+          assertThat(payload.getName()).isEqualTo(library.getName());
+        });
   }
 
   @Test
@@ -194,10 +190,9 @@ class LibraryEventListenerTest {
         new LibraryEventListener(
             libraryQueries(new UnavailableLibraryRepository()), broadcasters, meterRegistry);
 
-    assertThatCode(
-            () ->
-                failingListener.onLibraryStatusChanged(
-                    new LibraryStatusChangedEvent(UUID.randomUUID())))
+    assertThatCode(() ->
+            failingListener.onLibraryStatusChanged(
+                new LibraryStatusChangedEvent(UUID.randomUUID())))
         .doesNotThrowAnyException();
 
     assertThat(

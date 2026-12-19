@@ -76,16 +76,15 @@ class WorkerDispatchFlowControlIT {
         int dispatched;
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
           var flood =
-              executor.submit(
-                  () -> {
-                    var sent = 0;
-                    for (var i = 0; i < FLOOD_COMMANDS; i++) {
-                      if (sessions.dispatch(variantJob(), Optional.empty()).isPresent()) {
-                        sent++;
-                      }
-                    }
-                    return sent;
-                  });
+              executor.submit(() -> {
+                var sent = 0;
+                for (var i = 0; i < FLOOD_COMMANDS; i++) {
+                  if (sessions.dispatch(variantJob(), Optional.empty()).isPresent()) {
+                    sent++;
+                  }
+                }
+                return sent;
+              });
           dispatched = flood.get(30, TimeUnit.SECONDS);
         }
 

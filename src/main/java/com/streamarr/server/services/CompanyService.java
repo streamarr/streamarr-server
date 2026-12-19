@@ -49,10 +49,9 @@ public class CompanyService {
     var saved =
         companyRepository
             .findBySourceId(company.getSourceId())
-            .orElseThrow(
-                () ->
-                    new IllegalStateException(
-                        "Company not found after upsert for sourceId: " + company.getSourceId()));
+            .orElseThrow(() ->
+                new IllegalStateException(
+                    "Company not found after upsert for sourceId: " + company.getSourceId()));
 
     renameBeforeNextInsert(saved, company.getName());
 

@@ -388,11 +388,10 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
         .doesNotContain("segment" + (lastSegment + 1) + ".m4s");
     assertThat(startedRequests(session))
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.advertisedEnd()).contains(Duration.ofMillis(playbackEndMillis));
-              assertThat(request.mediaSegmentCount()).isEqualTo(lastSegment + 1);
-            });
+        .satisfies(request -> {
+          assertThat(request.advertisedEnd()).contains(Duration.ofMillis(playbackEndMillis));
+          assertThat(request.mediaSegmentCount()).isEqualTo(lastSegment + 1);
+        });
   }
 
   @Test

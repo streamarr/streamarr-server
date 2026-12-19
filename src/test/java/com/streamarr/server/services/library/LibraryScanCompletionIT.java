@@ -102,18 +102,15 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
             clock);
 
     try (var scan =
-        BoundedTask.start(
-            () -> {
-              libraryOperationDriver.scanToEnd(library.getId());
-              return reader.find(mediaFile.getId()).isPresent();
-            })) {
+        BoundedTask.start(() -> {
+          libraryOperationDriver.scanToEnd(library.getId());
+          return reader.find(mediaFile.getId()).isPresent();
+        })) {
       assertThat(deferred.await(10, TimeUnit.SECONDS)).isTrue();
       assertThat(client.getScheduledExecution(instanceOf(mediaFile)))
-          .hasValueSatisfying(
-              retry ->
-                  assertThat(retry.getExecutionTime())
-                      .isBetween(
-                          beforeDeferral.plus(retryDelay), clock.instant().plus(retryDelay)));
+          .hasValueSatisfying(retry ->
+              assertThat(retry.getExecutionTime())
+                  .isBetween(beforeDeferral.plus(retryDelay), clock.instant().plus(retryDelay)));
       busy.set(false);
       clock.advance(retryDelay);
       checkForDueExecutions();
@@ -130,12 +127,10 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
     var client =
         startScheduler(
             probeExecution.toBuilder()
-                .producer(
-                    _ -> {
-                      throw new ProbeExecutionException(
-                          ItemFailureReason.SOURCE_INACCESSIBLE,
-                          "Worker could not read the source");
-                    })
+                .producer(_ -> {
+                  throw new ProbeExecutionException(
+                      ItemFailureReason.SOURCE_INACCESSIBLE, "Worker could not read the source");
+                })
                 .build(),
             new AbstractSchedulerListener() {});
 
@@ -144,13 +139,10 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(statusOf(library)).isEqualTo(LibraryStatus.HEALTHY);
     assertThat(outcomes.findProbeStates(List.of(mediaFile.getId())))
         .singleElement()
-        .satisfies(
-            state ->
-                assertThat(state.failure())
-                    .hasValueSatisfying(
-                        failure ->
-                            assertThat(failure.reason())
-                                .isEqualTo(ItemFailureReason.SOURCE_INACCESSIBLE)));
+        .satisfies(state ->
+            assertThat(state.failure())
+                .hasValueSatisfying(failure ->
+                    assertThat(failure.reason()).isEqualTo(ItemFailureReason.SOURCE_INACCESSIBLE)));
     assertThat(client.getScheduledExecution(instanceOf(mediaFile))).isPresent();
   }
 
@@ -190,15 +182,14 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
     var producer = new FakeFfprobeService();
     startScheduler(
         probeExecution.toBuilder()
-            .producer(
-                request -> {
-                  if (!readable.get()) {
-                    throw new ProbeExecutionException(
-                        ItemFailureReason.SOURCE_INACCESSIBLE, "Worker could not read the source");
-                  }
+            .producer(request -> {
+              if (!readable.get()) {
+                throw new ProbeExecutionException(
+                    ItemFailureReason.SOURCE_INACCESSIBLE, "Worker could not read the source");
+              }
 
-                  return producer.probe(request);
-                })
+              return producer.probe(request);
+            })
             .build(),
         new AbstractSchedulerListener() {});
     scan(library);
@@ -237,12 +228,11 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
     probeTaskRequests.request(requestFor(mediaFile));
     startScheduler(
         probeExecution.toBuilder()
-            .producer(
-                request -> {
-                  probing.countDown();
-                  release.join();
-                  return producer.probe(request);
-                })
+            .producer(request -> {
+              probing.countDown();
+              release.join();
+              return producer.probe(request);
+            })
             .build(),
         new AbstractSchedulerListener() {});
     assertThat(probing.await(10, TimeUnit.SECONDS)).isTrue();
@@ -343,9 +333,8 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
 
   private boolean isRequestedAt(MediaFile file, SourceFileSnapshot snapshot) {
     return outcomes.findProbeStates(List.of(file.getId())).stream()
-        .anyMatch(
-            state ->
-                state.requested().filter(inputs -> inputs.snapshot().equals(snapshot)).isPresent());
+        .anyMatch(state ->
+            state.requested().filter(inputs -> inputs.snapshot().equals(snapshot)).isPresent());
   }
 
   private LibraryStatus statusOf(Library scanned) {

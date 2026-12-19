@@ -97,7 +97,8 @@ class DirectPlayIT extends AbstractIntegrationTest {
         }]
         audio: [{codec: AAC, maxChannels: 2, hls: true, directPlayContainers: [MATROSKA, MP4, MOV]}]
         selectsAudioTrackInDirectPlay: false
-      }""";
+      }\
+      """;
 
   @LocalServerPort private int port;
 

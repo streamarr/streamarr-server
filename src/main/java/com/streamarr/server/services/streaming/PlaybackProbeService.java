@@ -141,13 +141,12 @@ public class PlaybackProbeService {
   private boolean hasEndedWithoutOutcome(UUID mediaFileId, Instant requestedAt) {
     return outcomes.findProbeStates(List.of(mediaFileId)).stream()
         .findFirst()
-        .map(
-            state ->
-                state.requested().isEmpty()
-                    || state
-                        .failure()
-                        .filter(failure -> !failure.failedAt().isBefore(requestedAt))
-                        .isPresent())
+        .map(state ->
+            state.requested().isEmpty()
+                || state
+                    .failure()
+                    .filter(failure -> !failure.failedAt().isBefore(requestedAt))
+                    .isPresent())
         .orElse(true);
   }
 

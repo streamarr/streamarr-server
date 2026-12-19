@@ -127,16 +127,14 @@ public class KeyframePacketScanExecution {
     // The event's listeners run in the publication's transaction, so stored keyframe positions
     // that need a bitrate scan always have one (ADR 0054).
     new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            _ -> {
-              if (!outcomes.publishKeyframePacketScan(publication)) {
-                return;
-              }
+        .executeWithoutResult(_ -> {
+          if (!outcomes.publishKeyframePacketScan(publication)) {
+            return;
+          }
 
-              eventPublisher.publishEvent(
-                  new KeyframePacketScanPublishedEvent(
-                      request.mediaFileId(), request.filepathUri()));
-            });
+          eventPublisher.publishEvent(
+              new KeyframePacketScanPublishedEvent(request.mediaFileId(), request.filepathUri()));
+        });
     return new KeyframePacketScanResult.Completed();
   }
 

@@ -109,15 +109,14 @@ class HlsPlaylistServiceTest {
 
   private static List<QualityVariant> atFrameRate(List<QualityVariant> ladder, Fraction rate) {
     return ladder.stream()
-        .map(
-            variant ->
-                StreamSessionFixture.defaultVariantBuilder()
-                    .width(variant.width())
-                    .height(variant.height())
-                    .videoBitrate(variant.videoBitrate())
-                    .label(variant.label())
-                    .frameRate(rate)
-                    .build())
+        .map(variant ->
+            StreamSessionFixture.defaultVariantBuilder()
+                .width(variant.width())
+                .height(variant.height())
+                .videoBitrate(variant.videoBitrate())
+                .label(variant.label())
+                .frameRate(rate)
+                .build())
         .toList();
   }
 
@@ -692,10 +691,8 @@ class HlsPlaylistServiceTest {
             .build();
 
     assertThatIllegalStateException()
-        .isThrownBy(
-            () ->
-                service.generateMediaPlaylist(
-                    session, StreamSession.defaultVariant(), "test-token"));
+        .isThrownBy(() ->
+            service.generateMediaPlaylist(session, StreamSession.defaultVariant(), "test-token"));
   }
 
   static Stream<Arguments> keyframesThatOpenNoStreamCopy() {
@@ -805,10 +802,9 @@ class HlsPlaylistServiceTest {
     var segmentLines =
         playlist
             .lines()
-            .filter(
-                l ->
-                    l.startsWith("segment")
-                        && l.endsWith(".m4s?" + streamUrlQuery(session, "test-token")))
+            .filter(l ->
+                l.startsWith("segment")
+                    && l.endsWith(".m4s?" + streamUrlQuery(session, "test-token")))
             .toList();
     assertThat(segmentLines).hasSize(4);
   }
@@ -846,10 +842,9 @@ class HlsPlaylistServiceTest {
     var segmentLines =
         playlist
             .lines()
-            .filter(
-                l ->
-                    l.startsWith("segment")
-                        && l.endsWith(".m4s?" + streamUrlQuery(session, "test-token")))
+            .filter(l ->
+                l.startsWith("segment")
+                    && l.endsWith(".m4s?" + streamUrlQuery(session, "test-token")))
             .toList();
     assertThat(segmentLines).hasSize(20);
   }
@@ -865,10 +860,9 @@ class HlsPlaylistServiceTest {
     var segmentLines =
         playlist
             .lines()
-            .filter(
-                l ->
-                    l.startsWith("segment")
-                        && l.endsWith(".m4s?" + streamUrlQuery(session, "test-token")))
+            .filter(l ->
+                l.startsWith("segment")
+                    && l.endsWith(".m4s?" + streamUrlQuery(session, "test-token")))
             .toList();
     assertThat(segmentLines).hasSize(20);
   }
@@ -1124,12 +1118,11 @@ class HlsPlaylistServiceTest {
 
       assertThat(streamInf)
           .singleElement()
-          .satisfies(
-              line ->
-                  assertThat(line)
-                      .contains("CODECS=\"hvc1.2.4.L120.90,mp4a.40.2\"")
-                      .contains(",VIDEO-RANGE=SDR")
-                      .doesNotContain("SUPPLEMENTAL-CODECS"));
+          .satisfies(line ->
+              assertThat(line)
+                  .contains("CODECS=\"hvc1.2.4.L120.90,mp4a.40.2\"")
+                  .contains(",VIDEO-RANGE=SDR")
+                  .doesNotContain("SUPPLEMENTAL-CODECS"));
     }
 
     @ParameterizedTest
@@ -1153,12 +1146,11 @@ class HlsPlaylistServiceTest {
 
       assertThat(streamInf)
           .singleElement()
-          .satisfies(
-              line ->
-                  assertThat(line)
-                      .contains("CODECS=\"hvc1.2.4.L150.B0,mp4a.40.2\"")
-                      .contains(",VIDEO-RANGE=" + base.name())
-                      .doesNotContain("SUPPLEMENTAL-CODECS"));
+          .satisfies(line ->
+              assertThat(line)
+                  .contains("CODECS=\"hvc1.2.4.L150.B0,mp4a.40.2\"")
+                  .contains(",VIDEO-RANGE=" + base.name())
+                  .doesNotContain("SUPPLEMENTAL-CODECS"));
     }
 
     // ADR 0013: a copy that keeps Dolby Vision on a PQ or HLG base takes CODECS from its base
@@ -1181,12 +1173,11 @@ class HlsPlaylistServiceTest {
 
       assertThat(streamInfLines(session))
           .singleElement()
-          .satisfies(
-              line ->
-                  assertThat(line)
-                      .contains("CODECS=\"" + copy.codecString() + ",mp4a.40.2\"")
-                      .contains(",VIDEO-RANGE=" + copy.base().name())
-                      .contains(",SUPPLEMENTAL-CODECS=\"" + copy.supplementalCodecs() + "\""));
+          .satisfies(line ->
+              assertThat(line)
+                  .contains("CODECS=\"" + copy.codecString() + ",mp4a.40.2\"")
+                  .contains(",VIDEO-RANGE=" + copy.base().name())
+                  .contains(",SUPPLEMENTAL-CODECS=\"" + copy.supplementalCodecs() + "\""));
     }
 
     // ADR 0036: the playlist describes the output after its rewrites.

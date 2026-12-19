@@ -451,10 +451,9 @@ class SeriesServiceTest {
       var savedEpisodes = episodeRepository.findBySeasonIdOrderByEpisodeNumber(season.getId());
       assertThat(savedEpisodes)
           .hasSize(2)
-          .allSatisfy(
-              episode ->
-                  assertThat(imageTypesOf(episode.getId(), ImageEntityType.EPISODE))
-                      .containsOnly(ImageType.STILL));
+          .allSatisfy(episode ->
+              assertThat(imageTypesOf(episode.getId(), ImageEntityType.EPISODE))
+                  .containsOnly(ImageType.STILL));
     }
 
     @Test
@@ -987,10 +986,9 @@ class SeriesServiceTest {
           .containsOnly(ImageType.POSTER);
       assertThat(episodeRepository.findBySeasonIdOrderByEpisodeNumber(season.getId()))
           .singleElement()
-          .satisfies(
-              episode ->
-                  assertThat(imageTypesOf(episode.getId(), ImageEntityType.EPISODE))
-                      .containsOnly(ImageType.STILL));
+          .satisfies(episode ->
+              assertThat(imageTypesOf(episode.getId(), ImageEntityType.EPISODE))
+                  .containsOnly(ImageType.STILL));
     }
   }
 

@@ -566,10 +566,8 @@ class HlsCopySeekSmokeTest {
     workerFixture.worker().killProducer(session.getHandle().orElseThrow().attemptId());
     await()
         .atMost(Duration.ofSeconds(10))
-        .until(
-            () ->
-                !transcodeExecutor.isRunning(
-                    session.getSessionId(), StreamSession.defaultVariant()));
+        .until(() ->
+            !transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
     var sessionFolder = segmentFolder.resolve(session.getSessionId().toString());
     for (var index = firstMissingIndex; index < segmentCount; index++) {
       Files.deleteIfExists(sessionFolder.resolve(SegmentNames.mediaSegmentName(index)));

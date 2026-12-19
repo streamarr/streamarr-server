@@ -970,9 +970,8 @@ class TranscodeWorkerContractTest {
     assertThat(execution.findFieldByNumber(9)).isNull();
     assertThat(execution.findFieldByName("segment_start_slots")).isNull();
     assertThat(declared.getReservedRangeList())
-        .anySatisfy(
-            range ->
-                assertThat(9).isGreaterThanOrEqualTo(range.getStart()).isLessThan(range.getEnd()));
+        .anySatisfy(range ->
+            assertThat(9).isGreaterThanOrEqualTo(range.getStart()).isLessThan(range.getEnd()));
     assertThat(declared.getReservedNameList()).contains("segment_start_slots");
   }
 
@@ -1729,18 +1728,17 @@ class TranscodeWorkerContractTest {
 
     assertThat(yieldToSeek.getOneofs())
         .singleElement()
-        .satisfies(
-            action -> {
-              assertThat(action.getName()).isEqualTo("action");
-              assertThat(action.getFields())
-                  .extracting(
-                      FieldDescriptor::getName,
-                      FieldDescriptor::getNumber,
-                      field -> field.getMessageType().getFullName())
-                  .containsExactly(
-                      tuple("pause", 4, pause.getFullName()),
-                      tuple("resume", 5, ResumePausedJobAttempts.getDescriptor().getFullName()));
-            });
+        .satisfies(action -> {
+          assertThat(action.getName()).isEqualTo("action");
+          assertThat(action.getFields())
+              .extracting(
+                  FieldDescriptor::getName,
+                  FieldDescriptor::getNumber,
+                  field -> field.getMessageType().getFullName())
+              .containsExactly(
+                  tuple("pause", 4, pause.getFullName()),
+                  tuple("resume", 5, ResumePausedJobAttempts.getDescriptor().getFullName()));
+        });
     assertThat(pause.getFields())
         .extracting(
             FieldDescriptor::getName,
@@ -1919,19 +1917,17 @@ class TranscodeWorkerContractTest {
 
     assertThat(holdBack.getOneofs())
         .singleElement()
-        .satisfies(
-            action -> {
-              assertThat(action.getName()).isEqualTo("action");
-              assertThat(action.getFields())
-                  .extracting(
-                      FieldDescriptor::getName,
-                      FieldDescriptor::getNumber,
-                      field -> field.getMessageType().getFullName())
-                  .containsExactly(
-                      tuple("hold", 3, hold.getFullName()),
-                      tuple(
-                          "release", 4, ReleaseHeldBackJobAttempts.getDescriptor().getFullName()));
-            });
+        .satisfies(action -> {
+          assertThat(action.getName()).isEqualTo("action");
+          assertThat(action.getFields())
+              .extracting(
+                  FieldDescriptor::getName,
+                  FieldDescriptor::getNumber,
+                  field -> field.getMessageType().getFullName())
+              .containsExactly(
+                  tuple("hold", 3, hold.getFullName()),
+                  tuple("release", 4, ReleaseHeldBackJobAttempts.getDescriptor().getFullName()));
+        });
     assertThat(hold.getFields())
         .extracting(
             FieldDescriptor::getName,

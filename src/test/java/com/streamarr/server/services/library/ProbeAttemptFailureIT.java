@@ -47,11 +47,10 @@ class ProbeAttemptFailureIT extends AbstractProbeSchedulerIntegrationTest {
                 ItemFailureReason.SOURCE_INACCESSIBLE, "Worker could not read the source"));
 
     assertThat(stateOf(request).failure())
-        .hasValueSatisfying(
-            failure -> {
-              assertThat(failure.reason()).isEqualTo(ItemFailureReason.SOURCE_INACCESSIBLE);
-              assertThat(failure.detail()).isEqualTo("Worker could not read the source");
-            });
+        .hasValueSatisfying(failure -> {
+          assertThat(failure.reason()).isEqualTo(ItemFailureReason.SOURCE_INACCESSIBLE);
+          assertThat(failure.detail()).isEqualTo("Worker could not read the source");
+        });
     assertThat(stateOf(request).stored()).isEmpty();
     assertThat(client.getScheduledExecution(instanceOf(request)))
         .hasValueSatisfying(pending -> assertThat(pending.getConsecutiveFailures()).isOne());
@@ -103,11 +102,10 @@ class ProbeAttemptFailureIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(stateOf(request).requested()).contains(changed.inputs());
     assertThat(stateOf(request).failure())
         .as("the failure of the attempt at the requested inputs, not the worker's")
-        .hasValueSatisfying(
-            failure -> {
-              assertThat(failure.reason()).isEqualTo(ItemFailureReason.SOURCE_INACCESSIBLE);
-              assertThat(failure.detail()).isEqualTo("The server could not read the media source");
-            });
+        .hasValueSatisfying(failure -> {
+          assertThat(failure.reason()).isEqualTo(ItemFailureReason.SOURCE_INACCESSIBLE);
+          assertThat(failure.detail()).isEqualTo("The server could not read the media source");
+        });
   }
 
   @Test
@@ -143,13 +141,12 @@ class ProbeAttemptFailureIT extends AbstractProbeSchedulerIntegrationTest {
 
       assertThat(stateOf(request).failure()).isEmpty();
       assertThat(client.getScheduledExecution(instanceOf(request)))
-          .hasValueSatisfying(
-              pending -> {
-                assertThat(pending.isPicked())
-                    .as("claimed until db-scheduler finds the execution dead")
-                    .isTrue();
-                assertThat(pending.getConsecutiveFailures()).as("no backoff applied").isZero();
-              });
+          .hasValueSatisfying(pending -> {
+            assertThat(pending.isPicked())
+                .as("claimed until db-scheduler finds the execution dead")
+                .isTrue();
+            assertThat(pending.getConsecutiveFailures()).as("no backoff applied").isZero();
+          });
     }
   }
 
@@ -179,10 +176,9 @@ class ProbeAttemptFailureIT extends AbstractProbeSchedulerIntegrationTest {
     var client =
         startScheduler(
             probeExecution.toBuilder()
-                .producer(
-                    _ -> {
-                      throw failure;
-                    })
+                .producer(_ -> {
+                  throw failure;
+                })
                 .build(),
             countingCompletions(completions));
     assertThat(completions.await(10, TimeUnit.SECONDS)).isTrue();

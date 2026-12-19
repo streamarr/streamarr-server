@@ -57,33 +57,30 @@ public class ImageDataLoader implements MappedBatchLoader<ImageLoaderKey, List<I
     var byType = images.stream().collect(Collectors.groupingBy(Image::getImageType));
 
     return byType.entrySet().stream()
-        .map(
-            entry -> {
-              var imageType = entry.getKey();
-              var variants = entry.getValue();
+        .map(entry -> {
+          var imageType = entry.getKey();
+          var variants = entry.getValue();
 
-              var smallVariant =
-                  variants.stream().filter(v -> v.getVariant() == ImageSize.SMALL).findFirst();
+          var smallVariant =
+              variants.stream().filter(v -> v.getVariant() == ImageSize.SMALL).findFirst();
 
-              var blurHash = smallVariant.map(Image::getBlurHash).orElse(null);
-              var aspectRatio =
-                  smallVariant.map(v -> (float) v.getWidth() / v.getHeight()).orElse(0f);
-              var ambientColors = smallVariant.flatMap(Image::getAmbientColors).orElse(null);
+          var blurHash = smallVariant.map(Image::getBlurHash).orElse(null);
+          var aspectRatio = smallVariant.map(v -> (float) v.getWidth() / v.getHeight()).orElse(0f);
+          var ambientColors = smallVariant.flatMap(Image::getAmbientColors).orElse(null);
 
-              var variantDtos =
-                  variants.stream()
-                      .map(
-                          v ->
-                              new ImageVariantDto(
-                                  v.getId(),
-                                  v.getVariant(),
-                                  v.getWidth(),
-                                  v.getHeight(),
-                                  "/api/images/" + v.getId()))
-                      .toList();
+          var variantDtos =
+              variants.stream()
+                  .map(v ->
+                      new ImageVariantDto(
+                          v.getId(),
+                          v.getVariant(),
+                          v.getWidth(),
+                          v.getHeight(),
+                          "/api/images/" + v.getId()))
+                  .toList();
 
-              return new ImageDto(imageType, blurHash, aspectRatio, ambientColors, variantDtos);
-            })
+          return new ImageDto(imageType, blurHash, aspectRatio, ambientColors, variantDtos);
+        })
         .toList();
   }
 }

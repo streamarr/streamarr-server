@@ -25,11 +25,10 @@ class CountingSleeperTest {
     var sleeper = new CountingSleeper(clock);
     var observed = new ArrayList<Instant>();
     var counts = new ArrayList<Integer>();
-    sleeper.onSleep(
-        count -> {
-          counts.add(count);
-          observed.add(clock.instant());
-        });
+    sleeper.onSleep(count -> {
+      counts.add(count);
+      observed.add(clock.instant());
+    });
 
     sleeper.sleep(INTERVAL);
     sleeper.sleep(INTERVAL);

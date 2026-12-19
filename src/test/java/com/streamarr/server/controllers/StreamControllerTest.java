@@ -320,10 +320,8 @@ class StreamControllerTest {
     streamingService.setSession(buildSession());
     boundStreamSession.set(UUID.randomUUID());
 
-    assertThatThrownBy(
-            () ->
-                mockMvc.perform(
-                    get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token")))
+    assertThatThrownBy(() ->
+            mockMvc.perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token")))
         .hasCauseInstanceOf(AccessDeniedException.class);
   }
 
@@ -495,12 +493,11 @@ class StreamControllerTest {
 
     var response = new AtomicReference<ResponseEntity<Resource>>();
     var worker =
-        new Thread(
-            () -> {
-              // A pre-set interrupt makes the first delivery wait observe the shutdown signal.
-              Thread.currentThread().interrupt();
-              response.set(controller.getSegment(SESSION_ID, "segment1.m4s"));
-            });
+        new Thread(() -> {
+          // A pre-set interrupt makes the first delivery wait observe the shutdown signal.
+          Thread.currentThread().interrupt();
+          response.set(controller.getSegment(SESSION_ID, "segment1.m4s"));
+        });
     worker.start();
     worker.join(Duration.ofSeconds(2).toMillis());
 

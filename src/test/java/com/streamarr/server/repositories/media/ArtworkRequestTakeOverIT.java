@@ -131,15 +131,13 @@ class ArtworkRequestTakeOverIT extends AbstractIntegrationTest {
     var holderPid = new AtomicInteger();
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var holder =
-          executor.submit(
-              () ->
-                  transactionTemplate.executeWithoutResult(
-                      _ -> {
-                        call(holderWork);
-                        holderPid.set(dsl.fetchValue(DSL.field("pg_backend_pid()", Integer.class)));
-                        held.countDown();
-                        awaitLatch(release);
-                      }));
+          executor.submit(() ->
+              transactionTemplate.executeWithoutResult(_ -> {
+                call(holderWork);
+                holderPid.set(dsl.fetchValue(DSL.field("pg_backend_pid()", Integer.class)));
+                held.countDown();
+                awaitLatch(release);
+              }));
       assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
       try {
         var waiting = executor.submit(() -> transactionTemplate.execute(_ -> call(contender)));
@@ -162,20 +160,19 @@ class ArtworkRequestTakeOverIT extends AbstractIntegrationTest {
   }
 
   private SavedArtworkRequest saveRequest(UUID libraryOperationId) {
-    return transactionTemplate.execute(
-        _ ->
-            requests.saveRequest(
-                NewArtworkRequest.builder()
-                    .artwork(
-                        ArtworkSources.builder()
-                            .targetId(movie.targetId())
-                            .targetType(movie.targetType())
-                            .sources(List.of(new TmdbImageSource(ImageType.POSTER, "/poster.jpg")))
-                            .build())
-                    .refreshMode(ImageRefreshMode.PRESERVE)
-                    .requestedAt(REQUESTED_AT)
-                    .libraryOperationId(Optional.of(libraryOperationId))
-                    .build()));
+    return transactionTemplate.execute(_ ->
+        requests.saveRequest(
+            NewArtworkRequest.builder()
+                .artwork(
+                    ArtworkSources.builder()
+                        .targetId(movie.targetId())
+                        .targetType(movie.targetType())
+                        .sources(List.of(new TmdbImageSource(ImageType.POSTER, "/poster.jpg")))
+                        .build())
+                .refreshMode(ImageRefreshMode.PRESERVE)
+                .requestedAt(REQUESTED_AT)
+                .libraryOperationId(Optional.of(libraryOperationId))
+                .build()));
   }
 
   private ItemResult unavailableBackdrop() {

@@ -45,10 +45,9 @@ public class ArtworkStepsTaskCompletion {
   public CompletionHandler<ArtworkTarget> handlerFor(
       ArtworkTarget target, ArtworkStepsOutcome outcome) {
     return (complete, operations) ->
-        inTransaction(
-            () ->
-                complete(
-                    new CompletingExecution(target, complete.getExecution(), operations), outcome));
+        inTransaction(() ->
+            complete(
+                new CompletingExecution(target, complete.getExecution(), operations), outcome));
   }
 
   /**
@@ -57,15 +56,14 @@ public class ArtworkStepsTaskCompletion {
    */
   public FailureHandler<ArtworkTarget> failureHandler() {
     return (complete, operations) ->
-        inTransaction(
-            () -> {
-              if (requests.lockPendingRequest(artworkTargetOf(complete)).isEmpty()) {
-                operations.remove();
-                return;
-              }
+        inTransaction(() -> {
+          if (requests.lockPendingRequest(artworkTargetOf(complete)).isEmpty()) {
+            operations.remove();
+            return;
+          }
 
-              retryAfterFailure(complete.getExecution(), Optional.empty());
-            });
+          retryAfterFailure(complete.getExecution(), Optional.empty());
+        });
   }
 
   // The task is created as a Task<ArtworkTarget>, so every execution it completes carries a target.

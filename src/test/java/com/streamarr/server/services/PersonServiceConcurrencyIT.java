@@ -44,21 +44,20 @@ class PersonServiceConcurrencyIT extends AbstractIntegrationTest {
     var exceptions = new CopyOnWriteArrayList<Exception>();
 
     for (int i = 0; i < threadCount; i++) {
-      executor.submit(
-          () -> {
-            try {
-              startLatch.await();
-              var person = Person.builder().name("Concurrent Actor").sourceId(sourceId).build();
-              var result =
-                  personService.getOrCreatePersons(
-                      List.of(person), Map.of(), ImageRefreshMode.PRESERVE);
-              results.add(result);
-            } catch (Exception e) {
-              exceptions.add(e);
-            } finally {
-              doneLatch.countDown();
-            }
-          });
+      executor.submit(() -> {
+        try {
+          startLatch.await();
+          var person = Person.builder().name("Concurrent Actor").sourceId(sourceId).build();
+          var result =
+              personService.getOrCreatePersons(
+                  List.of(person), Map.of(), ImageRefreshMode.PRESERVE);
+          results.add(result);
+        } catch (Exception e) {
+          exceptions.add(e);
+        } finally {
+          doneLatch.countDown();
+        }
+      });
     }
 
     startLatch.countDown();

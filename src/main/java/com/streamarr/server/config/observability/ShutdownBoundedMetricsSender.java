@@ -64,15 +64,14 @@ final class ShutdownBoundedMetricsSender implements OtlpMetricsSender {
 
     var sent = new CompletableFuture<Void>();
     var sender =
-        boundedSends.newThread(
-            () -> {
-              try {
-                delegate.send(request);
-                sent.complete(null);
-              } catch (Exception failure) {
-                sent.completeExceptionally(failure);
-              }
-            });
+        boundedSends.newThread(() -> {
+          try {
+            delegate.send(request);
+            sent.complete(null);
+          } catch (Exception failure) {
+            sent.completeExceptionally(failure);
+          }
+        });
     sender.start();
     try {
       sent.get(remaining, TimeUnit.NANOSECONDS);

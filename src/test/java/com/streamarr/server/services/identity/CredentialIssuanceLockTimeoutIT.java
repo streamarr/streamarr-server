@@ -106,10 +106,9 @@ class CredentialIssuanceLockTimeoutIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should reject an invitation issuance lock outside a transaction")
   void shouldRejectInvitationIssuanceLockOutsideTransaction() {
-    assertThatThrownBy(
-            () ->
-                invitationRepository.lockInvitationIssuanceForRecipientEmail(
-                    "outside-transaction@example.com"))
+    assertThatThrownBy(() ->
+            invitationRepository.lockInvitationIssuanceForRecipientEmail(
+                "outside-transaction@example.com"))
         .isInstanceOf(InvalidDataAccessApiUsageException.class)
         .hasRootCauseInstanceOf(IllegalStateException.class)
         .hasRootCauseMessage("Invitation issuance lock requires an active transaction.");
@@ -132,21 +131,19 @@ class CredentialIssuanceLockTimeoutIT extends AbstractIntegrationTest {
 
     assertThat(resetCodeRepository.findAll())
         .singleElement()
-        .satisfies(
-            resetCode -> {
-              assertThat(resetCode.getId()).isEqualTo(existing.getId());
-              assertThat(resetCode.getStatus()).isEqualTo(PasswordResetCodeStatus.PENDING);
-            });
+        .satisfies(resetCode -> {
+          assertThat(resetCode.getId()).isEqualTo(existing.getId());
+          assertThat(resetCode.getStatus()).isEqualTo(PasswordResetCodeStatus.PENDING);
+        });
   }
 
   private void assertOnlyPendingInvitation(AccountInvitation existing) {
     assertThat(invitationRepository.findAll())
         .singleElement()
-        .satisfies(
-            invitation -> {
-              assertThat(invitation.getId()).isEqualTo(existing.getId());
-              assertThat(invitation.getStatus()).isEqualTo(AccountInvitationStatus.PENDING);
-            });
+        .satisfies(invitation -> {
+          assertThat(invitation.getId()).isEqualTo(existing.getId());
+          assertThat(invitation.getStatus()).isEqualTo(AccountInvitationStatus.PENDING);
+        });
   }
 
   private AccountInvitation savePendingInvitation(String recipientEmail) {
@@ -183,18 +180,15 @@ class CredentialIssuanceLockTimeoutIT extends AbstractIntegrationTest {
     var releaseLock = new CountDownLatch(1);
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var blocker =
-          executor.submit(
-              () -> {
-                new TransactionTemplate(transactionManager)
-                    .executeWithoutResult(
-                        _ -> {
-                          invitationRepository.lockInvitationIssuanceForRecipientEmail(
-                              recipientEmail);
-                          lockAcquired.countDown();
-                          awaitLatch(releaseLock);
-                        });
-                return null;
-              });
+          executor.submit(() -> {
+            new TransactionTemplate(transactionManager)
+                .executeWithoutResult(_ -> {
+                  invitationRepository.lockInvitationIssuanceForRecipientEmail(recipientEmail);
+                  lockAcquired.countDown();
+                  awaitLatch(releaseLock);
+                });
+            return null;
+          });
       try {
         assertThat(lockAcquired.await(10, TimeUnit.SECONDS)).isTrue();
         var contender = executor.submit(replacement::get);

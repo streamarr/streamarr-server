@@ -162,12 +162,10 @@ class RemoteRecoveryIT {
         healthyWorker.start();
         await()
             .atMost(5, TimeUnit.SECONDS)
-            .until(
-                () ->
-                    !sessions
-                        .eligibleWorkers(
-                            SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty())
-                        .isEmpty());
+            .until(() ->
+                !sessions
+                    .eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty())
+                    .isEmpty());
 
         var delivery =
             rig.coordinator()
@@ -343,12 +341,12 @@ class RemoteRecoveryIT {
   private static String killableThenReplacedScript(
       UUID initialAttemptId, RecordedStream replacementRecording) {
     return """
-        if [[ $STREAMARR_JOB_ATTEMPT_ID == %s ]]; then
-          head -c -1 %s
-          exec sleep 300
-        fi
-        %s
-        """
+    if [[ $STREAMARR_JOB_ATTEMPT_ID == %s ]]; then
+      head -c -1 %s
+      exec sleep 300
+    fi
+    %s
+    """
         .formatted(
             initialAttemptId,
             RecordedStream.START_AT_ZERO.containerPath(),
@@ -392,11 +390,8 @@ class RemoteRecoveryIT {
 
     await()
         .atMost(10, TimeUnit.SECONDS)
-        .until(
-            () ->
-                !configuration
-                    .executor()
-                    .isRunning(streamSessionId, StreamSession.defaultVariant()));
+        .until(() ->
+            !configuration.executor().isRunning(streamSessionId, StreamSession.defaultVariant()));
     assertThat(configuration.segmentStore().segmentExists(streamSessionId, "segment1.m4s"))
         .as("the initial attempt ended without delivering segment 1")
         .isFalse();

@@ -63,12 +63,11 @@ public record CreateStreamSessionCommand(
         .verifiedVideoCodecFamilies(WorkerVerifiedCodecFamilies.codecFamiliesOfAny(workers))
         .viewerLimits(ViewerLimits.of(options))
         .chosenRendition(
-            chosenRendition.filter(
-                rendition ->
-                    probe
-                        .sessionAudioStream()
-                        .filter(track -> track.index() == rendition.streamIndex())
-                        .isPresent()))
+            chosenRendition.filter(rendition ->
+                probe
+                    .sessionAudioStream()
+                    .filter(track -> track.index() == rendition.streamIndex())
+                    .isPresent()))
         .softwareContinuation(softwareContinuation)
         .fixedMediaEnd(fixedMediaEnd)
         .foundMediaEnd(foundMediaEnd)

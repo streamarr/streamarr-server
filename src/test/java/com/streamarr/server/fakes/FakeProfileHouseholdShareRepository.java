@@ -87,11 +87,10 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
         findById(shareId)
             .filter(offer -> offer.getStatus() == ProfileShareStatus.PENDING)
             .filter(offer -> offer.getExpiresAt() == null || offer.getExpiresAt().isAfter(now));
-    share.ifPresent(
-        offer -> {
-          offer.setStatus(ProfileShareStatus.ACTIVE);
-          offer.setDecidedAt(now);
-        });
+    share.ifPresent(offer -> {
+      offer.setStatus(ProfileShareStatus.ACTIVE);
+      offer.setDecidedAt(now);
+    });
     return share.isPresent();
   }
 
@@ -103,12 +102,11 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
             .filter(share -> share.getHouseholdId().equals(householdId))
             .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
             .toList();
-    pending.forEach(
-        share -> {
-          var expired = share.getExpiresAt() != null && !share.getExpiresAt().isAfter(now);
-          share.setStatus(expired ? ProfileShareStatus.EXPIRED : ProfileShareStatus.CANCELED);
-          share.setDecidedAt(now);
-        });
+    pending.forEach(share -> {
+      var expired = share.getExpiresAt() != null && !share.getExpiresAt().isAfter(now);
+      share.setStatus(expired ? ProfileShareStatus.EXPIRED : ProfileShareStatus.CANCELED);
+      share.setDecidedAt(now);
+    });
     return pending.size();
   }
 
@@ -116,12 +114,11 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   public boolean tryInvalidatePending(UUID shareId, String reason, Instant now) {
     var pending =
         findById(shareId).filter(share -> share.getStatus() == ProfileShareStatus.PENDING);
-    pending.ifPresent(
-        share -> {
-          share.setStatus(ProfileShareStatus.INVALIDATED);
-          share.setInvalidationReason(reason);
-          share.setDecidedAt(now);
-        });
+    pending.ifPresent(share -> {
+      share.setStatus(ProfileShareStatus.INVALIDATED);
+      share.setInvalidationReason(reason);
+      share.setDecidedAt(now);
+    });
     return pending.isPresent();
   }
 
@@ -133,12 +130,11 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
             .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
             .filter(share -> share.getExpiresAt() == null || share.getExpiresAt().isAfter(now))
             .toList();
-    pending.forEach(
-        share -> {
-          share.setStatus(ProfileShareStatus.INVALIDATED);
-          share.setInvalidationReason(reason);
-          share.setDecidedAt(now);
-        });
+    pending.forEach(share -> {
+      share.setStatus(ProfileShareStatus.INVALIDATED);
+      share.setInvalidationReason(reason);
+      share.setDecidedAt(now);
+    });
     return pending.size();
   }
 
@@ -152,25 +148,21 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
       throws IllegalArgumentException {
     ProfileHouseholdShareRepositoryCustom.requireDeclineTarget(target);
     var share = findById(shareId).filter(offer -> offer.getStatus() == ProfileShareStatus.PENDING);
-    share.ifPresent(
-        offer -> {
-          offer.setStatus(
-              offer.statusAt(now) == ProfileShareStatus.EXPIRED
-                  ? ProfileShareStatus.EXPIRED
-                  : target);
-          offer.setDecidedAt(now);
-        });
+    share.ifPresent(offer -> {
+      offer.setStatus(
+          offer.statusAt(now) == ProfileShareStatus.EXPIRED ? ProfileShareStatus.EXPIRED : target);
+      offer.setDecidedAt(now);
+    });
     return share.isPresent();
   }
 
   @Override
   public boolean tryEndActive(UUID shareId, Instant now) {
     var share = findById(shareId).filter(offer -> offer.getStatus() == ProfileShareStatus.ACTIVE);
-    share.ifPresent(
-        offer -> {
-          offer.setStatus(ProfileShareStatus.ENDED);
-          offer.setEndedAt(now);
-        });
+    share.ifPresent(offer -> {
+      offer.setStatus(ProfileShareStatus.ENDED);
+      offer.setEndedAt(now);
+    });
     return share.isPresent();
   }
 
@@ -181,19 +173,17 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
         .filter(share -> share.getHouseholdId().equals(householdId))
         .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
         .filter(share -> share.statusAt(now) == ProfileShareStatus.EXPIRED)
-        .forEach(
-            share -> {
-              share.setStatus(ProfileShareStatus.EXPIRED);
-              share.setDecidedAt(now);
-            });
+        .forEach(share -> {
+          share.setStatus(ProfileShareStatus.EXPIRED);
+          share.setDecidedAt(now);
+        });
     var live =
         database.values().stream()
             .filter(share -> share.getProfileId().equals(profileId))
             .filter(share -> share.getHouseholdId().equals(householdId))
-            .filter(
-                share ->
-                    share.getStatus() == ProfileShareStatus.PENDING
-                        || share.getStatus() == ProfileShareStatus.ACTIVE)
+            .filter(share ->
+                share.getStatus() == ProfileShareStatus.PENDING
+                    || share.getStatus() == ProfileShareStatus.ACTIVE)
             .findFirst();
     if (live.isPresent()) {
       live.get().setStatus(ProfileShareStatus.ACTIVE);
@@ -217,23 +207,21 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
         .filter(share -> share.getProfileId().equals(profileId))
         .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
         .filter(share -> share.statusAt(now) == ProfileShareStatus.EXPIRED)
-        .forEach(
-            share -> {
-              share.setStatus(ProfileShareStatus.EXPIRED);
-              share.setDecidedAt(now);
-            });
+        .forEach(share -> {
+          share.setStatus(ProfileShareStatus.EXPIRED);
+          share.setDecidedAt(now);
+        });
     var pending =
         database.values().stream()
             .filter(share -> share.getProfileId().equals(profileId))
             .filter(share -> share.statusAt(now) == ProfileShareStatus.PENDING)
             .toList();
-    pending.forEach(
-        share -> {
-          share.setStatus(ProfileShareStatus.INVALIDATED);
-          share.setInvalidationReason(reason);
-          share.setDecidedAt(now);
-          AuditFieldSetter.setLastModifiedOn(share, now);
-        });
+    pending.forEach(share -> {
+      share.setStatus(ProfileShareStatus.INVALIDATED);
+      share.setInvalidationReason(reason);
+      share.setDecidedAt(now);
+      AuditFieldSetter.setLastModifiedOn(share, now);
+    });
     return pending.size();
   }
 
@@ -255,25 +243,23 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
         .filter(share -> share.getProfileId().equals(profileId))
         .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
         .filter(share -> share.statusAt(now) == ProfileShareStatus.EXPIRED)
-        .forEach(
-            share -> {
-              share.setStatus(ProfileShareStatus.EXPIRED);
-              share.setDecidedAt(now);
-              AuditFieldSetter.setLastModifiedOn(share, now);
-            });
+        .forEach(share -> {
+          share.setStatus(ProfileShareStatus.EXPIRED);
+          share.setDecidedAt(now);
+          AuditFieldSetter.setLastModifiedOn(share, now);
+        });
     var pending =
         database.values().stream()
             .filter(share -> share.getProfileId().equals(profileId))
             .filter(share -> offererAccountId.equals(share.getOfferedByAccountId()))
             .filter(share -> share.statusAt(now) == ProfileShareStatus.PENDING)
             .toList();
-    pending.forEach(
-        share -> {
-          share.setStatus(ProfileShareStatus.INVALIDATED);
-          share.setInvalidationReason(reason);
-          share.setDecidedAt(now);
-          AuditFieldSetter.setLastModifiedOn(share, now);
-        });
+    pending.forEach(share -> {
+      share.setStatus(ProfileShareStatus.INVALIDATED);
+      share.setInvalidationReason(reason);
+      share.setDecidedAt(now);
+      AuditFieldSetter.setLastModifiedOn(share, now);
+    });
     return pending.size();
   }
 
@@ -281,10 +267,9 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   public boolean hasActiveOrPendingShares(UUID profileId, Instant now) {
     return database.values().stream()
         .filter(share -> share.getProfileId().equals(profileId))
-        .anyMatch(
-            share ->
-                share.getStatus() == ProfileShareStatus.ACTIVE
-                    || share.statusAt(now) == ProfileShareStatus.PENDING);
+        .anyMatch(share ->
+            share.getStatus() == ProfileShareStatus.ACTIVE
+                || share.statusAt(now) == ProfileShareStatus.PENDING);
   }
 
   @Override

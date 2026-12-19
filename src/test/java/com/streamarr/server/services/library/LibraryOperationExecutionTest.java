@@ -332,12 +332,11 @@ class LibraryOperationExecutionTest {
 
   private void failEverySearchOnceBothFilesSearch() {
     var failuresReady = new CountDownLatch(2);
-    tmdbMovieProvider.answerSearchesWith(
-        parsedFile -> {
-          failuresReady.countDown();
-          assertThat(failuresReady.await(5, TimeUnit.SECONDS)).isTrue();
-          throw new IllegalStateException("simulated failure: " + parsedFile.title());
-        });
+    tmdbMovieProvider.answerSearchesWith(parsedFile -> {
+      failuresReady.countDown();
+      assertThat(failuresReady.await(5, TimeUnit.SECONDS)).isTrue();
+      throw new IllegalStateException("simulated failure: " + parsedFile.title());
+    });
   }
 
   @Test
@@ -358,18 +357,17 @@ class LibraryOperationExecutionTest {
           .containsExactly(failingMoviePath, completingMoviePath);
     }
 
-    tmdbMovieProvider.answerSearchesWith(
-        parsedFile -> {
-          if (parsedFile.title().equals("Completing Movie")) {
-            completingTaskStarted.countDown();
-            releaseCompletingTask.await();
-            return new NotFound();
-          }
+    tmdbMovieProvider.answerSearchesWith(parsedFile -> {
+      if (parsedFile.title().equals("Completing Movie")) {
+        completingTaskStarted.countDown();
+        releaseCompletingTask.await();
+        return new NotFound();
+      }
 
-          assertThat(completingTaskStarted.await(5, TimeUnit.SECONDS)).isTrue();
-          failingTaskFinished.countDown();
-          throw new RuntimeException("simulated search failure");
-        });
+      assertThat(completingTaskStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      failingTaskFinished.countDown();
+      throw new RuntimeException("simulated search failure");
+    });
 
     var scanThread = Thread.ofPlatform().start(() -> operations.scanLibrary(savedLibraryId));
 
@@ -405,26 +403,24 @@ class LibraryOperationExecutionTest {
     var workerInterrupted = new AtomicBoolean();
     var result = new AtomicReference<LibraryOperationExecutionResult>();
 
-    tmdbMovieProvider.answerSearchesWith(
-        _ -> {
-          processingStarted.countDown();
-          try {
-            releaseProcessing.await();
-          } catch (InterruptedException exception) {
-            workerInterrupted.set(true);
-            throw exception;
-          }
+    tmdbMovieProvider.answerSearchesWith(_ -> {
+      processingStarted.countDown();
+      try {
+        releaseProcessing.await();
+      } catch (InterruptedException exception) {
+        workerInterrupted.set(true);
+        throw exception;
+      }
 
-          return new NotFound();
-        });
+      return new NotFound();
+    });
 
     var scanThread =
         Thread.ofPlatform()
-            .unstarted(
-                () -> {
-                  result.set(operations.scanLibrary(savedLibraryId));
-                  interruptRestored.set(Thread.currentThread().isInterrupted());
-                });
+            .unstarted(() -> {
+              result.set(operations.scanLibrary(savedLibraryId));
+              interruptRestored.set(Thread.currentThread().isInterrupted());
+            });
     scanThread.start();
 
     try {
@@ -742,12 +738,11 @@ class LibraryOperationExecutionTest {
     saveMatchedMediaFile(path);
     var enqueueStarted = new CountDownLatch(1);
     var enqueueReleased = new CountDownLatch(1);
-    probeTaskRequests.dispatchWith(
-        request -> {
-          enqueueStarted.countDown();
-          awaitEnqueueRelease(enqueueReleased);
-          probeTaskRequests.succeed(request);
-        });
+    probeTaskRequests.dispatchWith(request -> {
+      enqueueStarted.countDown();
+      awaitEnqueueRelease(enqueueReleased);
+      probeTaskRequests.succeed(request);
+    });
 
     try (var scan = BoundedTask.start(() -> operations.scanLibrary(savedLibraryId))) {
       try {
@@ -771,10 +766,9 @@ class LibraryOperationExecutionTest {
     var rootPath = createRootLibraryDirectory();
     var path = createMovieFile(rootPath, "About Time", "About Time (2013).mkv");
     saveMatchedMediaFile(path);
-    probeTaskRequests.dispatchWith(
-        _ -> {
-          throw new DataAccessResourceFailureException("Queue unavailable");
-        });
+    probeTaskRequests.dispatchWith(_ -> {
+      throw new DataAccessResourceFailureException("Queue unavailable");
+    });
 
     operations.scanLibrary(savedLibraryId);
 
@@ -827,9 +821,8 @@ class LibraryOperationExecutionTest {
             throw new UncheckedIOException(exception);
           }
         };
-    probeTaskRequests.dispatchWith(
-        request ->
-            probeTaskRequests.fail(request, ItemFailureReason.SOURCE_INACCESSIBLE, Instant.now()));
+    probeTaskRequests.dispatchWith(request ->
+        probeTaskRequests.fail(request, ItemFailureReason.SOURCE_INACCESSIBLE, Instant.now()));
 
     operations.scanLibrary(savedLibraryId);
 
@@ -849,11 +842,10 @@ class LibraryOperationExecutionTest {
       saveMatchedMediaFile(createMovieFile(createRootLibraryDirectory(), "Held", "Held.mkv"));
       probeTaskRequests.dispatchWith(_ -> {});
       var whileWaiting = new AtomicReference<ScanState>();
-      probeCheckSleeper.onSleep(
-          _ -> {
-            whileWaiting.compareAndSet(null, scanState());
-            probeTaskRequests.succeed(probeTaskRequests.requests().getFirst());
-          });
+      probeCheckSleeper.onSleep(_ -> {
+        whileWaiting.compareAndSet(null, scanState());
+        probeTaskRequests.succeed(probeTaskRequests.requests().getFirst());
+      });
 
       scan(operations);
 
@@ -868,14 +860,13 @@ class LibraryOperationExecutionTest {
       saveMatchedMediaFile(createMovieFile(createRootLibraryDirectory(), "Share", "Share.mkv"));
       probeTaskRequests.dispatchWith(_ -> {});
       var whileWaiting = new AtomicReference<ScanState>();
-      probeCheckSleeper.onSleep(
-          _ -> {
-            whileWaiting.compareAndSet(null, scanState());
-            probeTaskRequests.fail(
-                probeTaskRequests.requests().getFirst(),
-                ItemFailureReason.SOURCE_INACCESSIBLE,
-                Instant.now());
-          });
+      probeCheckSleeper.onSleep(_ -> {
+        whileWaiting.compareAndSet(null, scanState());
+        probeTaskRequests.fail(
+            probeTaskRequests.requests().getFirst(),
+            ItemFailureReason.SOURCE_INACCESSIBLE,
+            Instant.now());
+      });
 
       scan(operations);
 
@@ -899,11 +890,10 @@ class LibraryOperationExecutionTest {
       matchMovieWithPoster("About Time");
 
       try (var scan =
-          BoundedTask.start(
-              () -> {
-                service.scanLibrary(savedLibraryId);
-                return !imageRepository.findAll().isEmpty();
-              })) {
+          BoundedTask.start(() -> {
+            service.scanLibrary(savedLibraryId);
+            return !imageRepository.findAll().isEmpty();
+          })) {
         downloader.awaitHeldDownloads(1, Duration.ofSeconds(5));
         downloader.releaseHeldDownloads();
 
@@ -1111,14 +1101,13 @@ class LibraryOperationExecutionTest {
               throw new DataAccessResourceFailureException("simulated media file failure");
             }
           };
-      tmdbMovieProvider.answerSearchesWith(
-          parsedFile ->
-              switch (parsedFile.title()) {
-                case "Alpha" -> foundMovie("Alpha");
-                case "Delta" ->
-                    new TemporarilyUnavailable(new HttpTimeoutException("search timed out"));
-                default -> new NotFound();
-              });
+      tmdbMovieProvider.answerSearchesWith(parsedFile ->
+          switch (parsedFile.title()) {
+            case "Alpha" -> foundMovie("Alpha");
+            case "Delta" ->
+                new TemporarilyUnavailable(new HttpTimeoutException("search timed out"));
+            default -> new NotFound();
+          });
       tmdbMovieProvider.returnMetadata(movieMetadata("Alpha"));
 
       scan();
@@ -1141,17 +1130,16 @@ class LibraryOperationExecutionTest {
       var admissions = new FixedLimitAdmissions(2);
       var heldSearching = new CountDownLatch(1);
       var releaseHeld = new CountDownLatch(1);
-      tmdbMovieProvider.answerSearchesWith(
-          parsedFile -> {
-            if (parsedFile.title().equals("Held")) {
-              heldSearching.countDown();
-              assertThat(releaseHeld.await(5, TimeUnit.SECONDS)).isTrue();
-              return new NotFound();
-            }
+      tmdbMovieProvider.answerSearchesWith(parsedFile -> {
+        if (parsedFile.title().equals("Held")) {
+          heldSearching.countDown();
+          assertThat(releaseHeld.await(5, TimeUnit.SECONDS)).isTrue();
+          return new NotFound();
+        }
 
-            assertThat(heldSearching.await(5, TimeUnit.SECONDS)).isTrue();
-            throw new IllegalStateException("simulated search failure");
-          });
+        assertThat(heldSearching.await(5, TimeUnit.SECONDS)).isTrue();
+        throw new IllegalStateException("simulated search failure");
+      });
       var service =
           serviceBuilder()
               .libraryFileWalk(
@@ -1268,11 +1256,10 @@ class LibraryOperationExecutionTest {
               .build();
       heldArtwork.scheduling().holdScheduledSteps();
       var inFlightWhilePosterPending = new AtomicReference<Double>();
-      resultCheckSleeper.onSleep(
-          _ -> {
-            inFlightWhilePosterPending.compareAndSet(null, scanTasksInFlight());
-            heldArtwork.scheduling().runPendingSteps();
-          });
+      resultCheckSleeper.onSleep(_ -> {
+        inFlightWhilePosterPending.compareAndSet(null, scanTasksInFlight());
+        heldArtwork.scheduling().runPendingSteps();
+      });
       var service = libraryManagementServiceWithArtwork(heldArtwork);
       matchMovieWithPoster("About Time");
 
@@ -1422,13 +1409,12 @@ class LibraryOperationExecutionTest {
       }
 
       var stopped = new AtomicBoolean();
-      skippedFiles.runBeforeEachSave(
-          () -> {
-            if (stopped.compareAndSet(false, true)) {
-              assertThat(operations.service().stopLibraryScan(identity, savedLibraryId))
-                  .isInstanceOf(Outcome.Accepted.class);
-            }
-          });
+      skippedFiles.runBeforeEachSave(() -> {
+        if (stopped.compareAndSet(false, true)) {
+          assertThat(operations.service().stopLibraryScan(identity, savedLibraryId))
+              .isInstanceOf(Outcome.Accepted.class);
+        }
+      });
 
       scan(operations);
 
@@ -1677,13 +1663,12 @@ class LibraryOperationExecutionTest {
       }
 
       var stopped = new AtomicBoolean();
-      skippedFiles.runBeforeEachSave(
-          () -> {
-            if (stopped.compareAndSet(false, true)) {
-              assertThat(runner.service().stopLibraryScan(identity, savedLibraryId))
-                  .isInstanceOf(Outcome.Accepted.class);
-            }
-          });
+      skippedFiles.runBeforeEachSave(() -> {
+        if (stopped.compareAndSet(false, true)) {
+          assertThat(runner.service().stopLibraryScan(identity, savedLibraryId))
+              .isInstanceOf(Outcome.Accepted.class);
+        }
+      });
 
       scan();
 
@@ -1710,12 +1695,11 @@ class LibraryOperationExecutionTest {
       }
 
       var saveAttempts = new AtomicInteger();
-      skippedFiles.runBeforeEachSave(
-          () -> {
-            if (saveAttempts.getAndIncrement() == 0) {
-              endTheRunningScan();
-            }
-          });
+      skippedFiles.runBeforeEachSave(() -> {
+        if (saveAttempts.getAndIncrement() == 0) {
+          endTheRunningScan();
+        }
+      });
 
       scan();
 
@@ -2023,14 +2007,13 @@ class LibraryOperationExecutionTest {
           .isEqualTo(LibraryStatus.HEALTHY);
       await()
           .atMost(Duration.ofSeconds(5))
-          .untilAsserted(
-              () ->
-                  assertThat(
-                          fakeImageRepository.findByEntityIdAndEntityType(
-                              movie.getId(), ImageEntityType.MOVIE))
-                      .extracting(Image::getId)
-                      .isNotEmpty()
-                      .doesNotContain(stored.getId()));
+          .untilAsserted(() ->
+              assertThat(
+                      fakeImageRepository.findByEntityIdAndEntityType(
+                          movie.getId(), ImageEntityType.MOVIE))
+                  .extracting(Image::getId)
+                  .isNotEmpty()
+                  .doesNotContain(stored.getId()));
     }
 
     @Test
@@ -2270,11 +2253,10 @@ class LibraryOperationExecutionTest {
     void shouldKeepTheOperationStoredWhenARefreshFailsOnAThreadAShutdownInterrupted()
         throws IOException {
       createRootLibraryDirectory();
-      libraryRefreshService.answerRefreshesWith(
-          () -> {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("the connection pool refused an interrupted thread");
-          });
+      libraryRefreshService.answerRefreshesWith(() -> {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException("the connection pool refused an interrupted thread");
+      });
 
       try {
         var result = operations.refreshLibrary(savedLibraryId);
@@ -2377,17 +2359,15 @@ class LibraryOperationExecutionTest {
       var missingPath = root.resolve("Missing").resolve("Missing (2003).mkv");
       saveMatchedMediaFile(missingPath);
       probeTaskRequests.dispatchWith(_ -> {});
-      probeCheckSleeper.onSleep(
-          _ -> {
-            throw new AssertionError("A stopped scan waited for a probe");
-          });
+      probeCheckSleeper.onSleep(_ -> {
+        throw new AssertionError("A stopped scan waited for a probe");
+      });
       var runner = runnerAdmittingOneFileAtATime();
-      tmdbMovieProvider.answerSearchesWith(
-          _ -> {
-            assertThat(runner.service().stopLibraryScan(identity, savedLibraryId))
-                .isInstanceOf(Outcome.Accepted.class);
-            return new NotFound();
-          });
+      tmdbMovieProvider.answerSearchesWith(_ -> {
+        assertThat(runner.service().stopLibraryScan(identity, savedLibraryId))
+            .isInstanceOf(Outcome.Accepted.class);
+        return new NotFound();
+      });
 
       LibraryOperationExecutionResult result;
       try (var scan = BoundedTask.start(() -> runner.scanLibrary(savedLibraryId))) {
@@ -2454,11 +2434,10 @@ class LibraryOperationExecutionTest {
             + " stop was stored")
     void shouldEndTheScanFailedWhenAnAdmittedFileFailsAfterAStopWasStored() throws Exception {
       createMovieFile(createRootLibraryDirectory(), "Failing", "Failing (2001).mkv");
-      tmdbMovieProvider.answerSearchesWith(
-          _ -> {
-            operations.service().stopLibraryScan(identity, savedLibraryId);
-            throw new IllegalStateException("simulated search failure");
-          });
+      tmdbMovieProvider.answerSearchesWith(_ -> {
+        operations.service().stopLibraryScan(identity, savedLibraryId);
+        throw new IllegalStateException("simulated search failure");
+      });
 
       BoundedTask.runWithin(SCAN_BOUND, () -> operations.scanLibrary(savedLibraryId));
 
@@ -2573,11 +2552,10 @@ class LibraryOperationExecutionTest {
       var heldPath = createMovieFile(root, "A Held", "Held (2001).mkv");
       var neverPath = createMovieFile(root, "B Never", "Never (2002).mkv");
       var shuttingDown = new AtomicBoolean();
-      tmdbMovieProvider.answerSearchesWith(
-          _ -> {
-            shuttingDown.set(true);
-            return new NotFound();
-          });
+      tmdbMovieProvider.answerSearchesWith(_ -> {
+        shuttingDown.set(true);
+        return new NotFound();
+      });
       var runner = runnerAdmittingOneFileAtATime();
       runner.service().startLibraryScan(identity, savedLibraryId);
       var libraryOperationId = runner.scheduling().scheduledExecutions().getLast();
@@ -2672,10 +2650,9 @@ class LibraryOperationExecutionTest {
     }
 
     private void failWith(RuntimeException failure) {
-      answerRefreshesWith(
-          () -> {
-            throw failure;
-          });
+      answerRefreshesWith(() -> {
+        throw failure;
+      });
     }
 
     private void answerRefreshesWith(Runnable answer) {
@@ -2715,10 +2692,9 @@ class LibraryOperationExecutionTest {
     }
 
     private void failSearchesWith(RuntimeException failure) {
-      answerSearchesWith(
-          _ -> {
-            throw failure;
-          });
+      answerSearchesWith(_ -> {
+        throw failure;
+      });
     }
 
     private void returnMetadata(MetadataFetchOutcome<MetadataResult<Movie>> outcome) {
@@ -2738,11 +2714,10 @@ class LibraryOperationExecutionTest {
     @Override
     public MetadataFetchOutcome<MetadataResult<Movie>> getMetadata(
         RemoteSearchResult remoteSearchResult, Library library) {
-      return metadata.map(
-          result -> {
-            result.entity().setLibrary(library);
-            return result;
-          });
+      return metadata.map(result -> {
+        result.entity().setLibrary(library);
+        return result;
+      });
     }
 
     @Override

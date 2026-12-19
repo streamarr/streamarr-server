@@ -152,17 +152,15 @@ class ExternalIdVideoFileMetadataParserTest {
                   .id("67890")
                   .filename("Movie (2022) {tvdbid=67890}.mkv")
                   .build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result = externalIdVideoFileMetadataParser.parse(testCase.filename());
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result = externalIdVideoFileMetadataParser.parse(testCase.filename());
 
-                        assertThat(result.orElseThrow().externalSource())
-                            .isEqualTo(testCase.source());
-                        assertThat(result.orElseThrow().externalId()).isEqualTo(testCase.id());
-                      }));
+                    assertThat(result.orElseThrow().externalSource()).isEqualTo(testCase.source());
+                    assertThat(result.orElseThrow().externalId()).isEqualTo(testCase.id());
+                  }));
     }
   }
 
@@ -206,17 +204,15 @@ class ExternalIdVideoFileMetadataParserTest {
                   .id("507329")
                   .filename("Velvet Antenna [[tmdb-507329]].mkv")
                   .build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.testName(),
-                      () -> {
-                        var result = externalIdVideoFileMetadataParser.parse(testCase.filename());
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.testName(),
+                  () -> {
+                    var result = externalIdVideoFileMetadataParser.parse(testCase.filename());
 
-                        assertThat(result.orElseThrow().externalSource())
-                            .isEqualTo(testCase.source());
-                        assertThat(result.orElseThrow().externalId()).isEqualTo(testCase.id());
-                      }));
+                    assertThat(result.orElseThrow().externalSource()).isEqualTo(testCase.source());
+                    assertThat(result.orElseThrow().externalId()).isEqualTo(testCase.id());
+                  }));
     }
   }
 
@@ -251,15 +247,14 @@ class ExternalIdVideoFileMetadataParserTest {
                   .testName("when external ID tag is never closed")
                   .filename("Velvet Antenna [tmdb-507329.mkv")
                   .build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.testName(),
-                      () -> {
-                        var result = externalIdVideoFileMetadataParser.parse(testCase.filename());
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.testName(),
+                  () -> {
+                    var result = externalIdVideoFileMetadataParser.parse(testCase.filename());
 
-                        assertThat(result).isEmpty();
-                      }));
+                    assertThat(result).isEmpty();
+                  }));
     }
   }
 }

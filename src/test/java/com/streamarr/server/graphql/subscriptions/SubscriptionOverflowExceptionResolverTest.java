@@ -26,13 +26,12 @@ class SubscriptionOverflowExceptionResolverTest {
 
     assertThat(errors)
         .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getExtensions())
-                  .containsEntry("errorType", "UNAVAILABLE")
-                  .containsEntry("code", "SUBSCRIPTION_OVERFLOW");
-              assertThat(error.getMessage()).contains("libraryStatusChanged");
-            });
+        .satisfies(error -> {
+          assertThat(error.getExtensions())
+              .containsEntry("errorType", "UNAVAILABLE")
+              .containsEntry("code", "SUBSCRIPTION_OVERFLOW");
+          assertThat(error.getMessage()).contains("libraryStatusChanged");
+        });
   }
 
   @Test
@@ -47,13 +46,12 @@ class SubscriptionOverflowExceptionResolverTest {
 
     assertThat(errors)
         .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getExtensions()).containsEntry("code", "SUBSCRIPTION_OVERFLOW");
-              assertThat(error.getMessage())
-                  .contains("watchStateChanged")
-                  .contains("may have missed changes");
-            });
+        .satisfies(error -> {
+          assertThat(error.getExtensions()).containsEntry("code", "SUBSCRIPTION_OVERFLOW");
+          assertThat(error.getMessage())
+              .contains("watchStateChanged")
+              .contains("may have missed changes");
+        });
   }
 
   @Test

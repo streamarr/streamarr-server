@@ -117,11 +117,10 @@ class DeviceAuthContractIT extends AbstractIntegrationTest {
 
     assertThat(authorizationRepository.findAll())
         .singleElement()
-        .satisfies(
-            authorization -> {
-              assertThat(authorization.getCreatedBy()).isNull();
-              assertThat(authorization.getLastModifiedBy()).isNull();
-            });
+        .satisfies(authorization -> {
+          assertThat(authorization.getCreatedBy()).isNull();
+          assertThat(authorization.getLastModifiedBy()).isNull();
+        });
   }
 
   @Test
@@ -201,10 +200,8 @@ class DeviceAuthContractIT extends AbstractIntegrationTest {
                 .andExpect(uncacheable()));
 
     assertThat(List.of(tokenBody, lookupBody, decisionBody))
-        .allSatisfy(
-            body ->
-                assertErrorBody(
-                    body, "INVALID_REQUEST", "The request body is missing or malformed."));
+        .allSatisfy(body ->
+            assertErrorBody(body, "INVALID_REQUEST", "The request body is missing or malformed."));
   }
 
   @Test
@@ -300,10 +297,9 @@ class DeviceAuthContractIT extends AbstractIntegrationTest {
     assertThat(body.get("status").asString()).isEqualTo("PENDING");
     assertThat(authorizationRepository.findAll())
         .singleElement()
-        .satisfies(
-            authorization ->
-                assertThat(Instant.parse(body.get("requestedAt").asString()))
-                    .isEqualTo(authorization.getCreatedOn()));
+        .satisfies(authorization ->
+            assertThat(Instant.parse(body.get("requestedAt").asString()))
+                .isEqualTo(authorization.getCreatedOn()));
   }
 
   @Test

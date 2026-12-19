@@ -146,26 +146,25 @@ class AccountLifecycleEndpointsIT extends IdentityLifecycleEndpointTestSupport {
                 .role(HouseholdRole.MEMBER)
                 .build());
     var twinName = profileRepository.findById(mover.getPersonalProfileId()).orElseThrow().getName();
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var twin =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(host.household().getId())
-                      .name(twinName)
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(host.account().getId())
-                  .profileId(twin.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(twin.getId())
+    transactionTemplate.executeWithoutResult(_ -> {
+      var twin =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
                   .householdId(host.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
+                  .name(twinName)
                   .build());
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(host.account().getId())
+              .profileId(twin.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(twin.getId())
+              .householdId(host.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+    });
     graphql(
             authTestSupport.accountBearer(admin),
             transferMutation(mover.getId(), host.household().getId()))
@@ -249,11 +248,10 @@ class AccountLifecycleEndpointsIT extends IdentityLifecycleEndpointTestSupport {
             .displayName("Stays")
             .role(HouseholdRole.ADMIN)
             .build());
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            dsl.insertInto(SERVER_BOOTSTRAP)
-                .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, admin.account().getId())
-                .execute());
+    transactionTemplate.executeWithoutResult(_ ->
+        dsl.insertInto(SERVER_BOOTSTRAP)
+            .set(SERVER_BOOTSTRAP.ADMIN_ACCOUNT_ID, admin.account().getId())
+            .execute());
 
     graphql(
             authTestSupport.freshAccountBearer(admin),
@@ -422,81 +420,75 @@ class AccountLifecycleEndpointsIT extends IdentityLifecycleEndpointTestSupport {
 
   private String transferMutation(UUID accountId, UUID destinationHouseholdId) {
     return """
-           mutation { transferAccount(input: {accountId: "%s",
-             destinationHouseholdId: "%s", sourceHouseholdAccess: END}) {
-             account { id } userErrors { __typename } } }
-           """
+    mutation { transferAccount(input: {accountId: "%s",
+      destinationHouseholdId: "%s", sourceHouseholdAccess: END}) {
+      account { id } userErrors { __typename } } }
+    """
         .formatted(accountId, destinationHouseholdId);
   }
 
   /** A complete Household resident: Account, Personal Profile, and membership-required share. */
   private UserAccount residentOf(ResidentSpec resident) {
-    return transactionTemplate.execute(
-        _ -> {
-          var personal =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(resident.householdId())
-                      .name(resident.displayName())
-                      .build());
-          var account =
-              userAccountRepository.saveAndFlush(
-                  AccountFixture.defaultAccountBuilder()
-                      .householdId(resident.householdId())
-                      .householdRole(resident.role())
-                      .displayName(resident.displayName())
-                      .personalProfileId(personal.getId())
-                      .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(personal.getId())
+    return transactionTemplate.execute(_ -> {
+      var personal =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
                   .householdId(resident.householdId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
+                  .name(resident.displayName())
                   .build());
-          return account;
-        });
+      var account =
+          userAccountRepository.saveAndFlush(
+              AccountFixture.defaultAccountBuilder()
+                  .householdId(resident.householdId())
+                  .householdRole(resident.role())
+                  .displayName(resident.displayName())
+                  .personalProfileId(personal.getId())
+                  .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(personal.getId())
+              .householdId(resident.householdId())
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
+      return account;
+    });
   }
 
   @Builder
   private record ResidentSpec(UUID householdId, String displayName, HouseholdRole role) {}
 
   private void restrictUnderSupervision(UserAccount account) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(admin.account().getId())
-                  .profileId(account.getPersonalProfileId())
-                  .build());
-          var profile = profileRepository.findById(account.getPersonalProfileId()).orElseThrow();
-          profile.setMaximumAllowedRatingAge(12);
-          profileRepository.saveAndFlush(profile);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(admin.account().getId())
+              .profileId(account.getPersonalProfileId())
+              .build());
+      var profile = profileRepository.findById(account.getPersonalProfileId()).orElseThrow();
+      profile.setMaximumAllowedRatingAge(12);
+      profileRepository.saveAndFlush(profile);
+    });
   }
 
   private Profile restrictedProfileManagedBy(UserAccount manager) {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.kidProfileBuilder()
-                      .householdId(manager.getHouseholdId())
-                      .name("Managed child")
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(manager.getId())
-                  .profileId(profile.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.kidProfileBuilder()
                   .householdId(manager.getHouseholdId())
-                  .status(ProfileShareStatus.ACTIVE)
+                  .name("Managed child")
                   .build());
-          return profile;
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder().accountId(manager.getId()).profileId(profile.getId()).build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(manager.getHouseholdId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return profile;
+    });
   }
 
   static Stream<MalformedLifecycleIdCase> malformedAccountLifecycleIds() {

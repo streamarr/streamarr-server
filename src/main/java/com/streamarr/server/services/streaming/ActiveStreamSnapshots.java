@@ -71,12 +71,11 @@ public class ActiveStreamSnapshots {
   /** Drops every expired snapshot and announces the end of each of its streams. */
   public void dropExpired() {
     var now = clock.instant();
-    byServerInstance.forEach(
-        (serverInstanceId, kept) -> {
-          if (!kept.isCurrentAt(now) && byServerInstance.remove(serverInstanceId, kept)) {
-            announceEnds(kept.streams(), Map.of());
-          }
-        });
+    byServerInstance.forEach((serverInstanceId, kept) -> {
+      if (!kept.isCurrentAt(now) && byServerInstance.remove(serverInstanceId, kept)) {
+        announceEnds(kept.streams(), Map.of());
+      }
+    });
   }
 
   private Stream<Kept> current() {

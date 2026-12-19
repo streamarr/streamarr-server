@@ -160,14 +160,11 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
     var request = probeFileWithoutKeyframes();
     var execution =
         keyframePacketScanExecution.toBuilder()
-            .scanner(
-                _ ->
-                    StreamMeasurementFixture.unmeasured(
-                        StreamMeasurementFixture.positions(180_000)))
-            .eventPublisher(
-                _ -> {
-                  throw new IllegalStateException("The scan table is unavailable");
-                })
+            .scanner(_ ->
+                StreamMeasurementFixture.unmeasured(StreamMeasurementFixture.positions(180_000)))
+            .eventPublisher(_ -> {
+              throw new IllegalStateException("The scan table is unavailable");
+            })
             .build();
     var scan =
         KeyframePacketScanTaskRequest.builder()
@@ -242,11 +239,10 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
     var bitrateScanExecution =
         BitrateScanExecution.builder()
             .scans(bitrateScans)
-            .scanner(
-                chunk -> {
-                  bitrateScanChunks.add(chunk);
-                  throw new ProbeWorkersBusyException("All compatible workers are busy");
-                })
+            .scanner(chunk -> {
+              bitrateScanChunks.add(chunk);
+              throw new ProbeWorkersBusyException("All compatible workers are busy");
+            })
             .fileSystem(FileSystems.getDefault())
             .meterRegistry(meterRegistry)
             .build();

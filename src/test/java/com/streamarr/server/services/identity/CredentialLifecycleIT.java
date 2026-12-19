@@ -139,11 +139,10 @@ class CredentialLifecycleIT extends AbstractIntegrationTest {
     householdRepository.flush();
 
     assertThat(invitationRepository.findById(invitation.getId()).orElseThrow())
-        .satisfies(
-            persisted -> {
-              assertThat(persisted.getStatus()).isEqualTo(AccountInvitationStatus.INVALIDATED);
-              assertThat(persisted.getInvalidationReason()).isEqualTo("target Household deleted");
-            });
+        .satisfies(persisted -> {
+          assertThat(persisted.getStatus()).isEqualTo(AccountInvitationStatus.INVALIDATED);
+          assertThat(persisted.getInvalidationReason()).isEqualTo("target Household deleted");
+        });
   }
 
   @Test
@@ -163,11 +162,10 @@ class CredentialLifecycleIT extends AbstractIntegrationTest {
     authTestSupport.deleteIdentity(resetTarget);
 
     assertThat(invitationRepository.findById(invitation.getId()).orElseThrow())
-        .satisfies(
-            persisted -> {
-              assertThat(persisted.getStatus()).isEqualTo(AccountInvitationStatus.INVALIDATED);
-              assertThat(persisted.getInvalidationReason()).isEqualTo("required manager deleted");
-            });
+        .satisfies(persisted -> {
+          assertThat(persisted.getStatus()).isEqualTo(AccountInvitationStatus.INVALIDATED);
+          assertThat(persisted.getInvalidationReason()).isEqualTo("required manager deleted");
+        });
   }
 
   private AccountInvitation.AccountInvitationBuilder<?, ?> issuedInvitationBuilder() {

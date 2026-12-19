@@ -271,13 +271,10 @@ class RemoteProbeResultStreamPropertiesMapperTest {
   void shouldKeepTheFullColorRangeWhenTheContractNamesIt() {
     var stream =
         videoOf(
-            version5(
-                media ->
-                    media.setStreams(
-                        0,
-                        hevc()
-                            .setColorRange(
-                                com.streamarr.transcode.v1.ColorRange.COLOR_RANGE_FULL))));
+            version5(media ->
+                media.setStreams(
+                    0,
+                    hevc().setColorRange(com.streamarr.transcode.v1.ColorRange.COLOR_RANGE_FULL))));
 
     assertThat(stream.videoProperties().flatMap(VideoStreamProperties::colorRange))
         .contains(ColorRange.FULL);
@@ -289,16 +286,15 @@ class RemoteProbeResultStreamPropertiesMapperTest {
   void shouldKeepTheMainTierWhenTheContractNamesIt() {
     var stream =
         videoOf(
-            version5(
-                media ->
-                    media.setStreams(
-                        0,
-                        hevc()
-                            .setCodecProfile(
-                                com.streamarr.transcode.v1.VideoCodecProfile
-                                    .VIDEO_CODEC_PROFILE_HEVC_MAIN)
-                            .setCodecTier(
-                                com.streamarr.transcode.v1.VideoCodecTier.VIDEO_CODEC_TIER_MAIN))));
+            version5(media ->
+                media.setStreams(
+                    0,
+                    hevc()
+                        .setCodecProfile(
+                            com.streamarr.transcode.v1.VideoCodecProfile
+                                .VIDEO_CODEC_PROFILE_HEVC_MAIN)
+                        .setCodecTier(
+                            com.streamarr.transcode.v1.VideoCodecTier.VIDEO_CODEC_TIER_MAIN))));
 
     assertThat(stream.videoProperties().flatMap(VideoStreamProperties::codecTier))
         .contains(VideoCodecTier.MAIN);
@@ -309,10 +305,8 @@ class RemoteProbeResultStreamPropertiesMapperTest {
   void shouldReportNoVideoPropertiesWhenAProbeVersion5StreamIsNotVideo() {
     var outcome =
         outcomeOf(
-            version5(
-                media ->
-                    media.addStreams(
-                        ProbeStreamInfo.newBuilder().setIndex(1).setCodecType("audio"))));
+            version5(media ->
+                media.addStreams(ProbeStreamInfo.newBuilder().setIndex(1).setCodecType("audio"))));
 
     assertThat(outcome.streams().get(1).videoProperties()).isEmpty();
   }
@@ -1136,10 +1130,9 @@ class RemoteProbeResultStreamPropertiesMapperTest {
     var agreeing = report(version5(media -> media.addStreams(sdrHevc().setIndex(1))));
     var contradicting =
         report(
-            version5(
-                media ->
-                    media.addStreams(
-                        withBase(sdrHevc().setIndex(1), CompatibleBase.COMPATIBLE_BASE_PQ))));
+            version5(media ->
+                media.addStreams(
+                    withBase(sdrHevc().setIndex(1), CompatibleBase.COMPATIBLE_BASE_PQ))));
 
     assertThatCode(() -> mapper.map(agreeing)).doesNotThrowAnyException();
     assertThatThrownBy(() -> mapper.map(contradicting))

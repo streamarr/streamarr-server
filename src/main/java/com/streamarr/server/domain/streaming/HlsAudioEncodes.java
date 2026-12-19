@@ -163,12 +163,10 @@ public final class HlsAudioEncodes {
 
     var frameSamples = samples.get().flacFrameSamples();
     return declaration.audio().stream()
-        .flatMap(
-            entry ->
-                flacLayoutWithin(track, entry.maxChannels())
-                    .filter(
-                        layout -> entry.acceptsHlsFlacEncode(layout.getChannels(), frameSamples))
-                    .stream())
+        .flatMap(entry ->
+            flacLayoutWithin(track, entry.maxChannels())
+                .filter(layout -> entry.acceptsHlsFlacEncode(layout.getChannels(), frameSamples))
+                .stream())
         .max(Comparator.comparingInt(ChannelLayout::getChannels))
         .map(layout -> losslessDecision(FLAC, layout, samples.get()));
   }
@@ -201,12 +199,10 @@ public final class HlsAudioEncodes {
 
     var frameSamples = samples.get().flacFrameSamples();
     return declaration.audio().stream()
-        .flatMap(
-            entry ->
-                Optional.of(flacDownmixLayout(track, entry.maxChannels()))
-                    .filter(
-                        layout -> entry.acceptsHlsFlacEncode(layout.getChannels(), frameSamples))
-                    .stream())
+        .flatMap(entry ->
+            Optional.of(flacDownmixLayout(track, entry.maxChannels()))
+                .filter(layout -> entry.acceptsHlsFlacEncode(layout.getChannels(), frameSamples))
+                .stream())
         .max(Comparator.comparingInt(ChannelLayout::getChannels))
         .map(layout -> losslessDecision(FLAC, layout, samples.get()));
   }
@@ -313,11 +309,10 @@ public final class HlsAudioEncodes {
 
     return track
         .layout()
-        .flatMap(
-            name ->
-                OPUS_THREE_AND_FOUR_CHANNEL_LAYOUTS.stream()
-                    .filter(layout -> layout.getFfmpegName().equals(name))
-                    .findFirst())
+        .flatMap(name ->
+            OPUS_THREE_AND_FOUR_CHANNEL_LAYOUTS.stream()
+                .filter(layout -> layout.getFfmpegName().equals(name))
+                .findFirst())
         .filter(layout -> layout.getChannels() <= maximum)
         .orElseGet(() -> OPUS_LAYOUTS.get(Math.min(STEREO, maximum) - 1));
   }
@@ -400,11 +395,10 @@ public final class HlsAudioEncodes {
     int maximum = channelMaximums.getOrDefault(codec, 0);
     return track
         .layout()
-        .flatMap(
-            name ->
-                THREE_AND_FOUR_CHANNEL_LAYOUTS.get(codec).stream()
-                    .filter(layout -> layout.getFfmpegName().equals(name))
-                    .findFirst())
+        .flatMap(name ->
+            THREE_AND_FOUR_CHANNEL_LAYOUTS.get(codec).stream()
+                .filter(layout -> layout.getFfmpegName().equals(name))
+                .findFirst())
         .filter(layout -> layout.getChannels() <= maximum)
         .map(layout -> transcode(codec, layout));
   }

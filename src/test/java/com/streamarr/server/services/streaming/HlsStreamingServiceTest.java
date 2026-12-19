@@ -765,11 +765,10 @@ class HlsStreamingServiceTest {
 
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.height()).isEqualTo(1076);
-              assertThat(request.width()).isEqualTo(expectedWidth);
-            });
+        .satisfies(request -> {
+          assertThat(request.height()).isEqualTo(1076);
+          assertThat(request.width()).isEqualTo(expectedWidth);
+        });
     assertThat(playlist).contains(",RESOLUTION=" + expectedWidth + "x1076,");
     assertThat(session.getMediaProbe().displayedSize().height()).isEqualTo(1077);
   }
@@ -790,11 +789,10 @@ class HlsStreamingServiceTest {
 
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.height()).isEqualTo(236);
-              assertThat(request.width()).isEqualTo(expectedWidth);
-            });
+        .satisfies(request -> {
+          assertThat(request.height()).isEqualTo(236);
+          assertThat(request.width()).isEqualTo(expectedWidth);
+        });
     assertThat(playlist).contains(",RESOLUTION=" + expectedWidth + "x236,");
     assertThat(session.getMediaProbe().displayedSize().height()).isEqualTo(237);
   }
@@ -851,12 +849,11 @@ class HlsStreamingServiceTest {
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.transcodeDecision().videoCodecFamily()).isEqualTo("h264");
-              assertThat(request.width()).isEqualTo(4096);
-              assertThat(request.height()).isEqualTo(2);
-            });
+        .satisfies(request -> {
+          assertThat(request.transcodeDecision().videoCodecFamily()).isEqualTo("h264");
+          assertThat(request.width()).isEqualTo(4096);
+          assertThat(request.height()).isEqualTo(2);
+        });
   }
 
   @Test
@@ -899,11 +896,10 @@ class HlsStreamingServiceTest {
   // The worker encodes no picture below two pixels in either direction.
   static Stream<StreamingOptions> viewerMaximumsThatLeaveNoPicture() {
     return Stream.of(VideoQuality.AUTO, VideoQuality.FULL_HD_1080P)
-        .flatMap(
-            quality ->
-                Stream.of(
-                    StreamingOptions.builder().quality(quality).maxHeight(1).build(),
-                    StreamingOptions.builder().quality(quality).maxWidth(1).build()));
+        .flatMap(quality ->
+            Stream.of(
+                StreamingOptions.builder().quality(quality).maxHeight(1).build(),
+                StreamingOptions.builder().quality(quality).maxWidth(1).build()));
   }
 
   @Test
@@ -919,11 +915,10 @@ class HlsStreamingServiceTest {
         .containsExactly(tuple(534, 300, "300p"));
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.width()).isEqualTo(534);
-              assertThat(request.height()).isEqualTo(300);
-            });
+        .satisfies(request -> {
+          assertThat(request.width()).isEqualTo(534);
+          assertThat(request.height()).isEqualTo(300);
+        });
   }
 
   @ParameterizedTest(name = "{0}")
@@ -1138,12 +1133,11 @@ class HlsStreamingServiceTest {
         .isEqualTo(expected.audioBitrate());
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(new PictureSize(request.width(), request.height()))
-                  .isEqualTo(expected.picture());
-              assertThat(request.bitrate()).isEqualTo(expected.videoBitrate());
-            });
+        .satisfies(request -> {
+          assertThat(new PictureSize(request.width(), request.height()))
+              .isEqualTo(expected.picture());
+          assertThat(request.bitrate()).isEqualTo(expected.videoBitrate());
+        });
     var averageBandwidth = expected.videoBitrate() + expected.audioBitrate();
     assertThat(playlist)
         .contains(
@@ -1221,10 +1215,9 @@ class HlsStreamingServiceTest {
     assertThat(session.getVariants())
         .isNotEmpty()
         .hasSize(peakBandwidths.size())
-        .allSatisfy(
-            variant ->
-                assertThat(peakBandwidths.get(variant.label()))
-                    .isGreaterThanOrEqualTo(variant.videoBitrate() + audioBitrate));
+        .allSatisfy(variant ->
+            assertThat(peakBandwidths.get(variant.label()))
+                .isGreaterThanOrEqualTo(variant.videoBitrate() + audioBitrate));
   }
 
   // ADR 0050: an AAC encode has at most six channels, so a 7.1 track encodes AAC 5.1 at AAC's 5.1
@@ -1364,12 +1357,11 @@ class HlsStreamingServiceTest {
         .containsExactly("aac", 2, 96_000L);
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(new PictureSize(request.width(), request.height()))
-                  .isEqualTo(new PictureSize(640, 360));
-              assertThat(request.bitrate()).isEqualTo(expected.videoBitrate());
-            });
+        .satisfies(request -> {
+          assertThat(new PictureSize(request.width(), request.height()))
+              .isEqualTo(new PictureSize(640, 360));
+          assertThat(request.bitrate()).isEqualTo(expected.videoBitrate());
+        });
     assertThat(averageBandwidths(playlist)).containsExactly(expected.videoBitrate() + 96_000L);
   }
 
@@ -1403,12 +1395,11 @@ class HlsStreamingServiceTest {
     assertThat(session.getTranscodeDecision().audioDecision().bitrate()).isEqualTo(96_000L);
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(new PictureSize(request.width(), request.height()))
-                  .isEqualTo(new PictureSize(640, 360));
-              assertThat(request.bitrate()).isEqualTo(100_000L);
-            });
+        .satisfies(request -> {
+          assertThat(new PictureSize(request.width(), request.height()))
+              .isEqualTo(new PictureSize(640, 360));
+          assertThat(request.bitrate()).isEqualTo(100_000L);
+        });
     assertThat(averageBandwidths(playlist)).containsExactly(196_000L);
   }
 
@@ -1498,12 +1489,11 @@ class HlsStreamingServiceTest {
     assertThat(session.getTranscodeDecision().audioDecision().bitrate()).isEqualTo(448_000L);
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(new PictureSize(request.width(), request.height()))
-                  .isEqualTo(new PictureSize(1280, 720));
-              assertThat(request.bitrate()).isEqualTo(3_000_000L);
-            });
+        .satisfies(request -> {
+          assertThat(new PictureSize(request.width(), request.height()))
+              .isEqualTo(new PictureSize(1280, 720));
+          assertThat(request.bitrate()).isEqualTo(3_000_000L);
+        });
   }
 
   // Under 3,000 kb/s a fixed 1080p quality's variant gets at most 2,616 kb/s beside 384 kb/s, short
@@ -1525,12 +1515,11 @@ class HlsStreamingServiceTest {
     assertThat(session.getTranscodeDecision().audioDecision().bitrate()).isEqualTo(768_000L);
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(new PictureSize(request.width(), request.height()))
-                  .isEqualTo(new PictureSize(1920, 1080));
-              assertThat(request.bitrate()).isEqualTo(2_232_000L);
-            });
+        .satisfies(request -> {
+          assertThat(new PictureSize(request.width(), request.height()))
+              .isEqualTo(new PictureSize(1920, 1080));
+          assertThat(request.bitrate()).isEqualTo(2_232_000L);
+        });
   }
 
   // A fixed 720p quality at 1,200 kb/s leaves 432 kb/s beside 768 kb/s E-AC-3 5.1. At 384 kb/s the
@@ -1551,12 +1540,11 @@ class HlsStreamingServiceTest {
         .containsExactly("eac3", 6, 384_000L);
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(new PictureSize(request.width(), request.height()))
-                  .isEqualTo(new PictureSize(1280, 720));
-              assertThat(request.bitrate()).isEqualTo(816_000L);
-            });
+        .satisfies(request -> {
+          assertThat(new PictureSize(request.width(), request.height()))
+              .isEqualTo(new PictureSize(1280, 720));
+          assertThat(request.bitrate()).isEqualTo(816_000L);
+        });
   }
 
   // ADR 0052: an encode in Original plays Auto's ladder, so at 1,400 kb/s it takes the audio step
@@ -2215,10 +2203,9 @@ class HlsStreamingServiceTest {
 
     assertThat(transcodeExecutor.getStartedRequests())
         .isNotEmpty()
-        .allSatisfy(
-            request ->
-                assertThat(request.transcodeDecision().audioDecision())
-                    .isEqualTo(session.getTranscodeDecision().audioDecision()));
+        .allSatisfy(request ->
+            assertThat(request.transcodeDecision().audioDecision())
+                .isEqualTo(session.getTranscodeDecision().audioDecision()));
     assertThat(averageBandwidths(playlist))
         .isNotEmpty()
         .allSatisfy(bandwidth -> assertThat(bandwidth).isLessThanOrEqualTo(maxBitrate));
@@ -2364,15 +2351,13 @@ class HlsStreamingServiceTest {
 
   static Stream<CopiedTrackBesideCopy> copiedStereoAacTracksBesideACopyOfUnknownVideoBitrate() {
     return Stream.of(VideoQuality.ORIGINAL, VideoQuality.AUTO)
-        .flatMap(
-            quality ->
-                Stream.of(OptionalLong.of(192_000L), OptionalLong.empty())
-                    .map(
-                        audioBitrate ->
-                            CopiedTrackBesideCopy.builder()
-                                .quality(quality)
-                                .audioBitrate(audioBitrate)
-                                .build()));
+        .flatMap(quality ->
+            Stream.of(OptionalLong.of(192_000L), OptionalLong.empty())
+                .map(audioBitrate ->
+                    CopiedTrackBesideCopy.builder()
+                        .quality(quality)
+                        .audioBitrate(audioBitrate)
+                        .build()));
   }
 
   @Builder
@@ -2610,11 +2595,10 @@ class HlsStreamingServiceTest {
 
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.width()).isEqualTo(2);
-              assertThat(request.height()).isEqualTo(1080);
-            });
+        .satisfies(request -> {
+          assertThat(request.width()).isEqualTo(2);
+          assertThat(request.height()).isEqualTo(1080);
+        });
     assertThat(playlist).contains(",RESOLUTION=2x1080,");
   }
 
@@ -2630,11 +2614,10 @@ class HlsStreamingServiceTest {
     assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.width()).isEqualTo(1917);
-              assertThat(request.height()).isEqualTo(1077);
-            });
+        .satisfies(request -> {
+          assertThat(request.width()).isEqualTo(1917);
+          assertThat(request.height()).isEqualTo(1077);
+        });
     assertThat(playlist).contains(",RESOLUTION=1917x1077,");
   }
 
@@ -2762,10 +2745,8 @@ class HlsStreamingServiceTest {
     assertThat(playlist.lines().filter(line -> line.startsWith("#EXT-X-STREAM-INF:")))
         .hasSize(session.getVariants().size())
         .isNotEmpty()
-        .allSatisfy(
-            line ->
-                assertThat(line)
-                    .containsPattern(",FRAME-RATE=" + Pattern.quote(frameRate) + "(,|$)"));
+        .allSatisfy(line ->
+            assertThat(line).containsPattern(",FRAME-RATE=" + Pattern.quote(frameRate) + "(,|$)"));
   }
 
   // ADR 0052: Original encodes a source that it cannot copy, and that encode plays Auto's ladder
@@ -2910,12 +2891,11 @@ class HlsStreamingServiceTest {
     assertThat(playlist).contains("#EXT-X-TARGETDURATION:10\n");
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.exactSegmentStarts().orElseThrow().ticks())
-                  .containsExactly(0L, 10_000L, 20_000L, 30_000L);
-              assertThat(request.mediaSegmentCount()).isEqualTo(4);
-            });
+        .satisfies(request -> {
+          assertThat(request.exactSegmentStarts().orElseThrow().ticks())
+              .containsExactly(0L, 10_000L, 20_000L, 30_000L);
+          assertThat(request.mediaSegmentCount()).isEqualTo(4);
+        });
   }
 
   @Test
@@ -3196,11 +3176,9 @@ class HlsStreamingServiceTest {
         .isEqualTo(TranscodeMode.VIDEO_TRANSCODE);
     assertThat(transcodeExecutor.getStartedRequests())
         .isNotEmpty()
-        .allSatisfy(
-            request ->
-                assertThat(request.exactSegmentStarts())
-                    .hasValue(
-                        new ExactSegmentStarts(List.of(0L, 6L, 12L, 18L), new Fraction(1, 1))));
+        .allSatisfy(request ->
+            assertThat(request.exactSegmentStarts())
+                .hasValue(new ExactSegmentStarts(List.of(0L, 6L, 12L, 18L), new Fraction(1, 1))));
   }
 
   // At the 6 s period, the keyframe at 12 s opens slot 2 only 14 ms after the segment that the
@@ -3248,13 +3226,12 @@ class HlsStreamingServiceTest {
 
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.mediaSegmentCount()).isEqualTo(segmentCount);
-              assertThat(request.exactSegmentStarts().orElseThrow().ticks())
-                  .containsExactlyElementsOf(
-                      List.of(0L, 6_000L, 12_000L, 19_000L).subList(0, segmentCount));
-            });
+        .satisfies(request -> {
+          assertThat(request.mediaSegmentCount()).isEqualTo(segmentCount);
+          assertThat(request.exactSegmentStarts().orElseThrow().ticks())
+              .containsExactlyElementsOf(
+                  List.of(0L, 6_000L, 12_000L, 19_000L).subList(0, segmentCount));
+        });
   }
 
   private static KeyframeKnowledge keyframesAtMillis(long... presentationTimes) {
@@ -3728,10 +3705,8 @@ class HlsStreamingServiceTest {
       assertThat(labels).hasSizeGreaterThan(1);
       assertThat(session.getVariantEncoders())
           .containsOnlyKeys(labels)
-          .allSatisfy(
-              (_, chosen) ->
-                  assertThat(chosen)
-                      .isEqualTo(new VariantEncoder(libx264(), EncoderPreset.FASTER)));
+          .allSatisfy((_, chosen) ->
+              assertThat(chosen).isEqualTo(new VariantEncoder(libx264(), EncoderPreset.FASTER)));
       assertThat(transcodeExecutor.getStartedRequests())
           .singleElement()
           .extracting(
@@ -4261,11 +4236,10 @@ class HlsStreamingServiceTest {
     assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.width()).isEqualTo(1280);
-              assertThat(request.height()).isEqualTo(720);
-            });
+        .satisfies(request -> {
+          assertThat(request.width()).isEqualTo(1280);
+          assertThat(request.height()).isEqualTo(720);
+        });
   }
 
   @ParameterizedTest(name = "{0}")
@@ -5137,11 +5111,10 @@ class HlsStreamingServiceTest {
 
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.width()).isEqualTo(1080);
-              assertThat(request.height()).isEqualTo(1920);
-            });
+        .satisfies(request -> {
+          assertThat(request.width()).isEqualTo(1080);
+          assertThat(request.height()).isEqualTo(1920);
+        });
   }
 
   private PlaybackFormatAttempt startPlayback(
@@ -5214,11 +5187,10 @@ class HlsStreamingServiceTest {
 
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.width()).isEqualTo(1280);
-              assertThat(request.height()).isEqualTo(720);
-            });
+        .satisfies(request -> {
+          assertThat(request.width()).isEqualTo(1280);
+          assertThat(request.height()).isEqualTo(720);
+        });
     assertThat(playlist).contains(",RESOLUTION=1280x720,");
   }
 
@@ -5238,12 +5210,10 @@ class HlsStreamingServiceTest {
         .containsOnly(new Fraction(30, 1));
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.outputFrameRate()).contains(new Fraction(30, 1));
-              assertThat(request.videoEncodeDecision().orElseThrow().level())
-                  .isLessThanOrEqualTo(31);
-            });
+        .satisfies(request -> {
+          assertThat(request.outputFrameRate()).contains(new Fraction(30, 1));
+          assertThat(request.videoEncodeDecision().orElseThrow().level()).isLessThanOrEqualTo(31);
+        });
     assertThat(playlist.lines().filter(line -> line.startsWith("#EXT-X-STREAM-INF:")))
         .isNotEmpty()
         .allSatisfy(line -> assertThat(line).contains(",FRAME-RATE=30.000"));
@@ -5317,12 +5287,11 @@ class HlsStreamingServiceTest {
 
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.width()).isEqualTo(1920);
-              assertThat(request.height()).isEqualTo(1080);
-              assertThat(request.outputFrameRate()).contains(new Fraction(60, 1));
-            });
+        .satisfies(request -> {
+          assertThat(request.width()).isEqualTo(1920);
+          assertThat(request.height()).isEqualTo(1080);
+          assertThat(request.outputFrameRate()).contains(new Fraction(60, 1));
+        });
     assertThat(playlist).contains(",RESOLUTION=1920x1080,").contains(",FRAME-RATE=60.000");
   }
 
@@ -7162,11 +7131,10 @@ class HlsStreamingServiceTest {
     assertThat(session.getTranscodeDecision().audioDecision().mode()).isEqualTo(AudioMode.COPY);
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.advertisedEnd()).contains(Duration.ofSeconds(13));
-              assertThat(request.mediaSegmentCount()).isEqualTo(2);
-            });
+        .satisfies(request -> {
+          assertThat(request.advertisedEnd()).contains(Duration.ofSeconds(13));
+          assertThat(request.mediaSegmentCount()).isEqualTo(2);
+        });
     assertThat(
             new HlsPlaylistService(streamingProperties())
                 .generateMediaPlaylist(session, StreamSession.defaultVariant(), "token"))
@@ -7282,9 +7250,8 @@ class HlsStreamingServiceTest {
     assertThat(session.getMediaEnd()).isEqualTo(Duration.ofMillis(expectedEndMillis));
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request ->
-                assertThat(request.advertisedEnd()).contains(Duration.ofMillis(expectedEndMillis)));
+        .satisfies(request ->
+            assertThat(request.advertisedEnd()).contains(Duration.ofMillis(expectedEndMillis)));
   }
 
   @ParameterizedTest
@@ -7643,12 +7610,10 @@ class HlsStreamingServiceTest {
     assertThat(session.getVariants()).hasSizeGreaterThan(1);
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.variantLabel())
-                  .isEqualTo(session.getVariants().getFirst().label());
-              assertThat(request.startSequenceNumber()).isEqualTo(896);
-            });
+        .satisfies(request -> {
+          assertThat(request.variantLabel()).isEqualTo(session.getVariants().getFirst().label());
+          assertThat(request.startSequenceNumber()).isEqualTo(896);
+        });
     assertThat(
             new HlsPlaylistService(streamingProperties())
                 .generateMultivariantPlaylist(session, "token"))
@@ -7995,12 +7960,11 @@ class HlsStreamingServiceTest {
 
     assertThat(sessions)
         .hasSize(9)
-        .allSatisfy(
-            session ->
-                assertThat(
-                        transcodeExecutor.isRunning(
-                            session.getSessionId(), StreamSession.defaultVariant()))
-                    .isTrue());
+        .allSatisfy(session ->
+            assertThat(
+                    transcodeExecutor.isRunning(
+                        session.getSessionId(), StreamSession.defaultVariant()))
+                .isTrue());
   }
 
   @Test
@@ -8274,11 +8238,10 @@ class HlsStreamingServiceTest {
         .containsExactly("480p", "1080p", "720p", "360p");
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.variantLabel()).isEqualTo("480p");
-              assertThat(request.startSequenceNumber()).isZero();
-            });
+        .satisfies(request -> {
+          assertThat(request.variantLabel()).isEqualTo("480p");
+          assertThat(request.startSequenceNumber()).isZero();
+        });
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
   }
 
@@ -8486,11 +8449,10 @@ class HlsStreamingServiceTest {
         .hasMessage("Simulated transcode startup failure");
     assertThat(startupFailure.getSuppressed())
         .singleElement()
-        .satisfies(
-            cleanupFailure ->
-                assertThat(cleanupFailure)
-                    .isInstanceOf(TranscodeException.class)
-                    .hasMessage("Simulated rollback cleanup failure"));
+        .satisfies(cleanupFailure ->
+            assertThat(cleanupFailure)
+                .isInstanceOf(TranscodeException.class)
+                .hasMessage("Simulated rollback cleanup failure"));
     assertStartupRolledBack(failingExecutor);
   }
 
@@ -8607,10 +8569,9 @@ class HlsStreamingServiceTest {
 
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request ->
-                assertThat(new PictureSize(request.width(), request.height()))
-                    .isEqualTo(fixedQuality.picture()));
+        .satisfies(request ->
+            assertThat(new PictureSize(request.width(), request.height()))
+                .isEqualTo(fixedQuality.picture()));
   }
 
   static Stream<FixedQualityPicture> fixedQualitiesAndTheirEncodedPictures() {
@@ -8652,11 +8613,10 @@ class HlsStreamingServiceTest {
 
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.width()).isEqualTo(534);
-              assertThat(request.height()).isEqualTo(300);
-            });
+        .satisfies(request -> {
+          assertThat(request.width()).isEqualTo(534);
+          assertThat(request.height()).isEqualTo(300);
+        });
     assertThat(playlist).contains(",RESOLUTION=534x300,");
   }
 
@@ -9219,16 +9179,14 @@ class HlsStreamingServiceTest {
 
   static Stream<Arguments> clientsOfAHeldAv1FamilyWithoutASoftwareEncoder() {
     return Stream.of(CompatibleBase.SDR, CompatibleBase.PQ)
-        .flatMap(
-            base ->
-                failedAv1EncoderOfferedOrWithdrawn()
-                    .map(
-                        encoders ->
-                            Arguments.of(
-                                Named.of(
-                                    "a client of AV1 in " + base + ", and " + encoders.getName(),
-                                    encoders.getPayload()),
-                                base)));
+        .flatMap(base ->
+            failedAv1EncoderOfferedOrWithdrawn()
+                .map(encoders ->
+                    Arguments.of(
+                        Named.of(
+                            "a client of AV1 in " + base + ", and " + encoders.getName(),
+                            encoders.getPayload()),
+                        base)));
   }
 
   static Stream<Arguments> av1EncodersOfAWorkerWithoutASoftwareAv1Encoder() {

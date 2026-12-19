@@ -56,14 +56,12 @@ public class ContinueWatchingResolver {
     var rows = continueWatchingService.findMatchingItems(profileId, change.itemIds());
     var list = listOf(profileId);
     return change.itemIds().stream()
-        .map(
-            id ->
-                new ContinueWatchingChange(
-                    id,
-                    Optional.ofNullable(rows.get(id))
-                        .map(
-                            row -> connections.toEdge(row, list, ContinueWatchingResolver::orderOf))
-                        .orElse(null)))
+        .map(id ->
+            new ContinueWatchingChange(
+                id,
+                Optional.ofNullable(rows.get(id))
+                    .map(row -> connections.toEdge(row, list, ContinueWatchingResolver::orderOf))
+                    .orElse(null)))
         .toList();
   }
 

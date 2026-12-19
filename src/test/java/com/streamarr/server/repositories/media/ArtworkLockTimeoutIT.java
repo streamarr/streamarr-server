@@ -66,16 +66,14 @@ class ArtworkLockTimeoutIT extends AbstractIntegrationTest {
       "Should give up within the lock timeout when another transaction saves the target's request")
   void shouldGiveUpWithinTheLockTimeoutWhenAnotherTransactionSavesTheTargetsRequest()
       throws Exception {
-    whileAnotherTransactionSavesARequest(
-        () ->
-            transactionTemplate.execute(
-                _ ->
-                    requests.saveRequest(
-                        NewArtworkRequest.builder()
-                            .artwork(artwork("/other.jpg"))
-                            .refreshMode(ImageRefreshMode.PRESERVE)
-                            .requestedAt(REQUESTED_AT)
-                            .build())));
+    whileAnotherTransactionSavesARequest(() ->
+        transactionTemplate.execute(_ ->
+            requests.saveRequest(
+                NewArtworkRequest.builder()
+                    .artwork(artwork("/other.jpg"))
+                    .refreshMode(ImageRefreshMode.PRESERVE)
+                    .requestedAt(REQUESTED_AT)
+                    .build())));
   }
 
   @Test
@@ -107,11 +105,10 @@ class ArtworkLockTimeoutIT extends AbstractIntegrationTest {
     var images =
         List.of(imageBuilder(movie.targetId()).key("/poster.jpg").path("movie/poster.jpg").build());
 
-    whileAnotherTransactionSavesARequest(
-        () -> {
-          imageService.saveImages(images, attempt);
-          return null;
-        });
+    whileAnotherTransactionSavesARequest(() -> {
+      imageService.saveImages(images, attempt);
+      return null;
+    });
   }
 
   @Test
@@ -119,17 +116,16 @@ class ArtworkLockTimeoutIT extends AbstractIntegrationTest {
       "Should keep the caller's lock timeout when a request is saved in the caller's transaction")
   void shouldKeepTheCallersLockTimeoutWhenARequestIsSavedInTheCallersTransaction() {
     var lockTimeout =
-        transactionTemplate.execute(
-            _ -> {
-              dsl.execute("SET LOCAL lock_timeout = '7s'");
-              requests.saveRequest(
-                  NewArtworkRequest.builder()
-                      .artwork(artwork("/poster.jpg"))
-                      .refreshMode(ImageRefreshMode.PRESERVE)
-                      .requestedAt(REQUESTED_AT)
-                      .build());
-              return dsl.fetchValue("SELECT current_setting('lock_timeout')");
-            });
+        transactionTemplate.execute(_ -> {
+          dsl.execute("SET LOCAL lock_timeout = '7s'");
+          requests.saveRequest(
+              NewArtworkRequest.builder()
+                  .artwork(artwork("/poster.jpg"))
+                  .refreshMode(ImageRefreshMode.PRESERVE)
+                  .requestedAt(REQUESTED_AT)
+                  .build());
+          return dsl.fetchValue("SELECT current_setting('lock_timeout')");
+        });
 
     assertThat(lockTimeout).isEqualTo("7s");
   }
@@ -141,19 +137,17 @@ class ArtworkLockTimeoutIT extends AbstractIntegrationTest {
     var release = new CountDownLatch(1);
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var holder =
-          executor.submit(
-              () ->
-                  transactionTemplate.executeWithoutResult(
-                      _ -> {
-                        requests.saveRequest(
-                            NewArtworkRequest.builder()
-                                .artwork(artwork("/poster.jpg"))
-                                .refreshMode(ImageRefreshMode.PRESERVE)
-                                .requestedAt(REQUESTED_AT)
-                                .build());
-                        saved.countDown();
-                        awaitLatch(release);
-                      }));
+          executor.submit(() ->
+              transactionTemplate.executeWithoutResult(_ -> {
+                requests.saveRequest(
+                    NewArtworkRequest.builder()
+                        .artwork(artwork("/poster.jpg"))
+                        .refreshMode(ImageRefreshMode.PRESERVE)
+                        .requestedAt(REQUESTED_AT)
+                        .build());
+                saved.countDown();
+                awaitLatch(release);
+              }));
       assertThat(saved.await(10, TimeUnit.SECONDS)).isTrue();
       try {
         var waiting = executor.submit(contender);

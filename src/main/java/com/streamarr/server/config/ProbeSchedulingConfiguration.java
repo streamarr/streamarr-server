@@ -195,13 +195,12 @@ public class ProbeSchedulingConfiguration {
       @Value("${management.otlp.metrics.export.step:1m}") Duration refreshInterval,
       NanoClock nanoClock) {
     return BitrateScansWaiting.builder()
-        .count(
-            () ->
-                dsl.fetchCount(
-                    DSL.table(DSL.name(KeyframeScanScheduledTasks.TABLE_NAME)),
-                    DSL.field(DSL.name("task_name"), String.class)
-                        .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME)
-                        .and(DSL.field(DSL.name("picked"), Boolean.class).isFalse())))
+        .count(() ->
+            dsl.fetchCount(
+                DSL.table(DSL.name(KeyframeScanScheduledTasks.TABLE_NAME)),
+                DSL.field(DSL.name("task_name"), String.class)
+                    .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME)
+                    .and(DSL.field(DSL.name("picked"), Boolean.class).isFalse())))
         .refreshInterval(refreshInterval)
         .nanoClock(nanoClock)
         .build();

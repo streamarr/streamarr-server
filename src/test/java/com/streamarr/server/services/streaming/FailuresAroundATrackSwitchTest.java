@@ -227,10 +227,9 @@ class FailuresAroundATrackSwitchTest {
             withoutATrackSwitch(), textSubtitleSwitches(), imageSubtitleSwitches(), audioSwitches())
         .flatMap(Function.identity())
         .filter(row -> row.failsOnlyWith(Failure.A_COPY_OUTPUT_MISMATCH))
-        .flatMap(
-            row ->
-                Stream.of(Failure.A_COPIED_VARIANT_THAT_RAN_SHORT, Failure.A_SEGMENT_OVER_THE_CAP)
-                    .map(failure -> row.replacing(Failure.A_COPY_OUTPUT_MISMATCH, failure)))
+        .flatMap(row ->
+            Stream.of(Failure.A_COPIED_VARIANT_THAT_RAN_SHORT, Failure.A_SEGMENT_OVER_THE_CAP)
+                .map(failure -> row.replacing(Failure.A_COPY_OUTPUT_MISMATCH, failure)))
         .filter(twin -> !twin.runsShortBeforeAMediaSegment());
   }
 
@@ -257,10 +256,9 @@ class FailuresAroundATrackSwitchTest {
   void shouldThrowOnlyTheCreationsFailureWhenThePlaybackSessionClosesAsTheSwitchsCreationThrows() {
     startTheSwitchThatTheViewerClosesAsItsStreamSessionStarts();
     var dropped = new IllegalStateException("The worker connection dropped");
-    streams.whileNextSessionStarts(
-        () -> {
-          throw dropped;
-        });
+    streams.whileNextSessionStarts(() -> {
+      throw dropped;
+    });
 
     assertThatThrownBy(() -> switchSubtitles(OptionalInt.of(TEXT_TRACK)))
         .isSameAs(dropped)
@@ -272,12 +270,11 @@ class FailuresAroundATrackSwitchTest {
     startThePlaybackSession(row(TEXT_BESIDE_A_COPY));
     replacedId = currentId();
     stored = StreamSessionSubtitles.of(UUID.randomUUID(), List.of(ENGLISH_TEXT));
-    streams.shapeSessionsByCommand(
-        (command, session) -> {
-          streams.shapeSessionsByCommand(this::shaped);
-          playback.close(playbackRequest(started, start));
-          return shaped(command, session);
-        });
+    streams.shapeSessionsByCommand((command, session) -> {
+      streams.shapeSessionsByCommand(this::shaped);
+      playback.close(playbackRequest(started, start));
+      return shaped(command, session);
+    });
   }
 
   private static Stream<Row> withoutATrackSwitch() {
@@ -3150,12 +3147,11 @@ class FailuresAroundATrackSwitchTest {
       streams.rejectNextCreation(NO_CAPACITY);
     }
 
-    streams.whileNextSessionStarts(
-        () -> {
-          switchsId = creations.getLast().streamSessionId();
-          failAt(Moment.WHILE_THE_SWITCH_STARTS);
-          throwWhenTheCreationFails();
-        });
+    streams.whileNextSessionStarts(() -> {
+      switchsId = creations.getLast().streamSessionId();
+      failAt(Moment.WHILE_THE_SWITCH_STARTS);
+      throwWhenTheCreationFails();
+    });
     try {
       return switch (row.trackSwitch.kind) {
         case TEXT_SUBTITLE -> {
@@ -3993,11 +3989,10 @@ class FailuresAroundATrackSwitchTest {
     // stores its first one at the switch's first media segment.
     boolean runsShortBeforeAMediaSegment() {
       return failures.stream()
-          .anyMatch(
-              timed ->
-                  timed.failure() == Failure.A_COPIED_VARIANT_THAT_RAN_SHORT
-                      && timed.target() == Role.THE_SWITCHS
-                      && timed.moment() != Moment.AFTER_THE_FIRST_SEGMENT);
+          .anyMatch(timed ->
+              timed.failure() == Failure.A_COPIED_VARIANT_THAT_RAN_SHORT
+                  && timed.target() == Role.THE_SWITCHS
+                  && timed.moment() != Moment.AFTER_THE_FIRST_SEGMENT);
     }
 
     boolean failsAt(Moment moment) {
@@ -4013,13 +4008,12 @@ class FailuresAroundATrackSwitchTest {
 
       sentence.append(
           failures.stream()
-              .map(
-                  timed ->
-                      timed.failure().phrase
-                          + " of "
-                          + timed.target().phrase
-                          + " "
-                          + timed.moment().phrase)
+              .map(timed ->
+                  timed.failure().phrase
+                      + " of "
+                      + timed.target().phrase
+                      + " "
+                      + timed.moment().phrase)
               .collect(Collectors.joining(", then ")));
       if (thenTurnsSubtitlesOff) {
         sentence.append(", then the viewer turns subtitles off");

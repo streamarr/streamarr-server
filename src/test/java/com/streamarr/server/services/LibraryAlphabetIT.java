@@ -79,21 +79,17 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
 
     var orders =
         complete.rows().stream()
-            .map(
-                item ->
-                    MediaOrder.at(filter.getSortBy(), filter.getSortDirection(), item.position()))
+            .map(item ->
+                MediaOrder.at(filter.getSortBy(), filter.getSortDirection(), item.position()))
             .collect(Collectors.toSet());
     var keys = orderKeys.getKeys(orders);
     assertThat(
             complete.rows().stream()
                 .sorted(
-                    Comparator.comparing(
-                        item ->
-                            keys.get(
-                                MediaOrder.at(
-                                    filter.getSortBy(),
-                                    filter.getSortDirection(),
-                                    item.position()))))
+                    Comparator.comparing(item ->
+                        keys.get(
+                            MediaOrder.at(
+                                filter.getSortBy(), filter.getSortDirection(), item.position()))))
                 .map(item -> item.item().getTitle())
                 .toList())
         .containsExactlyElementsOf(expected);
@@ -136,21 +132,20 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
             AlphabetLetter.HASH, List.of("İstanbul", "Kelvin"),
             AlphabetLetter.I, List.of("indigo"),
             AlphabetLetter.K, List.of("Kelvin"));
-    expected.forEach(
-        (letter, titles) -> {
-          var page =
-              movieService.getMoviesWithFilter(
-                  MediaFilter.builder()
-                      .libraryId(library.getId())
-                      .sortBy(OrderMediaBy.ADDED)
-                      .startLetter(letter)
-                      .build(),
-                  firstRows(10));
-          assertThat(page.rows())
-              .extracting(item -> item.item().getTitle())
-              .as("titles in %s under %s", letter, collation)
-              .containsExactlyInAnyOrderElementsOf(titles);
-        });
+    expected.forEach((letter, titles) -> {
+      var page =
+          movieService.getMoviesWithFilter(
+              MediaFilter.builder()
+                  .libraryId(library.getId())
+                  .sortBy(OrderMediaBy.ADDED)
+                  .startLetter(letter)
+                  .build(),
+              firstRows(10));
+      assertThat(page.rows())
+          .extracting(item -> item.item().getTitle())
+          .as("titles in %s under %s", letter, collation)
+          .containsExactlyInAnyOrderElementsOf(titles);
+    });
   }
 
   @ParameterizedTest

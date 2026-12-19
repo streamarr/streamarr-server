@@ -115,13 +115,11 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
 
     assertThat(wireMock.getAllServeEvents())
         .hasSize(2)
-        .allSatisfy(
-            event -> {
-              var request = event.getRequest();
-              assertThat(request.queryParameter("query").firstValue()).isEqualTo(expectedTitle);
-              assertThat(URI.create(request.getUrl()).getRawQuery())
-                  .contains("query=" + encodedTitle);
-            });
+        .allSatisfy(event -> {
+          var request = event.getRequest();
+          assertThat(request.queryParameter("query").firstValue()).isEqualTo(expectedTitle);
+          assertThat(URI.create(request.getUrl()).getRawQuery()).contains("query=" + encodedTitle);
+        });
     assertThat(parserResult.title()).isEqualTo(title);
   }
 
@@ -139,24 +137,24 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                    {
-                      "page": 1,
-                      "results": [
                         {
-                          "id": 27205,
-                          "title": "Inception",
-                          "release_date": "2010-07-16",
-                          "adult": false,
-                          "popularity": 85.0,
-                          "vote_count": 30000,
-                          "vote_average": 8.4,
-                          "video": false
+                          "page": 1,
+                          "results": [
+                            {
+                              "id": 27205,
+                              "title": "Inception",
+                              "release_date": "2010-07-16",
+                              "adult": false,
+                              "popularity": 85.0,
+                              "vote_count": 30000,
+                              "vote_average": 8.4,
+                              "video": false
+                            }
+                          ],
+                          "total_results": 1,
+                          "total_pages": 1
                         }
-                      ],
-                      "total_results": 1,
-                      "total_pages": 1
-                    }
-                    """)));
+                        """)));
 
     var parserResult = VideoFileParserResult.builder().title("Inception").year("2010").build();
 
@@ -180,24 +178,24 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                    {
-                      "page": 1,
-                      "results": [
                         {
-                          "id": 122906,
-                          "title": "About Time",
-                          "release_date": "2013-09-04",
-                          "adult": false,
-                          "popularity": 50.0,
-                          "vote_count": 5000,
-                          "vote_average": 7.8,
-                          "video": false
+                          "page": 1,
+                          "results": [
+                            {
+                              "id": 122906,
+                              "title": "About Time",
+                              "release_date": "2013-09-04",
+                              "adult": false,
+                              "popularity": 50.0,
+                              "vote_count": 5000,
+                              "vote_average": 7.8,
+                              "video": false
+                            }
+                          ],
+                          "total_results": 1,
+                          "total_pages": 1
                         }
-                      ],
-                      "total_results": 1,
-                      "total_pages": 1
-                    }
-                    """)));
+                        """)));
 
     var parserResult = VideoFileParserResult.builder().title("About Time").year("").build();
 
@@ -219,74 +217,74 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                    {
-                      "id": 27205,
-                      "title": "Inception",
-                      "adult": false,
-                      "overview": "A thief who steals corporate secrets through dream-sharing technology.",
-                      "tagline": "Your mind is the scene of the crime.",
-                      "release_date": "2010-07-16",
-                      "runtime": 148,
-                      "budget": 160000000,
-                      "revenue": 836800000,
-                      "popularity": 85.0,
-                      "vote_average": 8.4,
-                      "vote_count": 30000,
-                      "video": false,
-                      "status": "Released",
-                      "imdb_id": "tt1375666",
-                      "credits": {
-                        "id": 27205,
-                        "cast": [
-                          {
-                            "id": 6193,
-                            "name": "Leonardo DiCaprio",
-                            "character": "Cobb",
-                            "order": 0,
-                            "cast_id": 1,
-                            "credit_id": "52fe4534c3a36847f80a7cd1",
-                            "adult": false,
-                            "gender": 2,
-                            "popularity": 50.0
-                          }
-                        ],
-                        "crew": [
-                          {
-                            "id": 525,
-                            "name": "Christopher Nolan",
-                            "job": "Director",
-                            "department": "Directing",
-                            "credit_id": "52fe4534c3a36847f80a7ce5",
-                            "adult": false,
-                            "gender": 2,
-                            "popularity": 30.0
-                          }
-                        ]
-                      },
-                      "release_dates": {
-                        "results": [
-                          {
-                            "iso_3166_1": "US",
-                            "release_dates": [
+                        {
+                          "id": 27205,
+                          "title": "Inception",
+                          "adult": false,
+                          "overview": "A thief who steals corporate secrets through dream-sharing technology.",
+                          "tagline": "Your mind is the scene of the crime.",
+                          "release_date": "2010-07-16",
+                          "runtime": 148,
+                          "budget": 160000000,
+                          "revenue": 836800000,
+                          "popularity": 85.0,
+                          "vote_average": 8.4,
+                          "vote_count": 30000,
+                          "video": false,
+                          "status": "Released",
+                          "imdb_id": "tt1375666",
+                          "credits": {
+                            "id": 27205,
+                            "cast": [
                               {
-                                "certification": "PG-13",
-                                "release_date": "2010-07-16T00:00:00.000Z",
-                                "type": 3,
-                                "note": ""
+                                "id": 6193,
+                                "name": "Leonardo DiCaprio",
+                                "character": "Cobb",
+                                "order": 0,
+                                "cast_id": 1,
+                                "credit_id": "52fe4534c3a36847f80a7cd1",
+                                "adult": false,
+                                "gender": 2,
+                                "popularity": 50.0
+                              }
+                            ],
+                            "crew": [
+                              {
+                                "id": 525,
+                                "name": "Christopher Nolan",
+                                "job": "Director",
+                                "department": "Directing",
+                                "credit_id": "52fe4534c3a36847f80a7ce5",
+                                "adult": false,
+                                "gender": 2,
+                                "popularity": 30.0
                               }
                             ]
-                          }
-                        ]
-                      },
-                      "production_companies": [
-                        {
-                          "id": 923,
-                          "name": "Legendary Entertainment",
-                          "origin_country": "US"
+                          },
+                          "release_dates": {
+                            "results": [
+                              {
+                                "iso_3166_1": "US",
+                                "release_dates": [
+                                  {
+                                    "certification": "PG-13",
+                                    "release_date": "2010-07-16T00:00:00.000Z",
+                                    "type": 3,
+                                    "note": ""
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          "production_companies": [
+                            {
+                              "id": 923,
+                              "name": "Legendary Entertainment",
+                              "origin_country": "US"
+                            }
+                          ]
                         }
-                      ]
-                    }
-                    """)));
+                        """)));
 
     var movie = service.getMovieMetadata("27205");
 
@@ -326,33 +324,33 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                    {
-                      "id": 27205,
-                      "cast": [
                         {
-                          "id": 6193,
-                          "name": "Leonardo DiCaprio",
-                          "order": 0,
-                          "cast_id": 1,
-                          "credit_id": "52fe4534c3a36847f80a7cd1",
-                          "adult": false,
-                          "gender": 2,
-                          "popularity": 50.0
-                        },
-                        {
-                          "id": 2524,
-                          "name": "Tom Hardy",
-                          "order": 2,
-                          "cast_id": 5,
-                          "credit_id": "52fe4534c3a36847f80a7cdb",
-                          "adult": false,
-                          "gender": 2,
-                          "popularity": 40.0
+                          "id": 27205,
+                          "cast": [
+                            {
+                              "id": 6193,
+                              "name": "Leonardo DiCaprio",
+                              "order": 0,
+                              "cast_id": 1,
+                              "credit_id": "52fe4534c3a36847f80a7cd1",
+                              "adult": false,
+                              "gender": 2,
+                              "popularity": 50.0
+                            },
+                            {
+                              "id": 2524,
+                              "name": "Tom Hardy",
+                              "order": 2,
+                              "cast_id": 5,
+                              "credit_id": "52fe4534c3a36847f80a7cdb",
+                              "adult": false,
+                              "gender": 2,
+                              "popularity": 40.0
+                            }
+                          ],
+                          "crew": []
                         }
-                      ],
-                      "crew": []
-                    }
-                    """)));
+                        """)));
 
     var credits = service.getMovieCreditsMetadata("27205");
 
@@ -373,23 +371,23 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                    {
-                      "id": 120,
-                      "title": "The Lord of the Rings: The Fellowship of the Ring",
-                      "adult": false,
-                      "release_date": "2001-12-18",
-                      "popularity": 90.0,
-                      "vote_count": 20000,
-                      "vote_average": 8.4,
-                      "video": false,
-                      "belongs_to_collection": {
-                        "id": 119,
-                        "name": "The Lord of the Rings Collection",
-                        "poster_path": "/poster.jpg",
-                        "backdrop_path": "/backdrop.jpg"
-                      }
-                    }
-                    """)));
+                        {
+                          "id": 120,
+                          "title": "The Lord of the Rings: The Fellowship of the Ring",
+                          "adult": false,
+                          "release_date": "2001-12-18",
+                          "popularity": 90.0,
+                          "vote_count": 20000,
+                          "vote_average": 8.4,
+                          "video": false,
+                          "belongs_to_collection": {
+                            "id": 119,
+                            "name": "The Lord of the Rings Collection",
+                            "poster_path": "/poster.jpg",
+                            "backdrop_path": "/backdrop.jpg"
+                          }
+                        }
+                        """)));
 
     var movie = service.getMovieMetadata("120");
 
@@ -412,12 +410,12 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                    {
-                      "status_message": "Invalid API key: You must be granted a valid key.",
-                      "success": false,
-                      "status_code": 7
-                    }
-                    """)));
+                        {
+                          "status_message": "Invalid API key: You must be granted a valid key.",
+                          "success": false,
+                          "status_code": 7
+                        }
+                        """)));
 
     var parserResult = VideoFileParserResult.builder().title("Anything").build();
 
@@ -441,8 +439,8 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                    {"status_message":"Your request count is over the allowed limit.","status_code":25}
-                    """))
+                        {"status_message":"Your request count is over the allowed limit.","status_code":25}
+                        """))
             .willSetStateTo("Recovered"));
 
     wireMock.stubFor(
@@ -455,23 +453,23 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                    {
-                      "page": 1,
-                      "results": [
                         {
-                          "id": 1,
-                          "title": "Recovered",
-                          "adult": false,
-                          "popularity": 1.0,
-                          "vote_count": 0,
-                          "vote_average": 0,
-                          "video": false
+                          "page": 1,
+                          "results": [
+                            {
+                              "id": 1,
+                              "title": "Recovered",
+                              "adult": false,
+                              "popularity": 1.0,
+                              "vote_count": 0,
+                              "vote_average": 0,
+                              "video": false
+                            }
+                          ],
+                          "total_results": 1,
+                          "total_pages": 1
                         }
-                      ],
-                      "total_results": 1,
-                      "total_pages": 1
-                    }
-                    """)));
+                        """)));
 
     var parserResult = VideoFileParserResult.builder().title("Test").build();
 
@@ -493,8 +491,8 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                    {"status_message":"Your request count is over the allowed limit.","status_code":25}
-                    """)));
+                        {"status_message":"Your request count is over the allowed limit.","status_code":25}
+                        """)));
 
     var parserResult = VideoFileParserResult.builder().title("Test").build();
 
@@ -748,8 +746,8 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                    {"status_message":"Your request count is over the allowed limit.","status_code":25}
-                    """))
+                        {"status_message":"Your request count is over the allowed limit.","status_code":25}
+                        """))
             .willSetStateTo("Recovered"));
 
     wireMock.stubFor(
@@ -890,10 +888,9 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
     try {
       var hostImageService = hostImageService(host);
 
-      assertThatThrownBy(
-              () ->
-                  BoundedTask.runWithin(
-                      Duration.ofSeconds(30), () -> hostImageService.downloadImage("/endless.jpg")))
+      assertThatThrownBy(() ->
+              BoundedTask.runWithin(
+                  Duration.ofSeconds(30), () -> hostImageService.downloadImage("/endless.jpg")))
           .isInstanceOfSatisfying(
               ImageDownloadException.class,
               failure -> assertThat(failure.getStatusCode()).isEqualTo(200));
@@ -1004,23 +1001,23 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Cache-Control", "public, max-age=300")
                     .withBody(
                         """
-                    {
-                      "page": 1,
-                      "results": [
                         {
-                          "id": 1,
-                          "title": "Cache Test",
-                          "adult": false,
-                          "popularity": 1.0,
-                          "vote_count": 0,
-                          "vote_average": 0,
-                          "video": false
+                          "page": 1,
+                          "results": [
+                            {
+                              "id": 1,
+                              "title": "Cache Test",
+                              "adult": false,
+                              "popularity": 1.0,
+                              "vote_count": 0,
+                              "vote_average": 0,
+                              "video": false
+                            }
+                          ],
+                          "total_results": 1,
+                          "total_pages": 1
                         }
-                      ],
-                      "total_results": 1,
-                      "total_pages": 1
-                    }
-                    """)));
+                        """)));
 
     service.searchForMovie(VideoFileParserResult.builder().title("Cache Test").build());
 
@@ -1113,23 +1110,23 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                    {
-                      "page": 1,
-                      "results": [
                         {
-                          "id": 1,
-                          "title": "Recovered After Four",
-                          "adult": false,
-                          "popularity": 1.0,
-                          "vote_count": 0,
-                          "vote_average": 0,
-                          "video": false
+                          "page": 1,
+                          "results": [
+                            {
+                              "id": 1,
+                              "title": "Recovered After Four",
+                              "adult": false,
+                              "popularity": 1.0,
+                              "vote_count": 0,
+                              "vote_average": 0,
+                              "video": false
+                            }
+                          ],
+                          "total_results": 1,
+                          "total_pages": 1
                         }
-                      ],
-                      "total_results": 1,
-                      "total_pages": 1
-                    }
-                    """)));
+                        """)));
 
     var parserResult = VideoFileParserResult.builder().title("Test").build();
 
@@ -1231,35 +1228,33 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withFixedDelay(100)
                     .withBody(
                         """
-                    {
-                      "page": 1,
-                      "results": [
                         {
-                          "id": 1,
-                          "title": "Test",
-                          "adult": false,
-                          "popularity": 1.0,
-                          "vote_count": 0,
-                          "vote_average": 0,
-                          "video": false
+                          "page": 1,
+                          "results": [
+                            {
+                              "id": 1,
+                              "title": "Test",
+                              "adult": false,
+                              "popularity": 1.0,
+                              "vote_count": 0,
+                              "vote_average": 0,
+                              "video": false
+                            }
+                          ],
+                          "total_results": 1,
+                          "total_pages": 1
                         }
-                      ],
-                      "total_results": 1,
-                      "total_pages": 1
-                    }
-                    """)));
+                        """)));
 
     var futures = new ArrayList<Future<TmdbSearchResults>>();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       for (int i = 0; i < 20; i++) {
         futures.add(
-            executor.submit(
-                () -> {
-                  var parserResult =
-                      VideoFileParserResult.builder().title("Test").year("2020").build();
-                  return service.searchForMovie(parserResult);
-                }));
+            executor.submit(() -> {
+              var parserResult = VideoFileParserResult.builder().title("Test").year("2020").build();
+              return service.searchForMovie(parserResult);
+            }));
       }
     }
 
@@ -1280,13 +1275,13 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
                     .withFixedDelay(3000)
                     .withBody(
                         """
-                    {
-                      "page": 1,
-                      "results": [],
-                      "total_results": 0,
-                      "total_pages": 0
-                    }
-                    """)));
+                        {
+                          "page": 1,
+                          "results": [],
+                          "total_results": 0,
+                          "total_pages": 0
+                        }
+                        """)));
 
     assertThatThrownBy(
             () -> service.searchForMovie(VideoFileParserResult.builder().title("Slow").build()))

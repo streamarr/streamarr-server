@@ -100,10 +100,9 @@ class RemoteFormatFailureIT {
       assertThat(worker.jobs).hasSize(1);
       await()
           .atMost(5, TimeUnit.SECONDS)
-          .untilAsserted(
-              () ->
-                  assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
-                      .containsExactly(eventFor(job)));
+          .untilAsserted(() ->
+              assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
+                  .containsExactly(eventFor(job)));
     }
   }
 
@@ -274,10 +273,9 @@ class RemoteFormatFailureIT {
       rig.awaitStopped();
       await()
           .atMost(5, TimeUnit.SECONDS)
-          .untilAsserted(
-              () ->
-                  assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
-                      .containsExactly(eventFor(newJob)));
+          .untilAsserted(() ->
+              assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
+                  .containsExactly(eventFor(newJob)));
     }
   }
 
@@ -822,12 +820,9 @@ class RemoteFormatFailureIT {
               .build());
       await()
           .atMost(5, TimeUnit.SECONDS)
-          .until(
-              () ->
-                  sessions
-                          .probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION)
-                          .backgroundProbeCapacity()
-                      == changed);
+          .until(() ->
+              sessions.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION).backgroundProbeCapacity()
+                  == changed);
     }
 
     @Override

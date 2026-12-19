@@ -54,17 +54,16 @@ public record PlannedEncodeSession(CompatibleBase sourceBase, int sourceBitDepth
             .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(0));
 
     return rig.requestSession(request)
-        .map(
-            session -> {
-              var started = workers.getStartedRequests();
-              assertThat(started).hasSize(1);
-              var decision = started.getFirst().transcodeDecision();
-              assertThat(decision.plannedVideoOutput())
-                  .isEqualTo(session.getTranscodeDecision().plannedVideoOutput());
-              assertThat(decision.burnedInSubtitle())
-                  .isEqualTo(session.getTranscodeDecision().burnedInSubtitle());
-              return started.getFirst();
-            });
+        .map(session -> {
+          var started = workers.getStartedRequests();
+          assertThat(started).hasSize(1);
+          var decision = started.getFirst().transcodeDecision();
+          assertThat(decision.plannedVideoOutput())
+              .isEqualTo(session.getTranscodeDecision().plannedVideoOutput());
+          assertThat(decision.burnedInSubtitle())
+              .isEqualTo(session.getTranscodeDecision().burnedInSubtitle());
+          return started.getFirst();
+        });
   }
 
   private MediaProbe.MediaProbeBuilder source() {

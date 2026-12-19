@@ -639,33 +639,29 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       try {
         var removal =
-            executor.submit(
-                () ->
-                    postGraphQl(removeLibraryMutation(library.getId()), adminToken)
-                        .andExpect(status().isOk())
-                        .andExpect(jsonPath("$.errors").doesNotExist())
-                        .andExpect(
-                            jsonPath("$.data.removeLibrary.removedLibraryId")
-                                .value(library.getId().toString())));
+            executor.submit(() ->
+                postGraphQl(removeLibraryMutation(library.getId()), adminToken)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors").doesNotExist())
+                    .andExpect(
+                        jsonPath("$.data.removeLibrary.removedLibraryId")
+                            .value(library.getId().toString())));
         assertThat(removalGate.reached().await(BOUND_SECONDS, TimeUnit.SECONDS)).isTrue();
 
         var revocationTransactionStarted = new CountDownLatch(1);
         var revocationBackendPid = new AtomicInteger();
         var revocation =
-            executor.submit(
-                () -> {
-                  demoteToUser(
-                      identity, revocationTransactionStarted, revocationBackendPid, lockProbe);
-                  return null;
-                });
+            executor.submit(() -> {
+              demoteToUser(identity, revocationTransactionStarted, revocationBackendPid, lockProbe);
+              return null;
+            });
         assertThat(revocationTransactionStarted.await(BOUND_SECONDS, TimeUnit.SECONDS)).isTrue();
 
         await()
             .atMost(Duration.ofSeconds(BOUND_SECONDS))
-            .untilAsserted(
-                () ->
-                    assertThat(lockProbe.isUserAccountUpdateWaiting(revocationBackendPid.get()))
-                        .isTrue());
+            .untilAsserted(() ->
+                assertThat(lockProbe.isUserAccountUpdateWaiting(revocationBackendPid.get()))
+                    .isTrue());
 
         blockingLibraryRemovalListener.release();
         removal.get(BOUND_SECONDS, TimeUnit.SECONDS);
@@ -767,14 +763,13 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
       CountDownLatch transactionStarted,
       AtomicInteger backendPid,
       PostgresLockProbe lockProbe) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var account = userAccountRepository.findById(identity.account().getId()).orElseThrow();
-          backendPid.set(lockProbe.currentBackendPid());
-          transactionStarted.countDown();
-          account.setServerAdmin(false);
-          userAccountRepository.saveAndFlush(account);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var account = userAccountRepository.findById(identity.account().getId()).orElseThrow();
+      backendPid.set(lockProbe.currentBackendPid());
+      transactionStarted.countDown();
+      account.setServerAdmin(false);
+      userAccountRepository.saveAndFlush(account);
+    });
   }
 
   private void promoteToAdmin(AuthTestSupport.TestIdentity identity) {

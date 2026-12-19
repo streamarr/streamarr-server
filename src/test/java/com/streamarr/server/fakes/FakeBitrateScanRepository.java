@@ -88,10 +88,9 @@ public class FakeBitrateScanRepository implements BitrateScanRepository {
     if (needed == null
         || !sameOutcome(publication.key(), needed.key())
         || chunks(id).stream()
-            .anyMatch(
-                stored ->
-                    stored.chunk().firstKeyframeInterval()
-                        == publication.chunk().firstKeyframeInterval())) {
+            .anyMatch(stored ->
+                stored.chunk().firstKeyframeInterval()
+                    == publication.chunk().firstKeyframeInterval())) {
       return false;
     }
 

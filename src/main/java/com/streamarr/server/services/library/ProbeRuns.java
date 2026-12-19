@@ -67,11 +67,10 @@ public class ProbeRuns {
     var progressReports = new ProgressReportInterval(PROGRESS_REPORT_INTERVAL, clock.instant());
     while (true) {
       finishedProbes(pending)
-          .forEach(
-              (mediaFileId, result) -> {
-                pending.remove(mediaFileId);
-                counts.merge(result, 1, Integer::sum);
-              });
+          .forEach((mediaFileId, result) -> {
+            pending.remove(mediaFileId);
+            counts.merge(result, 1, Integer::sum);
+          });
       scanProbesWaiting.pending(run, pending.size());
       if (pending.isEmpty() || admissionEnd.isReached()) {
         break;
@@ -131,13 +130,12 @@ public class ProbeRuns {
         outcomes.findProbeStates(pending.keySet()).stream()
             .collect(Collectors.toMap(ProbeState::mediaFileId, Function.identity()));
     var finished = new HashMap<UUID, RequestedProbeResult>();
-    pending.forEach(
-        (mediaFileId, probe) -> {
-          var result = resultOf(states.get(mediaFileId), probe);
-          if (result != RequestedProbeResult.PENDING) {
-            finished.put(mediaFileId, result);
-          }
-        });
+    pending.forEach((mediaFileId, probe) -> {
+      var result = resultOf(states.get(mediaFileId), probe);
+      if (result != RequestedProbeResult.PENDING) {
+        finished.put(mediaFileId, result);
+      }
+    });
     return finished;
   }
 

@@ -322,12 +322,11 @@ class SubtitleExtractionInputsReaderTest {
     var inputs = reader.inputsOf(mediaFileId, FILEPATH_URI);
 
     assertThat(inputs)
-        .hasValueSatisfying(
-            read ->
-                assertThat(read.tracks())
-                    .singleElement()
-                    .extracting(SubtitleExtractionTrack::rightToLeft)
-                    .isEqualTo(rightToLeft));
+        .hasValueSatisfying(read ->
+            assertThat(read.tracks())
+                .singleElement()
+                .extracting(SubtitleExtractionTrack::rightToLeft)
+                .isEqualTo(rightToLeft));
   }
 
   @ParameterizedTest(name = "{0} is right to left: {1}")
@@ -347,12 +346,11 @@ class SubtitleExtractionInputsReaderTest {
     var inputs = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile));
 
     assertThat(inputs)
-        .hasValueSatisfying(
-            read ->
-                assertThat(read.tracks())
-                    .singleElement()
-                    .extracting(SubtitleExtractionTrack::rightToLeft)
-                    .isEqualTo(rightToLeft));
+        .hasValueSatisfying(read ->
+            assertThat(read.tracks())
+                .singleElement()
+                .extracting(SubtitleExtractionTrack::rightToLeft)
+                .isEqualTo(rightToLeft));
   }
 
   @Test

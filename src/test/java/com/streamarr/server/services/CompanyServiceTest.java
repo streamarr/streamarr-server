@@ -163,13 +163,12 @@ class CompanyServiceTest {
     var requests = artwork.requests().requests();
     assertThat(requests)
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.artwork().targetId()).isEqualTo(existing.getId());
-              assertThat(request.artwork().targetType()).isEqualTo(ImageEntityType.COMPANY);
-              assertThat(request.artwork().sources()).containsExactly(expectedImageSource);
-              assertThat(request.refreshMode()).isEqualTo(ImageRefreshMode.PRESERVE);
-            });
+        .satisfies(request -> {
+          assertThat(request.artwork().targetId()).isEqualTo(existing.getId());
+          assertThat(request.artwork().targetType()).isEqualTo(ImageEntityType.COMPANY);
+          assertThat(request.artwork().sources()).containsExactly(expectedImageSource);
+          assertThat(request.refreshMode()).isEqualTo(ImageRefreshMode.PRESERVE);
+        });
   }
 
   @Test
@@ -208,10 +207,9 @@ class CompanyServiceTest {
 
     var emptyImageSources = Map.<String, List<ImageSource>>of();
 
-    assertThatThrownBy(
-            () ->
-                companyService.getOrCreateCompanies(
-                    companies, emptyImageSources, ImageRefreshMode.PRESERVE))
+    assertThatThrownBy(() ->
+            companyService.getOrCreateCompanies(
+                companies, emptyImageSources, ImageRefreshMode.PRESERVE))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -236,10 +234,8 @@ class CompanyServiceTest {
     var companies = Set.of(company);
 
     Map<String, List<ImageSource>> emptyImageSources = Map.of();
-    assertThatThrownBy(
-            () ->
-                service.getOrCreateCompanies(
-                    companies, emptyImageSources, ImageRefreshMode.PRESERVE))
+    assertThatThrownBy(() ->
+            service.getOrCreateCompanies(companies, emptyImageSources, ImageRefreshMode.PRESERVE))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("not found after upsert");
   }

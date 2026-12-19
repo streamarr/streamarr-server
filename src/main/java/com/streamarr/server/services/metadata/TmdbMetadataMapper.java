@@ -84,24 +84,19 @@ public final class TmdbMetadataMapper {
 
   public static List<Person> mapCast(List<TmdbCredit> castList) {
     return castList.stream()
-        .map(
-            credit ->
-                Person.builder()
-                    .sourceId(String.valueOf(credit.getId()))
-                    .name(credit.getName())
-                    .build())
+        .map(credit ->
+            Person.builder()
+                .sourceId(String.valueOf(credit.getId()))
+                .name(credit.getName())
+                .build())
         .collect(Collectors.toList());
   }
 
   public static List<Person> mapDirectors(List<TmdbCredit> crewList) {
     return crewList.stream()
         .filter(crew -> "Director".equals(crew.getJob()))
-        .map(
-            crew ->
-                Person.builder()
-                    .sourceId(String.valueOf(crew.getId()))
-                    .name(crew.getName())
-                    .build())
+        .map(crew ->
+            Person.builder().sourceId(String.valueOf(crew.getId())).name(crew.getName()).build())
         .collect(Collectors.toList());
   }
 

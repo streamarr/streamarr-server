@@ -284,17 +284,16 @@ class AccountInvitationServiceTest {
 
     assertThat(credentialAttempts.attempts())
         .hasSize(2)
-        .allSatisfy(
-            attempt -> {
-              assertThat(attempt.metadata())
-                  .isEqualTo(
-                      CredentialAttemptMetadata.builder()
-                          .kind(CredentialKind.ACCOUNT_INVITATION_CODE)
-                          .credentialId(invitationId)
-                          .ipAddress("192.0.2.25")
-                          .build());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
-            });
+        .allSatisfy(attempt -> {
+          assertThat(attempt.metadata())
+              .isEqualTo(
+                  CredentialAttemptMetadata.builder()
+                      .kind(CredentialKind.ACCOUNT_INVITATION_CODE)
+                      .credentialId(invitationId)
+                      .ipAddress("192.0.2.25")
+                      .build());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
+        });
   }
 
   @Test
@@ -305,16 +304,15 @@ class AccountInvitationServiceTest {
 
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata())
-                  .isEqualTo(
-                      CredentialAttemptMetadata.builder()
-                          .kind(CredentialKind.ACCOUNT_INVITATION_CODE)
-                          .ipAddress("192.0.2.25")
-                          .build());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata())
+              .isEqualTo(
+                  CredentialAttemptMetadata.builder()
+                      .kind(CredentialKind.ACCOUNT_INVITATION_CODE)
+                      .ipAddress("192.0.2.25")
+                      .build());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
+        });
   }
 
   private AccountInvitationService serviceUsing(FakeUserAccountRepository accountRepository) {
@@ -377,15 +375,12 @@ class AccountInvitationServiceTest {
     service.accept(acceptCommand(fixture.code()));
 
     assertThat(fixture.visitIds())
-        .allSatisfy(
-            visitId ->
-                assertThat(shares.findById(visitId).orElseThrow().getStatus())
-                    .isEqualTo(ProfileShareStatus.ENDED));
+        .allSatisfy(visitId ->
+            assertThat(shares.findById(visitId).orElseThrow().getStatus())
+                .isEqualTo(ProfileShareStatus.ENDED));
     assertThat(fixture.visitingSessionIds())
-        .allSatisfy(
-            sessionId ->
-                assertThat(sessions.findById(sessionId).orElseThrow().getSelectedProfileId())
-                    .isNull());
+        .allSatisfy(sessionId ->
+            assertThat(sessions.findById(sessionId).orElseThrow().getSelectedProfileId()).isNull());
     assertThat(sessions.findById(fixture.homeSessionId()).orElseThrow().getSelectedProfileId())
         .isEqualTo(fixture.profileId());
   }
@@ -398,10 +393,9 @@ class AccountInvitationServiceTest {
     service.accept(acceptCommand(fixture.code()));
 
     assertThat(fixture.pendingOfferIds())
-        .allSatisfy(
-            offerId ->
-                assertThat(shares.findById(offerId).orElseThrow().getStatus())
-                    .isEqualTo(ProfileShareStatus.INVALIDATED));
+        .allSatisfy(offerId ->
+            assertThat(shares.findById(offerId).orElseThrow().getStatus())
+                .isEqualTo(ProfileShareStatus.INVALIDATED));
   }
 
   @Test
@@ -420,11 +414,10 @@ class AccountInvitationServiceTest {
         .extracting(ProfileHouseholdShare::getHouseholdId)
         .containsExactlyInAnyOrderElementsOf(fixture.reofferHouseholdIds());
     assertThat(reoffered)
-        .allSatisfy(
-            share -> {
-              assertThat(share.getOfferedByAccountId()).isEqualTo(accepted.account().getId());
-              assertThat(share.getExpiresAt()).isAfter(NOW);
-            });
+        .allSatisfy(share -> {
+          assertThat(share.getOfferedByAccountId()).isEqualTo(accepted.account().getId());
+          assertThat(share.getExpiresAt()).isAfter(NOW);
+        });
   }
 
   @Test

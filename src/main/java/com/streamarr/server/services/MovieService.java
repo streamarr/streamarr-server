@@ -84,12 +84,11 @@ public class MovieService {
   public boolean tryDeleteMovieById(UUID movieId) {
     return movieRepository
         .findById(movieId)
-        .map(
-            movie -> {
-              deleteMovies(List.of(movie));
-              events.publishEvent(LibraryItemRemovedEvent.of(movie, MediaType.MOVIE));
-              return true;
-            })
+        .map(movie -> {
+          deleteMovies(List.of(movie));
+          events.publishEvent(LibraryItemRemovedEvent.of(movie, MediaType.MOVIE));
+          return true;
+        })
         .orElse(false);
   }
 

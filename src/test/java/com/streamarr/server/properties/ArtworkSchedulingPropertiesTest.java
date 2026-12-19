@@ -41,14 +41,13 @@ class ArtworkSchedulingPropertiesTest {
   void shouldUseTheEnvironmentsThreadCapsWhenThePackagedConfigurationReadsThem() {
     PACKAGED_CONFIGURATION
         .withPropertyValues("ARTWORK_PRIMARY_THREADS=8", "ARTWORK_BACKGROUND_THREADS=2")
-        .run(
-            context ->
-                assertThat(context.getBean(ArtworkSchedulingProperties.class))
-                    .isEqualTo(
-                        ArtworkSchedulingProperties.builder()
-                            .primaryThreads(8)
-                            .backgroundThreads(2)
-                            .build()));
+        .run(context ->
+            assertThat(context.getBean(ArtworkSchedulingProperties.class))
+                .isEqualTo(
+                    ArtworkSchedulingProperties.builder()
+                        .primaryThreads(8)
+                        .backgroundThreads(2)
+                        .build()));
   }
 
   @Test

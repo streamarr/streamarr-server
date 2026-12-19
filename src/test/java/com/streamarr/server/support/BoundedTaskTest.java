@@ -44,10 +44,9 @@ class BoundedTaskTest {
     var failure = new IllegalStateException("scan failed");
 
     try (var task =
-        BoundedTask.start(
-            () -> {
-              throw failure;
-            })) {
+        BoundedTask.start(() -> {
+          throw failure;
+        })) {
       assertThatThrownBy(() -> task.await(LONG_BOUND)).isSameAs(failure);
     }
   }
@@ -162,16 +161,15 @@ class BoundedTaskTest {
     var lock = new ReentrantLock();
     var condition = lock.newCondition();
     try (var task =
-        BoundedTask.start(
-            () -> {
-              lock.lockInterruptibly();
-              try {
-                condition.await();
-                return null;
-              } finally {
-                lock.unlock();
-              }
-            })) {
+        BoundedTask.start(() -> {
+          lock.lockInterruptibly();
+          try {
+            condition.await();
+            return null;
+          } finally {
+            lock.unlock();
+          }
+        })) {
       await()
           .pollInSameThread()
           .atMost(LONG_BOUND)

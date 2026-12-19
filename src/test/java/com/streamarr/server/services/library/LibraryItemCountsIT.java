@@ -121,12 +121,11 @@ class LibraryItemCountsIT extends AbstractIntegrationTest {
   void shouldLeaveTheCountsUnchangedWhenTheSaveOfAMovieRollsBack() {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
 
-    transactions.executeWithoutResult(
-        status -> {
-          movies.saveAndFlush(
-              Movie.builder().title("Alpha").titleSort("Alpha").library(library).build());
-          status.setRollbackOnly();
-        });
+    transactions.executeWithoutResult(status -> {
+      movies.saveAndFlush(
+          Movie.builder().title("Alpha").titleSort("Alpha").library(library).build());
+      status.setRollbackOnly();
+    });
 
     assertThat(lettersOf(library)).isEmpty();
   }

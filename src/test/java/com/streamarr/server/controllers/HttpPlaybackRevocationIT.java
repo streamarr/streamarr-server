@@ -207,20 +207,17 @@ class HttpPlaybackRevocationIT extends AbstractIntegrationTest {
   }
 
   private ProfileHouseholdShare createManagedProfileShare() {
-    return transactionTemplate.execute(
-        _ -> {
-          var managed =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(host.household().getId())
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(host.account().getId())
-                  .profileId(managed.getId())
-                  .build());
-          return share(managed.getId(), host.household().getId());
-        });
+    return transactionTemplate.execute(_ -> {
+      var managed =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder().householdId(host.household().getId()).build());
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(host.account().getId())
+              .profileId(managed.getId())
+              .build());
+      return share(managed.getId(), host.household().getId());
+    });
   }
 
   private ProfileHouseholdShare share(UUID profileId, UUID householdId) {

@@ -20,25 +20,23 @@ public class MediaFileFieldResolver {
   @DgsData(parentType = "MediaFile", field = "chapters")
   public CompletableFuture<List<ChapterDto>> chapters(DataFetchingEnvironment dfe) {
     return loadChapters(dfe)
-        .thenApply(
-            chapters ->
-                switch (chapters) {
-                  case ChapterKnowledge.Known(var known) ->
-                      known.stream().map(ChapterDto::from).toList();
-                  case ChapterKnowledge.Omitted _, ChapterKnowledge.NotReported _ -> List.of();
-                });
+        .thenApply(chapters ->
+            switch (chapters) {
+              case ChapterKnowledge.Known(var known) ->
+                  known.stream().map(ChapterDto::from).toList();
+              case ChapterKnowledge.Omitted _, ChapterKnowledge.NotReported _ -> List.of();
+            });
   }
 
   @DgsData(parentType = "MediaFile", field = "chapterStatus")
   public CompletableFuture<ChapterStatus> chapterStatus(DataFetchingEnvironment dfe) {
     return loadChapters(dfe)
-        .thenApply(
-            chapters ->
-                switch (chapters) {
-                  case ChapterKnowledge.Known _ -> ChapterStatus.KNOWN;
-                  case ChapterKnowledge.Omitted _ -> ChapterStatus.OMITTED;
-                  case ChapterKnowledge.NotReported _ -> ChapterStatus.UNKNOWN;
-                });
+        .thenApply(chapters ->
+            switch (chapters) {
+              case ChapterKnowledge.Known _ -> ChapterStatus.KNOWN;
+              case ChapterKnowledge.Omitted _ -> ChapterStatus.OMITTED;
+              case ChapterKnowledge.NotReported _ -> ChapterStatus.UNKNOWN;
+            });
   }
 
   private CompletableFuture<ChapterKnowledge> loadChapters(DataFetchingEnvironment dfe) {

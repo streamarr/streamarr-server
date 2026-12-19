@@ -75,28 +75,25 @@ class TransactionalLibraryMutationIT extends AbstractIntegrationTest {
 
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var add =
-          executor.submit(
-              () ->
-                  libraryMutationTransaction.execute(
-                      identity,
-                      new Intent.AddLibrary(),
-                      () -> saveLibraryAndHoldTransaction(mutationReached, releaseMutation)));
+          executor.submit(() ->
+              libraryMutationTransaction.execute(
+                  identity,
+                  new Intent.AddLibrary(),
+                  () -> saveLibraryAndHoldTransaction(mutationReached, releaseMutation)));
       assertThat(mutationReached.await(10, TimeUnit.SECONDS)).isTrue();
 
       var revocation =
-          executor.submit(
-              () -> {
-                demoteToUser(revocationTransactionStarted, revocationBackendPid, lockProbe);
-                return null;
-              });
+          executor.submit(() -> {
+            demoteToUser(revocationTransactionStarted, revocationBackendPid, lockProbe);
+            return null;
+          });
       assertThat(revocationTransactionStarted.await(10, TimeUnit.SECONDS)).isTrue();
 
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(lockProbe.isUserAccountUpdateWaiting(revocationBackendPid.get()))
-                      .isTrue());
+          .untilAsserted(() ->
+              assertThat(lockProbe.isUserAccountUpdateWaiting(revocationBackendPid.get()))
+                  .isTrue());
 
       releaseMutation.countDown();
       assertThat(add.get(10, TimeUnit.SECONDS).getId()).isEqualTo(libraryId.get());
@@ -122,15 +119,13 @@ class TransactionalLibraryMutationIT extends AbstractIntegrationTest {
 
   private void demoteToUser(
       CountDownLatch transactionStarted, AtomicInteger backendPid, PostgresLockProbe lockProbe) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var account =
-              userAccountRepository.findById(testIdentity.account().getId()).orElseThrow();
-          backendPid.set(lockProbe.currentBackendPid());
-          transactionStarted.countDown();
-          account.setServerAdmin(false);
-          userAccountRepository.saveAndFlush(account);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var account = userAccountRepository.findById(testIdentity.account().getId()).orElseThrow();
+      backendPid.set(lockProbe.currentBackendPid());
+      transactionStarted.countDown();
+      account.setServerAdmin(false);
+      userAccountRepository.saveAndFlush(account);
+    });
   }
 
   private static AuthenticatedIdentity authenticatedIdentity(

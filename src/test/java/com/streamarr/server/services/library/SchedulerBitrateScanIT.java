@@ -258,14 +258,13 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
             tuple(4_096, true, Optional.of(keyframe(4_096))), tuple(4, false, Optional.empty()));
     assertThat(chunks.getFirst().measuredStreamIndexes()).containsExactly(VIDEO, AUDIO);
     assertThat(outcomes.findStreamMeasurements(request.mediaFileId()))
-        .hasValueSatisfying(
-            measurements -> {
-              assertThat(measurements.source()).isEqualTo(StreamMeasurementSource.BITRATE_SCAN);
-              assertThat(measurements.streams())
-                  .containsExactly(
-                      expectedStream(VIDEO, VIDEO_BYTES_PER_INTERVAL),
-                      expectedStream(AUDIO, AUDIO_BYTES_PER_INTERVAL));
-            });
+        .hasValueSatisfying(measurements -> {
+          assertThat(measurements.source()).isEqualTo(StreamMeasurementSource.BITRATE_SCAN);
+          assertThat(measurements.streams())
+              .containsExactly(
+                  expectedStream(VIDEO, VIDEO_BYTES_PER_INTERVAL),
+                  expectedStream(AUDIO, AUDIO_BYTES_PER_INTERVAL));
+        });
     assertThat(storedChunks(request)).as("The published measurement replaces its chunks").isZero();
     assertThat(scheduledScanPriorities()).isEmpty();
     assertThat(
@@ -434,11 +433,10 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
 
     assertThat(chunks)
         .singleElement()
-        .satisfies(
-            chunk -> {
-              assertThat(chunk.keyframes().getFirst()).isEqualTo(keyframe(4_096));
-              assertThat(chunk.firstChunk()).isFalse();
-            });
+        .satisfies(chunk -> {
+          assertThat(chunk.keyframes().getFirst()).isEqualTo(keyframe(4_096));
+          assertThat(chunk.firstChunk()).isFalse();
+        });
     assertThat(outcomes.findStreamMeasurements(request.mediaFileId())).isPresent();
   }
 
@@ -513,11 +511,9 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
         .extracting(chunk -> chunk.keyframes().size())
         .containsExactly(4_096, 4_096, 3);
     assertThat(outcomes.findStreamMeasurements(request.mediaFileId()))
-        .hasValueSatisfying(
-            measurements ->
-                assertThat(
-                        measurements.streams().getFirst().keyframeIntervalBytes().intervalCount())
-                    .isEqualTo(KEYFRAME_COUNT - 1));
+        .hasValueSatisfying(measurements ->
+            assertThat(measurements.streams().getFirst().keyframeIntervalBytes().intervalCount())
+                .isEqualTo(KEYFRAME_COUNT - 1));
     assertThat(scheduledScanPriorities()).isEmpty();
   }
 
@@ -704,12 +700,11 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
             awaitChunkCompletions(1);
 
             assertThat(outcomes.findStreamMeasurements(request.mediaFileId()))
-                .hasValueSatisfying(
-                    measurements ->
-                        assertThat(measurements.streams())
-                            .containsExactly(
-                                expectedStream(VIDEO, VIDEO_BYTES_PER_INTERVAL),
-                                expectedStream(AUDIO, AUDIO_BYTES_PER_INTERVAL)));
+                .hasValueSatisfying(measurements ->
+                    assertThat(measurements.streams())
+                        .containsExactly(
+                            expectedStream(VIDEO, VIDEO_BYTES_PER_INTERVAL),
+                            expectedStream(AUDIO, AUDIO_BYTES_PER_INTERVAL)));
             assertThat(scheduledScanPriorities()).isEmpty();
             assertThat(storedChunks(request)).isZero();
           }
@@ -862,11 +857,10 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     var order = new CopyOnWriteArrayList<String>();
     var execution =
         keyframePacketScanExecution.toBuilder()
-            .scanner(
-                _ -> {
-                  order.add("keyframe packet scan");
-                  return copyableOutcome(OptionalLong.empty());
-                })
+            .scanner(_ -> {
+              order.add("keyframe packet scan");
+              return copyableOutcome(OptionalLong.empty());
+            })
             .meterRegistry(meterRegistry)
             .build();
 

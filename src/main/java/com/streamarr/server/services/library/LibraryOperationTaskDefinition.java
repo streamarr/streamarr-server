@@ -25,12 +25,10 @@ public final class LibraryOperationTaskDefinition {
       @NonNull LibraryOperationExecution execution, @NonNull Clock clock) {
     return Tasks.custom(NAME, UUID.class)
         .onFailure(failureHandler(clock))
-        .execute(
-            (instance, context) ->
-                completionFor(
-                    execution.execute(
-                        instance.getData(), context.getSchedulerState()::isShuttingDown),
-                    clock));
+        .execute((instance, context) ->
+            completionFor(
+                execution.execute(instance.getData(), context.getSchedulerState()::isShuttingDown),
+                clock));
   }
 
   /** The scheduled task of the library operation. */

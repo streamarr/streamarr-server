@@ -48,55 +48,53 @@ class FfprobeConfigurationTest {
     contextRunner
         .withPropertyValues(
             "streaming.worker-session.probe-report.measured-keyframe-interval-limit=1234")
-        .run(
-            context ->
-                assertThat(context.getBean(BitrateScanner.class).measuredKeyframeIntervalLimit())
-                    .isEqualTo(1_234));
+        .run(context ->
+            assertThat(context.getBean(BitrateScanner.class).measuredKeyframeIntervalLimit())
+                .isEqualTo(1_234));
   }
 
   @Test
   @DisplayName("Should use worker probing when the server starts")
   void shouldUseWorkerProbingWhenTheServerStarts() {
-    contextRunner.run(
-        context -> {
-          assertThat(context)
-              .hasNotFailed()
-              .hasSingleBean(FfprobeService.class)
-              .hasSingleBean(KeyframePacketScanner.class)
-              .hasSingleBean(BitrateScanner.class);
-          var service = context.getBean(FfprobeService.class);
-          assertThat(service).isInstanceOf(RemoteFfprobeService.class);
-          var request =
-              ProbeExecutionRequest.builder()
-                  .sourcePath(Path.of("/media/movie.mkv"))
-                  .attemptId(UUID.randomUUID())
-                  .probeVersion(1)
-                  .priority(ProbePriority.BACKGROUND)
-                  .build();
+    contextRunner.run(context -> {
+      assertThat(context)
+          .hasNotFailed()
+          .hasSingleBean(FfprobeService.class)
+          .hasSingleBean(KeyframePacketScanner.class)
+          .hasSingleBean(BitrateScanner.class);
+      var service = context.getBean(FfprobeService.class);
+      assertThat(service).isInstanceOf(RemoteFfprobeService.class);
+      var request =
+          ProbeExecutionRequest.builder()
+              .sourcePath(Path.of("/media/movie.mkv"))
+              .attemptId(UUID.randomUUID())
+              .probeVersion(1)
+              .priority(ProbePriority.BACKGROUND)
+              .build();
 
-          assertThatThrownBy(() -> service.probe(request))
-              .as("No worker is connected to probe the source")
-              .isInstanceOf(ProbeWorkersBusyException.class);
-          var scanner = context.getBean(KeyframePacketScanner.class);
-          assertThatThrownBy(() -> scanner.scanKeyframePackets(request))
-              .as("No worker is connected to scan the source")
-              .isInstanceOf(ProbeWorkersBusyException.class);
-          var chunk =
-              BitrateScanChunkRequest.builder()
-                  .sourcePath(Path.of("/media/movie.mkv"))
-                  .attemptId(UUID.randomUUID())
-                  .measurementVersion(StreamMeasurements.CURRENT_VERSION)
-                  .measuredStreamIndexes(List.of(0))
-                  .timeBaseNumerator(1)
-                  .timeBaseDenominator(90_000)
-                  .keyframes(List.of(new KeyframePosition(0, 0)))
-                  .end(Optional.empty())
-                  .firstChunk(true)
-                  .build();
-          var bitrateScanner = context.getBean(BitrateScanner.class);
-          assertThatThrownBy(() -> bitrateScanner.scanChunk(chunk))
-              .as("No worker is connected to measure the chunk")
-              .isInstanceOf(ProbeWorkersBusyException.class);
-        });
+      assertThatThrownBy(() -> service.probe(request))
+          .as("No worker is connected to probe the source")
+          .isInstanceOf(ProbeWorkersBusyException.class);
+      var scanner = context.getBean(KeyframePacketScanner.class);
+      assertThatThrownBy(() -> scanner.scanKeyframePackets(request))
+          .as("No worker is connected to scan the source")
+          .isInstanceOf(ProbeWorkersBusyException.class);
+      var chunk =
+          BitrateScanChunkRequest.builder()
+              .sourcePath(Path.of("/media/movie.mkv"))
+              .attemptId(UUID.randomUUID())
+              .measurementVersion(StreamMeasurements.CURRENT_VERSION)
+              .measuredStreamIndexes(List.of(0))
+              .timeBaseNumerator(1)
+              .timeBaseDenominator(90_000)
+              .keyframes(List.of(new KeyframePosition(0, 0)))
+              .end(Optional.empty())
+              .firstChunk(true)
+              .build();
+      var bitrateScanner = context.getBean(BitrateScanner.class);
+      assertThatThrownBy(() -> bitrateScanner.scanChunk(chunk))
+          .as("No worker is connected to measure the chunk")
+          .isInstanceOf(ProbeWorkersBusyException.class);
+    });
   }
 }

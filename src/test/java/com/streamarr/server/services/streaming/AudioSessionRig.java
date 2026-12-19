@@ -254,10 +254,9 @@ final class AudioSessionRig {
                     probe.videoEndTime().orElse(probe.duration()), request.keyframeInterval()))
             .streamEnds(
                 probe.streams().stream()
-                    .flatMap(
-                        stream ->
-                            stream.endTime().stream()
-                                .map(end -> new SourceStreamEnd(stream.index(), end)))
+                    .flatMap(stream ->
+                        stream.endTime().stream()
+                            .map(end -> new SourceStreamEnd(stream.index(), end)))
                     .toList())
             .build());
   }

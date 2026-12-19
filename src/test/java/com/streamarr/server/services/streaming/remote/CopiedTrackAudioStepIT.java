@@ -171,13 +171,11 @@ class CopiedTrackAudioStepIT {
         .hasSize(copied.channels())
         .hasSameSizeAs(copiedAudio.channelLevels());
     IntStream.range(0, copied.channels())
-        .forEach(
-            channel ->
-                assertThat(decodedStep.channelLevels().get(channel))
-                    .as("channel %d's level in dBFS", channel + 1)
-                    .isCloseTo(
-                        copiedAudio.channelLevels().get(channel),
-                        within(CHANNEL_LEVEL_TOLERANCE_DB)));
+        .forEach(channel ->
+            assertThat(decodedStep.channelLevels().get(channel))
+                .as("channel %d's level in dBFS", channel + 1)
+                .isCloseTo(
+                    copiedAudio.channelLevels().get(channel), within(CHANNEL_LEVEL_TOLERANCE_DB)));
   }
 
   static Stream<CopiedTrack> copiesThatKeepTheirLayoutInTheirOwnCodecsStep() {

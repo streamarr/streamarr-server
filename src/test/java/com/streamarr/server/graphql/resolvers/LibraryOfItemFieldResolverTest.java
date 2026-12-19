@@ -75,11 +75,10 @@ class LibraryOfItemFieldResolverTest {
         .containsEntry("orphan", null);
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getPath()).first().isEqualTo("orphan");
-              assertThat(error.getMessage()).contains("Library not found: " + missing.getId());
-            });
+        .satisfies(error -> {
+          assertThat(error.getPath()).first().isEqualTo("orphan");
+          assertThat(error.getMessage()).contains("Library not found: " + missing.getId());
+        });
   }
 
   private static Library libraryNamed(String name) {

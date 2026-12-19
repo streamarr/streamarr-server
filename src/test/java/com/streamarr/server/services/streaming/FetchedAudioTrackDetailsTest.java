@@ -301,12 +301,8 @@ class FetchedAudioTrackDetailsTest {
   @Test
   @DisplayName("Should change nothing when the stream session plays the file directly")
   void shouldChangeNothingWhenTheStreamSessionPlaysTheFileDirectly() {
-    streams.shapeSessions(
-        session ->
-            session
-                .delivery(StreamDelivery.DIRECT_PLAY)
-                .mediaProbe(SOURCE)
-                .transcodeDecision(null));
+    streams.shapeSessions(session ->
+        session.delivery(StreamDelivery.DIRECT_PLAY).mediaProbe(SOURCE).transcodeDecision(null));
     var playback = acceptedPlayback(service.start(command));
     var beforeAnyFetch = audioOf(playback);
     events.clear();

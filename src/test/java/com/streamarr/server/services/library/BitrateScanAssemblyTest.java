@@ -83,9 +83,8 @@ class BitrateScanAssemblyTest {
             chunk(2, audio().packetTimes(Optional.empty()).build()));
 
     assertThat(BitrateScanAssembly.assemble(chunks, 4))
-        .hasValueSatisfying(
-            measurement ->
-                assertThat(measurement.streams().getFirst().measuredDuration()).isZero());
+        .hasValueSatisfying(measurement ->
+            assertThat(measurement.streams().getFirst().measuredDuration()).isZero());
   }
 
   @ParameterizedTest(name = "{0}")

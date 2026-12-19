@@ -44,10 +44,9 @@ public record PlaybackDecisionDto(
     var audio =
         decision
             .audio()
-            .map(
-                track ->
-                    new TrackDeliveryDto<>(
-                        track.delivery().name(), audio(track.source()), audio(track.output())));
+            .map(track ->
+                new TrackDeliveryDto<>(
+                    track.delivery().name(), audio(track.source()), audio(track.output())));
     return PlaybackDecisionDto.builder()
         .formatAttempt(decision.formatAttempt())
         .streamSessionId(decision.streamSessionId().toString())
@@ -58,12 +57,11 @@ public record PlaybackDecisionDto(
         .reasons(decision.reasons().stream().map(Enum::name).toList())
         .videoCapabilityEntryRefusals(
             decision.videoCapabilityEntryRefusals().stream()
-                .map(
-                    refusal ->
-                        new VideoCapabilityEntryRefusalDto(
-                            refusal.delivery().name(),
-                            refusal.entryPosition(),
-                            refusal.reasons().stream().map(Enum::name).toList()))
+                .map(refusal ->
+                    new VideoCapabilityEntryRefusalDto(
+                        refusal.delivery().name(),
+                        refusal.entryPosition(),
+                        refusal.reasons().stream().map(Enum::name).toList()))
                 .toList())
         .build();
   }

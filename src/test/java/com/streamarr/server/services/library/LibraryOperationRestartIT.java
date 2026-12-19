@@ -283,11 +283,10 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
         ArtworkRunWaiter.builder()
             .requests(applicationContext.getBean(ArtworkRequestRepository.class))
             .itemResults(applicationContext.getBean(ItemResultRepository.class))
-            .sleeper(
-                duration -> {
-                  waitingOnArtwork.complete(null);
-                  contextSleeper.sleep(duration);
-                })
+            .sleeper(duration -> {
+              waitingOnArtwork.complete(null);
+              contextSleeper.sleep(duration);
+            })
             .clock(Clock.systemUTC())
             .properties(applicationContext.getBean(ArtworkRunProperties.class))
             .build();
@@ -752,12 +751,11 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
   private void stubTmdbSeriesWithSeasons(int seasonCount) {
     var seasons =
         IntStream.rangeClosed(1, seasonCount)
-            .mapToObj(
-                seasonNumber ->
-                    """
-                    {"id": %d, "season_number": %d, "name": "Season %d", "episode_count": 1}
-                    """
-                        .formatted(seasonNumber, seasonNumber, seasonNumber))
+            .mapToObj(seasonNumber ->
+                """
+                {"id": %d, "season_number": %d, "name": "Season %d", "episode_count": 1}
+                """
+                    .formatted(seasonNumber, seasonNumber, seasonNumber))
             .collect(Collectors.joining(",", "[", "]"));
     wireMock.stubFor(
         get(urlPathEqualTo("/tv/" + SERIES_TMDB_ID))
@@ -794,17 +792,17 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
                 .withHeader("Content-Type", "application/json")
                 .withBody(
                     """
-                        {
-                          "id": %d,
-                          "name": "Season %d",
-                          "season_number": %d,
-                          "overview": "Season overview.",
-                          "air_date": "2010-01-01",
-                          "episodes": [
-                            {"id": %d, "episode_number": 1, "season_number": %d, "name": "Episode 1", "overview": "Episode overview.", "air_date": "2010-01-01", "runtime": 45}
-                          ]
-                        }
-                        """
+                    {
+                      "id": %d,
+                      "name": "Season %d",
+                      "season_number": %d,
+                      "overview": "Season overview.",
+                      "air_date": "2010-01-01",
+                      "episodes": [
+                        {"id": %d, "episode_number": 1, "season_number": %d, "name": "Episode 1", "overview": "Episode overview.", "air_date": "2010-01-01", "runtime": 45}
+                      ]
+                    }
+                    """
                         .formatted(
                             seasonNumber,
                             seasonNumber,

@@ -153,24 +153,21 @@ public final class PlaybackDecisionMessages {
             .setDolbyVision(dolbyVision(range.dolbyVision()))
             .addAllBitstreamRewrites(
                 details.bitstreamRewrites().stream()
-                    .map(
-                        rewrite ->
-                            toProtobuf(rewrite, PlaybackDecisionProto.BitstreamRewrite.class))
+                    .map(rewrite ->
+                        toProtobuf(rewrite, PlaybackDecisionProto.BitstreamRewrite.class))
                     .toList());
     details
         .codecProfile()
-        .ifPresent(
-            profile ->
-                message.setCodecProfile(
-                    toProtobuf(profile, PlaybackDecisionProto.VideoCodecProfile.class)));
+        .ifPresent(profile ->
+            message.setCodecProfile(
+                toProtobuf(profile, PlaybackDecisionProto.VideoCodecProfile.class)));
     details.codecLevel().ifPresent(message::setCodecLevel);
     details.bitDepth().ifPresent(message::setBitDepth);
     details
         .chromaSubsampling()
-        .ifPresent(
-            chroma ->
-                message.setChromaSubsampling(
-                    toProtobuf(chroma, PlaybackDecisionProto.ChromaSubsampling.class)));
+        .ifPresent(chroma ->
+            message.setChromaSubsampling(
+                toProtobuf(chroma, PlaybackDecisionProto.ChromaSubsampling.class)));
     details.masteringDisplay().ifPresent(display -> message.setMasteringDisplay(display(display)));
     details
         .contentLightLevel()
@@ -222,14 +219,11 @@ public final class PlaybackDecisionMessages {
                 toProtobuf(present.observedRpu(), PlaybackDecisionProto.Presence.class));
         present
             .declared()
-            .ifPresent(
-                declared -> {
-                  declared.profile().ifPresent(message::setProfile);
-                  declared.level().ifPresent(message::setLevel);
-                  declared
-                      .baseLayerCompatibilityId()
-                      .ifPresent(message::setBaseLayerCompatibilityId);
-                });
+            .ifPresent(declared -> {
+              declared.profile().ifPresent(message::setProfile);
+              declared.level().ifPresent(message::setLevel);
+              declared.baseLayerCompatibilityId().ifPresent(message::setBaseLayerCompatibilityId);
+            });
         yield message.build();
       }
     };

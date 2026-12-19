@@ -92,14 +92,13 @@ class AdaptiveAdmissionTest {
     var admission = learnedAdmission();
     var retrying = new AtomicBoolean();
     var tasks =
-        new HeldTasks(
-            _ -> {
-              if (retrying.get()) {
-                AdmittedTaskRetries.markRetried();
-              }
+        new HeldTasks(_ -> {
+          if (retrying.get()) {
+            AdmittedTaskRetries.markRetried();
+          }
 
-              return AdmittedTaskReport.LATENCY;
-            });
+          return AdmittedTaskReport.LATENCY;
+        });
     var subjects = new EndlessSubjects();
 
     try (var walk = startWalk(admission, subjects, tasks)) {
@@ -489,9 +488,8 @@ class AdaptiveAdmissionTest {
         };
 
     try (var walk =
-        BoundedTask.start(
-            () ->
-                admission.forkAdmittedTasks(subjects, _ -> AdmittedTaskReport.LATENCY, THREADS))) {
+        BoundedTask.start(() ->
+            admission.forkAdmittedTasks(subjects, _ -> AdmittedTaskReport.LATENCY, THREADS))) {
       assertThatThrownBy(() -> walk.await(BOUND)).isInstanceOf(InterruptedException.class);
     }
 
@@ -507,14 +505,13 @@ class AdaptiveAdmissionTest {
     var tasksFinished = new CountDownLatch(2);
     ThreadFactory threadsThatSignalTheirEnd =
         runnable ->
-            THREADS.newThread(
-                () -> {
-                  try {
-                    runnable.run();
-                  } finally {
-                    tasksFinished.countDown();
-                  }
-                });
+            THREADS.newThread(() -> {
+              try {
+                runnable.run();
+              } finally {
+                tasksFinished.countDown();
+              }
+            });
     var pulled = new AtomicInteger();
     Iterator<Integer> subjects =
         new Iterator<>() {
@@ -536,10 +533,9 @@ class AdaptiveAdmissionTest {
         };
 
     try (var walk =
-        BoundedTask.start(
-            () ->
-                admission.forkAdmittedTasks(
-                    subjects, _ -> AdmittedTaskReport.LATENCY, threadsThatSignalTheirEnd))) {
+        BoundedTask.start(() ->
+            admission.forkAdmittedTasks(
+                subjects, _ -> AdmittedTaskReport.LATENCY, threadsThatSignalTheirEnd))) {
       assertThatThrownBy(() -> walk.await(BOUND)).isInstanceOf(InterruptedException.class);
     }
 
@@ -637,11 +633,10 @@ class AdaptiveAdmissionTest {
 
   private BoundedTask<List<Throwable>> startWalk(
       AdaptiveAdmission admission, Iterator<Integer> subjects, AdmittedTask<Integer> tasks) {
-    return BoundedTask.start(
-        () -> {
-          clock.walkOn(Thread.currentThread());
-          return admission.forkAdmittedTasks(subjects, tasks, THREADS);
-        });
+    return BoundedTask.start(() -> {
+      clock.walkOn(Thread.currentThread());
+      return admission.forkAdmittedTasks(subjects, tasks, THREADS);
+    });
   }
 
   // Each report returns one admission, and the walk then admits until the limit is full again.

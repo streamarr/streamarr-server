@@ -53,19 +53,15 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
   void shouldFillTheAuditColumnsFromTheTransactionWhenInsertingAHomeShare() {
     var now = Instant.parse("2026-08-21T12:00:00Z");
     var ids =
-        transactions.execute(
-            _ -> {
-              var household =
-                  householdRepository.saveAndFlush(
-                      HouseholdFixture.defaultHouseholdBuilder().build());
-              var profile =
-                  profileRepository.saveAndFlush(
-                      ProfileFixture.defaultProfileBuilder()
-                          .householdId(household.getId())
-                          .build());
-              shareRepository.ensureActiveMembershipShare(profile.getId(), household.getId(), now);
-              return new ProfileHouseholdIds(profile.getId(), household.getId());
-            });
+        transactions.execute(_ -> {
+          var household =
+              householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
+          var profile =
+              profileRepository.saveAndFlush(
+                  ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
+          shareRepository.ensureActiveMembershipShare(profile.getId(), household.getId(), now);
+          return new ProfileHouseholdIds(profile.getId(), household.getId());
+        });
     var transactionTime = dsl.select(DSL.currentOffsetDateTime()).fetchSingle().value1();
 
     var share =
@@ -76,13 +72,12 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
 
     // The test transaction begins before the signed-in context exists, so it names the test
     // fixture actor.
-    assertSoftly(
-        softly -> {
-          softly.assertThat(share.getCreatedOn()).isEqualTo(transactionTime.toInstant());
-          softly.assertThat(share.getLastModifiedOn()).isEqualTo(transactionTime.toInstant());
-          softly.assertThat(share.getCreatedBy()).isEqualTo(TEST_FIXTURE_ACTOR_ID);
-          softly.assertThat(share.getLastModifiedBy()).isEqualTo(TEST_FIXTURE_ACTOR_ID);
-        });
+    assertSoftly(softly -> {
+      softly.assertThat(share.getCreatedOn()).isEqualTo(transactionTime.toInstant());
+      softly.assertThat(share.getLastModifiedOn()).isEqualTo(transactionTime.toInstant());
+      softly.assertThat(share.getCreatedBy()).isEqualTo(TEST_FIXTURE_ACTOR_ID);
+      softly.assertThat(share.getLastModifiedBy()).isEqualTo(TEST_FIXTURE_ACTOR_ID);
+    });
   }
 
   @Test
@@ -112,13 +107,12 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
             .findByProfileIdAndHouseholdIdAndStatus(
                 profile.getId(), household.getId(), ProfileShareStatus.ACTIVE)
             .orElseThrow();
-    assertSoftly(
-        softly -> {
-          softly.assertThat(preservedOffer.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
-          softly.assertThat(preservedOffer.getDecidedAt()).isEqualTo(now);
-          softly.assertThat(structuralShare.getId()).isNotEqualTo(expiredOffer.getId());
-          softly.assertThat(structuralShare.isStructural()).isTrue();
-        });
+    assertSoftly(softly -> {
+      softly.assertThat(preservedOffer.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
+      softly.assertThat(preservedOffer.getDecidedAt()).isEqualTo(now);
+      softly.assertThat(structuralShare.getId()).isNotEqualTo(expiredOffer.getId());
+      softly.assertThat(structuralShare.isStructural()).isTrue();
+    });
   }
 
   @Test
@@ -139,18 +133,16 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
                 .build());
 
     try {
-      transactions.executeWithoutResult(
-          _ ->
-              shareRepository.invalidatePendingOffersByProfileIdAndOffererAccountId(
-                  offerer.profile().getId(), offerer.account().getId(), "offerer left", now));
+      transactions.executeWithoutResult(_ ->
+          shareRepository.invalidatePendingOffersByProfileIdAndOffererAccountId(
+              offerer.profile().getId(), offerer.account().getId(), "offerer left", now));
 
       assertThat(shareRepository.findById(expiredOffer.getId()).orElseThrow())
-          .satisfies(
-              offer -> {
-                assertThat(offer.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
-                assertThat(offer.getDecidedAt()).isEqualTo(now);
-                assertThat(offer.getInvalidationReason()).isEmpty();
-              });
+          .satisfies(offer -> {
+            assertThat(offer.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
+            assertThat(offer.getDecidedAt()).isEqualTo(now);
+            assertThat(offer.getInvalidationReason()).isEmpty();
+          });
     } finally {
       shareRepository.deleteById(expiredOffer.getId());
       authTestSupport.deleteIdentity(recipient);
@@ -204,28 +196,26 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
   }
 
   private ProfileHouseholdIds createProfileHouseholdIds(AuthTestSupport.TestIdentity manager) {
-    return transactions.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(manager.household().getId())
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .profileId(profile.getId())
-                  .accountId(manager.account().getId())
+    return transactions.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
+                  .householdId(manager.household().getId())
                   .build());
-          return new ProfileHouseholdIds(profile.getId(), manager.household().getId());
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .profileId(profile.getId())
+              .accountId(manager.account().getId())
+              .build());
+      return new ProfileHouseholdIds(profile.getId(), manager.household().getId());
+    });
   }
 
   private void ensureMembershipShare(ProfileHouseholdIds ids, List<Throwable> failures) {
     try {
-      transactions.executeWithoutResult(
-          _ ->
-              shareRepository.ensureActiveMembershipShare(
-                  ids.profileId(), ids.householdId(), Instant.now()));
+      transactions.executeWithoutResult(_ ->
+          shareRepository.ensureActiveMembershipShare(
+              ids.profileId(), ids.householdId(), Instant.now()));
     } catch (Throwable failure) {
       failures.add(failure);
     }

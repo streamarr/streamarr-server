@@ -37,10 +37,9 @@ class LibraryOperationSchedulingPropertiesTest {
   void shouldUseTheEnvironmentsThreadCapWhenThePackagedConfigurationReadsIt() {
     PACKAGED_CONFIGURATION
         .withPropertyValues("LIBRARY_OPERATION_THREADS=3")
-        .run(
-            context ->
-                assertThat(context.getBean(LibraryOperationSchedulingProperties.class).threads())
-                    .isEqualTo(3));
+        .run(context ->
+            assertThat(context.getBean(LibraryOperationSchedulingProperties.class).threads())
+                .isEqualTo(3));
   }
 
   @Test

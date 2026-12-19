@@ -117,16 +117,15 @@ class LearnedStreamEndRepositoryIT extends AbstractIntegrationTest
 
     try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
       var publishingScan =
-          transactionTemplate.execute(
-              _ -> {
-                dsl.execute("SELECT 1 FROM media_file WHERE id = ? FOR UPDATE", mediaFileId);
-                var holder = dsl.fetchValue(DSL.field("pg_backend_pid()", Integer.class));
-                Future<Boolean> pending =
-                    threads.submit(() -> probeOutcomes.publishKeyframePacketScan(scan));
-                await().atMost(Duration.ofSeconds(10)).until(() -> hasBackendWaitingBehind(holder));
-                storeProbeOutcome(mediaFileId, SNAPSHOT);
-                return pending;
-              });
+          transactionTemplate.execute(_ -> {
+            dsl.execute("SELECT 1 FROM media_file WHERE id = ? FOR UPDATE", mediaFileId);
+            var holder = dsl.fetchValue(DSL.field("pg_backend_pid()", Integer.class));
+            Future<Boolean> pending =
+                threads.submit(() -> probeOutcomes.publishKeyframePacketScan(scan));
+            await().atMost(Duration.ofSeconds(10)).until(() -> hasBackendWaitingBehind(holder));
+            storeProbeOutcome(mediaFileId, SNAPSHOT);
+            return pending;
+          });
 
       assertThat(publishingScan.get(10, TimeUnit.SECONDS)).isFalse();
     }
@@ -190,15 +189,14 @@ class LearnedStreamEndRepositoryIT extends AbstractIntegrationTest
 
     try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
       var storingEarlier =
-          transactionTemplate.execute(
-              _ -> {
-                storeProbeOutcome(mediaFileId, CHANGED_SNAPSHOT);
-                assertThat(learnedStreamEnds.store(changed)).isTrue();
-                var holder = dsl.fetchValue(DSL.field("pg_backend_pid()", Integer.class));
-                Future<Boolean> pending = threads.submit(() -> learnedStreamEnds.store(earlier));
-                await().atMost(Duration.ofSeconds(10)).until(() -> hasBackendWaitingBehind(holder));
-                return pending;
-              });
+          transactionTemplate.execute(_ -> {
+            storeProbeOutcome(mediaFileId, CHANGED_SNAPSHOT);
+            assertThat(learnedStreamEnds.store(changed)).isTrue();
+            var holder = dsl.fetchValue(DSL.field("pg_backend_pid()", Integer.class));
+            Future<Boolean> pending = threads.submit(() -> learnedStreamEnds.store(earlier));
+            await().atMost(Duration.ofSeconds(10)).until(() -> hasBackendWaitingBehind(holder));
+            return pending;
+          });
 
       assertThat(storingEarlier.get(10, TimeUnit.SECONDS)).isFalse();
     }

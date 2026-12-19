@@ -113,11 +113,10 @@ class ProbeRunsTest {
     run.request(mediaFile("second.mkv").getId());
     var waitingDuringSleep = new AtomicReference<Double>();
     var reached = new AtomicBoolean();
-    sleeper.onSleep(
-        _ -> {
-          waitingDuringSleep.set(waitingGauge());
-          reached.set(true);
-        });
+    sleeper.onSleep(_ -> {
+      waitingDuringSleep.set(waitingGauge());
+      reached.set(true);
+    });
 
     probeRuns.awaitResults(run, RUN_DESCRIPTION, reached::get);
 
@@ -134,12 +133,11 @@ class ProbeRunsTest {
     capacity.set(ProbeCapacity.builder().backgroundProbeCapacity(backgroundProbeCapacity).build());
     var run = probeRuns.open();
     run.request(mediaFile("movie.mkv").getId());
-    sleeper.onSleep(
-        sleeps -> {
-          if (sleeps == 20) {
-            requests.succeed(onlyRequest());
-          }
-        });
+    sleeper.onSleep(sleeps -> {
+      if (sleeps == 20) {
+        requests.succeed(onlyRequest());
+      }
+    });
 
     var summary = probeRuns.awaitResults(run, RUN_DESCRIPTION, neverReached());
 
@@ -216,12 +214,11 @@ class ProbeRunsTest {
   void shouldKeepWaitingWhenNoAttemptAtTheRequestedInputsHasFinished() throws Exception {
     var run = probeRuns.open();
     run.request(mediaFile("movie.mkv").getId());
-    sleeper.onSleep(
-        checks -> {
-          if (checks == 3) {
-            requests.succeed(onlyRequest());
-          }
-        });
+    sleeper.onSleep(checks -> {
+      if (checks == 3) {
+        requests.succeed(onlyRequest());
+      }
+    });
 
     var summary = probeRuns.awaitResults(run, RUN_DESCRIPTION, neverReached());
 
@@ -290,12 +287,11 @@ class ProbeRunsTest {
     var run = probeRuns.open();
     clock.advance(Duration.ofSeconds(30));
     run.request(mediaFile("movie.mkv").getId());
-    sleeper.onSleep(
-        checks -> {
-          if (checks == 2) {
-            requests.succeed(onlyRequest());
-          }
-        });
+    sleeper.onSleep(checks -> {
+      if (checks == 2) {
+        requests.succeed(onlyRequest());
+      }
+    });
 
     var summary = probeRuns.awaitResults(run, RUN_DESCRIPTION, neverReached());
 

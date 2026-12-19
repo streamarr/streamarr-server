@@ -25,10 +25,8 @@ public final class ProfileSafetyRule {
     }
 
     return available.stream()
-        .filter(
-            profile ->
-                profile.getKind() == ProfileKind.ADULT
-                    || isLessRestrictiveThanAnother(profile, kids))
+        .filter(profile ->
+            profile.getKind() == ProfileKind.ADULT || isLessRestrictiveThanAnother(profile, kids))
         .map(Profile::getId)
         .collect(Collectors.toCollection(HashSet::new));
   }

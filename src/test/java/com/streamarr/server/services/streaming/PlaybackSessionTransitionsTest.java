@@ -297,9 +297,8 @@ class PlaybackSessionTransitionsTest {
         failure
             .endsPlaybackWith()
             .<PlaybackFormatAttempt>map(reason -> new PlaybackFormatAttempt.Failed(firstId, reason))
-            .orElseGet(
-                () ->
-                    new PlaybackFormatAttempt.Pending(work.next().orElseThrow().streamSessionId()));
+            .orElseGet(() ->
+                new PlaybackFormatAttempt.Pending(work.next().orElseThrow().streamSessionId()));
     assertThat(work.playback()).isSameAs(playback);
     assertThat(work.retiredStreamId()).isEqualTo(firstId);
     assertThat(work.trackSwitch()).isEmpty();
@@ -389,17 +388,14 @@ class PlaybackSessionTransitionsTest {
     var recoveryStarts = List.of(RecoveryStart.values());
     return IntStream.range(0, replacedFailures.size())
         .boxed()
-        .flatMap(
-            replaced ->
-                IntStream.range(0, switchEnds.size())
-                    .mapToObj(
-                        end ->
-                            Scenario.builder()
-                                .replacedFailure(replacedFailures.get(replaced))
-                                .switchEnd(switchEnds.get(end))
-                                .recoveryStart(
-                                    recoveryStarts.get((replaced + end) % recoveryStarts.size()))
-                                .build()));
+        .flatMap(replaced ->
+            IntStream.range(0, switchEnds.size())
+                .mapToObj(end ->
+                    Scenario.builder()
+                        .replacedFailure(replacedFailures.get(replaced))
+                        .switchEnd(switchEnds.get(end))
+                        .recoveryStart(recoveryStarts.get((replaced + end) % recoveryStarts.size()))
+                        .build()));
   }
 
   // A switch's stream session that never starts cannot fail, and one that starts plays HLS.
@@ -1015,21 +1011,20 @@ class PlaybackSessionTransitionsTest {
     // Every failed format attempt stays in the history, so no later command forgets what an
     // earlier command excluded or ended early.
     private CreateStreamSessionCommand remember(CreateStreamSessionCommand command) {
-      lastCommand.ifPresent(
-          earlier -> {
-            assertThat(command.excludedEncodeCodecFamilies())
-                .as(described("the command of " + command.streamSessionId()))
-                .containsAll(earlier.excludedEncodeCodecFamilies());
-            assertThat(command.excludedEncodeFormats())
-                .as(described("the command of " + command.streamSessionId()))
-                .containsAll(earlier.excludedEncodeFormats());
-            assertThat(command.excludedHardwareEncodeCodecFamilies())
-                .as(described("the command of " + command.streamSessionId()))
-                .containsAll(earlier.excludedHardwareEncodeCodecFamilies());
-            assertThat(command.streamsEndingEarly())
-                .as(described("the command of " + command.streamSessionId()))
-                .containsAll(earlier.streamsEndingEarly());
-          });
+      lastCommand.ifPresent(earlier -> {
+        assertThat(command.excludedEncodeCodecFamilies())
+            .as(described("the command of " + command.streamSessionId()))
+            .containsAll(earlier.excludedEncodeCodecFamilies());
+        assertThat(command.excludedEncodeFormats())
+            .as(described("the command of " + command.streamSessionId()))
+            .containsAll(earlier.excludedEncodeFormats());
+        assertThat(command.excludedHardwareEncodeCodecFamilies())
+            .as(described("the command of " + command.streamSessionId()))
+            .containsAll(earlier.excludedHardwareEncodeCodecFamilies());
+        assertThat(command.streamsEndingEarly())
+            .as(described("the command of " + command.streamSessionId()))
+            .containsAll(earlier.streamsEndingEarly());
+      });
       lastCommand = Optional.of(command);
       return command;
     }

@@ -350,13 +350,12 @@ class MeResolverTest {
                 .direction(SortDirection.ASC)
                 .build(),
             households.stream()
-                .map(
-                    household ->
-                        new Row<>(
-                            household,
-                            new Position(
-                                new SortValue.OfNumber(household.membership() ? 0 : 1),
-                                household.household().id())))
+                .map(household ->
+                    new Row<>(
+                        household,
+                        new Position(
+                            new SortValue.OfNumber(household.membership() ? 0 : 1),
+                            household.household().id())))
                 .toList());
     when(identityQueryService.usableHouseholds(any(), any(PageRequest.class)))
         .thenAnswer(invocation -> Pager.page(householdList, accountId, invocation.getArgument(1)));
@@ -364,11 +363,9 @@ class MeResolverTest {
         new InMemoryPagedList<SelectableProfileDetails, Object>(
             ListOrder.builder().valueKind(SortValueKind.TEXT).direction(SortDirection.ASC).build(),
             profiles.stream()
-                .map(
-                    profile ->
-                        new Row<>(
-                            profile,
-                            new Position(new SortValue.OfText(profile.name()), profile.id())))
+                .map(profile ->
+                    new Row<>(
+                        profile, new Position(new SortValue.OfText(profile.name()), profile.id())))
                 .toList());
     when(identityQueryService.selectableProfiles(any(), any(PageRequest.class)))
         .thenAnswer(invocation -> Pager.page(profileList, householdId, invocation.getArgument(1)));

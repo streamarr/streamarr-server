@@ -116,9 +116,8 @@ sealed interface JobFailure {
             .collect(Collectors.toUnmodifiableSet());
     var videoOrMultiplexed =
         named.stream()
-            .anyMatch(
-                index ->
-                    copiesVideoStream(decision, index) || copiesMultiplexedAudio(decision, index));
+            .anyMatch(index ->
+                copiesVideoStream(decision, index) || copiesMultiplexedAudio(decision, index));
     if (!videoOrMultiplexed
         && named.stream().noneMatch(index -> copiesAudioRendition(decision, index))) {
       return Recovery.RETRY;

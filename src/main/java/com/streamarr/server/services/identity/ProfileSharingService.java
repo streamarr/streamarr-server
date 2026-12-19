@@ -78,10 +78,9 @@ public class ProfileSharingService {
                   new Intent.OfferProfileShare(profileId),
                   () -> mayViewProfile(identity, profileId),
                   Refusals.<ShareRejections.Offer>hiddenAs(ShareRejections.ProfileNotFound::new));
-          refusal.ifPresent(
-              rejection -> {
-                throw new MutationRejection(rejection);
-              });
+          refusal.ifPresent(rejection -> {
+            throw new MutationRejection(rejection);
+          });
           if (householdRepository.findById(householdId).isEmpty()) {
             throw new MutationRejection(new ShareRejections.HouseholdNotFound());
           }
@@ -146,14 +145,12 @@ public class ProfileSharingService {
                   new Intent.EndProfileShare(shareId),
                   () -> mayViewShare(identity, shareId),
                   Refusals.<ShareRejections.End>hiddenAs(ShareRejections.ShareNotFound::new)
-                      .visibleAs(
-                          () ->
-                              structuralRefusal(
-                                  shareId, ShareRejections.StructuralShareCannotEnd::new)));
-          refusal.ifPresent(
-              rejection -> {
-                throw new MutationRejection(rejection);
-              });
+                      .visibleAs(() ->
+                          structuralRefusal(
+                              shareId, ShareRejections.StructuralShareCannotEnd::new)));
+          refusal.ifPresent(rejection -> {
+            throw new MutationRejection(rejection);
+          });
         },
         _ -> {},
         new EndRefusals<>(
@@ -172,15 +169,12 @@ public class ProfileSharingService {
                   () -> mayViewShare(identity, shareId),
                   Refusals.<ShareRejections.AdministrativelyEnd>hiddenAs(
                           ShareRejections.ShareNotFound::new)
-                      .visibleAs(
-                          () ->
-                              structuralRefusal(
-                                  shareId, ShareRejections.StructuralShareCannotEnd::new))
+                      .visibleAs(() ->
+                          structuralRefusal(shareId, ShareRejections.StructuralShareCannotEnd::new))
                       .reauthenticatedAs(ShareRejections.ReauthenticationRequired::new));
-          refusal.ifPresent(
-              rejection -> {
-                throw new MutationRejection(rejection);
-              });
+          refusal.ifPresent(rejection -> {
+            throw new MutationRejection(rejection);
+          });
           // Authority first, input second: an unauthorized caller learns nothing from the reason.
           if (reason == null || reason.isBlank()) {
             throw new MutationRejection(new ShareRejections.ReasonRequired());
@@ -243,10 +237,9 @@ public class ProfileSharingService {
                   intent,
                   () -> mayViewShare(identity, shareId),
                   Refusals.<ShareRejections.Decline>hiddenAs(ShareRejections.ShareNotFound::new));
-          refusal.ifPresent(
-              rejection -> {
-                throw new MutationRejection(rejection);
-              });
+          refusal.ifPresent(rejection -> {
+            throw new MutationRejection(rejection);
+          });
           if (!shareRepository.tryDeclinePending(shareId, target, clock.instant())) {
             throw new MutationRejection(new ShareRejections.ShareNotPending());
           }
@@ -263,10 +256,9 @@ public class ProfileSharingService {
     }
 
     decideRefusal(identity, new Intent.AcceptProfileShare(shareId), shareId)
-        .ifPresent(
-            rejection -> {
-              throw new MutationRejection(rejection);
-            });
+        .ifPresent(rejection -> {
+          throw new MutationRejection(rejection);
+        });
     var stillAuthorized =
         offer.getOfferedByAccountId() != null
             && switch (authorizationService.decideForAccount(
@@ -341,13 +333,12 @@ public class ProfileSharingService {
               share.getProfileId(), share.getHouseholdId());
           userAccountRepository
               .findByPersonalProfileId(share.getProfileId())
-              .ifPresent(
-                  visitor -> {
-                    authSessionRepository.clearHouseholdContextFromAccountSessions(
-                        visitor.getId(), share.getHouseholdId());
-                    registrationLifecycle.revokeAllByAccountAndHousehold(
-                        visitor.getId(), share.getHouseholdId(), "share ended", now);
-                  });
+              .ifPresent(visitor -> {
+                authSessionRepository.clearHouseholdContextFromAccountSessions(
+                    visitor.getId(), share.getHouseholdId());
+                registrationLifecycle.revokeAllByAccountAndHousehold(
+                    visitor.getId(), share.getHouseholdId(), "share ended", now);
+              });
           afterEnd.accept(share);
           return share;
         },
@@ -442,10 +433,9 @@ public class ProfileSharingService {
   private boolean mayViewShare(AuthenticatedIdentity identity, UUID shareId) {
     return shareRepository
         .findById(shareId)
-        .map(
-            share ->
-                mayViewProfile(identity, share.getProfileId())
-                    || mayViewHousehold(identity, share.getHouseholdId()))
+        .map(share ->
+            mayViewProfile(identity, share.getProfileId())
+                || mayViewHousehold(identity, share.getHouseholdId()))
         .orElse(false);
   }
 

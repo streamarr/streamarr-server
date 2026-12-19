@@ -41,14 +41,13 @@ class RemoteTranscodeConfigurationTest {
     contextRunner
         .withUserConfiguration(WorkerSessionConfiguration.class)
         .withPropertyValues("streaming.worker-session.port=0")
-        .run(
-            context -> {
-              assertThat(context).hasFailed();
-              assertThat(context.getStartupFailure())
-                  .rootCause()
-                  .isInstanceOf(IllegalArgumentException.class)
-                  .hasMessage("Remote source namespace ID is required");
-            });
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .rootCause()
+              .isInstanceOf(IllegalArgumentException.class)
+              .hasMessage("Remote source namespace ID is required");
+        });
   }
 
   @Test
@@ -65,15 +64,14 @@ class RemoteTranscodeConfigurationTest {
     contextRunner
         .withUserConfiguration(WorkerSessionConfiguration.class)
         .withPropertyValues(remoteProperties())
-        .run(
-            context -> {
-              assertThat(context).hasNotFailed();
-              assertThat(context).hasSingleBean(WorkerSessionServer.class);
-              assertThat(context).hasSingleBean(TranscodeExecutor.class);
-              assertThat(context.getBean(TranscodeExecutor.class))
-                  .isInstanceOf(RemoteTranscodeExecutor.class);
-              assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
-            });
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context).hasSingleBean(WorkerSessionServer.class);
+          assertThat(context).hasSingleBean(TranscodeExecutor.class);
+          assertThat(context.getBean(TranscodeExecutor.class))
+              .isInstanceOf(RemoteTranscodeExecutor.class);
+          assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
+        });
   }
 
   private String[] remoteProperties() {

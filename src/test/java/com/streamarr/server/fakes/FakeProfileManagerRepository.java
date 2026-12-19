@@ -11,10 +11,8 @@ public class FakeProfileManagerRepository extends FakeJpaRepository<ProfileManag
   @Override
   public boolean existsByAccountIdAndProfileId(UUID accountId, UUID profileId) {
     return database.values().stream()
-        .anyMatch(
-            manager ->
-                manager.getAccountId().equals(accountId)
-                    && manager.getProfileId().equals(profileId));
+        .anyMatch(manager ->
+            manager.getAccountId().equals(accountId) && manager.getProfileId().equals(profileId));
   }
 
   @Override

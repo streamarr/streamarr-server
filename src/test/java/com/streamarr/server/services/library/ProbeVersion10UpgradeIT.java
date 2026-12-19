@@ -55,12 +55,11 @@ class ProbeVersion10UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
   // one file on its version 10 result while the other still has only its version 9 result.
   static FfprobeService ffprobeService() {
     PROBE.answerWith(probeOutcome(Presence.PRESENT));
-    PROBE.runDuringProbe(
-        () -> {
-          if (STARTED_PROBES.incrementAndGet() > 1) {
-            awaitRelease();
-          }
-        });
+    PROBE.runDuringProbe(() -> {
+      if (STARTED_PROBES.incrementAndGet() > 1) {
+        awaitRelease();
+      }
+    });
     return PROBE;
   }
 
@@ -94,25 +93,22 @@ class ProbeVersion10UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
     // Nothing signals that the startup scan has requested its probes, so the test polls for them.
     await()
         .atMost(Duration.ofSeconds(20))
-        .untilAsserted(
-            () ->
-                assertThat(outcomes.findProbeStates(mediaFileIds))
-                    .hasSize(2)
-                    .allSatisfy(
-                        state -> {
-                          assertThat(requestedVersion(state)).contains(VERSION_10);
-                          assertThat(storedVersion(state)).contains(VERSION_9);
-                        }));
+        .untilAsserted(() ->
+            assertThat(outcomes.findProbeStates(mediaFileIds))
+                .hasSize(2)
+                .allSatisfy(state -> {
+                  assertThat(requestedVersion(state)).contains(VERSION_10);
+                  assertThat(storedVersion(state)).contains(VERSION_9);
+                }));
     assertThat(jdbc.queryForList("SELECT kind::text FROM library_operation", String.class))
         .containsExactly("SCAN", "SCAN");
     assertThat(jdbc.queryForList("SELECT created_by FROM library_operation", UUID.class))
         .containsExactly(SystemActor.ID, SystemActor.ID);
     assertThat(PROBE.probeCount()).isZero();
-    mediaFileIds.forEach(
-        mediaFileId ->
-            assertThat(playedCaptionData(mediaFileId))
-                .as("the version 9 result")
-                .containsExactly(Presence.UNSPECIFIED));
+    mediaFileIds.forEach(mediaFileId ->
+        assertThat(playedCaptionData(mediaFileId))
+            .as("the version 9 result")
+            .containsExactly(Presence.UNSPECIFIED));
 
     var scheduler = startProbeScheduler();
     try {
@@ -131,9 +127,8 @@ class ProbeVersion10UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
       progress.awaitProbeAttemptsEnded(1);
       assertThat(outcomes.findProbeStates(mediaFileIds))
           .allSatisfy(state -> assertThat(storedVersion(state)).contains(VERSION_10));
-      mediaFileIds.forEach(
-          mediaFileId ->
-              assertThat(playedCaptionData(mediaFileId)).containsExactly(Presence.PRESENT));
+      mediaFileIds.forEach(mediaFileId ->
+          assertThat(playedCaptionData(mediaFileId)).containsExactly(Presence.PRESENT));
       assertThat(PROBE.probeCount()).isEqualTo(2);
       progress.awaitScansEnded(mediaFileIds.size());
       assertThat(jdbc.queryForList("SELECT status::text FROM library", String.class))

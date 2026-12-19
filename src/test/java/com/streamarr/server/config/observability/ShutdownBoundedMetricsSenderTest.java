@@ -65,15 +65,14 @@ class ShutdownBoundedMetricsSenderTest {
       throws Exception {
     var sends = new AtomicInteger();
     var sender =
-        new ShutdownBoundedMetricsSender(
-            request -> {
-              if (sends.getAndIncrement() == 0) {
-                silentStore.send(request);
-                return;
-              }
+        new ShutdownBoundedMetricsSender(request -> {
+          if (sends.getAndIncrement() == 0) {
+            silentStore.send(request);
+            return;
+          }
 
-              delivered.add(request);
-            });
+          delivered.add(request);
+        });
     sender.beginShutdown();
     try (var firstBatch = BoundedTask.start(() -> sender.send(REQUEST))) {
       assertThatThrownBy(() -> firstBatch.await(BOUND)).isInstanceOf(TimeoutException.class);
@@ -90,10 +89,9 @@ class ShutdownBoundedMetricsSenderTest {
   @DisplayName("Should pass the store's failure on when the server stops")
   void shouldPassTheStoresFailureOnWhenTheServerStops() {
     var sender =
-        new ShutdownBoundedMetricsSender(
-            request -> {
-              throw new IllegalStateException("The store refused the metrics");
-            });
+        new ShutdownBoundedMetricsSender(request -> {
+          throw new IllegalStateException("The store refused the metrics");
+        });
     sender.beginShutdown();
 
     assertThatThrownBy(() -> sender.send(REQUEST)).isInstanceOf(IllegalStateException.class);

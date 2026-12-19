@@ -30,9 +30,8 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
     var optionalResult =
         episodeRegexFixtures.getStandardRegexContainerList().stream()
             .map(regexContainer -> attemptMatch(filename, regexContainer))
-            .filter(
-                episodePathResult ->
-                    episodePathResult.isPresent() && episodePathResult.get().isSuccess())
+            .filter(episodePathResult ->
+                episodePathResult.isPresent() && episodePathResult.get().isSuccess())
             .findFirst()
             .flatMap(i -> i);
 

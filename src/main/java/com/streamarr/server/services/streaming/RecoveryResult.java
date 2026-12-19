@@ -36,10 +36,9 @@ public enum RecoveryResult {
 
     return session
         .getShortCopy()
-        .filter(
-            shortCopy ->
-                SegmentNames.indexOf(segmentName).stream()
-                    .anyMatch(index -> index > shortCopy.lastMediaSegmentIndex()))
+        .filter(shortCopy ->
+            SegmentNames.indexOf(segmentName).stream()
+                .anyMatch(index -> index > shortCopy.lastMediaSegmentIndex()))
         .map(RecoveryResult::answerPast);
   }
 

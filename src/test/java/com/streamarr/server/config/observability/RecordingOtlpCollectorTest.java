@@ -42,16 +42,15 @@ class RecordingOtlpCollectorTest {
     var conditionChecked = new CountDownLatch(1);
 
     try (var waiter =
-        BoundedTask.start(
-            () ->
-                collector
-                    .metricExports()
-                    .awaitAfter(
-                        position,
-                        received -> {
-                          conditionChecked.countDown();
-                          return !received.isEmpty();
-                        }))) {
+        BoundedTask.start(() ->
+            collector
+                .metricExports()
+                .awaitAfter(
+                    position,
+                    received -> {
+                      conditionChecked.countDown();
+                      return !received.isEmpty();
+                    }))) {
       assertThat(conditionChecked.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
       send(collector, exportOf("after.position"));
 

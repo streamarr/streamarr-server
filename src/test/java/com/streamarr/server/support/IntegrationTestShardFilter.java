@@ -67,10 +67,9 @@ public final class IntegrationTestShardFilter implements PostDiscoveryFilter {
         .map(ClassSource.class::cast)
         .map(ClassSource::getClassName)
         .reduce((inner, outer) -> outer)
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    descriptor.getUniqueId() + " belongs to no test class, so it has no shard"));
+        .orElseThrow(() ->
+            new IllegalStateException(
+                descriptor.getUniqueId() + " belongs to no test class, so it has no shard"));
   }
 
   private record SelectedShard(int shard, int count) {

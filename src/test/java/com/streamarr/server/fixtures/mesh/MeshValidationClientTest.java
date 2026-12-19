@@ -21,12 +21,11 @@ class MeshValidationClientTest {
   @Test
   @DisplayName("Should reject a TLS enforcement claim when the target cannot resolve")
   void shouldRejectTlsEnforcementClaimWhenTargetCannotResolve() {
-    assertThatThrownBy(
-            () ->
-                MeshValidationClient.main(
-                    new String[] {
-                      "tls-required", "http://missing-mesh-validation.invalid:8080/health"
-                    }))
+    assertThatThrownBy(() ->
+            MeshValidationClient.main(
+                new String[] {
+                  "tls-required", "http://missing-mesh-validation.invalid:8080/health"
+                }))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("unavailable");
   }

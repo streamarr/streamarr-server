@@ -49,13 +49,12 @@ public class AuditColumnFixtures {
 
   private void overwriteWithTriggersOff(
       Table<?> table, Condition rows, Map<? extends Field<?>, ? extends Field<?>> values) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          dsl.execute("SET LOCAL session_replication_role = replica");
-          var updated = dsl.update(table).set(values).where(rows).execute();
-          if (updated == 0) {
-            throw new IllegalStateException("No " + table.getName() + " row matches " + rows);
-          }
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      dsl.execute("SET LOCAL session_replication_role = replica");
+      var updated = dsl.update(table).set(values).where(rows).execute();
+      if (updated == 0) {
+        throw new IllegalStateException("No " + table.getName() + " row matches " + rows);
+      }
+    });
   }
 }

@@ -251,21 +251,19 @@ public interface ArtworkRequestRepositoryContract {
     saveAt(createMovie(), REQUESTED_AT.plusSeconds(60), POSTER);
     saveAt(createMovie(), REQUESTED_AT, POSTER, BACKDROP);
     var person = createPerson();
-    inTransaction(
-        () ->
-            repository()
-                .saveRequest(
-                    NewArtworkRequest.builder()
-                        .artwork(
-                            ArtworkSources.builder()
-                                .targetId(person.targetId())
-                                .targetType(ImageEntityType.PERSON)
-                                .sources(
-                                    List.of(new TmdbImageSource(ImageType.PROFILE, "/face.jpg")))
-                                .build())
-                        .refreshMode(ImageRefreshMode.PRESERVE)
-                        .requestedAt(REQUESTED_AT.plusSeconds(30))
-                        .build()));
+    inTransaction(() ->
+        repository()
+            .saveRequest(
+                NewArtworkRequest.builder()
+                    .artwork(
+                        ArtworkSources.builder()
+                            .targetId(person.targetId())
+                            .targetType(ImageEntityType.PERSON)
+                            .sources(List.of(new TmdbImageSource(ImageType.PROFILE, "/face.jpg")))
+                            .build())
+                    .refreshMode(ImageRefreshMode.PRESERVE)
+                    .requestedAt(REQUESTED_AT.plusSeconds(30))
+                    .build()));
 
     assertThat(repository().findArtworkBacklogByTargetType())
         .containsAllEntriesOf(
@@ -556,42 +554,39 @@ public interface ArtworkRequestRepositoryContract {
       UUID libraryOperationId,
       ImageRefreshMode refreshMode,
       ImageSource... sources) {
-    return inTransaction(
-        () ->
-            repository()
-                .saveRequest(
-                    NewArtworkRequest.builder()
-                        .artwork(artwork(target, sources))
-                        .refreshMode(refreshMode)
-                        .requestedAt(REQUESTED_AT)
-                        .libraryOperationId(Optional.of(libraryOperationId))
-                        .build()));
+    return inTransaction(() ->
+        repository()
+            .saveRequest(
+                NewArtworkRequest.builder()
+                    .artwork(artwork(target, sources))
+                    .refreshMode(refreshMode)
+                    .requestedAt(REQUESTED_AT)
+                    .libraryOperationId(Optional.of(libraryOperationId))
+                    .build()));
   }
 
   private ArtworkRequestRepository.SavedArtworkRequest saveAt(
       ArtworkTarget target, Instant requestedAt, ImageSource... sources) {
-    return inTransaction(
-        () ->
-            repository()
-                .saveRequest(
-                    NewArtworkRequest.builder()
-                        .artwork(artwork(target, sources))
-                        .refreshMode(ImageRefreshMode.PRESERVE)
-                        .requestedAt(requestedAt)
-                        .build()));
+    return inTransaction(() ->
+        repository()
+            .saveRequest(
+                NewArtworkRequest.builder()
+                    .artwork(artwork(target, sources))
+                    .refreshMode(ImageRefreshMode.PRESERVE)
+                    .requestedAt(requestedAt)
+                    .build()));
   }
 
   private ArtworkRequestRepository.SavedArtworkRequest save(
       ArtworkTarget target, ImageRefreshMode refreshMode, ImageSource... sources) {
-    return inTransaction(
-        () ->
-            repository()
-                .saveRequest(
-                    NewArtworkRequest.builder()
-                        .artwork(artwork(target, sources))
-                        .refreshMode(refreshMode)
-                        .requestedAt(REQUESTED_AT)
-                        .build()));
+    return inTransaction(() ->
+        repository()
+            .saveRequest(
+                NewArtworkRequest.builder()
+                    .artwork(artwork(target, sources))
+                    .refreshMode(refreshMode)
+                    .requestedAt(REQUESTED_AT)
+                    .build()));
   }
 
   private static ArtworkSources artwork(ArtworkTarget target, ImageSource... sources) {

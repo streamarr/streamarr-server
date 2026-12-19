@@ -110,19 +110,15 @@ class ProbeVersion4UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
     // Nothing signals that the startup scan has requested its probes, so the test polls for them.
     await()
         .atMost(Duration.ofSeconds(20))
-        .untilAsserted(
-            () ->
-                assertThat(outcomes.findProbeStates(mediaFileIds))
-                    .hasSize(2)
-                    .allSatisfy(
-                        state -> {
-                          assertThat(state.stored()).isEmpty();
-                          assertThat(state.requested())
-                              .hasValueSatisfying(
-                                  inputs ->
-                                      assertThat(inputs.probeVersion())
-                                          .isEqualTo(ProbeVersion.CURRENT));
-                        }));
+        .untilAsserted(() ->
+            assertThat(outcomes.findProbeStates(mediaFileIds))
+                .hasSize(2)
+                .allSatisfy(state -> {
+                  assertThat(state.stored()).isEmpty();
+                  assertThat(state.requested())
+                      .hasValueSatisfying(inputs ->
+                          assertThat(inputs.probeVersion()).isEqualTo(ProbeVersion.CURRENT));
+                }));
     assertThat(jdbc.queryForList("SELECT kind::text FROM library_operation", String.class))
         .containsExactly("SCAN", "SCAN");
     assertThat(jdbc.queryForList("SELECT created_by FROM library_operation", UUID.class))
@@ -141,15 +137,12 @@ class ProbeVersion4UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
     try {
       progress.awaitProbeAttemptsEnded(mediaFileIds.size());
       assertThat(outcomes.findProbeStates(mediaFileIds))
-          .allSatisfy(
-              state ->
-                  assertThat(state.stored())
-                      .hasValueSatisfying(
-                          stored -> {
-                            assertThat(stored.inputs().probeVersion())
-                                .isEqualTo(ProbeVersion.CURRENT);
-                            assertThat(stored.error()).isEmpty();
-                          }));
+          .allSatisfy(state ->
+              assertThat(state.stored())
+                  .hasValueSatisfying(stored -> {
+                    assertThat(stored.inputs().probeVersion()).isEqualTo(ProbeVersion.CURRENT);
+                    assertThat(stored.error()).isEmpty();
+                  }));
       for (var file : fixture.files()) {
         var stored = outcomes.findByMediaFileId(file.mediaFileId()).orElseThrow();
         assertThat(
@@ -167,10 +160,9 @@ class ProbeVersion4UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
                     createStreamSessionCommand(file.mediaFileId(), UUID.randomUUID(), options)));
         try {
           assertThat(session.getMediaProbe().videoPlaybackFacts())
-              .hasValueSatisfying(
-                  facts ->
-                      assertThat(facts.frameRateRule().outputFrameRate())
-                          .contains(new Fraction(24, 1)));
+              .hasValueSatisfying(facts ->
+                  assertThat(facts.frameRateRule().outputFrameRate())
+                      .contains(new Fraction(24, 1)));
           assertThat(playlists.generateMultivariantPlaylist(session, "token"))
               .contains("CODECS=\"avc1.640028,mp4a.40.2\"");
         } finally {
@@ -229,11 +221,11 @@ class ProbeVersion4UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
     try (var insert =
         connection.prepareStatement(
             """
-        INSERT INTO media_file_container_info
-          (media_file_id, source_size, source_modified_epoch_second, source_modified_nanos,
-           probe_version, format, duration_seconds, duration_nanos, total_bitrate)
-        VALUES (?, ?, ?, ?, ?, 'matroska', 12, 0, 5000000)
-        """)) {
+            INSERT INTO media_file_container_info
+              (media_file_id, source_size, source_modified_epoch_second, source_modified_nanos,
+               probe_version, format, duration_seconds, duration_nanos, total_bitrate)
+            VALUES (?, ?, ?, ?, ?, 'matroska', 12, 0, 5000000)
+            """)) {
       insert.setObject(1, file.mediaFileId());
       insert.setLong(2, snapshot.size());
       insert.setLong(3, snapshot.modifiedAt().getEpochSecond());
@@ -245,9 +237,9 @@ class ProbeVersion4UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
     try (var insert =
         connection.prepareStatement(
             """
-        INSERT INTO media_file_stream_info (media_file_id, stream_index, codec_type, codec)
-        VALUES (?, 0, 'video', 'h264')
-        """)) {
+            INSERT INTO media_file_stream_info (media_file_id, stream_index, codec_type, codec)
+            VALUES (?, 0, 'video', 'h264')
+            """)) {
       insert.setObject(1, file.mediaFileId());
       insert.executeUpdate();
     }

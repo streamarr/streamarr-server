@@ -405,11 +405,10 @@ class ProfileAdministrationServiceTest {
   void shouldWriteNormalizedTransitionWhenAuthorizationReturnsDecisionValue() {
     var profile =
         profiles.save(ProfileFixture.kidProfileBuilder().householdId(household.getId()).build());
-    authorization.decidePolicyWith(
-        _ ->
-            new Decision.Allowed<>(
-                new ProfilePolicyTransition(
-                    ProfileKind.ADULT, 16, ProfilePolicyTransition.Classification.KIND_CHANGE)));
+    authorization.decidePolicyWith(_ ->
+        new Decision.Allowed<>(
+            new ProfilePolicyTransition(
+                ProfileKind.ADULT, 16, ProfilePolicyTransition.Classification.KIND_CHANGE)));
 
     var outcome = service.changeProfileKind(identity(), profile.getId(), ProfileKind.ADULT);
 
@@ -425,11 +424,10 @@ class ProfileAdministrationServiceTest {
     var profile =
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
-    authorization.decidePolicyWith(
-        _ ->
-            new Decision.Allowed<>(
-                new ProfilePolicyTransition(
-                    ProfileKind.ADULT, 12, ProfilePolicyTransition.Classification.ORDINARY_EDIT)));
+    authorization.decidePolicyWith(_ ->
+        new Decision.Allowed<>(
+            new ProfilePolicyTransition(
+                ProfileKind.ADULT, 12, ProfilePolicyTransition.Classification.ORDINARY_EDIT)));
 
     var outcome = service.setProfileContentCeiling(identity(), profile.getId(), 12);
 
@@ -486,11 +484,10 @@ class ProfileAdministrationServiceTest {
   @Test
   @DisplayName("Should return not found when an allowed policy write loses the Profile")
   void shouldReturnNotFoundWhenAllowedPolicyWriteLosesProfile() {
-    authorization.decidePolicyWith(
-        _ ->
-            new Decision.Allowed<>(
-                new ProfilePolicyTransition(
-                    ProfileKind.ADULT, null, ProfilePolicyTransition.Classification.KIND_CHANGE)));
+    authorization.decidePolicyWith(_ ->
+        new Decision.Allowed<>(
+            new ProfilePolicyTransition(
+                ProfileKind.ADULT, null, ProfilePolicyTransition.Classification.KIND_CHANGE)));
 
     var outcome = service.changeProfileKind(identity(), UUID.randomUUID(), ProfileKind.ADULT);
 
@@ -548,11 +545,10 @@ class ProfileAdministrationServiceTest {
                 .householdId(household.getId())
                 .maximumAllowedRatingAge(12)
                 .build());
-    authorization.decidePolicyWith(
-        _ ->
-            new Decision.Allowed<>(
-                new ProfilePolicyTransition(
-                    ProfileKind.KID, null, ProfilePolicyTransition.Classification.ORDINARY_EDIT)));
+    authorization.decidePolicyWith(_ ->
+        new Decision.Allowed<>(
+            new ProfilePolicyTransition(
+                ProfileKind.KID, null, ProfilePolicyTransition.Classification.ORDINARY_EDIT)));
 
     var outcome = service.clearProfileContentCeiling(identity(), profile.getId());
 
@@ -895,11 +891,10 @@ class ProfileAdministrationServiceTest {
     var profile =
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.AdministrativelyResetProfilePin
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : allowed());
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.AdministrativelyResetProfilePin
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : allowed());
 
     var outcome =
         service.administrativelyResetProfilePin(identity(), profile.getId(), "4242", "locked out");
@@ -955,11 +950,10 @@ class ProfileAdministrationServiceTest {
     var profile =
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.DeleteProfile
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : allowed());
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.DeleteProfile
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : allowed());
 
     var outcome = service.deleteProfile(identity(), profile.getId());
 
@@ -1060,13 +1054,12 @@ class ProfileAdministrationServiceTest {
                 .secretDigest(new byte[] {1})
                 .build());
 
-    authorization.decidePolicyWith(
-        _ ->
-            new Decision.Allowed<>(
-                new ProfilePolicyTransition(
-                    ProfileKind.ADULT,
-                    12,
-                    ProfilePolicyTransition.Classification.RESTRICT_SOVEREIGN_ADULT)));
+    authorization.decidePolicyWith(_ ->
+        new Decision.Allowed<>(
+            new ProfilePolicyTransition(
+                ProfileKind.ADULT,
+                12,
+                ProfilePolicyTransition.Classification.RESTRICT_SOVEREIGN_ADULT)));
     service.setProfileContentCeiling(identity(), personal.getId(), 12);
 
     // Eligibility ends with the restriction: no pending proposal may outlive it.
@@ -1097,11 +1090,10 @@ class ProfileAdministrationServiceTest {
     var profile =
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.RenameProfile
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : allowed());
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.RenameProfile
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : allowed());
     var identity = identity();
     var profileId = profile.getId();
 
@@ -1143,11 +1135,10 @@ class ProfileAdministrationServiceTest {
   }
 
   private void allowPolicyTransition() {
-    authorization.decidePolicyWith(
-        _ ->
-            new Decision.Allowed<>(
-                new ProfilePolicyTransition(
-                    ProfileKind.ADULT, null, ProfilePolicyTransition.Classification.KIND_CHANGE)));
+    authorization.decidePolicyWith(_ ->
+        new Decision.Allowed<>(
+            new ProfilePolicyTransition(
+                ProfileKind.ADULT, null, ProfilePolicyTransition.Classification.KIND_CHANGE)));
   }
 
   private ProfileAdministrationService serviceWith(ProfileRepository profileRepository) {

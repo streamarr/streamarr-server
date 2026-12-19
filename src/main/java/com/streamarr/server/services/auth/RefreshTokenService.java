@@ -88,10 +88,9 @@ public class RefreshTokenService {
     var loggedOut =
         sessionRepository
             .findById(resolvedSessionId)
-            .map(
-                session ->
-                    new LoggedOutSession(
-                        session.getAccountId(), Optional.ofNullable(session.getRegistrationId())));
+            .map(session ->
+                new LoggedOutSession(
+                    session.getAccountId(), Optional.ofNullable(session.getRegistrationId())));
     revokeForLogout(resolvedSessionId);
     return loggedOut;
   }

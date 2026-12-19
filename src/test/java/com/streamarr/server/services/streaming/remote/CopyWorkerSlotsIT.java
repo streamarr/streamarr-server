@@ -155,13 +155,11 @@ class CopyWorkerSlotsIT {
             tuple(
                 copyWithAudioEncode.getSessionId(), TranscodeMode.TRANSCODE_MODE_AUDIO_TRANSCODE));
     assertThat(jobs)
-        .allSatisfy(
-            job ->
-                assertThat(
-                        sessions.isRunning(
-                            fromProto(job.getStreamSessionId()),
-                            job.getVariant().getVariantLabel()))
-                    .isTrue());
+        .allSatisfy(job ->
+            assertThat(
+                    sessions.isRunning(
+                        fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
+                .isTrue());
     assertThat(rejectionOf(secondEncode))
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
   }

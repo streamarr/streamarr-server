@@ -119,11 +119,10 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
         .isEqualTo(LibraryStatus.STOPPING);
     assertThat(statusOf(library)).isEqualTo(LibraryStatus.STOPPING);
     assertThat(libraryOperations.findLibraryOperation(scan.id()))
-        .hasValueSatisfying(
-            stored -> {
-              assertThat(stored.stopRequested()).isTrue();
-              assertThat(stored.statusBeforeOperation()).isEqualTo(LibraryStatus.UNHEALTHY);
-            });
+        .hasValueSatisfying(stored -> {
+          assertThat(stored.stopRequested()).isTrue();
+          assertThat(stored.statusBeforeOperation()).isEqualTo(LibraryStatus.UNHEALTHY);
+        });
     assertThat(libraryOperations.hasStoredStop(scan.id())).isTrue();
   }
 
@@ -260,11 +259,10 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
           + " library first")
   void shouldReturnTheLibraryAsTheScansStartLeftItWhenTheTransactionSavedTheLibraryFirst() {
     var stored =
-        storedLibrary(
-            () -> {
-              library = createLibrary();
-              return libraryOperations.storeLibraryOperation(scanOf(library));
-            });
+        storedLibrary(() -> {
+          library = createLibrary();
+          return libraryOperations.storeLibraryOperation(scanOf(library));
+        });
 
     var row = libraryRepository.findById(library.getId()).orElseThrow();
     assertThat(stored.getStatus()).isEqualTo(LibraryStatus.SCANNING);
@@ -289,31 +287,28 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
 
   private Optional<LibraryOperationConclusion> endAsSystemActor(LibraryOperationEnd end) {
     var ended = new AtomicReference<Optional<LibraryOperationConclusion>>();
-    SystemWork.runAsSystemActor(
-        () ->
-            ended.set(
-                new TransactionTemplate(transactionManager)
-                    .execute(_ -> libraryOperations.tryEndLibraryOperation(end))));
+    SystemWork.runAsSystemActor(() ->
+        ended.set(
+            new TransactionTemplate(transactionManager)
+                .execute(_ -> libraryOperations.tryEndLibraryOperation(end))));
     return ended.get();
   }
 
   private StopOutcome stopAsSystemActor(LibraryOperationStop stop) {
     var outcome = new AtomicReference<StopOutcome>();
-    SystemWork.runAsSystemActor(
-        () ->
-            outcome.set(
-                new TransactionTemplate(transactionManager)
-                    .execute(_ -> libraryOperations.stopLibraryOperation(stop))));
+    SystemWork.runAsSystemActor(() ->
+        outcome.set(
+            new TransactionTemplate(transactionManager)
+                .execute(_ -> libraryOperations.stopLibraryOperation(stop))));
     return outcome.get();
   }
 
   private LibraryOperation storeRefresh(Library refreshed) {
     var outcome =
         new TransactionTemplate(transactionManager)
-            .execute(
-                _ ->
-                    libraryOperations.storeLibraryOperation(
-                        NewLibraryOperation.refresh(refreshed.getId(), ImageRefreshMode.PRESERVE)));
+            .execute(_ ->
+                libraryOperations.storeLibraryOperation(
+                    NewLibraryOperation.refresh(refreshed.getId(), ImageRefreshMode.PRESERVE)));
     return switch (outcome) {
       case StoreOutcome.Stored(var stored, _) -> stored;
       case StoreOutcome.Rejected(var rejection) ->
@@ -325,10 +320,8 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
   private LibraryOperation storeScan(Library scanned) {
     var outcome =
         new TransactionTemplate(transactionManager)
-            .execute(
-                _ ->
-                    libraryOperations.storeLibraryOperation(
-                        NewLibraryOperation.scan(scanned.getId())));
+            .execute(_ ->
+                libraryOperations.storeLibraryOperation(NewLibraryOperation.scan(scanned.getId())));
     return switch (outcome) {
       case StoreOutcome.Stored(var stored, _) -> stored;
       case StoreOutcome.Rejected(var rejection) ->

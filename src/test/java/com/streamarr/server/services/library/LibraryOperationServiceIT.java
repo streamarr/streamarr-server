@@ -108,17 +108,14 @@ class LibraryOperationServiceIT extends AbstractIntegrationTest {
       for (var request = 0; request < requests; request++) {
         var refresh = request % 2 == 1;
         starts.add(
-            BoundedTask.start(
-                () -> {
-                  barrier.await(BOUND.toSeconds(), TimeUnit.SECONDS);
-                  return asAdmin(
-                      () ->
-                          refresh
-                              ? libraryOperationService.startLibraryRefresh(
-                                  identity, library.getId(), ImageRefreshMode.FORCE_REFRESH)
-                              : libraryOperationService.startLibraryScan(
-                                  identity, library.getId()));
-                }));
+            BoundedTask.start(() -> {
+              barrier.await(BOUND.toSeconds(), TimeUnit.SECONDS);
+              return asAdmin(() ->
+                  refresh
+                      ? libraryOperationService.startLibraryRefresh(
+                          identity, library.getId(), ImageRefreshMode.FORCE_REFRESH)
+                      : libraryOperationService.startLibraryScan(identity, library.getId()));
+            }));
       }
 
       var outcomes = new ArrayList<Outcome<Library, LibraryOperationRejection>>();
@@ -132,12 +129,10 @@ class LibraryOperationServiceIT extends AbstractIntegrationTest {
       assertThat(outcomes)
           .filteredOn(Outcome.Rejected.class::isInstance)
           .hasSize(requests - 1)
-          .allSatisfy(
-              outcome ->
-                  assertThat(outcome)
-                      .isEqualTo(
-                          Outcome.rejected(
-                              new LibraryBusy(runningKind.busyStatus(), runningKind))));
+          .allSatisfy(outcome ->
+              assertThat(outcome)
+                  .isEqualTo(
+                      Outcome.rejected(new LibraryBusy(runningKind.busyStatus(), runningKind))));
       assertThat(statusOf(library)).isEqualTo(runningKind.busyStatus());
       assertThat(storedLibraryOperations()).isOne();
       assertThat(scheduledLibraryOperations()).isOne();
@@ -172,9 +167,8 @@ class LibraryOperationServiceIT extends AbstractIntegrationTest {
     var library = createLibrary();
     rejectInsertsInto(LibraryOperationScheduler.TABLE_NAME);
 
-    assertThatThrownBy(
-            () ->
-                asAdmin(() -> libraryOperationService.startLibraryScan(identity, library.getId())))
+    assertThatThrownBy(() ->
+            asAdmin(() -> libraryOperationService.startLibraryScan(identity, library.getId())))
         .isInstanceOf(LibraryOperationNotStartedException.class);
 
     assertThatNothingStarted(library);
@@ -188,12 +182,10 @@ class LibraryOperationServiceIT extends AbstractIntegrationTest {
     var library = createLibrary();
     rejectInsertsInto("library_operation");
 
-    assertThatThrownBy(
-            () ->
-                asAdmin(
-                    () ->
-                        libraryOperationService.startLibraryRefresh(
-                            identity, library.getId(), ImageRefreshMode.PRESERVE)))
+    assertThatThrownBy(() ->
+            asAdmin(() ->
+                libraryOperationService.startLibraryRefresh(
+                    identity, library.getId(), ImageRefreshMode.PRESERVE)))
         .isInstanceOf(LibraryOperationNotStartedException.class);
 
     assertThatNothingStarted(library);
@@ -207,9 +199,8 @@ class LibraryOperationServiceIT extends AbstractIntegrationTest {
     var library = createLibrary();
     rejectCommitsOfLibraryOperations();
 
-    assertThatThrownBy(
-            () ->
-                asAdmin(() -> libraryOperationService.startLibraryScan(identity, library.getId())))
+    assertThatThrownBy(() ->
+            asAdmin(() -> libraryOperationService.startLibraryScan(identity, library.getId())))
         .isInstanceOf(LibraryOperationNotStartedException.class);
 
     assertThatNothingStarted(library);
@@ -236,11 +227,9 @@ class LibraryOperationServiceIT extends AbstractIntegrationTest {
     var existing = createLibrary();
 
     var outcome =
-        asAdmin(
-            () ->
-                libraryManagementService.addLibrary(
-                    identity,
-                    unsavedLibrary().toBuilder().filepathUri(tempDir.toString()).build()));
+        asAdmin(() ->
+            libraryManagementService.addLibrary(
+                identity, unsavedLibrary().toBuilder().filepathUri(tempDir.toString()).build()));
 
     assertThat(outcome)
         .isEqualTo(
@@ -292,17 +281,14 @@ class LibraryOperationServiceIT extends AbstractIntegrationTest {
 
     try (var heldLibrary = lockLibraryRow(library);
         var removal =
-            BoundedTask.start(
-                () ->
-                    asAdmin(
-                        () -> libraryManagementService.removeLibrary(identity, library.getId())));
+            BoundedTask.start(() ->
+                asAdmin(() -> libraryManagementService.removeLibrary(identity, library.getId())));
         var scan =
             startBehind(
                 heldLibrary,
                 () ->
-                    asAdmin(
-                        () ->
-                            libraryOperationService.startLibraryScan(identity, library.getId())))) {
+                    asAdmin(() ->
+                        libraryOperationService.startLibraryScan(identity, library.getId())))) {
       awaitWaitersBehind(jdbcTemplate, heldLibrary.backendPid(), 2);
       heldLibrary.release();
 
@@ -326,11 +312,9 @@ class LibraryOperationServiceIT extends AbstractIntegrationTest {
 
     try (var heldLibrary = lockLibraryRow(library);
         var scan =
-            BoundedTask.start(
-                () ->
-                    asAdmin(
-                        () ->
-                            libraryOperationService.startLibraryScan(identity, library.getId())));
+            BoundedTask.start(() ->
+                asAdmin(
+                    () -> libraryOperationService.startLibraryScan(identity, library.getId())));
         var removal =
             startBehind(
                 heldLibrary,

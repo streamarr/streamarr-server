@@ -36,9 +36,8 @@ public class SeasonFieldResolver {
     DataLoader<UUID, Series> loader = dfe.getDataLoader(SERIES_LOADER);
     return loader
         .load(seriesId)
-        .thenApply(
-            series ->
-                Optional.ofNullable(series)
-                    .orElseThrow(() -> new SeriesNotFoundException(seriesId, season.getId())));
+        .thenApply(series ->
+            Optional.ofNullable(series)
+                .orElseThrow(() -> new SeriesNotFoundException(seriesId, season.getId())));
   }
 }

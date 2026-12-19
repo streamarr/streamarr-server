@@ -298,13 +298,11 @@ public class NatsMessaging implements SmartLifecycle, ApplicationListener<Contex
       }
 
       connected
-          .createDispatcher(
-              message ->
-                  parse(subject.name(), subject.parser(), message.getData())
-                      .map(responder)
-                      .ifPresent(
-                          reply ->
-                              connected.publish(message.getReplyTo(), subject.encodeReply(reply))))
+          .createDispatcher(message ->
+              parse(subject.name(), subject.parser(), message.getData())
+                  .map(responder)
+                  .ifPresent(
+                      reply -> connected.publish(message.getReplyTo(), subject.encodeReply(reply))))
           .subscribe(subject.name(), SERVER_INSTANCES);
     }
   }

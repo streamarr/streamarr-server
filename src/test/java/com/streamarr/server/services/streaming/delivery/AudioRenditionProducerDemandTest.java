@@ -96,11 +96,10 @@ class AudioRenditionProducerDemandTest {
   // Destroying each session ends every request still held on it, so no request outlives its test.
   @AfterEach
   void tearDown() {
-    sessionIds.forEach(
-        sessionId -> {
-          runtimeRegistry.removeById(sessionId);
-          coordinator.forgetSession(sessionId);
-        });
+    sessionIds.forEach(sessionId -> {
+      runtimeRegistry.removeById(sessionId);
+      coordinator.forgetSession(sessionId);
+    });
     requests.forEach(BoundedTask::close);
   }
 

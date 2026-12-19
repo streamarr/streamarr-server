@@ -57,15 +57,14 @@ class PlaybackVideoDetailsTest {
   void shouldKeepProfileSevenAsTheSourceWhenTheCopyDeliversProfileEightOne() {
     var facts = profileSevenFacts();
     var rewrites = List.of(BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1);
-    streams.shapeSessions(
-        session ->
-            session
-                .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.of(facts)).build())
-                .transcodeDecision(
-                    remuxDecisionBuilder()
-                        .videoSource(Optional.of(facts))
-                        .videoBitstreamRewrites(rewrites)
-                        .build()));
+    streams.shapeSessions(session ->
+        session
+            .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.of(facts)).build())
+            .transcodeDecision(
+                remuxDecisionBuilder()
+                    .videoSource(Optional.of(facts))
+                    .videoBitstreamRewrites(rewrites)
+                    .build()));
 
     var video = start().video();
 
@@ -109,31 +108,28 @@ class PlaybackVideoDetailsTest {
   @DisplayName("Should preserve all source details when the file plays directly")
   void shouldPreserveAllSourceDetailsWhenTheFilePlaysDirectly() {
     var facts = profileSevenFacts();
-    streams.shapeSessions(
-        session ->
-            session
-                .delivery(StreamDelivery.DIRECT_PLAY)
-                .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.of(facts)).build()));
+    streams.shapeSessions(session ->
+        session
+            .delivery(StreamDelivery.DIRECT_PLAY)
+            .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.of(facts)).build()));
 
     var video = start().video();
 
     assertThat(video.source().details())
-        .hasValueSatisfying(
-            details -> {
-              assertThat(details.contentLightLevel()).isEqualTo(facts.contentLightLevel());
-              assertThat(details.dynamicRange()).isEqualTo(facts.dynamicRange());
-            });
+        .hasValueSatisfying(details -> {
+          assertThat(details.contentLightLevel()).isEqualTo(facts.contentLightLevel());
+          assertThat(details.dynamicRange()).isEqualTo(facts.dynamicRange());
+        });
     assertThat(video.output()).isEqualTo(video.source());
   }
 
   @Test
   @DisplayName("Should leave source details unavailable when no probe facts were stored")
   void shouldLeaveSourceDetailsUnavailableWhenNoProbeFactsWereStored() {
-    streams.shapeSessions(
-        session ->
-            session
-                .delivery(StreamDelivery.DIRECT_PLAY)
-                .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.empty()).build()));
+    streams.shapeSessions(session ->
+        session
+            .delivery(StreamDelivery.DIRECT_PLAY)
+            .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.empty()).build()));
 
     assertThat(start().video().source().details()).isEmpty();
   }
@@ -142,15 +138,14 @@ class PlaybackVideoDetailsTest {
   @DisplayName("Should show stripped metadata only on the output when a copy removes Dolby Vision")
   void shouldShowStrippedMetadataOnlyOnTheOutputWhenACopyRemovesDolbyVision() {
     var facts = profileSevenFacts();
-    streams.shapeSessions(
-        session ->
-            session
-                .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.of(facts)).build())
-                .transcodeDecision(
-                    remuxDecisionBuilder()
-                        .videoSource(Optional.of(facts))
-                        .videoBitstreamRewrites(List.of(BitstreamRewrite.STRIP_DOLBY_VISION))
-                        .build()));
+    streams.shapeSessions(session ->
+        session
+            .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.of(facts)).build())
+            .transcodeDecision(
+                remuxDecisionBuilder()
+                    .videoSource(Optional.of(facts))
+                    .videoBitstreamRewrites(List.of(BitstreamRewrite.STRIP_DOLBY_VISION))
+                    .build()));
 
     var video = start().video();
 
@@ -169,16 +164,15 @@ class PlaybackVideoDetailsTest {
   @DisplayName("Should describe the encoded format independently when the source has Dolby Vision")
   void shouldDescribeTheEncodedFormatIndependentlyWhenTheSourceHasDolbyVision(VideoRange range) {
     var facts = profileSevenFacts();
-    streams.shapeSessions(
-        session ->
-            session
-                .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.of(facts)).build())
-                .transcodeDecision(
-                    fullTranscodeDecision("hevc").toBuilder()
-                        .videoSource(Optional.of(facts))
-                        .encodeCodecProfile(Optional.of(EncodeCodecProfile.HEVC_MAIN_10))
-                        .videoEncodeFormat(new EncodeFormat(range, 10))
-                        .build()));
+    streams.shapeSessions(session ->
+        session
+            .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.of(facts)).build())
+            .transcodeDecision(
+                fullTranscodeDecision("hevc").toBuilder()
+                    .videoSource(Optional.of(facts))
+                    .encodeCodecProfile(Optional.of(EncodeCodecProfile.HEVC_MAIN_10))
+                    .videoEncodeFormat(new EncodeFormat(range, 10))
+                    .build()));
 
     var video = start().video();
     var output = video.output().details().orElseThrow();
@@ -200,20 +194,19 @@ class PlaybackVideoDetailsTest {
   @DisplayName("Should report the planned record when the copy normalizes a Dolby Vision level")
   void shouldReportThePlannedRecordWhenTheCopyNormalizesADolbyVisionLevel() {
     var facts = profileSevenFacts();
-    streams.shapeSessions(
-        session ->
-            session
-                .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.of(facts)).build())
-                .transcodeDecision(
-                    remuxDecisionBuilder()
-                        .videoSource(Optional.of(facts))
-                        .videoBitstreamRewrites(
-                            List.of(
-                                BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1,
-                                BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD))
-                        .videoDolbyVisionOutput(
-                            Optional.of(new DolbyVisionOutput(DolbyVisionProfile.PROFILE_8_1, 9)))
-                        .build()));
+    streams.shapeSessions(session ->
+        session
+            .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.of(facts)).build())
+            .transcodeDecision(
+                remuxDecisionBuilder()
+                    .videoSource(Optional.of(facts))
+                    .videoBitstreamRewrites(
+                        List.of(
+                            BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1,
+                            BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD))
+                    .videoDolbyVisionOutput(
+                        Optional.of(new DolbyVisionOutput(DolbyVisionProfile.PROFILE_8_1, 9)))
+                    .build()));
 
     var video = start().video();
 

@@ -669,11 +669,10 @@ class TranscodeDecisionServiceTest {
 
     assertThat(meterRegistry.get(STREAM_COPY_REFUSALS).counters())
         .singleElement()
-        .satisfies(
-            counter -> {
-              assertThat(counter.getId().getTag("reason")).isEqualTo(reason);
-              assertThat(counter.count()).isEqualTo(1.0);
-            });
+        .satisfies(counter -> {
+          assertThat(counter.getId().getTag("reason")).isEqualTo(reason);
+          assertThat(counter.count()).isEqualTo(1.0);
+        });
   }
 
   // Each source lasts 20 s, so the playlist advertises segments at 0, 6, 12 and 18 s.
@@ -729,11 +728,10 @@ class TranscodeDecisionServiceTest {
     assertThat(decision.transcodeMode().copiesVideo()).isFalse();
     assertThat(meterRegistry.get(STREAM_COPY_REFUSALS).counters())
         .singleElement()
-        .satisfies(
-            counter -> {
-              assertThat(counter.getId().getTag("reason")).isEqualTo(reason);
-              assertThat(counter.count()).isEqualTo(1.0);
-            });
+        .satisfies(counter -> {
+          assertThat(counter.getId().getTag("reason")).isEqualTo(reason);
+          assertThat(counter.count()).isEqualTo(1.0);
+        });
   }
 
   @ParameterizedTest(name = "{index}")
@@ -2951,12 +2949,10 @@ class TranscodeDecisionServiceTest {
             Map.entry(
                 "60.3 fps motion exactly half a percent above 60",
                 VideoPlaybackFactsFixture.packetScanRule(60.3, new Fraction(60, 1))));
-    return rules.flatMap(
-        rule ->
-            Stream.of(
-                Arguments.of("Auto, " + rule.getKey(), rule.getValue(), VideoQuality.AUTO),
-                Arguments.of(
-                    "Original, " + rule.getKey(), rule.getValue(), VideoQuality.ORIGINAL)));
+    return rules.flatMap(rule ->
+        Stream.of(
+            Arguments.of("Auto, " + rule.getKey(), rule.getValue(), VideoQuality.AUTO),
+            Arguments.of("Original, " + rule.getKey(), rule.getValue(), VideoQuality.ORIGINAL)));
   }
 
   // A declared 29.97 or 59.94 lies just below the exact NTSC rate, 30000/1001 or 60000/1001.
@@ -3056,19 +3052,18 @@ class TranscodeDecisionServiceTest {
                         .baseRate(Optional.of(new Fraction(120, 1)))
                         .build(),
                     new Fraction(60, 1))));
-    return rules.flatMap(
-        rule ->
-            Stream.of(
-                Arguments.of(
-                    "Auto, " + rule.getKey(),
-                    rule.getValue(),
-                    VideoQuality.AUTO,
-                    Optional.of(TranscodeMode.VIDEO_TRANSCODE)),
-                Arguments.of(
-                    "Original, " + rule.getKey(),
-                    rule.getValue(),
-                    VideoQuality.ORIGINAL,
-                    Optional.of(TranscodeMode.VIDEO_TRANSCODE))));
+    return rules.flatMap(rule ->
+        Stream.of(
+            Arguments.of(
+                "Auto, " + rule.getKey(),
+                rule.getValue(),
+                VideoQuality.AUTO,
+                Optional.of(TranscodeMode.VIDEO_TRANSCODE)),
+            Arguments.of(
+                "Original, " + rule.getKey(),
+                rule.getValue(),
+                VideoQuality.ORIGINAL,
+                Optional.of(TranscodeMode.VIDEO_TRANSCODE))));
   }
 
   @Test

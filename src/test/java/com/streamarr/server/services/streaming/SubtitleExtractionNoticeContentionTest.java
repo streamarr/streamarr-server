@@ -90,13 +90,12 @@ class SubtitleExtractionNoticeContentionTest {
 
   @BeforeEach
   void keepEachStreamSessionsMediaFile() {
-    streams.shapeSessionsByCommand(
-        (command, session) -> {
-          var mediaFile = buildMatchedMediaFile(UUID.randomUUID());
-          mediaFile.setId(command.mediaFileId());
-          mediaFiles.save(mediaFile);
-          return session;
-        });
+    streams.shapeSessionsByCommand((command, session) -> {
+      var mediaFile = buildMatchedMediaFile(UUID.randomUUID());
+      mediaFile.setId(command.mediaFileId());
+      mediaFiles.save(mediaFile);
+      return session;
+    });
   }
 
   @AfterEach
@@ -237,12 +236,11 @@ class SubtitleExtractionNoticeContentionTest {
     boolean closingThreadKeptItsInterrupt;
 
     try (var shutdown =
-        BoundedTask.start(
-            () -> {
-              Thread.currentThread().interrupt();
-              announcer.close();
-              return Thread.currentThread().isInterrupted();
-            })) {
+        BoundedTask.start(() -> {
+          Thread.currentThread().interrupt();
+          announcer.close();
+          return Thread.currentThread().isInterrupted();
+        })) {
       closingThreadKeptItsInterrupt = shutdown.await(RETURN_BOUND);
     }
 

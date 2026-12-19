@@ -71,11 +71,10 @@ class ItemArtworkDeletionIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should keep every artwork file when the delete rolls back")
   void shouldKeepEveryArtworkFileWhenTheDeleteRollsBack() {
-    transactionTemplate.executeWithoutResult(
-        status -> {
-          status.setRollbackOnly();
-          movieService.tryDeleteMovieById(movieId);
-        });
+    transactionTemplate.executeWithoutResult(status -> {
+      status.setRollbackOnly();
+      movieService.tryDeleteMovieById(movieId);
+    });
 
     assertThat(imageRepository.findByEntityIdAndEntityType(movieId, ImageEntityType.MOVIE))
         .hasSize(ImageSize.values().length);

@@ -303,11 +303,10 @@ class VideoCapabilityEntryHlsEncodeTest {
 
     assertThat(pictureOf(output)).contains(new PictureSize(1448, 814));
     assertThat(output.map(VideoEncodeDecision::of))
-        .hasValueSatisfying(
-            decision -> {
-              assertThat(decision.level()).isEqualTo(40);
-              assertThat(decision.tier()).contains(VideoCodecTier.MAIN);
-            });
+        .hasValueSatisfying(decision -> {
+          assertThat(decision.level()).isEqualTo(40);
+          assertThat(decision.tier()).contains(VideoCodecTier.MAIN);
+        });
   }
 
   @Test
@@ -418,11 +417,10 @@ class VideoCapabilityEntryHlsEncodeTest {
             fullHdRequest().source(UHD).bounds(UHD).frameRate(new Fraction(60, 1)).build());
 
     assertThat(output)
-        .hasValueSatisfying(
-            fitted -> {
-              assertThat(pictureOf(fitted)).isEqualTo(FULL_HD);
-              assertThat(fitted.frameRate()).isEqualTo(new Fraction(60, 1));
-            });
+        .hasValueSatisfying(fitted -> {
+          assertThat(pictureOf(fitted)).isEqualTo(FULL_HD);
+          assertThat(fitted.frameRate()).isEqualTo(new Fraction(60, 1));
+        });
   }
 
   @Test
@@ -436,12 +434,11 @@ class VideoCapabilityEntryHlsEncodeTest {
     var output = entry.fitHlsEncode(fullHdRequest().frameRate(new Fraction(60, 1)).build());
 
     assertThat(output)
-        .hasValueSatisfying(
-            fitted -> {
-              assertThat(pictureOf(fitted)).isEqualTo(new PictureSize(1358, 764));
-              assertThat(fitted.frameRate()).isEqualTo(new Fraction(60, 1));
-              assertThat(VideoEncodeDecision.of(fitted).level()).isLessThanOrEqualTo(41);
-            });
+        .hasValueSatisfying(fitted -> {
+          assertThat(pictureOf(fitted)).isEqualTo(new PictureSize(1358, 764));
+          assertThat(fitted.frameRate()).isEqualTo(new Fraction(60, 1));
+          assertThat(VideoEncodeDecision.of(fitted).level()).isLessThanOrEqualTo(41);
+        });
   }
 
   @Test
@@ -471,11 +468,10 @@ class VideoCapabilityEntryHlsEncodeTest {
     var output = declaration.fitHlsEncode(fullHdRequest().frameRate(new Fraction(60, 1)).build());
 
     assertThat(output)
-        .hasValueSatisfying(
-            fitted -> {
-              assertThat(pictureOf(fitted)).isEqualTo(FULL_HD);
-              assertThat(fitted.frameRate()).isEqualTo(new Fraction(60, 1));
-            });
+        .hasValueSatisfying(fitted -> {
+          assertThat(pictureOf(fitted)).isEqualTo(FULL_HD);
+          assertThat(fitted.frameRate()).isEqualTo(new Fraction(60, 1));
+        });
   }
 
   @Test

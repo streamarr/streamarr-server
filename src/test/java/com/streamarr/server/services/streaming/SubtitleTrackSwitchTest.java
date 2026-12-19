@@ -119,19 +119,18 @@ class SubtitleTrackSwitchTest {
 
   @BeforeEach
   void startEachStreamSessionOnTheExtractionStoredThen() {
-    streams.shapeSessionsByCommand(
-        (creation, session) -> {
-          creations.add(creation);
-          var mediaFile = buildMatchedMediaFile(UUID.randomUUID());
-          mediaFile.setId(creation.mediaFileId());
-          mediaFiles.save(mediaFile);
-          var interleaved = whileTheNextStreamSessionStarts;
-          whileTheNextStreamSessionStarts = () -> {};
-          interleaved.run();
-          var shape = nextShape;
-          nextShape = unshaped -> unshaped;
-          return shape.apply(session.subtitles(stored));
-        });
+    streams.shapeSessionsByCommand((creation, session) -> {
+      creations.add(creation);
+      var mediaFile = buildMatchedMediaFile(UUID.randomUUID());
+      mediaFile.setId(creation.mediaFileId());
+      mediaFiles.save(mediaFile);
+      var interleaved = whileTheNextStreamSessionStarts;
+      whileTheNextStreamSessionStarts = () -> {};
+      interleaved.run();
+      var shape = nextShape;
+      nextShape = unshaped -> unshaped;
+      return shape.apply(session.subtitles(stored));
+    });
   }
 
   @Test
@@ -1059,14 +1058,13 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH, FRENCH);
     whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
     onceTheLastStreamSessionIsReady =
-        Optional.of(
-            () ->
-                accepted(
-                    switcher.switchSubtitleTrack(
-                        switchCommand(encoding)
-                            .streamSessionId(creations.getLast().streamSessionId())
-                            .subtitleTrackPosition(OptionalInt.empty())
-                            .build())));
+        Optional.of(() ->
+            accepted(
+                switcher.switchSubtitleTrack(
+                    switchCommand(encoding)
+                        .streamSessionId(creations.getLast().streamSessionId())
+                        .subtitleTrackPosition(OptionalInt.empty())
+                        .build())));
     var outcome = switchTo(encoding, OptionalInt.of(1));
 
     failTheHardwareEncoderOf(streamIdOf(current(encoding)));
@@ -1409,18 +1407,17 @@ class SubtitleTrackSwitchTest {
   private static Stream<Arguments> jobFailures() {
     var terminalFailures =
         Stream.of(TranscodeFailure.values())
-            .map(
-                failure ->
-                    jobFailure(
-                        failure.name(),
-                        (service, id) ->
-                            service.onTerminalTranscodeFailure(
-                                TerminalTranscodeFailureEvent.builder()
-                                    .streamSessionId(id)
-                                    .jobAttemptId(UUID.randomUUID())
-                                    .variantLabel("default")
-                                    .failure(failure)
-                                    .build())));
+            .map(failure ->
+                jobFailure(
+                    failure.name(),
+                    (service, id) ->
+                        service.onTerminalTranscodeFailure(
+                            TerminalTranscodeFailureEvent.builder()
+                                .streamSessionId(id)
+                                .jobAttemptId(UUID.randomUUID())
+                                .variantLabel("default")
+                                .failure(failure)
+                                .build())));
     var copyFailures =
         Stream.of(
             jobFailure(
@@ -1587,14 +1584,13 @@ class SubtitleTrackSwitchTest {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
     onceTheLastStreamSessionIsReady =
-        Optional.of(
-            () -> {
-              playback.onRequestedVariantHardwareEncoderFailed(
-                  new RequestedVariantHardwareEncoderFailedEvent(
-                      creations.getLast().streamSessionId(), "default"));
-              playback.onTerminalTranscodeFailure(
-                  invalidSpecificationOf(creations.getLast().streamSessionId()));
-            });
+        Optional.of(() -> {
+          playback.onRequestedVariantHardwareEncoderFailed(
+              new RequestedVariantHardwareEncoderFailedEvent(
+                  creations.getLast().streamSessionId(), "default"));
+          playback.onTerminalTranscodeFailure(
+              invalidSpecificationOf(creations.getLast().streamSessionId()));
+        });
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
@@ -1671,14 +1667,12 @@ class SubtitleTrackSwitchTest {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
     onceTheLastStreamSessionIsReady =
-        Optional.of(
-            () -> {
-              whileTheNextStreamSessionStarts =
-                  SubtitleTrackSwitchTest::noWorkerRunsTheStreamSession;
-              playback.onRequestedVariantHardwareEncoderFailed(
-                  new RequestedVariantHardwareEncoderFailedEvent(
-                      creations.getLast().streamSessionId(), "default"));
-            });
+        Optional.of(() -> {
+          whileTheNextStreamSessionStarts = SubtitleTrackSwitchTest::noWorkerRunsTheStreamSession;
+          playback.onRequestedVariantHardwareEncoderFailed(
+              new RequestedVariantHardwareEncoderFailedEvent(
+                  creations.getLast().streamSessionId(), "default"));
+        });
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
@@ -1742,17 +1736,16 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH);
     var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     onceTheLastStreamSessionIsReady =
-        Optional.of(
-            () -> {
-              whileTheNextStreamSessionStarts =
-                  () -> {
-                    streams.rejectNextCreation(noCapacity);
-                    noWorkerRunsTheStreamSession();
-                  };
-              playback.onRequestedVariantHardwareEncoderFailed(
-                  new RequestedVariantHardwareEncoderFailedEvent(
-                      creations.getLast().streamSessionId(), "default"));
-            });
+        Optional.of(() -> {
+          whileTheNextStreamSessionStarts =
+              () -> {
+                streams.rejectNextCreation(noCapacity);
+                noWorkerRunsTheStreamSession();
+              };
+          playback.onRequestedVariantHardwareEncoderFailed(
+              new RequestedVariantHardwareEncoderFailedEvent(
+                  creations.getLast().streamSessionId(), "default"));
+        });
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
@@ -1818,13 +1811,12 @@ class SubtitleTrackSwitchTest {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH, FRENCH);
     onceTheLastStreamSessionIsReady =
-        Optional.of(
-            () -> {
-              storeExtraction(ENGLISH);
-              playback.onRequestedVariantHardwareEncoderFailed(
-                  new RequestedVariantHardwareEncoderFailedEvent(
-                      creations.getLast().streamSessionId(), "default"));
-            });
+        Optional.of(() -> {
+          storeExtraction(ENGLISH);
+          playback.onRequestedVariantHardwareEncoderFailed(
+              new RequestedVariantHardwareEncoderFailedEvent(
+                  creations.getLast().streamSessionId(), "default"));
+        });
 
     var outcome = switchTo(encoding, OptionalInt.of(1));
 

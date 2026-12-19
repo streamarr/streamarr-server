@@ -279,15 +279,14 @@ class HardwareEncoderFailureRegistryTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var replacements =
-          executor.submit(
-              () -> {
-                assertThat(reading.await(10, TimeUnit.SECONDS)).isTrue();
-                for (var i = 0; i < 20_000; i++) {
-                  worker.reportVideoEncoders(changes.get(i % 2));
-                }
+          executor.submit(() -> {
+            assertThat(reading.await(10, TimeUnit.SECONDS)).isTrue();
+            for (var i = 0; i < 20_000; i++) {
+              worker.reportVideoEncoders(changes.get(i % 2));
+            }
 
-                return null;
-              });
+            return null;
+          });
       while (!replacements.isDone()) {
         var offered = sessions.encoders(SOURCE_NAMESPACE_ID, VERIFIED);
         readsWithoutH264 += offered.hardwareCodecFamilies().contains("h264") ? 0 : 1;
@@ -383,10 +382,9 @@ class HardwareEncoderFailureRegistryTest {
     var onStart = new AtomicReference<Runnable>(() -> {});
     var worker =
         ReportingWorker.connect(listener, nvencWorker(workerId, 1), runningOnStart(onStart));
-    onStart.set(
-        () ->
-            worker.reportVideoEncoders(
-                VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build()));
+    onStart.set(() ->
+        worker.reportVideoEncoders(
+            VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build()));
 
     var dispatched = sessions.dispatch(h264Encode(false), Optional.empty());
 
@@ -463,11 +461,10 @@ class HardwareEncoderFailureRegistryTest {
     when(started.getJobAttemptId()).thenReturn(job.getJobAttemptId());
     when(started.hasEncoderBackend()).thenReturn(true);
     when(started.getEncoderBackend())
-        .thenAnswer(
-            _ -> {
-              BoundedTask.runWithin(Duration.ofSeconds(5), worker::disconnect);
-              return LIBX264.getBackend();
-            });
+        .thenAnswer(_ -> {
+          BoundedTask.runWithin(Duration.ofSeconds(5), worker::disconnect);
+          return LIBX264.getBackend();
+        });
     worker.reportStarted(started);
 
     assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse();

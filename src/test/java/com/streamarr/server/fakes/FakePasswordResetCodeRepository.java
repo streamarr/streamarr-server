@@ -24,11 +24,10 @@ public class FakePasswordResetCodeRepository extends FakeJpaRepository<PasswordR
         findById(codeId)
             .filter(code -> code.getStatus() == PasswordResetCodeStatus.PENDING)
             .filter(code -> code.getExpiresAt().isAfter(now));
-    redeemed.ifPresent(
-        code -> {
-          code.setStatus(PasswordResetCodeStatus.REDEEMED);
-          code.setRedeemedAt(now);
-        });
+    redeemed.ifPresent(code -> {
+      code.setStatus(PasswordResetCodeStatus.REDEEMED);
+      code.setRedeemedAt(now);
+    });
     return redeemed.isPresent();
   }
 
@@ -66,11 +65,10 @@ public class FakePasswordResetCodeRepository extends FakeJpaRepository<PasswordR
             .filter(code -> code.getStatus() == PasswordResetCodeStatus.PENDING)
             .filter(scope)
             .toList();
-    affected.forEach(
-        code -> {
-          code.setStatus(PasswordResetCodeStatus.INVALIDATED);
-          code.setInvalidationReason(reason);
-        });
+    affected.forEach(code -> {
+      code.setStatus(PasswordResetCodeStatus.INVALIDATED);
+      code.setInvalidationReason(reason);
+    });
     return affected.size();
   }
 }

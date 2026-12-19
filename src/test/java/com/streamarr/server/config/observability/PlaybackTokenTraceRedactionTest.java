@@ -81,17 +81,15 @@ class PlaybackTokenTraceRedactionTest {
     assertThat(observedToken).hasValue(PLAYBACK_TOKEN);
     assertThat(exporter.spans())
         .hasSize(2)
-        .anySatisfy(
-            span -> {
-              assertThat(span.getName()).isEqualTo("pathless");
-              assertThat(span.getAttributes().get(URL_PATH)).isNull();
-            })
-        .anySatisfy(
-            span -> {
-              assertThat(span.getAttributes().get(URL_PATH))
-                  .isEqualTo(STREAM_SESSION_PATH + "{signedDecisions}/multivariant.m3u8");
-              assertThat(span.getAttributes().get(URL_QUERY)).isEqualTo("quality=auto&offset=12");
-            });
+        .anySatisfy(span -> {
+          assertThat(span.getName()).isEqualTo("pathless");
+          assertThat(span.getAttributes().get(URL_PATH)).isNull();
+        })
+        .anySatisfy(span -> {
+          assertThat(span.getAttributes().get(URL_PATH))
+              .isEqualTo(STREAM_SESSION_PATH + "{signedDecisions}/multivariant.m3u8");
+          assertThat(span.getAttributes().get(URL_QUERY)).isEqualTo("quality=auto&offset=12");
+        });
     assertThat(exporter.spans().toString())
         .doesNotContain(SIGNED_DECISIONS)
         .doesNotContain(PLAYBACK_TOKEN);
@@ -103,17 +101,15 @@ class PlaybackTokenTraceRedactionTest {
       AnnotationConfigApplicationContext context, SpanExporter exporter) {
     var sdk =
         AutoConfiguredOpenTelemetrySdk.builder()
-            .addPropertiesCustomizer(
-                _ ->
-                    Map.of(
-                        "otel.sdk.disabled", "false",
-                        "otel.traces.sampler", "always_on",
-                        "otel.traces.exporter", "none",
-                        "otel.metrics.exporter", "none",
-                        "otel.logs.exporter", "none"))
-            .addTracerProviderCustomizer(
-                (tracerProvider, _) ->
-                    tracerProvider.addSpanProcessor(SimpleSpanProcessor.create(exporter)));
+            .addPropertiesCustomizer(_ ->
+                Map.of(
+                    "otel.sdk.disabled", "false",
+                    "otel.traces.sampler", "always_on",
+                    "otel.traces.exporter", "none",
+                    "otel.metrics.exporter", "none",
+                    "otel.logs.exporter", "none"))
+            .addTracerProviderCustomizer((tracerProvider, _) ->
+                tracerProvider.addSpanProcessor(SimpleSpanProcessor.create(exporter)));
     context
         .getBeansOfType(AutoConfigurationCustomizerProvider.class)
         .values()

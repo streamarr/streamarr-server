@@ -38,22 +38,19 @@ public final class Pager {
     requests.forEach((scope, request) -> reads.put(scope, pageSeek(list.order(scope), request)));
     var rowsByScope = list.rowsBeyond(reads);
     var behind = new LinkedHashMap<S, Seek>();
-    requests.forEach(
-        (scope, request) -> {
-          if (needsReadBehind(request, rowsByScope.get(scope))) {
-            behind.put(scope, behindSeek(reads.get(scope).order(), request));
-          }
-        });
+    requests.forEach((scope, request) -> {
+      if (needsReadBehind(request, rowsByScope.get(scope))) {
+        behind.put(scope, behindSeek(reads.get(scope).order(), request));
+      }
+    });
     var rowsBehind = behind.isEmpty() ? Map.<S, List<Row<T>>>of() : list.rowsBeyond(behind);
     var pages = new LinkedHashMap<S, ListPage<T>>();
-    requests.forEach(
-        (scope, request) -> {
-          var read = rowsByScope.get(scope);
-          var hasRowsBehind =
-              startsAtPosition(request, read)
-                  || !rowsBehind.getOrDefault(scope, List.of()).isEmpty();
-          pages.put(scope, assemble(request, read, hasRowsBehind));
-        });
+    requests.forEach((scope, request) -> {
+      var read = rowsByScope.get(scope);
+      var hasRowsBehind =
+          startsAtPosition(request, read) || !rowsBehind.getOrDefault(scope, List.of()).isEmpty();
+      pages.put(scope, assemble(request, read, hasRowsBehind));
+    });
     return pages;
   }
 

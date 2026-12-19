@@ -293,10 +293,9 @@ public class DeviceAdministrationService {
   private boolean mayViewRegistration(AuthenticatedIdentity identity, UUID registrationId) {
     return registrationRepository
         .findById(registrationId)
-        .map(
-            registration ->
-                registration.getHouseholdId() != null
-                    && mayViewDevices(identity, registration.getHouseholdId()))
+        .map(registration ->
+            registration.getHouseholdId() != null
+                && mayViewDevices(identity, registration.getHouseholdId()))
         .orElse(false);
   }
 

@@ -94,10 +94,9 @@ public class LibraryOperationFinishingStepsRunner {
     var libraryFolderScannable = new AtomicBoolean();
     try {
       new TransactionTemplate(transactionManager)
-          .executeWithoutResult(
-              _ ->
-                  removeMissingMediaFilesOfScannableLibrary(
-                      operation, missingMediaFileIds, libraryFolderScannable));
+          .executeWithoutResult(_ ->
+              removeMissingMediaFilesOfScannableLibrary(
+                  operation, missingMediaFileIds, libraryFolderScannable));
     } catch (RuntimeException e) {
       // Only a removal that fails after the library folder was found scannable keeps the scan's
       // conclusion. Any earlier failure, including a check that cannot finish or a rollback that

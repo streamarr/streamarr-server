@@ -567,12 +567,11 @@ public class ProfileManagerAdministrationService {
   private boolean mayViewInvitation(AuthenticatedIdentity identity, UUID invitationId) {
     return invitationRepository
         .findById(invitationId)
-        .map(
-            invitation ->
-                identity.accountId().equals(invitation.getRecipientAccountId())
-                    || identity.accountId().equals(invitation.getInviterAccountId())
-                    || (invitation.getProfileId() != null
-                        && mayViewProfile(identity, invitation.getProfileId())))
+        .map(invitation ->
+            identity.accountId().equals(invitation.getRecipientAccountId())
+                || identity.accountId().equals(invitation.getInviterAccountId())
+                || (invitation.getProfileId() != null
+                    && mayViewProfile(identity, invitation.getProfileId())))
         .orElse(false);
   }
 

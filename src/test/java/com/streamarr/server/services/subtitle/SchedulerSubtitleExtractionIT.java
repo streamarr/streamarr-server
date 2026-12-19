@@ -174,10 +174,8 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
     assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
     assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot()))
-        .hasValueSatisfying(
-            stored ->
-                assertThat(stored.outcome())
-                    .isInstanceOf(SubtitleExtractionOutcome.Extracted.class));
+        .hasValueSatisfying(stored ->
+            assertThat(stored.outcome()).isInstanceOf(SubtitleExtractionOutcome.Extracted.class));
     assertThat(scheduledExtractions()).isZero();
   }
 
@@ -204,12 +202,11 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     var requestsBefore = probeRequestsCounted();
 
     new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            publication -> {
-              events.publishEvent(
-                  new ProbeOutcomeStoredEvent(rolledBack.mediaFileId(), rolledBack.filepathUri()));
-              publication.setRollbackOnly();
-            });
+        .executeWithoutResult(publication -> {
+          events.publishEvent(
+              new ProbeOutcomeStoredEvent(rolledBack.mediaFileId(), rolledBack.filepathUri()));
+          publication.setRollbackOnly();
+        });
     announceProbeOutcome(committed);
     awaitScheduledPriorityOf(committed);
     awaitProbeRequestsCounted(requestsBefore + 1);
@@ -337,13 +334,10 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     scheduler =
         schedulerBuilder(Clock.systemUTC())
             .overridesFactory(
-                overridesFactoryWith(
-                    () -> {
-                      capacityReads.release();
-                      return SubtitleExtractionCapacity.builder()
-                          .freeUnits(freeUnits.get())
-                          .build();
-                    }))
+                overridesFactoryWith(() -> {
+                  capacityReads.release();
+                  return SubtitleExtractionCapacity.builder().freeUnits(freeUnits.get()).build();
+                }))
             .eventPublisher(_ -> {})
             .build();
     scheduler.request(file, SubtitleExtractionPriority.PROBED);
@@ -501,11 +495,10 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
       Function<SubtitleExtractionAttempt, Optional<SubtitleExtractionAttemptEnd>> firstEnd)
       throws Exception {
     var file = probedFile();
-    extractor.answerWith(
-        attempt ->
-            extractor.attempts().size() == 1
-                ? firstEnd.apply(attempt)
-                : Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
+    extractor.answerWith(attempt ->
+        extractor.attempts().size() == 1
+            ? firstEnd.apply(attempt)
+            : Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
     scheduler = newScheduler(Clock.systemUTC());
     scheduler.request(file, SubtitleExtractionPriority.PROBED);
 
@@ -538,14 +531,13 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
       throws Exception {
     var file = probedFile();
     var changed = new AtomicReference<SourceFileSnapshot>();
-    extractor.answerWith(
-        attempt -> {
-          if (extractor.attempts().size() == 1) {
-            changed.set(reprobeChangedSource(file));
-          }
+    extractor.answerWith(attempt -> {
+      if (extractor.attempts().size() == 1) {
+        changed.set(reprobeChangedSource(file));
+      }
 
-          return Optional.of(reportingEveryTrackExtracted(attempt));
-        });
+      return Optional.of(reportingEveryTrackExtracted(attempt));
+    });
     scheduler = newScheduler(Clock.systemUTC());
     scheduler.request(file, SubtitleExtractionPriority.PROBED);
 
@@ -566,16 +558,15 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
       throws Exception {
     var file = probedFile();
     var secondAttemptStart = new AtomicReference<Instant>();
-    extractor.answerWith(
-        attempt -> {
-          if (extractor.attempts().size() == 1) {
-            relabelTheStreamFrench(file);
-          } else {
-            secondAttemptStart.set(Instant.now());
-          }
+    extractor.answerWith(attempt -> {
+      if (extractor.attempts().size() == 1) {
+        relabelTheStreamFrench(file);
+      } else {
+        secondAttemptStart.set(Instant.now());
+      }
 
-          return Optional.of(reportingEveryTrackExtracted(attempt));
-        });
+      return Optional.of(reportingEveryTrackExtracted(attempt));
+    });
     scheduler = newScheduler(Clock.systemUTC());
     scheduler.request(file, SubtitleExtractionPriority.PROBED);
 
@@ -631,22 +622,20 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     try (var requests = Executors.newVirtualThreadPerTaskExecutor();
         var observer = dataSource.getConnection()) {
       new TransactionTemplate(transactionManager)
-          .executeWithoutResult(
-              _ -> {
-                assertThat(extractions.lockStoredSnapshot(file.mediaFileId()))
-                    .contains(file.snapshot());
-                var holder =
-                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
-                assertThat(
-                        requests.submit(
-                            () ->
-                                scheduler.request(file, SubtitleExtractionPriority.STREAM_SESSION)))
-                    .succeedsWithin(COMPLETION_WAIT);
-                await()
-                    .atMost(COMPLETION_WAIT)
-                    .until(() -> waitersBehind(observer, holder, "%media_file%") == 1);
-                assertThat(extractions.drop(file.mediaFileId(), stored.attemptId())).isTrue();
-              });
+          .executeWithoutResult(_ -> {
+            assertThat(extractions.lockStoredSnapshot(file.mediaFileId()))
+                .contains(file.snapshot());
+            var holder =
+                dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+            assertThat(
+                    requests.submit(
+                        () -> scheduler.request(file, SubtitleExtractionPriority.STREAM_SESSION)))
+                .succeedsWithin(COMPLETION_WAIT);
+            await()
+                .atMost(COMPLETION_WAIT)
+                .until(() -> waitersBehind(observer, holder, "%media_file%") == 1);
+            assertThat(extractions.drop(file.mediaFileId(), stored.attemptId())).isTrue();
+          });
     }
 
     awaitCompletions(2);
@@ -694,22 +683,21 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     try (var requests = Executors.newVirtualThreadPerTaskExecutor();
         var observer = dataSource.getConnection()) {
       new TransactionTemplate(transactionManager)
-          .executeWithoutResult(
-              _ -> {
-                assertThat(extractions.lockStoredSnapshot(file.mediaFileId()))
-                    .contains(file.snapshot());
-                var holder =
-                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
-                assertThat(
-                        requests.submit(
-                            () -> scheduler.request(file, SubtitleExtractionPriority.PROBED)))
-                    .succeedsWithin(COMPLETION_WAIT);
-                await()
-                    .atMost(COMPLETION_WAIT)
-                    .until(() -> waitersBehind(observer, holder, "%media_file%") == 1);
-                deleteAndReport(requests, subtitleFile);
-                assertThat(requestsCounted("watcher", "requested")).isEqualTo(watcherRequests + 1);
-              });
+          .executeWithoutResult(_ -> {
+            assertThat(extractions.lockStoredSnapshot(file.mediaFileId()))
+                .contains(file.snapshot());
+            var holder =
+                dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+            assertThat(
+                    requests.submit(
+                        () -> scheduler.request(file, SubtitleExtractionPriority.PROBED)))
+                .succeedsWithin(COMPLETION_WAIT);
+            await()
+                .atMost(COMPLETION_WAIT)
+                .until(() -> waitersBehind(observer, holder, "%media_file%") == 1);
+            deleteAndReport(requests, subtitleFile);
+            assertThat(requestsCounted("watcher", "requested")).isEqualTo(watcherRequests + 1);
+          });
     }
 
     awaitCompletions(2);
@@ -876,9 +864,8 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
     var subtitleFileUri = FilepathCodec.encode(subtitleFile);
     var report =
-        reporter.submit(
-            () ->
-                SystemWork.runAsSystemActor(() -> queue.requestExtractionsBeside(subtitleFileUri)));
+        reporter.submit(() ->
+            SystemWork.runAsSystemActor(() -> queue.requestExtractionsBeside(subtitleFileUri)));
     assertThat(report).succeedsWithin(COMPLETION_WAIT);
   }
 
@@ -973,13 +960,12 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   private void retryPendingExtractionsNow() {
     await()
         .atMost(COMPLETION_WAIT)
-        .until(
-            () ->
-                dsl.update(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
-                        .set(DSL.field("execution_time", Instant.class), Instant.now())
-                        .where(DSL.field("picked", Boolean.class).isFalse())
-                        .execute()
-                    == 1);
+        .until(() ->
+            dsl.update(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
+                    .set(DSL.field("execution_time", Instant.class), Instant.now())
+                    .where(DSL.field("picked", Boolean.class).isFalse())
+                    .execute()
+                == 1);
   }
 
   private Instant pendingExecutionTime() {
@@ -1027,10 +1013,9 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   private void announceProbeOutcome(SubtitleExtractionTaskRequest file) {
     new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            _ ->
-                events.publishEvent(
-                    new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri())));
+        .executeWithoutResult(_ ->
+            events.publishEvent(
+                new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri())));
   }
 
   // The queue requests the extraction on its own thread in the shared context, which no test hook
@@ -1064,16 +1049,13 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   private void publishProbeOutcome(
       SubtitleExtractionTaskRequest file, SourceFileSnapshot snapshot) {
     new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            _ -> {
-              assertThat(
-                      outcomes.publish(
-                          probedWith(
-                              file.mediaFileId(), snapshot, subtitleStream(2, "subrip", "eng"))))
-                  .isTrue();
-              events.publishEvent(
-                  new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri()));
-            });
+        .executeWithoutResult(_ -> {
+          assertThat(
+                  outcomes.publish(
+                      probedWith(file.mediaFileId(), snapshot, subtitleStream(2, "subrip", "eng"))))
+              .isTrue();
+          events.publishEvent(new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri()));
+        });
   }
 
   private static StoppedInstanceExecution leftPicked(

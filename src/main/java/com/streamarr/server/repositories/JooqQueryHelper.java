@@ -59,11 +59,10 @@ public class JooqQueryHelper {
         Keyset.SELECTED_SORT_VALUE, directJdbcType(keyset.sortValue().getType(), typesOf(em)));
     bindParameters(em, result, query);
     return result.getResultList().stream()
-        .map(
-            columns -> {
-              var entity = type.cast(columns[0]);
-              return new Row<>(entity, new Position(SortValue.of(columns[1]), entity.getId()));
-            })
+        .map(columns -> {
+          var entity = type.cast(columns[0]);
+          return new Row<>(entity, new Position(SortValue.of(columns[1]), entity.getId()));
+        })
         .toList();
   }
 

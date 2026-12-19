@@ -310,18 +310,17 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     try (var publishers = Executors.newVirtualThreadPerTaskExecutor();
         var observer = dataSource.getConnection()) {
       var publication =
-          transactionTemplate.execute(
-              _ -> {
-                probeRepository.trySaveProbeRequest(
-                    file.getId(), new ProbeInputs(CHANGED_SNAPSHOT, ProbeVersion.CURRENT));
-                var holder =
-                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
-                var pending = publishers.submit(() -> repository.publish(extraction));
-                await()
-                    .atMost(Duration.ofSeconds(10))
-                    .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
-                return pending;
-              });
+          transactionTemplate.execute(_ -> {
+            probeRepository.trySaveProbeRequest(
+                file.getId(), new ProbeInputs(CHANGED_SNAPSHOT, ProbeVersion.CURRENT));
+            var holder =
+                dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+            var pending = publishers.submit(() -> repository.publish(extraction));
+            await()
+                .atMost(Duration.ofSeconds(10))
+                .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
+            return pending;
+          });
 
       assertThat(publication.get(10, TimeUnit.SECONDS)).isFalse();
     }
@@ -343,22 +342,21 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     try (var publishers = Executors.newVirtualThreadPerTaskExecutor();
         var observer = dataSource.getConnection()) {
       var publication =
-          transactionTemplate.execute(
-              _ -> {
-                dsl.select(MEDIA_FILE.ID)
-                    .from(MEDIA_FILE)
-                    .where(MEDIA_FILE.ID.eq(file.getId()))
-                    .forUpdate()
-                    .fetchSingle();
-                var holder =
-                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
-                var pending = publishers.submit(() -> repository.publish(older));
-                await()
-                    .atMost(Duration.ofSeconds(10))
-                    .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
-                assertThat(repository.publish(newer)).isTrue();
-                return pending;
-              });
+          transactionTemplate.execute(_ -> {
+            dsl.select(MEDIA_FILE.ID)
+                .from(MEDIA_FILE)
+                .where(MEDIA_FILE.ID.eq(file.getId()))
+                .forUpdate()
+                .fetchSingle();
+            var holder =
+                dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+            var pending = publishers.submit(() -> repository.publish(older));
+            await()
+                .atMost(Duration.ofSeconds(10))
+                .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
+            assertThat(repository.publish(newer)).isTrue();
+            return pending;
+          });
 
       assertThat(publication.get(10, TimeUnit.SECONDS)).isFalse();
     }
@@ -390,22 +388,19 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     try (var readers = Executors.newVirtualThreadPerTaskExecutor();
         var observer = dataSource.getConnection()) {
       var read =
-          transactionTemplate.execute(
-              _ -> {
-                dsl.execute("LOCK TABLE subtitle_extraction_track IN ACCESS EXCLUSIVE MODE");
-                var holder =
-                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
-                var pending =
-                    readers.submit(
-                        () ->
-                            readCommitted.execute(
-                                _ -> repository.findCurrent(file.getId(), SNAPSHOT)));
-                await()
-                    .atMost(Duration.ofSeconds(10))
-                    .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
-                assertThat(repository.publish(replacement)).isTrue();
-                return pending;
-              });
+          transactionTemplate.execute(_ -> {
+            dsl.execute("LOCK TABLE subtitle_extraction_track IN ACCESS EXCLUSIVE MODE");
+            var holder =
+                dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+            var pending =
+                readers.submit(() ->
+                    readCommitted.execute(_ -> repository.findCurrent(file.getId(), SNAPSHOT)));
+            await()
+                .atMost(Duration.ofSeconds(10))
+                .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
+            assertThat(repository.publish(replacement)).isTrue();
+            return pending;
+          });
 
       assertThat(read.get(10, TimeUnit.SECONDS)).contains(replacement);
     }
@@ -426,12 +421,11 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
       var extractionPublication = writers.submit(() -> repository.publish(replacement));
       PostgresLockTestSupport.awaitWaitersBehind(jdbc, extractionRow.backendPid(), 1);
       var probePublication =
-          writers.submit(
-              () ->
-                  probeRepository.publish(
-                      probePublication(file.getId(), CHANGED_SNAPSHOT)
-                          .probeVersion(ProbeVersion.CURRENT)
-                          .build()));
+          writers.submit(() ->
+              probeRepository.publish(
+                  probePublication(file.getId(), CHANGED_SNAPSHOT)
+                      .probeVersion(ProbeVersion.CURRENT)
+                      .build()));
       PostgresLockTestSupport.awaitWaitersBehind(jdbc, extractionRow.backendPid(), 2);
 
       assertThat(storedProbeSnapshotSize(file.getId())).isEqualTo(SNAPSHOT.size());
@@ -529,23 +523,21 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     try (var droppers = Executors.newVirtualThreadPerTaskExecutor();
         var observer = dataSource.getConnection()) {
       var drop =
-          transactionTemplate.execute(
-              _ -> {
-                dsl.select(MEDIA_FILE.ID)
-                    .from(MEDIA_FILE)
-                    .where(MEDIA_FILE.ID.eq(file.getId()))
-                    .forUpdate()
-                    .fetchSingle();
-                var holder =
-                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
-                var pending =
-                    droppers.submit(() -> repository.drop(file.getId(), earlier.attemptId()));
-                await()
-                    .atMost(Duration.ofSeconds(10))
-                    .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
-                assertThat(repository.publish(later)).isTrue();
-                return pending;
-              });
+          transactionTemplate.execute(_ -> {
+            dsl.select(MEDIA_FILE.ID)
+                .from(MEDIA_FILE)
+                .where(MEDIA_FILE.ID.eq(file.getId()))
+                .forUpdate()
+                .fetchSingle();
+            var holder =
+                dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+            var pending = droppers.submit(() -> repository.drop(file.getId(), earlier.attemptId()));
+            await()
+                .atMost(Duration.ofSeconds(10))
+                .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
+            assertThat(repository.publish(later)).isTrue();
+            return pending;
+          });
 
       assertThat(drop.get(10, TimeUnit.SECONDS)).isFalse();
     }
@@ -567,16 +559,15 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     var file = probedMediaFile(SNAPSHOT);
     repository.publish(SubtitleExtractionFixture.extractedBuilder(file.getId()).build());
 
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            dsl.insertInto(SUBTITLE_EXTRACTION_LOST_LINES)
-                .set(SUBTITLE_EXTRACTION_LOST_LINES.MEDIA_FILE_ID, file.getId())
-                .set(
-                    SUBTITLE_EXTRACTION_LOST_LINES.TRACK_NUMBER,
-                    SubtitleExtractionFixture.EMPTY_WEBVTT_TRACK)
-                .set(SUBTITLE_EXTRACTION_LOST_LINES.REASON, "UNBALANCED_STYLE_TAGS")
-                .set(SUBTITLE_EXTRACTION_LOST_LINES.LINE_COUNT, 4L)
-                .execute());
+    transactionTemplate.executeWithoutResult(_ ->
+        dsl.insertInto(SUBTITLE_EXTRACTION_LOST_LINES)
+            .set(SUBTITLE_EXTRACTION_LOST_LINES.MEDIA_FILE_ID, file.getId())
+            .set(
+                SUBTITLE_EXTRACTION_LOST_LINES.TRACK_NUMBER,
+                SubtitleExtractionFixture.EMPTY_WEBVTT_TRACK)
+            .set(SUBTITLE_EXTRACTION_LOST_LINES.REASON, "UNBALANCED_STYLE_TAGS")
+            .set(SUBTITLE_EXTRACTION_LOST_LINES.LINE_COUNT, 4L)
+            .execute());
 
     assertThat(
             dsl.fetchCount(
@@ -637,10 +628,9 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
   }
 
   private void assertRefused(UUID mediaFileId, BrokenRow broken) {
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> broken.write().apply(dsl, mediaFileId).execute()))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(
+                _ -> broken.write().apply(dsl, mediaFileId).execute()))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo(broken.constraint());

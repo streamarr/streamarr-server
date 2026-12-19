@@ -34,12 +34,11 @@ class SchedulerOverridesFactoryTest {
             "jdbcCustomization",
                 builder -> builder.jdbcCustomization(new DefaultJdbcCustomization(false)));
     var builder = SchedulerOverridesFactory.builder();
-    settings.forEach(
-        (name, setIt) -> {
-          if (!name.equals(missing)) {
-            setIt.accept(builder);
-          }
-        });
+    settings.forEach((name, setIt) -> {
+      if (!name.equals(missing)) {
+        setIt.accept(builder);
+      }
+    });
     return builder;
   }
 }

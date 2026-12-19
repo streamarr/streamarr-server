@@ -472,12 +472,11 @@ class HlsCopyPlaylistApiSmokeTest {
         .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
     await()
         .atMost(RESPONSE_BOUND)
-        .untilAsserted(
-            () ->
-                assertThat(workerEvents.getEventsOfType(VideoCopyOutputMismatchEvent.class))
-                    .singleElement()
-                    .extracting(VideoCopyOutputMismatchEvent::streamSessionId)
-                    .isEqualTo(session.getSessionId()));
+        .untilAsserted(() ->
+            assertThat(workerEvents.getEventsOfType(VideoCopyOutputMismatchEvent.class))
+                .singleElement()
+                .extracting(VideoCopyOutputMismatchEvent::streamSessionId)
+                .isEqualTo(session.getSessionId()));
   }
 
   // 24 fps video with a keyframe only where forced, and AAC audio of the same length.

@@ -274,11 +274,10 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
     assertThat(scanCompletions.poll(30, TimeUnit.SECONDS)).isNotNull();
     assertThat(scans).hasValue(2);
     assertThat(reader.find(request.mediaFileId()))
-        .hasValueSatisfying(
-            stored -> {
-              assertThat(stored.snapshot()).isEqualTo(changed.snapshot());
-              assertThat(stored.outcome()).isEqualTo(success(SCANNED));
-            });
+        .hasValueSatisfying(stored -> {
+          assertThat(stored.snapshot()).isEqualTo(changed.snapshot());
+          assertThat(stored.outcome()).isEqualTo(success(SCANNED));
+        });
     assertThat(scheduledScans()).isZero();
   }
 
@@ -494,10 +493,9 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
     var request = requestUnchangedFiles(1).getFirst();
     var probe =
         packetScanRequiredProbe().toBuilder()
-            .packetScans(
-                _ -> {
-                  throw new IllegalStateException("The scan table is unavailable");
-                })
+            .packetScans(_ -> {
+              throw new IllegalStateException("The scan table is unavailable");
+            })
             .bitrateScans(BitrateScanRequesters.none())
             .build();
 
@@ -519,14 +517,13 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
     unscannedProbe().execute(request, ProbePriority.BACKGROUND);
 
     assertThat(reader.find(request.mediaFileId()))
-        .hasValueSatisfying(
-            stored -> {
-              assertThat(stored.probeVersion()).isEqualTo(ProbeVersion.CURRENT);
-              assertThat(stored.outcome())
-                  .isInstanceOfSatisfying(
-                      ProbeOutcome.Success.class,
-                      success -> assertThat(success.keyframes()).isEqualTo(KEPT));
-            });
+        .hasValueSatisfying(stored -> {
+          assertThat(stored.probeVersion()).isEqualTo(ProbeVersion.CURRENT);
+          assertThat(stored.outcome())
+              .isInstanceOfSatisfying(
+                  ProbeOutcome.Success.class,
+                  success -> assertThat(success.keyframes()).isEqualTo(KEPT));
+        });
     assertThat(scheduledScans()).isOne();
   }
 

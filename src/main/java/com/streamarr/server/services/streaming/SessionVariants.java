@@ -170,10 +170,9 @@ final class SessionVariants {
   private boolean makeRoom(VariantMedia requested, SlotShortage shortage) {
     var kept =
         requested.session().getVariantHandles().keySet().stream()
-            .filter(
-                label ->
-                    label.equals(requested.label())
-                        || !freesTakenSlots(requested.sibling(label), shortage))
+            .filter(label ->
+                label.equals(requested.label())
+                    || !freesTakenSlots(requested.sibling(label), shortage))
             .collect(Collectors.toSet());
     var stopped = stopExcept(requested, kept);
     if (leftVariant(requested.session()).isEmpty()) {

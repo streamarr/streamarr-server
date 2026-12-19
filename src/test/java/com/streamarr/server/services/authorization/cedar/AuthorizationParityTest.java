@@ -92,13 +92,12 @@ class AuthorizationParityTest {
     var concrete = new ArrayList<String>();
     schemaActions()
         .properties()
-        .forEach(
-            entry -> {
-              // Action groups carry an empty appliesTo; only leaf actions name a resource.
-              if (!entry.getValue().path("appliesTo").path("resourceTypes").isEmpty()) {
-                concrete.add(entry.getKey());
-              }
-            });
+        .forEach(entry -> {
+          // Action groups carry an empty appliesTo; only leaf actions name a resource.
+          if (!entry.getValue().path("appliesTo").path("resourceTypes").isEmpty()) {
+            concrete.add(entry.getKey());
+          }
+        });
     return List.copyOf(concrete);
   }
 

@@ -200,10 +200,9 @@ public class LibraryManagementService {
                 () -> {
                   libraryOperations
                       .lockLibraryForLibraryRemoval(libraryId)
-                      .ifPresent(
-                          rejection -> {
-                            throw new MutationRejection(rejection);
-                          });
+                      .ifPresent(rejection -> {
+                        throw new MutationRejection(rejection);
+                      });
                   removeLockedLibrary(libraryId);
                   return libraryId;
                 }),

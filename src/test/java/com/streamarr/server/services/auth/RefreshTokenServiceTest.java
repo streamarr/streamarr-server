@@ -230,11 +230,10 @@ class RefreshTokenServiceTest {
     var loggedOut = service.logout(issued.rawToken());
 
     assertThat(loggedOut)
-        .hasValueSatisfying(
-            session -> {
-              assertThat(session.accountId()).isEqualTo(accountId);
-              assertThat(session.registrationId()).contains(registrationId);
-            });
+        .hasValueSatisfying(session -> {
+          assertThat(session.accountId()).isEqualTo(accountId);
+          assertThat(session.registrationId()).contains(registrationId);
+        });
   }
 
   @Test
@@ -379,11 +378,10 @@ class RefreshTokenServiceTest {
                     .digest(issued.rawToken().getBytes(StandardCharsets.UTF_8)));
     assertThat(tokenRepository.findAll())
         .singleElement()
-        .satisfies(
-            token -> {
-              assertThat(token.getDigest()).isNotEqualTo(issued.rawToken());
-              assertThat(token.getDigest()).isEqualTo(expectedDigest);
-            });
+        .satisfies(token -> {
+          assertThat(token.getDigest()).isNotEqualTo(issued.rawToken());
+          assertThat(token.getDigest()).isEqualTo(expectedDigest);
+        });
   }
 
   @Test

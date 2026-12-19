@@ -20,9 +20,8 @@ public class FakeSeasonRepository extends FakeJpaRepository<Season> implements S
   @Override
   public Optional<Season> findBySeriesIdAndSeasonNumber(UUID seriesId, int seasonNumber) {
     return database.values().stream()
-        .filter(
-            season ->
-                inSeries(season, List.of(seriesId)) && season.getSeasonNumber() == seasonNumber)
+        .filter(season ->
+            inSeries(season, List.of(seriesId)) && season.getSeasonNumber() == seasonNumber)
         .findFirst();
   }
 
@@ -40,9 +39,8 @@ public class FakeSeasonRepository extends FakeJpaRepository<Season> implements S
   public List<Season> findDistinctBySeriesIdAndEpisodesFilesIsNotEmptyOrderBySeasonNumber(
       UUID seriesId) {
     return findBySeriesIdOrderBySeasonNumber(seriesId).stream()
-        .filter(
-            season ->
-                season.getEpisodes().stream().anyMatch(episode -> !episode.getFiles().isEmpty()))
+        .filter(season ->
+            season.getEpisodes().stream().anyMatch(episode -> !episode.getFiles().isEmpty()))
         .toList();
   }
 

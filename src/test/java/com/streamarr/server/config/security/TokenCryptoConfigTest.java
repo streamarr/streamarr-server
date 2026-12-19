@@ -434,14 +434,13 @@ class TokenCryptoConfigTest {
     @DisplayName("Should refuse to start when no signing key is configured outside the dev profile")
     void shouldRefuseToStartWhenNoSigningKeyIsConfiguredOutsideDevProfile() {
       server(Map.of())
-          .run(
-              context ->
-                  assertThat(context)
-                      .hasFailed()
-                      .getFailure()
-                      .rootCause()
-                      .isInstanceOf(IllegalStateException.class)
-                      .hasMessageContaining("AUTH_TOKEN_SIGNING_KEY"));
+          .run(context ->
+              assertThat(context)
+                  .hasFailed()
+                  .getFailure()
+                  .rootCause()
+                  .isInstanceOf(IllegalStateException.class)
+                  .hasMessageContaining("AUTH_TOKEN_SIGNING_KEY"));
     }
 
     @Test
@@ -449,10 +448,9 @@ class TokenCryptoConfigTest {
     void shouldGenerateSigningKeyWhenDevProfileStartsWithoutOne() {
       server(Map.of())
           .withPropertyValues("spring.profiles.active=dev")
-          .run(
-              context ->
-                  assertThat(context.getBean(TokenSigningKeys.class).signingKey().getCurve())
-                      .isEqualTo(Curve.P_256));
+          .run(context ->
+              assertThat(context.getBean(TokenSigningKeys.class).signingKey().getCurve())
+                  .isEqualTo(Curve.P_256));
     }
 
     @Test
@@ -475,27 +473,25 @@ class TokenCryptoConfigTest {
       var token = new AtomicReference<String>();
 
       server(Map.of())
-          .run(
-              beforeRestart ->
-                  token.set(
-                      beforeRestart
-                          .getBean(PlaybackTokenIssuer.class)
-                          .issue(
-                              profileIdentity(),
-                              playbackTokenGrantFor(streamSession)
-                                  .validity(Duration.ofHours(2))
-                                  .build())
-                          .value()));
+          .run(beforeRestart ->
+              token.set(
+                  beforeRestart
+                      .getBean(PlaybackTokenIssuer.class)
+                      .issue(
+                          profileIdentity(),
+                          playbackTokenGrantFor(streamSession)
+                              .validity(Duration.ofHours(2))
+                              .build())
+                      .value()));
 
       server(Map.of())
-          .run(
-              afterRestart ->
-                  assertThat(
-                          afterRestart
-                              .getBean(JwtDecoder.class)
-                              .decode(token.get())
-                              .getClaimAsString(TokenClaims.STREAM_SESSION_ID))
-                      .isEqualTo(streamSession.getSessionId().toString()));
+          .run(afterRestart ->
+              assertThat(
+                      afterRestart
+                          .getBean(JwtDecoder.class)
+                          .decode(token.get())
+                          .getClaimAsString(TokenClaims.STREAM_SESSION_ID))
+                  .isEqualTo(streamSession.getSessionId().toString()));
     }
 
     private void mountKeyFile(String key) throws IOException {
@@ -506,15 +502,14 @@ class TokenCryptoConfigTest {
     // AUTH_TOKEN_SIGNING_KEY cannot decide which key a test signs with.
     private ApplicationContextRunner server(Map<String, Object> environment) {
       return new ApplicationContextRunner()
-          .withInitializer(
-              context ->
-                  context
-                      .getEnvironment()
-                      .getPropertySources()
-                      .replace(
-                          SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
-                          new SystemEnvironmentPropertySource(
-                              SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, environment)))
+          .withInitializer(context ->
+              context
+                  .getEnvironment()
+                  .getPropertySources()
+                  .replace(
+                      SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+                      new SystemEnvironmentPropertySource(
+                          SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, environment)))
           .withInitializer(new ConfigDataApplicationContextInitializer())
           .withPropertyValues("spring.config.import=configtree:" + configTree + "/")
           .withUserConfiguration(TokenServerConfiguration.class);

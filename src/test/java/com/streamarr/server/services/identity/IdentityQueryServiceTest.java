@@ -110,11 +110,10 @@ class IdentityQueryServiceTest {
 
     assertThat(page.rows())
         .singleElement()
-        .satisfies(
-            row -> {
-              assertThat(row.item().name()).isEqualTo("Andrew");
-              assertThat(row.item().locked()).isTrue();
-            });
+        .satisfies(row -> {
+          assertThat(row.item().name()).isEqualTo("Andrew");
+          assertThat(row.item().locked()).isTrue();
+        });
     assertThat(page.hasNextPage()).isTrue();
   }
 

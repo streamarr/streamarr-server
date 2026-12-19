@@ -475,7 +475,8 @@ class CommentLimitTest {
             // one
             // two
             // three
-            // four""",
+            // four\
+            """,
             new LongComment(1, 4)));
   }
 

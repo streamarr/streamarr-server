@@ -80,11 +80,10 @@ class AccessBoundWebSocketHandlerTest {
     taskScheduler.runTasksDueAt(clock.instant());
 
     assertThat(session.closeStatus())
-        .hasValueSatisfying(
-            status -> {
-              assertThat(status.getCode()).isEqualTo(4100);
-              assertThat(status.getReason()).isEqualTo("Access token expired");
-            });
+        .hasValueSatisfying(status -> {
+          assertThat(status.getCode()).isEqualTo(4100);
+          assertThat(status.getReason()).isEqualTo("Access token expired");
+        });
   }
 
   @Test

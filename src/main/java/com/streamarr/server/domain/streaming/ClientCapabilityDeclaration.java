@@ -83,12 +83,9 @@ public record ClientCapabilityDeclaration(
   public List<VideoCapabilityEntryRefusal> hlsCopyRefusalsByEntry(@NonNull VideoStreamCopy copy) {
     return IntStream.range(0, video.size())
         .filter(position -> video.get(position).appliesToHlsCopyOf(copy))
-        .mapToObj(
-            position ->
-                new VideoCapabilityEntryRefusal(
-                    CapabilityEntryDelivery.HLS,
-                    position,
-                    video.get(position).hlsCopyRefusals(copy)))
+        .mapToObj(position ->
+            new VideoCapabilityEntryRefusal(
+                CapabilityEntryDelivery.HLS, position, video.get(position).hlsCopyRefusals(copy)))
         .toList();
   }
 
@@ -101,12 +98,11 @@ public record ClientCapabilityDeclaration(
       @NonNull VideoStreamCopy stream, @NonNull SourceContainer container) {
     return IntStream.range(0, video.size())
         .filter(position -> video.get(position).codecFamily() == stream.codecFamily())
-        .mapToObj(
-            position ->
-                new VideoCapabilityEntryRefusal(
-                    CapabilityEntryDelivery.DIRECT_PLAY,
-                    position,
-                    video.get(position).directPlayRefusals(stream, container)))
+        .mapToObj(position ->
+            new VideoCapabilityEntryRefusal(
+                CapabilityEntryDelivery.DIRECT_PLAY,
+                position,
+                video.get(position).directPlayRefusals(stream, container)))
         .toList();
   }
 
@@ -175,10 +171,9 @@ public record ClientCapabilityDeclaration(
 
     var everyTrackAccepted =
         tracks.stream()
-            .allMatch(
-                track ->
-                    listingContainer.stream()
-                        .anyMatch(entry -> entry.acceptsDirectPlay(track, container)));
+            .allMatch(track ->
+                listingContainer.stream()
+                    .anyMatch(entry -> entry.acceptsDirectPlay(track, container)));
     if (!everyTrackAccepted) {
       return Optional.of(DecisionReason.DIRECT_PLAY_AUDIO_NOT_DECLARED);
     }

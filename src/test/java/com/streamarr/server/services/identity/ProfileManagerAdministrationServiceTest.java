@@ -207,11 +207,10 @@ class ProfileManagerAdministrationServiceTest {
   @Test
   @DisplayName("Should surface authorization unavailable when Profile visibility cannot decide")
   void shouldSurfaceAuthorizationUnavailableWhenProfileVisibilityCannotDecide() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.ViewProfileAdministration
-                ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
-                : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.ViewProfileAdministration
+            ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
     var caller = identity();
     var profileId = orphan.getId();
     var recipientId = recipient.getId();
@@ -230,29 +229,27 @@ class ProfileManagerAdministrationServiceTest {
     assertThat(accepted).isInstanceOf(Outcome.Accepted.class);
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata())
-                  .isEqualTo(
-                      CredentialAttemptMetadata.builder()
-                          .kind(CredentialKind.PROFILE_MANAGER_INVITATION_CODE)
-                          .credentialId(issued.invitation().getId())
-                          .ipAddress("192.0.2.30")
-                          .build());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata())
+              .isEqualTo(
+                  CredentialAttemptMetadata.builder()
+                      .kind(CredentialKind.PROFILE_MANAGER_INVITATION_CODE)
+                      .credentialId(issued.invitation().getId())
+                      .ipAddress("192.0.2.30")
+                      .build());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
+        });
     assertThat(managers.existsByAccountIdAndProfileId(recipient.getId(), orphan.getId())).isTrue();
     assertThat(audit.entries())
         .singleElement()
-        .satisfies(
-            entry -> {
-              assertThat(entry.operation()).isEqualTo("acceptManagerInvitation");
-              assertThat(entry.actorAccountId()).isEqualTo(recipient.getId());
-              assertThat(entry.reason()).isNull();
-              assertThat(entry.resources())
-                  .containsEntry("profileId", orphan.getId())
-                  .containsEntry("accountId", recipient.getId());
-            });
+        .satisfies(entry -> {
+          assertThat(entry.operation()).isEqualTo("acceptManagerInvitation");
+          assertThat(entry.actorAccountId()).isEqualTo(recipient.getId());
+          assertThat(entry.reason()).isNull();
+          assertThat(entry.resources())
+              .containsEntry("profileId", orphan.getId())
+              .containsEntry("accountId", recipient.getId());
+        });
 
     assertThat(
             rejectionOf(service.acceptManagerInvitation(recipientIdentity(), code(issued.code()))))
@@ -290,16 +287,15 @@ class ProfileManagerAdministrationServiceTest {
         .isInstanceOf(ManagerRejections.ManagerInvitationNotFound.class);
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata())
-                  .isEqualTo(
-                      CredentialAttemptMetadata.builder()
-                          .kind(CredentialKind.PROFILE_MANAGER_INVITATION_CODE)
-                          .ipAddress("192.0.2.30")
-                          .build());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata())
+              .isEqualTo(
+                  CredentialAttemptMetadata.builder()
+                      .kind(CredentialKind.PROFILE_MANAGER_INVITATION_CODE)
+                      .ipAddress("192.0.2.30")
+                      .build());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
+        });
 
     var guess = issued.invitation().getPublicId() + ".guess";
     assertThat(rejectionOf(service.acceptManagerInvitation(recipientIdentity(), code(guess))))
@@ -336,11 +332,10 @@ class ProfileManagerAdministrationServiceTest {
         .isEqualTo(ProfileManagerInvitationStatus.PENDING);
     assertThat(credentialAttempts.attempts())
         .hasSize(5)
-        .allSatisfy(
-            attempt -> {
-              assertThat(attempt.metadata().credentialId()).isEqualTo(issued.invitation().getId());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
-            });
+        .allSatisfy(attempt -> {
+          assertThat(attempt.metadata().credentialId()).isEqualTo(issued.invitation().getId());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
+        });
   }
 
   @Test
@@ -379,21 +374,20 @@ class ProfileManagerAdministrationServiceTest {
     managers.tryGrantDirectManagement(replacementInviter.getId(), orphan.getId());
     var replacement =
         new AtomicReference<ProfileManagerAdministrationService.IssuedManagerInvitation>();
-    authorization.decideUnitWith(
-        intent -> {
-          if (intent instanceof Intent.AcceptManagerInvitation) {
-            var replacementIdentity =
-                AuthenticatedIdentityFixture.accountScopedBuilder()
-                    .accountId(replacementInviter.getId())
-                    .build();
-            replacement.set(
-                issued(
-                    service.inviteProfileManager(
-                        replacementIdentity, orphan.getId(), recipient.getId())));
-          }
+    authorization.decideUnitWith(intent -> {
+      if (intent instanceof Intent.AcceptManagerInvitation) {
+        var replacementIdentity =
+            AuthenticatedIdentityFixture.accountScopedBuilder()
+                .accountId(replacementInviter.getId())
+                .build();
+        replacement.set(
+            issued(
+                service.inviteProfileManager(
+                    replacementIdentity, orphan.getId(), recipient.getId())));
+      }
 
-          return new Decision.Allowed<>(AuthorizationUnit.INSTANCE);
-        });
+      return new Decision.Allowed<>(AuthorizationUnit.INSTANCE);
+    });
 
     assertThat(
             rejectionOf(service.acceptManagerInvitation(recipientIdentity(), code(stale.code()))))
@@ -428,11 +422,10 @@ class ProfileManagerAdministrationServiceTest {
 
     // A different authenticated holder of the code learns nothing beyond the one answer;
     // Cedar's recipient policy is stubbed as the denial here and proven in the policy tests.
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.DeclineManagerInvitation
-                ? new Decision.Denied<>(Decision.DenialReason.POLICY)
-                : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.DeclineManagerInvitation
+            ? new Decision.Denied<>(Decision.DenialReason.POLICY)
+            : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
     assertThat(rejectionOf(service.declineManagerInvitation(identity(), code(issued.code()))))
         .isInstanceOf(ManagerRejections.ManagerInvitationNotFound.class);
 
@@ -517,15 +510,14 @@ class ProfileManagerAdministrationServiceTest {
         .isEqualTo(ProfileManagerInvitationStatus.INVALIDATED);
     assertThat(audit.entries())
         .singleElement()
-        .satisfies(
-            entry -> {
-              assertThat(entry.operation()).isEqualTo("administrativelyGrantProfileManager");
-              assertThat(entry.actorAccountId()).isEqualTo(inviter.getId());
-              assertThat(entry.reason()).isEqualTo("support");
-              assertThat(entry.resources())
-                  .containsEntry("profileId", orphan.getId())
-                  .containsEntry("accountId", recipient.getId());
-            });
+        .satisfies(entry -> {
+          assertThat(entry.operation()).isEqualTo("administrativelyGrantProfileManager");
+          assertThat(entry.actorAccountId()).isEqualTo(inviter.getId());
+          assertThat(entry.reason()).isEqualTo("support");
+          assertThat(entry.resources())
+              .containsEntry("profileId", orphan.getId())
+              .containsEntry("accountId", recipient.getId());
+        });
 
     assertThat(
             rejectionOf(
@@ -562,15 +554,14 @@ class ProfileManagerAdministrationServiceTest {
     assertThat(shares.findById(offered.getId()).orElseThrow().getLastModifiedOn()).isEqualTo(NOW);
     assertThat(audit.entries())
         .singleElement()
-        .satisfies(
-            entry -> {
-              assertThat(entry.operation()).isEqualTo("administrativelyRemoveProfileManager");
-              assertThat(entry.actorAccountId()).isEqualTo(inviter.getId());
-              assertThat(entry.reason()).isEqualTo("abuse");
-              assertThat(entry.resources())
-                  .containsEntry("profileId", orphan.getId())
-                  .containsEntry("accountId", recipient.getId());
-            });
+        .satisfies(entry -> {
+          assertThat(entry.operation()).isEqualTo("administrativelyRemoveProfileManager");
+          assertThat(entry.actorAccountId()).isEqualTo(inviter.getId());
+          assertThat(entry.reason()).isEqualTo("abuse");
+          assertThat(entry.resources())
+              .containsEntry("profileId", orphan.getId())
+              .containsEntry("accountId", recipient.getId());
+        });
 
     assertThat(
             rejectionOf(
@@ -650,11 +641,10 @@ class ProfileManagerAdministrationServiceTest {
   @Test
   @DisplayName("Should require reauthentication when an administrative grant is requested")
   void shouldRequireReauthenticationWhenAdministrativeGrantIsRequested() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.AdministrativelyGrantProfileManager
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.AdministrativelyGrantProfileManager
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
     assertThat(
             rejectionOf(
                 service.administrativelyGrantProfileManager(
@@ -680,11 +670,10 @@ class ProfileManagerAdministrationServiceTest {
   @DisplayName("Should require reauthentication when an administrative removal is requested")
   void shouldRequireReauthenticationWhenAdministrativeRemovalIsRequested() {
     managers.tryGrantDirectManagement(recipient.getId(), orphan.getId());
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.AdministrativelyRemoveProfileManager
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.AdministrativelyRemoveProfileManager
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
 
     assertThat(
             rejectionOf(
@@ -711,16 +700,12 @@ class ProfileManagerAdministrationServiceTest {
                     identity(), orphan.getId(), paginationOptions())
                 .rows())
         .singleElement()
-        .satisfies(
-            item ->
-                assertThat(item.item().getStatus())
-                    .isEqualTo(ProfileManagerInvitationStatus.PENDING));
+        .satisfies(item ->
+            assertThat(item.item().getStatus()).isEqualTo(ProfileManagerInvitationStatus.PENDING));
     assertThat(service.pendingManagerInvitations(recipientIdentity(), paginationOptions()).rows())
         .singleElement()
-        .satisfies(
-            item ->
-                assertThat(item.item().getStatus())
-                    .isEqualTo(ProfileManagerInvitationStatus.PENDING));
+        .satisfies(item ->
+            assertThat(item.item().getStatus()).isEqualTo(ProfileManagerInvitationStatus.PENDING));
 
     authorization.denyAll();
     assertThat(

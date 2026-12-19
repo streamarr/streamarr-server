@@ -127,11 +127,10 @@ public class HlsPlaylistService {
   private static void appendStart(StringBuilder sb, StreamSession session) {
     session
         .getStartPosition()
-        .ifPresent(
-            start ->
-                sb.append("#EXT-X-START:TIME-OFFSET=")
-                    .append(DecimalSeconds.of(start).stripTrailingZeros().toPlainString())
-                    .append(",PRECISE=YES\n"));
+        .ifPresent(start ->
+            sb.append("#EXT-X-START:TIME-OFFSET=")
+                .append(DecimalSeconds.of(start).stripTrailingZeros().toPlainString())
+                .append(",PRECISE=YES\n"));
   }
 
   // An encoded variant adds headroom to its average (ADR 0054), or beside a FLAC or ALAC encode to

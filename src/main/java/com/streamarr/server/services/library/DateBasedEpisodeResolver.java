@@ -35,11 +35,10 @@ public class DateBasedEpisodeResolver {
       Library library, String externalId, LocalDate date, int year) {
     return seriesMetadataProviderResolver
         .resolveSeasonNumber(library, externalId, year)
-        .flatMap(
-            seasonNumber ->
-                seriesMetadataProviderResolver
-                    .getSeasonDetails(library, externalId, seasonNumber)
-                    .flatMap(seasonDetails -> episodeAiredOn(date, seasonNumber, seasonDetails)));
+        .flatMap(seasonNumber ->
+            seriesMetadataProviderResolver
+                .getSeasonDetails(library, externalId, seasonNumber)
+                .flatMap(seasonDetails -> episodeAiredOn(date, seasonNumber, seasonDetails)));
   }
 
   private static MetadataFetchOutcome<DateResolution> episodeAiredOn(
@@ -47,10 +46,9 @@ public class DateBasedEpisodeResolver {
     return seasonDetails.episodes().stream()
         .filter(episode -> date.equals(episode.airDate()))
         .findFirst()
-        .<MetadataFetchOutcome<DateResolution>>map(
-            episode ->
-                new MetadataFetchOutcome.Found<>(
-                    new DateResolution(seasonNumber, episode.episodeNumber())))
+        .<MetadataFetchOutcome<DateResolution>>map(episode ->
+            new MetadataFetchOutcome.Found<>(
+                new DateResolution(seasonNumber, episode.episodeNumber())))
         .orElseGet(MetadataFetchOutcome.NotFound::new);
   }
 }

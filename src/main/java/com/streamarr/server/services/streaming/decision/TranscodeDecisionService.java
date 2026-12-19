@@ -326,10 +326,9 @@ public class TranscodeDecisionService {
             .segment(properties.targetSegmentDuration())
             .sessionAudio(sessionAudio)
             .delivery(planAudioDelivery(request, sessionAudio, mode))
-            .deliveryOf(
-                audio ->
-                    planAudioDelivery(
-                        request, audio, TranscodeMode.of(mode.copiesVideo(), audio.mode())))
+            .deliveryOf(audio ->
+                planAudioDelivery(
+                    request, audio, TranscodeMode.of(mode.copiesVideo(), audio.mode())))
             .copiedBitrateKnown(trackSource -> knownCopiedBitrate(trackSource).isPresent())
             .build());
   }
@@ -357,19 +356,17 @@ public class TranscodeDecisionService {
             .audioDecision(audio)
             .transcodeMode(mode)
             .segment(properties.targetSegmentDuration())
-            .lastSegmentStart(
-                defaultTrackAudio ->
-                    MediaSegmentTimelines.lastMediaSegmentStart(
-                        request,
-                        TranscodeMode.of(mode.copiesVideo(), defaultTrackAudio.mode()),
-                        properties))
-            .trackAudioDecision(
-                track ->
-                    decideAudio(
-                            source.withSessionAudioStream(track),
-                            declaration,
-                            request.streamsEndingEarly())
-                        .decision())
+            .lastSegmentStart(defaultTrackAudio ->
+                MediaSegmentTimelines.lastMediaSegmentStart(
+                    request,
+                    TranscodeMode.of(mode.copiesVideo(), defaultTrackAudio.mode()),
+                    properties))
+            .trackAudioDecision(track ->
+                decideAudio(
+                        source.withSessionAudioStream(track),
+                        declaration,
+                        request.streamsEndingEarly())
+                    .decision())
             .audioRenditionsDeliverable(request.audioRenditionsDeliverable())
             .playsChosenRendition(request.chosenRendition().isPresent())
             .build());
@@ -390,14 +387,13 @@ public class TranscodeDecisionService {
     var fileDefaultTrack = source.defaultAudioTrack();
     var ranked =
         candidates.stream()
-            .map(
-                candidate ->
-                    new DefaultTrackRanking.DefaultTrackCandidate(
-                        candidate,
-                        deliveredAudio(
-                            request.toBuilder()
-                                .source(source.withSessionAudioStream(candidate))
-                                .build())))
+            .map(candidate ->
+                new DefaultTrackRanking.DefaultTrackCandidate(
+                    candidate,
+                    deliveredAudio(
+                        request.toBuilder()
+                            .source(source.withSessionAudioStream(candidate))
+                            .build())))
             .toList();
     return source.withSessionAudioStream(DefaultTrackRanking.best(ranked, fileDefaultTrack));
   }
@@ -644,16 +640,12 @@ public class TranscodeDecisionService {
     var declaration = request.capabilityDeclaration();
     return Arrays.stream(EncodeCodecProfile.values())
         .filter(profile -> request.verifiedVideoCodecFamilies().contains(profile.codecFamilyName()))
-        .anyMatch(
-            profile ->
-                encodedVariantRequest(source, profile).stream()
-                    .flatMap(
-                        variantRequest ->
-                            encodeFormats(request, profile, request.verifiedVideoEncoders())
-                                .stream()
-                                .map(format -> variantRequest.toBuilder().format(format).build()))
-                    .anyMatch(
-                        variantRequest -> declaration.fitHlsEncode(variantRequest).isPresent()));
+        .anyMatch(profile ->
+            encodedVariantRequest(source, profile).stream()
+                .flatMap(variantRequest ->
+                    encodeFormats(request, profile, request.verifiedVideoEncoders()).stream()
+                        .map(format -> variantRequest.toBuilder().format(format).build()))
+                .anyMatch(variantRequest -> declaration.fitHlsEncode(variantRequest).isPresent()));
   }
 
   private PlanChoice acceptedVideoCopyPlan(
@@ -874,9 +866,8 @@ public class TranscodeDecisionService {
       EncodeFitting fitting, EncodeCodecProfile profile) {
     var fastest = encodedFrameRate(fitting, profile);
     return permittedEncodeFormats(fitting, profile).stream()
-        .filter(
-            format ->
-                fastest.isPresent() && encodedFrameRate(fitting, profile, format).equals(fastest))
+        .filter(format ->
+            fastest.isPresent() && encodedFrameRate(fitting, profile, format).equals(fastest))
         .toList();
   }
 
@@ -949,15 +940,14 @@ public class TranscodeDecisionService {
     return source
         .videoPlaybackFacts()
         .flatMap(VideoPlaybackFacts::encodedFrameRate)
-        .map(
-            frameRate ->
-                EncodedVariantRequest.builder()
-                    .codecProfile(profile)
-                    .source(picture)
-                    .bounds(EncodedPictureSizes.NO_BOUNDS)
-                    .frameRate(frameRate)
-                    .bitrate(source.bitrate())
-                    .build());
+        .map(frameRate ->
+            EncodedVariantRequest.builder()
+                .codecProfile(profile)
+                .source(picture)
+                .bounds(EncodedPictureSizes.NO_BOUNDS)
+                .frameRate(frameRate)
+                .bitrate(source.bitrate())
+                .build());
   }
 
   private static boolean declaresHlsCodecProfile(
@@ -1070,18 +1060,15 @@ public class TranscodeDecisionService {
     var sourceCodecString =
         sourceStream
             .flatMap(StreamInfo::codecString)
-            .or(
-                () ->
-                    AudioCodec.ofProbedName(source.audioCodec())
-                        .flatMap(AudioCodec::copyCodecString));
+            .or(() ->
+                AudioCodec.ofProbedName(source.audioCodec()).flatMap(AudioCodec::copyCodecString));
     var copyChannelMaximum = HlsAudioEncodes.channelMaximum(declaration, source.audioCodec());
     var encodeReason =
         audioEncodeReason(copyChannelMaximum, source)
             .or(() -> audioCodecStringRefusal(source.audioCodec(), sourceCodecString))
-            .or(
-                () ->
-                    sourceStream.flatMap(
-                        stream -> audioBlockSizeRefusal(declaration, stream, sourceChannels)))
+            .or(() ->
+                sourceStream.flatMap(
+                    stream -> audioBlockSizeRefusal(declaration, stream, sourceChannels)))
             .or(() -> audioEndRefusal(source, streamsEndingEarly));
     if (encodeReason.isPresent()) {
       return new SessionAudio(encode(declaration, track, sourceStream), encodeReason);
@@ -1211,13 +1198,12 @@ public class TranscodeDecisionService {
             profile -> request.encodableVideoCodecFamilies().contains(profile.codecFamilyName()))
         .filter(
             profile -> !request.excludedEncodeCodecFamilies().contains(profile.codecFamilyName()))
-        .filter(
-            profile ->
-                request
-                    .softwareContinuation()
-                    .map(SoftwareContinuation::codecFamily)
-                    .map(profile.codecFamilyName()::equals)
-                    .orElse(true))
+        .filter(profile ->
+            request
+                .softwareContinuation()
+                .map(SoftwareContinuation::codecFamily)
+                .map(profile.codecFamilyName()::equals)
+                .orElse(true))
         .flatMap(profile -> fittingEncodes(request, profile))
         .reduce(TranscodeDecisionService::preferredEncode);
   }
@@ -1246,10 +1232,9 @@ public class TranscodeDecisionService {
       TranscodeDecisionRequest request, EncodeCodecProfile profile) {
     var fitting = encodeFitting(request);
     return encodeFormats(request, profile, request.videoEncoders()).stream()
-        .flatMap(
-            format ->
-                encodedFrameRate(fitting, profile, format).stream()
-                    .mapToObj(rate -> new EncodeChoice(profile, format, rate)));
+        .flatMap(format ->
+            encodedFrameRate(fitting, profile, format).stream()
+                .mapToObj(rate -> new EncodeChoice(profile, format, rate)));
   }
 
   private static EncodeFitting encodeFitting(TranscodeDecisionRequest request) {
@@ -1325,10 +1310,9 @@ public class TranscodeDecisionService {
     var encodedInHardware =
         COMPRESSING_BETTER_THAN_H264.stream()
             .collect(
-                Collectors.partitioningBy(
-                    profile ->
-                        hardwareEncodable.contains(profile.codecFamilyName())
-                            && !request.encodesInSoftware(profile.codecFamilyName())));
+                Collectors.partitioningBy(profile ->
+                    hardwareEncodable.contains(profile.codecFamilyName())
+                        && !request.encodesInSoftware(profile.codecFamilyName())));
     return Stream.of(
             encodedInHardware.get(true),
             List.of(EncodeCodecProfile.H264_HIGH),

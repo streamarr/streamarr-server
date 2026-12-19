@@ -23,15 +23,14 @@ public class ReplacementSubtitleTrackDetails {
     var tracks = replacementTracks.of(session);
     var preferred = preferredSubtitleTrack.positionAmong(session, tracks);
     return tracks.stream()
-        .map(
-            track ->
-                StreamSessionDetails.ReplacementSubtitleTrack.builder()
-                    .position(track.position())
-                    .name(track.name().name())
-                    .language(track.languageTag())
-                    .forced(track.forced())
-                    .preferred(preferred.isPresent() && track.position() == preferred.getAsInt())
-                    .build())
+        .map(track ->
+            StreamSessionDetails.ReplacementSubtitleTrack.builder()
+                .position(track.position())
+                .name(track.name().name())
+                .language(track.languageTag())
+                .forced(track.forced())
+                .preferred(preferred.isPresent() && track.position() == preferred.getAsInt())
+                .build())
         .toList();
   }
 }

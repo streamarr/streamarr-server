@@ -822,12 +822,11 @@ class CiPipelineWorkflowTest {
         .filteredOn(candidate -> candidate.containsKey("env"))
         .filteredOn(candidate -> map(candidate.get("env")).containsKey("SONAR_TOKEN"))
         .singleElement()
-        .satisfies(
-            analysis -> {
-              assertThat(analysis).containsEntry("name", SONAR_ANALYSIS);
-              assertThat(map(analysis.get("env")))
-                  .containsEntry("SONAR_TOKEN", "${{ secrets.ORG_SONAR_TOKEN }}");
-            });
+        .satisfies(analysis -> {
+          assertThat(analysis).containsEntry("name", SONAR_ANALYSIS);
+          assertThat(map(analysis.get("env")))
+              .containsEntry("SONAR_TOKEN", "${{ secrets.ORG_SONAR_TOKEN }}");
+        });
   }
 
   private static String pomValue(String expression) throws Exception {

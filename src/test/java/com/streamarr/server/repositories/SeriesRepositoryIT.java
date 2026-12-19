@@ -41,11 +41,10 @@ class SeriesRepositoryIT extends AbstractIntegrationTest {
 
     assertThat(series)
         .singleElement()
-        .satisfies(
-            candidate ->
-                assertThat(candidate.getExternalIds())
-                    .singleElement()
-                    .extracting(ExternalIdentifier::getExternalId)
-                    .isEqualTo("eager-series-1"));
+        .satisfies(candidate ->
+            assertThat(candidate.getExternalIds())
+                .singleElement()
+                .extracting(ExternalIdentifier::getExternalId)
+                .isEqualTo("eager-series-1"));
   }
 }

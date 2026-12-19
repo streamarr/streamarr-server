@@ -93,15 +93,13 @@ class ProbeFrameFactsInvariantsIT extends AbstractIntegrationTest {
   void shouldRefuseAStoredVideoStreamWhenItsFrameFactsBreakAnInvariant(BrokenFrameFacts broken) {
     var mediaFileId = publishVideoStreamWithEveryFrameFact();
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ ->
-                        dsl.update(MEDIA_FILE_STREAM_INFO)
-                            .set(broken.columns())
-                            .where(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(mediaFileId))
-                            .and(MEDIA_FILE_STREAM_INFO.STREAM_INDEX.eq(0))
-                            .execute()))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ ->
+                dsl.update(MEDIA_FILE_STREAM_INFO)
+                    .set(broken.columns())
+                    .where(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(mediaFileId))
+                    .and(MEDIA_FILE_STREAM_INFO.STREAM_INDEX.eq(0))
+                    .execute()))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo(broken.constraint());

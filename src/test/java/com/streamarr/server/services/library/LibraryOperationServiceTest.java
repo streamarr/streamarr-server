@@ -173,9 +173,8 @@ class LibraryOperationServiceTest {
     var failure = new DataAccessResourceFailureException("simulated connection loss");
     var failingService = serviceStoringWith(throwingRepository(failure));
 
-    assertThatThrownBy(
-            () ->
-                failingService.startLibraryRefresh(identity, libraryId, ImageRefreshMode.PRESERVE))
+    assertThatThrownBy(() ->
+            failingService.startLibraryRefresh(identity, libraryId, ImageRefreshMode.PRESERVE))
         .isInstanceOf(LibraryOperationNotStartedException.class)
         .hasCause(failure);
     assertThat(requests(LibraryOperationKind.REFRESH, "failed")).isOne();

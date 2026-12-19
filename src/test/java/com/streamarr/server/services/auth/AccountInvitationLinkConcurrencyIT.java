@@ -165,11 +165,9 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
     try (var issuanceLock = holdInvitationIssuanceLock(SECOND_RIVAL_EMAIL);
         var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var issuance =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.issueAccountInvitationForProfile(
-                      accountIdentity(sourceAdmin),
-                      linkInvitationCommand(orphan, SECOND_RIVAL_EMAIL)));
+          executor.submit(() ->
+              credentialIssuanceService.issueAccountInvitationForProfile(
+                  accountIdentity(sourceAdmin), linkInvitationCommand(orphan, SECOND_RIVAL_EMAIL)));
       var blockerPid = backendPid(issuanceLock);
       await().atMost(Duration.ofSeconds(5)).until(() -> blockedConnectionCount(blockerPid) == 1);
 
@@ -198,10 +196,9 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
     try (var issuanceLock = holdInvitationIssuanceLock(STALE_REOFFER_EMAIL);
         var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var issuance =
-          executor.submit(
-              () ->
-                  credentialIssuanceService.issueAccountInvitationForProfile(
-                      accountIdentity(sourceAdmin), command));
+          executor.submit(() ->
+              credentialIssuanceService.issueAccountInvitationForProfile(
+                  accountIdentity(sourceAdmin), command));
       var blockerPid = backendPid(issuanceLock);
       await().atMost(Duration.ofSeconds(5)).until(() -> blockedConnectionCount(blockerPid) == 1);
 
@@ -312,10 +309,9 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
     try (var insertBarrier = holdShareInsertBarrier();
         var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var offer =
-          executor.submit(
-              () ->
-                  profileSharingService.offerProfileShare(
-                      accountIdentity(sourceAdmin), orphan.getId(), targetHouseholdId));
+          executor.submit(() ->
+              profileSharingService.offerProfileShare(
+                  accountIdentity(sourceAdmin), orphan.getId(), targetHouseholdId));
       var blockerPid = backendPid(insertBarrier);
       await().atMost(Duration.ofSeconds(5)).until(() -> blockedConnectionCount(blockerPid) == 1);
 
@@ -459,10 +455,9 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
     try (var sessionLock = holdAuthSessionLock(targetAdmin.session().getId());
         var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var selection =
-          executor.submit(
-              () ->
-                  sessionContextService.saveProfileSelection(
-                      accountIdentity(targetAdmin), orphan.getId()));
+          executor.submit(() ->
+              sessionContextService.saveProfileSelection(
+                  accountIdentity(targetAdmin), orphan.getId()));
       var blockerPid = backendPid(sessionLock);
       await().atMost(Duration.ofSeconds(5)).until(() -> blockedConnectionCount(blockerPid) == 1);
 
@@ -604,45 +599,43 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
   }
 
   private Profile orphanWithoutHomeShare() {
-    return transactions.execute(
-        _ -> {
-          var orphan =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(sourceAdmin.household().getId())
-                      .name("Expired Offer")
-                      .build());
-          managerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(sourceAdmin.account().getId())
-                  .profileId(orphan.getId())
+    return transactions.execute(_ -> {
+      var orphan =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
+                  .householdId(sourceAdmin.household().getId())
+                  .name("Expired Offer")
                   .build());
-          return orphan;
-        });
+      managerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(sourceAdmin.account().getId())
+              .profileId(orphan.getId())
+              .build());
+      return orphan;
+    });
   }
 
   private Profile orphanAtHome(AuthTestSupport.TestIdentity homeAdmin, String name) {
-    return transactions.execute(
-        _ -> {
-          var orphan =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(homeAdmin.household().getId())
-                      .name(name)
-                      .build());
-          managerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(homeAdmin.account().getId())
-                  .profileId(orphan.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(orphan.getId())
+    return transactions.execute(_ -> {
+      var orphan =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
                   .householdId(homeAdmin.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
+                  .name(name)
                   .build());
-          return orphan;
-        });
+      managerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(homeAdmin.account().getId())
+              .profileId(orphan.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(orphan.getId())
+              .householdId(homeAdmin.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return orphan;
+    });
   }
 
   private ProfileHouseholdShare pendingShare(Profile profile, UUID householdId) {
@@ -678,13 +671,9 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
   private String pendingLinkInvitation(
       AccountInvitation.AccountInvitationBuilder<?, ?> invitationBuilder) {
     var issued = opaqueCodes.issue();
-    transactions.executeWithoutResult(
-        _ ->
-            invitationRepository.saveAndFlush(
-                invitationBuilder
-                    .publicId(issued.publicId())
-                    .secretDigest(issued.digest())
-                    .build()));
+    transactions.executeWithoutResult(_ ->
+        invitationRepository.saveAndFlush(
+            invitationBuilder.publicId(issued.publicId()).secretDigest(issued.digest()).build()));
     return issued.code();
   }
 

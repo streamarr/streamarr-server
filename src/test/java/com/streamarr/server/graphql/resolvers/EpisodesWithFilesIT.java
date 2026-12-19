@@ -87,11 +87,11 @@ class EpisodesWithFilesIT extends AbstractIntegrationTest {
 
     query(
             """
-        { season(id: "%s") { selectedProfileState { watchState { watchStatus } } }
-          series(id: "%s") { selectedProfileState { watchState { watchStatus } } }
-          library(id: "%s") { items(first: 10, filter: {watchStatus: WATCHED}) {
-            edges { node { ... on Series { id } } } } } }
-        """
+            { season(id: "%s") { selectedProfileState { watchState { watchStatus } } }
+              series(id: "%s") { selectedProfileState { watchState { watchStatus } } }
+              library(id: "%s") { items(first: 10, filter: {watchStatus: WATCHED}) {
+                edges { node { ... on Series { id } } } } } }
+            """
                 .formatted(
                     fixture.season().getId(), fixture.series().getId(), fixture.library().getId()))
         .andExpect(
@@ -126,11 +126,11 @@ class EpisodesWithFilesIT extends AbstractIntegrationTest {
 
     query(
             """
-        { season(id: "%s") { selectedProfileState { watchState { watchStatus lastWatchedAt } } }
-          series(id: "%s") { selectedProfileState { watchState { watchStatus lastWatchedAt } } }
-          library(id: "%s") { items(first: 10, filter: {watchStatus: UNWATCHED}) {
-            edges { node { ... on Series { id } } } } } }
-        """
+            { season(id: "%s") { selectedProfileState { watchState { watchStatus lastWatchedAt } } }
+              series(id: "%s") { selectedProfileState { watchState { watchStatus lastWatchedAt } } }
+              library(id: "%s") { items(first: 10, filter: {watchStatus: UNWATCHED}) {
+                edges { node { ... on Series { id } } } } } }
+            """
                 .formatted(
                     fixture.season().getId(), fixture.series().getId(), fixture.library().getId()))
         .andExpect(
@@ -159,9 +159,9 @@ class EpisodesWithFilesIT extends AbstractIntegrationTest {
 
     query(
             """
-        { season(id: "%s") { episodes { id } selectedProfileState { watchState { watchStatus lastWatchedAt watchProgress { positionSeconds } } } }
-          series(id: "%s") { seasons { id } selectedProfileState { watchState { watchStatus lastWatchedAt } } } }
-        """
+            { season(id: "%s") { episodes { id } selectedProfileState { watchState { watchStatus lastWatchedAt watchProgress { positionSeconds } } } }
+              series(id: "%s") { seasons { id } selectedProfileState { watchState { watchStatus lastWatchedAt } } } }
+            """
                 .formatted(fixture.season().getId(), fixture.series().getId()))
         .andExpect(jsonPath("$.data.season.episodes").isEmpty())
         .andExpect(jsonPath("$.data.series.seasons").isEmpty())
@@ -183,8 +183,8 @@ class EpisodesWithFilesIT extends AbstractIntegrationTest {
     addFile(fixture.available());
     query(
             """
-        { season(id: "%s") { episodes { id } selectedProfileState { watchState { watchStatus } } } }
-        """
+            { season(id: "%s") { episodes { id } selectedProfileState { watchState { watchStatus } } } }
+            """
                 .formatted(fixture.season().getId()))
         .andExpect(
             jsonPath(
@@ -197,9 +197,9 @@ class EpisodesWithFilesIT extends AbstractIntegrationTest {
       throws Exception {
     query(
             """
-        { available: episode(id: "%s") { selectedProfileState { watchState { watchStatus } } }
-          missing: episode(id: "%s") { selectedProfileState { watchState { watchStatus } } } }
-        """
+            { available: episode(id: "%s") { selectedProfileState { watchState { watchStatus } } }
+              missing: episode(id: "%s") { selectedProfileState { watchState { watchStatus } } } }
+            """
                 .formatted(fixture.available().getId(), fixture.missing().getId()))
         .andExpect(
             jsonPath("$.data.available.selectedProfileState.watchState.watchStatus")

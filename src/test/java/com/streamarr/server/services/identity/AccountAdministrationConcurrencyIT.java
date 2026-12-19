@@ -88,31 +88,26 @@ class AccountAdministrationConcurrencyIT extends AbstractIntegrationTest {
       assertThat(targetLocked.await(10, TimeUnit.SECONDS)).isTrue();
 
       var grant =
-          executor.submit(
-              () ->
-                  accountAdministrationService.grantServerAdmin(
-                      authenticatedIdentity(actor), target.account().getId(), "new operator"));
+          executor.submit(() ->
+              accountAdministrationService.grantServerAdmin(
+                  authenticatedIdentity(actor), target.account().getId(), "new operator"));
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(hasWaitingUserAccountUpdates(targetLockerBackendPid.get(), 1))
-                      .isTrue());
+          .untilAsserted(() ->
+              assertThat(hasWaitingUserAccountUpdates(targetLockerBackendPid.get(), 1)).isTrue());
 
       var revocation =
-          executor.submit(
-              () -> {
-                revokeServerAdmin(revocationPlan);
-                return null;
-              });
+          executor.submit(() -> {
+            revokeServerAdmin(revocationPlan);
+            return null;
+          });
       assertThat(revocationStarted.await(10, TimeUnit.SECONDS)).isTrue();
 
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(lockProbe.isUserAccountUpdateWaiting(revocationBackendPid.get()))
-                      .isTrue());
+          .untilAsserted(() ->
+              assertThat(lockProbe.isUserAccountUpdateWaiting(revocationBackendPid.get()))
+                  .isTrue());
 
       releaseTarget.countDown();
       assertThat(grant.get(10, TimeUnit.SECONDS)).isInstanceOf(Outcome.Accepted.class);
@@ -153,22 +148,18 @@ class AccountAdministrationConcurrencyIT extends AbstractIntegrationTest {
       assertThat(targetLocked.await(10, TimeUnit.SECONDS)).isTrue();
 
       var first =
-          executor.submit(
-              () ->
-                  accountAdministrationService.grantServerAdmin(
-                      authenticatedIdentity(actor), target.account().getId(), "first"));
+          executor.submit(() ->
+              accountAdministrationService.grantServerAdmin(
+                  authenticatedIdentity(actor), target.account().getId(), "first"));
       var second =
-          executor.submit(
-              () ->
-                  accountAdministrationService.grantServerAdmin(
-                      authenticatedIdentity(actor), target.account().getId(), "second"));
+          executor.submit(() ->
+              accountAdministrationService.grantServerAdmin(
+                  authenticatedIdentity(actor), target.account().getId(), "second"));
 
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(hasWaitingUserAccountUpdates(targetLockerBackendPid.get(), 2))
-                      .isTrue());
+          .untilAsserted(() ->
+              assertThat(hasWaitingUserAccountUpdates(targetLockerBackendPid.get(), 2)).isTrue());
 
       releaseTarget.countDown();
       assertThat(first.get(10, TimeUnit.SECONDS)).isInstanceOf(Outcome.Accepted.class);
@@ -189,39 +180,35 @@ class AccountAdministrationConcurrencyIT extends AbstractIntegrationTest {
         .filteredOn(
             audit -> audit.getResources().data().contains(target.account().getId().toString()))
         .singleElement()
-        .satisfies(
-            audit -> {
-              assertThat(audit.getOperation()).isEqualTo("grantServerAdmin");
-              assertThat(audit.getActorAccountId()).isEqualTo(actor.account().getId());
-              assertThat(audit.getResources().data()).contains(target.account().getId().toString());
-            });
+        .satisfies(audit -> {
+          assertThat(audit.getOperation()).isEqualTo("grantServerAdmin");
+          assertThat(audit.getActorAccountId()).isEqualTo(actor.account().getId());
+          assertThat(audit.getResources().data()).contains(target.account().getId().toString());
+        });
   }
 
   private Void lockTarget(TargetLockPlan plan) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          plan.backendPid().set(plan.lockProbe().currentBackendPid());
-          dsl.select(USER_ACCOUNT.ID)
-              .from(USER_ACCOUNT)
-              .where(USER_ACCOUNT.ID.eq(plan.target().account().getId()))
-              .forUpdate()
-              .fetchSingle();
-          plan.locked().countDown();
-          awaitLatch(plan.release(), "Account transition did not reach the target row");
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      plan.backendPid().set(plan.lockProbe().currentBackendPid());
+      dsl.select(USER_ACCOUNT.ID)
+          .from(USER_ACCOUNT)
+          .where(USER_ACCOUNT.ID.eq(plan.target().account().getId()))
+          .forUpdate()
+          .fetchSingle();
+      plan.locked().countDown();
+      awaitLatch(plan.release(), "Account transition did not reach the target row");
+    });
     return null;
   }
 
   private void revokeServerAdmin(RevocationPlan plan) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var account =
-              userAccountRepository.findById(plan.actor().account().getId()).orElseThrow();
-          plan.backendPid().set(plan.lockProbe().currentBackendPid());
-          plan.started().countDown();
-          account.setServerAdmin(false);
-          userAccountRepository.saveAndFlush(account);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var account = userAccountRepository.findById(plan.actor().account().getId()).orElseThrow();
+      plan.backendPid().set(plan.lockProbe().currentBackendPid());
+      plan.started().countDown();
+      account.setServerAdmin(false);
+      userAccountRepository.saveAndFlush(account);
+    });
   }
 
   private boolean hasWaitingUserAccountUpdates(int blockerBackendPid, int expectedCount) {

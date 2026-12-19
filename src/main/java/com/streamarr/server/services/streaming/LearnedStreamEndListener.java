@@ -80,10 +80,9 @@ public class LearnedStreamEndListener implements AutoCloseable {
     var mediaFileId = session.getMediaFileId();
     var source = session.getSourcePath();
     try {
-      learning.execute(
-          () ->
-              storeIfUnchanged(
-                  source, snapshot.get(), toLearned(mediaFileId, snapshot.get(), unstated)));
+      learning.execute(() ->
+          storeIfUnchanged(
+              source, snapshot.get(), toLearned(mediaFileId, snapshot.get(), unstated)));
     } catch (RejectedExecutionException _) {
       // The server is shutting down; the next attempt that reads past the end learns it.
     }
@@ -92,14 +91,13 @@ public class LearnedStreamEndListener implements AutoCloseable {
   private static List<LearnedStreamEnd> toLearned(
       UUID mediaFileId, SourceFileSnapshot snapshot, List<SourceStreamEnd> ends) {
     return ends.stream()
-        .map(
-            end ->
-                LearnedStreamEnd.builder()
-                    .mediaFileId(mediaFileId)
-                    .snapshot(snapshot)
-                    .streamIndex(end.streamIndex())
-                    .endTime(end.endTime())
-                    .build())
+        .map(end ->
+            LearnedStreamEnd.builder()
+                .mediaFileId(mediaFileId)
+                .snapshot(snapshot)
+                .streamIndex(end.streamIndex())
+                .endTime(end.endTime())
+                .build())
         .toList();
   }
 

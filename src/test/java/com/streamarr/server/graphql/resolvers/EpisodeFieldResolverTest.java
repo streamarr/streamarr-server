@@ -127,11 +127,10 @@ class EpisodeFieldResolverTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(
-            error ->
-                assertThat(error.getMessage())
-                    .contains("Season not found: " + seasonId)
-                    .contains(episodeId.toString()));
+        .satisfies(error ->
+            assertThat(error.getMessage())
+                .contains("Season not found: " + seasonId)
+                .contains(episodeId.toString()));
   }
 
   private static Season seasonNumbered(int seasonNumber) {

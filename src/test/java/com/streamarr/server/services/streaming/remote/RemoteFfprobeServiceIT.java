@@ -249,10 +249,9 @@ class RemoteFfprobeServiceIT {
                     () -> service.probe(request().priority(ProbePriority.PLAYBACK).build()));
             var background = BoundedTask.start(() -> service.probe(request().build()));
             var scan =
-                BoundedTask.start(
-                    () ->
-                        service.scanKeyframePackets(
-                            request().priority(ProbePriority.PLAYBACK).build()))) {
+                BoundedTask.start(() ->
+                    service.scanKeyframePackets(
+                        request().priority(ProbePriority.PLAYBACK).build()))) {
           var priorities = new ArrayList<com.streamarr.transcode.v1.ProbePriority>();
           for (var sent = 0; sent < 3; sent++) {
             var started = worker.nextResponse().getStartProbe().getRequest();
@@ -734,15 +733,14 @@ class RemoteFfprobeServiceIT {
         var execution = new AtomicReference<Thread>();
         var interrupted = new AtomicBoolean();
         var result =
-            calls.submit(
-                () -> {
-                  execution.set(Thread.currentThread());
-                  try {
-                    return service.probe(request);
-                  } finally {
-                    interrupted.set(Thread.currentThread().isInterrupted());
-                  }
-                });
+            calls.submit(() -> {
+              execution.set(Thread.currentThread());
+              try {
+                return service.probe(request);
+              } finally {
+                interrupted.set(Thread.currentThread().isInterrupted());
+              }
+            });
         assertThat(worker.nextResponse().hasStartProbe()).isTrue();
 
         execution.get().interrupt();
@@ -1044,14 +1042,12 @@ class RemoteFfprobeServiceIT {
       "Should fail for persisted retry as misconfigured when the worker replies at another probe"
           + " version")
   void shouldFailForPersistedRetryAsMisconfiguredWhenTheWorkerRepliesAtAnotherProbeVersion() {
-    assertThatThrownBy(
-            () ->
-                remoteReply(
-                    dispatched ->
-                        ProbeAttemptResult.newBuilder()
-                            .setProbeAttemptId(dispatched.getProbeAttemptId())
-                            .setProbeVersion(dispatched.getProbeVersion() + 1)
-                            .setMedia(ProbeMediaInfo.getDefaultInstance())))
+    assertThatThrownBy(() ->
+            remoteReply(dispatched ->
+                ProbeAttemptResult.newBuilder()
+                    .setProbeAttemptId(dispatched.getProbeAttemptId())
+                    .setProbeVersion(dispatched.getProbeVersion() + 1)
+                    .setMedia(ProbeMediaInfo.getDefaultInstance())))
         .isInstanceOfSatisfying(
             ProbeExecutionException.class,
             thrown -> assertThat(thrown.reason()).isEqualTo(ItemFailureReason.MISCONFIGURED));
@@ -1168,11 +1164,10 @@ class RemoteFfprobeServiceIT {
   }
 
   private ProbeOutcome remoteReply(ProbeAttemptResult.Builder reply) throws Exception {
-    return remoteReply(
-        dispatched ->
-            reply
-                .setProbeAttemptId(dispatched.getProbeAttemptId())
-                .setProbeVersion(dispatched.getProbeVersion()));
+    return remoteReply(dispatched ->
+        reply
+            .setProbeAttemptId(dispatched.getProbeAttemptId())
+            .setProbeVersion(dispatched.getProbeVersion()));
   }
 
   /** Answers the dispatched request with the reply built from it, and returns the outcome. */

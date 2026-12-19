@@ -183,11 +183,10 @@ class TmdbMetadataMapperTest {
 
     assertThat(result)
         .singleElement()
-        .satisfies(
-            person -> {
-              assertThat(person.getSourceId()).isEqualTo("1");
-              assertThat(person.getName()).isEqualTo("Actor A");
-            });
+        .satisfies(person -> {
+          assertThat(person.getSourceId()).isEqualTo("1");
+          assertThat(person.getName()).isEqualTo("Actor A");
+        });
   }
 
   @Test
@@ -199,11 +198,10 @@ class TmdbMetadataMapperTest {
 
     assertThat(result)
         .singleElement()
-        .satisfies(
-            company -> {
-              assertThat(company.getSourceId()).isEqualTo("5");
-              assertThat(company.getName()).isEqualTo("Studio");
-            });
+        .satisfies(company -> {
+          assertThat(company.getSourceId()).isEqualTo("5");
+          assertThat(company.getName()).isEqualTo("Studio");
+        });
   }
 
   @Test
@@ -215,10 +213,9 @@ class TmdbMetadataMapperTest {
 
     assertThat(result)
         .singleElement()
-        .satisfies(
-            genre -> {
-              assertThat(genre.getSourceId()).isEqualTo("28");
-              assertThat(genre.getName()).isEqualTo("Action");
-            });
+        .satisfies(genre -> {
+          assertThat(genre.getSourceId()).isEqualTo("28");
+          assertThat(genre.getName()).isEqualTo("Action");
+        });
   }
 }

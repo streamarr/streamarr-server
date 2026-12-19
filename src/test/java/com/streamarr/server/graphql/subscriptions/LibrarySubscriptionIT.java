@@ -121,24 +121,21 @@ class LibrarySubscriptionIT extends AbstractIntegrationTest {
     assertThat(queried.valueStream())
         .filteredOn(node -> library.getId().toString().equals(node.path("id").asString()))
         .singleElement()
-        .satisfies(
-            node -> {
-              assertThat(node.path("administration").path("status").asString())
-                  .isEqualTo("HEALTHY");
-              assertThat(node.path("administration").path("scanCompletedOn").isNull()).isTrue();
-            });
+        .satisfies(node -> {
+          assertThat(node.path("administration").path("status").asString()).isEqualTo("HEALTHY");
+          assertThat(node.path("administration").path("scanCompletedOn").isNull()).isTrue();
+        });
     var socket = statusSubscribedSocket(bearer);
 
     var scanning =
-        firstChangeWhileSchedulerStopped(
-            () -> {
-              var accepted = http.execute(bearer, scanMutation(library.getId()));
-              var payload = accepted.path("data").path("startLibraryScan");
-              assertThat(payload.path("library").path("administration").path("status").asString())
-                  .isEqualTo("SCANNING");
-              assertThat(payload.path("userErrors").isEmpty()).isTrue();
-              return nextStatusChange(socket, library.getId());
-            });
+        firstChangeWhileSchedulerStopped(() -> {
+          var accepted = http.execute(bearer, scanMutation(library.getId()));
+          var payload = accepted.path("data").path("startLibraryScan");
+          assertThat(payload.path("library").path("administration").path("status").asString())
+              .isEqualTo("SCANNING");
+          assertThat(payload.path("userErrors").isEmpty()).isTrue();
+          return nextStatusChange(socket, library.getId());
+        });
 
     assertThat(scanning.path("administration").path("status").asString()).isEqualTo("SCANNING");
     assertThat(scanning.path("name").asString()).isEqualTo(library.getName());
@@ -581,25 +578,25 @@ class LibrarySubscriptionIT extends AbstractIntegrationTest {
 
   private static String addLibraryMutation(String name, Path directory) {
     return """
-        mutation {
-          addLibrary(input: {name: "%s", filepath: "%s", type: MOVIE, backend: LOCAL}) {
-            library { id name administration { status } }
-            userErrors { __typename }
-          }
-        }
-        """
+    mutation {
+      addLibrary(input: {name: "%s", filepath: "%s", type: MOVIE, backend: LOCAL}) {
+        library { id name administration { status } }
+        userErrors { __typename }
+      }
+    }
+    """
         .formatted(name, directory);
   }
 
   private static String removeMutation(UUID libraryId) {
     return """
-        mutation {
-          removeLibrary(input: { libraryId: "%s" }) {
-            removedLibraryId
-            userErrors { __typename ... on LibraryBusyError { status } }
-          }
-        }
-        """
+    mutation {
+      removeLibrary(input: { libraryId: "%s" }) {
+        removedLibraryId
+        userErrors { __typename ... on LibraryBusyError { status } }
+      }
+    }
+    """
         .formatted(libraryId);
   }
 
@@ -702,37 +699,37 @@ class LibrarySubscriptionIT extends AbstractIntegrationTest {
 
   private static String scanMutation(UUID libraryId) {
     return """
-        mutation {
-          startLibraryScan(input: { libraryId: "%s" }) {
-            library { administration { status } }
-            userErrors { __typename }
-          }
-        }
-        """
+    mutation {
+      startLibraryScan(input: { libraryId: "%s" }) {
+        library { administration { status } }
+        userErrors { __typename }
+      }
+    }
+    """
         .formatted(libraryId);
   }
 
   private static String stopScanMutation(UUID libraryId) {
     return """
-        mutation {
-          stopLibraryScan(input: { libraryId: "%s" }) {
-            library { administration { status } }
-            userErrors { __typename }
-          }
-        }
-        """
+    mutation {
+      stopLibraryScan(input: { libraryId: "%s" }) {
+        library { administration { status } }
+        userErrors { __typename }
+      }
+    }
+    """
         .formatted(libraryId);
   }
 
   private static String refreshMutation(UUID libraryId) {
     return """
-        mutation {
-          startLibraryRefresh(input: { libraryId: "%s" }) {
-            library { administration { status } }
-            userErrors { __typename }
-          }
-        }
-        """
+    mutation {
+      startLibraryRefresh(input: { libraryId: "%s" }) {
+        library { administration { status } }
+        userErrors { __typename }
+      }
+    }
+    """
         .formatted(libraryId);
   }
 }

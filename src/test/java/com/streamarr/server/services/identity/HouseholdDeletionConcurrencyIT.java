@@ -84,12 +84,11 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
     var source = auth.createIdentity();
     var joining = auth.createIdentity();
     var destinationId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            dsl.insertInto(HOUSEHOLD)
-                .set(HOUSEHOLD.ID, destinationId)
-                .set(HOUSEHOLD.NAME, "Empty destination")
-                .execute());
+    transactionTemplate.executeWithoutResult(_ ->
+        dsl.insertInto(HOUSEHOLD)
+            .set(HOUSEHOLD.ID, destinationId)
+            .set(HOUSEHOLD.NAME, "Empty destination")
+            .execute());
     var identity = auth.freshIdentityOf(admin);
     assertThat(
             service.transferLastAccountAndDeleteHousehold(
@@ -109,23 +108,21 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
                     .rowId(destinationId)
                     .build())) {
       var deletion =
-          executor.submit(
-              () ->
-                  service.transferLastAccountAndDeleteHousehold(
-                      identity,
-                      TransferLastAccountAndDeleteHouseholdCommand.builder()
-                          .householdId(source.household().getId())
-                          .destinationHouseholdId(destinationId)
-                          .reason("close source")
-                          .build()));
+          executor.submit(() ->
+              service.transferLastAccountAndDeleteHousehold(
+                  identity,
+                  TransferLastAccountAndDeleteHouseholdCommand.builder()
+                      .householdId(source.household().getId())
+                      .destinationHouseholdId(destinationId)
+                      .reason("close source")
+                      .build()));
       await()
           .atMost(Duration.ofSeconds(5))
-          .untilAsserted(
-              () ->
-                  assertThat(
-                          PostgresLockTestSupport.waitersBehind(
-                              jdbc, held.backendPid(), "%household%for update%"))
-                      .isEqualTo(1));
+          .untilAsserted(() ->
+              assertThat(
+                      PostgresLockTestSupport.waitersBehind(
+                          jdbc, held.backendPid(), "%household%for update%"))
+                  .isEqualTo(1));
 
       assertThat(
               accountLifecycle.transferAccount(
@@ -154,11 +151,10 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
           .allSatisfy(share -> assertThat(share.isStructural()).isTrue());
       assertThat(sessions.findById(source.session().getId()))
           .get()
-          .satisfies(
-              session -> {
-                assertThat(session.getRevokedAt()).isNull();
-                assertThat(session.getContextHouseholdId()).isEqualTo(source.household().getId());
-              });
+          .satisfies(session -> {
+            assertThat(session.getRevokedAt()).isNull();
+            assertThat(session.getContextHouseholdId()).isEqualTo(source.household().getId());
+          });
       assertThat(households.findById(destinationId)).isPresent();
       assertThat(accounts.findByHouseholdId(destinationId)).isEmpty();
       assertThat(
@@ -193,32 +189,29 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
                     .rowId(sourceId)
                     .build())) {
       var transfer =
-          executor.submit(
-              () ->
-                  service.transferLastAccountAndDeleteHousehold(
-                      identity,
-                      TransferLastAccountAndDeleteHouseholdCommand.builder()
-                          .householdId(sourceId)
-                          .destinationHouseholdId(admin.household().getId())
-                          .reason("transfer contender")
-                          .build()));
+          executor.submit(() ->
+              service.transferLastAccountAndDeleteHousehold(
+                  identity,
+                  TransferLastAccountAndDeleteHouseholdCommand.builder()
+                      .householdId(sourceId)
+                      .destinationHouseholdId(admin.household().getId())
+                      .reason("transfer contender")
+                      .build()));
       var deletion =
-          executor.submit(
-              () ->
-                  service.deleteLastAccountAndHousehold(
-                      identity,
-                      DeleteLastAccountAndHouseholdCommand.builder()
-                          .householdId(sourceId)
-                          .reason("delete contender")
-                          .build()));
+          executor.submit(() ->
+              service.deleteLastAccountAndHousehold(
+                  identity,
+                  DeleteLastAccountAndHouseholdCommand.builder()
+                      .householdId(sourceId)
+                      .reason("delete contender")
+                      .build()));
       await()
           .atMost(Duration.ofSeconds(5))
-          .untilAsserted(
-              () ->
-                  assertThat(
-                          PostgresLockTestSupport.waitersBehind(
-                              jdbc, held.backendPid(), "%household%for update%"))
-                      .isEqualTo(2));
+          .untilAsserted(() ->
+              assertThat(
+                      PostgresLockTestSupport.waitersBehind(
+                          jdbc, held.backendPid(), "%household%for update%"))
+                  .isEqualTo(2));
       held.release();
       var transferOutcome = transfer.get(5, TimeUnit.SECONDS);
       var deleteOutcome = deletion.get(5, TimeUnit.SECONDS);
@@ -230,19 +223,17 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
       if (transferOutcome instanceof Outcome.Accepted<?, ?>) {
         assertThat(sessions.findById(source.session().getId()))
             .get()
-            .satisfies(
-                session -> {
-                  assertThat(session.getRevokedAt()).isNull();
-                  assertThat(session.getContextHouseholdId()).isNull();
-                  assertThat(session.getSelectedProfileId()).isNull();
-                });
+            .satisfies(session -> {
+              assertThat(session.getRevokedAt()).isNull();
+              assertThat(session.getContextHouseholdId()).isNull();
+              assertThat(session.getSelectedProfileId()).isNull();
+            });
         assertThat(accounts.findById(source.account().getId()))
             .get()
-            .satisfies(
-                account -> {
-                  assertThat(account.getHouseholdId()).isEqualTo(admin.household().getId());
-                  assertThat(account.getHouseholdRole()).isEqualTo(HouseholdRole.MEMBER);
-                });
+            .satisfies(account -> {
+              assertThat(account.getHouseholdId()).isEqualTo(admin.household().getId());
+              assertThat(account.getHouseholdRole()).isEqualTo(HouseholdRole.MEMBER);
+            });
         assertThat(profiles.findById(source.profile().getId()))
             .get()
             .extracting(Profile::getHouseholdId)
@@ -328,50 +319,47 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
                     .rowId(source.household().getId())
                     .build())) {
       var deletion =
-          executor.submit(
-              () ->
-                  service.deleteLastAccountAndHouseholdPreservingPersonalProfile(
-                      identity,
-                      DeleteLastAccountAndHouseholdPreservingPersonalProfileCommand.builder()
-                          .householdId(source.household().getId())
-                          .destinationHouseholdId(admin.household().getId())
-                          .replacementManagerAccountId(replacement.account().getId())
-                          .reason("preserve Profile")
-                          .build()));
+          executor.submit(() ->
+              service.deleteLastAccountAndHouseholdPreservingPersonalProfile(
+                  identity,
+                  DeleteLastAccountAndHouseholdPreservingPersonalProfileCommand.builder()
+                      .householdId(source.household().getId())
+                      .destinationHouseholdId(admin.household().getId())
+                      .replacementManagerAccountId(replacement.account().getId())
+                      .reason("preserve Profile")
+                      .build()));
       await()
           .atMost(Duration.ofSeconds(5))
-          .untilAsserted(
-              () ->
-                  assertThat(
-                          PostgresLockTestSupport.waitersBehind(
-                              jdbc, held.backendPid(), "%household%for update%"))
-                      .isEqualTo(1));
+          .untilAsserted(() ->
+              assertThat(
+                      PostgresLockTestSupport.waitersBehind(
+                          jdbc, held.backendPid(), "%household%for update%"))
+                  .isEqualTo(1));
 
       var competingOutcome =
-          executor.submit(
-              () ->
-                  switch (change) {
-                    case RESTRICTED ->
-                        profileAdministration.setProfileContentCeiling(
-                            identity, replacement.profile().getId(), 12);
-                    case MOVED ->
-                        accountLifecycle.transferAccount(
-                            identity,
-                            TransferAccountCommand.builder()
-                                .accountId(replacement.account().getId())
-                                .destinationHouseholdId(elsewhere.household().getId())
-                                .sourceHouseholdAccess(SourceHouseholdAccess.END)
-                                .reason("move replacement")
-                                .build());
-                    case REMOVED ->
-                        accountLifecycle.administrativelyDeleteAccount(
-                            identity,
-                            AdministrativelyDeleteAccountCommand.builder()
-                                .accountId(replacement.account().getId())
-                                .profileCleanup(ProfileCleanup.ERASE_PROFILE)
-                                .reason("remove replacement")
-                                .build());
-                  });
+          executor.submit(() ->
+              switch (change) {
+                case RESTRICTED ->
+                    profileAdministration.setProfileContentCeiling(
+                        identity, replacement.profile().getId(), 12);
+                case MOVED ->
+                    accountLifecycle.transferAccount(
+                        identity,
+                        TransferAccountCommand.builder()
+                            .accountId(replacement.account().getId())
+                            .destinationHouseholdId(elsewhere.household().getId())
+                            .sourceHouseholdAccess(SourceHouseholdAccess.END)
+                            .reason("move replacement")
+                            .build());
+                case REMOVED ->
+                    accountLifecycle.administrativelyDeleteAccount(
+                        identity,
+                        AdministrativelyDeleteAccountCommand.builder()
+                            .accountId(replacement.account().getId())
+                            .profileCleanup(ProfileCleanup.ERASE_PROFILE)
+                            .reason("remove replacement")
+                            .build());
+              });
       assertThat(competingOutcome.get(5, TimeUnit.SECONDS)).isInstanceOf(Outcome.Accepted.class);
       held.release();
 
@@ -427,12 +415,11 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
     var admin = auth.createAdminIdentity();
     var source = auth.createIdentity();
     var destinationId = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            dsl.insertInto(HOUSEHOLD)
-                .set(HOUSEHOLD.ID, destinationId)
-                .set(HOUSEHOLD.NAME, "Destination")
-                .execute());
+    transactionTemplate.executeWithoutResult(_ ->
+        dsl.insertInto(HOUSEHOLD)
+            .set(HOUSEHOLD.ID, destinationId)
+            .set(HOUSEHOLD.NAME, "Destination")
+            .execute());
     var identity = auth.freshIdentityOf(admin);
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var held =
@@ -443,23 +430,21 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
                     .rowId(source.household().getId())
                     .build())) {
       var transfer =
-          executor.submit(
-              () ->
-                  service.transferLastAccountAndDeleteHousehold(
-                      identity,
-                      TransferLastAccountAndDeleteHouseholdCommand.builder()
-                          .householdId(source.household().getId())
-                          .destinationHouseholdId(destinationId)
-                          .reason("closing source")
-                          .build()));
+          executor.submit(() ->
+              service.transferLastAccountAndDeleteHousehold(
+                  identity,
+                  TransferLastAccountAndDeleteHouseholdCommand.builder()
+                      .householdId(source.household().getId())
+                      .destinationHouseholdId(destinationId)
+                      .reason("closing source")
+                      .build()));
       await()
           .atMost(Duration.ofSeconds(5))
-          .untilAsserted(
-              () ->
-                  assertThat(
-                          PostgresLockTestSupport.waitersBehind(
-                              jdbc, held.backendPid(), "%household%for update%"))
-                      .isEqualTo(1));
+          .untilAsserted(() ->
+              assertThat(
+                      PostgresLockTestSupport.waitersBehind(
+                          jdbc, held.backendPid(), "%household%for update%"))
+                  .isEqualTo(1));
 
       assertThat(
               service.deleteEmptyHousehold(
@@ -505,30 +490,26 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
           raceStaleRemovalAgainstDeletion(
               StaleRemovalRace.builder()
                   .finalAccountId(source.account().getId())
-                  .competitor(
-                      () ->
-                          accountLifecycle.transferAccount(
-                              identity,
-                              transferTo(
-                                  source.account().getId(),
-                                  competitorDestination.household().getId())))
+                  .competitor(() ->
+                      accountLifecycle.transferAccount(
+                          identity,
+                          transferTo(
+                              source.account().getId(), competitorDestination.household().getId())))
                   .competitorStatement(ACCOUNT_TRANSFER)
-                  .departure(
-                      () ->
-                          accountLifecycle.transferAccount(
-                              identity,
-                              transferTo(
-                                  departing.account().getId(),
-                                  departureDestination.household().getId())))
-                  .deletion(
-                      () ->
-                          service.transferLastAccountAndDeleteHousehold(
-                              identity,
-                              TransferLastAccountAndDeleteHouseholdCommand.builder()
-                                  .householdId(sourceId)
-                                  .destinationHouseholdId(destinationId)
-                                  .reason("close source")
-                                  .build()))
+                  .departure(() ->
+                      accountLifecycle.transferAccount(
+                          identity,
+                          transferTo(
+                              departing.account().getId(),
+                              departureDestination.household().getId())))
+                  .deletion(() ->
+                      service.transferLastAccountAndDeleteHousehold(
+                          identity,
+                          TransferLastAccountAndDeleteHouseholdCommand.builder()
+                              .householdId(sourceId)
+                              .destinationHouseholdId(destinationId)
+                              .reason("close source")
+                              .build()))
                   .deletionStatement(ACCOUNT_TRANSFER)
                   .build());
 
@@ -569,34 +550,30 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
           raceStaleRemovalAgainstDeletion(
               StaleRemovalRace.builder()
                   .finalAccountId(source.account().getId())
-                  .competitor(
-                      () ->
-                          accountLifecycle.administrativelyDeleteAccount(
-                              identity,
-                              AdministrativelyDeleteAccountCommand.builder()
-                                  .accountId(source.account().getId())
-                                  .profileCleanup(ProfileCleanup.ERASE_PROFILE)
-                                  .reason("stale deletion")
-                                  .build()))
+                  .competitor(() ->
+                      accountLifecycle.administrativelyDeleteAccount(
+                          identity,
+                          AdministrativelyDeleteAccountCommand.builder()
+                              .accountId(source.account().getId())
+                              .profileCleanup(ProfileCleanup.ERASE_PROFILE)
+                              .reason("stale deletion")
+                              .build()))
                   .competitorStatement(ACCOUNT_DELETION)
-                  .departure(
-                      () ->
-                          accountLifecycle.transferAccount(
-                              identity,
-                              transferTo(
-                                  departing.account().getId(),
-                                  departureDestination.household().getId())))
-                  .deletion(
-                      () ->
-                          service.deleteLastAccountAndHouseholdPreservingPersonalProfile(
-                              identity,
-                              DeleteLastAccountAndHouseholdPreservingPersonalProfileCommand
-                                  .builder()
-                                  .householdId(sourceId)
-                                  .destinationHouseholdId(destinationId)
-                                  .replacementManagerAccountId(admin.account().getId())
-                                  .reason("preserve Profile")
-                                  .build()))
+                  .departure(() ->
+                      accountLifecycle.transferAccount(
+                          identity,
+                          transferTo(
+                              departing.account().getId(),
+                              departureDestination.household().getId())))
+                  .deletion(() ->
+                      service.deleteLastAccountAndHouseholdPreservingPersonalProfile(
+                          identity,
+                          DeleteLastAccountAndHouseholdPreservingPersonalProfileCommand.builder()
+                              .householdId(sourceId)
+                              .destinationHouseholdId(destinationId)
+                              .replacementManagerAccountId(admin.account().getId())
+                              .reason("preserve Profile")
+                              .build()))
                   // Both revoke the Account's sessions before deleting it, so deletion waits on
                   // the session row the competitor has already revoked.
                   .deletionStatement(SESSION_REVOCATION)
@@ -638,25 +615,23 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
         var held = PostgresLockTestSupport.lockRow(accountRowOf(source.account().getId()));
         var observer = dataSource.getConnection()) {
       var deletion =
-          executor.submit(
-              () ->
-                  service.transferLastAccountAndDeleteHousehold(
-                      identity,
-                      TransferLastAccountAndDeleteHouseholdCommand.builder()
-                          .householdId(sourceId)
-                          .destinationHouseholdId(destinationId)
-                          .reason("close source")
-                          .build()));
+          executor.submit(() ->
+              service.transferLastAccountAndDeleteHousehold(
+                  identity,
+                  TransferLastAccountAndDeleteHouseholdCommand.builder()
+                      .householdId(sourceId)
+                      .destinationHouseholdId(destinationId)
+                      .reason("close source")
+                      .build()));
       awaitWaiterBehind(held.backendPid(), ACCOUNT_TRANSFER);
       var deletionPid =
           PostgresLockTestSupport.awaitBlockedBackendPid(observer, held.backendPid(), null);
 
       // The join's foreign-key check waits on deletion's lock on the source Household row.
       var join =
-          executor.submit(
-              () ->
-                  accountLifecycle.transferAccount(
-                      identity, transferTo(joining.account().getId(), sourceId)));
+          executor.submit(() ->
+              accountLifecycle.transferAccount(
+                  identity, transferTo(joining.account().getId(), sourceId)));
       awaitWaiterBehind(deletionPid, ACCOUNT_TRANSFER);
       held.release();
 
@@ -705,11 +680,9 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
   private void awaitWaiterBehind(int blockerPid, String blockedStatement) {
     await()
         .atMost(Duration.ofSeconds(10))
-        .untilAsserted(
-            () ->
-                assertThat(
-                        PostgresLockTestSupport.waitersBehind(jdbc, blockerPid, blockedStatement))
-                    .isOne());
+        .untilAsserted(() ->
+            assertThat(PostgresLockTestSupport.waitersBehind(jdbc, blockerPid, blockedStatement))
+                .isOne());
   }
 
   private RowLockTarget accountRowOf(UUID accountId) {

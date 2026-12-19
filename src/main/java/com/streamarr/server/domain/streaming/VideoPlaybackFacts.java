@@ -94,10 +94,9 @@ public record VideoPlaybackFacts(
   // source.
   private boolean sharesChromaAcrossColumns() {
     return chromaSubsampling
-        .map(
-            subsampling ->
-                subsampling == ChromaSubsampling.CHROMA_420
-                    || subsampling == ChromaSubsampling.CHROMA_422)
+        .map(subsampling ->
+            subsampling == ChromaSubsampling.CHROMA_420
+                || subsampling == ChromaSubsampling.CHROMA_422)
         .orElse(true);
   }
 

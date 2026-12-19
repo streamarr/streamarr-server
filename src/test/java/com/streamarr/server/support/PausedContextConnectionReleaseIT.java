@@ -79,10 +79,8 @@ class PausedContextConnectionReleaseIT extends AbstractIntegrationTest {
           BoundedTask.start(() -> release.onApplicationEvent(new ContextPausedEvent(context)))) {
         await()
             .atMost(BOUND)
-            .until(
-                () ->
-                    pausing.isDone()
-                        || pool.getHikariPoolMXBean().getThreadsAwaitingConnection() > 0);
+            .until(() ->
+                pausing.isDone() || pool.getHikariPoolMXBean().getThreadsAwaitingConnection() > 0);
         holder.rollback();
         pausing.await(BOUND);
       }
@@ -91,11 +89,10 @@ class PausedContextConnectionReleaseIT extends AbstractIntegrationTest {
       // when the backend ends.
       await()
           .atMost(BOUND)
-          .untilAsserted(
-              () ->
-                  assertThat(backendState(holder, openingPid))
-                      .as("state of the backend whose opening spanned the pause")
-                      .isEmpty());
+          .untilAsserted(() ->
+              assertThat(backendState(holder, openingPid))
+                  .as("state of the backend whose opening spanned the pause")
+                  .isEmpty());
     }
   }
 

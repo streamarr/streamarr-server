@@ -27,27 +27,24 @@ final class ChosenVideoStreamRow {
     row.setTimeBaseDenominator(denominator(inputs.timeBase()));
     inputs
         .matroskaStatistics()
-        .ifPresent(
-            statistics -> {
-              var frames = statistics.numberOfFrames();
-              row.setMatroskaNumberOfFrames(frames.isPresent() ? frames.getAsLong() : null);
-              row.setMatroskaDurationSeconds(
-                  statistics.duration().map(Duration::getSeconds).orElse(null));
-              row.setMatroskaDurationNanos(
-                  statistics.duration().map(Duration::getNano).orElse(null));
-            });
+        .ifPresent(statistics -> {
+          var frames = statistics.numberOfFrames();
+          row.setMatroskaNumberOfFrames(frames.isPresent() ? frames.getAsLong() : null);
+          row.setMatroskaDurationSeconds(
+              statistics.duration().map(Duration::getSeconds).orElse(null));
+          row.setMatroskaDurationNanos(statistics.duration().map(Duration::getNano).orElse(null));
+        });
     inputs
         .packetScan()
-        .ifPresent(
-            scan -> {
-              row.setPacketScanFrameCount(scan.scannedFrameCount());
-              row.setPacketScanMotionRate(
-                  scan.motionRate().isPresent() ? scan.motionRate().getAsDouble() : null);
-              row.setPacketScanDurationSeconds(
-                  scan.scannedDuration().map(Duration::getSeconds).orElse(null));
-              row.setPacketScanDurationNanos(
-                  scan.scannedDuration().map(Duration::getNano).orElse(null));
-            });
+        .ifPresent(scan -> {
+          row.setPacketScanFrameCount(scan.scannedFrameCount());
+          row.setPacketScanMotionRate(
+              scan.motionRate().isPresent() ? scan.motionRate().getAsDouble() : null);
+          row.setPacketScanDurationSeconds(
+              scan.scannedDuration().map(Duration::getSeconds).orElse(null));
+          row.setPacketScanDurationNanos(
+              scan.scannedDuration().map(Duration::getNano).orElse(null));
+        });
   }
 
   private static Integer numerator(Optional<Fraction> fraction) {

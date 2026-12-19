@@ -67,11 +67,10 @@ class ImageReplacementLockTimeoutIT extends AbstractIntegrationTest {
         lockArtwork(lockConnection, holderReplacement.images().getFirst());
 
         var contender =
-            executor.submit(
-                () -> {
-                  imageService.replaceImages(contenderReplacement, attempt);
-                  return null;
-                });
+            executor.submit(() -> {
+              imageService.replaceImages(contenderReplacement, attempt);
+              return null;
+            });
 
         try {
           assertThatThrownBy(() -> contender.get(2, TimeUnit.SECONDS))

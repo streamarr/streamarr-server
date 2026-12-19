@@ -278,15 +278,14 @@ class WatchProgressFieldResolverTest {
       var movies = List.of(setupMovie(), setupMovie(), setupMovie());
       var fileIds =
           movies.stream()
-              .map(
-                  movie -> {
-                    var mediaFile = buildMediaFile();
-                    movie.addFile(mediaFile);
-                    var fileId = mediaFileRepository.save(mediaFile).getId();
-                    sessionProgressRepository.save(
-                        progressBuilder(OTHER_PROFILE_ID, fileId).positionSeconds(1200).build());
-                    return fileId;
-                  })
+              .map(movie -> {
+                var mediaFile = buildMediaFile();
+                movie.addFile(mediaFile);
+                var fileId = mediaFileRepository.save(mediaFile).getId();
+                sessionProgressRepository.save(
+                    progressBuilder(OTHER_PROFILE_ID, fileId).positionSeconds(1200).build());
+                return fileId;
+              })
               .toList();
       sessionProgressRepository.save(
           progressBuilder(PROFILE_ID, fileIds.getFirst()).positionSeconds(300).build());
@@ -312,13 +311,10 @@ class WatchProgressFieldResolverTest {
               Map.of(
                   "watchStatus", "IN_PROGRESS", "watchProgress", Map.of("positionSeconds", 300)));
       assertThat(List.of("second", "third"))
-          .allSatisfy(
-              alias ->
-                  assertThat(
-                          data.<Map<String, Object>>read(
-                              alias + ".selectedProfileState.watchState"))
-                      .containsEntry("watchStatus", "UNWATCHED")
-                      .containsEntry("watchProgress", null));
+          .allSatisfy(alias ->
+              assertThat(data.<Map<String, Object>>read(alias + ".selectedProfileState.watchState"))
+                  .containsEntry("watchStatus", "UNWATCHED")
+                  .containsEntry("watchProgress", null));
     }
 
     @Test

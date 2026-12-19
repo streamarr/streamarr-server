@@ -31,11 +31,10 @@ class LivePrincipalAuthorityContributor implements FactContributor {
   public void contribute(
       AuthenticatedIdentity identity, AuthorizationCheck check, EntitySlice slice) {
     authorityFacts(identity, check)
-        .ifPresent(
-            facts -> {
-              slice.principalAttribute(ENABLED, new PrimBool(facts.enabled()));
-              slice.principalAttribute(SERVER_ADMIN, new PrimBool(facts.serverAdmin()));
-            });
+        .ifPresent(facts -> {
+          slice.principalAttribute(ENABLED, new PrimBool(facts.enabled()));
+          slice.principalAttribute(SERVER_ADMIN, new PrimBool(facts.serverAdmin()));
+        });
   }
 
   private Optional<AccountAuthorityFacts> authorityFacts(

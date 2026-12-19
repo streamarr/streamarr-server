@@ -136,9 +136,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     var pinned = request.pinnedEncoder().isPresent();
     return firstWithFreeJobSlot(
         candidateTargets(request).stream()
-            .filter(
-                target ->
-                    pinned || advertisedEncoder(target, request.transcodeDecision()).isPresent())
+            .filter(target ->
+                pinned || advertisedEncoder(target, request.transcodeDecision()).isPresent())
             .toList());
   }
 

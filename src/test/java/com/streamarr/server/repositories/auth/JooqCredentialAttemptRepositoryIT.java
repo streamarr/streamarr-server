@@ -243,11 +243,10 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   void shouldKeepTheJournalRowWhenTheCallersTransactionRollsBack() {
     var metadata = resolvedTarget();
 
-    transactionTemplate.executeWithoutResult(
-        status -> {
-          reserve(metadata, NOW);
-          status.setRollbackOnly();
-        });
+    transactionTemplate.executeWithoutResult(status -> {
+      reserve(metadata, NOW);
+      status.setRollbackOnly();
+    });
 
     assertThat(attemptCount()).isEqualTo(1);
   }
@@ -324,10 +323,9 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
 
     var metadata = builder.build();
     var policy = new StandardCredentialAttemptPolicyProvider().policyFor(kind);
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            new JooqCredentialAttemptRepository(recording, transactionLocks, journalClock)
-                .reserve(metadata, policy));
+    transactionTemplate.executeWithoutResult(_ ->
+        new JooqCredentialAttemptRepository(recording, transactionLocks, journalClock)
+            .reserve(metadata, policy));
 
     var admissionQueries =
         statements.stream()
@@ -335,18 +333,17 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
             .filter(sql -> sql.contains("credential_attempt"))
             .toList();
     assertThat(admissionQueries).isNotEmpty();
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          // A tiny table would otherwise be scanned on cost alone; the index must be usable.
-          jdbcTemplate.execute("SET LOCAL enable_seqscan = off");
-          for (var sql : admissionQueries) {
-            var plan = String.join("\n", jdbcTemplate.queryForList("EXPLAIN " + sql, String.class));
-            assertThat(plan)
-                .as(sql)
-                .doesNotContain("Seq Scan")
-                .containsPattern("Index Cond: \\(.*" + indexColumn + " = ");
-          }
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      // A tiny table would otherwise be scanned on cost alone; the index must be usable.
+      jdbcTemplate.execute("SET LOCAL enable_seqscan = off");
+      for (var sql : admissionQueries) {
+        var plan = String.join("\n", jdbcTemplate.queryForList("EXPLAIN " + sql, String.class));
+        assertThat(plan)
+            .as(sql)
+            .doesNotContain("Seq Scan")
+            .containsPattern("Index Cond: \\(.*" + indexColumn + " = ");
+      }
+    });
   }
 
   @Test
@@ -499,11 +496,10 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
     var metadata = resolvedTarget();
     var reservation = reserve(metadata, NOW);
 
-    transactionTemplate.executeWithoutResult(
-        status -> {
-          completeAt(reservation, CredentialAttemptResult.FAILED, NOW);
-          status.setRollbackOnly();
-        });
+    transactionTemplate.executeWithoutResult(status -> {
+      completeAt(reservation, CredentialAttemptResult.FAILED, NOW);
+      status.setRollbackOnly();
+    });
 
     assertThat(
             jdbcTemplate.queryForObject(
@@ -519,10 +515,9 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
     var reservation = reserve(resolvedTarget(), NOW);
     var reservationId = reservation.id();
 
-    assertThatThrownBy(
-            () ->
-                jdbcTemplate.update(
-                    "UPDATE credential_attempt SET result = 'FAILED' WHERE id = ?", reservationId))
+    assertThatThrownBy(() ->
+            jdbcTemplate.update(
+                "UPDATE credential_attempt SET result = 'FAILED' WHERE id = ?", reservationId))
         .isInstanceOf(DataIntegrityViolationException.class);
   }
 

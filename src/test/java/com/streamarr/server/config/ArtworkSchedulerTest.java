@@ -77,12 +77,11 @@ class ArtworkSchedulerTest {
             "clock", builder -> builder.clock(Clock.systemUTC()),
             "listeners", builder -> builder.listeners(List.of()));
     var builder = ArtworkScheduler.builder().threads(1);
-    collaborators.forEach(
-        (name, setIt) -> {
-          if (!name.equals(missing)) {
-            setIt.accept(builder);
-          }
-        });
+    collaborators.forEach((name, setIt) -> {
+      if (!name.equals(missing)) {
+        setIt.accept(builder);
+      }
+    });
     return builder;
   }
 }

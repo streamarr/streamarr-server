@@ -51,11 +51,10 @@ class DolbyVisionLevelTable {
     var rateDenominator = BigInteger.valueOf(maximumFrameRate.denominator());
     return LEVELS.stream()
         .filter(level -> decodedSize.width() <= level.maxWidth())
-        .filter(
-            level ->
-                pixelsPerFrameTimesRate.compareTo(
-                        BigInteger.valueOf(level.maxPixelsPerSecond()).multiply(rateDenominator))
-                    <= 0)
+        .filter(level ->
+            pixelsPerFrameTimesRate.compareTo(
+                    BigInteger.valueOf(level.maxPixelsPerSecond()).multiply(rateDenominator))
+                <= 0)
         .mapToInt(Level::number)
         .findFirst();
   }

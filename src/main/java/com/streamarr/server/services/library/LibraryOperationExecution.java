@@ -186,12 +186,9 @@ public class LibraryOperationExecution {
     }
 
     metrics.countExecution(operation.kind(), ExecutionResult.ENDED);
-    ended.ifPresent(
-        endedWith ->
-            metrics.timeOperation(
-                operation.kind(),
-                endedWith,
-                Duration.between(operation.createdOn(), end.endedAt())));
+    ended.ifPresent(endedWith ->
+        metrics.timeOperation(
+            operation.kind(), endedWith, Duration.between(operation.createdOn(), end.endedAt())));
   }
 
   private Optional<LibraryOperationConclusion> tryEnd(

@@ -24,13 +24,12 @@ class WorkerSessionProfilesTest {
         .withInitializer(new ConfigDataApplicationContextInitializer())
         .withUserConfiguration(ProfileConfiguration.class)
         .withPropertyValues("spring.profiles.active=" + profile)
-        .run(
-            context -> {
-              assertThat(context).hasNotFailed();
-              var properties = context.getBean(WorkerSessionProperties.class);
-              assertThat(properties.address()).isEqualTo("127.0.0.1");
-              assertThat(properties.port()).isEqualTo(port);
-            });
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          var properties = context.getBean(WorkerSessionProperties.class);
+          assertThat(properties.address()).isEqualTo("127.0.0.1");
+          assertThat(properties.port()).isEqualTo(port);
+        });
   }
 
   @Configuration(proxyBeanMethods = false)

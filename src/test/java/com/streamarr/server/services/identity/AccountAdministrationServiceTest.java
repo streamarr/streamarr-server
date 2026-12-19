@@ -130,11 +130,10 @@ class AccountAdministrationServiceTest {
   @Test
   @DisplayName("Should require reauthentication when all other authorization requirements are met")
   void shouldReportMissingCeremonyWhenReauthenticationIsAllThatIsMissing() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.GrantServerAdmin
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : allowed());
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.GrantServerAdmin
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : allowed());
 
     var outcome = service.grantServerAdmin(identity(), target.getId(), "onboarding");
 
@@ -181,11 +180,10 @@ class AccountAdministrationServiceTest {
   void shouldFailClosedWhenAccountVisibilityCannotBeDecided() {
     var identity = identity();
     var accountId = target.getId();
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.GrantServerAdmin
-                ? denied()
-                : new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.GrantServerAdmin
+            ? denied()
+            : new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
 
     assertThatThrownBy(() -> service.grantServerAdmin(identity, accountId, "onboarding"))
         .isInstanceOf(AuthorizationUnavailableException.class);
@@ -238,11 +236,10 @@ class AccountAdministrationServiceTest {
     assertThat(revokedBrowser.getRevokedReason())
         .isEqualTo(SessionRevocationReason.ADMIN_REVOCATION);
     assertThat(sessions.findById(alreadyRevoked.getId()).orElseThrow())
-        .satisfies(
-            session -> {
-              assertThat(session.getRevokedAt()).isEqualTo(alreadyRevokedAt);
-              assertThat(session.getRevokedReason()).isEqualTo(SessionRevocationReason.LOGOUT);
-            });
+        .satisfies(session -> {
+          assertThat(session.getRevokedAt()).isEqualTo(alreadyRevokedAt);
+          assertThat(session.getRevokedReason()).isEqualTo(SessionRevocationReason.LOGOUT);
+        });
     assertThat(registrations.findById(registration.getId()).orElseThrow().getStatus())
         .isEqualTo(DeviceRegistrationStatus.REVOKED);
     var revokedDeviceSession = sessions.findById(deviceSession.getId()).orElseThrow();
@@ -283,18 +280,16 @@ class AccountAdministrationServiceTest {
 
     assertThat(invitations.findAll())
         .singleElement()
-        .satisfies(
-            invitation -> {
-              assertThat(invitation.statusAt(now)).isEqualTo(AccountInvitationStatus.EXPIRED);
-              assertThat(invitation.getInvalidationReason()).isNull();
-            });
+        .satisfies(invitation -> {
+          assertThat(invitation.statusAt(now)).isEqualTo(AccountInvitationStatus.EXPIRED);
+          assertThat(invitation.getInvalidationReason()).isNull();
+        });
     assertThat(resetCodes.findAll())
         .singleElement()
-        .satisfies(
-            code -> {
-              assertThat(code.statusAt(now)).isEqualTo(PasswordResetCodeStatus.EXPIRED);
-              assertThat(code.getInvalidationReason()).isNull();
-            });
+        .satisfies(code -> {
+          assertThat(code.statusAt(now)).isEqualTo(PasswordResetCodeStatus.EXPIRED);
+          assertThat(code.getInvalidationReason()).isNull();
+        });
   }
 
   @Test
@@ -377,11 +372,10 @@ class AccountAdministrationServiceTest {
     assertThat(accounts.findById(target.getId()).orElseThrow().isServerAdmin()).isFalse();
     assertThat(audit.entries())
         .singleElement()
-        .satisfies(
-            entry -> {
-              assertThat(entry.operation()).isEqualTo("revokeServerAdmin");
-              assertThat(entry.reason()).isEqualTo("rotation");
-            });
+        .satisfies(entry -> {
+          assertThat(entry.operation()).isEqualTo("revokeServerAdmin");
+          assertThat(entry.reason()).isEqualTo("rotation");
+        });
   }
 
   @Test

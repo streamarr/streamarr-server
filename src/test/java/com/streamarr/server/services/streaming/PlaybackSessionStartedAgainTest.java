@@ -98,13 +98,12 @@ class PlaybackSessionStartedAgainTest {
       shouldPublishOneChangeShowingTheReadyAttemptWhenAStreamRequestStartsThePlaybackSessionAgain() {
     var playing = copy(defaultProbeBuilder().build());
     var attemptsReadAtTheChange = new ArrayList<Optional<PlaybackFormatAttempt>>();
-    events.whilePublishing(
-        event -> {
-          if (event instanceof PlaybackSessionChangedEvent(var id, _)) {
-            attemptsReadAtTheChange.add(
-                service.activity(id).map(PlaybackSessionActivity::currentFormatAttempt));
-          }
-        });
+    events.whilePublishing(event -> {
+      if (event instanceof PlaybackSessionChangedEvent(var id, _)) {
+        attemptsReadAtTheChange.add(
+            service.activity(id).map(PlaybackSessionActivity::currentFormatAttempt));
+      }
+    });
 
     service.startAgain(startAgain(playing));
 
@@ -377,11 +376,10 @@ class PlaybackSessionStartedAgainTest {
     streams.addSession(earlier);
     var replayed = defaultSessionBuilder().sessionId(earlier.getSessionId()).build();
     var reads = new ArrayList<Optional<PlaybackSessionActivity>>();
-    streams.whileStartingAgain(
-        () -> {
-          reads.add(service.activity(playbackSessionId));
-          reads.add(service.activity().stream().findFirst());
-        });
+    streams.whileStartingAgain(() -> {
+      reads.add(service.activity(playbackSessionId));
+      reads.add(service.activity().stream().findFirst());
+    });
 
     service.startAgain(startAgain(replayed));
 

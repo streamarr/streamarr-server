@@ -329,12 +329,11 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
     DevicePollResult result;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var approval =
-          executor.submit(
-              () -> {
-                gatedClock.gateCurrentThread();
-                approve(issued.userCode(), approver);
-                return null;
-              });
+          executor.submit(() -> {
+            gatedClock.gateCurrentThread();
+            approve(issued.userCode(), approver);
+            return null;
+          });
 
       assertThat(gatedClock.awaitApprovalBeforeWrite()).isTrue();
       try {
@@ -362,11 +361,10 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
     DeviceAuthorizationDetails winningDecision;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var losingDecision =
-          executor.submit(
-              () -> {
-                gatedClock.gateCurrentThread();
-                return decide(issued.userCode(), DeviceDecision.APPROVE, losingApprover);
-              });
+          executor.submit(() -> {
+            gatedClock.gateCurrentThread();
+            return decide(issued.userCode(), DeviceDecision.APPROVE, losingApprover);
+          });
 
       assertThat(gatedClock.awaitApprovalBeforeWrite()).isTrue();
       try {
@@ -382,11 +380,10 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
 
     assertThat(winningDecision.status()).isEqualTo(DeviceAuthorizationStatus.DENIED);
     assertThat(authorizationOf(issued.userCode()))
-        .satisfies(
-            authorization -> {
-              assertThat(authorization.getStatus()).isEqualTo(DeviceAuthorizationStatus.DENIED);
-              assertThat(authorization.getDecidedByAccountId()).isEqualTo(winningApprover.getId());
-            });
+        .satisfies(authorization -> {
+          assertThat(authorization.getStatus()).isEqualTo(DeviceAuthorizationStatus.DENIED);
+          assertThat(authorization.getDecidedByAccountId()).isEqualTo(winningApprover.getId());
+        });
   }
 
   @Test
@@ -447,13 +444,12 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
     var start = new CyclicBarrier(pollers);
     var attempts =
         IntStream.range(0, pollers)
-            .mapToObj(
-                _ ->
-                    (Callable<DevicePollResult>)
-                        () -> {
-                          start.await(20, TimeUnit.SECONDS);
-                          return deviceAuthorizationService.redeem(deviceCode);
-                        })
+            .mapToObj(_ ->
+                (Callable<DevicePollResult>)
+                    () -> {
+                      start.await(20, TimeUnit.SECONDS);
+                      return deviceAuthorizationService.redeem(deviceCode);
+                    })
             .toList();
     var results = new ArrayList<DevicePollResult>();
     var failures = new ArrayList<Throwable>();

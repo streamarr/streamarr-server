@@ -19,9 +19,8 @@ public class FakeWatchHistoryRepository extends FakeJpaRepository<WatchHistory>
   public Optional<WatchHistory> findFirstByProfileIdAndCollectableIdOrderByWatchedAtDesc(
       UUID profileId, UUID collectableId) {
     return database.values().stream()
-        .filter(
-            wh ->
-                profileId.equals(wh.getProfileId()) && collectableId.equals(wh.getCollectableId()))
+        .filter(wh ->
+            profileId.equals(wh.getProfileId()) && collectableId.equals(wh.getCollectableId()))
         .max(Comparator.comparing(WatchHistory::getWatchedAt));
   }
 
@@ -29,10 +28,8 @@ public class FakeWatchHistoryRepository extends FakeJpaRepository<WatchHistory>
   public List<WatchHistory> findByProfileIdAndCollectableIdIn(
       UUID profileId, Collection<UUID> collectableIds) {
     return database.values().stream()
-        .filter(
-            wh ->
-                profileId.equals(wh.getProfileId())
-                    && collectableIds.contains(wh.getCollectableId()))
+        .filter(wh ->
+            profileId.equals(wh.getProfileId()) && collectableIds.contains(wh.getCollectableId()))
         .toList();
   }
 
@@ -60,11 +57,10 @@ public class FakeWatchHistoryRepository extends FakeJpaRepository<WatchHistory>
 
   private boolean hasCompletionAt(UUID profileId, UUID collectableId, Instant watchedAt) {
     return database.values().stream()
-        .anyMatch(
-            wh ->
-                profileId.equals(wh.getProfileId())
-                    && collectableId.equals(wh.getCollectableId())
-                    && watchedAt.equals(wh.getWatchedAt()));
+        .anyMatch(wh ->
+            profileId.equals(wh.getProfileId())
+                && collectableId.equals(wh.getCollectableId())
+                && watchedAt.equals(wh.getWatchedAt()));
   }
 
   @Override
@@ -94,11 +90,10 @@ public class FakeWatchHistoryRepository extends FakeJpaRepository<WatchHistory>
     var now = Instant.now();
     var dismissed =
         database.values().stream()
-            .filter(
-                wh ->
-                    profileId.equals(wh.getProfileId())
-                        && collectableIds.contains(wh.getCollectableId())
-                        && wh.getDismissedAt() == null)
+            .filter(wh ->
+                profileId.equals(wh.getProfileId())
+                    && collectableIds.contains(wh.getCollectableId())
+                    && wh.getDismissedAt() == null)
             .toList();
     dismissed.forEach(wh -> wh.setDismissedAt(now));
     return dismissed.size();

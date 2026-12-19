@@ -294,17 +294,16 @@ class HeldSegmentRequestConcurrencyIT {
     var dyingUpload = new AtomicReference<CompletableFuture<UploadSegmentResponse>>();
     // Both events land after the request found its producer running and its segment missing, and
     // before it waits: the request must still wake, then see the segment or the death.
-    transcodeExecutor.afterNextLook(
-        () -> {
-          if (order == RaceOrder.UPLOAD_BEFORE_DEATH) {
-            dyingUpload.set(worker.uploadAndAwait(job, SEGMENT_NAME, dyingAttempt));
-          }
+    transcodeExecutor.afterNextLook(() -> {
+      if (order == RaceOrder.UPLOAD_BEFORE_DEATH) {
+        dyingUpload.set(worker.uploadAndAwait(job, SEGMENT_NAME, dyingAttempt));
+      }
 
-          endJobAttempt(session, job);
-          if (order == RaceOrder.DEATH_BEFORE_UPLOAD) {
-            dyingUpload.set(worker.uploadAndAwait(job, SEGMENT_NAME, dyingAttempt));
-          }
-        });
+      endJobAttempt(session, job);
+      if (order == RaceOrder.DEATH_BEFORE_UPLOAD) {
+        dyingUpload.set(worker.uploadAndAwait(job, SEGMENT_NAME, dyingAttempt));
+      }
+    });
 
     var delivery = deliverAsync(session);
 
@@ -498,10 +497,9 @@ class HeldSegmentRequestConcurrencyIT {
   }
 
   private Future<SegmentDelivery> deliverAsync(StreamSession session) {
-    return requests.submit(
-        () ->
-            rig.coordinator()
-                .deliver(session.getSessionId(), StreamSession.defaultVariant(), SEGMENT_NAME));
+    return requests.submit(() ->
+        rig.coordinator()
+            .deliver(session.getSessionId(), StreamSession.defaultVariant(), SEGMENT_NAME));
   }
 
   // Removes the session and forgets it, as destroying the session does.

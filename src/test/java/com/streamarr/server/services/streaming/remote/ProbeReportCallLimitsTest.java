@@ -424,11 +424,10 @@ class ProbeReportCallLimitsTest {
   static Stream<Arguments> chaptersAtTheCap() {
     var defaultLimit = ProbeReportLimits.DEFAULT.resultLengthLimitBytes();
     return Stream.of(DenseChapters.values())
-        .flatMap(
-            chapters ->
-                Stream.of(
-                    arguments(chapters, defaultLimit),
-                    arguments(chapters, SHORTEST_RESULT_LENGTH_LIMIT)));
+        .flatMap(chapters ->
+            Stream.of(
+                arguments(chapters, defaultLimit),
+                arguments(chapters, SHORTEST_RESULT_LENGTH_LIMIT)));
   }
 
   @ParameterizedTest(name = "at a result length limit of {0} bytes")

@@ -252,7 +252,8 @@ class StreamingResolverTest {
       {video: [{codecFamily: H264, codecProfiles: [{profile: H264_HIGH, maxLevel: 41}], \
       maxBitDepth: 8, maxWidth: 1920, maxHeight: 1080, maxFrameRate: 60, compatibleBases: [SDR], \
       dolbyVisionProfiles: [], hdr10Plus: false, hls: true}], \
-      audio: [{codec: AAC, maxChannels: 2, hls: true}], selectsAudioTrackInDirectPlay: false}""";
+      audio: [{codec: AAC, maxChannels: 2, hls: true}], selectsAudioTrackInDirectPlay: false}\
+      """;
   private static final String REPORTED_PLAYBACK =
       "data.reportPlaybackFormatFailure.playbackSession";
   private static final String SWITCHED_PLAYBACK = "data.switchPlaybackAudioTrack.playbackSession";
@@ -385,10 +386,9 @@ class StreamingResolverTest {
         playbackId,
         created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
         "DECODE_ERROR");
-    STUB_SERVICE.duringNextCreate(
-        _ -> {
-          throw new IllegalStateException("private infrastructure detail");
-        });
+    STUB_SERVICE.duringNextCreate(_ -> {
+      throw new IllegalStateException("private infrastructure detail");
+    });
 
     REPLACEMENT_TASKS.remove().run();
 
@@ -525,17 +525,16 @@ class StreamingResolverTest {
 
     assertThat(STUB_SERVICE.getAllSessions()).isEmpty();
     assertThat(List.of(playbackStatus(playbackId), playbackStatus(playbackId)))
-        .allSatisfy(
-            status -> {
-              var attempt = "data.playbackSession.currentFormatAttempt";
-              assertThat(status.read(attempt + ".__typename", String.class))
-                  .isEqualTo("FailedPlaybackFormatAttempt");
-              assertThat(status.read(attempt + ".error.__typename", String.class))
-                  .isEqualTo("PlaybackStartupFailedError");
-              assertThat(status.read(attempt + ".error.message", String.class))
-                  .contains(REQUEST_SIZE_LIMIT);
-              assertThat(status.jsonString()).doesNotContain("/api/stream/");
-            });
+        .allSatisfy(status -> {
+          var attempt = "data.playbackSession.currentFormatAttempt";
+          assertThat(status.read(attempt + ".__typename", String.class))
+              .isEqualTo("FailedPlaybackFormatAttempt");
+          assertThat(status.read(attempt + ".error.__typename", String.class))
+              .isEqualTo("PlaybackStartupFailedError");
+          assertThat(status.read(attempt + ".error.message", String.class))
+              .contains(REQUEST_SIZE_LIMIT);
+          assertThat(status.jsonString()).doesNotContain("/api/stream/");
+        });
   }
 
   @Test
@@ -847,8 +846,8 @@ class StreamingResolverTest {
         .isEqualTo(
             json(
                 """
-        {"position":1,"chosenByViewer":false,"renditionName":null}
-        """));
+                {"position":1,"chosenByViewer":false,"renditionName":null}
+                """));
   }
 
   // ADR 0045: a player that cannot list a file's audio tracks offers the ones the server lists, and
@@ -1279,19 +1278,18 @@ class StreamingResolverTest {
 
     assertThat(operation.awaitDelivered(1))
         .singleElement()
-        .satisfies(
-            delivery -> {
-              var playback = JsonPath.parse(delivery.toSpecification());
-              assertThat(delivery.getErrors()).isEmpty();
-              assertThat(playback.read(DELIVERED_PLAYBACK + ".id", String.class))
-                  .isEqualTo(notice.playbackSessionId().toString());
-              assertThat(playback.<Object>read(DELIVERED_REPLACEMENT_TRACKS))
-                  .isEqualTo(
-                      json(
-                          """
-                          [{"position": 0, "name": "English", "language": "en", "forced": false}]
-                          """));
-            });
+        .satisfies(delivery -> {
+          var playback = JsonPath.parse(delivery.toSpecification());
+          assertThat(delivery.getErrors()).isEmpty();
+          assertThat(playback.read(DELIVERED_PLAYBACK + ".id", String.class))
+              .isEqualTo(notice.playbackSessionId().toString());
+          assertThat(playback.<Object>read(DELIVERED_REPLACEMENT_TRACKS))
+              .isEqualTo(
+                  json(
+                      """
+                      [{"position": 0, "name": "English", "language": "en", "forced": false}]
+                      """));
+        });
     assertThat(operation.isOpen()).isTrue();
   }
 
@@ -1449,11 +1447,10 @@ class StreamingResolverTest {
 
     deliveriesHeld = true;
     IntStream.rangeClosed(0, OPERATION_BUFFER)
-        .forEach(
-            _ -> {
-              playbackChanges.changedHere(id);
-              playbackChanges.changedHere(other);
-            });
+        .forEach(_ -> {
+          playbackChanges.changedHere(id);
+          playbackChanges.changedHere(other);
+        });
     deliverHeld();
 
     assertThat(owner.errors).singleElement().isInstanceOf(SubscriptionOverflowException.class);
@@ -1469,8 +1466,8 @@ class StreamingResolverTest {
     var opened =
         dgsQueryExecutor.execute(
             """
-        subscription { playbackSessionChanged(playbackSessionId: "%s") { id } }
-        """
+            subscription { playbackSessionChanged(playbackSessionId: "%s") { id } }
+            """
                 .formatted(id));
     assertThat(opened.getErrors()).isEmpty();
     var operation = receiving(opened.<Publisher<ExecutionResult>>getData());
@@ -1527,11 +1524,10 @@ class StreamingResolverTest {
 
     assertThat(operation.delivered)
         .singleElement()
-        .satisfies(
-            result -> {
-              assertThat(result.getData().id()).isEqualTo(details.id().toString());
-              assertThat(result.getData().currentFormatAttempt()).isInstanceOf(delivered);
-            });
+        .satisfies(result -> {
+          assertThat(result.getData().id()).isEqualTo(details.id().toString());
+          assertThat(result.getData().currentFormatAttempt()).isInstanceOf(delivered);
+        });
     assertThat(operation.isOpen()).isTrue();
   }
 
@@ -1634,11 +1630,10 @@ class StreamingResolverTest {
 
     deliveriesHeld = true;
     IntStream.rangeClosed(0, OPERATION_BUFFER)
-        .forEach(
-            _ -> {
-              playbackChanges.published(publishedChange(owners, caller));
-              playbackChanges.published(publishedChange(someoneElses, anotherSignIn));
-            });
+        .forEach(_ -> {
+          playbackChanges.published(publishedChange(owners, caller));
+          playbackChanges.published(publishedChange(someoneElses, anotherSignIn));
+        });
     deliverHeld();
 
     assertThat(owner.errors).singleElement().isInstanceOf(SubscriptionOverflowException.class);
@@ -2012,8 +2007,8 @@ class StreamingResolverTest {
         .isEqualTo(
             json(
                 """
-            {"position":1,"chosenByViewer":true,"renditionName":null}
-            """));
+                {"position":1,"chosenByViewer":true,"renditionName":null}
+                """));
   }
 
   // The switch's stream session starts at the viewer's position, so a re-probe that shortens the
@@ -2090,12 +2085,10 @@ class StreamingResolverTest {
         withTwoReplacementAudioTracks(
             buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264"))));
     var created = startPlaybackReadingChoices(VideoQuality.AUTO);
-    STUB_SERVICE.duringNextCreate(
-        _ -> {
-          STUB_SERVICE.setRejection(
-              new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
-          throw new TranscodeException("No connected transcode worker can run this variant");
-        });
+    STUB_SERVICE.duringNextCreate(_ -> {
+      STUB_SERVICE.setRejection(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
+      throw new TranscodeException("No connected transcode worker can run this variant");
+    });
 
     var switched =
         switchAudioTrack(
@@ -2182,8 +2175,8 @@ class StreamingResolverTest {
         .isEqualTo(
             json(
                 """
-            {"position":1,"chosenByViewer":true,"renditionName":"French"}
-            """));
+                {"position":1,"chosenByViewer":true,"renditionName":"French"}
+                """));
     storeExtractionOf(
         subtitleTrack(0, "English").languageTag(Optional.of("en")).forced(true),
         subtitleTrack(1, "French").languageTag(Optional.of("fr")).forced(true));
@@ -2191,16 +2184,16 @@ class StreamingResolverTest {
     var playback =
         dgsQueryExecutor.executeAndGetDocumentContext(
             """
-        query {
-          playbackSession(id: "%s") {
-            currentFormatAttempt {
-              ... on ReadyPlaybackFormatAttempt {
-                streamSession { id replacementSubtitleTracks { language preferred } }
+            query {
+              playbackSession(id: "%s") {
+                currentFormatAttempt {
+                  ... on ReadyPlaybackFormatAttempt {
+                    streamSession { id replacementSubtitleTracks { language preferred } }
+                  }
+                }
               }
             }
-          }
-        }
-        """
+            """
                 .formatted(playing.playbackSessionId()));
 
     var stream = "data.playbackSession.currentFormatAttempt.streamSession";
@@ -2209,8 +2202,8 @@ class StreamingResolverTest {
         .isEqualTo(
             json(
                 """
-        [{"language":"en","preferred":false},{"language":"fr","preferred":true}]
-        """));
+                [{"language":"en","preferred":false},{"language":"fr","preferred":true}]
+                """));
   }
 
   @Test
@@ -2238,8 +2231,8 @@ class StreamingResolverTest {
         .isEqualTo(
             json(
                 """
-        {"position":1,"chosenByViewer":true,"renditionName":"French"}
-        """));
+                {"position":1,"chosenByViewer":true,"renditionName":"French"}
+                """));
   }
 
   @Test
@@ -2251,24 +2244,24 @@ class StreamingResolverTest {
         .isEqualTo(
             json(
                 """
-            {"position":0,"chosenByViewer":false,"renditionName":"English"}
-            """));
+                {"position":0,"chosenByViewer":false,"renditionName":"English"}
+                """));
 
     var switched =
         dgsQueryExecutor.executeAndGetDocumentContext(
             """
-        mutation Switch($input: SwitchPlaybackAudioTrackInput!) {
-          switchPlaybackAudioTrack(input: $input) {
-            playbackSession {
-              audioSelection { position chosenByViewer renditionName }
-              currentFormatAttempt {
-                ... on ReadyPlaybackFormatAttempt { streamSession { id } }
+            mutation Switch($input: SwitchPlaybackAudioTrackInput!) {
+              switchPlaybackAudioTrack(input: $input) {
+                playbackSession {
+                  audioSelection { position chosenByViewer renditionName }
+                  currentFormatAttempt {
+                    ... on ReadyPlaybackFormatAttempt { streamSession { id } }
+                  }
+                }
+                userErrors { __typename }
               }
             }
-            userErrors { __typename }
-          }
-        }
-        """,
+            """,
             Map.of(
                 "input",
                 Map.of(
@@ -2282,8 +2275,8 @@ class StreamingResolverTest {
         .isEqualTo(
             json(
                 """
-            {"position":0,"chosenByViewer":true,"renditionName":"English"}
-            """));
+                {"position":0,"chosenByViewer":true,"renditionName":"English"}
+                """));
     assertThat(
             switched.read(
                 SWITCHED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class))
@@ -2677,10 +2670,9 @@ class StreamingResolverTest {
             List.of(
                 playbackStatus(created.playbackSessionId()),
                 playbackStatus(created.playbackSessionId())))
-        .allSatisfy(
-            status ->
-                assertThat(status.read(READY_STREAM_URL, String.class))
-                    .startsWith("/api/stream/" + returned + "/"));
+        .allSatisfy(status ->
+            assertThat(status.read(READY_STREAM_URL, String.class))
+                .startsWith("/api/stream/" + returned + "/"));
   }
 
   @Test
@@ -2708,15 +2700,14 @@ class StreamingResolverTest {
     var created = startPlaybackBeforeItsExtractionIsStored();
     storeExtractionOf(subtitleTrack(0, "English"));
     STUB_SERVICE.setNextResult(servingTheStoredExtraction(buildSession(UUID.randomUUID())));
-    STUB_SERVICE.duringNextCreate(
-        command ->
-            playbackSessions.onTerminalTranscodeFailure(
-                TerminalTranscodeFailureEvent.builder()
-                    .streamSessionId(command.streamSessionId())
-                    .jobAttemptId(UUID.randomUUID())
-                    .variantLabel("default")
-                    .failure(TranscodeFailure.INVALID_SPECIFICATION)
-                    .build()));
+    STUB_SERVICE.duringNextCreate(command ->
+        playbackSessions.onTerminalTranscodeFailure(
+            TerminalTranscodeFailureEvent.builder()
+                .streamSessionId(command.streamSessionId())
+                .jobAttemptId(UUID.randomUUID())
+                .variantLabel("default")
+                .failure(TranscodeFailure.INVALID_SPECIFICATION)
+                .build()));
 
     var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
 
@@ -2779,14 +2770,12 @@ class StreamingResolverTest {
     var created =
         startPlaybackOf(buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264")));
     storeExtractionOf(subtitleTrack(0, "English"));
-    STUB_SERVICE.duringNextCreate(
-        _ -> {
-          STUB_SERVICE.duringNextCreate(
-              _ -> {
-                throw new TranscodeException("No connected transcode worker can run this variant");
-              });
-          throw new TranscodeException("No connected transcode worker can run this variant");
-        });
+    STUB_SERVICE.duringNextCreate(_ -> {
+      STUB_SERVICE.duringNextCreate(_ -> {
+        throw new TranscodeException("No connected transcode worker can run this variant");
+      });
+      throw new TranscodeException("No connected transcode worker can run this variant");
+    });
 
     var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
 
@@ -2806,10 +2795,9 @@ class StreamingResolverTest {
     var created = startPlaybackBeforeItsExtractionIsStored();
     storeExtractionOf(subtitleTrack(0, "English"));
     STUB_SERVICE.setNextResult(servingTheStoredExtraction(buildSession(UUID.randomUUID())));
-    STUB_SERVICE.duringNextCreate(
-        _ -> {
-          throw new TranscodeException("No connected transcode worker can run this variant");
-        });
+    STUB_SERVICE.duringNextCreate(_ -> {
+      throw new TranscodeException("No connected transcode worker can run this variant");
+    });
 
     var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
 
@@ -3123,13 +3111,12 @@ class StreamingResolverTest {
   void shouldExposeTheMediaEndInSecondsOnlyWhenTheCopyEndsNormally(
       boolean everySourceStreamEnded, Double expected) {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
-    STUB_SERVICE.duringNextCreate(
-        command ->
-            STUB_SERVICE
-                .sessions
-                .get(command.streamSessionId())
-                .tryMarkShortCopy(
-                    new ShortCopy(205, Duration.ofMillis(1_234_500), everySourceStreamEnded)));
+    STUB_SERVICE.duringNextCreate(command ->
+        STUB_SERVICE
+            .sessions
+            .get(command.streamSessionId())
+            .tryMarkShortCopy(
+                new ShortCopy(205, Duration.ofMillis(1_234_500), everySourceStreamEnded)));
 
     var created = startPlaybackReadingChoices(VideoQuality.ORIGINAL);
 
@@ -3912,19 +3899,19 @@ class StreamingResolverTest {
     var result =
         dgsQueryExecutor.execute(
             """
-        mutation {
-          createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
-            playbackSession {
-              id formatAttemptCount maximumFormatAttempts
-              currentFormatAttempt {
-                __typename
-                ... on ReadyPlaybackFormatAttempt { streamSession { id streamUrl } }
+            mutation {
+              createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
+                playbackSession {
+                  id formatAttemptCount maximumFormatAttempts
+                  currentFormatAttempt {
+                    __typename
+                    ... on ReadyPlaybackFormatAttempt { streamSession { id streamUrl } }
+                  }
+                }
+                userErrors { __typename }
               }
             }
-            userErrors { __typename }
-          }
-        }
-        """
+            """
                 .formatted(UUID.randomUUID(), session.getMediaFileId(), CAPABILITIES));
 
     assertThat(result.getErrors()).isEmpty();
@@ -4317,40 +4304,40 @@ class StreamingResolverTest {
     var context =
         dgsQueryExecutor.executeAndGetDocumentContext(
             """
-        mutation {
-          createPlaybackSession(input: {
-            playbackSessionId: "%s"
-            mediaFileId: "%s"
-            options: {quality: HIGH_720P}
-            capabilities: {
-              video: [{
-                codecFamily: HEVC
-                codecProfiles: [{profile: HEVC_MAIN_10, maxLevel: 51}]
-                maxBitDepth: 10, maxWidth: 3840, maxHeight: 2160, maxFrameRate: 59.94
-                compatibleBases: [SDR, PQ, HLG]
-                dolbyVisionProfiles: [{profile: PROFILE_8_1, maxLevel: 6}]
-                hdr10Plus: true, hls: true, directPlayContainers: [MATROSKA, MP4]
-                directPlaySampleEntries: [HVC1, DVH1]
-              }]
-              audio: [
-                {codec: AAC, maxChannels: 2, hls: true}
-                {codec: EAC3, maxChannels: 6, hls: false, directPlayContainers: [MOV]}
-              ]
-              selectsAudioTrackInDirectPlay: true
-            }
-          }) {
-            playbackSession {
-              id
-              currentFormatAttempt {
-                ... on ReadyPlaybackFormatAttempt {
-                  streamSession { __typename id streamUrl ... on HlsStreamSession { transcodeMode } }
+            mutation {
+              createPlaybackSession(input: {
+                playbackSessionId: "%s"
+                mediaFileId: "%s"
+                options: {quality: HIGH_720P}
+                capabilities: {
+                  video: [{
+                    codecFamily: HEVC
+                    codecProfiles: [{profile: HEVC_MAIN_10, maxLevel: 51}]
+                    maxBitDepth: 10, maxWidth: 3840, maxHeight: 2160, maxFrameRate: 59.94
+                    compatibleBases: [SDR, PQ, HLG]
+                    dolbyVisionProfiles: [{profile: PROFILE_8_1, maxLevel: 6}]
+                    hdr10Plus: true, hls: true, directPlayContainers: [MATROSKA, MP4]
+                    directPlaySampleEntries: [HVC1, DVH1]
+                  }]
+                  audio: [
+                    {codec: AAC, maxChannels: 2, hls: true}
+                    {codec: EAC3, maxChannels: 6, hls: false, directPlayContainers: [MOV]}
+                  ]
+                  selectsAudioTrackInDirectPlay: true
                 }
+              }) {
+                playbackSession {
+                  id
+                  currentFormatAttempt {
+                    ... on ReadyPlaybackFormatAttempt {
+                      streamSession { __typename id streamUrl ... on HlsStreamSession { transcodeMode } }
+                    }
+                  }
+                }
+                userErrors { __typename }
               }
             }
-            userErrors { __typename }
-          }
-        }
-        """
+            """
                 .formatted(UUID.randomUUID(), session.getMediaFileId()));
 
     assertThat(
@@ -4475,13 +4462,13 @@ class StreamingResolverTest {
     var result =
         dgsQueryExecutor.execute(
             """
-        mutation {
-          createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
-            playbackSession { id currentFormatAttempt { ... on ReadyPlaybackFormatAttempt { streamSession { id streamUrl } } } }
-            userErrors { __typename }
-          }
-        }
-        """
+            mutation {
+              createPlaybackSession(input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}) {
+                playbackSession { id currentFormatAttempt { ... on ReadyPlaybackFormatAttempt { streamSession { id streamUrl } } } }
+                userErrors { __typename }
+              }
+            }
+            """
                 .formatted(UUID.randomUUID(), UUID.randomUUID(), CAPABILITIES));
 
     assertThat(result.getErrors()).hasSize(1);
@@ -5346,11 +5333,10 @@ class StreamingResolverTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getErrorType()).hasToString("INVALID_ARGUMENT");
-              assertThat(error.getMessage()).contains(undefinedName);
-            });
+        .satisfies(error -> {
+          assertThat(error.getErrorType()).hasToString("INVALID_ARGUMENT");
+          assertThat(error.getMessage()).contains(undefinedName);
+        });
     assertThat(STUB_SERVICE.getAllSessions()).isEmpty();
   }
 
@@ -5431,11 +5417,10 @@ class StreamingResolverTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getErrorType()).hasToString("INVALID_ARGUMENT");
-              assertThat(error.getMessage()).contains("capabilities");
-            });
+        .satisfies(error -> {
+          assertThat(error.getErrorType()).hasToString("INVALID_ARGUMENT");
+          assertThat(error.getMessage()).contains("capabilities");
+        });
     assertThat(STUB_SERVICE.getAllSessions()).isEmpty();
   }
 
@@ -5450,12 +5435,12 @@ class StreamingResolverTest {
     var context =
         dgsQueryExecutor.executeAndGetDocumentContext(
             """
-        mutation {
-          destroyPlaybackSession(input: {playbackSessionId: "%s"}) {
-            playbackSessionId userErrors { __typename }
-          }
-        }
-        """
+            mutation {
+              destroyPlaybackSession(input: {playbackSessionId: "%s"}) {
+                playbackSessionId userErrors { __typename }
+              }
+            }
+            """
                 .formatted(playbackId));
 
     assertThat(context.read("data.destroyPlaybackSession.playbackSessionId", String.class))

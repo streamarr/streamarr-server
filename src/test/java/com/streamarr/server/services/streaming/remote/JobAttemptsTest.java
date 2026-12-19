@@ -112,10 +112,9 @@ class JobAttemptsTest {
     var worker = ReportingWorker.connect(listener, registration());
     var job = variantJob();
     assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
-    store.publishNextAs(
-        () -> {
-          throw new AssertionError("A disconnected worker's upload reached the segment store");
-        });
+    store.publishNextAs(() -> {
+      throw new AssertionError("A disconnected worker's upload reached the segment store");
+    });
     var upload = worker.startUpload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
     upload.sendData();
     assertThat(upload.isEnded()).isFalse();
@@ -267,9 +266,8 @@ class JobAttemptsTest {
     assertThat(sessions.dispatchTo(target, stopped, Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
     var stop =
-        new FutureTask<>(
-            () ->
-                sessions.stopVariant(stoppedStream, "720p", fromProto(stopped.getJobAttemptId())));
+        new FutureTask<>(() ->
+            sessions.stopVariant(stoppedStream, "720p", fromProto(stopped.getJobAttemptId())));
 
     try (var wake = sessions.heldSegmentRequests().nextWake(stoppedStream, "720p");
         var holding = BoundedTask.start(() -> sessions.holdBack(target, Map.of()))) {
@@ -321,49 +319,44 @@ class JobAttemptsTest {
     var stopped = jobs.get(4);
 
     try (var during = new DuringPublication()) {
-      store.publishNextAs(
-          () -> {
-            during.run(
-                "JOB_ATTEMPT_STARTED",
-                () ->
-                    worker.reportStarted(
-                        JobAttemptStarted.newBuilder()
-                            .setJobAttemptId(started.getJobAttemptId())
-                            .build()));
-            during.run(
-                "JOB_ATTEMPT_FAILED",
-                () ->
-                    worker.reportFailed(
-                        JobAttemptFailed.newBuilder()
-                            .setJobAttemptId(failed.getJobAttemptId())
-                            .build()));
-            during.run(
-                "JOB_ATTEMPT_COMPLETED",
-                () ->
-                    worker.reportCompleted(
-                        JobAttemptCompleted.newBuilder()
-                            .setJobAttemptId(completed.getJobAttemptId())
-                            .build()));
-            during.run(
-                "JOB_ATTEMPT_STOPPED", () -> worker.reportStopped(stopped.getJobAttemptId()));
-            during.run(
-                "VIDEO_ENCODERS_CHANGED",
-                () ->
-                    worker.reportVideoEncoders(
-                        VideoEncodersChanged.newBuilder()
-                            .addVideoEncoders(
-                                softwareEncoder(
-                                    VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1"))
-                            .build()));
-            during.run(
-                "another worker's registration and disconnect",
-                () ->
-                    ReportingWorker.connect(listener, registration(UUID.randomUUID(), 1))
-                        .disconnect());
-            during.run(
-                "the running check", () -> assertThat(isRunning(sessions, publishing)).isTrue());
-            return SegmentPublication.PUBLISHED;
-          });
+      store.publishNextAs(() -> {
+        during.run(
+            "JOB_ATTEMPT_STARTED",
+            () ->
+                worker.reportStarted(
+                    JobAttemptStarted.newBuilder()
+                        .setJobAttemptId(started.getJobAttemptId())
+                        .build()));
+        during.run(
+            "JOB_ATTEMPT_FAILED",
+            () ->
+                worker.reportFailed(
+                    JobAttemptFailed.newBuilder()
+                        .setJobAttemptId(failed.getJobAttemptId())
+                        .build()));
+        during.run(
+            "JOB_ATTEMPT_COMPLETED",
+            () ->
+                worker.reportCompleted(
+                    JobAttemptCompleted.newBuilder()
+                        .setJobAttemptId(completed.getJobAttemptId())
+                        .build()));
+        during.run("JOB_ATTEMPT_STOPPED", () -> worker.reportStopped(stopped.getJobAttemptId()));
+        during.run(
+            "VIDEO_ENCODERS_CHANGED",
+            () ->
+                worker.reportVideoEncoders(
+                    VideoEncodersChanged.newBuilder()
+                        .addVideoEncoders(
+                            softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1"))
+                        .build()));
+        during.run(
+            "another worker's registration and disconnect",
+            () ->
+                ReportingWorker.connect(listener, registration(UUID.randomUUID(), 1)).disconnect());
+        during.run("the running check", () -> assertThat(isRunning(sessions, publishing)).isTrue());
+        return SegmentPublication.PUBLISHED;
+      });
 
       var upload = worker.upload(worker.segmentOf(publishing, SegmentNames.mediaSegmentName(0)));
 
@@ -397,11 +390,10 @@ class JobAttemptsTest {
     var replaced = worker.workerSessionId();
 
     try (var during = new DuringPublication()) {
-      store.publishNextAs(
-          () -> {
-            during.run("the reconnect", worker::reconnect);
-            return SegmentPublication.PUBLISHED;
-          });
+      store.publishNextAs(() -> {
+        during.run("the reconnect", worker::reconnect);
+        return SegmentPublication.PUBLISHED;
+      });
 
       var upload = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
 
@@ -431,11 +423,10 @@ class JobAttemptsTest {
       }
 
       var running =
-          new FutureTask<Void>(
-              () -> {
-                action.run();
-                return null;
-              });
+          new FutureTask<Void>(() -> {
+            action.run();
+            return null;
+          });
       calls.add(running);
       Thread.startVirtualThread(running);
       try {
@@ -499,13 +490,12 @@ class JobAttemptsTest {
     // Starts the task inside the attempt's segment publication, which ends only once the task
     // waits; the segment is then stored, and the task may finish.
     private void publishWhileWaiting(FutureTask<?> task) {
-      store.publishNextAs(
-          () -> {
-            startBlocked(task);
-            assertThat(task).isNotDone();
-            assertThat(responses).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
-            return SegmentPublication.PUBLISHED;
-          });
+      store.publishNextAs(() -> {
+        startBlocked(task);
+        assertThat(task).isNotDone();
+        assertThat(responses).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
+        return SegmentPublication.PUBLISHED;
+      });
 
       var upload = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
 
@@ -538,17 +528,16 @@ class JobAttemptsTest {
 
     private List<String> variantCommands() {
       return commands.stream()
-          .<String>mapMulti(
-              (command, names) -> {
-                if (command.hasStartVariant()) {
-                  names.accept(
-                      "start " + fromProto(command.getStartVariant().getJob().getJobAttemptId()));
-                }
+          .<String>mapMulti((command, names) -> {
+            if (command.hasStartVariant()) {
+              names.accept(
+                  "start " + fromProto(command.getStartVariant().getJob().getJobAttemptId()));
+            }
 
-                if (command.hasStopVariant()) {
-                  names.accept("stop " + fromProto(command.getStopVariant().getJobAttemptId()));
-                }
-              })
+            if (command.hasStopVariant()) {
+              names.accept("stop " + fromProto(command.getStopVariant().getJobAttemptId()));
+            }
+          })
           .toList();
     }
 

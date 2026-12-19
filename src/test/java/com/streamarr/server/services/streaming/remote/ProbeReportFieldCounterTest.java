@@ -510,11 +510,10 @@ class ProbeReportFieldCounterTest {
 
     assertThat(fields)
         .isNotEmpty()
-        .allSatisfy(
-            field ->
-                assertThat(field.getLiteType().getWireType())
-                    .as(field.getFullName())
-                    .isEqualTo(WireFormat.WIRETYPE_VARINT));
+        .allSatisfy(field ->
+            assertThat(field.getLiteType().getWireType())
+                .as(field.getFullName())
+                .isEqualTo(WireFormat.WIRETYPE_VARINT));
   }
 
   @Test

@@ -53,12 +53,9 @@ class ProfileRepositoryCustomImplIT extends AbstractIntegrationTest {
       var profileId = identity.profile().getId();
       var elsewhereId = elsewhere.household().getId();
 
-      assertThatThrownBy(
-              () ->
-                  transactionTemplate.executeWithoutResult(
-                      _ ->
-                          profileRepository.rehomePersonalProfile(
-                              profileId, elsewhereId, elsewhereId)))
+      assertThatThrownBy(() ->
+              transactionTemplate.executeWithoutResult(_ ->
+                  profileRepository.rehomePersonalProfile(profileId, elsewhereId, elsewhereId)))
           .isInstanceOf(NoDataFoundException.class);
 
       assertThat(profileRepository.findById(profileId).orElseThrow().getHouseholdId())

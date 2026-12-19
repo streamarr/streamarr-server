@@ -413,10 +413,9 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
             continueWatchingService.findMatchingItems(tiedProfileId, Set.copyOf(movieIds));
         assertThat(positions).containsOnlyKeys(movieIds);
         assertThat(positions.values())
-            .allSatisfy(
-                item ->
-                    assertThat(item.position().value())
-                        .isEqualTo(new SortValue.OfInstant(MOVIE_ACTIVITY_AT)));
+            .allSatisfy(item ->
+                assertThat(item.position().value())
+                    .isEqualTo(new SortValue.OfInstant(MOVIE_ACTIVITY_AT)));
       } finally {
         authTestSupport.deleteIdentity(tiedIdentity);
       }

@@ -349,15 +349,13 @@ public record MediaProbe(
     return eligible.stream()
         .filter(stream -> languageOf(stream).filter(language::equals).isPresent())
         .findFirst()
-        .or(
-            () ->
-                eligible.stream()
-                    .filter(
-                        stream ->
-                            languageOf(stream)
-                                .filter(tagged -> tagged.base() == language.base())
-                                .isPresent())
-                    .findFirst());
+        .or(() ->
+            eligible.stream()
+                .filter(stream ->
+                    languageOf(stream)
+                        .filter(tagged -> tagged.base() == language.base())
+                        .isPresent())
+                .findFirst());
   }
 
   private static Optional<Language> languageOf(StreamInfo stream) {
@@ -382,12 +380,11 @@ public record MediaProbe(
 
     return stream
         .audioProperties()
-        .filter(
-            properties ->
-                properties.visualImpaired()
-                    || properties.descriptions()
-                    || properties.cleanEffects()
-                    || properties.dependent())
+        .filter(properties ->
+            properties.visualImpaired()
+                || properties.descriptions()
+                || properties.cleanEffects()
+                || properties.dependent())
         .isEmpty();
   }
 

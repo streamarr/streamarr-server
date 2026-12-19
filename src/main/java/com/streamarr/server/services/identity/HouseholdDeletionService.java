@@ -223,10 +223,9 @@ public class HouseholdDeletionService {
     var replacement =
         userAccountRepository
             .lockShareFacts(disposition.replacementManagerAccountId())
-            .orElseThrow(
-                () ->
-                    new MutationRejection(
-                        new HouseholdDeletionRejections.ReplacementManagerNotFound()));
+            .orElseThrow(() ->
+                new MutationRejection(
+                    new HouseholdDeletionRejections.ReplacementManagerNotFound()));
     if (!replacement.householdId().equals(disposition.destinationHouseholdId())
         || !profileRepository.lockIfUnrestricted(replacement.personalProfileId())) {
       throw new MutationRejection(new HouseholdDeletionRejections.ReplacementManagerNotEligible());
@@ -311,21 +310,19 @@ public class HouseholdDeletionService {
   private void endHostedVisits(UUID householdId, Instant now) {
     shareRepository
         .findByHouseholdIdAndStatus(householdId, ProfileShareStatus.ACTIVE)
-        .forEach(
-            share -> {
-              shareRepository.tryEndActive(share.getId(), now);
-              authSessionRepository.clearProfileSelectionFromLiveSessions(
-                  share.getProfileId(), householdId);
-              userAccountRepository
-                  .findByPersonalProfileId(share.getProfileId())
-                  .ifPresent(
-                      visitor -> {
-                        authSessionRepository.clearHouseholdContextFromAccountSessions(
-                            visitor.getId(), householdId);
-                        registrationLifecycle.revokeAllByAccountAndHousehold(
-                            visitor.getId(), householdId, HOUSEHOLD_DELETED_REASON, now);
-                      });
-            });
+        .forEach(share -> {
+          shareRepository.tryEndActive(share.getId(), now);
+          authSessionRepository.clearProfileSelectionFromLiveSessions(
+              share.getProfileId(), householdId);
+          userAccountRepository
+              .findByPersonalProfileId(share.getProfileId())
+              .ifPresent(visitor -> {
+                authSessionRepository.clearHouseholdContextFromAccountSessions(
+                    visitor.getId(), householdId);
+                registrationLifecycle.revokeAllByAccountAndHousehold(
+                    visitor.getId(), householdId, HOUSEHOLD_DELETED_REASON, now);
+              });
+        });
   }
 
   private void deleteResidentProfiles(UUID householdId, Instant now) {

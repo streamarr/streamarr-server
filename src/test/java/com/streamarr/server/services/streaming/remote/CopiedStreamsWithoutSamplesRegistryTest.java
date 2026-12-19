@@ -345,10 +345,9 @@ class CopiedStreamsWithoutSamplesRegistryTest {
     assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
     assertThat(worker.commands)
         .as("the worker received the job")
-        .anySatisfy(
-            command ->
-                assertThat(command.getStartVariant().getJob().getJobAttemptId())
-                    .isEqualTo(job.getJobAttemptId()));
+        .anySatisfy(command ->
+            assertThat(command.getStartVariant().getJob().getJobAttemptId())
+                .isEqualTo(job.getJobAttemptId()));
     return job;
   }
 

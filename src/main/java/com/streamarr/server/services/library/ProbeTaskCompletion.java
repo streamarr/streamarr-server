@@ -40,27 +40,26 @@ public class ProbeTaskCompletion {
       ProbeTaskRequest request, ProbeExecutionResult result) {
     return (complete, operations) ->
         new TransactionTemplate(transactionManager)
-            .executeWithoutResult(
-                _ -> {
-                  switch (latestResult(request, result)) {
-                    case ProbeExecutionResult.Completed _ -> operations.remove();
-                    case ProbeExecutionResult.Rescheduled(var next) ->
-                        operations.reschedule(complete, clock.instant(), next);
-                    case ProbeExecutionResult.Deferred(var next) ->
-                        probeTasks.reschedule(
-                            complete.getExecution(),
-                            RescheduleUpdate.toExecutionTime(
-                                    clock.instant().plus(properties.busyWorkerRetryDelay()))
-                                .data(next)
-                                .build());
-                    case ProbeExecutionResult.SourceChanged(var next) ->
-                        operations.reschedule(complete, clock.instant().plus(quietPeriod()), next);
-                    case ProbeExecutionResult.SourceRemoved _ -> {
-                      outcomes.withdrawProbeRequest(request.mediaFileId());
-                      operations.remove();
-                    }
-                  }
-                });
+            .executeWithoutResult(_ -> {
+              switch (latestResult(request, result)) {
+                case ProbeExecutionResult.Completed _ -> operations.remove();
+                case ProbeExecutionResult.Rescheduled(var next) ->
+                    operations.reschedule(complete, clock.instant(), next);
+                case ProbeExecutionResult.Deferred(var next) ->
+                    probeTasks.reschedule(
+                        complete.getExecution(),
+                        RescheduleUpdate.toExecutionTime(
+                                clock.instant().plus(properties.busyWorkerRetryDelay()))
+                            .data(next)
+                            .build());
+                case ProbeExecutionResult.SourceChanged(var next) ->
+                    operations.reschedule(complete, clock.instant().plus(quietPeriod()), next);
+                case ProbeExecutionResult.SourceRemoved _ -> {
+                  outcomes.withdrawProbeRequest(request.mediaFileId());
+                  operations.remove();
+                }
+              }
+            });
   }
 
   /**
@@ -71,27 +70,26 @@ public class ProbeTaskCompletion {
   public FailureHandler<ProbeTaskRequest> failureHandler(FailureHandler<ProbeTaskRequest> backoff) {
     return (complete, operations) ->
         new TransactionTemplate(transactionManager)
-            .executeWithoutResult(
-                _ -> {
-                  var attempted = requestOf(complete);
-                  var requested = outcomes.lockProbeInputs(attempted.mediaFileId());
-                  if (requested.isEmpty()) {
-                    operations.remove();
-                    return;
-                  }
+            .executeWithoutResult(_ -> {
+              var attempted = requestOf(complete);
+              var requested = outcomes.lockProbeInputs(attempted.mediaFileId());
+              if (requested.isEmpty()) {
+                operations.remove();
+                return;
+              }
 
-                  if (!requested.get().equals(attempted.inputs())) {
-                    operations.reschedule(
-                        complete, clock.instant(), withInputs(attempted, requested.get()));
-                    return;
-                  }
+              if (!requested.get().equals(attempted.inputs())) {
+                operations.reschedule(
+                    complete, clock.instant(), withInputs(attempted, requested.get()));
+                return;
+              }
 
-                  complete
-                      .getCause()
-                      .flatMap(ProbeTaskCompletion::failureOf)
-                      .ifPresent(failure -> saveFailure(attempted, failure));
-                  backoff.onFailure(complete, operations);
-                });
+              complete
+                  .getCause()
+                  .flatMap(ProbeTaskCompletion::failureOf)
+                  .ifPresent(failure -> saveFailure(attempted, failure));
+              backoff.onFailure(complete, operations);
+            });
   }
 
   private void saveFailure(ProbeTaskRequest request, ItemOutcome.Failed failure) {

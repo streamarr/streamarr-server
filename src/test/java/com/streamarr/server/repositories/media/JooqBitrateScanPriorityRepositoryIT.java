@@ -245,10 +245,8 @@ class JooqBitrateScanPriorityRepositoryIT extends AbstractIntegrationTest {
   private Future<Boolean> raiseBehind(Connection completion, Connection observer, UUID mediaFileId)
       throws SQLException {
     var raise =
-        raises.submit(
-            () ->
-                repository.tryRaisePriority(
-                    mediaFileId, BitrateScanPriority.COPIED_BY_STREAM_SESSION));
+        raises.submit(() ->
+            repository.tryRaisePriority(mediaFileId, BitrateScanPriority.COPIED_BY_STREAM_SESSION));
     awaitBlockedBackendPidRunning(
         observer, backendPid(completion), "update%keyframe_scan_scheduled_tasks%priority%");
     return raise;
@@ -289,14 +287,13 @@ class JooqBitrateScanPriorityRepositoryIT extends AbstractIntegrationTest {
         .from(SCAN_TABLE)
         .where(TASK_NAME.eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME))
         .and(TASK_INSTANCE.eq(mediaFileId.toString()))
-        .fetchSingle(
-            row ->
-                StoredScan.builder()
-                    .priority(row.value1())
-                    .executionTime(row.value2())
-                    .consecutiveFailures(row.value3())
-                    .version(row.value4())
-                    .data(HexFormat.of().formatHex(row.value5()))
-                    .build());
+        .fetchSingle(row ->
+            StoredScan.builder()
+                .priority(row.value1())
+                .executionTime(row.value2())
+                .consecutiveFailures(row.value3())
+                .version(row.value4())
+                .data(HexFormat.of().formatHex(row.value5()))
+                .build());
   }
 }

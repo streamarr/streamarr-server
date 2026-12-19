@@ -352,12 +352,11 @@ final class SubtitleExtractionAttempts {
 
     private void timeOutAfter(long timeoutNanos) {
       var timeout = new CompletableFuture<Void>().orTimeout(timeoutNanos, TimeUnit.NANOSECONDS);
-      timeout.exceptionally(
-          _ -> {
-            // Never run transport callbacks on CompletableFuture's shared timeout thread.
-            TIMEOUT_CALLBACKS.execute(this::timeOut);
-            return null;
-          });
+      timeout.exceptionally(_ -> {
+        // Never run transport callbacks on CompletableFuture's shared timeout thread.
+        TIMEOUT_CALLBACKS.execute(this::timeOut);
+        return null;
+      });
       end.whenComplete((_, _) -> timeout.complete(null));
     }
 
@@ -372,13 +371,12 @@ final class SubtitleExtractionAttempts {
       return stopping
           .ending()
           .get()
-          .thenRun(
-              () -> {
-                session.sendCancelIfStopped(this);
-                if (stopping.hadReportCall()) {
-                  session.remove(this);
-                }
-              });
+          .thenRun(() -> {
+            session.sendCancelIfStopped(this);
+            if (stopping.hadReportCall()) {
+              session.remove(this);
+            }
+          });
     }
 
     // Taken under the session's monitor and run outside it, where it never waits. The first end

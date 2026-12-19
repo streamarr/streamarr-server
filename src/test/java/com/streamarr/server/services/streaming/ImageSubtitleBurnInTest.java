@@ -259,12 +259,10 @@ class ImageSubtitleBurnInTest {
         .containsExactlyElementsOf(variants);
     assertThat(rig.transcodeExecutor().getStartedRequests())
         .extracting(TranscodeRequest::transcodeDecision)
-        .allSatisfy(
-            decision -> {
-              assertThat(decision.plannedVideoOutput())
-                  .isInstanceOf(PlannedVideoOutput.Encode.class);
-              assertThat(decision.burnedInSubtitle()).isEqualTo(burnedIn);
-            });
+        .allSatisfy(decision -> {
+          assertThat(decision.plannedVideoOutput()).isInstanceOf(PlannedVideoOutput.Encode.class);
+          assertThat(decision.burnedInSubtitle()).isEqualTo(burnedIn);
+        });
   }
 
   // The session ranks the default language's audio tracks before it decides, and keeps the

@@ -117,12 +117,11 @@ class WorkerProbeDispatchTest {
     var releasePublication = new CountDownLatch(1);
     var replacementAccepted = new CountDownLatch(1);
     var replacementResponses =
-        new CapturingResponses(
-            response -> {
-              if (response.hasSessionAccepted()) {
-                replacementAccepted.countDown();
-              }
-            });
+        new CapturingResponses(response -> {
+          if (response.hasSessionAccepted()) {
+            replacementAccepted.countDown();
+          }
+        });
     store.publishNextAs(() -> holdPublication(publicationEntered, releasePublication));
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var publishing =
@@ -171,18 +170,17 @@ class WorkerProbeDispatchTest {
     var decodedRequest = ProbeRequest.parseFrom(request.build().toByteArray());
     var dispatched = sessions.dispatchProbe(decodedRequest);
 
-    assertSoftly(
-        softly -> {
-          softly
-              .assertThat(dispatched)
-              .as("unversioned request must be rejected")
-              .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.INVALID_REQUEST));
-          softly
-              .assertThat(
-                  responses.values.stream().filter(EstablishWorkerSessionResponse::hasStartProbe))
-              .as("worker must not receive an unversioned start command")
-              .isEmpty();
-        });
+    assertSoftly(softly -> {
+      softly
+          .assertThat(dispatched)
+          .as("unversioned request must be rejected")
+          .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.INVALID_REQUEST));
+      softly
+          .assertThat(
+              responses.values.stream().filter(EstablishWorkerSessionResponse::hasStartProbe))
+          .as("worker must not receive an unversioned start command")
+          .isEmpty();
+    });
   }
 
   @ParameterizedTest(name = "explicit zero={0}")
@@ -782,13 +780,12 @@ class WorkerProbeDispatchTest {
     var entered = new CountDownLatch(1);
     var release = new CompletableFuture<Void>();
     var responses =
-        new CapturingResponses(
-            response -> {
-              if (response.hasHoldBack()) {
-                entered.countDown();
-                release.orTimeout(15, TimeUnit.SECONDS).join();
-              }
-            });
+        new CapturingResponses(response -> {
+          if (response.hasHoldBack()) {
+            entered.countDown();
+            release.orTimeout(15, TimeUnit.SECONDS).join();
+          }
+        });
     var registration = registration().setBackgroundProbeCapacity(2);
     registration.getCapabilitiesBuilder().addProbeVersions(1);
     var worker = ReportingWorker.connect(listener, registration.build(), responses);
@@ -1018,13 +1015,12 @@ class WorkerProbeDispatchTest {
     var entered = new CountDownLatch(1);
     var release = new Semaphore(0);
     var responses =
-        new CapturingResponses(
-            response -> {
-              if (response.hasStartProbe()) {
-                entered.countDown();
-                release.acquireUninterruptibly();
-              }
-            });
+        new CapturingResponses(response -> {
+          if (response.hasStartProbe()) {
+            entered.countDown();
+            release.acquireUninterruptibly();
+          }
+        });
     var worker = ReportingWorker.connect(listener, registration.build(), responses);
     var request = probe().build();
 
@@ -1111,12 +1107,11 @@ class WorkerProbeDispatchTest {
     registration.getCapabilitiesBuilder().addProbeVersions(1);
     var failNextDelivery = new AtomicBoolean(true);
     var responses =
-        new CapturingResponses(
-            response -> {
-              if (response.hasStartProbe() && failNextDelivery.getAndSet(false)) {
-                throw new IllegalStateException("Simulated command delivery failure");
-              }
-            });
+        new CapturingResponses(response -> {
+          if (response.hasStartProbe() && failNextDelivery.getAndSet(false)) {
+            throw new IllegalStateException("Simulated command delivery failure");
+          }
+        });
     ReportingWorker.connect(listener, registration.build(), responses);
     var request = probe().build();
 
@@ -1216,12 +1211,11 @@ class WorkerProbeDispatchTest {
   }
 
   private static CapturingResponses rejectingStartProbes() {
-    return new CapturingResponses(
-        response -> {
-          if (response.hasStartProbe()) {
-            throw new IllegalStateException("Simulated command delivery failure");
-          }
-        });
+    return new CapturingResponses(response -> {
+      if (response.hasStartProbe()) {
+        throw new IllegalStateException("Simulated command delivery failure");
+      }
+    });
   }
 
   private VariantJob stream() {
@@ -1268,12 +1262,11 @@ class WorkerProbeDispatchTest {
       call.sendMetadata(old.metadata(request).setReportLengthBytes(1));
       // The replacing registration ends the call while it drains, and the first end holds it.
       call.answer()
-          .whenComplete(
-              (_, _) -> {
-                if (firstEnded.complete(request)) {
-                  awaitRelease(drainRelease);
-                }
-              });
+          .whenComplete((_, _) -> {
+            if (firstEnded.complete(request)) {
+              awaitRelease(drainRelease);
+            }
+          });
     }
 
     var responses = new CapturingResponses();
@@ -1297,12 +1290,11 @@ class WorkerProbeDispatchTest {
 
     var pending = stillPending(requests, firstEnded.join());
     assertThat(oldResults)
-        .allSatisfy(
-            result ->
-                assertThat(result)
-                    .failsWithin(Duration.ofSeconds(5))
-                    .withThrowableOfType(ExecutionException.class)
-                    .withCauseInstanceOf(ProbeExecutionException.class));
+        .allSatisfy(result ->
+            assertThat(result)
+                .failsWithin(Duration.ofSeconds(5))
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(ProbeExecutionException.class));
     var restarted = dispatched(sessions.dispatchProbe(pending));
     assertThat(startCommands(responses))
         .extracting(StartProbeCommand::getRequest)
@@ -1338,12 +1330,11 @@ class WorkerProbeDispatchTest {
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
     var responses =
-        new CapturingResponses(
-            response -> {
-              if (response.hasStartProbe()) {
-                throw new IllegalStateException("Simulated command delivery failure");
-              }
-            });
+        new CapturingResponses(response -> {
+          if (response.hasStartProbe()) {
+            throw new IllegalStateException("Simulated command delivery failure");
+          }
+        });
     ReportingWorker.connect(listener, registration.build(), responses);
 
     assertThat(sessions.dispatchProbe(probe().build()))

@@ -77,11 +77,10 @@ class SelectableProfilesPagedListIT
   // proves a page continues past it.
   @Override
   protected void remove(Scope scope, UUID item) {
-    transactions.executeWithoutResult(
-        _ -> {
-          profiles.deleteById(item);
-          profiles.flush();
-        });
+    transactions.executeWithoutResult(_ -> {
+      profiles.deleteById(item);
+      profiles.flush();
+    });
   }
 
   @Override

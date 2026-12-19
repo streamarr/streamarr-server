@@ -176,11 +176,10 @@ class FileDiscoveryRunsTest {
     var probeWaitThread = new CompletableFuture<Thread>();
     var sleeper = new CountingSleeper();
     probeTaskRequests.dispatchWith(_ -> {});
-    sleeper.onSleep(
-        _ -> {
-          probeTaskRequests.succeed(probeTaskRequests.requests().getFirst());
-          probeWaitThread.complete(Thread.currentThread());
-        });
+    sleeper.onSleep(_ -> {
+      probeTaskRequests.succeed(probeTaskRequests.requests().getFirst());
+      probeWaitThread.complete(Thread.currentThread());
+    });
     var runs =
         fileDiscoveryRunsBuilder().artwork(timedArtwork).clock(clock).sleeper(sleeper).build();
     var discovery = runs.openScan(library, UUID.randomUUID());

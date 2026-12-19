@@ -268,25 +268,23 @@ class TokenRefreshTransactionIT extends AbstractIntegrationTest {
       var logoutDone = new CountDownLatch(1);
       var refreshResult = new AtomicReference<TokenRefreshService.RefreshedTokens>();
 
-      executor.submit(
-          () -> {
-            try {
-              refreshResult.set(tokenRefreshService.refresh(issued.rawToken()));
-            } finally {
-              refreshDone.countDown();
-            }
-          });
+      executor.submit(() -> {
+        try {
+          refreshResult.set(tokenRefreshService.refresh(issued.rawToken()));
+        } finally {
+          refreshDone.countDown();
+        }
+      });
 
       assertThat(arrival.await(10, TimeUnit.SECONDS)).isTrue();
 
-      executor.submit(
-          () -> {
-            try {
-              refreshTokenService.logout(issued.session().getId());
-            } finally {
-              logoutDone.countDown();
-            }
-          });
+      executor.submit(() -> {
+        try {
+          refreshTokenService.logout(issued.session().getId());
+        } finally {
+          logoutDone.countDown();
+        }
+      });
 
       // The refresh transaction still holds the session lock, so logout must wait.
       assertThat(logoutDone.await(500, TimeUnit.MILLISECONDS)).isFalse();
@@ -319,36 +317,33 @@ class TokenRefreshTransactionIT extends AbstractIntegrationTest {
       var logoutDone = new CountDownLatch(1);
       var refreshResult = new AtomicReference<TokenRefreshService.RefreshedTokens>();
 
-      executor.submit(
-          () -> {
-            try {
-              refreshResult.set(tokenRefreshService.refresh(issued.rawToken()));
-            } finally {
-              refreshDone.countDown();
-            }
-          });
+      executor.submit(() -> {
+        try {
+          refreshResult.set(tokenRefreshService.refresh(issued.rawToken()));
+        } finally {
+          refreshDone.countDown();
+        }
+      });
 
       assertThat(arrival.await(10, TimeUnit.SECONDS)).isTrue();
 
-      executor.submit(
-          () -> {
-            logoutStarted.countDown();
-            try {
-              refreshTokenService.logout(issued.rawToken());
-            } finally {
-              logoutDone.countDown();
-            }
-          });
+      executor.submit(() -> {
+        logoutStarted.countDown();
+        try {
+          refreshTokenService.logout(issued.rawToken());
+        } finally {
+          logoutDone.countDown();
+        }
+      });
 
       assertThat(logoutStarted.await(10, TimeUnit.SECONDS)).isTrue();
       var refreshBackendPid = gatedIssuer.issuingBackendPid();
       Awaitility.await()
           .atMost(Duration.ofSeconds(5))
-          .untilAsserted(
-              () -> {
-                assertThat(blockedAuthSessionUpdateCount(refreshBackendPid)).isOne();
-                assertThat(logoutDone.getCount()).isOne();
-              });
+          .untilAsserted(() -> {
+            assertThat(blockedAuthSessionUpdateCount(refreshBackendPid)).isOne();
+            assertThat(logoutDone.getCount()).isOne();
+          });
 
       gate.countDown();
 
@@ -368,13 +363,12 @@ class TokenRefreshTransactionIT extends AbstractIntegrationTest {
 
     // Rotate once, then age the rotation past grace so replaying the original proves reuse.
     tokenRefreshService.refresh(issued.rawToken());
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            dsl.update(REFRESH_TOKEN)
-                .set(REFRESH_TOKEN.ROTATED_AT, OffsetDateTime.now().minus(Duration.ofMinutes(10)))
-                .where(REFRESH_TOKEN.SESSION_ID.eq(issued.session().getId()))
-                .and(REFRESH_TOKEN.STATUS.eq(RefreshTokenStatus.ROTATED))
-                .execute());
+    transactionTemplate.executeWithoutResult(_ ->
+        dsl.update(REFRESH_TOKEN)
+            .set(REFRESH_TOKEN.ROTATED_AT, OffsetDateTime.now().minus(Duration.ofMinutes(10)))
+            .where(REFRESH_TOKEN.SESSION_ID.eq(issued.session().getId()))
+            .and(REFRESH_TOKEN.STATUS.eq(RefreshTokenStatus.ROTATED))
+            .execute());
     var rawToken = issued.rawToken();
 
     assertThatThrownBy(() -> tokenRefreshService.refresh(rawToken))

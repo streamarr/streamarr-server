@@ -38,10 +38,9 @@ class StreamarrCookieCsrfTokenRepositoryTest {
   @ValueSource(longs = {0, -1})
   void shouldRejectCookieLifetimeWhenNonPositive(long seconds) {
     assertThatIllegalArgumentException()
-        .isThrownBy(
-            () ->
-                new StreamarrCookieCsrfTokenRepository(
-                    Duration.ofSeconds(seconds), AuthCookiePolicy.SECURE))
+        .isThrownBy(() ->
+            new StreamarrCookieCsrfTokenRepository(
+                Duration.ofSeconds(seconds), AuthCookiePolicy.SECURE))
         .withMessage("cookieLifetime must be positive");
   }
 

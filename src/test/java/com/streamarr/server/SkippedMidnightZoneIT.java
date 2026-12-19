@@ -80,11 +80,10 @@ class SkippedMidnightZoneIT extends AbstractIntegrationTest {
 
     assertThat(page.rows())
         .singleElement()
-        .satisfies(
-            row -> {
-              assertThat(row.item().getReleaseDate()).isEqualTo(SKIPPED_DAY);
-              assertThat(row.position().value()).isEqualTo(new SortValue.OfDate(SKIPPED_DAY));
-            });
+        .satisfies(row -> {
+          assertThat(row.item().getReleaseDate()).isEqualTo(SKIPPED_DAY);
+          assertThat(row.position().value()).isEqualTo(new SortValue.OfDate(SKIPPED_DAY));
+        });
   }
 
   @Test
@@ -126,10 +125,9 @@ class SkippedMidnightZoneIT extends AbstractIntegrationTest {
   @DisplayName("Should read a release date unchanged when the JVM zone skipped that day")
   void shouldReadReleaseDateUnchangedWhenJvmZoneSkippedThatDay() {
     var movie = saveMovieReleasedOn(null);
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            jdbcTemplate.update(
-                "update movie set release_date = date '2011-12-30' where id = ?", movie.getId()));
+    transactionTemplate.executeWithoutResult(_ ->
+        jdbcTemplate.update(
+            "update movie set release_date = date '2011-12-30' where id = ?", movie.getId()));
 
     var found = movieRepository.findById(movie.getId()).orElseThrow();
 
@@ -230,12 +228,11 @@ class SkippedMidnightZoneIT extends AbstractIntegrationTest {
   }
 
   private void storeScanStartedOn(Instant instant) {
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            jdbcTemplate.update(
-                "update library set scan_started_on = to_timestamp(?) where id = ?",
-                epochSeconds(instant),
-                library.getId()));
+    transactionTemplate.executeWithoutResult(_ ->
+        jdbcTemplate.update(
+            "update library set scan_started_on = to_timestamp(?) where id = ?",
+            epochSeconds(instant),
+            library.getId()));
   }
 
   private static BigDecimal epochSeconds(Instant instant) {

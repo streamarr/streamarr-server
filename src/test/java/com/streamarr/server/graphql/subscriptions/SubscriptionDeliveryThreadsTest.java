@@ -95,11 +95,10 @@ class SubscriptionDeliveryThreadsTest {
     var delivery = ParkedDelivery.start(broadcaster(1), events);
     var closing =
         Thread.ofPlatform()
-            .start(
-                () -> {
-                  deliveryThreads.close();
-                  events.add(CLOSED);
-                });
+            .start(() -> {
+              deliveryThreads.close();
+              events.add(CLOSED);
+            });
     await().atMost(BOUND).until(() -> isWaitingOrFinished(closing));
 
     delivery.resume();
@@ -117,11 +116,10 @@ class SubscriptionDeliveryThreadsTest {
     var closedWithInterruptKept = new CompletableFuture<Boolean>();
     var closing =
         Thread.ofPlatform()
-            .start(
-                () -> {
-                  deliveryThreads.close();
-                  closedWithInterruptKept.complete(Thread.currentThread().isInterrupted());
-                });
+            .start(() -> {
+              deliveryThreads.close();
+              closedWithInterruptKept.complete(Thread.currentThread().isInterrupted());
+            });
     await().atMost(BOUND).until(() -> closing.getState() == Thread.State.TIMED_WAITING);
 
     closing.interrupt();

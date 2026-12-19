@@ -275,23 +275,21 @@ class EpisodePathMetadataParserTest {
                   .season(1)
                   .episode(1)
                   .build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result =
-                            episodePathExtractionService.parse(testCase.filename()).orElseThrow();
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result =
+                        episodePathExtractionService.parse(testCase.filename()).orElseThrow();
 
-                        assertThat(result.getSeriesName()).isEqualTo(testCase.seriesName());
-                        assertThat(result.getSeasonNumber().orElseThrow())
-                            .isEqualTo(testCase.season());
-                        assertThat(result.getEpisodeNumber().orElseThrow())
-                            .isEqualTo(testCase.episode());
-                        assertThat(result.getEndingEpisodeNumber()).isEmpty();
-                        assertThat(result.getDate()).isNull();
-                        assertThat(result.isSuccess()).isTrue();
-                      }));
+                    assertThat(result.getSeriesName()).isEqualTo(testCase.seriesName());
+                    assertThat(result.getSeasonNumber().orElseThrow()).isEqualTo(testCase.season());
+                    assertThat(result.getEpisodeNumber().orElseThrow())
+                        .isEqualTo(testCase.episode());
+                    assertThat(result.getEndingEpisodeNumber()).isEmpty();
+                    assertThat(result.getDate()).isNull();
+                    assertThat(result.isSuccess()).isTrue();
+                  }));
     }
   }
 
@@ -377,22 +375,21 @@ class EpisodePathMetadataParserTest {
                   .seriesName("Ironvale.Tinker.Fellowship")
                   .episode(1)
                   .build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result =
-                            episodePathExtractionService.parse(testCase.filename()).orElseThrow();
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result =
+                        episodePathExtractionService.parse(testCase.filename()).orElseThrow();
 
-                        assertThat(result.getSeriesName()).isEqualTo(testCase.seriesName());
-                        assertThat(result.getEpisodeNumber().orElseThrow())
-                            .isEqualTo(testCase.episode());
-                        assertThat(result.getSeasonNumber()).isEmpty();
-                        assertThat(result.getEndingEpisodeNumber()).isEmpty();
-                        assertThat(result.getDate()).isNull();
-                        assertThat(result.isSuccess()).isTrue();
-                      }));
+                    assertThat(result.getSeriesName()).isEqualTo(testCase.seriesName());
+                    assertThat(result.getEpisodeNumber().orElseThrow())
+                        .isEqualTo(testCase.episode());
+                    assertThat(result.getSeasonNumber()).isEmpty();
+                    assertThat(result.getEndingEpisodeNumber()).isEmpty();
+                    assertThat(result.getDate()).isNull();
+                    assertThat(result.isSuccess()).isTrue();
+                  }));
     }
   }
 
@@ -476,21 +473,20 @@ class EpisodePathMetadataParserTest {
                   .seriesName("anything")
                   .date(LocalDate.of(1996, 11, 14))
                   .build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result =
-                            episodePathExtractionService.parse(testCase.filename()).orElseThrow();
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result =
+                        episodePathExtractionService.parse(testCase.filename()).orElseThrow();
 
-                        assertThat(result.getSeriesName()).isEqualTo(testCase.seriesName());
-                        assertThat(result.getDate()).isEqualTo(testCase.date());
-                        assertThat(result.getEpisodeNumber()).isEmpty();
-                        assertThat(result.getSeasonNumber()).isEmpty();
-                        assertThat(result.getEndingEpisodeNumber()).isEmpty();
-                        assertThat(result.isSuccess()).isTrue();
-                      }));
+                    assertThat(result.getSeriesName()).isEqualTo(testCase.seriesName());
+                    assertThat(result.getDate()).isEqualTo(testCase.date());
+                    assertThat(result.getEpisodeNumber()).isEmpty();
+                    assertThat(result.getSeasonNumber()).isEmpty();
+                    assertThat(result.getEndingEpisodeNumber()).isEmpty();
+                    assertThat(result.isSuccess()).isTrue();
+                  }));
     }
   }
 
@@ -529,22 +525,20 @@ class EpisodePathMetadataParserTest {
               // Case sensitivity variants
               testCase().filename("/server/Temp/s01e02 foo").season(1).episode(2).build(),
               testCase().filename("/server/Temp/S01e02 foo").season(1).episode(2).build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result =
-                            episodePathExtractionService.parse(testCase.filename()).orElseThrow();
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result =
+                        episodePathExtractionService.parse(testCase.filename()).orElseThrow();
 
-                        assertThat(result.getSeasonNumber().orElseThrow())
-                            .isEqualTo(testCase.season());
-                        assertThat(result.getEpisodeNumber().orElseThrow())
-                            .isEqualTo(testCase.episode());
-                        assertThat(result.getEndingEpisodeNumber()).isEmpty();
-                        assertThat(result.getSeriesName()).isNull();
-                        assertThat(result.isSuccess()).isTrue();
-                      }));
+                    assertThat(result.getSeasonNumber().orElseThrow()).isEqualTo(testCase.season());
+                    assertThat(result.getEpisodeNumber().orElseThrow())
+                        .isEqualTo(testCase.episode());
+                    assertThat(result.getEndingEpisodeNumber()).isEmpty();
+                    assertThat(result.getSeriesName()).isNull();
+                    assertThat(result.isSuccess()).isTrue();
+                  }));
     }
   }
 
@@ -600,21 +594,20 @@ class EpisodePathMetadataParserTest {
               // E-only and Episode X patterns with full file paths
               testCase().filename("/media/Show/Season 1/Show.E01.mkv").episode(1).build(),
               testCase().filename("/media/Show/Season 1/Episode 16.mkv").episode(16).build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result =
-                            episodePathExtractionService.parse(testCase.filename()).orElseThrow();
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result =
+                        episodePathExtractionService.parse(testCase.filename()).orElseThrow();
 
-                        assertThat(result.getSeasonNumber()).isEmpty();
-                        assertThat(result.getEpisodeNumber().orElseThrow())
-                            .isEqualTo(testCase.episode());
-                        assertThat(result.getEndingEpisodeNumber()).isEmpty();
-                        assertThat(result.getSeriesName()).isNull();
-                        assertThat(result.isSuccess()).isTrue();
-                      }));
+                    assertThat(result.getSeasonNumber()).isEmpty();
+                    assertThat(result.getEpisodeNumber().orElseThrow())
+                        .isEqualTo(testCase.episode());
+                    assertThat(result.getEndingEpisodeNumber()).isEmpty();
+                    assertThat(result.getSeriesName()).isNull();
+                    assertThat(result.isSuccess()).isTrue();
+                  }));
     }
   }
 
@@ -775,20 +768,19 @@ class EpisodePathMetadataParserTest {
                   .seriesName("WAYFARING")
                   .endingEpisode(4)
                   .build())
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result =
-                            episodePathExtractionService.parse(testCase.filename()).orElseThrow();
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result =
+                        episodePathExtractionService.parse(testCase.filename()).orElseThrow();
 
-                        assertThat(result.getSeriesName()).isEqualTo(testCase.seriesName());
-                        assertThat(result.getEndingEpisodeNumber().orElseThrow())
-                            .isEqualTo(testCase.endingEpisode());
-                        assertThat(result.getDate()).isNull();
-                        assertThat(result.isSuccess()).isTrue();
-                      }));
+                    assertThat(result.getSeriesName()).isEqualTo(testCase.seriesName());
+                    assertThat(result.getEndingEpisodeNumber().orElseThrow())
+                        .isEqualTo(testCase.endingEpisode());
+                    assertThat(result.getDate()).isNull();
+                    assertThat(result.isSuccess()).isTrue();
+                  }));
     }
   }
 
@@ -808,22 +800,20 @@ class EpisodePathMetadataParserTest {
               new TestCase("Season 2/02x03 - 04 Ep Name.mp4", 2, 3),
               new TestCase("Season 2/My show name 02x03 - 04 Ep Name.mp4", 2, 3),
               new TestCase("Season 1/4x01 – 20 Hours in America (1).mkv", 4, 1))
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result =
-                            episodePathExtractionService.parse(testCase.filename()).orElseThrow();
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result =
+                        episodePathExtractionService.parse(testCase.filename()).orElseThrow();
 
-                        assertThat(result.getSeasonNumber().orElseThrow())
-                            .isEqualTo(testCase.season());
-                        assertThat(result.getEpisodeNumber().orElseThrow())
-                            .isEqualTo(testCase.episode());
-                        assertThat(result.getEndingEpisodeNumber()).isEmpty();
-                        assertThat(result.getDate()).isNull();
-                        assertThat(result.isSuccess()).isTrue();
-                      }));
+                    assertThat(result.getSeasonNumber().orElseThrow()).isEqualTo(testCase.season());
+                    assertThat(result.getEpisodeNumber().orElseThrow())
+                        .isEqualTo(testCase.episode());
+                    assertThat(result.getEndingEpisodeNumber()).isEmpty();
+                    assertThat(result.getDate()).isNull();
+                    assertThat(result.isSuccess()).isTrue();
+                  }));
     }
   }
 
@@ -843,20 +833,19 @@ class EpisodePathMetadataParserTest {
                 new TestCase("/server/show_s199e01", 199, 1),
                 new TestCase("/server/show_s1928e01", 1928, 1),
                 new TestCase("/server/show_s2500e01", 2500, 1))
-            .map(
-                testCase ->
-                    DynamicTest.dynamicTest(
-                        testCase.filename(),
-                        () -> {
-                          var result =
-                              episodePathExtractionService.parse(testCase.filename()).orElseThrow();
+            .map(testCase ->
+                DynamicTest.dynamicTest(
+                    testCase.filename(),
+                    () -> {
+                      var result =
+                          episodePathExtractionService.parse(testCase.filename()).orElseThrow();
 
-                          assertThat(result.getSeasonNumber().orElseThrow())
-                              .isEqualTo(testCase.season());
-                          assertThat(result.getEpisodeNumber().orElseThrow())
-                              .isEqualTo(testCase.episode());
-                          assertThat(result.isSuccess()).isTrue();
-                        }));
+                      assertThat(result.getSeasonNumber().orElseThrow())
+                          .isEqualTo(testCase.season());
+                      assertThat(result.getEpisodeNumber().orElseThrow())
+                          .isEqualTo(testCase.episode());
+                      assertThat(result.isSuccess()).isTrue();
+                    }));
       }
     }
 
@@ -873,15 +862,14 @@ class EpisodePathMetadataParserTest {
                 new TestCase("/server/show_s1927e01"),
                 new TestCase("/server/show_s1080e720"),
                 new TestCase("/server/show_s1920e1080"))
-            .map(
-                testCase ->
-                    DynamicTest.dynamicTest(
-                        testCase.filename(),
-                        () -> {
-                          var result = episodePathExtractionService.parse(testCase.filename());
+            .map(testCase ->
+                DynamicTest.dynamicTest(
+                    testCase.filename(),
+                    () -> {
+                      var result = episodePathExtractionService.parse(testCase.filename());
 
-                          assertThat(result).isEmpty();
-                        }));
+                      assertThat(result).isEmpty();
+                    }));
       }
     }
   }
@@ -896,15 +884,14 @@ class EpisodePathMetadataParserTest {
     Stream<DynamicNode> tests() {
       return Stream.of(
               new TestCase("/server/failure_s2501e01"), new TestCase("/server/failure_s201e01"))
-          .map(
-              testCase ->
-                  DynamicTest.dynamicTest(
-                      testCase.filename(),
-                      () -> {
-                        var result = episodePathExtractionService.parse(testCase.filename());
+          .map(testCase ->
+              DynamicTest.dynamicTest(
+                  testCase.filename(),
+                  () -> {
+                    var result = episodePathExtractionService.parse(testCase.filename());
 
-                        assertThat(result).isEmpty();
-                      }));
+                    assertThat(result).isEmpty();
+                  }));
     }
   }
 

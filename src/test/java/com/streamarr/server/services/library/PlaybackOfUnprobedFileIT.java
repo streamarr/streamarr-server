@@ -246,14 +246,13 @@ class PlaybackOfUnprobedFileIT extends AbstractProbeSchedulerIntegrationTest {
 
     assertThat(refused).isEqualTo(notReady());
     assertThat(client.getScheduledExecution(instanceOf(file)))
-        .hasValueSatisfying(
-            retry -> {
-              assertThat(retry.getConsecutiveFailures()).isOne();
-              assertThat(retry.getExecutionTime())
-                  .isCloseTo(
-                      clock.instant().plus(CappedExponentialBackoff.delayAfter(0)),
-                      within(1, ChronoUnit.MICROS));
-            });
+        .hasValueSatisfying(retry -> {
+          assertThat(retry.getConsecutiveFailures()).isOne();
+          assertThat(retry.getExecutionTime())
+              .isCloseTo(
+                  clock.instant().plus(CappedExponentialBackoff.delayAfter(0)),
+                  within(1, ChronoUnit.MICROS));
+        });
   }
 
   @Test

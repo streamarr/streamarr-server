@@ -47,13 +47,12 @@ public class FakeHouseholdRepository extends FakeJpaRepository<Household>
   public List<Row<Household>> rowsBeyond(Seek seek) {
     var rows =
         database.values().stream()
-            .map(
-                household ->
-                    new Row<>(
-                        household,
-                        new Position(
-                            new SortValue.OfText(household.getName().toLowerCase(Locale.ROOT)),
-                            household.getId())))
+            .map(household ->
+                new Row<>(
+                    household,
+                    new Position(
+                        new SortValue.OfText(household.getName().toLowerCase(Locale.ROOT)),
+                        household.getId())))
             .toList();
     return InMemoryKeyset.rowsBeyond(rows, seek);
   }
@@ -65,13 +64,12 @@ public class FakeHouseholdRepository extends FakeJpaRepository<Household>
         accounts.findUsableHouseholdIds(accountId).stream()
             .map(this::findById)
             .flatMap(Optional::stream)
-            .map(
-                household -> {
-                  var own = ownHouseholdId.filter(household.getId()::equals).isPresent();
-                  var value = own ? "" : household.getName().toLowerCase(Locale.ROOT);
-                  return new Row<>(
-                      household, new Position(new SortValue.OfText(value), household.getId()));
-                })
+            .map(household -> {
+              var own = ownHouseholdId.filter(household.getId()::equals).isPresent();
+              var value = own ? "" : household.getName().toLowerCase(Locale.ROOT);
+              return new Row<>(
+                  household, new Position(new SortValue.OfText(value), household.getId()));
+            })
             .toList();
     return InMemoryKeyset.rowsBeyond(rows, seek);
   }

@@ -143,11 +143,10 @@ class RefreshRevocationRaceIT extends AbstractIntegrationTest {
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(() -> assertThat(advisoryLockWaiterCount()).isEqualTo(1));
       var revocation =
-          executor.submit(
-              () -> {
-                revokeRegistration(registration.getId());
-                return null;
-              });
+          executor.submit(() -> {
+            revokeRegistration(registration.getId());
+            return null;
+          });
       await()
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(() -> assertThat(transactionLockWaiterCount()).isGreaterThanOrEqualTo(1));
@@ -194,20 +193,17 @@ class RefreshRevocationRaceIT extends AbstractIntegrationTest {
   /** Mirrors the atomic revoke-and-sweep that logout and password-change perform downstream. */
   private void revokeAndSweep(UUID sessionId) {
     new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            status -> {
-              authSessionRepository.revoke(
-                  sessionId, SessionRevocationReason.LOGOUT, Instant.now());
-              refreshTokenRepository.revokeAllForSession(sessionId);
-            });
+        .executeWithoutResult(status -> {
+          authSessionRepository.revoke(sessionId, SessionRevocationReason.LOGOUT, Instant.now());
+          refreshTokenRepository.revokeAllForSession(sessionId);
+        });
   }
 
   private void revokeRegistration(UUID registrationId) {
     new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            _ ->
-                registrationLifecycle.revoke(
-                    registrationId, account.getId(), "removed", Instant.now()));
+        .executeWithoutResult(_ ->
+            registrationLifecycle.revoke(
+                registrationId, account.getId(), "removed", Instant.now()));
   }
 
   private Connection holdRefreshRotation() throws SQLException {

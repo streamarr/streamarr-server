@@ -80,17 +80,16 @@ class PasswordResetServiceTest {
     assertThat(sessions.findAll()).hasSize(2);
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata())
-                  .isEqualTo(
-                      CredentialAttemptMetadata.builder()
-                          .kind(CredentialKind.PASSWORD_RESET_CODE)
-                          .credentialId(resetCodes.findAll().getFirst().getId())
-                          .ipAddress("192.0.2.26")
-                          .build());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata())
+              .isEqualTo(
+                  CredentialAttemptMetadata.builder()
+                      .kind(CredentialKind.PASSWORD_RESET_CODE)
+                      .credentialId(resetCodes.findAll().getFirst().getId())
+                      .ipAddress("192.0.2.26")
+                      .build());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
+        });
   }
 
   @Test
@@ -288,17 +287,16 @@ class PasswordResetServiceTest {
 
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata())
-                  .isEqualTo(
-                      CredentialAttemptMetadata.builder()
-                          .kind(CredentialKind.PASSWORD_RESET_CODE)
-                          .credentialId(resetCodes.findAll().getFirst().getId())
-                          .ipAddress("192.0.2.26")
-                          .build());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata())
+              .isEqualTo(
+                  CredentialAttemptMetadata.builder()
+                      .kind(CredentialKind.PASSWORD_RESET_CODE)
+                      .credentialId(resetCodes.findAll().getFirst().getId())
+                      .ipAddress("192.0.2.26")
+                      .build());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
+        });
   }
 
   @Test
@@ -309,16 +307,15 @@ class PasswordResetServiceTest {
 
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata())
-                  .isEqualTo(
-                      CredentialAttemptMetadata.builder()
-                          .kind(CredentialKind.PASSWORD_RESET_CODE)
-                          .ipAddress("192.0.2.26")
-                          .build());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata())
+              .isEqualTo(
+                  CredentialAttemptMetadata.builder()
+                      .kind(CredentialKind.PASSWORD_RESET_CODE)
+                      .ipAddress("192.0.2.26")
+                      .build());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
+        });
   }
 
   @Test

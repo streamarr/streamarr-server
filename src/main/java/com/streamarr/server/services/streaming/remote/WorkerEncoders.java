@@ -103,11 +103,8 @@ final class WorkerEncoders {
       @NonNull TranscodeDecision decision, @NonNull Optional<WorkerVerifiedEncoder> pin) {
     var offer = pin.isPresent() ? advertisedEncoder(pin.get()) : encoderFor(decision);
     return offer
-        .filter(
-            encoder ->
-                encoder
-                    .encodeFeatures()
-                    .containsAll(RemoteVideoEncodeRequirements.features(decision)))
+        .filter(encoder ->
+            encoder.encodeFeatures().containsAll(RemoteVideoEncodeRequirements.features(decision)))
         .map(pin::orElse);
   }
 
@@ -133,11 +130,10 @@ final class WorkerEncoders {
     // Concurrent readers must never lose sight of a family that remains available.
     counted.keySet().retainAll(replacement.keySet());
     counted.putAll(replacement);
-    hardwareFailedFamilies.removeIf(
-        family ->
-            Optional.ofNullable(replacement.get(family))
-                .filter(WorkerEncoders::isHardware)
-                .isPresent());
+    hardwareFailedFamilies.removeIf(family ->
+        Optional.ofNullable(replacement.get(family))
+            .filter(WorkerEncoders::isHardware)
+            .isPresent());
   }
 
   private static boolean isHardware(WorkerVerifiedEncoder encoder) {

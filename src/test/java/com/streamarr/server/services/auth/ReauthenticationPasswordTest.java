@@ -93,13 +93,10 @@ class ReauthenticationPasswordTest {
     assertThat(encoder.completedWork).containsExactly(correct);
     assertThat(attempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt ->
-                assertThat(attempt.result())
-                    .isEqualTo(
-                        correct
-                            ? CredentialAttemptResult.SUCCEEDED
-                            : CredentialAttemptResult.FAILED));
+        .satisfies(attempt ->
+            assertThat(attempt.result())
+                .isEqualTo(
+                    correct ? CredentialAttemptResult.SUCCEEDED : CredentialAttemptResult.FAILED));
   }
 
   @Test
@@ -162,13 +159,12 @@ class ReauthenticationPasswordTest {
   private void assertFailure(AuthenticatedIdentity identity) {
     assertThat(attempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
-              assertThat(attempt.metadata().accountId()).isEqualTo(identity.accountId());
-              assertThat(attempt.metadata().kind())
-                  .isEqualTo(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
+          assertThat(attempt.metadata().accountId()).isEqualTo(identity.accountId());
+          assertThat(attempt.metadata().kind())
+              .isEqualTo(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION);
+        });
   }
 
   private static final class CompletedPasswordWork implements PasswordEncoder {

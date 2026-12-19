@@ -26,13 +26,12 @@ class LivePrincipalHouseholdContributor implements FactContributor {
       AuthenticatedIdentity identity, AuthorizationCheck check, EntitySlice slice) {
     userAccountRepository
         .findById(identity.accountId())
-        .ifPresent(
-            account -> {
-              var household = CedarIds.household(account.getHouseholdId());
-              slice.principalAttribute(
-                  LIVE_HOUSEHOLD_ROLE, new PrimString(account.getHouseholdRole().name()));
-              slice.principalAttribute(LIVE_MEMBERSHIP_HOUSEHOLD, household);
-              slice.reference(household);
-            });
+        .ifPresent(account -> {
+          var household = CedarIds.household(account.getHouseholdId());
+          slice.principalAttribute(
+              LIVE_HOUSEHOLD_ROLE, new PrimString(account.getHouseholdRole().name()));
+          slice.principalAttribute(LIVE_MEMBERSHIP_HOUSEHOLD, household);
+          slice.reference(household);
+        });
   }
 }

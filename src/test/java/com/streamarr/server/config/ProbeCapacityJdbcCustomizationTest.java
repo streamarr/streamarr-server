@@ -189,23 +189,21 @@ class ProbeCapacityJdbcCustomizationTest {
     var capacity = ProbeCapacity.builder().build();
 
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                ProbeCapacityJdbcCustomization.builder()
-                    .playbackProbeClaims(playbackProbeClaims)
-                    .build())
+        .isThrownBy(() ->
+            ProbeCapacityJdbcCustomization.builder()
+                .playbackProbeClaims(playbackProbeClaims)
+                .build())
         .withMessageContaining("capacitySource");
     assertThatNullPointerException()
         .isThrownBy(
             () -> ProbeCapacityJdbcCustomization.builder().capacitySource(() -> capacity).build())
         .withMessageContaining("playbackProbeClaims");
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                ProbeCapacityJdbcCustomization.builder()
-                    .capacitySource(() -> capacity)
-                    .playbackProbeClaims(playbackProbeClaims)
-                    .build())
+        .isThrownBy(() ->
+            ProbeCapacityJdbcCustomization.builder()
+                .capacitySource(() -> capacity)
+                .playbackProbeClaims(playbackProbeClaims)
+                .build())
         .withMessageContaining("extractionCapacitySource");
   }
 

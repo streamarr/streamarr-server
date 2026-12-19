@@ -31,13 +31,12 @@ public class WatchHistoryRepositoryCustomImpl implements WatchHistoryRepositoryC
 
     var rows =
         collectableIds.stream()
-            .map(
-                collectableId ->
-                    row(
-                        val(profileId),
-                        val(collectableId),
-                        currentOffsetDateTime(),
-                        val(durationSeconds)))
+            .map(collectableId ->
+                row(
+                    val(profileId),
+                    val(collectableId),
+                    currentOffsetDateTime(),
+                    val(durationSeconds)))
             .toList();
 
     return dsl.insertInto(

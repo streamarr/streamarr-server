@@ -51,12 +51,11 @@ class StreamingConfigStreamUrlLimitTest {
     assertThat(service.get().activity()).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
     assertThat(observedActivity)
-        .noneSatisfy(
-            activity ->
-                assertThat(activity)
-                    .get()
-                    .extracting(PlaybackSessionActivity::currentFormatAttempt)
-                    .isInstanceOf(PlaybackFormatAttempt.Ready.class));
+        .noneSatisfy(activity ->
+            assertThat(activity)
+                .get()
+                .extracting(PlaybackSessionActivity::currentFormatAttempt)
+                .isInstanceOf(PlaybackFormatAttempt.Ready.class));
   }
 
   private PlaybackSessionService configuredService() {

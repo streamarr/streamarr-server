@@ -87,10 +87,8 @@ public class CredentialAdministrationResolver {
                     .reofferHouseholdIds(
                         input.reofferHouseholdIds().stream().map(Ids::parseUuid).toList())
                     .build())
-            .map(
-                issued ->
-                    new IssuedAccountInvitation(
-                        invitationDetails(issued.invitation()), issued.code())),
+            .map(issued ->
+                new IssuedAccountInvitation(invitationDetails(issued.invitation()), issued.code())),
         CredentialErrors::toIssueError,
         IssueAccountInvitationForExistingProfilePayload::new);
   }
@@ -114,10 +112,8 @@ public class CredentialAdministrationResolver {
                             ? null
                             : Ids.parseUuid(input.profileManagerAccountId()))
                     .build())
-            .map(
-                issued ->
-                    new IssuedAccountInvitation(
-                        invitationDetails(issued.invitation()), issued.code())),
+            .map(issued ->
+                new IssuedAccountInvitation(invitationDetails(issued.invitation()), issued.code())),
         CredentialErrors::toIssueError,
         IssueAccountInvitationWithNewProfilePayload::new);
   }
@@ -143,13 +139,12 @@ public class CredentialAdministrationResolver {
                 authorizationService.currentIdentity(),
                 Ids.parseUuid(input.accountId()),
                 input.reason())
-            .map(
-                issued ->
-                    IssuedPasswordReset.builder()
-                        .accountId(issued.resetCode().getAccountId())
-                        .code(issued.code())
-                        .expiresAt(issued.resetCode().getExpiresAt().toString())
-                        .build()),
+            .map(issued ->
+                IssuedPasswordReset.builder()
+                    .accountId(issued.resetCode().getAccountId())
+                    .code(issued.code())
+                    .expiresAt(issued.resetCode().getExpiresAt().toString())
+                    .build()),
         CredentialErrors::toIssueResetError,
         IssuePasswordResetPayload::new);
   }

@@ -200,22 +200,20 @@ class ProfileEventBridgeIT extends AbstractIntegrationTest {
     var beforeCompletion = profileEvent(UUID.randomUUID(), watchStateChanged(identity));
     var viewer = auth.profileIdentityOf(identity);
 
-    transactions.executeWithoutResult(
-        transaction -> {
-          watchStatus.markWatched(viewer, rolledBack.getId());
-          transaction.setRollbackOnly();
-        });
-    transactions.executeWithoutResult(
-        _ -> {
-          TransactionSynchronizationManager.registerSynchronization(
-              new TransactionSynchronization() {
-                @Override
-                public void beforeCompletion() {
-                  nats.publish(NatsSubject.PROFILE_EVENTS, beforeCompletion);
-                }
-              });
-          watchStatus.markWatched(viewer, committed.getId());
-        });
+    transactions.executeWithoutResult(transaction -> {
+      watchStatus.markWatched(viewer, rolledBack.getId());
+      transaction.setRollbackOnly();
+    });
+    transactions.executeWithoutResult(_ -> {
+      TransactionSynchronizationManager.registerSynchronization(
+          new TransactionSynchronization() {
+            @Override
+            public void beforeCompletion() {
+              nats.publish(NatsSubject.PROFILE_EVENTS, beforeCompletion);
+            }
+          });
+      watchStatus.markWatched(viewer, committed.getId());
+    });
 
     assertThat(
             published.through(

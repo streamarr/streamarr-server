@@ -102,8 +102,8 @@ class NatsUnavailableIT extends AbstractIntegrationTest {
 
   private static String removeLibrary(UUID libraryId) {
     return """
-        {"query": "mutation { removeLibrary(input: {libraryId: \\"%s\\"}) { removedLibraryId } }"}
-        """
+    {"query": "mutation { removeLibrary(input: {libraryId: \\"%s\\"}) { removedLibraryId } }"}
+    """
         .formatted(libraryId);
   }
 }

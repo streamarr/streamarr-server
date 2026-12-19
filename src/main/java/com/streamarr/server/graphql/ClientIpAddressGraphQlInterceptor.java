@@ -22,9 +22,8 @@ public class ClientIpAddressGraphQlInterceptor implements WebGraphQlInterceptor 
   public Mono<WebGraphQlResponse> intercept(
       WebGraphQlRequest request, WebGraphQlInterceptor.Chain chain) {
     var ipAddress = clientAddress(request);
-    request.configureExecutionInput(
-        (input, builder) ->
-            builder.graphQLContext(context -> context.put(CONTEXT_KEY, ipAddress)).build());
+    request.configureExecutionInput((input, builder) ->
+        builder.graphQLContext(context -> context.put(CONTEXT_KEY, ipAddress)).build());
     return chain.next(request);
   }
 

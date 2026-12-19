@@ -128,10 +128,9 @@ public class TMDBMovieProvider implements MetadataProvider<Movie> {
         movieBuilder.releaseDate(LocalDate.parse(tmdbMovie.getReleaseDate()));
       }
 
-      movieRating.ifPresent(
-          movieRelease ->
-              movieBuilder.contentRating(
-                  new ContentRating("MPAA", movieRelease.getCertification(), "US")));
+      movieRating.ifPresent(movieRelease ->
+          movieBuilder.contentRating(
+              new ContentRating("MPAA", movieRelease.getCertification(), "US")));
 
       var imageSources =
           TmdbMetadataMapper.buildPosterAndBackdropSources(

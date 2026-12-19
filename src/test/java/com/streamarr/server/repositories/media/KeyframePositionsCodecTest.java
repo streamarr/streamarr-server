@@ -72,11 +72,10 @@ class KeyframePositionsCodecTest {
     // Two BIGINT arrays would take 3,600 × 2 × 8 bytes = 57,600 bytes before any array header.
     var keyframes =
         LongStream.range(0, 3_600)
-            .mapToObj(
-                keyframe -> {
-                  var decodeTime = keyframe * 2 * TICKS_PER_SECOND;
-                  return new KeyframePosition(decodeTime + B_FRAME_PRESENTATION_DELAY, decodeTime);
-                })
+            .mapToObj(keyframe -> {
+              var decodeTime = keyframe * 2 * TICKS_PER_SECOND;
+              return new KeyframePosition(decodeTime + B_FRAME_PRESENTATION_DELAY, decodeTime);
+            })
             .toList();
 
     var encoded = KeyframePositionsCodec.encode(keyframes);

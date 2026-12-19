@@ -38,31 +38,29 @@ public class PasswordResetService {
     var code = resolvePending(command.code(), command.ipAddress());
     var newPasswordHash = passwordEncoder.encode(command.newPassword());
 
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var locked =
-              userAccountRepository.lockByIds(
-                  Set.of(code.getAccountId()), properties.replacementLockTimeout());
-          if (!locked.contains(code.getAccountId())) {
-            // The code row is deleted with its Account, so the code itself is gone too.
-            throw new InvalidOneTimeCodeException();
-          }
+    transactionTemplate.executeWithoutResult(_ -> {
+      var locked =
+          userAccountRepository.lockByIds(
+              Set.of(code.getAccountId()), properties.replacementLockTimeout());
+      if (!locked.contains(code.getAccountId())) {
+        // The code row is deleted with its Account, so the code itself is gone too.
+        throw new InvalidOneTimeCodeException();
+      }
 
-          var now = clock.instant();
-          if (!resetCodeRepository.markRedeemedIfPendingAndUnexpired(code.getId(), now)) {
-            throw new InvalidOneTimeCodeException();
-          }
+      var now = clock.instant();
+      if (!resetCodeRepository.markRedeemedIfPendingAndUnexpired(code.getId(), now)) {
+        throw new InvalidOneTimeCodeException();
+      }
 
-          if (!userAccountRepository.trySetPasswordHash(code.getAccountId(), newPasswordHash)) {
-            // The Account row is held FOR UPDATE two statements earlier; zero rows is a defect.
-            throw new IllegalStateException(
-                "Password write for locked Account %s changed no row"
-                    .formatted(code.getAccountId()));
-          }
+      if (!userAccountRepository.trySetPasswordHash(code.getAccountId(), newPasswordHash)) {
+        // The Account row is held FOR UPDATE two statements earlier; zero rows is a defect.
+        throw new IllegalStateException(
+            "Password write for locked Account %s changed no row".formatted(code.getAccountId()));
+      }
 
-          authSessionRepository.revokeAllForAccount(
-              code.getAccountId(), SessionRevocationReason.PASSWORD_CHANGE, now);
-        });
+      authSessionRepository.revokeAllForAccount(
+          code.getAccountId(), SessionRevocationReason.PASSWORD_CHANGE, now);
+    });
   }
 
   private PasswordResetCode resolvePending(String rawCode, String ipAddress) {

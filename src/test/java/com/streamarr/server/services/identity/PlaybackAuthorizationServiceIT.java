@@ -118,20 +118,19 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
     // transaction because the deferred home-anchor trigger checks the Profile and its management
     // relationships at commit.
     var managedShare =
-        transactionTemplate.execute(
-            _ -> {
-              var managed =
-                  profileRepository.saveAndFlush(
-                      ProfileFixture.defaultProfileBuilder()
-                          .householdId(host.household().getId())
-                          .build());
-              profileManagerRepository.saveAndFlush(
-                  ProfileManager.builder()
-                      .accountId(host.account().getId())
-                      .profileId(managed.getId())
+        transactionTemplate.execute(_ -> {
+          var managed =
+              profileRepository.saveAndFlush(
+                  ProfileFixture.defaultProfileBuilder()
+                      .householdId(host.household().getId())
                       .build());
-              return share(managed.getId(), host.household().getId());
-            });
+          profileManagerRepository.saveAndFlush(
+              ProfileManager.builder()
+                  .accountId(host.account().getId())
+                  .profileId(managed.getId())
+                  .build());
+          return share(managed.getId(), host.household().getId());
+        });
     var managed = profileRepository.findById(managedShare.getProfileId()).orElseThrow();
     // ... watched by a visitor whose own Personal Profile share grants Household access.
     share(identity.profile().getId(), host.household().getId());
@@ -208,15 +207,13 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
 
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var unshare =
-          executor.submit(
-              () ->
-                  transactionTemplate.execute(
-                      _ -> {
-                        var ended = end(visit);
-                        updateFlushed.countDown();
-                        await(commit);
-                        return ended;
-                      }));
+          executor.submit(() ->
+              transactionTemplate.execute(_ -> {
+                var ended = end(visit);
+                updateFlushed.countDown();
+                await(commit);
+                return ended;
+              }));
 
       assertThat(updateFlushed.await(10, TimeUnit.SECONDS)).isTrue();
       try {

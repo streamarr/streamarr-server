@@ -38,13 +38,12 @@ class CpuPermitsTest {
   void shouldReleaseThePermitWhenTheWorkFails() throws Exception {
     var permits = new CpuPermits(1);
 
-    assertThatThrownBy(
-            () ->
-                permits.runWithPermit(
-                    Priority.PRIMARY,
-                    () -> {
-                      throw new IllegalStateException("undecodable");
-                    }))
+    assertThatThrownBy(() ->
+            permits.runWithPermit(
+                Priority.PRIMARY,
+                () -> {
+                  throw new IllegalStateException("undecodable");
+                }))
         .isInstanceOf(IllegalStateException.class);
 
     assertThat(permits.runWithPermit(Priority.BACKGROUND, () -> "profile")).isEqualTo("profile");
@@ -98,14 +97,13 @@ class CpuPermitsTest {
 
     try (var holder = holdPermit(permits, release);
         var primary =
-            BoundedTask.start(
-                () -> {
-                  try {
-                    run(permits, Priority.PRIMARY, order);
-                  } catch (InterruptedException e) {
-                    primaryFailure.set(e);
-                  }
-                })) {
+            BoundedTask.start(() -> {
+              try {
+                run(permits, Priority.PRIMARY, order);
+              } catch (InterruptedException e) {
+                primaryFailure.set(e);
+              }
+            })) {
       awaitParked(primary);
       try (var background =
           startWhenParked(primary, () -> run(permits, Priority.BACKGROUND, order))) {
@@ -142,16 +140,15 @@ class CpuPermitsTest {
       throws Exception {
     var held = new CountDownLatch(1);
     var holder =
-        BoundedTask.start(
-            () -> {
-              permits.runWithPermit(
-                  Priority.PRIMARY,
-                  () -> {
-                    held.countDown();
-                    release.await();
-                    return null;
-                  });
-            });
+        BoundedTask.start(() -> {
+          permits.runWithPermit(
+              Priority.PRIMARY,
+              () -> {
+                held.countDown();
+                release.await();
+                return null;
+              });
+        });
     assertThat(held.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
     return holder;
   }

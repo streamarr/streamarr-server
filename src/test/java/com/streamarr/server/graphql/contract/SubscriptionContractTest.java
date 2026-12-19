@@ -115,12 +115,11 @@ class SubscriptionContractTest {
         .filteredOn(field -> !SERVER_ADMIN_FIELDS.contains(field.getName()))
         .filteredOn(field -> !PLAYBACK_FIELDS.contains(field.getName()))
         .isNotEmpty()
-        .allSatisfy(
-            field ->
-                assertThat(descriptionOf(field))
-                    .contains("selected Profile")
-                    .contains("ViewProfileActivity")
-                    .doesNotContain("ServerAdmin"));
+        .allSatisfy(field ->
+            assertThat(descriptionOf(field))
+                .contains("selected Profile")
+                .contains("ViewProfileActivity")
+                .doesNotContain("ServerAdmin"));
   }
 
   @Test
@@ -158,15 +157,13 @@ class SubscriptionContractTest {
 
     assertThat(removedLibrary.getFieldDefinitions())
         .singleElement()
-        .satisfies(
-            field -> {
-              assertThat(field.getName()).isEqualTo("libraryId");
-              assertThat(field.getType())
-                  .isInstanceOfSatisfying(
-                      NonNullType.class,
-                      nonNull ->
-                          assertThat(((TypeName) nonNull.getType()).getName()).isEqualTo("ID"));
-            });
+        .satisfies(field -> {
+          assertThat(field.getName()).isEqualTo("libraryId");
+          assertThat(field.getType())
+              .isInstanceOfSatisfying(
+                  NonNullType.class,
+                  nonNull -> assertThat(((TypeName) nonNull.getType()).getName()).isEqualTo("ID"));
+        });
   }
 
   @Test
@@ -182,9 +179,8 @@ class SubscriptionContractTest {
     assertThat(objectType("ContinueWatchingChange").getFieldDefinitions())
         .filteredOn(field -> field.getName().equals("edge"))
         .singleElement()
-        .satisfies(
-            field ->
-                assertThat(AstPrinter.printAst(field.getType())).isEqualTo("ContinueWatchingEdge"));
+        .satisfies(field ->
+            assertThat(AstPrinter.printAst(field.getType())).isEqualTo("ContinueWatchingEdge"));
   }
 
   private static List<FieldDefinition> subscriptionFields() {

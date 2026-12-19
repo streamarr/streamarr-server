@@ -67,10 +67,8 @@ public class QualityLadderService {
 
     var smallestTierBitrate = QualityTier.TIER_360P.videoBitrate(request.codecProfile());
     return steps.highestFirst().stream()
-        .filter(
-            step ->
-                maxBitrate.getAsLong() - request.stepCost().applyAsLong(step)
-                    >= smallestTierBitrate)
+        .filter(step ->
+            maxBitrate.getAsLong() - request.stepCost().applyAsLong(step) >= smallestTierBitrate)
         .findFirst()
         .orElse(steps.lowest());
   }
@@ -188,9 +186,8 @@ public class QualityLadderService {
             .map(labelled -> labelled.variant().label())
             .collect(Collectors.toSet());
     return variants.stream()
-        .filter(
-            labelled ->
-                labelled.reachesItsTier() || !tierLabels.contains(labelled.variant().label()))
+        .filter(labelled ->
+            labelled.reachesItsTier() || !tierLabels.contains(labelled.variant().label()))
         .map(LabelledVariant::variant)
         .toList();
   }
@@ -204,10 +201,8 @@ public class QualityLadderService {
       PictureSize source, PictureSize box, PictureSize viewerBounds) {
     return EncodedPictureSizes.picturesWithin(source, box)
         .findFirst()
-        .filter(
-            picture ->
-                picture.width() <= viewerBounds.width()
-                    && picture.height() <= viewerBounds.height())
+        .filter(picture ->
+            picture.width() <= viewerBounds.width() && picture.height() <= viewerBounds.height())
         .isPresent();
   }
 

@@ -83,21 +83,20 @@ class SubtitleExtractionNoticeTest {
 
   @BeforeEach
   void startEachStreamSessionOnTheExtractionStoredThen() {
-    streams.shapeSessionsByCommand(
-        (command, session) -> {
-          var mediaFile = buildMatchedMediaFile(UUID.randomUUID());
-          mediaFile.setId(command.mediaFileId());
-          mediaFiles.save(mediaFile);
-          var started = session.subtitles(storedFor(command.mediaFileId()));
-          var interleaved = afterTheNextStreamSessionReadTheStore;
-          afterTheNextStreamSessionReadTheStore = () -> {};
-          interleaved.run();
-          if (!directPlay) {
-            return started;
-          }
+    streams.shapeSessionsByCommand((command, session) -> {
+      var mediaFile = buildMatchedMediaFile(UUID.randomUUID());
+      mediaFile.setId(command.mediaFileId());
+      mediaFiles.save(mediaFile);
+      var started = session.subtitles(storedFor(command.mediaFileId()));
+      var interleaved = afterTheNextStreamSessionReadTheStore;
+      afterTheNextStreamSessionReadTheStore = () -> {};
+      interleaved.run();
+      if (!directPlay) {
+        return started;
+      }
 
-          return started.delivery(StreamDelivery.DIRECT_PLAY).sourceContainer(SourceContainer.MP4);
-        });
+      return started.delivery(StreamDelivery.DIRECT_PLAY).sourceContainer(SourceContainer.MP4);
+    });
   }
 
   @Test

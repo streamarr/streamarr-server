@@ -84,15 +84,13 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
     var host = create();
     var offer = pendingOffer(owner, host, Instant.now().plusSeconds(3600));
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> {
-                      var share = shareRepository.findById(offer.getId()).orElseThrow();
-                      share.setStatus(ProfileShareStatus.INVALIDATED);
-                      share.setDecidedAt(Instant.now());
-                      shareRepository.saveAndFlush(share);
-                    }))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ -> {
+              var share = shareRepository.findById(offer.getId()).orElseThrow();
+              share.setStatus(ProfileShareStatus.INVALIDATED);
+              share.setDecidedAt(Instant.now());
+              shareRepository.saveAndFlush(share);
+            }))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo(CHK_INVALIDATION_REASON);
@@ -104,18 +102,16 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
     var owner = create();
     var host = create();
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ ->
-                        shareRepository.saveAndFlush(
-                            ProfileHouseholdShare.builder()
-                                .profileId(owner.profile().getId())
-                                .householdId(host.household().getId())
-                                .status(ProfileShareStatus.PENDING)
-                                .expiresAt(Instant.now().plusSeconds(3600))
-                                .invalidationReason("offerer no longer authorized")
-                                .build())))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ ->
+                shareRepository.saveAndFlush(
+                    ProfileHouseholdShare.builder()
+                        .profileId(owner.profile().getId())
+                        .householdId(host.household().getId())
+                        .status(ProfileShareStatus.PENDING)
+                        .expiresAt(Instant.now().plusSeconds(3600))
+                        .invalidationReason("offerer no longer authorized")
+                        .build())))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo(CHK_INVALIDATION_REASON);
@@ -130,9 +126,8 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
     var offer = pendingOffer(owner, host, now.minusSeconds(60));
 
     var declined =
-        transactionTemplate.<Boolean>execute(
-            _ ->
-                shareRepository.tryDeclinePending(offer.getId(), ProfileShareStatus.REJECTED, now));
+        transactionTemplate.<Boolean>execute(_ ->
+            shareRepository.tryDeclinePending(offer.getId(), ProfileShareStatus.REJECTED, now));
 
     assertThat(declined).isTrue();
     assertThat(shareRepository.findById(offer.getId()).orElseThrow().getStatus())
@@ -152,10 +147,9 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
     var othersOffer = pendingOffer(other, host, now.plusSeconds(3600));
 
     var invalidated =
-        transactionTemplate.execute(
-            _ ->
-                shareRepository.invalidatePendingOfferedBy(
-                    owner.account().getId(), "issuer disabled", now));
+        transactionTemplate.execute(_ ->
+            shareRepository.invalidatePendingOfferedBy(
+                owner.account().getId(), "issuer disabled", now));
 
     assertThat(invalidated).isEqualTo(1);
     var stored = shareRepository.findById(live.getId()).orElseThrow();
@@ -176,10 +170,9 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
     var expired = pendingOffer(owner, host, now.minusSeconds(60));
 
     var invalidated =
-        transactionTemplate.execute(
-            _ ->
-                shareRepository.invalidatePendingByProfileId(
-                    owner.profile().getId(), "Profile linked to an Account", now));
+        transactionTemplate.execute(_ ->
+            shareRepository.invalidatePendingByProfileId(
+                owner.profile().getId(), "Profile linked to an Account", now));
 
     assertThat(invalidated).isZero();
     var stored = shareRepository.findById(expired.getId()).orElseThrow();
@@ -248,10 +241,9 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
     var kid = createKid(other);
     share(kid.getId(), host.household().getId());
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ -> userAccountRepository.deleteById(host.account().getId())))
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(
+                _ -> userAccountRepository.deleteById(host.account().getId())))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo(CHK_HOUSEHOLD_ADMIN);
@@ -277,38 +269,35 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
 
   private Household createAccountlessHousehold() {
     var household =
-        transactionTemplate.execute(
-            _ ->
-                householdRepository.saveAndFlush(
-                    HouseholdFixture.defaultHouseholdBuilder().build()));
+        transactionTemplate.execute(_ ->
+            householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build()));
     accountlessHouseholds.add(household.getId());
     return household;
   }
 
   /** A second Account joining the identity's Household (deleted with the Household). */
   private UserAccount join(AuthTestSupport.TestIdentity into, HouseholdRole role) {
-    return transactionTemplate.execute(
-        _ -> {
-          var householdId = into.household().getId();
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder().householdId(householdId).build());
-          var account =
-              userAccountRepository.saveAndFlush(
-                  AccountFixture.defaultAccountBuilder()
-                      .householdId(householdId)
-                      .householdRole(role)
-                      .personalProfileId(profile.getId())
-                      .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var householdId = into.household().getId();
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder().householdId(householdId).build());
+      var account =
+          userAccountRepository.saveAndFlush(
+              AccountFixture.defaultAccountBuilder()
                   .householdId(householdId)
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
+                  .householdRole(role)
+                  .personalProfileId(profile.getId())
                   .build());
-          return account;
-        });
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(householdId)
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
+      return account;
+    });
   }
 
   /** A Kid Profile with an eligible HouseholdAdmin as its direct manager in its home Household. */
@@ -323,67 +312,61 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
 
   private Profile createManagedOrphan(
       AuthTestSupport.TestIdentity admin, Profile.ProfileBuilder<?, ?> profileBuilder) {
-    return transactionTemplate.execute(
-        _ -> {
-          var householdId = admin.household().getId();
-          var profile =
-              profileRepository.saveAndFlush(profileBuilder.householdId(householdId).build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(admin.account().getId())
-                  .profileId(profile.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
-                  .householdId(householdId)
-                  .status(ProfileShareStatus.ACTIVE)
-                  .build());
-          return profile;
-        });
+    return transactionTemplate.execute(_ -> {
+      var householdId = admin.household().getId();
+      var profile = profileRepository.saveAndFlush(profileBuilder.householdId(householdId).build());
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(admin.account().getId())
+              .profileId(profile.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(householdId)
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return profile;
+    });
   }
 
   /** An ACTIVE visit (non-structural share), committed so the deferred triggers judge it. */
   private void share(UUID profileId, UUID householdId) {
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            shareRepository.saveAndFlush(
-                ProfileHouseholdShare.builder()
-                    .profileId(profileId)
-                    .householdId(householdId)
-                    .status(ProfileShareStatus.ACTIVE)
-                    .build()));
+    transactionTemplate.executeWithoutResult(_ ->
+        shareRepository.saveAndFlush(
+            ProfileHouseholdShare.builder()
+                .profileId(profileId)
+                .householdId(householdId)
+                .status(ProfileShareStatus.ACTIVE)
+                .build()));
   }
 
   private ProfileHouseholdShare pendingOffer(
       AuthTestSupport.TestIdentity owner, AuthTestSupport.TestIdentity host, Instant expiresAt) {
-    return transactionTemplate.execute(
-        _ ->
-            shareRepository.saveAndFlush(
-                ProfileHouseholdShare.builder()
-                    .profileId(owner.profile().getId())
-                    .householdId(host.household().getId())
-                    .status(ProfileShareStatus.PENDING)
-                    .offeredByAccountId(owner.account().getId())
-                    .expiresAt(expiresAt)
-                    .build()));
+    return transactionTemplate.execute(_ ->
+        shareRepository.saveAndFlush(
+            ProfileHouseholdShare.builder()
+                .profileId(owner.profile().getId())
+                .householdId(host.household().getId())
+                .status(ProfileShareStatus.PENDING)
+                .offeredByAccountId(owner.account().getId())
+                .expiresAt(expiresAt)
+                .build()));
   }
 
   private void restrict(UUID profileId) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var profile = profileRepository.findById(profileId).orElseThrow();
-          profile.setMaximumAllowedRatingAge(7);
-          profileRepository.saveAndFlush(profile);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var profile = profileRepository.findById(profileId).orElseThrow();
+      profile.setMaximumAllowedRatingAge(7);
+      profileRepository.saveAndFlush(profile);
+    });
   }
 
   private void demote(UUID accountId) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var account = userAccountRepository.findById(accountId).orElseThrow();
-          account.setHouseholdRole(HouseholdRole.MEMBER);
-          userAccountRepository.saveAndFlush(account);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var account = userAccountRepository.findById(accountId).orElseThrow();
+      account.setHouseholdRole(HouseholdRole.MEMBER);
+      userAccountRepository.saveAndFlush(account);
+    });
   }
 }

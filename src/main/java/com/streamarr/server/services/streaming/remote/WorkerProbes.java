@@ -191,21 +191,19 @@ final class WorkerProbes {
 
     pending
         .result()
-        .whenComplete(
-            (_, failure) -> {
-              if (pending.result().isCancelled()) {
-                cancelProbeIfRequested(worker, pending, reasonForCancelledProbe());
-                return;
-              }
+        .whenComplete((_, failure) -> {
+          if (pending.result().isCancelled()) {
+            cancelProbeIfRequested(worker, pending, reasonForCancelledProbe());
+            return;
+          }
 
-              if (failure instanceof TimeoutException) {
-                // Never run transport callbacks on CompletableFuture's shared timeout thread.
-                PROBE_DEADLINE_CALLBACKS.execute(
-                    () ->
-                        cancelProbeIfRequested(
-                            worker, pending, ProbeCancelReason.PROBE_CANCEL_REASON_TIMEOUT));
-              }
-            });
+          if (failure instanceof TimeoutException) {
+            // Never run transport callbacks on CompletableFuture's shared timeout thread.
+            PROBE_DEADLINE_CALLBACKS.execute(() ->
+                cancelProbeIfRequested(
+                    worker, pending, ProbeCancelReason.PROBE_CANCEL_REASON_TIMEOUT));
+          }
+        });
     if (!worker.commands.startProbe(request)) {
       worker.probes.undoSend(attemptId, pending);
       return new ProbeDispatch.Refused(ProbeRefusal.WORKER_UNREACHABLE);
@@ -244,11 +242,10 @@ final class WorkerProbes {
     pending
         .terminated()
         .orTimeout(probeCancellationTimeoutNanos, TimeUnit.NANOSECONDS)
-        .exceptionally(
-            failure -> {
-              PROBE_DEADLINE_CALLBACKS.execute(() -> fenceUnresponsiveProbe(worker, pending));
-              return null;
-            });
+        .exceptionally(failure -> {
+          PROBE_DEADLINE_CALLBACKS.execute(() -> fenceUnresponsiveProbe(worker, pending));
+          return null;
+        });
 
     var attemptId = fromProto(pending.request().getProbeAttemptId());
     // An admitted report still holds its unit but has ended execution on the worker.

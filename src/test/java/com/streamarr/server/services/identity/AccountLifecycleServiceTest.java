@@ -134,11 +134,10 @@ class AccountLifecycleServiceTest {
 
     assertThat(accounts.findById(mover.getId()))
         .get()
-        .satisfies(
-            account -> {
-              assertThat(account.getHouseholdId()).isEqualTo(destination.getId());
-              assertThat(account.getHouseholdRole()).isEqualTo(HouseholdRole.ADMIN);
-            });
+        .satisfies(account -> {
+          assertThat(account.getHouseholdId()).isEqualTo(destination.getId());
+          assertThat(account.getHouseholdRole()).isEqualTo(HouseholdRole.ADMIN);
+        });
     assertThat(profiles.findById(mover.getPersonalProfileId()))
         .get()
         .extracting(Profile::getHouseholdId)
@@ -163,13 +162,12 @@ class AccountLifecycleServiceTest {
 
     assertThat(sessions.findById(watching.getId()))
         .get()
-        .satisfies(
-            session -> {
-              assertThat(session.getSelectedProfileId()).isNull();
-              assertThat(session.getRevokedAt()).isNull();
-              assertThat(session.getContextHouseholdId())
-                  .isEqualTo(access == SourceHouseholdAccess.END ? null : source.getId());
-            });
+        .satisfies(session -> {
+          assertThat(session.getSelectedProfileId()).isNull();
+          assertThat(session.getRevokedAt()).isNull();
+          assertThat(session.getContextHouseholdId())
+              .isEqualTo(access == SourceHouseholdAccess.END ? null : source.getId());
+        });
   }
 
   @ParameterizedTest
@@ -602,11 +600,10 @@ class AccountLifecycleServiceTest {
   @Test
   @DisplayName("Should preserve the Account when administrative deletion requires reauthentication")
   void shouldPreserveAccountWhenAdministrativeDeletionRequiresReauthentication() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.AdministrativelyDeleteAccount
-                ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
-                : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.AdministrativelyDeleteAccount
+            ? new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)
+            : new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
 
     assertThat(service.administrativelyDeleteAccount(identity(), deletionCommand().build()))
         .isEqualTo(Outcome.rejected(new TransferRejections.ReauthenticationRequired()));
@@ -664,11 +661,10 @@ class AccountLifecycleServiceTest {
   @Test
   @DisplayName("Should forbid deletion when the unauthorized Account remains visible")
   void shouldForbidDeletionWhenUnauthorizedAccountRemainsVisible() {
-    authorization.decideUnitWith(
-        intent ->
-            intent instanceof Intent.ViewAccountAdministration
-                ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
-                : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.ViewAccountAdministration
+            ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
     var actor = identity();
     var command =
         AdministrativelyDeleteAccountCommand.builder()

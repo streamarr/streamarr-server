@@ -105,30 +105,26 @@ class AmbientImagePersistenceIT extends AbstractIntegrationTest {
   }
 
   private Optional<AmbientColors> readAmbientColors() {
-    return transactions.execute(
-        _ ->
-            imageService.findByEntity(entityId, ImageEntityType.MOVIE).stream()
-                .filter(image -> image.getVariant() == ImageSize.SMALL)
-                .findFirst()
-                .orElseThrow()
-                .getAmbientColors());
+    return transactions.execute(_ ->
+        imageService.findByEntity(entityId, ImageEntityType.MOVIE).stream()
+            .filter(image -> image.getVariant() == ImageSize.SMALL)
+            .findFirst()
+            .orElseThrow()
+            .getAmbientColors());
   }
 
   private ProcessedImage artwork(AmbientColors colors) {
     var images =
         Arrays.stream(ImageSize.values())
-            .<Image>map(
-                size ->
-                    imageBuilder(entityId)
-                        .id(UUID.randomUUID())
-                        .key("ambient-poster")
-                        .variant(size)
-                        .path(entityId + "/" + UUID.randomUUID() + ".jpg")
-                        .ambientColors(
-                            size == ImageSize.SMALL
-                                ? Optional.ofNullable(colors)
-                                : Optional.empty())
-                        .build())
+            .<Image>map(size ->
+                imageBuilder(entityId)
+                    .id(UUID.randomUUID())
+                    .key("ambient-poster")
+                    .variant(size)
+                    .path(entityId + "/" + UUID.randomUUID() + ".jpg")
+                    .ambientColors(
+                        size == ImageSize.SMALL ? Optional.ofNullable(colors) : Optional.empty())
+                    .build())
             .toList();
     return new ProcessedImage(images, List.of());
   }

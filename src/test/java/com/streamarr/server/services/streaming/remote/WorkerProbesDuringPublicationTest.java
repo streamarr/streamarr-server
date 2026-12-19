@@ -88,12 +88,11 @@ class WorkerProbesDuringPublicationTest {
         assertThat(worker.terminated()).isNotDone();
         await()
             .atMost(BOUND)
-            .untilAsserted(
-                () ->
-                    assertThat(sessions.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION))
-                        .extracting(
-                            ProbeCapacity::backgroundProbeCapacity, ProbeCapacity::runningProbes)
-                        .containsExactly(3, 0));
+            .untilAsserted(() ->
+                assertThat(sessions.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION))
+                    .extracting(
+                        ProbeCapacity::backgroundProbeCapacity, ProbeCapacity::runningProbes)
+                    .containsExactly(3, 0));
         assertThat(upload.answer()).isNotDone();
       }
 

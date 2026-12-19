@@ -28,10 +28,9 @@ public final class ProxiedNatsServer implements AutoCloseable {
     server.start();
     toxiproxy.start();
     proxy =
-        unchecked(
-            () ->
-                new ToxiproxyClient(toxiproxy.getHost(), toxiproxy.getControlPort())
-                    .createProxy("nats", "0.0.0.0:" + PROXY_PORT, "nats:4222"));
+        unchecked(() ->
+            new ToxiproxyClient(toxiproxy.getHost(), toxiproxy.getControlPort())
+                .createProxy("nats", "0.0.0.0:" + PROXY_PORT, "nats:4222"));
   }
 
   public static ProxiedNatsServer start() {
@@ -64,19 +63,17 @@ public final class ProxiedNatsServer implements AutoCloseable {
 
   /** Closes every connection through the proxy and refuses new ones. */
   public void cut() {
-    unchecked(
-        () -> {
-          proxy.disable();
-          return proxy;
-        });
+    unchecked(() -> {
+      proxy.disable();
+      return proxy;
+    });
   }
 
   public void restore() {
-    unchecked(
-        () -> {
-          proxy.enable();
-          return proxy;
-        });
+    unchecked(() -> {
+      proxy.enable();
+      return proxy;
+    });
   }
 
   /** Delays everything the server sends through the proxy until {@link #release()} forwards it. */
@@ -90,14 +87,13 @@ public final class ProxiedNatsServer implements AutoCloseable {
   }
 
   public void release() {
-    unchecked(
-        () -> {
-          for (var toxic : proxy.toxics().getAll()) {
-            toxic.remove();
-          }
+    unchecked(() -> {
+      for (var toxic : proxy.toxics().getAll()) {
+        toxic.remove();
+      }
 
-          return proxy;
-        });
+      return proxy;
+    });
   }
 
   @Override

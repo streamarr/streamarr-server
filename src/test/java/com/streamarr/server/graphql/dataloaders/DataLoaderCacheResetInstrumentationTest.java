@@ -110,12 +110,11 @@ class DataLoaderCacheResetInstrumentationTest {
             .instrumentation(new DataLoaderCacheResetInstrumentation())
             .build();
     var stateLoader =
-        DataLoaderFactory.<String, Integer>newDataLoader(
-            keys -> {
-              loadedKeys.addAll(keys);
-              return CompletableFuture.completedFuture(
-                  keys.stream().map(_ -> storedState.get()).toList());
-            });
+        DataLoaderFactory.<String, Integer>newDataLoader(keys -> {
+          loadedKeys.addAll(keys);
+          return CompletableFuture.completedFuture(
+              keys.stream().map(_ -> storedState.get()).toList());
+        });
     var registry = DataLoaderRegistry.newRegistry().register(STATE_LOADER, stateLoader).build();
 
     return graphQl.execute(

@@ -280,12 +280,11 @@ class WatchStateParityIT extends AbstractIntegrationTest {
                     .completion(new CompletionAt(10, false))
                     .progress(new ProgressAt(600, 12))
                     .build())
-            .map(
-                activity -> {
-                  var movie = createMovieWithFile(library);
-                  applyActivity(movie, activity);
-                  return movie.getId();
-                })
+            .map(activity -> {
+              var movie = createMovieWithFile(library);
+              applyActivity(movie, activity);
+              return movie.getId();
+            })
             .toList();
 
     var ids = continueWatchingIds();

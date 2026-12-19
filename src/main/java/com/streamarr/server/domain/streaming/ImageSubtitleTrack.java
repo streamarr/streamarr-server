@@ -31,11 +31,10 @@ public record ImageSubtitleTrack(
     var names =
         RenditionNames.forSubtitleTracks(positions.stream().map(subtitleTracks::get).toList());
     return IntStream.range(0, positions.size())
-        .mapToObj(
-            listed -> {
-              var position = positions.get(listed);
-              return track(position, subtitleTracks.get(position), names.get(listed));
-            })
+        .mapToObj(listed -> {
+          var position = positions.get(listed);
+          return track(position, subtitleTracks.get(position), names.get(listed));
+        })
         .toList();
   }
 

@@ -229,9 +229,8 @@ class WorkerSessionServerIT {
             case TIMED_OUT ->
                 await()
                     .atMost(5, TimeUnit.SECONDS)
-                    .untilAsserted(
-                        () ->
-                            assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse());
+                    .untilAsserted(() ->
+                        assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse());
           }
 
           assertThatThrownBy(() -> pending.get(5, TimeUnit.SECONDS))
@@ -321,12 +320,11 @@ class WorkerSessionServerIT {
       var attempt = fromProto(other.getJobAttemptId());
       var stopping =
           startBlocked(
-              new FutureTask<>(
-                  () ->
-                      sessions.stopVariant(
-                          fromProto(publishing.getStreamSessionId()),
-                          publishing.getVariant().getVariantLabel(),
-                          fromProto(publishing.getJobAttemptId()))));
+              new FutureTask<>(() ->
+                  sessions.stopVariant(
+                      fromProto(publishing.getStreamSessionId()),
+                      publishing.getVariant().getVariantLabel(),
+                      fromProto(publishing.getJobAttemptId()))));
       try {
         var commands =
             new FutureTask<>(
@@ -430,9 +428,8 @@ class WorkerSessionServerIT {
     }
 
     private FutureTask<Boolean> dispatch(ExecutionTargetId target, VariantJob job) {
-      return new FutureTask<>(
-          () ->
-              sessions.dispatchTo(target, job, Optional.empty()) instanceof JobDispatch.Dispatched);
+      return new FutureTask<>(() ->
+          sessions.dispatchTo(target, job, Optional.empty()) instanceof JobDispatch.Dispatched);
     }
 
     private static <T> FutureTask<T> started(FutureTask<T> task) {
@@ -1527,9 +1524,8 @@ class WorkerSessionServerIT {
                   .build());
           await()
               .atMost(5, TimeUnit.SECONDS)
-              .until(
-                  () ->
-                      !executor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
+              .until(() ->
+                  !executor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
 
           var recovery =
               lifecycle
@@ -1972,10 +1968,9 @@ class WorkerSessionServerIT {
                 metadata.toBuilder().setJobId(toProto(UUID.randomUUID())).build(),
                 metadata.toBuilder().setVariantLabel("other").build());
 
-        unownedMetadata.forEach(
-            unowned ->
-                assertUploadRejected(
-                    upload(channel, unowned, new byte[] {1}), Status.Code.PERMISSION_DENIED));
+        unownedMetadata.forEach(unowned ->
+            assertUploadRejected(
+                upload(channel, unowned, new byte[] {1}), Status.Code.PERMISSION_DENIED));
         assertThat(
                 segmentStore.segmentExists(
                     fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
@@ -2280,14 +2275,13 @@ class WorkerSessionServerIT {
 
         assertThatThrownBy(() -> firstEnded.get(5, TimeUnit.SECONDS))
             .rootCause()
-            .satisfies(
-                refusal -> {
-                  assertThat(Status.fromThrowable(refusal).getCode())
-                      .isEqualTo(Status.Code.RESOURCE_EXHAUSTED);
-                  assertThat(statusDetails(refusal))
-                      .singleElement()
-                      .matches(detail -> detail.is(SegmentUploadLimitReached.class));
-                });
+            .satisfies(refusal -> {
+              assertThat(Status.fromThrowable(refusal).getCode())
+                  .isEqualTo(Status.Code.RESOURCE_EXHAUSTED);
+              assertThat(statusDetails(refusal))
+                  .singleElement()
+                  .matches(detail -> detail.is(SegmentUploadLimitReached.class));
+            });
         uploads.forEach(upload -> upload.requests().onError(Status.CANCELLED.asRuntimeException()));
       } finally {
         shutdown(channel);
@@ -2332,9 +2326,8 @@ class WorkerSessionServerIT {
                 metadata.toBuilder().setContentTypeValue(999).build(),
                 metadata.toBuilder().clearContent().build());
 
-        invalidMetadata.forEach(
-            unsafe ->
-                assertUploadRejectedAsInvalidMetadata(upload(channel, unsafe, new byte[] {1})));
+        invalidMetadata.forEach(unsafe ->
+            assertUploadRejectedAsInvalidMetadata(upload(channel, unsafe, new byte[] {1})));
         assertThat(
                 sessions.stopVariant(
                     fromProto(job.getStreamSessionId()),
@@ -2857,12 +2850,11 @@ class WorkerSessionServerIT {
       CompletableFuture<UploadSegmentResponse> response) {
     assertThatThrownBy(() -> response.get(5, TimeUnit.SECONDS))
         .rootCause()
-        .matches(
-            throwable -> {
-              var status = Status.fromThrowable(throwable);
-              return status.getCode() == Status.Code.INVALID_ARGUMENT
-                  && status.getDescription().equals("Segment metadata is invalid");
-            });
+        .matches(throwable -> {
+          var status = Status.fromThrowable(throwable);
+          return status.getCode() == Status.Code.INVALID_ARGUMENT
+              && status.getDescription().equals("Segment metadata is invalid");
+        });
   }
 
   private void shutdown(ManagedChannel channel) throws InterruptedException {

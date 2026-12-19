@@ -43,10 +43,9 @@ class FakeProbeTaskRequestsTest {
     requests.fail(earlier, ItemFailureReason.SOURCE_INACCESSIBLE, Instant.EPOCH);
     var before = stateOf();
     var rejection = new IllegalStateException("probe queue unavailable");
-    requests.dispatchWith(
-        _ -> {
-          throw rejection;
-        });
+    requests.dispatchWith(_ -> {
+      throw rejection;
+    });
     var changed = request(11);
 
     assertThatThrownBy(() -> requests.request(changed)).isSameAs(rejection);
@@ -67,10 +66,9 @@ class FakeProbeTaskRequestsTest {
             .outcome(measured(positions(90_000)))
             .build());
     var rejection = new IllegalStateException("probe queue unavailable");
-    requests.dispatchWith(
-        _ -> {
-          throw rejection;
-        });
+    requests.dispatchWith(_ -> {
+      throw rejection;
+    });
 
     assertThatThrownBy(() -> requests.request(request(11))).isSameAs(rejection);
 
@@ -84,14 +82,13 @@ class FakeProbeTaskRequestsTest {
     var later = request(11);
     var dispatchingEarlier = new CountDownLatch(1);
     var rejectEarlier = new CountDownLatch(1);
-    requests.dispatchWith(
-        dispatched -> {
-          if (dispatched.equals(earlier)) {
-            dispatchingEarlier.countDown();
-            awaitRelease(rejectEarlier);
-            throw new IllegalStateException("probe queue unavailable");
-          }
-        });
+    requests.dispatchWith(dispatched -> {
+      if (dispatched.equals(earlier)) {
+        dispatchingEarlier.countDown();
+        awaitRelease(rejectEarlier);
+        throw new IllegalStateException("probe queue unavailable");
+      }
+    });
 
     try (var rejected = BoundedTask.start(() -> requests.request(earlier))) {
       assertThat(dispatchingEarlier.await(5, TimeUnit.SECONDS)).isTrue();

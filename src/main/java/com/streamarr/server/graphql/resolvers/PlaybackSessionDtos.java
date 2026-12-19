@@ -93,10 +93,9 @@ public class PlaybackSessionDtos {
         .trackSwitchFailure(
             details
                 .trackSwitchFailure()
-                .map(
-                    track ->
-                        new TrackSwitchFailureDto(
-                            track.name(), PlaybackSessionErrors.trackSwitchFailedMessage(track)))
+                .map(track ->
+                    new TrackSwitchFailureDto(
+                        track.name(), PlaybackSessionErrors.trackSwitchFailedMessage(track)))
                 .orElse(null))
         .build();
   }
@@ -119,12 +118,11 @@ public class PlaybackSessionDtos {
 
     return streamSession
         .audioSelection()
-        .map(
-            selection ->
-                new PlaybackSessionDto.AudioSelection(
-                    selection.position(),
-                    selection.chosenByViewer(),
-                    selection.renditionName().orElse(null)));
+        .map(selection ->
+            new PlaybackSessionDto.AudioSelection(
+                selection.position(),
+                selection.chosenByViewer(),
+                selection.renditionName().orElse(null)));
   }
 
   private static PlaybackSessionDto.ImageSubtitleTrack imageSubtitleTrack(
@@ -214,13 +212,12 @@ public class PlaybackSessionDtos {
   private static List<StreamSessionDto.PgsTrack> pgsTracks(
       StreamSessionDetails session, StreamUrls urls) {
     return session.pgsDocuments().stream()
-        .map(
-            document ->
-                new StreamSessionDto.PgsTrack(
-                    document.position(),
-                    new StreamSessionDto.OriginalDocument(
-                        OriginalDocumentFormat.PGS.name(),
-                        originalDocumentUrl(urls, document.trackNumber()))))
+        .map(document ->
+            new StreamSessionDto.PgsTrack(
+                document.position(),
+                new StreamSessionDto.OriginalDocument(
+                    OriginalDocumentFormat.PGS.name(),
+                    originalDocumentUrl(urls, document.trackNumber()))))
         .toList();
   }
 
@@ -230,13 +227,12 @@ public class PlaybackSessionDtos {
 
   private static List<StreamSessionDto.Font> fonts(StreamSessionDetails session, StreamUrls urls) {
     return session.fonts().stream()
-        .map(
-            font ->
-                StreamSessionDto.Font.builder()
-                    .fileName(font.fileName().orElse(null))
-                    .mediaType(font.mediaType().orElse(null))
-                    .url(urls.of("fonts/" + font.streamIndex()))
-                    .build())
+        .map(font ->
+            StreamSessionDto.Font.builder()
+                .fileName(font.fileName().orElse(null))
+                .mediaType(font.mediaType().orElse(null))
+                .url(urls.of("fonts/" + font.streamIndex()))
+                .build())
         .toList();
   }
 
@@ -244,14 +240,13 @@ public class PlaybackSessionDtos {
   private static List<StreamSessionDto.ReplacementAudioTrack> replacementAudioTracks(
       StreamSessionDetails.Hls hls) {
     return hls.replacementAudioTracks().stream()
-        .map(
-            track ->
-                StreamSessionDto.ReplacementAudioTrack.builder()
-                    .position(track.position())
-                    .name(track.name())
-                    .language(track.languageTag().orElse(null))
-                    .mediaEndSeconds(track.mediaEnd().toNanos() / NANOSECONDS_PER_SECOND)
-                    .build())
+        .map(track ->
+            StreamSessionDto.ReplacementAudioTrack.builder()
+                .position(track.position())
+                .name(track.name())
+                .language(track.languageTag().orElse(null))
+                .mediaEndSeconds(track.mediaEnd().toNanos() / NANOSECONDS_PER_SECOND)
+                .build())
         .toList();
   }
 
@@ -266,13 +261,12 @@ public class PlaybackSessionDtos {
       StreamSessionDetails.DirectPlay directPlay) {
     var inStreamOrder = directPlay.audioTracks();
     return IntStream.range(0, inStreamOrder.size())
-        .mapToObj(
-            position ->
-                StreamSessionDto.AudioTrack.builder()
-                    .position(position)
-                    .language(inStreamOrder.get(position).language().orElse(null))
-                    .title(inStreamOrder.get(position).title().orElse(null))
-                    .build())
+        .mapToObj(position ->
+            StreamSessionDto.AudioTrack.builder()
+                .position(position)
+                .language(inStreamOrder.get(position).language().orElse(null))
+                .title(inStreamOrder.get(position).title().orElse(null))
+                .build())
         .toList();
   }
 

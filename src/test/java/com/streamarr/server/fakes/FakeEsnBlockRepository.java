@@ -34,11 +34,10 @@ public class FakeEsnBlockRepository extends FakeJpaRepository<EsnBlock>
   public <S extends EsnBlock> S save(S entity) {
     var duplicateScope =
         database.values().stream()
-            .anyMatch(
-                block ->
-                    !Objects.equals(block.getId(), entity.getId())
-                        && block.getEsn().equals(entity.getEsn())
-                        && Objects.equals(block.getHouseholdId(), entity.getHouseholdId()));
+            .anyMatch(block ->
+                !Objects.equals(block.getId(), entity.getId())
+                    && block.getEsn().equals(entity.getEsn())
+                    && Objects.equals(block.getHouseholdId(), entity.getHouseholdId()));
     if (duplicateScope) {
       var constraint = "uq_esn_block_scope";
       var message = "duplicate key value violates unique constraint \"%s\"".formatted(constraint);

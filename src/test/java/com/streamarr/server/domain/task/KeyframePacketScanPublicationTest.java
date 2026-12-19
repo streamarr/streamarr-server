@@ -45,10 +45,9 @@ class KeyframePacketScanPublicationTest {
   @DisplayName("Should reject a publication when its media file is missing")
   void shouldRejectAPublicationWhenItsMediaFileIsMissing() {
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                new KeyframePacketScanPublication(
-                    null, SNAPSHOT, 3, UNAVAILABLE, List.of(), Optional.empty()))
+        .isThrownBy(() ->
+            new KeyframePacketScanPublication(
+                null, SNAPSHOT, 3, UNAVAILABLE, List.of(), Optional.empty()))
         .withMessageContaining("mediaFileId");
   }
 
@@ -58,10 +57,9 @@ class KeyframePacketScanPublicationTest {
     var mediaFileId = UUID.randomUUID();
 
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                new KeyframePacketScanPublication(
-                    mediaFileId, null, 3, UNAVAILABLE, List.of(), Optional.empty()))
+        .isThrownBy(() ->
+            new KeyframePacketScanPublication(
+                mediaFileId, null, 3, UNAVAILABLE, List.of(), Optional.empty()))
         .withMessageContaining("snapshot");
   }
 
@@ -71,10 +69,9 @@ class KeyframePacketScanPublicationTest {
     var mediaFileId = UUID.randomUUID();
 
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                new KeyframePacketScanPublication(
-                    mediaFileId, SNAPSHOT, 3, null, List.of(), Optional.empty()))
+        .isThrownBy(() ->
+            new KeyframePacketScanPublication(
+                mediaFileId, SNAPSHOT, 3, null, List.of(), Optional.empty()))
         .withMessageContaining("keyframes");
   }
 
@@ -84,10 +81,9 @@ class KeyframePacketScanPublicationTest {
     var mediaFileId = UUID.randomUUID();
 
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                new KeyframePacketScanPublication(
-                    mediaFileId, SNAPSHOT, 3, UNAVAILABLE, null, Optional.empty()))
+        .isThrownBy(() ->
+            new KeyframePacketScanPublication(
+                mediaFileId, SNAPSHOT, 3, UNAVAILABLE, null, Optional.empty()))
         .withMessageContaining("streamEnds");
   }
 
@@ -97,10 +93,9 @@ class KeyframePacketScanPublicationTest {
     var mediaFileId = UUID.randomUUID();
 
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                new KeyframePacketScanPublication(
-                    mediaFileId, SNAPSHOT, 3, UNAVAILABLE, List.of(), null))
+        .isThrownBy(() ->
+            new KeyframePacketScanPublication(
+                mediaFileId, SNAPSHOT, 3, UNAVAILABLE, List.of(), null))
         .withMessageContaining("streamMeasurements");
   }
 

@@ -48,11 +48,10 @@ public final class StoredLibraryOperations {
             .endedAt(Instant.now())
             .build();
     var ended = new AtomicReference<Optional<LibraryOperationConclusion>>();
-    SystemWork.runAsSystemActor(
-        () ->
-            ended.set(
-                new TransactionTemplate(transactionManager)
-                    .execute(_ -> libraryOperations.tryEndLibraryOperation(end))));
+    SystemWork.runAsSystemActor(() ->
+        ended.set(
+            new TransactionTemplate(transactionManager)
+                .execute(_ -> libraryOperations.tryEndLibraryOperation(end))));
     return ended.get();
   }
 

@@ -28,11 +28,10 @@ class LibraryQueryServiceTest {
                 .build());
 
     assertThat(service.findLatestCommitted(library.getId()))
-        .hasValueSatisfying(
-            found -> {
-              assertThat(found.getId()).isEqualTo(library.getId());
-              assertThat(found.getStatus()).isEqualTo(LibraryStatus.SCANNING);
-            });
+        .hasValueSatisfying(found -> {
+          assertThat(found.getId()).isEqualTo(library.getId());
+          assertThat(found.getStatus()).isEqualTo(LibraryStatus.SCANNING);
+        });
   }
 
   @Test

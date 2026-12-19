@@ -143,7 +143,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         }]
         audio: [{codec: AAC, maxChannels: 2, hls: true, directPlayContainers: [MATROSKA, MP4, MOV]}]
         selectsAudioTrackInDirectPlay: false
-      }""";
+      }\
+      """;
 
   @LocalServerPort private int port;
 
@@ -315,11 +316,10 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
       // One request checks live authority while the others wait for its start.
       await()
           .atMost(ANSWER_TIMEOUT)
-          .untilAsserted(
-              () -> {
-                assertThat(heldRequestCount()).isEqualTo(heldBefore + 2);
-                assertThat(waitersBehind(jdbcTemplate, backendPid(lock), "%")).isEqualTo(1);
-              });
+          .untilAsserted(() -> {
+            assertThat(heldRequestCount()).isEqualTo(heldBefore + 2);
+            assertThat(waitersBehind(jdbcTemplate, backendPid(lock), "%")).isEqualTo(1);
+          });
       lock.rollback();
     }
 
@@ -666,7 +666,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
                   ... on ReadyPlaybackFormatAttempt { streamSession { id streamUrl } }
                 }
               }
-            }"""
+            }\
+            """
                 .formatted(playing.playbackSessionId()));
     var session = "$.data.playbackSession";
     var streamSession = session + ".currentFormatAttempt.streamSession";
@@ -832,7 +833,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
                 }
                 userErrors { __typename }
               }
-            }"""
+            }\
+            """
                 .formatted(playbackSessionId, mediaFile.getId(), quality, CAPABILITIES));
     assertThat(answer.read("$.data.createPlaybackSession.userErrors", List.class)).isEmpty();
     var session = "$.data.createPlaybackSession.playbackSession";
@@ -864,7 +866,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
           reportPlaybackFormatFailure(input: {
             playbackSessionId: "%s", streamSessionId: "%s", reason: UNSUPPORTED_FORMAT
           }) { userErrors { __typename } }
-        }"""
+        }\
+        """
             .formatted(playing.playbackSessionId(), playing.streamSessionId()));
   }
 
@@ -873,7 +876,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
             """
             query {
               playbackSession(id: "%s") { currentFormatAttempt { __typename } }
-            }"""
+            }\
+            """
                 .formatted(playing.playbackSessionId()))
         .read("$.data.playbackSession.currentFormatAttempt['__typename']");
   }
@@ -884,7 +888,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
             """
             mutation {
               destroyPlaybackSession(input: {playbackSessionId: "%s"}) { userErrors { __typename } }
-            }"""
+            }\
+            """
                 .formatted(playing.playbackSessionId()));
     assertThat(answer.read("$.data.destroyPlaybackSession.userErrors", List.class)).isEmpty();
     assertThat(playbackSessionService.holds(playing.playbackSessionId())).isFalse();

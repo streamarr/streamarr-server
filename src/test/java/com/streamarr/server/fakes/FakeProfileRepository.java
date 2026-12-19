@@ -50,12 +50,11 @@ public class FakeProfileRepository extends FakeJpaRepository<Profile> implements
   @Override
   public Optional<ProfilePolicySnapshot> lockPolicyById(UUID profileId) {
     return findById(profileId)
-        .map(
-            profile ->
-                new ProfilePolicySnapshot(
-                    profile.getKind(),
-                    profile.getMaximumAllowedRatingAge(),
-                    linkedAccountsByProfile.get(profileId)));
+        .map(profile ->
+            new ProfilePolicySnapshot(
+                profile.getKind(),
+                profile.getMaximumAllowedRatingAge(),
+                linkedAccountsByProfile.get(profileId)));
   }
 
   @Override
@@ -92,11 +91,10 @@ public class FakeProfileRepository extends FakeJpaRepository<Profile> implements
   @Override
   public boolean tryApplyPolicy(UUID profileId, ProfilePolicyTarget target) {
     var profile = findById(profileId);
-    profile.ifPresent(
-        current -> {
-          current.setKind(target.kind());
-          current.setMaximumAllowedRatingAge(target.maximumAllowedRatingAge());
-        });
+    profile.ifPresent(current -> {
+      current.setKind(target.kind());
+      current.setMaximumAllowedRatingAge(target.maximumAllowedRatingAge());
+    });
     return profile.isPresent();
   }
 
@@ -173,13 +171,12 @@ public class FakeProfileRepository extends FakeJpaRepository<Profile> implements
   public List<Row<Profile>> rowsAvailableInHousehold(UUID householdId, Seek seek) {
     return InMemoryKeyset.rowsBeyond(
         findAvailableInHousehold(householdId).stream()
-            .map(
-                profile ->
-                    new Row<>(
-                        profile,
-                        new Position(
-                            new SortValue.OfText(profile.getName().toLowerCase(Locale.ROOT)),
-                            profile.getId())))
+            .map(profile ->
+                new Row<>(
+                    profile,
+                    new Position(
+                        new SortValue.OfText(profile.getName().toLowerCase(Locale.ROOT)),
+                        profile.getId())))
             .toList(),
         seek);
   }

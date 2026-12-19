@@ -110,10 +110,9 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
         .from(USER_ACCOUNT)
         .where(USER_ACCOUNT.ID.eq(accountId))
         .forShare()
-        .fetchOptional(
-            row ->
-                new AccountShareFacts(
-                    row.value1(), HouseholdRole.valueOf(row.value2().name()), row.value3()));
+        .fetchOptional(row ->
+            new AccountShareFacts(
+                row.value1(), HouseholdRole.valueOf(row.value2().name()), row.value3()));
   }
 
   @Override

@@ -60,14 +60,13 @@ class TranscodingHealthGroupTest {
   @DisplayName("Should include the transcode executor alone when the transcoding group loads")
   void shouldIncludeTheTranscodeExecutorAloneWhenTheTranscodingGroupLoads() {
     withWorkerEncoding(Set.of("h264", "av1"))
-        .run(
-            context -> {
-              var group = context.getBean(HealthEndpointGroups.class).get("transcoding");
+        .run(context -> {
+          var group = context.getBean(HealthEndpointGroups.class).get("transcoding");
 
-              assertThat(group).isNotNull();
-              assertThat(group.isMember("transcodeExecutor")).isTrue();
-              assertThat(group.isMember("tmdb")).isFalse();
-            });
+          assertThat(group).isNotNull();
+          assertThat(group.isMember("transcodeExecutor")).isTrue();
+          assertThat(group.isMember("tmdb")).isFalse();
+        });
   }
 
   @ParameterizedTest(name = "{0}")
@@ -81,14 +80,12 @@ class TranscodingHealthGroupTest {
             TRANSCODE_EXECUTOR_BEAN,
             TranscodeExecutorHealthIndicator.class,
             () -> new TranscodeExecutorHealthIndicator(state.executor()))
-        .run(
-            context -> {
-              var response = transcodingGroup(context);
+        .run(context -> {
+          var response = transcodingGroup(context);
 
-              assertThat(response.getStatus()).isEqualTo(state.expectedHttpStatus());
-              assertThat(body(response).path("status").asString())
-                  .isEqualTo(state.expectedStatus());
-            });
+          assertThat(response.getStatus()).isEqualTo(state.expectedHttpStatus());
+          assertThat(body(response).path("status").asString()).isEqualTo(state.expectedStatus());
+        });
   }
 
   private static Stream<ExecutorState> executorStates() {
@@ -159,26 +156,22 @@ class TranscodingHealthGroupTest {
   void
       shouldShowTheStatusAloneWithoutTheWorkerOrItsCodecFamilyWhenAConnectedWorkerLacksAnEncoder() {
     withWorkerEncoding(Set.of("h264"))
-        .run(
-            context -> {
-              var body = body(transcodingGroup(context));
+        .run(context -> {
+          var body = body(transcodingGroup(context));
 
-              assertThat(body.has("components")).isFalse();
-              assertThat(body.has("details")).isFalse();
-              assertThat(body.toString())
-                  .doesNotContain(WORKER_ID.toString())
-                  .doesNotContain("av1");
-            });
+          assertThat(body.has("components")).isFalse();
+          assertThat(body.has("details")).isFalse();
+          assertThat(body.toString()).doesNotContain(WORKER_ID.toString()).doesNotContain("av1");
+        });
   }
 
   @Test
   @DisplayName("Should keep aggregate health up when a connected worker lacks an encoder")
   void shouldKeepAggregateHealthUpWhenAConnectedWorkerLacksAnEncoder() {
     withWorkerEncoding(Set.of("h264"))
-        .run(
-            context ->
-                assertThat(context.getBean(HealthEndpoint.class).health().getStatus())
-                    .isEqualTo(Status.UP));
+        .run(context ->
+            assertThat(context.getBean(HealthEndpoint.class).health().getStatus())
+                .isEqualTo(Status.UP));
   }
 
   private static WebApplicationContextRunner withWorkerEncoding(Set<String> codecFamilies) {

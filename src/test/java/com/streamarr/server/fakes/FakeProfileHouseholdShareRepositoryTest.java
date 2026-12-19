@@ -72,12 +72,11 @@ class FakeProfileHouseholdShareRepositoryTest {
         profileId, offererAccountId, "offerer left", now);
 
     assertThat(expiredOffer)
-        .satisfies(
-            offer -> {
-              assertThat(offer.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
-              assertThat(offer.getDecidedAt()).isEqualTo(now);
-              assertThat(offer.getLastModifiedOn()).isEqualTo(now);
-              assertThat(offer.getInvalidationReason()).isEmpty();
-            });
+        .satisfies(offer -> {
+          assertThat(offer.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
+          assertThat(offer.getDecidedAt()).isEqualTo(now);
+          assertThat(offer.getLastModifiedOn()).isEqualTo(now);
+          assertThat(offer.getInvalidationReason()).isEmpty();
+        });
   }
 }

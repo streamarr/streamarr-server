@@ -41,10 +41,9 @@ class LiveListContractIT extends AbstractIntegrationTest {
     var scenarios = new ObjectMapper().readTree(CONTRACT.toFile()).path("library");
     return scenarios
         .valueStream()
-        .flatMap(
-            scenario ->
-                Stream.of(
-                    scenario.path("initial"), scenario.path("recovered"), withFollowUp(scenario)));
+        .flatMap(scenario ->
+            Stream.of(
+                scenario.path("initial"), scenario.path("recovered"), withFollowUp(scenario)));
   }
 
   @ParameterizedTest
@@ -63,18 +62,17 @@ class LiveListContractIT extends AbstractIntegrationTest {
 
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var fixtureIdByMovieId = new HashMap<String, String>();
-    entries.forEach(
-        entry -> {
-          var title = entry.path("title").asString();
-          var movie =
-              movies.saveAndFlush(
-                  Movie.builder()
-                      .title(title)
-                      .titleSort(TitleSortUtil.computeTitleSort(title))
-                      .library(library)
-                      .build());
-          fixtureIdByMovieId.put(movie.getId().toString(), entry.path("id").asString());
-        });
+    entries.forEach(entry -> {
+      var title = entry.path("title").asString();
+      var movie =
+          movies.saveAndFlush(
+              Movie.builder()
+                  .title(title)
+                  .titleSort(TitleSortUtil.computeTitleSort(title))
+                  .library(library)
+                  .build());
+      fixtureIdByMovieId.put(movie.getId().toString(), entry.path("id").asString());
+    });
 
     var identity = auth.createIdentity();
     try (var http =

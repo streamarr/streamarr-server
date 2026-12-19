@@ -180,10 +180,9 @@ class WorkerSessionGrpcServiceTest {
         List.of(probe(sourceNamespaceId), probe(sourceNamespaceId), probe(sourceNamespaceId));
     try {
       assertThat(probes)
-          .allSatisfy(
-              probe ->
-                  assertThat(sessions.dispatchProbe(probe))
-                      .isInstanceOf(ProbeDispatch.Dispatched.class));
+          .allSatisfy(probe ->
+              assertThat(sessions.dispatchProbe(probe))
+                  .isInstanceOf(ProbeDispatch.Dispatched.class));
       assertThat(responses)
           .filteredOn(EstablishWorkerSessionResponse::hasStartProbe)
           .extracting(response -> response.getStartProbe().getRequest())
@@ -494,17 +493,15 @@ class WorkerSessionGrpcServiceTest {
     var listener =
         InProcessListener.serving(
             InProcessListener.defaultSessions()
-                .eventPublisher(
-                    event -> {
-                      if (event instanceof JobAttemptCompletedEvent completion) {
-                        completions.add(completion);
-                        runningAtCompletion.add(
-                            sessionsHolder
-                                .get()
-                                .isRunning(
-                                    completion.streamSessionId(), completion.variantLabel()));
-                      }
-                    }));
+                .eventPublisher(event -> {
+                  if (event instanceof JobAttemptCompletedEvent completion) {
+                    completions.add(completion);
+                    runningAtCompletion.add(
+                        sessionsHolder
+                            .get()
+                            .isRunning(completion.streamSessionId(), completion.variantLabel()));
+                  }
+                }));
     var sessions = listener.sessions();
     sessionsHolder.set(sessions);
     var service = listener.service();
@@ -553,22 +550,21 @@ class WorkerSessionGrpcServiceTest {
     var listener =
         InProcessListener.serving(
             InProcessListener.defaultSessions()
-                .eventPublisher(
-                    event -> {
-                      if (event instanceof JobAttemptCompletedEvent completion) {
+                .eventPublisher(event -> {
+                  if (event instanceof JobAttemptCompletedEvent completion) {
+                    sessionsHolder
+                        .get()
+                        .stopVariant(
+                            completion.streamSessionId(),
+                            completion.variantLabel(),
+                            completion.jobAttemptId());
+                    heldAfterTheSeek.set(
                         sessionsHolder
                             .get()
-                            .stopVariant(
-                                completion.streamSessionId(),
-                                completion.variantLabel(),
-                                completion.jobAttemptId());
-                        heldAfterTheSeek.set(
-                            sessionsHolder
-                                .get()
-                                .heldSegmentRequests()
-                                .nextAudioRenditionWake(completion.streamSessionId(), 2));
-                      }
-                    }));
+                            .heldSegmentRequests()
+                            .nextAudioRenditionWake(completion.streamSessionId(), 2));
+                  }
+                }));
     var sessions = listener.sessions();
     sessionsHolder.set(sessions);
     var service = listener.service();
@@ -1755,12 +1751,11 @@ class WorkerSessionGrpcServiceTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var publication =
-          executor.submit(
-              () -> {
-                upload.onNext(metadata);
-                upload.onNext(UploadSegmentRequest.newBuilder().setData(segmentData).build());
-                upload.onCompleted();
-              });
+          executor.submit(() -> {
+            upload.onNext(metadata);
+            upload.onNext(UploadSegmentRequest.newBuilder().setData(segmentData).build());
+            upload.onCompleted();
+          });
       try {
         assertThat(segmentStore.awaitPreparation(Duration.ofSeconds(5))).isTrue();
         reportingWorker.disconnect();
@@ -2061,13 +2056,12 @@ class WorkerSessionGrpcServiceTest {
         .containsExactly(
             new MediaSegmentStoredEvent(streamSessionId, "720p/segment0.m4s"),
             new MediaSegmentStoredEvent(streamSessionId, "720p/segment1.m4s"))
-        .allSatisfy(
-            announced ->
-                assertThat(
-                        segmentStore.segmentExists(
-                            announced.streamSessionId(), announced.storedSegmentName()))
-                    .as("the segment store keeps %s", announced.storedSegmentName())
-                    .isTrue());
+        .allSatisfy(announced ->
+            assertThat(
+                    segmentStore.segmentExists(
+                        announced.streamSessionId(), announced.storedSegmentName()))
+                .as("the segment store keeps %s", announced.storedSegmentName())
+                .isTrue());
   }
 
   @Test

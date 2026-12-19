@@ -78,13 +78,12 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
         var targetLock = lockRow(rowOf("profile", target.profile().getId()));
         var observer = dataSource.getConnection()) {
       var reset =
-          executor.submit(
-              () ->
-                  profileAdministrationService.administrativelyResetProfilePin(
-                      authenticatedIdentity(actor),
-                      target.profile().getId(),
-                      "4242",
-                      "account recovery"));
+          executor.submit(() ->
+              profileAdministrationService.administrativelyResetProfilePin(
+                  authenticatedIdentity(actor),
+                  target.profile().getId(),
+                  "4242",
+                  "account recovery"));
       awaitBlockedBackendPid(observer, targetLock.backendPid(), null);
 
       revokeServerAdmin(actor);
@@ -118,23 +117,21 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
                     .kind(ProfileKind.KID)
                     .build()));
     var share =
-        transactionTemplate.execute(
-            _ ->
-                shareRepository.saveAndFlush(
-                    ProfileHouseholdShare.builder()
-                        .profileId(profile.getId())
-                        .householdId(supervisor.household().getId())
-                        .status(ProfileShareStatus.ACTIVE)
-                        .build()));
+        transactionTemplate.execute(_ ->
+            shareRepository.saveAndFlush(
+                ProfileHouseholdShare.builder()
+                    .profileId(profile.getId())
+                    .householdId(supervisor.household().getId())
+                    .status(ProfileShareStatus.ACTIVE)
+                    .build()));
 
     var rename =
         commitBeforeRevocation(
             RevocationRace.builder()
                 .committingHouseholdId(owner.household().getId())
-                .authorizedOperation(
-                    () ->
-                        profileAdministrationService.renameProfile(
-                            authenticatedIdentity(supervisor), profile.getId(), "Renamed Kid"))
+                .authorizedOperation(() ->
+                    profileAdministrationService.renameProfile(
+                        authenticatedIdentity(supervisor), profile.getId(), "Renamed Kid"))
                 .revocation(() -> revokeSupervision(share.getId()))
                 .revocationStatement("%delete%profile_household_share%")
                 .build());
@@ -158,13 +155,12 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
                     .householdId(manager.household().getId())
                     .name("Managed Profile")
                     .build()));
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            profileManagerRepository.saveAndFlush(
-                ProfileManager.builder()
-                    .accountId(homeAnchor.getId())
-                    .profileId(profile.getId())
-                    .build()));
+    transactionTemplate.executeWithoutResult(_ ->
+        profileManagerRepository.saveAndFlush(
+            ProfileManager.builder()
+                .accountId(homeAnchor.getId())
+                .profileId(profile.getId())
+                .build()));
     var relationship =
         profileManagerRepository.findByProfileId(profile.getId()).stream()
             .filter(candidate -> candidate.getAccountId().equals(manager.account().getId()))
@@ -175,10 +171,9 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
         commitBeforeRevocation(
             RevocationRace.builder()
                 .committingHouseholdId(manager.household().getId())
-                .authorizedOperation(
-                    () ->
-                        profileAdministrationService.renameProfile(
-                            authenticatedIdentity(manager), profile.getId(), "Still Managed"))
+                .authorizedOperation(() ->
+                    profileAdministrationService.renameProfile(
+                        authenticatedIdentity(manager), profile.getId(), "Still Managed"))
                 .revocation(() -> revokeManagement(relationship.getId()))
                 .revocationStatement("%delete%profile_manager%")
                 .build());
@@ -194,25 +189,23 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
   void shouldFinishAuthorizedCreationBeforeHouseholdAdminAuthorityIsRevoked() throws Exception {
     var actor = identity(authTestSupport.createIdentity());
     var remainingAdmin = createEligibleAccountIn(actor.household().getId());
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var account = userAccountRepository.findById(remainingAdmin.getId()).orElseThrow();
-          account.setHouseholdRole(HouseholdRole.ADMIN);
-          userAccountRepository.saveAndFlush(account);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var account = userAccountRepository.findById(remainingAdmin.getId()).orElseThrow();
+      account.setHouseholdRole(HouseholdRole.ADMIN);
+      userAccountRepository.saveAndFlush(account);
+    });
 
     var creation =
         commitBeforeRevocation(
             RevocationRace.builder()
                 .committingHouseholdId(actor.household().getId())
-                .authorizedOperation(
-                    () ->
-                        profileAdministrationService.createProfile(
-                            authenticatedIdentity(actor),
-                            ProfileAdministrationService.CreateProfileCommand.builder()
-                                .householdId(actor.household().getId())
-                                .name("Concurrent Profile")
-                                .build()))
+                .authorizedOperation(() ->
+                    profileAdministrationService.createProfile(
+                        authenticatedIdentity(actor),
+                        ProfileAdministrationService.CreateProfileCommand.builder()
+                            .householdId(actor.household().getId())
+                            .name("Concurrent Profile")
+                            .build()))
                 .revocation(() -> demoteHouseholdAdmin(actor))
                 .revocationStatement("%update%user_account%")
                 .build());
@@ -228,31 +221,30 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
   }
 
   private UserAccount createEligibleAccountIn(UUID householdId) {
-    return transactionTemplate.execute(
-        _ -> {
-          var personal =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(householdId)
-                      .name("Home Anchor")
-                      .build());
-          var account =
-              userAccountRepository.saveAndFlush(
-                  AccountFixture.defaultAccountBuilder()
-                      .householdId(householdId)
-                      .householdRole(HouseholdRole.MEMBER)
-                      .personalProfileId(personal.getId())
-                      .passwordHash("test-only-hash")
-                      .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(personal.getId())
+    return transactionTemplate.execute(_ -> {
+      var personal =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
                   .householdId(householdId)
-                  .status(ProfileShareStatus.ACTIVE)
-                  .structural(true)
+                  .name("Home Anchor")
                   .build());
-          return account;
-        });
+      var account =
+          userAccountRepository.saveAndFlush(
+              AccountFixture.defaultAccountBuilder()
+                  .householdId(householdId)
+                  .householdRole(HouseholdRole.MEMBER)
+                  .personalProfileId(personal.getId())
+                  .passwordHash("test-only-hash")
+                  .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(personal.getId())
+              .householdId(householdId)
+              .status(ProfileShareStatus.ACTIVE)
+              .structural(true)
+              .build());
+      return account;
+    });
   }
 
   // A Profile write's commit locks its Household's guard, so holding the guard parks the authorized
@@ -266,11 +258,10 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
       var revocation = executor.submit(race.revocation());
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(waitersBehind(jdbcTemplate, operationPid, race.revocationStatement()))
-                      .as("the revocation waits for the authorized operation")
-                      .isOne());
+          .untilAsserted(() ->
+              assertThat(waitersBehind(jdbcTemplate, operationPid, race.revocationStatement()))
+                  .as("the revocation waits for the authorized operation")
+                  .isOne());
 
       guard.release();
       var outcome = operation.get(10, TimeUnit.SECONDS);
@@ -293,37 +284,33 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
   }
 
   private void revokeSupervision(UUID shareId) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          shareRepository.deleteById(shareId);
-          shareRepository.flush();
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      shareRepository.deleteById(shareId);
+      shareRepository.flush();
+    });
   }
 
   private void revokeManagement(UUID relationshipId) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          profileManagerRepository.deleteById(relationshipId);
-          profileManagerRepository.flush();
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      profileManagerRepository.deleteById(relationshipId);
+      profileManagerRepository.flush();
+    });
   }
 
   // Only the role changes, so the UPDATE does not conflict with the KEY SHARE lock that the
   // creation's manager foreign key holds on the Account, and waits only on the authorization lock.
   private void demoteHouseholdAdmin(AuthTestSupport.TestIdentity actor) {
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            assertThat(userAccountRepository.tryDemoteToHouseholdMember(actor.account().getId()))
-                .isTrue());
+    transactionTemplate.executeWithoutResult(_ ->
+        assertThat(userAccountRepository.tryDemoteToHouseholdMember(actor.account().getId()))
+            .isTrue());
   }
 
   private void revokeServerAdmin(AuthTestSupport.TestIdentity actor) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var account = userAccountRepository.findById(actor.account().getId()).orElseThrow();
-          account.setServerAdmin(false);
-          userAccountRepository.saveAndFlush(account);
-        });
+    transactionTemplate.executeWithoutResult(_ -> {
+      var account = userAccountRepository.findById(actor.account().getId()).orElseThrow();
+      account.setServerAdmin(false);
+      userAccountRepository.saveAndFlush(account);
+    });
   }
 
   private AuthTestSupport.TestIdentity identity(AuthTestSupport.TestIdentity identity) {

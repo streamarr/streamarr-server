@@ -70,9 +70,9 @@ record ProbeUpgradeFixture(Path root, List<UpgradeFile> files) implements AutoCl
     try (var insert =
         connection.prepareStatement(
             """
-        INSERT INTO library (id, filepath_uri, name, status, backend, type)
-        VALUES (?, ?, 'Upgrade library', 'HEALTHY', 'LOCAL', 'MOVIE')
-        """)) {
+            INSERT INTO library (id, filepath_uri, name, status, backend, type)
+            VALUES (?, ?, 'Upgrade library', 'HEALTHY', 'LOCAL', 'MOVIE')
+            """)) {
       insert.setObject(1, libraryId);
       insert.setString(2, FilepathCodec.encode(file.source().getParent()));
       insert.executeUpdate();
@@ -84,9 +84,9 @@ record ProbeUpgradeFixture(Path root, List<UpgradeFile> files) implements AutoCl
     try (var insert =
         connection.prepareStatement(
             """
-        INSERT INTO media_file (id, library_id, filepath_uri, filename, size, status)
-        VALUES (?, ?, ?, ?, ?, 'MATCHED')
-        """)) {
+            INSERT INTO media_file (id, library_id, filepath_uri, filename, size, status)
+            VALUES (?, ?, ?, ?, ?, 'MATCHED')
+            """)) {
       insert.setObject(1, file.mediaFileId());
       insert.setObject(2, libraryId);
       insert.setString(3, FilepathCodec.encode(file.source()));

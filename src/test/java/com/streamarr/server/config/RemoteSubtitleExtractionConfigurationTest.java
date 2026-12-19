@@ -55,23 +55,22 @@ class RemoteSubtitleExtractionConfigurationTest {
             "streaming.worker-session.port=0",
             "streaming.remote.source-namespace-id=" + SOURCE_NAMESPACE_ID,
             "streaming.remote.source-root=" + sourceRoot)
-        .run(
-            context -> {
-              var port = context.getBean(WorkerSessionServer.class).port();
-              try (var _ =
-                  LoopbackProbeWorker.builder()
-                      .sessions(context.getBean(WorkerSessions.class))
-                      .port(port)
-                      .probeVersion(ProbeVersion.CURRENT)
-                      .subtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
-                      .subtitleExtractionCapacity(2)
-                      .build()) {
-                assertThat(
-                        context
-                            .getBean(SubtitleExtractionCapacitySource.class)
-                            .subtitleExtractionCapacity())
-                    .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(2).build());
-              }
-            });
+        .run(context -> {
+          var port = context.getBean(WorkerSessionServer.class).port();
+          try (var _ =
+              LoopbackProbeWorker.builder()
+                  .sessions(context.getBean(WorkerSessions.class))
+                  .port(port)
+                  .probeVersion(ProbeVersion.CURRENT)
+                  .subtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
+                  .subtitleExtractionCapacity(2)
+                  .build()) {
+            assertThat(
+                    context
+                        .getBean(SubtitleExtractionCapacitySource.class)
+                        .subtitleExtractionCapacity())
+                .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(2).build());
+          }
+        });
   }
 }

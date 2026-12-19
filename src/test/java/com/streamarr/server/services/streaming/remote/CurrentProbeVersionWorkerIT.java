@@ -191,10 +191,8 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
         .alias("the probes that earlier tests stopped waiting for have ended on the shared worker")
         .pollDelay(Duration.ZERO)
         .atMost(Duration.ofSeconds(10))
-        .until(
-            () ->
-                sessions.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT).runningProbes()
-                    == 0);
+        .until(() ->
+            sessions.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT).runningProbes() == 0);
     assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID))
         .as("the shared worker kept its session through the earlier tests")
         .isTrue();
@@ -617,18 +615,16 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     await()
         .alias("the job attempt publishes media segment %d".formatted(index))
         .atMost(Duration.ofSeconds(60))
-        .until(
-            () ->
-                segmentStore.segmentExists(sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME)
-                    && segmentStore.segmentExists(sessionId, SegmentNames.mediaSegmentName(index)));
+        .until(() ->
+            segmentStore.segmentExists(sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME)
+                && segmentStore.segmentExists(sessionId, SegmentNames.mediaSegmentName(index)));
   }
 
   private static int publishedSegmentCount(UUID sessionId) {
     return (int)
         IntStream.iterate(0, index -> index + 1)
-            .takeWhile(
-                index ->
-                    segmentStore.segmentExists(sessionId, SegmentNames.mediaSegmentName(index)))
+            .takeWhile(index ->
+                segmentStore.segmentExists(sessionId, SegmentNames.mediaSegmentName(index)))
             .count();
   }
 

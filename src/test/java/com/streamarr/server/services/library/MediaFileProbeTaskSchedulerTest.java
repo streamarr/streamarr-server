@@ -116,11 +116,10 @@ class MediaFileProbeTaskSchedulerTest {
 
     assertThat(requests.requestsAheadOfQueuedProbes())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.mediaFileId()).isEqualTo(mediaFile.getId());
-              assertThat(request.snapshot()).isEqualTo(new SourceFileSnapshot(5, MODIFIED_AT));
-            });
+        .satisfies(request -> {
+          assertThat(request.mediaFileId()).isEqualTo(mediaFile.getId());
+          assertThat(request.snapshot()).isEqualTo(new SourceFileSnapshot(5, MODIFIED_AT));
+        });
   }
 
   @ParameterizedTest
@@ -161,11 +160,10 @@ class MediaFileProbeTaskSchedulerTest {
 
     assertThat(requests.requests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.snapshot()).isEqualTo(new SourceFileSnapshot(5, MODIFIED_AT));
-              assertThat(request.probeVersion()).isEqualTo(ProbeVersion.CURRENT);
-            });
+        .satisfies(request -> {
+          assertThat(request.snapshot()).isEqualTo(new SourceFileSnapshot(5, MODIFIED_AT));
+          assertThat(request.probeVersion()).isEqualTo(ProbeVersion.CURRENT);
+        });
   }
 
   @Test

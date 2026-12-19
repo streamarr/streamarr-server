@@ -34,17 +34,16 @@ class RateLimitingInterceptorTest {
     }
 
     var completed = new AtomicInteger();
-    Thread.startVirtualThread(
-        () -> {
-          for (int i = 0; i < 10; i++) {
-            try {
-              interceptor.intercept(request, chain);
-            } catch (Exception e) {
-              throw new RuntimeException(e);
-            }
-            completed.incrementAndGet();
-          }
-        });
+    Thread.startVirtualThread(() -> {
+      for (int i = 0; i < 10; i++) {
+        try {
+          interceptor.intercept(request, chain);
+        } catch (Exception e) {
+          throw new RuntimeException(e);
+        }
+        completed.incrementAndGet();
+      }
+    });
 
     await()
         .atLeast(Duration.ofMillis(900))

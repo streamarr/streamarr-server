@@ -110,15 +110,14 @@ final class StreamSessionReplay {
     var directPlayProbe = sessionProbe;
     return sessionProbe
         .sourceContainer()
-        .map(
-            container ->
-                session
-                    .delivery(StreamDelivery.DIRECT_PLAY)
-                    .mediaProbe(directPlayProbe)
-                    .sourceContainer(container)
-                    .directPlayAudioTrackPosition(audioTrackPosition)
-                    .subtitles(subtitlesOf(decisions, stored.subtitles().apply(directPlayProbe)))
-                    .build());
+        .map(container ->
+            session
+                .delivery(StreamDelivery.DIRECT_PLAY)
+                .mediaProbe(directPlayProbe)
+                .sourceContainer(container)
+                .directPlayAudioTrackPosition(audioTrackPosition)
+                .subtitles(subtitlesOf(decisions, stored.subtitles().apply(directPlayProbe)))
+                .build());
   }
 
   private static Optional<StreamSession> hls(
@@ -188,12 +187,11 @@ final class StreamSessionReplay {
     var video = hls.video();
     var sessionAudio =
         hls.audio()
-            .map(
-                audio ->
-                    audioOf(
-                        audio.codec(),
-                        audio.decision(),
-                        streamOf(probe, hls.audioStreamIndex().orElseThrow())))
+            .map(audio ->
+                audioOf(
+                    audio.codec(),
+                    audio.decision(),
+                    streamOf(probe, hls.audioStreamIndex().orElseThrow())))
             .orElseGet(AudioDecision::none);
     return TranscodeDecision.builder()
         .transcodeMode(hls.transcodeMode())
@@ -225,24 +223,21 @@ final class StreamSessionReplay {
   private static SessionAudioDelivery audioDeliveryOf(SignedDecisions.Hls hls, MediaProbe probe) {
     var codec = hls.audio().map(SignedDecisions.SessionAudio::codec);
     return hls.audioRenditions()
-        .<SessionAudioDelivery>map(
-            renditions ->
-                SessionAudioDelivery.Renditions.builder()
-                    .defaultTrackStreamIndex(hls.audioStreamIndex().orElseThrow())
-                    .renditions(
-                        renditions.renditions().stream()
-                            .map(
-                                rendition ->
-                                    new AudioRendition(
-                                        rendition.streamIndex(),
-                                        audioOf(
-                                            codec.orElseThrow(),
-                                            rendition.audio(),
-                                            streamOf(probe, rendition.streamIndex()))))
-                            .toList())
-                    .replacementAudioTrackStreamIndexes(
-                        renditions.replacementAudioTrackStreamIndexes())
-                    .build())
+        .<SessionAudioDelivery>map(renditions ->
+            SessionAudioDelivery.Renditions.builder()
+                .defaultTrackStreamIndex(hls.audioStreamIndex().orElseThrow())
+                .renditions(
+                    renditions.renditions().stream()
+                        .map(rendition ->
+                            new AudioRendition(
+                                rendition.streamIndex(),
+                                audioOf(
+                                    codec.orElseThrow(),
+                                    rendition.audio(),
+                                    streamOf(probe, rendition.streamIndex()))))
+                        .toList())
+                .replacementAudioTrackStreamIndexes(renditions.replacementAudioTrackStreamIndexes())
+                .build())
         .orElseGet(SessionAudioDelivery.Multiplexed::new);
   }
 
@@ -299,12 +294,10 @@ final class StreamSessionReplay {
     var signed = hls.encoder().get();
     return offerOf(signed, decision, stored)
         .map(offer -> new VariantEncoder(offer, signed.preset()))
-        .map(
-            encoder ->
-                hls.ladder().stream()
-                    .collect(
-                        Collectors.toUnmodifiableMap(
-                            SignedDecisions.Variant::label, _ -> encoder)));
+        .map(encoder ->
+            hls.ladder().stream()
+                .collect(
+                    Collectors.toUnmodifiableMap(SignedDecisions.Variant::label, _ -> encoder)));
   }
 
   private static Optional<WorkerVerifiedEncoder> offerOf(

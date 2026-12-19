@@ -31,23 +31,21 @@ public final class BoundedTask<T> implements AutoCloseable {
     var result = new CompletableFuture<T>();
     var thread =
         Thread.ofVirtual()
-            .start(
-                () -> {
-                  try {
-                    result.complete(task.call());
-                  } catch (Throwable failure) {
-                    result.completeExceptionally(failure);
-                  }
-                });
+            .start(() -> {
+              try {
+                result.complete(task.call());
+              } catch (Throwable failure) {
+                result.completeExceptionally(failure);
+              }
+            });
     return new BoundedTask<>(thread, result);
   }
 
   public static BoundedTask<Void> start(Action action) {
-    return start(
-        () -> {
-          action.run();
-          return null;
-        });
+    return start(() -> {
+      action.run();
+      return null;
+    });
   }
 
   public static void runWithin(Duration bound, Action action) throws Exception {

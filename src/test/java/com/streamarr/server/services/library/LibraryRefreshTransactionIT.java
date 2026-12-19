@@ -105,15 +105,14 @@ class LibraryRefreshTransactionIT extends AbstractIntegrationTest {
         .isZero();
     assertThat(itemResults.findByItem(movie.getId(), ImageEntityType.MOVIE))
         .singleElement()
-        .satisfies(
-            result -> {
-              assertThat(result.step()).isEqualTo(ItemStep.METADATA);
-              assertThat(result.outcome())
-                  .isInstanceOfSatisfying(
-                      ItemOutcome.Failed.class,
-                      failed -> assertThat(failed.reason()).isEqualTo(ItemFailureReason.TEMPORARY));
-              assertThat(result.libraryOperationId()).contains(operation.id());
-            });
+        .satisfies(result -> {
+          assertThat(result.step()).isEqualTo(ItemStep.METADATA);
+          assertThat(result.outcome())
+              .isInstanceOfSatisfying(
+                  ItemOutcome.Failed.class,
+                  failed -> assertThat(failed.reason()).isEqualTo(ItemFailureReason.TEMPORARY));
+          assertThat(result.libraryOperationId()).contains(operation.id());
+        });
   }
 
   @Test
@@ -127,24 +126,21 @@ class LibraryRefreshTransactionIT extends AbstractIntegrationTest {
     var operation = LibraryOperationFixture.refreshBuilder(library.getId()).build();
     var failed = new AtomicBoolean();
 
-    refreshServiceWith(
-            result ->
-                result.itemType() == ImageEntityType.SERIES && failed.compareAndSet(false, true))
+    refreshServiceWith(result ->
+            result.itemType() == ImageEntityType.SERIES && failed.compareAndSet(false, true))
         .refreshLibrary(library, operation, neverReached());
 
     assertThat(seasonMetadataOutcomes(series, operation))
         .containsExactly(Map.entry(1, "SUCCEEDED"), Map.entry(2, "SUCCEEDED"));
     assertThat(seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), 3)).isEmpty();
     assertThat(metadataResultOf(series))
-        .hasValueSatisfying(
-            result -> {
-              assertThat(result.outcome())
-                  .isInstanceOfSatisfying(
-                      ItemOutcome.Failed.class,
-                      outcome ->
-                          assertThat(outcome.reason()).isEqualTo(ItemFailureReason.TEMPORARY));
-              assertThat(result.libraryOperationId()).contains(operation.id());
-            });
+        .hasValueSatisfying(result -> {
+          assertThat(result.outcome())
+              .isInstanceOfSatisfying(
+                  ItemOutcome.Failed.class,
+                  outcome -> assertThat(outcome.reason()).isEqualTo(ItemFailureReason.TEMPORARY));
+          assertThat(result.libraryOperationId()).contains(operation.id());
+        });
   }
 
   @Test

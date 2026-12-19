@@ -185,13 +185,12 @@ class MeshMediaHandlerIT {
       standaloneWorker.start();
       await()
           .atMost(10, TimeUnit.SECONDS)
-          .until(
-              () ->
-                  !standaloneWorkerRig
-                      .sessions
-                      .eligibleWorkers(
-                          MeshValidationServer.SOURCE_ID, streamCopyDecision(), Optional.empty())
-                      .isEmpty());
+          .until(() ->
+              !standaloneWorkerRig
+                  .sessions
+                  .eligibleWorkers(
+                      MeshValidationServer.SOURCE_ID, streamCopyDecision(), Optional.empty())
+                  .isEmpty());
     }
 
     @AfterAll

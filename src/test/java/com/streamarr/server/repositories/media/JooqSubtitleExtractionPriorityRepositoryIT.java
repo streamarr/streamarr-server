@@ -138,14 +138,13 @@ class JooqSubtitleExtractionPriorityRepositoryIT extends AbstractIntegrationTest
         .from(EXTRACTION_TABLE)
         .where(TASK_NAME.eq(SubtitleExtractionScheduledTasks.TASK_NAME))
         .and(TASK_INSTANCE.eq(mediaFileId.toString()))
-        .fetchSingle(
-            row ->
-                StoredExtraction.builder()
-                    .priority(row.value1())
-                    .executionTime(row.value2())
-                    .consecutiveFailures(row.value3())
-                    .version(row.value4())
-                    .data(HexFormat.of().formatHex(row.value5()))
-                    .build());
+        .fetchSingle(row ->
+            StoredExtraction.builder()
+                .priority(row.value1())
+                .executionTime(row.value2())
+                .consecutiveFailures(row.value3())
+                .version(row.value4())
+                .data(HexFormat.of().formatHex(row.value5()))
+                .build());
   }
 }

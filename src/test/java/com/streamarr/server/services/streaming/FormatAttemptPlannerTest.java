@@ -140,38 +140,34 @@ class FormatAttemptPlannerTest {
     return Stream.of(
         EntryPoint.builder()
             .name("the first format attempt")
-            .plan(
-                (id, _) ->
-                    FormatAttemptPlanner.planTheFirstFormatAttempt(id, VideoQuality.HIGH_720P))
+            .plan((id, _) ->
+                FormatAttemptPlanner.planTheFirstFormatAttempt(id, VideoQuality.HIGH_720P))
             .constraint(FROM_THE_HISTORY)
             .softwareContinuation(Optional.empty())
             .build(),
         EntryPoint.builder()
             .name("an encode after a failure")
-            .plan(
-                (id, _) ->
-                    FormatAttemptPlanner.planAnEncodeAfterAFailure(
-                        id, new NextFormatAttempt.Encode(HIGH_720P)))
+            .plan((id, _) ->
+                FormatAttemptPlanner.planAnEncodeAfterAFailure(
+                    id, new NextFormatAttempt.Encode(HIGH_720P)))
             .constraint(FROM_THE_HISTORY)
             .softwareContinuation(Optional.empty())
             .build(),
         EntryPoint.builder()
             .name("a copy or an encode after a failure")
-            .plan(
-                (id, _) ->
-                    FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(
-                        id, new NextFormatAttempt.CopyOrEncode(HIGH_720P, HIGH_720P)))
+            .plan((id, _) ->
+                FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(
+                    id, new NextFormatAttempt.CopyOrEncode(HIGH_720P, HIGH_720P)))
             .constraint(FROM_THE_HISTORY)
             .softwareContinuation(Optional.empty())
             .build(),
         EntryPoint.builder()
             .name("a copy without Dolby Vision or an encode after a failure")
-            .plan(
-                (id, _) ->
-                    FormatAttemptPlanner.planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
-                        id,
-                        new NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode(
-                            HIGH_720P, HIGH_720P)))
+            .plan((id, _) ->
+                FormatAttemptPlanner.planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
+                    id,
+                    new NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode(
+                        HIGH_720P, HIGH_720P)))
             .constraint(FROM_THE_HISTORY)
             .softwareContinuation(Optional.empty())
             .build(),
@@ -189,27 +185,23 @@ class FormatAttemptPlannerTest {
             .build(),
         EntryPoint.builder()
             .name("a software continuation")
-            .plan(
-                (id, state) ->
-                    FormatAttemptPlanner.planASoftwareContinuation(
-                        id, state, new FailedFormatAttempt.Encode("av1", SDR)))
+            .plan((id, state) ->
+                FormatAttemptPlanner.planASoftwareContinuation(
+                    id, state, new FailedFormatAttempt.Encode("av1", SDR)))
             .constraint(VideoFormatConstraint.ENCODE_ONLY)
             .softwareContinuation(Optional.of(new SoftwareContinuation("av1", SDR)))
             .build(),
         EntryPoint.builder()
             .name("a track switch after the encode")
-            .plan(
-                (id, state) ->
-                    FormatAttemptPlanner.planATrackSwitchAfterTheEncode(id, state, AN_AUDIO_TRACK))
+            .plan((id, state) ->
+                FormatAttemptPlanner.planATrackSwitchAfterTheEncode(id, state, AN_AUDIO_TRACK))
             .constraint(FROM_THE_HISTORY)
             .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
             .build(),
         EntryPoint.builder()
             .name("the return to the earlier track")
-            .plan(
-                (id, state) ->
-                    FormatAttemptPlanner.planTheReturnToTheEarlierTrack(
-                        id, state, A_SUBTITLE_TRACK))
+            .plan((id, state) ->
+                FormatAttemptPlanner.planTheReturnToTheEarlierTrack(id, state, A_SUBTITLE_TRACK))
             .constraint(FROM_THE_HISTORY)
             .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
             .build());

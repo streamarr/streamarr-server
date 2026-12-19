@@ -234,10 +234,9 @@ class SourceCommentLimitTest {
       return CommentLimit.longCommentsIn(
               Files.readString(project.resolve(source)), syntaxOf(source))
           .stream()
-          .map(
-              comment ->
-                  "%s:%d holds %d lines of text"
-                      .formatted(source, comment.line(), comment.textLines()));
+          .map(comment ->
+              "%s:%d holds %d lines of text"
+                  .formatted(source, comment.line(), comment.textLines()));
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

@@ -31,10 +31,9 @@ public class GenreService {
     var saved =
         genreRepository
             .findBySourceId(genre.getSourceId())
-            .orElseThrow(
-                () ->
-                    new IllegalStateException(
-                        "Genre not found after upsert for sourceId: " + genre.getSourceId()));
+            .orElseThrow(() ->
+                new IllegalStateException(
+                    "Genre not found after upsert for sourceId: " + genre.getSourceId()));
 
     renameBeforeNextInsert(saved, genre.getName());
     return saved;

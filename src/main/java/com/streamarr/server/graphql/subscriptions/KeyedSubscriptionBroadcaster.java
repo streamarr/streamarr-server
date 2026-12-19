@@ -53,14 +53,13 @@ public final class KeyedSubscriptionBroadcaster<K, T> {
    * cannot strand a registration. A missing scope completes without an initial value.
    */
   public Flux<T> register(@NonNull K key, @NonNull BooleanSupplier scopeExists) {
-    return delivery.register(
-        sink -> {
-          add(key, sink);
-          sink.onDispose(() -> remove(key, sink));
-          if (!scopeExists.getAsBoolean()) {
-            sink.complete();
-          }
-        });
+    return delivery.register(sink -> {
+      add(key, sink);
+      sink.onDispose(() -> remove(key, sink));
+      if (!scopeExists.getAsBoolean()) {
+        sink.complete();
+      }
+    });
   }
 
   /**
@@ -68,11 +67,10 @@ public final class KeyedSubscriptionBroadcaster<K, T> {
    * it. Cancelling releases it.
    */
   public Flux<T> registerWithoutKey() {
-    return delivery.register(
-        sink -> {
-          registrationsWithoutKey.add(sink);
-          sink.onDispose(() -> registrationsWithoutKey.remove(sink));
-        });
+    return delivery.register(sink -> {
+      registrationsWithoutKey.add(sink);
+      sink.onDispose(() -> registrationsWithoutKey.remove(sink));
+    });
   }
 
   /** Completes the key's current registrations after their already-queued values. */
@@ -101,10 +99,9 @@ public final class KeyedSubscriptionBroadcaster<K, T> {
   public void endForMissedChanges() {
     registrationsByKey
         .values()
-        .forEach(
-            registrations ->
-                registrations.forEach(
-                    sink -> sink.error(SubscriptionOverflowException.missedChanges(field()))));
+        .forEach(registrations ->
+            registrations.forEach(
+                sink -> sink.error(SubscriptionOverflowException.missedChanges(field()))));
   }
 
   // compute serializes adding and removing per key, so a release that empties a key never drops a

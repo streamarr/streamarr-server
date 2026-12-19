@@ -196,12 +196,11 @@ class MovieScanningIT extends AbstractScanningIntegrationTest {
 
     assertThat(movieRepository.findAll())
         .singleElement()
-        .satisfies(
-            movie -> {
-              assertThat(movie.getTitle()).isEqualTo("Inception Remastered");
-              assertThat(movie.getCreatedBy()).isNull();
-              assertThat(movie.getLastModifiedBy()).isEqualTo(SystemActor.ID);
-            });
+        .satisfies(movie -> {
+          assertThat(movie.getTitle()).isEqualTo("Inception Remastered");
+          assertThat(movie.getCreatedBy()).isNull();
+          assertThat(movie.getLastModifiedBy()).isEqualTo(SystemActor.ID);
+        });
     assertThat(libraryRepository.findById(library.id()).orElseThrow().getLastModifiedBy())
         .isEqualTo(SystemActor.ID);
   }
@@ -219,11 +218,10 @@ class MovieScanningIT extends AbstractScanningIntegrationTest {
 
     assertThat(movieRepository.findAll())
         .singleElement()
-        .satisfies(
-            movie -> {
-              assertThat(movie.getSummary()).isEqualTo("A thief returns for one last job.");
-              assertThat(movie.getLastModifiedBy()).isEqualTo(SystemActor.ID);
-            });
+        .satisfies(movie -> {
+          assertThat(movie.getSummary()).isEqualTo("A thief returns for one last job.");
+          assertThat(movie.getLastModifiedBy()).isEqualTo(SystemActor.ID);
+        });
   }
 
   @Test
@@ -355,14 +353,12 @@ class MovieScanningIT extends AbstractScanningIntegrationTest {
 
     assertThat(mediaFileRepository.findByLibraryId(library.getId()))
         .singleElement()
-        .satisfies(
-            file -> {
-              assertThat(file.getFilename()).isEqualTo(filename);
-              assertThat(file.getFilepathUri())
-                  .endsWith("/Movies/De%CC%81ja%CC%80%20Vu%20(2006).mkv");
-              assertThat(FilepathCodec.decode(file.getFilepathUri())).exists();
-              assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
-            });
+        .satisfies(file -> {
+          assertThat(file.getFilename()).isEqualTo(filename);
+          assertThat(file.getFilepathUri()).endsWith("/Movies/De%CC%81ja%CC%80%20Vu%20(2006).mkv");
+          assertThat(FilepathCodec.decode(file.getFilepathUri())).exists();
+          assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+        });
     assertThat(movieRepository.findByLibrary_Id(library.getId()))
         .extracting(Movie::getTitle)
         .containsExactly("Déjà Vu");

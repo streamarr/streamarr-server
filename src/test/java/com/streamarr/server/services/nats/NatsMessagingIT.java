@@ -241,12 +241,10 @@ class NatsMessagingIT {
       var receivingDuringAction = new LinkedBlockingQueue<Boolean>();
       try (var otherProcess = nats.server().connect()) {
         var probe = libraryAdded().toByteArray();
-        messaging.whenReconnected(
-            () -> {
-              NatsTraffic.publishUntil(
-                  otherProcess, LIBRARY_EVENTS, probe, () -> !received.isEmpty());
-              receivingDuringAction.add(true);
-            });
+        messaging.whenReconnected(() -> {
+          NatsTraffic.publishUntil(otherProcess, LIBRARY_EVENTS, probe, () -> !received.isEmpty());
+          receivingDuringAction.add(true);
+        });
         nats.resetEachConnection();
         messaging.start();
         await().atMost(BOUND).until(() -> nats.server().clientConnections().everOpened() >= 3);
@@ -566,11 +564,10 @@ class NatsMessagingIT {
     var probe = messages.get().toByteArray();
     await()
         .atMost(CONNECT_BOUND)
-        .until(
-            () -> {
-              otherProcess.publish(subject, probe);
-              return !received.isEmpty();
-            });
+        .until(() -> {
+          otherProcess.publish(subject, probe);
+          return !received.isEmpty();
+        });
     var fence = messages.get();
     otherProcess.publish(subject, fence.toByteArray());
     var deadline = System.nanoTime() + BOUND.toNanos();

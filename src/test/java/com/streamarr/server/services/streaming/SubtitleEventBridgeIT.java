@@ -62,12 +62,11 @@ class SubtitleEventBridgeIT {
           .replacementTracks(
               new ReplacementSubtitleTracks(
                   (mediaFile, _) -> storedFor(mediaFile.getId()), mediaFiles))
-          .eventPublisher(
-              event -> {
-                if (event instanceof PlaybackSubtitleExtractionFinishedEvent(var told, _)) {
-                  toldPlaybackSessions.add(told);
-                }
-              })
+          .eventPublisher(event -> {
+            if (event instanceof PlaybackSubtitleExtractionFinishedEvent(var told, _)) {
+              toldPlaybackSessions.add(told);
+            }
+          })
           .containedFailures(new ContainedFailureMetrics(new SimpleMeterRegistry()))
           .checkExecutor(Runnable::run)
           .build();
@@ -78,13 +77,12 @@ class SubtitleEventBridgeIT {
 
   @BeforeEach
   void connectServerInstance() {
-    streams.shapeSessionsByCommand(
-        (command, session) -> {
-          var mediaFile = buildMatchedMediaFile(UUID.randomUUID());
-          mediaFile.setId(command.mediaFileId());
-          mediaFiles.save(mediaFile);
-          return session.subtitles(storedFor(command.mediaFileId()));
-        });
+    streams.shapeSessionsByCommand((command, session) -> {
+      var mediaFile = buildMatchedMediaFile(UUID.randomUUID());
+      mediaFile.setId(command.mediaFileId());
+      mediaFiles.save(mediaFile);
+      return session.subtitles(storedFor(command.mediaFileId()));
+    });
     var server = NatsServerContainer.shared();
     nats = new NatsMessaging(new NatsProperties(server.url()));
     bridge =

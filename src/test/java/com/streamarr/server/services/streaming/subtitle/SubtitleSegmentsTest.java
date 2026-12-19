@@ -170,11 +170,10 @@ class SubtitleSegmentsTest {
     var segment = segments.segment(session, TRACK, 1);
 
     assertThat(segment)
-        .hasValueSatisfying(
-            text ->
-                assertThat(text)
-                    .startsWith("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n")
-                    .contains("00:00:06.500 --> 00:00:07.500\nAcross 7 s\n"));
+        .hasValueSatisfying(text ->
+            assertThat(text)
+                .startsWith("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n")
+                .contains("00:00:06.500 --> 00:00:07.500\nAcross 7 s\n"));
   }
 
   @Test
@@ -323,11 +322,10 @@ class SubtitleSegmentsTest {
     writeDocument(session, laterAttempt, cueSaying("Read by a later attempt"));
 
     assertThat(segments.segment(session, TRACK, 0))
-        .hasValueSatisfying(
-            segment ->
-                assertThat(segment)
-                    .contains("Read by the session's attempt")
-                    .doesNotContain("Read by a later attempt"));
+        .hasValueSatisfying(segment ->
+            assertThat(segment)
+                .contains("Read by the session's attempt")
+                .doesNotContain("Read by a later attempt"));
   }
 
   @Test
@@ -393,16 +391,15 @@ class SubtitleSegmentsTest {
   private static String documentWithCuesEverySecondFrom10Seconds(int count) {
     var document = new StringBuilder(cueSaying("Inside the first segment"));
     IntStream.range(0, count)
-        .forEach(
-            i ->
-                document
-                    .append('\n')
-                    .append(timestamp(10 + i))
-                    .append(" --> ")
-                    .append(timestamp(11 + i))
-                    .append("\nCue ")
-                    .append(i)
-                    .append('\n'));
+        .forEach(i ->
+            document
+                .append('\n')
+                .append(timestamp(10 + i))
+                .append(" --> ")
+                .append(timestamp(11 + i))
+                .append("\nCue ")
+                .append(i)
+                .append('\n'));
     return document.toString();
   }
 

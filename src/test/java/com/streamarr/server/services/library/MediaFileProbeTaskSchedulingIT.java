@@ -162,11 +162,10 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
       await().atMost(REDELIVERY_BOUND).until(() -> scheduledRequest().isPresent());
       watcher.awaitHandled();
       assertThat(scheduledRequest())
-          .hasValueSatisfying(
-              request -> {
-                assertThat(request.mediaFileId()).isEqualTo(mediaFile.getId());
-                assertThat(request.snapshot().size()).isEqualTo(replacementSize);
-              });
+          .hasValueSatisfying(request -> {
+            assertThat(request.mediaFileId()).isEqualTo(mediaFile.getId());
+            assertThat(request.snapshot().size()).isEqualTo(replacementSize);
+          });
     }
   }
 
@@ -176,17 +175,15 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
     var request = requestFor(mediaFile);
     var start = new CountDownLatch(1);
     try (var first =
-            BoundedTask.start(
-                () -> {
-                  awaitStart(start);
-                  probeTaskRequests.request(request);
-                });
+            BoundedTask.start(() -> {
+              awaitStart(start);
+              probeTaskRequests.request(request);
+            });
         var second =
-            BoundedTask.start(
-                () -> {
-                  awaitStart(start);
-                  probeTaskRequests.request(request);
-                })) {
+            BoundedTask.start(() -> {
+              awaitStart(start);
+              probeTaskRequests.request(request);
+            })) {
       start.countDown();
       first.await(REQUEST_BOUND);
       second.await(REQUEST_BOUND);
@@ -201,17 +198,15 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
   void shouldRecordOneRequestWhenScanAndWatcherProcessingOverlap() throws Exception {
     var start = new CountDownLatch(1);
     try (var scan =
-            BoundedTask.start(
-                () -> {
-                  awaitStart(start);
-                  libraryOperationDriver.scanToEnd(library.getId());
-                });
+            BoundedTask.start(() -> {
+              awaitStart(start);
+              libraryOperationDriver.scanToEnd(library.getId());
+            });
         var discovered =
-            BoundedTask.start(
-                () -> {
-                  awaitStart(start);
-                  libraryManagementService.processDiscoveredFile(library.getId(), path);
-                })) {
+            BoundedTask.start(() -> {
+              awaitStart(start);
+              libraryManagementService.processDiscoveredFile(library.getId(), path);
+            })) {
       start.countDown();
       discovered.await(REQUEST_BOUND);
       storeTheRequestedOutcome();

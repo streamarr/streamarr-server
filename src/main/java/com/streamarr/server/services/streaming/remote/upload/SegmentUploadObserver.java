@@ -159,10 +159,9 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
     var status =
         outcome
             .map(SegmentUploadObserver::responseStatus)
-            .orElseGet(
-                () ->
-                    Status.PERMISSION_DENIED.withDescription(
-                        "Segment upload lost connection ownership"));
+            .orElseGet(() ->
+                Status.PERMISSION_DENIED.withDescription(
+                    "Segment upload lost connection ownership"));
     if (!status.isOk()) {
       reject(status);
       return;

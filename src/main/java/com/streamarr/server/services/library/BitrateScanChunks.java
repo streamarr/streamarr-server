@@ -107,14 +107,13 @@ final class BitrateScanChunks {
     var positions = file.positions();
     var lastKeyframe = positions.keyframes().getLast();
     return file.containerDuration()
-        .map(
-            duration ->
-                BigInteger.valueOf(duration.toNanos())
-                    .multiply(BigInteger.valueOf(positions.timeBaseDenominator()))
-                    .divide(
-                        BigInteger.valueOf(positions.timeBaseNumerator())
-                            .multiply(BigInteger.valueOf(1_000_000_000L)))
-                    .longValueExact())
+        .map(duration ->
+            BigInteger.valueOf(duration.toNanos())
+                .multiply(BigInteger.valueOf(positions.timeBaseDenominator()))
+                .divide(
+                    BigInteger.valueOf(positions.timeBaseNumerator())
+                        .multiply(BigInteger.valueOf(1_000_000_000L)))
+                .longValueExact())
         .orElse(lastKeyframe.decodeTime());
   }
 

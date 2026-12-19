@@ -100,13 +100,12 @@ class DeviceIssuanceCapConcurrencyIT extends AbstractIntegrationTest {
     var start = new CyclicBarrier(racers);
     var attempts =
         IntStream.range(0, racers)
-            .mapToObj(
-                _ ->
-                    (Callable<IssuedDeviceCode>)
-                        () -> {
-                          start.await(20, TimeUnit.SECONDS);
-                          return deviceAuthorizationService.issue("Racer", "esn-1");
-                        })
+            .mapToObj(_ ->
+                (Callable<IssuedDeviceCode>)
+                    () -> {
+                      start.await(20, TimeUnit.SECONDS);
+                      return deviceAuthorizationService.issue("Racer", "esn-1");
+                    })
             .toList();
     var accepted = new ArrayList<IssuedDeviceCode>();
     var refused = new ArrayList<Throwable>();

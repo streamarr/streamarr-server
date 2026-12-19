@@ -56,13 +56,12 @@ final class ProbeAttempts {
     meterRegistry.counter(DEFERRED_PROBES_METRIC, "reason", reason).increment();
     deferralWarnings
         .tryTakeDeferredCount(reason, System.nanoTime())
-        .ifPresent(
-            deferred ->
-                log.warn(
-                    "{} ({}), so probes wait. Probes deferred since the previous warning: {}",
-                    description,
-                    reason,
-                    deferred));
+        .ifPresent(deferred ->
+            log.warn(
+                "{} ({}), so probes wait. Probes deferred since the previous warning: {}",
+                description,
+                reason,
+                deferred));
   }
 
   Session openSession() {
@@ -171,11 +170,10 @@ final class ProbeAttempts {
 
       @Override
       public boolean complete(ProbeAttemptReport report) {
-        return end(
-            () -> {
-              pending.complete(report);
-              countIfNoFreeCapacity(report.getResult());
-            });
+        return end(() -> {
+          pending.complete(report);
+          countIfNoFreeCapacity(report.getResult());
+        });
       }
 
       private void countIfNoFreeCapacity(ProbeAttemptResult result) {

@@ -161,10 +161,9 @@ public class ProfileLifecycleService {
           var now = clock.instant();
           shareRepository
               .findByProfileIdAndStatus(profileId, ProfileShareStatus.ACTIVE)
-              .forEach(
-                  share ->
-                      authSessionRepository.clearProfileSelectionFromLiveSessions(
-                          profileId, share.getHouseholdId()));
+              .forEach(share ->
+                  authSessionRepository.clearProfileSelectionFromLiveSessions(
+                      profileId, share.getHouseholdId()));
           invalidateProfileBoundArtifacts(profileId, PROFILE_DELETED, now);
           if (!profileRepository.tryDeleteUnlinked(profileId)) {
             throw profileDeletionRejection(profileId);

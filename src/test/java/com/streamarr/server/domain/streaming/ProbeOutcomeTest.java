@@ -185,9 +185,8 @@ class ProbeOutcomeTest {
     streams.add(null);
 
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                new ProbeOutcome.Success(container, streams, new KeyframeKnowledge.NotReported()));
+        .isThrownBy(() ->
+            new ProbeOutcome.Success(container, streams, new KeyframeKnowledge.NotReported()));
   }
 
   @Test

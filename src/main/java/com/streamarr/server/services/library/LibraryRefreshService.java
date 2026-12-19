@@ -359,23 +359,22 @@ public class LibraryRefreshService {
   // The season, its episodes, their artwork requests and the season's metadata result commit
   // together in a short transaction of their own.
   private void saveSeason(SeriesToRefresh refresh, SeasonToSave season) {
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var savedSeason =
-              seriesService.refreshSeasonWithEpisodes(
-                  SeasonWithEpisodesRequest.builder()
-                      .series(refresh.series())
-                      .details(season.details())
-                      .library(refresh.library())
-                      .artworkRun(refresh.artworkRun())
-                      .build());
-          itemResults.overwrite(
-              metadataResult(savedSeason.getId(), ImageEntityType.SEASON, refresh.artworkRun())
-                  .attemptedAt(season.attemptedAt())
-                  .outcome(new ItemOutcome.Succeeded())
+    transactionTemplate.executeWithoutResult(_ -> {
+      var savedSeason =
+          seriesService.refreshSeasonWithEpisodes(
+              SeasonWithEpisodesRequest.builder()
+                  .series(refresh.series())
+                  .details(season.details())
+                  .library(refresh.library())
+                  .artworkRun(refresh.artworkRun())
                   .build());
-          season.resultsSavedWithSeason().forEach(itemResults::overwrite);
-        });
+      itemResults.overwrite(
+          metadataResult(savedSeason.getId(), ImageEntityType.SEASON, refresh.artworkRun())
+              .attemptedAt(season.attemptedAt())
+              .outcome(new ItemOutcome.Succeeded())
+              .build());
+      season.resultsSavedWithSeason().forEach(itemResults::overwrite);
+    });
   }
 
   private static ItemOutcome seasonListFailure(
@@ -444,11 +443,10 @@ public class LibraryRefreshService {
       ArtworkRun artworkRun,
       ItemResult.ItemResultBuilder result) {
     try {
-      transactionTemplate.executeWithoutResult(
-          _ -> {
-            movieService.refreshMovieMetadata(movie, metadataResult, artworkRun);
-            itemResults.overwrite(result.outcome(new ItemOutcome.Succeeded()).build());
-          });
+      transactionTemplate.executeWithoutResult(_ -> {
+        movieService.refreshMovieMetadata(movie, metadataResult, artworkRun);
+        itemResults.overwrite(result.outcome(new ItemOutcome.Succeeded()).build());
+      });
       return new ItemOutcome.Succeeded();
     } catch (RuntimeException ex) {
       log.error("Failed to refresh movie '{}'", movie.getTitle(), ex);

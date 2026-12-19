@@ -227,15 +227,15 @@ class LargeMovieLibraryScanIT extends AbstractScanningIntegrationTest {
   private void stubMovie(String title, int tmdbId, int index) {
     var cast =
         IntStream.range(0, CREDITS_PER_MOVIE)
-            .mapToObj(
-                order ->
-                    """
-                    {"id": %d, "name": "Performer %d", "character": "Role %d", "order": %d}"""
-                        .formatted(
-                            FIRST_PERSON_ID + index * CREDITS_PER_MOVIE + order,
-                            index * CREDITS_PER_MOVIE + order,
-                            order,
-                            order))
+            .mapToObj(order ->
+                """
+                {"id": %d, "name": "Performer %d", "character": "Role %d", "order": %d}\
+                """
+                    .formatted(
+                        FIRST_PERSON_ID + index * CREDITS_PER_MOVIE + order,
+                        index * CREDITS_PER_MOVIE + order,
+                        order,
+                        order))
             .collect(Collectors.joining(","));
     wireMock.stubFor(
         get(urlPathEqualTo("/movie/" + tmdbId))

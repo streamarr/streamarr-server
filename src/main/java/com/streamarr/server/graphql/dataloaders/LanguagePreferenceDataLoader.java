@@ -27,13 +27,11 @@ public class LanguagePreferenceDataLoader
     var result = new HashMap<LanguagePreferenceLoaderKey, LanguagePreference>();
     keys.stream()
         .collect(Collectors.groupingBy(LanguagePreferenceLoaderKey::profileId))
-        .forEach(
-            (profileId, profileKeys) -> {
-              var titleIds =
-                  profileKeys.stream().map(LanguagePreferenceLoaderKey::titleId).toList();
-              var preferences = languagePreferenceService.languagePreferences(profileId, titleIds);
-              profileKeys.forEach(key -> result.put(key, preferences.get(key.titleId())));
-            });
+        .forEach((profileId, profileKeys) -> {
+          var titleIds = profileKeys.stream().map(LanguagePreferenceLoaderKey::titleId).toList();
+          var preferences = languagePreferenceService.languagePreferences(profileId, titleIds);
+          profileKeys.forEach(key -> result.put(key, preferences.get(key.titleId())));
+        });
     return CompletableFuture.completedFuture(result);
   }
 }

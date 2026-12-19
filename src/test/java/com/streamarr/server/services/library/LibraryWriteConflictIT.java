@@ -260,12 +260,11 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
     }
 
     assertThat(mediaFileRepository.findById(stored.getId()))
-        .hasValueSatisfying(
-            kept -> {
-              assertThat(kept.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
-              assertThat(kept.getMediaId()).isEqualTo(movie.getId());
-              assertThat(kept.getFilename()).isEqualTo("Inception (2010).mkv");
-            });
+        .hasValueSatisfying(kept -> {
+          assertThat(kept.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+          assertThat(kept.getMediaId()).isEqualTo(movie.getId());
+          assertThat(kept.getFilename()).isEqualTo("Inception (2010).mkv");
+        });
   }
 
   // --- Helpers ---
@@ -492,10 +491,8 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
     private void awaitWaiters(String queryPattern, int waiters) {
       await()
           .atMost(BOUND)
-          .until(
-              () ->
-                  PostgresLockTestSupport.waitersBehind(connection, holder, queryPattern)
-                      == waiters);
+          .until(() ->
+              PostgresLockTestSupport.waitersBehind(connection, holder, queryPattern) == waiters);
     }
 
     @Override

@@ -215,11 +215,10 @@ class SecurityConfigTest {
         .perform(
             get("/error")
                 .with(user("viewer").authorities(playbackScope()))
-                .with(
-                    request -> {
-                      request.setDispatcherType(DispatcherType.ERROR);
-                      return request;
-                    }))
+                .with(request -> {
+                  request.setDispatcherType(DispatcherType.ERROR);
+                  return request;
+                }))
         .andExpect(status().isInternalServerError());
   }
 

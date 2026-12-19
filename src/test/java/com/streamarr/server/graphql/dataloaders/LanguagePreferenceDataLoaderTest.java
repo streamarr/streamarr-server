@@ -61,26 +61,24 @@ class LanguagePreferenceDataLoaderTest {
             .build());
     var housemate = UUID.randomUUID();
     var keys = new HashSet<LanguagePreferenceLoaderKey>();
-    page.forEach(
-        episode -> {
-          keys.add(new LanguagePreferenceLoaderKey(viewer.profileId(), episode.getId()));
-          keys.add(new LanguagePreferenceLoaderKey(housemate, episode.getId()));
-        });
+    page.forEach(episode -> {
+      keys.add(new LanguagePreferenceLoaderKey(viewer.profileId(), episode.getId()));
+      keys.add(new LanguagePreferenceLoaderKey(housemate, episode.getId()));
+    });
 
     var preferences = loader.load(keys).toCompletableFuture().get();
 
     assertThat(repository.overrideReads()).isEqualTo(2);
     assertThat(preferences).hasSize(20);
-    page.forEach(
-        episode -> {
-          var viewerPreference =
-              preferences.get(new LanguagePreferenceLoaderKey(viewer.profileId(), episode.getId()));
-          var housematePreference =
-              preferences.get(new LanguagePreferenceLoaderKey(housemate, episode.getId()));
-          assertThat(viewerPreference.audioLanguages()).containsExactly(Language.JA);
-          assertThat(viewerPreference.audioSource()).isEqualTo(PreferenceSource.SERIES);
-          assertThat(housematePreference.audioLanguages()).isEmpty();
-        });
+    page.forEach(episode -> {
+      var viewerPreference =
+          preferences.get(new LanguagePreferenceLoaderKey(viewer.profileId(), episode.getId()));
+      var housematePreference =
+          preferences.get(new LanguagePreferenceLoaderKey(housemate, episode.getId()));
+      assertThat(viewerPreference.audioLanguages()).containsExactly(Language.JA);
+      assertThat(viewerPreference.audioSource()).isEqualTo(PreferenceSource.SERIES);
+      assertThat(housematePreference.audioLanguages()).isEmpty();
+    });
   }
 
   private List<Episode> seasonOfEpisodes(int count) {
@@ -89,12 +87,11 @@ class LanguagePreferenceDataLoaderTest {
     season.setSeries(series);
     seasons.save(season);
     return IntStream.rangeClosed(1, count)
-        .mapToObj(
-            number -> {
-              var episode = buildEpisode("Episode " + number, number);
-              episode.setSeason(season);
-              return episodes.save(episode);
-            })
+        .mapToObj(number -> {
+          var episode = buildEpisode("Episode " + number, number);
+          episode.setSeason(season);
+          return episodes.save(episode);
+        })
         .toList();
   }
 }

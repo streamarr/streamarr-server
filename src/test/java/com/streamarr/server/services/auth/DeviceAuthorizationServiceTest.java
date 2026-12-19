@@ -322,11 +322,10 @@ class DeviceAuthorizationServiceTest {
         .isEqualTo(TokenScope.ACCOUNT);
     assertThat(sessionRepository.findAll())
         .singleElement()
-        .satisfies(
-            session -> {
-              assertThat(session.getContextHouseholdId()).isEqualTo(approver.getHouseholdId());
-              assertThat(session.getSelectedProfileId()).isNull();
-            });
+        .satisfies(session -> {
+          assertThat(session.getContextHouseholdId()).isEqualTo(approver.getHouseholdId());
+          assertThat(session.getSelectedProfileId()).isNull();
+        });
   }
 
   @Test
@@ -473,17 +472,16 @@ class DeviceAuthorizationServiceTest {
     assertThat(view.requestedAt()).isNotNull();
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata())
-                  .isEqualTo(
-                      CredentialAttemptMetadata.builder()
-                          .kind(CredentialKind.DEVICE_PAIRING_CODE)
-                          .accountId(approver.getId())
-                          .ipAddress("192.0.2.30")
-                          .build());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata())
+              .isEqualTo(
+                  CredentialAttemptMetadata.builder()
+                      .kind(CredentialKind.DEVICE_PAIRING_CODE)
+                      .accountId(approver.getId())
+                      .ipAddress("192.0.2.30")
+                      .build());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
+        });
   }
 
   @Test
@@ -516,10 +514,9 @@ class DeviceAuthorizationServiceTest {
 
     assertThatThrownBy(() -> service.lookup(submission))
         .isInstanceOf(TooManyDeviceAttemptsException.class)
-        .satisfies(
-            failure ->
-                assertThat(((TooManyDeviceAttemptsException) failure).retryAfter())
-                    .isEqualTo(Duration.ofSeconds(42)));
+        .satisfies(failure ->
+            assertThat(((TooManyDeviceAttemptsException) failure).retryAfter())
+                .isEqualTo(Duration.ofSeconds(42)));
   }
 
   @Test
@@ -602,11 +599,10 @@ class DeviceAuthorizationServiceTest {
 
     assertThat(authorizationRepository.findAll())
         .singleElement()
-        .satisfies(
-            row -> {
-              assertThat(row.getDecidedByAccountId()).isEqualTo(approver.getId());
-              assertThat(row.getDecidedAt()).isNotNull();
-            });
+        .satisfies(row -> {
+          assertThat(row.getDecidedByAccountId()).isEqualTo(approver.getId());
+          assertThat(row.getDecidedAt()).isNotNull();
+        });
   }
 
   @Test
@@ -618,11 +614,10 @@ class DeviceAuthorizationServiceTest {
 
     assertThatThrownBy(() -> service.issue("Four", "esn-1"))
         .isInstanceOf(TooManyDeviceAttemptsException.class)
-        .satisfies(
-            e ->
-                assertThat(((TooManyDeviceAttemptsException) e).retryAfter())
-                    // The moment capacity provably frees: when the oldest code expires.
-                    .isEqualTo(Duration.ofMinutes(10)));
+        .satisfies(e ->
+            assertThat(((TooManyDeviceAttemptsException) e).retryAfter())
+                // The moment capacity provably frees: when the oldest code expires.
+                .isEqualTo(Duration.ofMinutes(10)));
   }
 
   @Test
@@ -677,10 +672,9 @@ class DeviceAuthorizationServiceTest {
 
     assertThatThrownBy(() -> service.issue("Refused", "esn-1"))
         .isInstanceOf(TooManyDeviceAttemptsException.class)
-        .satisfies(
-            failure ->
-                assertThat(((TooManyDeviceAttemptsException) failure).retryAfter())
-                    .isEqualTo(Duration.ofMinutes(6)));
+        .satisfies(failure ->
+            assertThat(((TooManyDeviceAttemptsException) failure).retryAfter())
+                .isEqualTo(Duration.ofMinutes(6)));
   }
 
   @Test
@@ -1025,11 +1019,10 @@ class DeviceAuthorizationServiceTest {
 
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata().accountId()).isEqualTo(approver.getId());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata().accountId()).isEqualTo(approver.getId());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.FAILED);
+        });
   }
 
   @Test
@@ -1042,10 +1035,9 @@ class DeviceAuthorizationServiceTest {
     assertThat(grant.deviceName()).isEqualTo("Apple TV");
     assertThat(credentialAttempts.attempts())
         .singleElement()
-        .satisfies(
-            attempt -> {
-              assertThat(attempt.metadata().accountId()).isEqualTo(approver.getId());
-              assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
-            });
+        .satisfies(attempt -> {
+          assertThat(attempt.metadata().accountId()).isEqualTo(approver.getId());
+          assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
+        });
   }
 }

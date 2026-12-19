@@ -394,11 +394,10 @@ class AudioStepsTest {
 
     assertThat(steps.highestFirst().subList(1, steps.highestFirst().size()))
         .isNotEmpty()
-        .allSatisfy(
-            step -> {
-              assertThat(step.mode()).isEqualTo(AudioMode.TRANSCODE);
-              assertThat(step.sourceCodecString()).isEmpty();
-            });
+        .allSatisfy(step -> {
+          assertThat(step.mode()).isEqualTo(AudioMode.TRANSCODE);
+          assertThat(step.sourceCodecString()).isEmpty();
+        });
     assertThat(steps.sessionAudio().mode()).isEqualTo(AudioMode.COPY);
   }
 
@@ -669,16 +668,15 @@ class AudioStepsTest {
             String.join(
                 ", ",
                 steps.highestFirst().stream()
-                    .map(
-                        step ->
-                            "%s %d %d %s"
-                                .formatted(
-                                    step.codec(),
-                                    step.channels(),
-                                    step.bitrate(),
-                                    step.channelLayout()
-                                        .map(ChannelLayout::getFfmpegName)
-                                        .orElse("copy")))
+                    .map(step ->
+                        "%s %d %d %s"
+                            .formatted(
+                                step.codec(),
+                                step.channels(),
+                                step.bitrate(),
+                                step.channelLayout()
+                                    .map(ChannelLayout::getFfmpegName)
+                                    .orElse("copy")))
                     .toList()))
         .isEqualTo(String.join(", ", stepsCase.steps()));
   }

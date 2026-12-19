@@ -113,10 +113,9 @@ class BitrateScansWaitingTest {
     scanTable.answerFromNowOn(() -> 4);
     assertThat(reported()).isEqualTo(4);
 
-    scanTable.answerFromNowOn(
-        () -> {
-          throw new DataAccessResourceFailureException("PostgreSQL is stopped");
-        });
+    scanTable.answerFromNowOn(() -> {
+      throw new DataAccessResourceFailureException("PostgreSQL is stopped");
+    });
     assertThat(reported()).as("A failed count leaves no stale count").isNaN();
     scanTable.answerFromNowOn(() -> 6);
 

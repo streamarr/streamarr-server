@@ -60,13 +60,12 @@ class ProbeVersionRescanIT extends AbstractIntegrationTest {
   private final LibraryOperationService libraryOperationService =
       LibraryOperationService.builder()
           .libraryOperations(libraryOperations)
-          .scheduling(
-              libraryOperationId ->
-                  scannedLibraries.add(
-                      libraryOperations
-                          .findLibraryOperation(libraryOperationId)
-                          .orElseThrow()
-                          .libraryId()))
+          .scheduling(libraryOperationId ->
+              scannedLibraries.add(
+                  libraryOperations
+                      .findLibraryOperation(libraryOperationId)
+                      .orElseThrow()
+                      .libraryId()))
           .mutationTransactions(
               new MutationTransactions(
                   new FakeTransactionManager(), new ConstraintViolationTranslator()))
@@ -160,14 +159,13 @@ class ProbeVersionRescanIT extends AbstractIntegrationTest {
   private void endScansWithoutRequestingTheCurrentVersion() {
     libraryOperations
         .libraryOperations()
-        .forEach(
-            operation ->
-                libraryOperations.tryEndLibraryOperation(
-                    LibraryOperationEnd.builder()
-                        .libraryOperationId(operation.id())
-                        .conclusion(LibraryOperationConclusion.FAILED)
-                        .endedAt(Instant.now())
-                        .build()));
+        .forEach(operation ->
+            libraryOperations.tryEndLibraryOperation(
+                LibraryOperationEnd.builder()
+                    .libraryOperationId(operation.id())
+                    .conclusion(LibraryOperationConclusion.FAILED)
+                    .endedAt(Instant.now())
+                    .build()));
   }
 
   private void request(MediaFile file, int probeVersion) {

@@ -725,14 +725,13 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
 
     assertThat(mediaFileRepository.findByLibraryId(library.getId()))
         .singleElement()
-        .satisfies(
-            file -> {
-              assertThat(file.getFilename()).isEqualTo(filename);
-              assertThat(file.getFilepathUri())
-                  .endsWith("/De%CC%81ja%CC%80%20Vu/Season%2001/E%CC%81pisode%20S01E01.mkv");
-              assertThat(FilepathCodec.decode(file.getFilepathUri())).exists();
-              assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
-            });
+        .satisfies(file -> {
+          assertThat(file.getFilename()).isEqualTo(filename);
+          assertThat(file.getFilepathUri())
+              .endsWith("/De%CC%81ja%CC%80%20Vu/Season%2001/E%CC%81pisode%20S01E01.mkv");
+          assertThat(FilepathCodec.decode(file.getFilepathUri())).exists();
+          assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+        });
     assertThat(seriesRepository.findByLibrary_Id(library.getId()))
         .extracting(Series::getTitle)
         .containsExactly("Déjà Vu");
@@ -1014,41 +1013,41 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
 
   private String buildSeason1Response() {
     return """
-        {
-          "id": 3572,
-          "name": "Season 1",
-          "season_number": 1,
-          "overview": "High school chemistry teacher Walter White's life is suddenly transformed by a dire medical diagnosis. Street-savvy former student Jesse Pinkman \\"teaches\\" Walter a new trade.",
-          "poster_path": "/1BP4xYv9ZG4ZVHkL7ocOziBbSYH.jpg",
-          "air_date": "2008-01-20",
-          "episodes": [
-            {"id": 62085, "episode_number": 1, "season_number": 1, "name": "Pilot", "overview": "When an unassuming high school chemistry teacher discovers he has a rare form of lung cancer, he decides to team up with a former student and create a top of the line crystal meth in a used RV, to provide for his family once he is gone.", "still_path": "/88Z0fMP8a88EpQWMCs1593G0ngu.jpg", "air_date": "2008-01-20", "runtime": 59},
-            {"id": 62086, "episode_number": 2, "season_number": 1, "name": "Cat's in the Bag...", "overview": "Walt and Jesse attempt to tie up loose ends.", "still_path": "/AbMoecO0ZZio0LcgeLxlzdyGs6X.jpg", "air_date": "2008-01-27", "runtime": 49},
-            {"id": 62087, "episode_number": 3, "season_number": 1, "name": "...And the Bag's in the River", "overview": "Walter fights with Jesse over his drug use.", "still_path": "/2kBeBlxGqBOdWlKwzAxiwkfU5on.jpg", "air_date": "2008-02-10", "runtime": 49},
-            {"id": 62088, "episode_number": 4, "season_number": 1, "name": "Cancer Man", "overview": "Walter finally tells his family that he has been stricken with cancer.", "still_path": "/2UbRgW6apE4XPzhHPA726wUFyaR.jpg", "air_date": "2008-02-17", "runtime": 49},
-            {"id": 62089, "episode_number": 5, "season_number": 1, "name": "Gray Matter", "overview": "Walter and Skyler attend a former colleague's party.", "still_path": "/82G3wZgEvZLKcte6yoZJahUWBtx.jpg", "air_date": "2008-02-24", "runtime": 49},
-            {"id": 62090, "episode_number": 6, "season_number": 1, "name": "Crazy Handful of Nothin'", "overview": "The side effects of chemo begin to plague Walt.", "still_path": "/rCCLuycNPL30W3BtuB8HafxEMYz.jpg", "air_date": "2008-03-02", "runtime": 49},
-            {"id": 62091, "episode_number": 7, "season_number": 1, "name": "A No Rough Stuff Type Deal", "overview": "Walter accepts his new identity as a drug dealer after a PTA meeting.", "still_path": "/1dgFAsajUpUT7DLXgAxHb9GyXHH.jpg", "air_date": "2008-03-09", "runtime": 48}
-          ]
-        }
-        """;
+    {
+      "id": 3572,
+      "name": "Season 1",
+      "season_number": 1,
+      "overview": "High school chemistry teacher Walter White's life is suddenly transformed by a dire medical diagnosis. Street-savvy former student Jesse Pinkman \\"teaches\\" Walter a new trade.",
+      "poster_path": "/1BP4xYv9ZG4ZVHkL7ocOziBbSYH.jpg",
+      "air_date": "2008-01-20",
+      "episodes": [
+        {"id": 62085, "episode_number": 1, "season_number": 1, "name": "Pilot", "overview": "When an unassuming high school chemistry teacher discovers he has a rare form of lung cancer, he decides to team up with a former student and create a top of the line crystal meth in a used RV, to provide for his family once he is gone.", "still_path": "/88Z0fMP8a88EpQWMCs1593G0ngu.jpg", "air_date": "2008-01-20", "runtime": 59},
+        {"id": 62086, "episode_number": 2, "season_number": 1, "name": "Cat's in the Bag...", "overview": "Walt and Jesse attempt to tie up loose ends.", "still_path": "/AbMoecO0ZZio0LcgeLxlzdyGs6X.jpg", "air_date": "2008-01-27", "runtime": 49},
+        {"id": 62087, "episode_number": 3, "season_number": 1, "name": "...And the Bag's in the River", "overview": "Walter fights with Jesse over his drug use.", "still_path": "/2kBeBlxGqBOdWlKwzAxiwkfU5on.jpg", "air_date": "2008-02-10", "runtime": 49},
+        {"id": 62088, "episode_number": 4, "season_number": 1, "name": "Cancer Man", "overview": "Walter finally tells his family that he has been stricken with cancer.", "still_path": "/2UbRgW6apE4XPzhHPA726wUFyaR.jpg", "air_date": "2008-02-17", "runtime": 49},
+        {"id": 62089, "episode_number": 5, "season_number": 1, "name": "Gray Matter", "overview": "Walter and Skyler attend a former colleague's party.", "still_path": "/82G3wZgEvZLKcte6yoZJahUWBtx.jpg", "air_date": "2008-02-24", "runtime": 49},
+        {"id": 62090, "episode_number": 6, "season_number": 1, "name": "Crazy Handful of Nothin'", "overview": "The side effects of chemo begin to plague Walt.", "still_path": "/rCCLuycNPL30W3BtuB8HafxEMYz.jpg", "air_date": "2008-03-02", "runtime": 49},
+        {"id": 62091, "episode_number": 7, "season_number": 1, "name": "A No Rough Stuff Type Deal", "overview": "Walter accepts his new identity as a drug dealer after a PTA meeting.", "still_path": "/1dgFAsajUpUT7DLXgAxHb9GyXHH.jpg", "air_date": "2008-03-09", "runtime": 48}
+      ]
+    }
+    """;
   }
 
   private String buildSeason2Response() {
     return """
-        {
-          "id": 3573,
-          "name": "Season 2",
-          "season_number": 2,
-          "overview": "The second season.",
-          "poster_path": "/poster2.jpg",
-          "air_date": "2009-03-08",
-          "episodes": [
-            {"id": 62092, "episode_number": 1, "season_number": 2, "name": "Seven Thirty-Seven", "overview": "S2E1.", "still_path": "/s2still1.jpg", "air_date": "2009-03-08", "runtime": 47},
-            {"id": 62093, "episode_number": 2, "season_number": 2, "name": "Grilled", "overview": "S2E2.", "still_path": "/s2still2.jpg", "air_date": "2009-03-15", "runtime": 48}
-          ]
-        }
-        """;
+    {
+      "id": 3573,
+      "name": "Season 2",
+      "season_number": 2,
+      "overview": "The second season.",
+      "poster_path": "/poster2.jpg",
+      "air_date": "2009-03-08",
+      "episodes": [
+        {"id": 62092, "episode_number": 1, "season_number": 2, "name": "Seven Thirty-Seven", "overview": "S2E1.", "still_path": "/s2still1.jpg", "air_date": "2009-03-08", "runtime": 47},
+        {"id": 62093, "episode_number": 2, "season_number": 2, "name": "Grilled", "overview": "S2E2.", "still_path": "/s2still2.jpg", "air_date": "2009-03-15", "runtime": 48}
+      ]
+    }
+    """;
   }
 
   private String buildMinimalSeasonResponse(int seasonNumber, int episodeCount) {
@@ -1066,14 +1065,14 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     episodesBuilder.append("]");
 
     return """
-        {
-          "id": %d,
-          "name": "Season %d",
-          "season_number": %d,
-          "overview": "Season %d overview.",
-          "episodes": %s
-        }
-        """
+    {
+      "id": %d,
+      "name": "Season %d",
+      "season_number": %d,
+      "overview": "Season %d overview.",
+      "episodes": %s
+    }
+    """
         .formatted(
             5000 + seasonNumber,
             seasonNumber,

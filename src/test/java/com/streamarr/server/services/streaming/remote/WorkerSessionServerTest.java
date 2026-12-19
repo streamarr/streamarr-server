@@ -31,20 +31,19 @@ class WorkerSessionServerTest {
     var subtitleExtractionTimeout = defaults.subtitleExtractionTimeout();
     var subtitleReportLimits = defaults.subtitleReportLimits();
 
-    assertThatThrownBy(
-            () ->
-                new WorkerSessionServerConfiguration(
-                    address,
-                    0,
-                    probeTimeout,
-                    keyframeScanTimeout,
-                    bitrateScanChunkTimeout,
-                    cancellationTimeout,
-                    startReportTimeout,
-                    keepalive,
-                    probeReportLimits,
-                    subtitleExtractionTimeout,
-                    subtitleReportLimits))
+    assertThatThrownBy(() ->
+            new WorkerSessionServerConfiguration(
+                address,
+                0,
+                probeTimeout,
+                keyframeScanTimeout,
+                bitrateScanChunkTimeout,
+                cancellationTimeout,
+                startReportTimeout,
+                keepalive,
+                probeReportLimits,
+                subtitleExtractionTimeout,
+                subtitleReportLimits))
         .hasMessageContaining("address");
   }
 
@@ -62,10 +61,9 @@ class WorkerSessionServerTest {
     var server = new WorkerSessionServer(WorkerSessionServerConfiguration.builder().build());
 
     assertThatNoException()
-        .isThrownBy(
-            () -> {
-              server.close();
-              server.close();
-            });
+        .isThrownBy(() -> {
+          server.close();
+          server.close();
+        });
   }
 }

@@ -39,10 +39,8 @@ class StreamingPropertiesTest {
   @Test
   @DisplayName("Should permit four format attempts by default")
   void shouldPermitFourFormatAttemptsByDefault() {
-    CONTEXT_RUNNER.run(
-        context ->
-            assertThat(context.getBean(StreamingProperties.class).maxFormatAttempts())
-                .isEqualTo(4));
+    CONTEXT_RUNNER.run(context ->
+        assertThat(context.getBean(StreamingProperties.class).maxFormatAttempts()).isEqualTo(4));
   }
 
   @ParameterizedTest
@@ -51,10 +49,9 @@ class StreamingPropertiesTest {
   void shouldUseTheConfiguredTotalFormatAttemptBudgetWhenPositive(int maximum) {
     CONTEXT_RUNNER
         .withPropertyValues("streaming.max-format-attempts=" + maximum)
-        .run(
-            context ->
-                assertThat(context.getBean(StreamingProperties.class).maxFormatAttempts())
-                    .isEqualTo(maximum));
+        .run(context ->
+            assertThat(context.getBean(StreamingProperties.class).maxFormatAttempts())
+                .isEqualTo(maximum));
   }
 
   @ParameterizedTest

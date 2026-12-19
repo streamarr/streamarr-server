@@ -82,12 +82,11 @@ public final class GraphQlTransportWsTestClient implements AutoCloseable {
     return builder
         .buildAsync(handshake.getEndpoint(), listener)
         .thenApply(webSocket -> new GraphQlTransportWsTestClient(httpClient, webSocket, listener))
-        .whenComplete(
-            (client, failure) -> {
-              if (failure != null) {
-                httpClient.close();
-              }
-            });
+        .whenComplete((client, failure) -> {
+          if (failure != null) {
+            httpClient.close();
+          }
+        });
   }
 
   public static GraphQlTransportWsTestClient connect(Handshake handshake) {

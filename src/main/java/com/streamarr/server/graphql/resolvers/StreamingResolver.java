@@ -210,14 +210,10 @@ public class StreamingResolver {
                 .identity(authorizationService.currentIdentity())
                 .reason(input.reason())
                 .build())
-        .map(
-            snapshot ->
-                new ReportPlaybackFormatFailurePayload(
-                    Optional.of(toPlaybackDto(snapshot)), List.of()))
-        .orElseGet(
-            () ->
-                MutationPayloads.inputError(
-                    closedError(), ReportPlaybackFormatFailurePayload::new));
+        .map(snapshot ->
+            new ReportPlaybackFormatFailurePayload(Optional.of(toPlaybackDto(snapshot)), List.of()))
+        .orElseGet(() ->
+            MutationPayloads.inputError(closedError(), ReportPlaybackFormatFailurePayload::new));
   }
 
   private ReportPlaybackFormatFailurePayload invalidReportId(String field) {
@@ -421,14 +417,12 @@ public class StreamingResolver {
 
     return playbackChanges
         .heldHere(request.playbackSessionId(), () -> playbackSessions.ownsOpenSession(request))
-        .handle(
-            (_, delivery) ->
-                playbackSessions
-                    .observe(request)
-                    .map(
-                        snapshot ->
-                            payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())))
-                    .ifPresentOrElse(delivery::next, delivery::complete));
+        .handle((_, delivery) ->
+            playbackSessions
+                .observe(request)
+                .map(snapshot ->
+                    payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())))
+                .ifPresentOrElse(delivery::next, delivery::complete));
   }
 
   // Another server instance may hold the playback session, now or after its requests move. The
@@ -455,15 +449,12 @@ public class StreamingResolver {
       case PlaybackSessionChanges.Notice.Published(var change) ->
           playbackSessions
               .observePublished(request, change)
-              .map(
-                  published ->
-                      payloads.read(
-                          field,
-                          () ->
-                              playbackSessionDtos.of(
-                                  published.details(),
-                                  caller,
-                                  published::replacementSubtitleTracks)));
+              .map(published ->
+                  payloads.read(
+                      field,
+                      () ->
+                          playbackSessionDtos.of(
+                              published.details(), caller, published::replacementSubtitleTracks)));
     };
   }
 
@@ -474,15 +465,13 @@ public class StreamingResolver {
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var request = subscriptionRequest(playbackSessionId);
     return noticesFor(request)
-        .handle(
-            (finished, delivery) ->
-                playbackSessions
-                    .access(request)
-                    .filter(snapshot -> plays(snapshot, finished.streamSessionId()))
-                    .map(
-                        snapshot ->
-                            payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())))
-                    .ifPresent(delivery::next));
+        .handle((finished, delivery) ->
+            playbackSessions
+                .access(request)
+                .filter(snapshot -> plays(snapshot, finished.streamSessionId()))
+                .map(snapshot ->
+                    payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())))
+                .ifPresent(delivery::next));
   }
 
   private PlaybackSessionRequest subscriptionRequest(String playbackSessionId) {

@@ -88,10 +88,9 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
     }
 
     return Optional.ofNullable(rows.get(mediaFileId))
-        .or(
-            () ->
-                defaultProbe.map(
-                    probe -> PersistedProbeFixture.storedProbeBuilder(mediaFileId, probe).build()));
+        .or(() ->
+            defaultProbe.map(
+                probe -> PersistedProbeFixture.storedProbeBuilder(mediaFileId, probe).build()));
   }
 
   @Override
@@ -105,9 +104,8 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
     }
 
     if (Optional.ofNullable(desiredInputs.get(publication.mediaFileId()))
-        .filter(
-            inputs ->
-                !inputs.equals(new ProbeInputs(publication.snapshot(), publication.probeVersion())))
+        .filter(inputs ->
+            !inputs.equals(new ProbeInputs(publication.snapshot(), publication.probeVersion())))
         .isPresent()) {
       return false;
     }
@@ -156,9 +154,8 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
         .flatMap(KeyframeKnowledge::usablePositions)
         .filter(positions -> positions.source() == KeyframePositionSource.PACKET_SCAN)
         .filter(positions -> positions.streamIndex() == chosenStreamIndex)
-        .map(
-            positions ->
-                new KeyframeKnowledge.PacketScanRequiredWithKeptPositions(reason, positions));
+        .map(positions ->
+            new KeyframeKnowledge.PacketScanRequiredWithKeptPositions(reason, positions));
   }
 
   @Override
@@ -179,9 +176,8 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
     learnedStreamEnds.forEach(learned -> storeScannedStreamEnds(learned, publication));
     publication
         .streamMeasurements()
-        .flatMap(
-            measured ->
-                measurementFollowing(publication.snapshot(), publication.keyframes(), measured))
+        .flatMap(measured ->
+            measurementFollowing(publication.snapshot(), publication.keyframes(), measured))
         .ifPresent(stored -> measurements.put(mediaFileId, stored));
     return true;
   }
@@ -261,12 +257,11 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
 
     return Optional.ofNullable(measurements.get(mediaFileId))
         .filter(stored -> stored.snapshot().equals(row.getSnapshot()))
-        .filter(
-            stored ->
-                Optional.ofNullable(keyframes.get(mediaFileId))
-                    .flatMap(KeyframeKnowledge::usablePositions)
-                    .map(FakeMediaFileContainerInfoRepository::positionsDigest)
-                    .equals(Optional.of(stored.positionsDigest())))
+        .filter(stored ->
+            Optional.ofNullable(keyframes.get(mediaFileId))
+                .flatMap(KeyframeKnowledge::usablePositions)
+                .map(FakeMediaFileContainerInfoRepository::positionsDigest)
+                .equals(Optional.of(stored.positionsDigest())))
         .map(StoredMeasurement::measurements);
   }
 
@@ -392,14 +387,13 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
   public synchronized List<ProbeState> findProbeStates(Collection<UUID> mediaFileIds) {
     return mediaFileIds.stream()
         .filter(mediaFileId -> !isDeleted(mediaFileId))
-        .map(
-            mediaFileId ->
-                ProbeState.builder()
-                    .mediaFileId(mediaFileId)
-                    .requested(Optional.ofNullable(desiredInputs.get(mediaFileId)))
-                    .stored(Optional.ofNullable(rows.get(mediaFileId)).map(this::stored))
-                    .failure(Optional.ofNullable(failures.get(mediaFileId)))
-                    .build())
+        .map(mediaFileId ->
+            ProbeState.builder()
+                .mediaFileId(mediaFileId)
+                .requested(Optional.ofNullable(desiredInputs.get(mediaFileId)))
+                .stored(Optional.ofNullable(rows.get(mediaFileId)).map(this::stored))
+                .failure(Optional.ofNullable(failures.get(mediaFileId)))
+                .build())
         .toList();
   }
 
@@ -439,12 +433,11 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
       UUID mediaFileId, SourceFileSnapshot snapshot) {
     Optional.ofNullable(rows.get(mediaFileId))
         .filter(row -> !row.getSnapshot().equals(snapshot))
-        .ifPresent(
-            _ -> {
-              rows.remove(mediaFileId);
-              keyframes.remove(mediaFileId);
-              chapters.remove(mediaFileId);
-            });
+        .ifPresent(_ -> {
+          rows.remove(mediaFileId);
+          keyframes.remove(mediaFileId);
+          chapters.remove(mediaFileId);
+        });
   }
 
   public void store(MediaFileContainerInfo row) {
@@ -559,11 +552,9 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
               .streamTitlesOmitted(titlesOmitted)
               .streams(
                   streams.stream()
-                      .map(
-                          stream ->
-                              MediaFileStreamInfo.builder().stream(
-                                      publication.mediaFileId(), stream)
-                                  .build())
+                      .map(stream ->
+                          MediaFileStreamInfo.builder().stream(publication.mediaFileId(), stream)
+                              .build())
                       .toList())
               .build();
     };

@@ -90,11 +90,10 @@ class JooqProbedMediaFileRepositoryIT extends AbstractIntegrationTest {
     // Files of other tests may lie between the bound and the next file of this test.
     assertThat(page)
         .singleElement()
-        .satisfies(
-            file -> {
-              assertThat(ORDER.compare(file.mediaFileId(), bound)).isPositive();
-              assertThat(ID_ORDER.compare(file, probed.get(1))).isNotPositive();
-            });
+        .satisfies(file -> {
+          assertThat(ORDER.compare(file.mediaFileId(), bound)).isPositive();
+          assertThat(ID_ORDER.compare(file, probed.get(1))).isNotPositive();
+        });
   }
 
   private ProbedMediaFile probedFile() {

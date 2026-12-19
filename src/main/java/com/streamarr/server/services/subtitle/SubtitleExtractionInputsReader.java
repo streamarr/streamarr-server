@@ -162,9 +162,8 @@ public class SubtitleExtractionInputsReader {
     }
 
     return regularFileSnapshotOf(entry.path())
-        .map(
-            snapshot ->
-                new SubtitleFileBeside(URI.create(entry.filepathUri()), name.get(), snapshot));
+        .map(snapshot ->
+            new SubtitleFileBeside(URI.create(entry.filepathUri()), name.get(), snapshot));
   }
 
   private static Optional<SourceFileSnapshot> regularFileSnapshotOf(Path entry) {

@@ -167,18 +167,17 @@ class AuditColumnTriggerIT extends AbstractIntegrationTest {
   }
 
   private <T> T inTransactionNaming(String actorSetting, Function<DSLContext, T> work) {
-    return transactionTemplate.execute(
-        _ -> {
-          dsl.select(
-                  DSL.function(
-                      "set_config",
-                      String.class,
-                      DSL.val(AuditActorSetting.NAME),
-                      DSL.val(actorSetting),
-                      DSL.val(true)))
-              .execute();
-          return work.apply(dsl);
-        });
+    return transactionTemplate.execute(_ -> {
+      dsl.select(
+              DSL.function(
+                  "set_config",
+                  String.class,
+                  DSL.val(AuditActorSetting.NAME),
+                  DSL.val(actorSetting),
+                  DSL.val(true)))
+          .execute();
+      return work.apply(dsl);
+    });
   }
 
   private OffsetDateTime insertGenre(DSLContext context) {

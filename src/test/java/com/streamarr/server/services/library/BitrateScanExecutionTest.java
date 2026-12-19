@@ -166,22 +166,20 @@ class BitrateScanExecutionTest {
     assertThat(result).isEqualTo(new BitrateScanResult.ChunkStored());
     assertThat(chunks)
         .singleElement()
-        .satisfies(
-            chunk -> {
-              assertThat(chunk.measuredStreamIndexes()).containsExactly(0, 1, 2);
-              assertThat(chunk.keyframes()).isEqualTo(positionsOf(5).keyframes().subList(0, 2));
-              assertThat(chunk.end()).contains(positionsOf(5).keyframes().get(2));
-            });
+        .satisfies(chunk -> {
+          assertThat(chunk.measuredStreamIndexes()).containsExactly(0, 1, 2);
+          assertThat(chunk.keyframes()).isEqualTo(positionsOf(5).keyframes().subList(0, 2));
+          assertThat(chunk.end()).contains(positionsOf(5).keyframes().get(2));
+        });
   }
 
   @Test
   @DisplayName("Should use a fresh attempt ID when retrying a timed out bitrate scan chunk")
   void shouldUseFreshAttemptIdWhenRetryingTimedOutBitrateScanChunk() {
     var timedOut =
-        execution(
-            _ -> {
-              throw new ProbeTimedOutException(new TimeoutException());
-            });
+        execution(_ -> {
+          throw new ProbeTimedOutException(new TimeoutException());
+        });
     assertThat(timedOut.execute(request)).isInstanceOf(BitrateScanResult.Failed.class);
 
     assertThat(execution(this::measured).execute(request))

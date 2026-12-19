@@ -233,21 +233,20 @@ class SubtitleExtractionExecutionTest {
     assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
     assertThat(extractor.attempts()).isEmpty();
     assertThat(extractions.findCurrent(withoutSubtitles, request.snapshot()))
-        .hasValueSatisfying(
-            stored -> {
-              assertThat(stored.outcome())
-                  .isEqualTo(new SubtitleExtractionOutcome.Extracted(List.of(), List.of()));
-              assertThat(stored.extractionVersion())
-                  .isEqualTo(SubtitleExtractionVersion.TEXT_SUBTITLES);
-              assertThat(stored.inputsDigest())
-                  .isEqualTo(
-                      SubtitleExtractionInputs.builder()
-                          .snapshot(request.snapshot())
-                          .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
-                          .tracks(List.of())
-                          .build()
-                          .digest());
-            });
+        .hasValueSatisfying(stored -> {
+          assertThat(stored.outcome())
+              .isEqualTo(new SubtitleExtractionOutcome.Extracted(List.of(), List.of()));
+          assertThat(stored.extractionVersion())
+              .isEqualTo(SubtitleExtractionVersion.TEXT_SUBTITLES);
+          assertThat(stored.inputsDigest())
+              .isEqualTo(
+                  SubtitleExtractionInputs.builder()
+                      .snapshot(request.snapshot())
+                      .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
+                      .tracks(List.of())
+                      .build()
+                      .digest());
+        });
   }
 
   @Test
@@ -288,11 +287,10 @@ class SubtitleExtractionExecutionTest {
   @Test
   @DisplayName("Should defer and delete the attempt's files when no worker takes the attempt")
   void shouldDeferAndDeleteTheAttemptsFilesWhenNoWorkerTakesTheAttempt() {
-    extractor.answerWith(
-        attempt -> {
-          write(attempt.folder());
-          return Optional.empty();
-        });
+    extractor.answerWith(attempt -> {
+      write(attempt.folder());
+      return Optional.empty();
+    });
 
     var result = execution.execute(request);
 
@@ -349,11 +347,10 @@ class SubtitleExtractionExecutionTest {
   @DisplayName("Should fail with the attempt's reason and delete its files when the attempt fails")
   void shouldFailWithTheAttemptsReasonAndDeleteItsFilesWhenTheAttemptFails(
       SubtitleExtractionAttemptEnd end, SubtitleExtractionFailureReason reason) {
-    extractor.answerWith(
-        attempt -> {
-          write(attempt.folder());
-          return Optional.of(end);
-        });
+    extractor.answerWith(attempt -> {
+      write(attempt.folder());
+      return Optional.of(end);
+    });
 
     var result = execution.execute(request);
 
@@ -385,11 +382,10 @@ class SubtitleExtractionExecutionTest {
       "Should complete and delete the attempt's files when the stored outcome changes during the"
           + " attempt")
   void shouldCompleteAndDeleteTheAttemptsFilesWhenTheStoredOutcomeChangesDuringTheAttempt() {
-    extractor.answerWith(
-        attempt -> {
-          extractions.storeProbeOutcome(mediaFileId, OTHER_SNAPSHOT);
-          return reportExtracted(attempt);
-        });
+    extractor.answerWith(attempt -> {
+      extractions.storeProbeOutcome(mediaFileId, OTHER_SNAPSHOT);
+      return reportExtracted(attempt);
+    });
 
     var result = execution.execute(request);
 
@@ -405,11 +401,10 @@ class SubtitleExtractionExecutionTest {
           + " during the attempt")
   void shouldStoreNothingAndDeleteTheAttemptsFilesWhenTheStoredProbeOutcomeChangesDuringTheAttempt(
       ProbeChange change, SubtitleExtractionResult expected) {
-    extractor.answerWith(
-        attempt -> {
-          change.apply(outcomes, request);
-          return reportExtracted(attempt);
-        });
+    extractor.answerWith(attempt -> {
+      change.apply(outcomes, request);
+      return reportExtracted(attempt);
+    });
 
     var result = execution.execute(request);
 
@@ -443,11 +438,10 @@ class SubtitleExtractionExecutionTest {
           + " during a failed attempt")
   void
       shouldReportTheInputsChangedInsteadOfAFailureWhenTheStoredProbeOutcomeChangesDuringAFailedAttempt() {
-    extractor.answerWith(
-        attempt -> {
-          relabelTheStreamFrench().apply(outcomes, request);
-          return Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
-        });
+    extractor.answerWith(attempt -> {
+      relabelTheStreamFrench().apply(outcomes, request);
+      return Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+    });
 
     var result = execution.execute(request);
 
@@ -468,11 +462,10 @@ class SubtitleExtractionExecutionTest {
       throws IOException {
     var subtitleFile = folder.resolve("movie.en.srt");
     Files.writeString(subtitleFile, "1\n00:00:01,000 --> 00:00:02,000\nA line\n");
-    extractor.answerWith(
-        attempt -> {
-          writeFile(subtitleFile, "1\n00:00:01,000 --> 00:00:02,000\nA line that changed\n");
-          return reportExtracted(attempt);
-        });
+    extractor.answerWith(attempt -> {
+      writeFile(subtitleFile, "1\n00:00:01,000 --> 00:00:02,000\nA line that changed\n");
+      return reportExtracted(attempt);
+    });
 
     var result = execution.execute(request);
 
@@ -487,11 +480,10 @@ class SubtitleExtractionExecutionTest {
           + " source changes during the attempt")
   void
       shouldReportTheSourceChangedWithoutStoringAndDeleteTheAttemptsFilesWhenTheSourceChangesDuringTheAttempt() {
-    extractor.answerWith(
-        attempt -> {
-          writeSource("media bytes that changed");
-          return reportExtracted(attempt);
-        });
+    extractor.answerWith(attempt -> {
+      writeSource("media bytes that changed");
+      return reportExtracted(attempt);
+    });
 
     var result = execution.execute(request);
 
@@ -516,11 +508,10 @@ class SubtitleExtractionExecutionTest {
   @Test
   @DisplayName("Should delete the attempt's files when taking the attempt throws")
   void shouldDeleteTheAttemptsFilesWhenTakingTheAttemptThrows() {
-    extractor.answerWith(
-        attempt -> {
-          write(attempt.folder());
-          throw new IllegalStateException("The worker session ended");
-        });
+    extractor.answerWith(attempt -> {
+      write(attempt.folder());
+      throw new IllegalStateException("The worker session ended");
+    });
 
     assertThatThrownBy(() -> execution.execute(request)).isInstanceOf(IllegalStateException.class);
     assertThat(store.open(extractor.attempts().getFirst().folder(), DOCUMENT)).isEmpty();
@@ -530,11 +521,10 @@ class SubtitleExtractionExecutionTest {
   @DisplayName(
       "Should delete the attempt's files when the source cannot be read after the attempt reports")
   void shouldDeleteTheAttemptsFilesWhenTheSourceCannotBeReadAfterTheAttemptReports() {
-    extractor.answerWith(
-        attempt -> {
-          replaceSourceWithASymlinkLoop();
-          return reportExtracted(attempt);
-        });
+    extractor.answerWith(attempt -> {
+      replaceSourceWithASymlinkLoop();
+      return reportExtracted(attempt);
+    });
 
     assertThatThrownBy(() -> execution.execute(request)).isInstanceOf(UncheckedIOException.class);
     assertThat(store.open(extractor.attempts().getFirst().folder(), DOCUMENT)).isEmpty();

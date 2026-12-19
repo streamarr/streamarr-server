@@ -467,11 +467,10 @@ class ImageVariantServiceTest {
     assertThat(variants)
         .filteredOn(variant -> variant.variant() == ImageSize.ORIGINAL)
         .singleElement()
-        .satisfies(
-            original -> {
-              assertThat(original.width()).isEqualTo(width);
-              assertThat(original.height()).isEqualTo(height);
-            });
+        .satisfies(original -> {
+          assertThat(original.width()).isEqualTo(width);
+          assertThat(original.height()).isEqualTo(height);
+        });
   }
 
   @Test

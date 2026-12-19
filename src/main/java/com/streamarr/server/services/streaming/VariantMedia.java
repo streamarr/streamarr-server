@@ -219,13 +219,12 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
 
   private boolean everyRenditionSegmentStored(List<Integer> streamIndexes, int index) {
     return streamIndexes.stream()
-        .allMatch(
-            streamIndex ->
-                source
-                    .store()
-                    .segmentExists(
-                        session.getSessionId(),
-                        SegmentNames.storedAudioRenditionSegmentName(
-                            streamIndex, SegmentNames.mediaSegmentName(index))));
+        .allMatch(streamIndex ->
+            source
+                .store()
+                .segmentExists(
+                    session.getSessionId(),
+                    SegmentNames.storedAudioRenditionSegmentName(
+                        streamIndex, SegmentNames.mediaSegmentName(index))));
   }
 }

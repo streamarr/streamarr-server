@@ -212,11 +212,10 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
                 .and(AUTH_SESSION.ID.notIn(seededSessionIds))
                 .fetch())
         .singleElement()
-        .satisfies(
-            actors -> {
-              assertThat(actors.value1()).isNull();
-              assertThat(actors.value2()).isNull();
-            });
+        .satisfies(actors -> {
+          assertThat(actors.value1()).isNull();
+          assertThat(actors.value2()).isNull();
+        });
   }
 
   @Test
@@ -1767,23 +1766,23 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
 
   private String loginBody(String email, String password) {
     return """
-        {"email": "%s", "password": "%s", "deviceName": "it-device", "cookieMode": false}
-        """
+    {"email": "%s", "password": "%s", "deviceName": "it-device", "cookieMode": false}
+    """
         .formatted(email, password);
   }
 
   private String refreshBody(String refreshToken) {
     return """
-        {"refreshToken": "%s", "cookieMode": false}
-        """
+    {"refreshToken": "%s", "cookieMode": false}
+    """
         .formatted(refreshToken);
   }
 
   private String setupBody(String email) {
     return """
-        {"email": "%s", "displayName": "Admin", "password": "%s", \
-        "householdName": "Home", "profileName": "Andrew", "cookieMode": false}
-        """
+    {"email": "%s", "displayName": "Admin", "password": "%s", \
+    "householdName": "Home", "profileName": "Andrew", "cookieMode": false}
+    """
         .formatted(email, SETUP_PASSWORD);
   }
 
@@ -1852,42 +1851,37 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
    * the deferred home-anchor trigger checks the Profile and its management relationships at commit.
    */
   private Profile seedManagedProfile() {
-    return transactionTemplate.execute(
-        _ -> {
-          var managed =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(account.getId())
-                  .profileId(managed.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(managed.getId())
-                  .householdId(household.getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .build());
-          return managed;
-        });
+    return transactionTemplate.execute(_ -> {
+      var managed =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder().accountId(account.getId()).profileId(managed.getId()).build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(managed.getId())
+              .householdId(household.getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return managed;
+    });
   }
 
   private Profile seedManagedKidProfile() {
-    return transactionTemplate.execute(
-        _ -> {
-          var kid =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.kidProfileBuilder().householdId(household.getId()).build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder().accountId(account.getId()).profileId(kid.getId()).build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(kid.getId())
-                  .householdId(household.getId())
-                  .status(ProfileShareStatus.ACTIVE)
-                  .build());
-          return kid;
-        });
+    return transactionTemplate.execute(_ -> {
+      var kid =
+          profileRepository.saveAndFlush(
+              ProfileFixture.kidProfileBuilder().householdId(household.getId()).build());
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder().accountId(account.getId()).profileId(kid.getId()).build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(kid.getId())
+              .householdId(household.getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return kid;
+    });
   }
 
   /** Another Household the Account may use as a visitor through its Personal Profile's share. */

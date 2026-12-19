@@ -267,13 +267,10 @@ class SelectedProfileStateResolverTest {
 
     assertThat(response.has("errors")).as("errors in %s", response).isFalse();
     assertThat(List.of("first", "second", "third"))
-        .allSatisfy(
-            alias ->
-                assertThat(
-                        response
-                            .at("/data/" + alias + "/selectedProfileState/profile/id")
-                            .asString())
-                    .isEqualTo(personal.getId().toString()));
+        .allSatisfy(alias ->
+            assertThat(
+                    response.at("/data/" + alias + "/selectedProfileState/profile/id").asString())
+                .isEqualTo(personal.getId().toString()));
     assertThat(profiles.availableProfileReads() - readsBefore).isOne();
   }
 

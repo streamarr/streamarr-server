@@ -394,11 +394,10 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
         artworkRequestService.openLibraryOperationRun(
             "scan", ImageRefreshMode.PRESERVE, UUID.randomUUID());
 
-    transactionTemplate.executeWithoutResult(
-        status -> {
-          artworkRequestService.requestPrimaryArtwork(run, movieArtwork(POSTER));
-          status.setRollbackOnly();
-        });
+    transactionTemplate.executeWithoutResult(status -> {
+      artworkRequestService.requestPrimaryArtwork(run, movieArtwork(POSTER));
+      status.setRollbackOnly();
+    });
 
     assertThat(requests.findRequest(movie())).isEmpty();
     assertThat(scheduledArtworkTasks(PRIMARY_TABLE)).isZero();
@@ -457,15 +456,14 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
                     .sourceId(UUID.randomUUID().toString())
                     .build())
             .getId();
-    transactionTemplate.executeWithoutResult(
-        _ ->
-            artworkRequestService.requestBackgroundArtwork(
-                ArtworkSources.builder()
-                    .targetId(personId)
-                    .targetType(ImageEntityType.PERSON)
-                    .sources(List.of(new TmdbImageSource(ImageType.PROFILE, "/profile.jpg")))
-                    .build(),
-                ImageRefreshMode.PRESERVE));
+    transactionTemplate.executeWithoutResult(_ ->
+        artworkRequestService.requestBackgroundArtwork(
+            ArtworkSources.builder()
+                .targetId(personId)
+                .targetType(ImageEntityType.PERSON)
+                .sources(List.of(new TmdbImageSource(ImageType.PROFILE, "/profile.jpg")))
+                .build(),
+            ImageRefreshMode.PRESERVE));
     return new ArtworkTarget(personId, ImageEntityType.PERSON);
   }
 

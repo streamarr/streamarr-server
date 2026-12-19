@@ -83,26 +83,25 @@ class ProfileLifecycleEndpointsIT extends IdentityLifecycleEndpointTestSupport {
   @DisplayName("Should return ProfileNameTaken when a Profile transfer causes a name collision")
   void shouldReturnProfileNameTakenWhenProfileTransferCausesNameCollision() throws Exception {
     var orphan = managedOrphan();
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          var twin =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(host.household().getId())
-                      .name(orphan.getName())
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(host.account().getId())
-                  .profileId(twin.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(twin.getId())
+    transactionTemplate.executeWithoutResult(_ -> {
+      var twin =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
                   .householdId(host.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
+                  .name(orphan.getName())
                   .build());
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(host.account().getId())
+              .profileId(twin.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(twin.getId())
+              .householdId(host.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+    });
 
     graphql(
             authTestSupport.accountBearer(admin),
@@ -203,26 +202,25 @@ class ProfileLifecycleEndpointsIT extends IdentityLifecycleEndpointTestSupport {
   }
 
   private Profile managedOrphan() {
-    return transactionTemplate.execute(
-        _ -> {
-          var profile =
-              profileRepository.saveAndFlush(
-                  ProfileFixture.defaultProfileBuilder()
-                      .householdId(admin.household().getId())
-                      .name("Orphan")
-                      .build());
-          profileManagerRepository.saveAndFlush(
-              ProfileManager.builder()
-                  .accountId(admin.account().getId())
-                  .profileId(profile.getId())
-                  .build());
-          shareRepository.saveAndFlush(
-              ProfileHouseholdShare.builder()
-                  .profileId(profile.getId())
+    return transactionTemplate.execute(_ -> {
+      var profile =
+          profileRepository.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder()
                   .householdId(admin.household().getId())
-                  .status(ProfileShareStatus.ACTIVE)
+                  .name("Orphan")
                   .build());
-          return profile;
-        });
+      profileManagerRepository.saveAndFlush(
+          ProfileManager.builder()
+              .accountId(admin.account().getId())
+              .profileId(profile.getId())
+              .build());
+      shareRepository.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(admin.household().getId())
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      return profile;
+    });
   }
 }

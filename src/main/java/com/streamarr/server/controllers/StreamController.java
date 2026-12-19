@@ -592,11 +592,10 @@ public class StreamController {
 
     var resource = new OpenedSourceResource(source.get());
     return unsatisfiableRangeAnswer(range, resource, resource.contentLength())
-        .orElseGet(
-            () ->
-                ResponseEntity.ok()
-                    .contentType(MediaType.parseMediaType(source.get().container().getMediaType()))
-                    .body(resource));
+        .orElseGet(() ->
+            ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(source.get().container().getMediaType()))
+                .body(resource));
   }
 
   /**

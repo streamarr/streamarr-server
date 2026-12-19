@@ -142,13 +142,11 @@ final class RemoteVariantJobMapper {
             .setSoftwareEncoder(request.transcodeDecision().softwareEncoder())
             .setHoldLastFrameToAdvertisedEnd(holdsLastFrame(request));
     plannedStaticMetadata(video, planned);
-    source.ifPresent(
-        facts ->
-            video
-                .setStreamIndex(facts.streamIndex())
-                .setSourceCodecFamily(sourceCodecFamily(facts))
-                .setSourcePacketsCarryPresentationTimes(
-                    sourcePacketsCarryPresentationTimes(facts)));
+    source.ifPresent(facts ->
+        video
+            .setStreamIndex(facts.streamIndex())
+            .setSourceCodecFamily(sourceCodecFamily(facts))
+            .setSourcePacketsCarryPresentationTimes(sourcePacketsCarryPresentationTimes(facts)));
     source.ifPresent(facts -> facts.rotationDegrees().ifPresent(video::setSourceRotationDegrees));
     encode.tier().map(RemoteVariantJobMapper::tier).ifPresent(video::setTier);
     request
@@ -395,17 +393,15 @@ final class RemoteVariantJobMapper {
             .setDefaultTrackStreamIndex(renditions.defaultTrackStreamIndex());
     renditions
         .renditions()
-        .forEach(
-            rendition ->
-                builder.putRenditionsByStreamIndex(
-                    rendition.streamIndex(),
-                    com.streamarr.transcode.v1.AudioRendition.newBuilder()
-                        .setDecision(
-                            audioDecision(rendition.decision())
-                                .setPadWithSilenceToAdvertisedEnd(
-                                    padEncoded
-                                        && rendition.decision().mode() == AudioMode.TRANSCODE))
-                        .build()));
+        .forEach(rendition ->
+            builder.putRenditionsByStreamIndex(
+                rendition.streamIndex(),
+                com.streamarr.transcode.v1.AudioRendition.newBuilder()
+                    .setDecision(
+                        audioDecision(rendition.decision())
+                            .setPadWithSilenceToAdvertisedEnd(
+                                padEncoded && rendition.decision().mode() == AudioMode.TRANSCODE))
+                    .build()));
     return builder.build();
   }
 
@@ -503,11 +499,10 @@ final class RemoteVariantJobMapper {
         .forEach(execution::addAudioStreamEnds);
     request
         .exactSegmentStarts()
-        .ifPresent(
-            starts ->
-                execution
-                    .addAllSegmentStartTicks(starts.ticks())
-                    .setSegmentStartTimeBase(fraction(starts.timeBase())));
+        .ifPresent(starts ->
+            execution
+                .addAllSegmentStartTicks(starts.ticks())
+                .setSegmentStartTimeBase(fraction(starts.timeBase())));
     // Each job attempt carries the media end as the advertised end, a copy's included, and the
     // last listed segment's audio ends there (ADR 0037, media end).
     request.advertisedEnd().ifPresent(end -> execution.setAdvertisedEnd(protobufDuration(end)));

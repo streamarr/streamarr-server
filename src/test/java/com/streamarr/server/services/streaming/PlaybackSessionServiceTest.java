@@ -213,34 +213,29 @@ class PlaybackSessionServiceTest {
 
     assertThat(snapshot.decisions())
         .singleElement()
-        .satisfies(
-            decision -> {
-              assertThat(decision.formatAttempt()).isEqualTo(1);
-              assertThat(decision.streamSessionId())
-                  .isEqualTo(snapshot.currentFormatAttempt().streamSessionId());
-              assertThat(decision.reasons())
-                  .containsExactly(DecisionReason.VIDEO_CODEC_PROFILE_NOT_DECLARED);
-              assertThat(decision.video().delivery()).isEqualTo(PlaybackDelivery.ENCODE);
-              assertThat(decision.video().source())
-                  .extracting(VideoFormat::codec, VideoFormat::width, VideoFormat::height)
-                  .containsExactly("h264", 1920, 1080);
-              assertThat(decision.video().output())
-                  .extracting(
-                      VideoFormat::codec,
-                      VideoFormat::width,
-                      VideoFormat::height,
-                      VideoFormat::bitrate)
-                  .containsExactly("h264", 1280, 720, OptionalLong.of(3_000_000L));
-              assertThat(decision.audio())
-                  .hasValueSatisfying(
-                      audio -> {
-                        assertThat(audio.delivery()).isEqualTo(PlaybackDelivery.ENCODE);
-                        assertThat(audio.source().codec()).isEqualTo("aac");
-                        assertThat(audio.output())
-                            .extracting(AudioFormat::codec, AudioFormat::channels)
-                            .containsExactly("aac", OptionalInt.of(2));
-                      });
-            });
+        .satisfies(decision -> {
+          assertThat(decision.formatAttempt()).isEqualTo(1);
+          assertThat(decision.streamSessionId())
+              .isEqualTo(snapshot.currentFormatAttempt().streamSessionId());
+          assertThat(decision.reasons())
+              .containsExactly(DecisionReason.VIDEO_CODEC_PROFILE_NOT_DECLARED);
+          assertThat(decision.video().delivery()).isEqualTo(PlaybackDelivery.ENCODE);
+          assertThat(decision.video().source())
+              .extracting(VideoFormat::codec, VideoFormat::width, VideoFormat::height)
+              .containsExactly("h264", 1920, 1080);
+          assertThat(decision.video().output())
+              .extracting(
+                  VideoFormat::codec, VideoFormat::width, VideoFormat::height, VideoFormat::bitrate)
+              .containsExactly("h264", 1280, 720, OptionalLong.of(3_000_000L));
+          assertThat(decision.audio())
+              .hasValueSatisfying(audio -> {
+                assertThat(audio.delivery()).isEqualTo(PlaybackDelivery.ENCODE);
+                assertThat(audio.source().codec()).isEqualTo("aac");
+                assertThat(audio.output())
+                    .extracting(AudioFormat::codec, AudioFormat::channels)
+                    .containsExactly("aac", OptionalInt.of(2));
+              });
+        });
   }
 
   @Test
@@ -258,12 +253,11 @@ class PlaybackSessionServiceTest {
 
     assertThat(snapshot.decisions())
         .singleElement()
-        .satisfies(
-            decision -> {
-              assertThat(decision.video().delivery()).isEqualTo(PlaybackDelivery.COPY);
-              assertThat(decision.video().source().frameRate()).hasValue(119.88);
-              assertThat(decision.video().output().frameRate()).hasValue(119.88);
-            });
+        .satisfies(decision -> {
+          assertThat(decision.video().delivery()).isEqualTo(PlaybackDelivery.COPY);
+          assertThat(decision.video().source().frameRate()).hasValue(119.88);
+          assertThat(decision.video().output().frameRate()).hasValue(119.88);
+        });
   }
 
   @Test
@@ -277,11 +271,10 @@ class PlaybackSessionServiceTest {
     assertThat(snapshot.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
     assertThat(snapshot.decisions())
         .singleElement()
-        .satisfies(
-            decision -> {
-              assertThat(decision.video().source().codec()).isEqualTo("unknown");
-              assertThat(decision.video().output().codec()).isEqualTo("h264");
-            });
+        .satisfies(decision -> {
+          assertThat(decision.video().source().codec()).isEqualTo("unknown");
+          assertThat(decision.video().output().codec()).isEqualTo("h264");
+        });
   }
 
   @Test
@@ -332,12 +325,11 @@ class PlaybackSessionServiceTest {
     var direct = recovered.decisions().getFirst();
     assertThat(direct.video().output()).isEqualTo(direct.video().source());
     assertThat(direct.audio())
-        .hasValueSatisfying(
-            audio -> {
-              assertThat(audio.delivery()).isEqualTo(PlaybackDelivery.DIRECT_PLAY);
-              assertThat(audio.source().channels()).hasValue(6);
-              assertThat(audio.output()).isEqualTo(audio.source());
-            });
+        .hasValueSatisfying(audio -> {
+          assertThat(audio.delivery()).isEqualTo(PlaybackDelivery.DIRECT_PLAY);
+          assertThat(audio.source().channels()).hasValue(6);
+          assertThat(audio.output()).isEqualTo(audio.source());
+        });
   }
 
   // Decision 131: an unknown source channel count stays unknown; it never borrows the output's.
@@ -355,11 +347,10 @@ class PlaybackSessionServiceTest {
     var snapshot = accepted(service.start(startCommand().build()));
 
     assertThat(snapshot.decisions().getFirst().audio())
-        .hasValueSatisfying(
-            audio -> {
-              assertThat(audio.source().channels()).isEmpty();
-              assertThat(audio.output().channels()).hasValue(2);
-            });
+        .hasValueSatisfying(audio -> {
+          assertThat(audio.source().channels()).isEmpty();
+          assertThat(audio.output().channels()).hasValue(2);
+        });
   }
 
   @ParameterizedTest
@@ -375,13 +366,12 @@ class PlaybackSessionServiceTest {
     var directPlay = startDirectPlay(service, command);
 
     assertThat(directPlay.decisions().getFirst().audio())
-        .hasValueSatisfying(
-            audio -> {
-              assertThat(audio.delivery()).isEqualTo(PlaybackDelivery.DIRECT_PLAY);
-              assertThat(audio.source().codec()).isEqualTo("aac");
-              assertThat(audio.source().channels()).isEmpty();
-              assertThat(audio.output()).isEqualTo(audio.source());
-            });
+        .hasValueSatisfying(audio -> {
+          assertThat(audio.delivery()).isEqualTo(PlaybackDelivery.DIRECT_PLAY);
+          assertThat(audio.source().codec()).isEqualTo("aac");
+          assertThat(audio.source().channels()).isEmpty();
+          assertThat(audio.output()).isEqualTo(audio.source());
+        });
   }
 
   // A copy delivers the source's audio as it is, so its output repeats the source's channel count
@@ -395,13 +385,12 @@ class PlaybackSessionServiceTest {
     var snapshot = accepted(service.start(startCommand().build()));
 
     assertThat(snapshot.decisions().getFirst().audio())
-        .hasValueSatisfying(
-            audio -> {
-              assertThat(audio.delivery()).isEqualTo(PlaybackDelivery.COPY);
-              assertThat(audio.source().channels()).isEqualTo(source.audioChannels());
-              assertThat(audio.source().bitrate()).isEqualTo(source.audioBitrate());
-              assertThat(audio.output()).isEqualTo(audio.source());
-            });
+        .hasValueSatisfying(audio -> {
+          assertThat(audio.delivery()).isEqualTo(PlaybackDelivery.COPY);
+          assertThat(audio.source().channels()).isEqualTo(source.audioChannels());
+          assertThat(audio.source().bitrate()).isEqualTo(source.audioBitrate());
+          assertThat(audio.output()).isEqualTo(audio.source());
+        });
   }
 
   static Stream<Named<MediaProbe>> copiedAudioSources() {
@@ -584,14 +573,13 @@ class PlaybackSessionServiceTest {
 
     assertThat(activity)
         .singleElement()
-        .satisfies(
-            open -> {
-              assertThat(open.playbackSessionId()).isEqualTo(snapshot.playbackSessionId());
-              assertThat(open.authority()).isEqualTo(command.identity().playbackAuthority());
-              assertThat(open.mediaFileId()).isEqualTo(command.mediaFileId());
-              assertThat(open.currentFormatAttempt()).isEqualTo(snapshot.currentFormatAttempt());
-              assertThat(open.decision()).isEqualTo(snapshot.decisions().stream().findFirst());
-            });
+        .satisfies(open -> {
+          assertThat(open.playbackSessionId()).isEqualTo(snapshot.playbackSessionId());
+          assertThat(open.authority()).isEqualTo(command.identity().playbackAuthority());
+          assertThat(open.mediaFileId()).isEqualTo(command.mediaFileId());
+          assertThat(open.currentFormatAttempt()).isEqualTo(snapshot.currentFormatAttempt());
+          assertThat(open.decision()).isEqualTo(snapshot.decisions().stream().findFirst());
+        });
     assertThat(service.activity()).isEmpty();
     assertThat(service.activity(snapshot.playbackSessionId())).isEmpty();
   }
@@ -637,11 +625,10 @@ class PlaybackSessionServiceTest {
     assertThat(recovered.playbackChoice()).isEqualTo(VideoQuality.AUTO);
     assertThat(recovered.formatChange()).contains(PlaybackFormatChange.STARTED_WITH_ENCODE);
     assertThat(streams.createdCommands.getLast())
-        .satisfies(
-            replacement -> {
-              assertThat(replacement.options().quality()).isEqualTo(VideoQuality.AUTO);
-              assertThat(replacement.excludedEncodeCodecFamilies()).containsExactly("h264");
-            });
+        .satisfies(replacement -> {
+          assertThat(replacement.options().quality()).isEqualTo(VideoQuality.AUTO);
+          assertThat(replacement.excludedEncodeCodecFamilies()).containsExactly("h264");
+        });
   }
 
   @Test
@@ -709,12 +696,11 @@ class PlaybackSessionServiceTest {
 
     assertThat(streams.createdCommands).hasSize(2);
     assertThat(streams.createdCommands.getLast())
-        .satisfies(
-            replacement -> {
-              assertThat(replacement.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
-              assertThat(replacement.startPosition()).contains(Duration.ofSeconds(600));
-            });
+        .satisfies(replacement -> {
+          assertThat(replacement.videoFormatConstraint())
+              .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+          assertThat(replacement.startPosition()).contains(Duration.ofSeconds(600));
+        });
   }
 
   // A report can still reach a format attempt after its replacement is reserved and before the
@@ -1216,19 +1202,16 @@ class PlaybackSessionServiceTest {
     assertThat(recovered.decisions())
         .extracting(PlaybackDecision::reasons)
         .last()
-        .satisfies(
-            reasons ->
-                assertThat(reasons).first().isEqualTo(DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES));
+        .satisfies(reasons ->
+            assertThat(reasons).first().isEqualTo(DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES));
     assertThat(streams.createdCommands)
         .hasSize(2)
         .last()
-        .satisfies(
-            next -> {
-              assertThat(next.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
-              assertThat(next.options().quality()).isEqualTo(quality);
-              assertThat(next.streamsEndingEarly()).containsExactly(2);
-            });
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+          assertThat(next.options().quality()).isEqualTo(quality);
+          assertThat(next.streamsEndingEarly()).containsExactly(2);
+        });
   }
 
   @Test
@@ -1253,12 +1236,11 @@ class PlaybackSessionServiceTest {
     assertThat(recovered.formatAttemptCount()).isEqualTo(3);
     assertThatTheCopyWithDolbyVisionStrippedPlays(recovered);
     assertThat(streams.createdCommands.getLast())
-        .satisfies(
-            next -> {
-              assertThat(next.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE);
-              assertThat(next.streamsEndingEarly()).containsExactly(2);
-            });
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint())
+              .isEqualTo(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE);
+          assertThat(next.streamsEndingEarly()).containsExactly(2);
+        });
   }
 
   @Test
@@ -1303,11 +1285,10 @@ class PlaybackSessionServiceTest {
     assertThat(recovered.playbackChoice()).isEqualTo(VideoQuality.AUTO);
     assertThat(recovered.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
     assertThat(streams.createdCommands.getLast())
-        .satisfies(
-            next -> {
-              assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
-              assertThat(next.streamsEndingEarly()).containsExactly(1);
-            });
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+          assertThat(next.streamsEndingEarly()).containsExactly(1);
+        });
   }
 
   @Test
@@ -1433,12 +1414,10 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(2)
         .last()
-        .satisfies(
-            next -> {
-              assertThat(next.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
-              assertThat(next.streamsEndingEarly()).containsExactly(2);
-            });
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+          assertThat(next.streamsEndingEarly()).containsExactly(2);
+        });
   }
 
   @Test
@@ -1464,12 +1443,10 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(3)
         .last()
-        .satisfies(
-            next -> {
-              assertThat(next.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
-              assertThat(next.streamsEndingEarly()).containsExactlyInAnyOrder(2, 3);
-            });
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+          assertThat(next.streamsEndingEarly()).containsExactlyInAnyOrder(2, 3);
+        });
   }
 
   @ParameterizedTest
@@ -1499,14 +1476,13 @@ class PlaybackSessionServiceTest {
         .last()
         .satisfies(reasons -> assertThat(reasons).first().isEqualTo(DecisionReason.COPY_FAILED));
     assertThat(streams.createdCommands.getLast())
-        .satisfies(
-            next -> {
-              assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
-              assertThat(next.options().quality()).isEqualTo(quality);
-              assertThat(next.excludedEncodeCodecFamilies()).isEmpty();
-              assertThat(next.excludedEncodeFormats()).isEmpty();
-              assertThat(next.streamsEndingEarly()).containsExactly(1);
-            });
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+          assertThat(next.options().quality()).isEqualTo(quality);
+          assertThat(next.excludedEncodeCodecFamilies()).isEmpty();
+          assertThat(next.excludedEncodeFormats()).isEmpty();
+          assertThat(next.streamsEndingEarly()).containsExactly(1);
+        });
   }
 
   @Test
@@ -1531,14 +1507,12 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(3)
         .last()
-        .satisfies(
-            next -> {
-              assertThat(next.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
-              assertThat(next.softwareContinuation().map(SoftwareContinuation::codecFamily))
-                  .contains("h264");
-              assertThat(next.streamsEndingEarly()).containsExactly(2);
-            });
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+          assertThat(next.softwareContinuation().map(SoftwareContinuation::codecFamily))
+              .contains("h264");
+          assertThat(next.streamsEndingEarly()).containsExactly(2);
+        });
   }
 
   @Test
@@ -1562,11 +1536,10 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(3)
         .last()
-        .satisfies(
-            next -> {
-              assertThat(next.audioTrackPosition()).hasValue(1);
-              assertThat(next.streamsEndingEarly()).containsExactly(2);
-            });
+        .satisfies(next -> {
+          assertThat(next.audioTrackPosition()).hasValue(1);
+          assertThat(next.streamsEndingEarly()).containsExactly(2);
+        });
   }
 
   @Test
@@ -1591,11 +1564,10 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(3)
         .last()
-        .satisfies(
-            retry -> {
-              assertThat(retry.audioTrackPosition()).hasValue(1);
-              assertThat(retry.streamsEndingEarly()).containsExactly(2);
-            });
+        .satisfies(retry -> {
+          assertThat(retry.audioTrackPosition()).hasValue(1);
+          assertThat(retry.streamsEndingEarly()).containsExactly(2);
+        });
   }
 
   @Test
@@ -1834,12 +1806,11 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(4)
         .last()
-        .satisfies(
-            next -> {
-              assertThat(next.softwareContinuation().map(SoftwareContinuation::codecFamily))
-                  .contains("h264");
-              assertThat(next.streamsEndingEarly()).containsExactlyInAnyOrder(2, 3);
-            });
+        .satisfies(next -> {
+          assertThat(next.softwareContinuation().map(SoftwareContinuation::codecFamily))
+              .contains("h264");
+          assertThat(next.streamsEndingEarly()).containsExactlyInAnyOrder(2, 3);
+        });
   }
 
   @Test
@@ -1865,12 +1836,11 @@ class PlaybackSessionServiceTest {
 
     assertThat(streams.createdCommands)
         .hasSize(4)
-        .satisfies(
-            commands -> {
-              assertThat(commands.get(2).softwareContinuation()).isEmpty();
-              assertThat(commands.get(2).excludedEncodeCodecFamilies()).isEmpty();
-              assertThat(commands.get(3).softwareContinuation()).isEmpty();
-            });
+        .satisfies(commands -> {
+          assertThat(commands.get(2).softwareContinuation()).isEmpty();
+          assertThat(commands.get(2).excludedEncodeCodecFamilies()).isEmpty();
+          assertThat(commands.get(3).softwareContinuation()).isEmpty();
+        });
   }
 
   private void endNormallyWhileStarting(UUID streamSessionId) {
@@ -1889,9 +1859,8 @@ class PlaybackSessionServiceTest {
     assertThat(snapshot.decisions())
         .extracting(PlaybackDecision::reasons)
         .last()
-        .satisfies(
-            reasons ->
-                assertThat(reasons).first().isEqualTo(DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES));
+        .satisfies(reasons ->
+            assertThat(reasons).first().isEqualTo(DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES));
   }
 
   private static void assertThatACopiedAudioRenditionWithoutSamplesKeptTheVideo(
@@ -1902,9 +1871,8 @@ class PlaybackSessionServiceTest {
     assertThat(snapshot.decisions())
         .extracting(PlaybackDecision::reasons)
         .last()
-        .satisfies(
-            reasons ->
-                assertThat(reasons).first().isEqualTo(DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES));
+        .satisfies(reasons ->
+            assertThat(reasons).first().isEqualTo(DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES));
   }
 
   // ADR 0044: the requested variant whose hardware encoder fails continues on the software encoder
@@ -1936,14 +1904,12 @@ class PlaybackSessionServiceTest {
         .last()
         .isEqualTo(List.of(DecisionReason.HARDWARE_ENCODER_FAILED));
     assertThat(streams.createdCommands.getLast())
-        .satisfies(
-            software -> {
-              assertThat(software.softwareContinuation().map(SoftwareContinuation::codecFamily))
-                  .contains("h264");
-              assertThat(software.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
-              assertThat(software.excludedEncodeCodecFamilies()).isEmpty();
-            });
+        .satisfies(software -> {
+          assertThat(software.softwareContinuation().map(SoftwareContinuation::codecFamily))
+              .contains("h264");
+          assertThat(software.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+          assertThat(software.excludedEncodeCodecFamilies()).isEmpty();
+        });
     assertThat(streams.getAllSessions()).hasSize(1);
   }
 
@@ -1990,14 +1956,13 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(3)
         .last()
-        .satisfies(
-            third -> {
-              assertThat(third.excludedEncodeFormats())
-                  .containsExactly(EncodeFormat.hdr(VideoRange.PQ));
-              assertThat(third.excludedEncodeCodecFamilies()).isEmpty();
-              assertThat(third.excludedHardwareEncodeCodecFamilies()).containsExactly("hevc");
-              assertThat(third.softwareContinuation()).isEmpty();
-            });
+        .satisfies(third -> {
+          assertThat(third.excludedEncodeFormats())
+              .containsExactly(EncodeFormat.hdr(VideoRange.PQ));
+          assertThat(third.excludedEncodeCodecFamilies()).isEmpty();
+          assertThat(third.excludedHardwareEncodeCodecFamilies()).containsExactly("hevc");
+          assertThat(third.softwareContinuation()).isEmpty();
+        });
   }
 
   // ADR 0106: Auto names only the recovery that the viewer sees, SDR after a format attempt that
@@ -2414,12 +2379,11 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(4)
         .last()
-        .satisfies(
-            next -> {
-              assertThat(next.softwareContinuation()).isEmpty();
-              assertThat(next.excludedEncodeFormats()).containsExactly(hdr);
-              assertThat(next.streamsEndingEarly()).containsExactly(2);
-            });
+        .satisfies(next -> {
+          assertThat(next.softwareContinuation()).isEmpty();
+          assertThat(next.excludedEncodeFormats()).containsExactly(hdr);
+          assertThat(next.streamsEndingEarly()).containsExactly(2);
+        });
   }
 
   // ADR 0106 returns a refused switch to the earlier track, which encodes in software as the
@@ -2448,12 +2412,11 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(5)
         .last()
-        .satisfies(
-            next -> {
-              assertThat(next.softwareContinuation()).isEmpty();
-              assertThat(next.excludedEncodeFormats()).containsExactly(hdr);
-              assertThat(next.audioTrackPosition()).isEmpty();
-            });
+        .satisfies(next -> {
+          assertThat(next.softwareContinuation()).isEmpty();
+          assertThat(next.excludedEncodeFormats()).containsExactly(hdr);
+          assertThat(next.audioTrackPosition()).isEmpty();
+        });
   }
 
   // ADR 0106: an audio switch whose job fails to start during a PQ or HLG continuation returns to
@@ -2654,11 +2617,10 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(3)
         .last()
-        .satisfies(
-            next -> {
-              assertThat(next.softwareContinuation()).isEmpty();
-              assertThat(next.excludedEncodeFormats()).containsExactly(format);
-            });
+        .satisfies(next -> {
+          assertThat(next.softwareContinuation()).isEmpty();
+          assertThat(next.excludedEncodeFormats()).containsExactly(format);
+        });
   }
 
   static Stream<Arguments> formatsThatAFailedContinuationGivesUp() {
@@ -2850,13 +2812,12 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(3)
         .last()
-        .satisfies(
-            software -> {
-              assertThat(software.softwareContinuation().map(SoftwareContinuation::codecFamily))
-                  .contains("h264");
-              assertThat(software.excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
-              assertThat(software.audioTrackPosition()).hasValue(1);
-            });
+        .satisfies(software -> {
+          assertThat(software.softwareContinuation().map(SoftwareContinuation::codecFamily))
+              .contains("h264");
+          assertThat(software.excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
+          assertThat(software.audioTrackPosition()).hasValue(1);
+        });
     assertThat(streams.getAllSessions()).hasSize(1);
   }
 
@@ -2907,10 +2868,8 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(3)
         .last()
-        .satisfies(
-            next ->
-                assertThat(next.videoFormatConstraint())
-                    .isEqualTo(VideoFormatConstraint.ENCODE_ONLY));
+        .satisfies(next ->
+            assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY));
   }
 
   // ADR 0106: a switch's stream session that fails before its first media segment changes no
@@ -2936,12 +2895,10 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(4)
         .last()
-        .satisfies(
-            next -> {
-              assertThat(next.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
-              assertThat(next.excludedEncodeCodecFamilies()).isEmpty();
-            });
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+          assertThat(next.excludedEncodeCodecFamilies()).isEmpty();
+        });
   }
 
   // ADR 0106 keeps only the failures that return to the earlier track out of the history.
@@ -3025,10 +2982,8 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(4)
         .last()
-        .satisfies(
-            next ->
-                assertThat(next.videoFormatConstraint())
-                    .isEqualTo(VideoFormatConstraint.ENCODE_ONLY));
+        .satisfies(next ->
+            assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY));
   }
 
   // The client's report retires the encode, and the worker reports its hardware encoder failure
@@ -3077,10 +3032,8 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(3)
         .last()
-        .satisfies(
-            next ->
-                assertThat(next.videoFormatConstraint())
-                    .isEqualTo(VideoFormatConstraint.ENCODE_ONLY));
+        .satisfies(next ->
+            assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY));
   }
 
   // ADR 0107: a failure after the stream session found its normal end changes nothing.
@@ -3103,10 +3056,9 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(3)
         .last()
-        .satisfies(
-            next ->
-                assertThat(next.videoFormatConstraint())
-                    .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE));
+        .satisfies(next ->
+            assertThat(next.videoFormatConstraint())
+                .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE));
   }
 
   @Test
@@ -3134,12 +3086,11 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands)
         .hasSize(2)
         .last()
-        .satisfies(
-            software -> {
-              assertThat(software.softwareContinuation().map(SoftwareContinuation::codecFamily))
-                  .contains("h264");
-              assertThat(software.excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
-            });
+        .satisfies(software -> {
+          assertThat(software.softwareContinuation().map(SoftwareContinuation::codecFamily))
+              .contains("h264");
+          assertThat(software.excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
+        });
     assertThat(streams.getAllSessions()).hasSize(1);
   }
 
@@ -3550,12 +3501,11 @@ class PlaybackSessionServiceTest {
               assertThat(streams.getAllSessions()).containsExactly(ready.session());
             });
     assertThat(streams.createdCommands.getLast())
-        .satisfies(
-            fallback -> {
-              assertThat(fallback.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
-              assertThat(fallback.options().quality()).isEqualTo(VideoQuality.ORIGINAL);
-            });
+        .satisfies(fallback -> {
+          assertThat(fallback.videoFormatConstraint())
+              .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+          assertThat(fallback.options().quality()).isEqualTo(VideoQuality.ORIGINAL);
+        });
   }
 
   // ADR 0045: when the server rules out the HLS copy, the HLS format attempt is an encode, and it
@@ -3755,13 +3705,11 @@ class PlaybackSessionServiceTest {
               assertThat(streams.getAllSessions()).containsExactly(ready.session());
             });
     assertThat(streams.createdCommands.getLast())
-        .satisfies(
-            hls -> {
-              assertThat(hls.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
-              assertThat(hls.options().quality()).isEqualTo(VideoQuality.ORIGINAL);
-              assertThat(hls.audioTrackPosition()).hasValue(1);
-            });
+        .satisfies(hls -> {
+          assertThat(hls.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+          assertThat(hls.options().quality()).isEqualTo(VideoQuality.ORIGINAL);
+          assertThat(hls.audioTrackPosition()).hasValue(1);
+        });
   }
 
   @Test
@@ -3881,11 +3829,10 @@ class PlaybackSessionServiceTest {
 
     assertThat(encode.formatAttemptCount()).isEqualTo(2);
     assertThat(streams.createdCommands.getLast())
-        .satisfies(
-            next -> {
-              assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
-              assertThat(next.audioTrackPosition()).hasValue(1);
-            });
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+          assertThat(next.audioTrackPosition()).hasValue(1);
+        });
   }
 
   @ParameterizedTest
@@ -4244,19 +4191,17 @@ class PlaybackSessionServiceTest {
     var release = new CountDownLatch(1);
     try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
       var audioSwitch =
-          threads.submit(
-              () -> {
-                ready.countDown();
-                assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
-                return playback.switchAudioTrack(audioSwitch(directPlay, command, 1));
-              });
+          threads.submit(() -> {
+            ready.countDown();
+            assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+            return playback.switchAudioTrack(audioSwitch(directPlay, command, 1));
+          });
       var failure =
-          threads.submit(
-              () -> {
-                ready.countDown();
-                assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
-                return playback.reportFormatFailure(report(directPlay, command).build());
-              });
+          threads.submit(() -> {
+            ready.countDown();
+            assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+            return playback.reportFormatFailure(report(directPlay, command).build());
+          });
       assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
       release.countDown();
       audioSwitch.get(5, TimeUnit.SECONDS);
@@ -4605,12 +4550,11 @@ class PlaybackSessionServiceTest {
         .extracting(StreamSession::getSessionId)
         .isEqualTo(stripped.currentFormatAttempt().streamSessionId());
     assertThat(streams.createdCommands.getLast())
-        .satisfies(
-            next -> {
-              assertThat(next.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE);
-              assertThat(next.options().quality()).isEqualTo(quality);
-            });
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint())
+              .isEqualTo(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE);
+          assertThat(next.options().quality()).isEqualTo(quality);
+        });
   }
 
   // The worker reports a conversion failure only from a profile 7 copy on a PQ base (#651), so it
@@ -4639,12 +4583,11 @@ class PlaybackSessionServiceTest {
     assertThat(stripped.formatChange()).isEqualTo(Optional.ofNullable(expectedChange));
     assertThatTheCopyWithDolbyVisionStrippedPlays(stripped);
     assertThat(streams.createdCommands.getLast())
-        .satisfies(
-            next -> {
-              assertThat(next.videoFormatConstraint())
-                  .isEqualTo(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE);
-              assertThat(next.options().quality()).isEqualTo(quality);
-            });
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint())
+              .isEqualTo(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE);
+          assertThat(next.options().quality()).isEqualTo(quality);
+        });
   }
 
   // Profiles 5 and 10.0 have no compatible base, so the server never strips their Dolby Vision.
@@ -4823,12 +4766,11 @@ class PlaybackSessionServiceTest {
         steps.playback().reportFormatFailure(report(steps.stripped(), steps.command()).build());
 
     assertThat(encode)
-        .hasValueSatisfying(
-            snapshot -> {
-              assertThatAnEncodeIsTheFormatAttempt(snapshot, 4);
-              assertThat(snapshot.playbackChoice()).isEqualTo(VideoQuality.AUTO);
-              assertThat(snapshot.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
-            });
+        .hasValueSatisfying(snapshot -> {
+          assertThatAnEncodeIsTheFormatAttempt(snapshot, 4);
+          assertThat(snapshot.playbackChoice()).isEqualTo(VideoQuality.AUTO);
+          assertThat(snapshot.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
+        });
   }
 
   // ADR 0052: a budget of three ends Original's playback when the stripped copy fails.
@@ -4843,9 +4785,8 @@ class PlaybackSessionServiceTest {
         steps.playback().reportFormatFailure(report(steps.stripped(), steps.command()).build());
 
     assertThat(failed)
-        .hasValueSatisfying(
-            snapshot ->
-                assertThatAttemptsRanOutAfterTheStrippedCopy(snapshot, steps.stripped(), 3));
+        .hasValueSatisfying(snapshot ->
+            assertThatAttemptsRanOutAfterTheStrippedCopy(snapshot, steps.stripped(), 3));
   }
 
   // The stripped copy is a format attempt of its own, so it needs room in the budget: under two,
@@ -4940,11 +4881,10 @@ class PlaybackSessionServiceTest {
     assertThatTheCopyWithDolbyVisionStrippedPlays(stripped);
     assertThat(stripped.playbackChoice()).isEqualTo(VideoQuality.ORIGINAL);
     assertThat(encodeAgain)
-        .hasValueSatisfying(
-            snapshot -> {
-              assertThatAnEncodeIsTheFormatAttempt(snapshot, 4);
-              assertThat(snapshot.playbackChoice()).isEqualTo(VideoQuality.AUTO);
-            });
+        .hasValueSatisfying(snapshot -> {
+          assertThatAnEncodeIsTheFormatAttempt(snapshot, 4);
+          assertThat(snapshot.playbackChoice()).isEqualTo(VideoQuality.AUTO);
+        });
   }
 
   private record DolbyVisionSteps(
@@ -5151,20 +5091,18 @@ class PlaybackSessionServiceTest {
     var release = new CountDownLatch(1);
     try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
       var client =
-          threads.submit(
-              () -> {
-                ready.countDown();
-                assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
-                return playback.reportFormatFailure(report(initial, command).build());
-              });
+          threads.submit(() -> {
+            ready.countDown();
+            assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+            return playback.reportFormatFailure(report(initial, command).build());
+          });
       var worker =
-          threads.submit(
-              () -> {
-                ready.countDown();
-                assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
-                workerFailure.accept(playback, initial.currentFormatAttempt().streamSessionId());
-                return true;
-              });
+          threads.submit(() -> {
+            ready.countDown();
+            assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+            workerFailure.accept(playback, initial.currentFormatAttempt().streamSessionId());
+            return true;
+          });
       assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
       release.countDown();
       client.get(5, TimeUnit.SECONDS);
@@ -5198,13 +5136,10 @@ class PlaybackSessionServiceTest {
             Arguments.of(
                 VideoQuality.HIGH_720P, VideoQuality.HIGH_720P, PlaybackFormatChange.COPY_FAILED));
     return choices.stream()
-        .flatMap(
-            choice ->
-                copyFailures()
-                    .map(
-                        failure ->
-                            Arguments.of(
-                                choice.get()[0], choice.get()[1], choice.get()[2], failure)));
+        .flatMap(choice ->
+            copyFailures()
+                .map(failure ->
+                    Arguments.of(choice.get()[0], choice.get()[1], choice.get()[2], failure)));
   }
 
   // The worker's two failures of a copy that every playback choice falls back from.
@@ -5458,10 +5393,9 @@ class PlaybackSessionServiceTest {
             .eventPublisher(_ -> {})
             .streamingService(streams)
             .authorityGate(authority)
-            .executor(
-                _ -> {
-                  throw new RejectedExecutionException();
-                })
+            .executor(_ -> {
+              throw new RejectedExecutionException();
+            })
             .maximumFormatAttempts(2)
             .clock(clock)
             .build();
@@ -5572,12 +5506,11 @@ class PlaybackSessionServiceTest {
     start.awaitStarting();
 
     try (var closing =
-        BoundedTask.start(
-            () -> {
-              Thread.currentThread().interrupt();
-              playback.close();
-              return Thread.currentThread().isInterrupted();
-            })) {
+        BoundedTask.start(() -> {
+          Thread.currentThread().interrupt();
+          playback.close();
+          return Thread.currentThread().isInterrupted();
+        })) {
       assertThat(closing.await(Duration.ofSeconds(5))).as("The close keeps the interrupt").isTrue();
     } finally {
       start.release();
@@ -6030,14 +5963,13 @@ class PlaybackSessionServiceTest {
       playback.reportFormatFailure(report(initial, command).build());
       await()
           .atMost(Duration.ofSeconds(5))
-          .untilAsserted(
-              () -> {
-                var current = playback.access(request(initial, command)).orElseThrow();
-                assertThat(current.formatAttemptCount()).isEqualTo(2);
-                assertThat(current.currentFormatAttempt())
-                    .isInstanceOf(PlaybackFormatAttempt.Ready.class);
-                assertThat(streams.getActiveSessionCount()).isEqualTo(1);
-              });
+          .untilAsserted(() -> {
+            var current = playback.access(request(initial, command)).orElseThrow();
+            assertThat(current.formatAttemptCount()).isEqualTo(2);
+            assertThat(current.currentFormatAttempt())
+                .isInstanceOf(PlaybackFormatAttempt.Ready.class);
+            assertThat(streams.getActiveSessionCount()).isEqualTo(1);
+          });
     }
 
     assertThat(playback.access(request(initial, command))).isEmpty();

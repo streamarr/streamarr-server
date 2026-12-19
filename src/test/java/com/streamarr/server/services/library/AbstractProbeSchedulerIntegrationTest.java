@@ -227,11 +227,10 @@ abstract class AbstractProbeSchedulerIntegrationTest extends AbstractIntegration
   void assertPublished(List<ProbeTaskRequest> requests) {
     for (var request : requests) {
       assertThat(reader.find(request.mediaFileId()))
-          .hasValueSatisfying(
-              stored -> {
-                assertThat(stored.snapshot()).isEqualTo(request.snapshot());
-                assertThat(stored.probeVersion()).isEqualTo(request.probeVersion());
-              });
+          .hasValueSatisfying(stored -> {
+            assertThat(stored.snapshot()).isEqualTo(request.snapshot());
+            assertThat(stored.probeVersion()).isEqualTo(request.probeVersion());
+          });
     }
   }
 

@@ -18,10 +18,9 @@ final class ExtinfDurations {
   /** Each segment's duration in seconds, rounded half up to microseconds, in segment order. */
   static List<BigDecimal> of(@NonNull MediaSegmentTimeline timeline) {
     return IntStream.range(0, timeline.mediaSegmentCount())
-        .mapToObj(
-            index ->
-                DecimalSeconds.of(timeline.mediaSegmentDuration(index))
-                    .setScale(EXTINF_DIGITS, RoundingMode.HALF_UP))
+        .mapToObj(index ->
+            DecimalSeconds.of(timeline.mediaSegmentDuration(index))
+                .setScale(EXTINF_DIGITS, RoundingMode.HALF_UP))
         .toList();
   }
 

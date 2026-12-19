@@ -210,13 +210,12 @@ class WorkerProbeCapacityTest {
     var sendRelease = new Semaphore(0);
     registerSession(
         Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build(),
-        new CapturingResponses(
-            response -> {
-              if (response.hasStartProbe()) {
-                sendReached.countDown();
-                sendRelease.acquireUninterruptibly();
-              }
-            }));
+        new CapturingResponses(response -> {
+          if (response.hasStartProbe()) {
+            sendReached.countDown();
+            sendRelease.acquireUninterruptibly();
+          }
+        }));
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var dispatching = executor.submit(() -> sessions.dispatchProbe(probe().build()));
@@ -436,13 +435,12 @@ class WorkerProbeCapacityTest {
     var worker =
         registerSession(
             Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build(),
-            new CapturingResponses(
-                response -> {
-                  if (response.hasStartVariant()) {
-                    sendReached.countDown();
-                    sendRelease.acquireUninterruptibly();
-                  }
-                }));
+            new CapturingResponses(response -> {
+              if (response.hasStartVariant()) {
+                sendReached.countDown();
+                sendRelease.acquireUninterruptibly();
+              }
+            }));
     worker.send(capacityChanged(3, 2));
 
     // The server sends a job attempt's start under the worker's registration monitor.
@@ -451,11 +449,10 @@ class WorkerProbeCapacityTest {
       try {
         assertThat(sendReached.await(5, TimeUnit.SECONDS)).isTrue();
         var gauges =
-            executor.submit(
-                () ->
-                    List.of(
-                        capacityGauge(WORKER_ID, "background"),
-                        capacityGauge(WORKER_ID, "keyframe_packet_scan")));
+            executor.submit(() ->
+                List.of(
+                    capacityGauge(WORKER_ID, "background"),
+                    capacityGauge(WORKER_ID, "keyframe_packet_scan")));
         assertThat(gauges).succeedsWithin(Duration.ofSeconds(3)).isEqualTo(List.of(3.0, 2.0));
       } finally {
         sendRelease.release();

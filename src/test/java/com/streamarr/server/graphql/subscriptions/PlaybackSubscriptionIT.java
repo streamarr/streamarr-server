@@ -100,7 +100,8 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
       {video: [{codecFamily: H264, codecProfiles: [{profile: H264_HIGH, maxLevel: 41}], \
       maxBitDepth: 8, maxWidth: 1920, maxHeight: 1080, maxFrameRate: 60, compatibleBases: [SDR], \
       dolbyVisionProfiles: [], hdr10Plus: false, hls: true}], \
-      audio: [{codec: AAC, maxChannels: 2, hls: true}], selectsAudioTrackInDirectPlay: false}""";
+      audio: [{codec: AAC, maxChannels: 2, hls: true}], selectsAudioTrackInDirectPlay: false}\
+      """;
 
   @LocalServerPort private int port;
 
@@ -197,14 +198,13 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     assertThat(playback.path("id").asString()).isEqualTo(playbackId);
     assertThat(playback.at("/currentFormatAttempt/streamSession/replacementSubtitleTracks"))
         .singleElement()
-        .satisfies(
-            track -> {
-              assertThat(track.path("position").asInt()).isEqualTo(3);
-              assertThat(track.path("name").asString()).isEqualTo("English");
-              assertThat(track.path("language").asString()).isEqualTo("en");
-              assertThat(track.path("forced").asBoolean()).isFalse();
-              assertThat(track.path("preferred").asBoolean()).isTrue();
-            });
+        .satisfies(track -> {
+          assertThat(track.path("position").asInt()).isEqualTo(3);
+          assertThat(track.path("name").asString()).isEqualTo("English");
+          assertThat(track.path("language").asString()).isEqualTo("en");
+          assertThat(track.path("forced").asBoolean()).isFalse();
+          assertThat(track.path("preferred").asBoolean()).isTrue();
+        });
   }
 
   // An outsider's delivery would start before the owner's second one is broadcast, so the owner's
@@ -236,10 +236,9 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     outsiderSocket.awaitSentMessagesHandled();
 
     assertThat(List.of(first, second))
-        .allSatisfy(
-            message ->
-                assertThat(message.at("/payload/data/" + FIELD + "/id").asString())
-                    .isEqualTo(playbackId));
+        .allSatisfy(message ->
+            assertThat(message.at("/payload/data/" + FIELD + "/id").asString())
+                .isEqualTo(playbackId));
     assertThat(outsiderSocket.receivedMessages())
         .extracting(message -> message.path("type").asString())
         .containsExactly("connection_ack", "pong");
@@ -350,10 +349,8 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
 
       assertThat(response.path("errors"))
           .singleElement()
-          .satisfies(
-              error ->
-                  assertThat(error.at("/path/0").asString())
-                      .isEqualTo("switchPlaybackSubtitleTrack"));
+          .satisfies(error ->
+              assertThat(error.at("/path/0").asString()).isEqualTo("switchPlaybackSubtitleTrack"));
       var adopted = currentState(id);
       assertThat(adopted.at("/currentFormatAttempt/streamSession/id").asString())
           .isNotEqualTo(original.toString());
@@ -483,11 +480,10 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var stream = currentStream(id);
     var change = new PlaybackSessionChangedEvent(UUID.fromString(id));
 
-    transactions.executeWithoutResult(
-        status -> {
-          eventPublisher.publishEvent(change);
-          status.setRollbackOnly();
-        });
+    transactions.executeWithoutResult(status -> {
+      eventPublisher.publishEvent(change);
+      status.setRollbackOnly();
+    });
     fail(stream);
 
     assertThat(nextState(socket)).isEqualTo(currentState(id));
@@ -649,8 +645,8 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
 
   private static String changes(String id) {
     return """
-        subscription { playbackSessionChanged(playbackSessionId: "%s") { %s } }
-        """
+    subscription { playbackSessionChanged(playbackSessionId: "%s") { %s } }
+    """
         .formatted(id, STATE);
   }
 
@@ -703,17 +699,17 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
 
   static String subscription(String playbackId) {
     return """
-        subscription {
-          playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
-            id
-            currentFormatAttempt {
-              ... on ReadyPlaybackFormatAttempt {
-                streamSession { id replacementSubtitleTracks { position name language forced preferred } }
-              }
-            }
+    subscription {
+      playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
+        id
+        currentFormatAttempt {
+          ... on ReadyPlaybackFormatAttempt {
+            streamSession { id replacementSubtitleTracks { position name language forced preferred } }
           }
         }
-        """
+      }
+    }
+    """
         .formatted(playbackId);
   }
 
@@ -748,26 +744,26 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
 
   private static String createMutation(UUID mediaFileId) {
     return """
-        mutation {
-          createPlaybackSession(
-            input: {
-              playbackSessionId: "%s", mediaFileId: "%s", options: {subtitleLanguage: EN}
-              capabilities: %s
-            }
-          ) {
-            playbackSession { id }
-          }
+    mutation {
+      createPlaybackSession(
+        input: {
+          playbackSessionId: "%s", mediaFileId: "%s", options: {subtitleLanguage: EN}
+          capabilities: %s
         }
-        """
+      ) {
+        playbackSession { id }
+      }
+    }
+    """
         .formatted(UUID.randomUUID(), mediaFileId, CAPABILITIES);
   }
 
   private static String destroyMutation(String playbackId) {
     return """
-        mutation {
-          destroyPlaybackSession(input: {playbackSessionId: "%s"}) { playbackSessionId }
-        }
-        """
+    mutation {
+      destroyPlaybackSession(input: {playbackSessionId: "%s"}) { playbackSessionId }
+    }
+    """
         .formatted(playbackId);
   }
 }

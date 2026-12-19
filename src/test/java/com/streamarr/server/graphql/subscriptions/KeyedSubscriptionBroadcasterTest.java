@@ -229,19 +229,17 @@ class KeyedSubscriptionBroadcasterTest {
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var churn =
           IntStream.range(0, threads)
-              .mapToObj(
-                  _ ->
-                      executor.submit(
-                          () -> {
-                            start.await(BOUND.toMillis(), TimeUnit.MILLISECONDS);
-                            for (var round = 0; round < rounds; round++) {
-                              var shortLived = new RecordingSubscriber<String>(Long.MAX_VALUE);
-                              broadcaster.register("profile-a").subscribe(shortLived);
-                              shortLived.cancel();
-                            }
+              .mapToObj(_ ->
+                  executor.submit(() -> {
+                    start.await(BOUND.toMillis(), TimeUnit.MILLISECONDS);
+                    for (var round = 0; round < rounds; round++) {
+                      var shortLived = new RecordingSubscriber<String>(Long.MAX_VALUE);
+                      broadcaster.register("profile-a").subscribe(shortLived);
+                      shortLived.cancel();
+                    }
 
-                            return null;
-                          }))
+                    return null;
+                  }))
               .toList();
       start.await(BOUND.toMillis(), TimeUnit.MILLISECONDS);
       broadcaster.register("profile-a").subscribe(kept);

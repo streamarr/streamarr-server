@@ -491,16 +491,14 @@ class TMDBSeriesProviderIT {
 
     assertThat(result.imageSources()).hasSize(2);
     assertThat(result.imageSources())
-        .anyMatch(
-            s ->
-                s instanceof TmdbImageSource t
-                    && t.imageType() == ImageType.POSTER
-                    && "/ggFHVNu6YYI5L9pCfOacjizRGt.jpg".equals(t.pathFragment()))
-        .anyMatch(
-            s ->
-                s instanceof TmdbImageSource t
-                    && t.imageType() == ImageType.BACKDROP
-                    && "/zzWGRQUhBaS2eSBzNkwpT2hKZVh.jpg".equals(t.pathFragment()));
+        .anyMatch(s ->
+            s instanceof TmdbImageSource t
+                && t.imageType() == ImageType.POSTER
+                && "/ggFHVNu6YYI5L9pCfOacjizRGt.jpg".equals(t.pathFragment()))
+        .anyMatch(s ->
+            s instanceof TmdbImageSource t
+                && t.imageType() == ImageType.BACKDROP
+                && "/zzWGRQUhBaS2eSBzNkwpT2hKZVh.jpg".equals(t.pathFragment()));
   }
 
   @Test

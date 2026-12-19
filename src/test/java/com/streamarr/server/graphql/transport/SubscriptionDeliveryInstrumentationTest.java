@@ -69,11 +69,10 @@ class SubscriptionDeliveryInstrumentationTest {
   void shouldDeliverNextValueWhenNullableFieldOfEarlierValueOutlastsDeliveryFetchTimeout() {
     var fetches = new AtomicInteger();
     var graphQl =
-        graphQl(
-            _ ->
-                fetches.incrementAndGet() == 1
-                    ? new CompletableFuture<>()
-                    : CompletableFuture.completedFuture("current"));
+        graphQl(_ ->
+            fetches.incrementAndGet() == 1
+                ? new CompletableFuture<>()
+                : CompletableFuture.completedFuture("current"));
     var subscription =
         ExecutionInput.newExecutionInput("subscription { change { value } }")
             .graphQLContext(Map.of(GraphQlTransport.class, GraphQlTransport.WEBSOCKET))

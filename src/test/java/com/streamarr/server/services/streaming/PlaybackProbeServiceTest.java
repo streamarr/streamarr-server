@@ -403,11 +403,10 @@ class PlaybackProbeServiceTest {
     void shouldStartPlaybackFromTheOutcomeReadAtTheLimitWhenTheLimitPassesBeforeTheWait()
         throws Exception {
       // The outcome arrives and the limit passes after the wait first reads the stored outcome.
-      onNextProbeStateRead.set(
-          () -> {
-            outcomes.store(success());
-            nanoClock.advance(WAIT_LIMIT);
-          });
+      onNextProbeStateRead.set(() -> {
+        outcomes.store(success());
+        nanoClock.advance(WAIT_LIMIT);
+      });
 
       var playback = readInBackground(service()).get(10, TimeUnit.SECONDS);
 
@@ -456,11 +455,10 @@ class PlaybackProbeServiceTest {
       var askedVersions = new CopyOnWriteArrayList<Integer>();
       var service =
           serviceBuilder()
-              .probeWorkers(
-                  version -> {
-                    askedVersions.add(version);
-                    return false;
-                  })
+              .probeWorkers(version -> {
+                askedVersions.add(version);
+                return false;
+              })
               .build();
 
       assertThat(readInBackground(service).get(10, TimeUnit.SECONDS)).isEqualTo(notReady());
@@ -564,15 +562,14 @@ class PlaybackProbeServiceTest {
       var secondViewerRequested = new CompletableFuture<Void>();
       var service =
           serviceBuilder()
-              .probeWorkers(
-                  _ -> {
-                    if (probeRequested.isDone()) {
-                      secondViewerRequested.complete(null);
-                    }
+              .probeWorkers(_ -> {
+                if (probeRequested.isDone()) {
+                  secondViewerRequested.complete(null);
+                }
 
-                    probeRequested.complete(null);
-                    return true;
-                  })
+                probeRequested.complete(null);
+                return true;
+              })
               .build();
       var firstViewer = readInBackground(service);
       probeRequested.get(10, TimeUnit.SECONDS);
@@ -593,10 +590,9 @@ class PlaybackProbeServiceTest {
       var schedulingFailure = new IllegalStateException("Probe task insert failed");
       var service =
           serviceBuilder()
-              .eventPublisher(
-                  _ -> {
-                    throw schedulingFailure;
-                  })
+              .eventPublisher(_ -> {
+                throw schedulingFailure;
+              })
               .build();
 
       assertThatThrownBy(() -> service.read(mediaFileId)).isSameAs(schedulingFailure);

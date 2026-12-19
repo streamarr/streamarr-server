@@ -69,14 +69,13 @@ public interface MediaFileContainerInfoRepositoryContract {
 
     assertThat(published).isTrue();
     assertThat(stored(mediaFileId))
-        .hasValueSatisfying(
-            stored -> {
-              assertThat(stored.getProbeVersion()).isEqualTo(2);
-              assertThat(
-                      stored.getOutcome(
-                          KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
-                  .isEqualTo(replacement);
-            });
+        .hasValueSatisfying(stored -> {
+          assertThat(stored.getProbeVersion()).isEqualTo(2);
+          assertThat(
+                  stored.getOutcome(
+                      KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
+              .isEqualTo(replacement);
+        });
   }
 
   @Test
@@ -90,14 +89,13 @@ public interface MediaFileContainerInfoRepositoryContract {
 
     assertThat(published).isFalse();
     assertThat(stored(mediaFileId))
-        .hasValueSatisfying(
-            stored -> {
-              assertThat(stored.getProbeVersion()).isEqualTo(2);
-              assertThat(
-                      stored.getOutcome(
-                          KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
-                  .isEqualTo(newer);
-            });
+        .hasValueSatisfying(stored -> {
+          assertThat(stored.getProbeVersion()).isEqualTo(2);
+          assertThat(
+                  stored.getOutcome(
+                      KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
+              .isEqualTo(newer);
+        });
   }
 
   @Test
@@ -119,15 +117,14 @@ public interface MediaFileContainerInfoRepositoryContract {
 
     assertThat(published).isTrue();
     assertThat(stored(mediaFileId))
-        .hasValueSatisfying(
-            stored -> {
-              assertThat(stored.getSnapshot()).isEqualTo(SNAPSHOT_B);
-              assertThat(stored.getProbeVersion()).isEqualTo(1);
-              assertThat(
-                      stored.getOutcome(
-                          KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
-                  .isEqualTo(replacement);
-            });
+        .hasValueSatisfying(stored -> {
+          assertThat(stored.getSnapshot()).isEqualTo(SNAPSHOT_B);
+          assertThat(stored.getProbeVersion()).isEqualTo(1);
+          assertThat(
+                  stored.getOutcome(
+                      KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
+              .isEqualTo(replacement);
+        });
   }
 
   @Test
@@ -171,15 +168,14 @@ public interface MediaFileContainerInfoRepositoryContract {
     repository().trySaveProbeRequest(mediaFileId, new ProbeInputs(SNAPSHOT_A, 2));
 
     assertThat(stored(mediaFileId))
-        .hasValueSatisfying(
-            stored -> {
-              assertThat(stored.getSnapshot()).isEqualTo(SNAPSHOT_A);
-              assertThat(stored.getProbeVersion()).isEqualTo(1);
-              assertThat(
-                      stored.getOutcome(
-                          KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
-                  .isEqualTo(outcome);
-            });
+        .hasValueSatisfying(stored -> {
+          assertThat(stored.getSnapshot()).isEqualTo(SNAPSHOT_A);
+          assertThat(stored.getProbeVersion()).isEqualTo(1);
+          assertThat(
+                  stored.getOutcome(
+                      KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
+              .isEqualTo(outcome);
+        });
   }
 
   @Test
@@ -202,12 +198,11 @@ public interface MediaFileContainerInfoRepositoryContract {
     repository().trySaveProbeRequest(mediaFileId, new ProbeInputs(SNAPSHOT_A, 1));
 
     assertThat(stored(mediaFileId))
-        .hasValueSatisfying(
-            stored ->
-                assertThat(
-                        stored.getOutcome(
-                            KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
-                    .isEqualTo(success("h264", "aac")));
+        .hasValueSatisfying(stored ->
+            assertThat(
+                    stored.getOutcome(
+                        KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
+                .isEqualTo(success("h264", "aac")));
   }
 
   @Test
@@ -332,11 +327,10 @@ public interface MediaFileContainerInfoRepositoryContract {
     repository().trySaveProbeRequest(mediaFileId, inputs);
     repository().trySaveProbeFailure(mediaFileId, inputs, failure());
 
-    inTransaction(
-        () -> {
-          repository().withdrawProbeRequest(mediaFileId);
-          return null;
-        });
+    inTransaction(() -> {
+      repository().withdrawProbeRequest(mediaFileId);
+      return null;
+    });
 
     assertThat(stateOf(mediaFileId).requested()).isEmpty();
     assertThat(stateOf(mediaFileId).failure()).isEmpty();

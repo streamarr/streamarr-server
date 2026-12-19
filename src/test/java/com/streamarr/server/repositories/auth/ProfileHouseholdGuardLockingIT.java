@@ -50,14 +50,11 @@ class ProfileHouseholdGuardLockingIT extends AbstractIntegrationTest {
     try (var executor = Executors.newVirtualThreadPerTaskExecutor();
         var guard = holdSharedHouseholdGuard(target.household().getId())) {
       var selectionLock =
-          executor.submit(
-              () ->
-                  transactions.executeWithoutResult(
-                      _ -> {
-                        assertThat(profileRepository.lockById(source.profile().getId())).isTrue();
-                        profileRepository.lockProfileAvailabilityAcrossHouseholds(
-                            source.profile().getId());
-                      }));
+          executor.submit(() ->
+              transactions.executeWithoutResult(_ -> {
+                assertThat(profileRepository.lockById(source.profile().getId())).isTrue();
+                profileRepository.lockProfileAvailabilityAcrossHouseholds(source.profile().getId());
+              }));
 
       assertThat(selectionLock.get(5, TimeUnit.SECONDS)).isNull();
     }
@@ -95,14 +92,11 @@ class ProfileHouseholdGuardLockingIT extends AbstractIntegrationTest {
         var guard = holdSharedHouseholdGuard(target.household().getId())) {
       var blockerPid = backendPid(guard);
       var deletionLock =
-          executor.submit(
-              () ->
-                  transactions.executeWithoutResult(
-                      _ -> {
-                        assertThat(profileRepository.lockById(source.profile().getId())).isTrue();
-                        profileRepository.lockProfileDeletionAcrossHouseholds(
-                            source.profile().getId());
-                      }));
+          executor.submit(() ->
+              transactions.executeWithoutResult(_ -> {
+                assertThat(profileRepository.lockById(source.profile().getId())).isTrue();
+                profileRepository.lockProfileDeletionAcrossHouseholds(source.profile().getId());
+              }));
 
       await().atMost(Duration.ofSeconds(5)).until(() -> blockedConnectionCount(blockerPid) == 1);
       guard.rollback();
@@ -116,14 +110,12 @@ class ProfileHouseholdGuardLockingIT extends AbstractIntegrationTest {
         var guard = holdSharedHouseholdGuard(householdId)) {
       var blockerPid = backendPid(guard);
       var transitionLock =
-          executor.submit(
-              () ->
-                  transactions.executeWithoutResult(
-                      _ -> {
-                        assertThat(profileRepository.lockById(profileId)).isTrue();
-                        profileRepository.lockProfileTransitionAcrossHouseholds(
-                            profileId, additionalHouseholdIds);
-                      }));
+          executor.submit(() ->
+              transactions.executeWithoutResult(_ -> {
+                assertThat(profileRepository.lockById(profileId)).isTrue();
+                profileRepository.lockProfileTransitionAcrossHouseholds(
+                    profileId, additionalHouseholdIds);
+              }));
 
       await().atMost(Duration.ofSeconds(5)).until(() -> blockedConnectionCount(blockerPid) == 1);
       guard.rollback();

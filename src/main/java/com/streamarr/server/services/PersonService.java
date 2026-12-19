@@ -44,11 +44,10 @@ public class PersonService {
     var savedBySourceId = new HashMap<String, Person>();
     CreditInsertOrder.sortedBySourceId(
             firstListedBySourceId.values(), Person::getSourceId, "Person")
-        .forEach(
-            person ->
-                savedBySourceId.put(
-                    person.getSourceId(),
-                    findOrCreatePerson(person, imageSourcesBySourceId, imageRefreshMode)));
+        .forEach(person ->
+            savedBySourceId.put(
+                person.getSourceId(),
+                findOrCreatePerson(person, imageSourcesBySourceId, imageRefreshMode)));
 
     return persons.stream().map(person -> savedBySourceId.get(person.getSourceId())).toList();
   }
@@ -63,10 +62,9 @@ public class PersonService {
     var saved =
         personRepository
             .findPersonBySourceId(person.getSourceId())
-            .orElseThrow(
-                () ->
-                    new IllegalStateException(
-                        "Person not found after upsert for sourceId: " + person.getSourceId()));
+            .orElseThrow(() ->
+                new IllegalStateException(
+                    "Person not found after upsert for sourceId: " + person.getSourceId()));
 
     renameBeforeNextInsert(saved, person.getName());
 

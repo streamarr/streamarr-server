@@ -105,21 +105,19 @@ final class WorkerUploads implements SegmentUploadSessions {
     // attempt's output.
     var published = outcome.filter(AuthorizedPublication::isPublished);
     published.ifPresent(_ -> publishMediaSegment(connection, metadata));
-    outcome.ifPresent(
-        _ ->
-            heldRequests.wakeVariant(
-                fromProto(metadata.getStreamSessionId()), metadata.getVariantLabel()));
+    outcome.ifPresent(_ ->
+        heldRequests.wakeVariant(
+            fromProto(metadata.getStreamSessionId()), metadata.getVariantLabel()));
     published.ifPresent(
         _ -> capacityMeters.segmentPublished(authenticatedWorkerId, connection, metadata));
     published
         .filter(_ -> SegmentNames.indexOf(metadata.getSegmentName()).isPresent())
-        .ifPresent(
-            _ ->
-                eventPublisher.publishEvent(
-                    new MediaSegmentStoredEvent(
-                        fromProto(metadata.getStreamSessionId()),
-                        SegmentNames.storedSegmentName(
-                            metadata.getVariantLabel(), metadata.getSegmentName()))));
+        .ifPresent(_ ->
+            eventPublisher.publishEvent(
+                new MediaSegmentStoredEvent(
+                    fromProto(metadata.getStreamSessionId()),
+                    SegmentNames.storedSegmentName(
+                        metadata.getVariantLabel(), metadata.getSegmentName()))));
     return outcome.map(AuthorizedPublication::publication);
   }
 

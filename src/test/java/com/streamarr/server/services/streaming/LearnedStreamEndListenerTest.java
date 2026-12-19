@@ -280,12 +280,11 @@ class LearnedStreamEndListenerTest {
     boolean closingThreadKeptItsInterrupt;
 
     try (var shutdown =
-        BoundedTask.start(
-            () -> {
-              Thread.currentThread().interrupt();
-              holding.close();
-              return Thread.currentThread().isInterrupted();
-            })) {
+        BoundedTask.start(() -> {
+          Thread.currentThread().interrupt();
+          holding.close();
+          return Thread.currentThread().isInterrupted();
+        })) {
       closingThreadKeptItsInterrupt = shutdown.await(CLOSE_RETURN_BOUND);
     }
 

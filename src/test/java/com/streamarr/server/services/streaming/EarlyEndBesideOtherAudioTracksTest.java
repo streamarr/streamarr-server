@@ -371,11 +371,10 @@ class EarlyEndBesideOtherAudioTracksTest {
     assertThat(sessionOf(afterTheRequest).getMediaProbe().sessionAudioTrackPosition()).hasValue(0);
     assertThat(workers.getStartedRequests())
         .singleElement()
-        .satisfies(
-            request -> {
-              assertThat(request.transcodeDecision().transcodeMode().copiesVideo()).isTrue();
-              assertThat(request.advertisedEnd()).contains(EARLY_END);
-            });
+        .satisfies(request -> {
+          assertThat(request.transcodeDecision().transcodeMode().copiesVideo()).isTrue();
+          assertThat(request.advertisedEnd()).contains(EARLY_END);
+        });
   }
 
   private static StreamSession sessionOf(PlaybackSessionSnapshot snapshot) {
@@ -559,11 +558,8 @@ class EarlyEndBesideOtherAudioTracksTest {
       var probe = probe();
       var streams =
           probe.streams().stream()
-              .map(
-                  stream ->
-                      stream.toBuilder()
-                          .endTime(Optional.ofNullable(ends.get(stream.index())))
-                          .build())
+              .map(stream ->
+                  stream.toBuilder().endTime(Optional.ofNullable(ends.get(stream.index()))).build())
               .toList();
       return probe.toBuilder().streams(streams).build();
     }

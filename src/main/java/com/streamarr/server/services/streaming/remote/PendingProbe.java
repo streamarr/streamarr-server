@@ -55,11 +55,10 @@ final class PendingProbe {
    */
   void timeOutUnlessEndedOnWorkerWithin(long timeoutNanos) {
     var timeout = new CompletableFuture<Void>().orTimeout(timeoutNanos, TimeUnit.NANOSECONDS);
-    timeout.exceptionally(
-        failure -> {
-          result.completeExceptionally(failure);
-          return null;
-        });
+    timeout.exceptionally(failure -> {
+      result.completeExceptionally(failure);
+      return null;
+    });
     terminated.whenComplete((_, _) -> timeout.complete(null));
   }
 

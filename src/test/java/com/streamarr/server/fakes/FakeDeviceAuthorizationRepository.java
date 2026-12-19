@@ -74,11 +74,10 @@ public class FakeDeviceAuthorizationRepository extends FakeJpaRepository<DeviceA
   @Override
   public synchronized void updateCadence(UUID id, int pollIntervalSeconds, Instant nextPollAt) {
     findById(id)
-        .ifPresent(
-            authorization -> {
-              authorization.setPollIntervalSeconds(pollIntervalSeconds);
-              authorization.setNextPollAt(nextPollAt);
-            });
+        .ifPresent(authorization -> {
+          authorization.setPollIntervalSeconds(pollIntervalSeconds);
+          authorization.setNextPollAt(nextPollAt);
+        });
   }
 
   @Override
@@ -163,10 +162,9 @@ public class FakeDeviceAuthorizationRepository extends FakeJpaRepository<DeviceA
 
     var conflicts =
         database.values().stream()
-            .anyMatch(
-                existing ->
-                    !existing.getId().equals(authorization.getId())
-                        && value.equals(column.apply(existing)));
+            .anyMatch(existing ->
+                !existing.getId().equals(authorization.getId())
+                    && value.equals(column.apply(existing)));
     if (conflicts) {
       var message = "duplicate key value violates unique constraint \"%s\"".formatted(constraint);
       throw new DataIntegrityViolationException(

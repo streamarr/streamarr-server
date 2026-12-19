@@ -101,27 +101,23 @@ class AddLibraryIT extends AbstractIntegrationTest {
         var heldLibrary = HeldLibraryInsert.open(dataSource, firstFolder);
         var observer = dataSource.getConnection()) {
       var firstOutcome =
-          executor.submit(
-              () ->
-                  libraryManagementService.addLibrary(
-                      identity, unsavedLibrary("First", firstFolder)));
+          executor.submit(() ->
+              libraryManagementService.addLibrary(identity, unsavedLibrary("First", firstFolder)));
       var firstAddPid =
           PostgresLockTestSupport.awaitBlockedBackendPid(
               observer, heldLibrary.backendPid(), "transactionid");
       var secondOutcome =
-          executor.submit(
-              () ->
-                  libraryManagementService.addLibrary(
-                      identity, unsavedLibrary("Second", secondFolder)));
+          executor.submit(() ->
+              libraryManagementService.addLibrary(
+                  identity, unsavedLibrary("Second", secondFolder)));
       await()
           .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () ->
-                  assertThat(
-                          PostgresLockTestSupport.waitersBehind(
-                              jdbcTemplate, firstAddPid, "%pg_advisory_xact_lock%"))
-                      .as("the second add waits for the first add's lock")
-                      .isOne());
+          .untilAsserted(() ->
+              assertThat(
+                      PostgresLockTestSupport.waitersBehind(
+                          jdbcTemplate, firstAddPid, "%pg_advisory_xact_lock%"))
+                  .as("the second add waits for the first add's lock")
+                  .isOne());
       heldLibrary.rollBack();
       first = accepted(firstOutcome.get(30, TimeUnit.SECONDS));
       second = secondOutcome.get(30, TimeUnit.SECONDS);

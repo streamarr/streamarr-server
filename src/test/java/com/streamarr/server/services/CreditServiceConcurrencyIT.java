@@ -216,11 +216,10 @@ class CreditServiceConcurrencyIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       for (var mediaTitle = 0; mediaTitle < mediaTitles; mediaTitle++) {
         saved.add(
-            executor.submit(
-                () -> {
-                  start.await();
-                  return creditService.getOrCreateCredits(request);
-                }));
+            executor.submit(() -> {
+              start.await();
+              return creditService.getOrCreateCredits(request);
+            }));
       }
 
       start.countDown();

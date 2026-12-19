@@ -195,11 +195,8 @@ public class ProbeFixture {
             .audioProperties(
                 probe
                     .audioChannelLayout()
-                    .map(
-                        layout ->
-                            AudioStreamProperties.builder()
-                                .channelLayout(Optional.of(layout))
-                                .build()))
+                    .map(layout ->
+                        AudioStreamProperties.builder().channelLayout(Optional.of(layout)).build()))
             .build());
     return streams;
   }

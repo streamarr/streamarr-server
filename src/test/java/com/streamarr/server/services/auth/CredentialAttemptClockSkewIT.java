@@ -62,13 +62,12 @@ class CredentialAttemptClockSkewIT extends AbstractIntegrationTest {
     applicationClock.advance(Duration.ofSeconds(-1));
 
     for (var attempt = 0; attempt < 5; attempt++) {
-      assertThatThrownBy(
-              () ->
-                  gate.attempt(
-                      metadata,
-                      () -> {
-                        throw new InvalidCredentialsException();
-                      }))
+      assertThatThrownBy(() ->
+              gate.attempt(
+                  metadata,
+                  () -> {
+                    throw new InvalidCredentialsException();
+                  }))
           .isInstanceOf(InvalidCredentialsException.class);
     }
 

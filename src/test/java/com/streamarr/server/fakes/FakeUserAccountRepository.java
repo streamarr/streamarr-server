@@ -75,27 +75,25 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
   @Override
   public Optional<AccountShareFacts> lockShareFacts(UUID accountId) {
     return findById(accountId)
-        .map(
-            account ->
-                new AccountShareFacts(
-                    account.getHouseholdId(),
-                    account.getHouseholdRole(),
-                    account.getPersonalProfileId()));
+        .map(account ->
+            new AccountShareFacts(
+                account.getHouseholdId(),
+                account.getHouseholdRole(),
+                account.getPersonalProfileId()));
   }
 
   @Override
   public Map<UUID, List<Row<UserAccount>>> rowsBeyond(Map<UUID, Seek> seeksByHousehold) {
     var rows = new LinkedHashMap<UUID, List<Row<UserAccount>>>();
-    seeksByHousehold.forEach(
-        (householdId, seek) ->
-            rows.put(
-                householdId,
-                InMemoryKeyset.rowsBeyond(
-                    database.values().stream()
-                        .filter(account -> householdId.equals(account.getHouseholdId()))
-                        .map(FakeUserAccountRepository::rowOf)
-                        .toList(),
-                    seek)));
+    seeksByHousehold.forEach((householdId, seek) ->
+        rows.put(
+            householdId,
+            InMemoryKeyset.rowsBeyond(
+                database.values().stream()
+                    .filter(account -> householdId.equals(account.getHouseholdId()))
+                    .map(FakeUserAccountRepository::rowOf)
+                    .toList(),
+                seek)));
     return rows;
   }
 
@@ -201,31 +199,28 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
   @Override
   public boolean mayUseHousehold(UUID accountId, UUID householdId) {
     return findById(accountId)
-        .map(
-            account ->
-                householdId.equals(account.getHouseholdId())
-                    || shares.isActivelyShared(account.getPersonalProfileId(), householdId))
+        .map(account ->
+            householdId.equals(account.getHouseholdId())
+                || shares.isActivelyShared(account.getPersonalProfileId(), householdId))
         .orElse(false);
   }
 
   @Override
   public List<UUID> findUsableHouseholdIds(UUID accountId) {
     return findById(accountId)
-        .map(
-            account -> {
-              var ids = new ArrayList<UUID>();
-              ids.add(account.getHouseholdId());
-              shares
-                  .findByProfileIdAndStatus(
-                      account.getPersonalProfileId(), ProfileShareStatus.ACTIVE)
-                  .stream()
-                  .map(share -> share.getHouseholdId())
-                  .filter(id -> !id.equals(account.getHouseholdId()))
-                  .distinct()
-                  .sorted()
-                  .forEach(ids::add);
-              return List.copyOf(ids);
-            })
+        .map(account -> {
+          var ids = new ArrayList<UUID>();
+          ids.add(account.getHouseholdId());
+          shares
+              .findByProfileIdAndStatus(account.getPersonalProfileId(), ProfileShareStatus.ACTIVE)
+              .stream()
+              .map(share -> share.getHouseholdId())
+              .filter(id -> !id.equals(account.getHouseholdId()))
+              .distinct()
+              .sorted()
+              .forEach(ids::add);
+          return List.copyOf(ids);
+        })
         .orElse(List.of());
   }
 
@@ -276,10 +271,9 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
     // Mirrors uq_user_account_email on lower(email).
     var duplicateEmail =
         database.values().stream()
-            .anyMatch(
-                account ->
-                    !account.getId().equals(entity.getId())
-                        && account.getEmail().equalsIgnoreCase(entity.getEmail()));
+            .anyMatch(account ->
+                !account.getId().equals(entity.getId())
+                    && account.getEmail().equalsIgnoreCase(entity.getEmail()));
 
     if (duplicateEmail) {
       // Mirrors Spring's Hibernate translation: the constraint name rides the cause chain.

@@ -349,14 +349,13 @@ class SubtitleAttemptFolderSweeperTest {
     var reads = new AtomicInteger();
     var thisInstance =
         sweeperBuilder()
-            .foldersInUse(
-                () -> {
-                  if (reads.incrementAndGet() == 2) {
-                    otherInstance.sweep();
-                  }
+            .foldersInUse(() -> {
+              if (reads.incrementAndGet() == 2) {
+                otherInstance.sweep();
+              }
 
-                  return Set.of();
-                })
+              return Set.of();
+            })
             .build();
     otherInstance.sweep();
     thisInstance.sweep();
@@ -678,11 +677,10 @@ class SubtitleAttemptFolderSweeperTest {
     var actorOfTheRead = new AtomicReference<Optional<AuditActor>>(Optional.empty());
     var sweeper =
         sweeperBuilder()
-            .foldersInUse(
-                () -> {
-                  actorOfTheRead.set(new SecurityAuditActorSource().currentActor());
-                  return Set.of();
-                })
+            .foldersInUse(() -> {
+              actorOfTheRead.set(new SecurityAuditActorSource().currentActor());
+              return Set.of();
+            })
             .build();
 
     sweeper.sweep();

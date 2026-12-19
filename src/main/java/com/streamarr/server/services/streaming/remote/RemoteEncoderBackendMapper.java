@@ -18,13 +18,12 @@ final class RemoteEncoderBackendMapper {
 
   static Optional<WorkerVerifiedEncoder> workerVerifiedEncoder(WorkerVerifiedVideoEncoder encoder) {
     return encoderBackend(encoder.getBackend())
-        .map(
-            backend ->
-                WorkerVerifiedEncoder.builder()
-                    .backend(backend)
-                    .keyframeVerified(encoder.getKeyframeVerified())
-                    .encodeFeatures(encodeFeatures(encoder))
-                    .build());
+        .map(backend ->
+            WorkerVerifiedEncoder.builder()
+                .backend(backend)
+                .keyframeVerified(encoder.getKeyframeVerified())
+                .encodeFeatures(encodeFeatures(encoder))
+                .build());
   }
 
   private static Set<VideoEncodeFeature> encodeFeatures(WorkerVerifiedVideoEncoder encoder) {

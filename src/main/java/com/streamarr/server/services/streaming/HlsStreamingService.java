@@ -193,14 +193,13 @@ public class HlsStreamingService implements StreamingService {
     return admitted.fold(
         plan ->
             chooseVariantEncoders(command, request, plan)
-                .map(
-                    encoders ->
-                        startHls(
-                            sessionFor(command, mediaFile, media)
-                                .startingSubtitleRendition(media.startingSubtitleRendition())
-                                .variantEncoders(encoders),
-                            request,
-                            plan))
+                .map(encoders ->
+                    startHls(
+                        sessionFor(command, mediaFile, media)
+                            .startingSubtitleRendition(media.startingSubtitleRendition())
+                            .variantEncoders(encoders),
+                        request,
+                        plan))
                 .orElseGet(() -> Outcome.rejected(unavailableVideoFormat(request))),
         Outcome::rejected);
   }
@@ -295,10 +294,9 @@ public class HlsStreamingService implements StreamingService {
     var preset = serverSettings.resolveEncoderPreset(decision.videoCodecFamily());
     return encoder
         .map(chosen -> new VariantEncoder(chosen, preset))
-        .map(
-            chosen ->
-                variants.stream()
-                    .collect(Collectors.toUnmodifiableMap(QualityVariant::label, _ -> chosen)));
+        .map(chosen ->
+            variants.stream()
+                .collect(Collectors.toUnmodifiableMap(QualityVariant::label, _ -> chosen)));
   }
 
   // A playing encode can hold the only slot. Read worker-verified encoders without freeing a slot
@@ -316,9 +314,8 @@ public class HlsStreamingService implements StreamingService {
         .or(() -> verifiedEncodeCandidate(request))
         .flatMap(candidate -> playableAdmission(request, candidate))
         .map(Admission::decision)
-        .flatMap(
-            decision ->
-                MediaSegmentTimelines.endOfCopiedAudioSegment(source, decision, properties));
+        .flatMap(decision ->
+            MediaSegmentTimelines.endOfCopiedAudioSegment(source, decision, properties));
   }
 
   private TranscodeDecisionRequest withWorkerSupport(
@@ -372,11 +369,10 @@ public class HlsStreamingService implements StreamingService {
     }
 
     return verifiedEncodeCandidate(request)
-        .filter(
-            decision ->
-                playableAdmission(request, decision)
-                    .filter(admitted -> resumesPastMediaEnd(command, request, admitted.decision()))
-                    .isPresent());
+        .filter(decision ->
+            playableAdmission(request, decision)
+                .filter(admitted -> resumesPastMediaEnd(command, request, admitted.decision()))
+                .isPresent());
   }
 
   @Override
@@ -541,10 +537,9 @@ public class HlsStreamingService implements StreamingService {
     return request.mayEncode(EncodeFormat.SDR_8_BIT)
         && !candidate.videoEncodeFormat().equals(EncodeFormat.SDR_8_BIT)
         && eightBitProfile
-            .filter(
-                profile ->
-                    TranscodeDecisionService.acceptsEightBitSdrEncode(
-                        request.capabilityDeclaration(), request.source(), profile))
+            .filter(profile ->
+                TranscodeDecisionService.acceptsEightBitSdrEncode(
+                    request.capabilityDeclaration(), request.source(), profile))
             .isPresent()
         && producerLifecycle.stopLeftVariantOfAnotherStreamSession(
             sessionId,

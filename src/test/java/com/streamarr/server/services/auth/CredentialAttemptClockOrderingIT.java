@@ -57,15 +57,14 @@ class CredentialAttemptClockOrderingIT extends AbstractIntegrationTest {
       holder.setAutoCommit(false);
       lockTarget(holder);
       var queued =
-          executor.submit(
-              () ->
-                  switch (write) {
-                    case RESERVATION -> gate.reserve(metadata).id();
-                    case COMPLETION -> {
-                      gate.complete(reservation, CredentialAttemptResult.FAILED);
-                      yield reservation.id();
-                    }
-                  });
+          executor.submit(() ->
+              switch (write) {
+                case RESERVATION -> gate.reserve(metadata).id();
+                case COMPLETION -> {
+                  gate.complete(reservation, CredentialAttemptResult.FAILED);
+                  yield reservation.id();
+                }
+              });
 
       awaitBlockedBackendPid(holder, backendPid(holder), "advisory");
       var releasedAt = postgresTime(holder);
