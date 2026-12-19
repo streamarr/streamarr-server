@@ -2,6 +2,7 @@ package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.streamarr.server.properties.Argon2Properties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
@@ -105,6 +106,28 @@ class PackagedConfigurationTest {
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties({WebMvcProperties.class, StreamingProperties.class})
   static class RequestTimeoutConfiguration {}
+
+  @ParameterizedTest
+  @CsvSource({"'', PT5S", "PROBE_POLLING_INTERVAL=2s, PT2S"})
+  @DisplayName(
+      "Should poll for probes at the packaged or configured interval and leave stored work to the"
+          + " scheduler checks when packaged configuration loads")
+  void shouldPollForProbesAtTheIntervalAndLeaveStoredWorkToTheChecksWhenPackagedConfigurationLoads(
+      String setting, Duration pollingInterval) {
+    CONTEXT_RUNNER
+        .withUserConfiguration(ProbeSchedulerConfiguration.class)
+        .withPropertyValues(setting)
+        .run(context -> {
+          var properties = context.getBean(DbSchedulerProperties.class);
+
+          assertThat(properties.getPollingInterval()).isEqualTo(pollingInterval);
+          assertThat(properties.isImmediateExecutionEnabled()).isFalse();
+        });
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  @EnableConfigurationProperties(DbSchedulerProperties.class)
+  static class ProbeSchedulerConfiguration {}
 
   @Test
   @DisplayName(
