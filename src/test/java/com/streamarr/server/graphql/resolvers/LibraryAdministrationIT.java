@@ -423,12 +423,16 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
   private void letTheScanEnd(
       Movie movie, AtomicReference<Long> artworkGeneration, CompletableFuture<Void> scanEnded)
       throws Exception {
-    Optional.ofNullable(artworkGeneration.get())
-        .ifPresent(generation ->
-            transactionTemplate.executeWithoutResult(_ ->
-                artworkRequests.tryCompleteGeneration(
-                    new ArtworkTarget(movie.getId(), ImageEntityType.MOVIE), generation)));
-    libraryOperationScheduler.start();
+    try {
+      Optional.ofNullable(artworkGeneration.get())
+          .ifPresent(generation ->
+              transactionTemplate.executeWithoutResult(_ ->
+                  artworkRequests.tryCompleteGeneration(
+                      new ArtworkTarget(movie.getId(), ImageEntityType.MOVIE), generation)));
+    } finally {
+      libraryOperationScheduler.start();
+    }
+
     scanEnded.get(BOUND_SECONDS, TimeUnit.SECONDS);
   }
 
