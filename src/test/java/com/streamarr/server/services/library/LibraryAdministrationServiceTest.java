@@ -348,24 +348,31 @@ class LibraryAdministrationServiceTest {
 
   @Test
   @DisplayName(
-      "Should return no progress when the operation ends while the server counts its probes")
-  void shouldReturnNoProgressWhenTheOperationEndsWhileTheServerCountsItsProbes() {
+      "Should return no progress when the operation ends and another starts while the server"
+          + " counts its probes")
+  void shouldReturnNoProgressWhenTheOperationEndsAndAnotherStartsWhileTheServerCountsItsProbes() {
     var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
     libraryAdministrationService.startLibraryScan(identity, libraryId);
     libraryAdministrationService.stopLibraryScan(identity, libraryId);
     var scan =
         libraryAdministrationService.currentLibraryOperation(identity, libraryId).orElseThrow();
     whileCountingProbes =
-        () ->
-            libraryOperations.tryEndLibraryOperation(
-                LibraryOperationEnd.builder()
-                    .libraryOperationId(scan.id())
-                    .conclusion(LibraryOperationConclusion.STOPPED)
-                    .endedAt(scan.createdOn().plusSeconds(1))
-                    .build());
+        () -> {
+          libraryOperations.tryEndLibraryOperation(
+              LibraryOperationEnd.builder()
+                  .libraryOperationId(scan.id())
+                  .conclusion(LibraryOperationConclusion.STOPPED)
+                  .endedAt(scan.createdOn().plusSeconds(1))
+                  .build());
+          libraryAdministrationService.startLibraryScan(identity, libraryId);
+        };
     probeCountsByLibrary.put(libraryId, LibraryProbeCounts.builder().saved(1).build());
 
-    assertThat(libraryAdministrationService.libraryOperationProgress(identity, scan)).isEmpty();
+    var progress = libraryAdministrationService.libraryOperationProgress(identity, scan);
+
+    assertThat(progress).isEmpty();
+    assertThat(libraryOperations.operationFor(libraryId))
+        .hasValueSatisfying(next -> assertThat(next.id()).isNotEqualTo(scan.id()));
   }
 
   @Test
