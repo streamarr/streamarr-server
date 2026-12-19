@@ -25,6 +25,9 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -399,6 +402,40 @@ class TMDBSeriesProviderTest {
         .containsExactly(1, 2);
   }
 
+  @Test
+  @DisplayName(
+      "Should keep the newer season list when a slower lookup of the same series finishes later")
+  void shouldKeepTheNewerSeasonListWhenASlowerLookupOfTheSameSeriesFinishesLater()
+      throws Exception {
+    var libraryId = UUID.randomUUID();
+    var slowAnswerChosen = new CountDownLatch(1);
+    var releaseSlowAnswer = new CountDownLatch(1);
+    fakeTmdbHttpService.setTvSeriesMetadata("1396", seriesWithSeasons(1));
+    fakeTmdbHttpService.beforeNextTvSeriesMetadataReturns(() -> {
+      slowAnswerChosen.countDown();
+      awaitWithinBound(releaseSlowAnswer);
+    });
+
+    try (var lookups = Executors.newVirtualThreadPerTaskExecutor()) {
+      var slowLookup = lookups.submit(() -> provider.getAvailableSeasonNumbers(libraryId, "1396"));
+      try {
+        awaitWithinBound(slowAnswerChosen);
+        fakeTmdbHttpService.setTvSeriesMetadata("1396", seriesWithSeasons(1, 2));
+        lookups
+            .submit(() -> provider.getAvailableSeasonNumbers(libraryId, "1396"))
+            .get(5, TimeUnit.SECONDS);
+      } finally {
+        releaseSlowAnswer.countDown();
+      }
+
+      slowLookup.get(5, TimeUnit.SECONDS);
+    }
+
+    assertThat(found(provider.getAvailableSeasonNumbers(libraryId, "1396")))
+        .as("the slower lookup's older list must not replace the newer list, which is still fresh")
+        .containsExactly(1, 2);
+  }
+
   private static TmdbTvSeries seriesWithSeasons(int... seasonNumbers) {
     return TmdbTvSeries.builder()
         .seasons(
@@ -406,5 +443,14 @@ class TMDBSeriesProviderTest {
                 .mapToObj(number -> TmdbTvSeasonSummary.builder().seasonNumber(number).build())
                 .toList())
         .build();
+  }
+
+  private static void awaitWithinBound(CountDownLatch latch) {
+    try {
+      assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted while waiting for a lookup", interrupted);
+    }
   }
 }

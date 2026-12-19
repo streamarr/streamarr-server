@@ -54,6 +54,9 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
   // --- Series and season requests answered before TMDB stops answering; null = no limit ---
   private Integer remainingAnswers;
 
+  // --- Runs once, after the next series answer is chosen and before it returns ---
+  private Runnable beforeNextTvSeriesMetadataReturns = () -> {};
+
   public FakeTmdbHttpService() {
     super("", "", "", null, null, null, Clock.systemUTC());
   }
@@ -132,6 +135,10 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
     remainingAnswers = 1;
   }
 
+  public void beforeNextTvSeriesMetadataReturns(Runnable action) {
+    beforeNextTvSeriesMetadataReturns = action;
+  }
+
   // --- Overrides ---
 
   @Override
@@ -175,7 +182,11 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
     }
 
     spendAnswer();
-    return tvSeriesMetadata.get(seriesId);
+    var answer = tvSeriesMetadata.get(seriesId);
+    var action = beforeNextTvSeriesMetadataReturns;
+    beforeNextTvSeriesMetadataReturns = () -> {};
+    action.run();
+    return answer;
   }
 
   @Override

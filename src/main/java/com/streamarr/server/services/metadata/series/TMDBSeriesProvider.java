@@ -324,10 +324,20 @@ public class TMDBSeriesProvider implements SeriesMetadataProvider {
     }
 
     return fetchSeasonSummaries(seriesExternalId)
-        .map(fetched -> {
-          libraryCache.put(seriesExternalId, entryExpiringAfter(SEASON_SUMMARIES_MAX_AGE, fetched));
-          return fetched;
-        });
+        .map(fetched ->
+            libraryCache
+                .compute(seriesExternalId, (_, current) -> freshOrFetched(current, fetched))
+                .value());
+  }
+
+  // A slower lookup may hold an older answer, so a fresh entry wins over it.
+  private CacheEntry<List<TmdbTvSeasonSummary>> freshOrFetched(
+      CacheEntry<List<TmdbTvSeasonSummary>> current, List<TmdbTvSeasonSummary> fetched) {
+    if (current != null && current.isFreshAt(clock.instant())) {
+      return current;
+    }
+
+    return entryExpiringAfter(SEASON_SUMMARIES_MAX_AGE, fetched);
   }
 
   private <T> CacheEntry<T> entryExpiringAfter(Duration maxAge, T value) {
