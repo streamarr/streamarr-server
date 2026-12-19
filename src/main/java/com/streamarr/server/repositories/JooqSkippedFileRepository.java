@@ -82,6 +82,7 @@ public class JooqSkippedFileRepository implements SkippedFileRepository {
                 .join(heldLibrary)
                 .on(heldLibrary.field(LIBRARY.ID).eq(LIBRARY_OPERATION.LIBRARY_ID))
                 .where(LIBRARY_OPERATION.ID.eq(libraryOperationId))
+                .and(LIBRARY_OPERATION.ENDED_AT.isNull())
                 .forKeyShare()
                 .of(LIBRARY_OPERATION));
   }

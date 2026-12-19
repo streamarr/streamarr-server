@@ -630,12 +630,14 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
         SELECT count(*)
         FROM artwork_request
         JOIN library_operation ON library_operation.id = artwork_request.library_operation_id
+        WHERE library_operation.ended_at IS NULL
         """,
         Integer.class);
   }
 
   private UUID storedLibraryOperationId() {
-    return jdbcTemplate.queryForObject("SELECT id FROM library_operation", UUID.class);
+    return jdbcTemplate.queryForObject(
+        "SELECT id FROM library_operation WHERE ended_at IS NULL", UUID.class);
   }
 
   private List<String> artworkOutcomesFor(UUID libraryOperationId) {
@@ -673,7 +675,8 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
   }
 
   private int storedLibraryOperations() {
-    return jdbcTemplate.queryForObject("SELECT count(*) FROM library_operation", Integer.class);
+    return jdbcTemplate.queryForObject(
+        "SELECT count(*) FROM library_operation WHERE ended_at IS NULL", Integer.class);
   }
 
   private int scheduledLibraryOperations() {

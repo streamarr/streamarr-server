@@ -749,7 +749,9 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
 
   private int libraryOperationsOf(UUID libraryId) {
     return jdbcTemplate.queryForObject(
-        "SELECT count(*) FROM library_operation WHERE library_id = ?", Integer.class, libraryId);
+        "SELECT count(*) FROM library_operation WHERE library_id = ? AND ended_at IS NULL",
+        Integer.class,
+        libraryId);
   }
 
   private void demoteToUser(AuthTestSupport.TestIdentity identity) {

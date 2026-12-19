@@ -19,6 +19,7 @@ import com.streamarr.server.jooq.generated.tables.Image;
 import com.streamarr.server.jooq.generated.tables.ItemResult;
 import com.streamarr.server.jooq.generated.tables.LanguageOverride;
 import com.streamarr.server.jooq.generated.tables.Library;
+import com.streamarr.server.jooq.generated.tables.LibraryOperation;
 import com.streamarr.server.jooq.generated.tables.MediaFile;
 import com.streamarr.server.jooq.generated.tables.MovieCompany;
 import com.streamarr.server.jooq.generated.tables.MovieDirector;
@@ -140,6 +141,8 @@ public class Indexes {
     public static final Index LANGUAGE_OVERRIDE_SEASON_PROFILE_KEY = Internal.createIndex(DSL.name("language_override_season_profile_key"), LanguageOverride.LANGUAGE_OVERRIDE, new OrderField[] { LanguageOverride.LANGUAGE_OVERRIDE.SEASON_ID, LanguageOverride.LANGUAGE_OVERRIDE.PROFILE_ID }, true);
     public static final Index LANGUAGE_OVERRIDE_SERIES_PROFILE_KEY = Internal.createIndex(DSL.name("language_override_series_profile_key"), LanguageOverride.LANGUAGE_OVERRIDE, new OrderField[] { LanguageOverride.LANGUAGE_OVERRIDE.SERIES_ID, LanguageOverride.LANGUAGE_OVERRIDE.PROFILE_ID }, true);
     public static final Index LIBRARY_FILEPATH_URI_IDX = Internal.createIndex(DSL.name("library_filepath_uri_idx"), Library.LIBRARY, new OrderField[] { Library.LIBRARY.FILEPATH_URI }, true);
+    public static final Index LIBRARY_OPERATION_LIBRARY_ID_ENDED_AT_IDX = Internal.createIndex(DSL.name("library_operation_library_id_ended_at_idx"), LibraryOperation.LIBRARY_OPERATION, new OrderField[] { LibraryOperation.LIBRARY_OPERATION.LIBRARY_ID, LibraryOperation.LIBRARY_OPERATION.ENDED_AT, LibraryOperation.LIBRARY_OPERATION.ID }, false);
+    public static final Index LIBRARY_OPERATION_OPEN_LIBRARY_ID_KEY = Internal.createIndex(DSL.name("library_operation_open_library_id_key"), LibraryOperation.LIBRARY_OPERATION, new OrderField[] { LibraryOperation.LIBRARY_OPERATION.LIBRARY_ID }, true);
     public static final Index MEDIA_FILE_FILEPATH_URI_IDX = Internal.createIndex(DSL.name("media_file_filepath_uri_idx"), MediaFile.MEDIA_FILE, new OrderField[] { MediaFile.MEDIA_FILE.FILEPATH_URI }, true);
     public static final Index SCHEMA_HISTORY_S_IDX = Internal.createIndex(DSL.name("schema_history_s_idx"), SchemaHistory.SCHEMA_HISTORY, new OrderField[] { SchemaHistory.SCHEMA_HISTORY.SUCCESS }, false);
     public static final Index UQ_DEVICE_REGISTRATION_LIVE = Internal.createIndex(DSL.name("uq_device_registration_live"), DeviceRegistration.DEVICE_REGISTRATION, new OrderField[] { DeviceRegistration.DEVICE_REGISTRATION.ESN }, true);
