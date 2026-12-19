@@ -36,10 +36,14 @@ def setUpModule():
         raise RuntimeError("helm dependency update failed: " + result.stderr)
 
 
+def template(*settings, namespace=NAMESPACE):
+    return subprocess.run(["helm", "template", "streamarr", str(CHART), "--namespace", namespace, *POSTGRESQL,
+                           *settings],
+                          capture_output=True, text=True, timeout=60, check=False)
+
+
 def render(*settings, namespace=NAMESPACE):
-    result = subprocess.run(["helm", "template", "streamarr", str(CHART), "--namespace", namespace, *POSTGRESQL,
-                             *settings],
-                            capture_output=True, text=True, timeout=60, check=False)
+    result = template(*settings, namespace=namespace)
     if result.returncode != 0:
         raise AssertionError("helm template failed: " + result.stderr)
     return Resources([document for document in yaml.safe_load_all(result.stdout) if document])
@@ -305,8 +309,7 @@ class ServerTests(unittest.TestCase):
             })
 
     def test_chart_refuses_to_render_without_a_postgresql_url(self):
-        result = subprocess.run(["helm", "template", "streamarr", str(CHART), "--set", "postgresql.url="],
-                                capture_output=True, text=True, timeout=60, check=False)
+        result = template("--set", "postgresql.url=")
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("postgresql.url", result.stderr)
