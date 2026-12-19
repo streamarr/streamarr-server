@@ -710,15 +710,26 @@ class NightlyValuesTests(unittest.TestCase):
         self.assertLessEqual(gibibytes(claim["spec"]["resources"]["requests"]["storage"]),
                              gibibytes(volume["spec"]["capacity"]["storage"]))
 
-    def test_nightly_values_fit_the_connection_limit_that_the_nightly_postgresql_allows(self):
+    def test_nightly_values_pass_the_fixture_postgresql_connection_limit_to_the_chart(self):
         values = yaml.safe_load((NIGHTLY / "nightly-values.yaml").read_text())
 
-        result = template("--values", str(NIGHTLY / "nightly-values.yaml"))
         postgresql = nightly_fixtures().pod("postgresql")["containers"][0]
 
-        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(postgresql_settings(postgresql).get("max_connections"),
                          str(values["postgresql"].get("maxConnections")))
+
+    def test_nightly_postgresql_allows_a_surge_pod_beside_the_nightly_server_pods_with_default_pools(self):
+        variable, server_default = pool_size_variable()
+        needed = (nightly_server_count() + 1) * int(server_default) + 8
+        limit = postgresql_settings(nightly_fixtures().pod("postgresql")["containers"][0]).get("max_connections")
+
+        resources = render(*NIGHTLY_INSTALL, postgresql=())
+        one_short = template(*NIGHTLY_INSTALL, "--set", f"postgresql.maxConnections={needed - 1}", postgresql=())
+
+        self.assertEqual(resources.get("Deployment", SERVER)["spec"]["replicas"], nightly_server_count())
+        self.assertEqual(resources.values(SERVER).get(variable), server_default)
+        self.assertGreaterEqual(int(limit), needed)
+        self.assertNotEqual(one_short.returncode, 0, f"{needed - 1} connections are one too few")
 
 
 class GpuGuideTests(unittest.TestCase):
