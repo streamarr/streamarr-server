@@ -38,6 +38,7 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.properties.ArtworkRunProperties;
 import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.repositories.LibraryRepository;
@@ -381,6 +382,30 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
     assertThat(currentWhenRunAgain).isEqualTo(stored);
     assertThat(libraryStatus(library)).isEqualTo(LibraryStatus.HEALTHY);
     assertThat(storedLibraryOperations()).isZero();
+  }
+
+  @Test
+  @DisplayName("Should return only the library's own open refresh when another library is idle")
+  void shouldReturnOnlyTheLibrarysOwnOpenRefreshWhenAnotherLibraryIsIdle() throws Exception {
+    var refreshed = createMovieLibrary();
+    var idle =
+        libraryRepository.saveAndFlush(
+            LibraryFixtureCreator.unsavedLibraryBuilder()
+                .name("Idle")
+                .status(LibraryStatus.HEALTHY)
+                .filepathUri("file:///library/" + UUID.randomUUID())
+                .build());
+
+    // No scheduler runs in this test, so the refresh stays open.
+    var outcome =
+        libraryOperationService.startLibraryRefresh(
+            authTestSupport.identityOf(admin), refreshed.getId(), ImageRefreshMode.PRESERVE);
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(currentOperationOf(idle)).isNull();
+    assertThat(currentOperationOf(refreshed))
+        .containsEntry("id", storedLibraryOperationId().toString())
+        .containsEntry("kind", "REFRESH");
   }
 
   @Test
