@@ -89,6 +89,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -1365,6 +1366,36 @@ class LibraryResolverTest {
           .isEqualTo(hasNextPage);
       assertThat(JsonPath.<Boolean>read(specification, items + ".pageInfo.hasPreviousPage"))
           .isEqualTo(hasPreviousPage);
+    }
+
+    @Test
+    @DisplayName(
+        "Should return the first 100 of 101 titles and a next page when items names no size")
+    void shouldReturnTheFirst100Of101TitlesAndANextPageWhenItemsNamesNoSize() {
+      var libraryId = UUID.randomUUID();
+      var titles = IntStream.rangeClosed(1, 101).mapToObj(n -> "Title %03d".formatted(n)).toList();
+      stubMovieLibraryHolding(libraryId, titles);
+
+      var result =
+          dgsQueryExecutor.execute(
+              """
+              query($id: ID!) {
+                library(id: $id) {
+                  items {
+                    edges { node { ... on Movie { title } } }
+                    pageInfo { hasNextPage }
+                  }
+                }
+              }
+              """,
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors()).isEmpty();
+      var items = "$.data.library.items";
+      var specification = result.toSpecification();
+      assertThat(JsonPath.<List<String>>read(specification, items + ".edges[*].node.title"))
+          .containsExactlyElementsOf(titles.subList(0, 100));
+      assertThat(JsonPath.<Boolean>read(specification, items + ".pageInfo.hasNextPage")).isTrue();
     }
 
     @ParameterizedTest(name = "Should report INVALID_INPUT when items takes ({0})")
