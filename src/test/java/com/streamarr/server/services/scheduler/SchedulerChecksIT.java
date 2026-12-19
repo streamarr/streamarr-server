@@ -103,6 +103,31 @@ class SchedulerChecksIT {
     assertThat(taskScheduler.pendingTaskCount()).isZero();
   }
 
+  // Spring's task scheduler refuses timers once the server stops. The next poll finds the work.
+  @Test
+  @DisplayName(
+      "Should send one wake-up when a shutdown releases an execution and work comes due in the same"
+          + " second after timers stop")
+  void shouldSendOneWakeUpWhenAReleaseAndDueWorkShareASecondAfterTimersStop() throws Exception {
+    taskScheduler.stop();
+
+    checks.released(ServerScheduler.PROBE);
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+
+    assertThat(wakeUpsBefore(ServerScheduler.LIBRARY_OPERATION))
+        .containsExactly(ServerScheduler.PROBE.schedulerName());
+  }
+
+  @Test
+  @DisplayName("Should send no wake-up for work stored for later when timers have stopped")
+  void shouldSendNoWakeUpForWorkStoredForLaterWhenTimersHaveStopped() throws Exception {
+    taskScheduler.stop();
+
+    checks.scheduled(ServerScheduler.PROBE, clock.instant().plus(Duration.ofMinutes(5)));
+
+    assertThat(wakeUpsBefore(ServerScheduler.LIBRARY_OPERATION)).isEmpty();
+  }
+
   @Test
   @DisplayName(
       "Should wake the other server instances after the commit when a transaction stores work due"

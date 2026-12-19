@@ -234,15 +234,31 @@ class SchedulerChecksTest {
     assertThat(allChecks(ServerScheduler.PROBE)).as("Queries").isEqualTo(1);
   }
 
+  // Spring's task scheduler refuses timers once the server stops. The next poll finds the work.
   @Test
-  @DisplayName("Should check at once when the timer for a later check can no longer start")
-  void shouldCheckAtOnceWhenTheTimerForALaterCheckCanNoLongerStart() {
+  @DisplayName(
+      "Should drop a later check and check again at once a second later when the timer for the"
+          + " later check can no longer start")
+  void shouldDropALaterCheckAndCheckAgainASecondLaterWhenItsTimerCanNoLongerStart() {
     checks.scheduled(ServerScheduler.PROBE, clock.instant());
     taskScheduler.stop();
 
     checks.scheduled(ServerScheduler.PROBE, clock.instant());
 
+    assertThat(triggers.get(ServerScheduler.PROBE)).as("The dropped check").hasValue(1);
+    clock.advance(ONE_SECOND);
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
     assertThat(triggers.get(ServerScheduler.PROBE)).hasValue(2);
+  }
+
+  @Test
+  @DisplayName("Should not check for later work when its timer can no longer start")
+  void shouldNotCheckForLaterWorkWhenItsTimerCanNoLongerStart() {
+    taskScheduler.stop();
+
+    checks.scheduled(ServerScheduler.PROBE, clock.instant().plus(Duration.ofMinutes(5)));
+
+    assertThat(triggers.get(ServerScheduler.PROBE)).hasValue(0);
   }
 
   @Test

@@ -202,13 +202,14 @@ public class SchedulerChecks {
         .increment();
   }
 
-  // A closed task scheduler rejects the task, which then runs at once instead of failing the
-  // caller, such as an execution's completion.
-  private void runAt(Runnable task, Instant at) {
+  // A closed task scheduler, as when the server stops, refuses the task. The task is dropped rather
+  // than run early or fail the caller; the next poll after a restart finds the work.
+  private boolean runAt(Runnable task, Instant at) {
     try {
       taskScheduler.schedule(task, at);
+      return true;
     } catch (TaskRejectedException _) {
-      task.run();
+      return false;
     }
   }
 
@@ -273,12 +274,18 @@ public class SchedulerChecks {
         at = earliestRun(now);
       }
 
-      if (at.isAfter(now)) {
-        runAt(() -> run(value), at);
+      if (!at.isAfter(now)) {
+        run(value);
         return;
       }
 
-      run(value);
+      if (!runAt(() -> run(value), at)) {
+        stopWaiting();
+      }
+    }
+
+    private synchronized void stopWaiting() {
+      waiting = false;
     }
 
     // A run waiting for its second will go out within that second, so it covers this request.
