@@ -240,9 +240,7 @@ public class ArtworkStepsRunner {
     var interrupted =
         Thread.interrupted()
             || outcomes.stream().anyMatch(StepOutcome.Interrupted.class::isInstance);
-    var imageSaved = outcomes.stream().anyMatch(StepOutcome.Saved.class::isInstance);
     if (outcomes.stream().anyMatch(StepOutcome.Obsolete.class::isInstance)) {
-      announceStoredResults(attempt.target(), imageSaved);
       return new ArtworkStepsOutcome.Finished(attempt.generation());
     }
 
@@ -252,8 +250,7 @@ public class ArtworkStepsRunner {
             .map(StepOutcome.ResultToStore.class::cast)
             .toList();
     var storage = storeResults(attempt, unsaved);
-    announceStoredResults(
-        attempt.target(), imageSaved || (storage == ResultStorage.STORED && !unsaved.isEmpty()));
+    announceStoredResults(attempt.target(), storage == ResultStorage.STORED && !unsaved.isEmpty());
     return switch (storage) {
       case OBSOLETE -> new ArtworkStepsOutcome.Finished(attempt.generation());
       case NOT_STORED ->
@@ -263,7 +260,7 @@ public class ArtworkStepsRunner {
     };
   }
 
-  // The waits for primary artwork read the target's results once they commit.
+  // The image service announces each saved image itself, once its result commits.
   private void announceStoredResults(ArtworkTarget target, boolean stored) {
     if (stored && ArtworkPriority.of(target.targetType()) == ArtworkPriority.PRIMARY) {
       eventPublisher.publishEvent(new ArtworkResultsStoredEvent(target.targetId()));

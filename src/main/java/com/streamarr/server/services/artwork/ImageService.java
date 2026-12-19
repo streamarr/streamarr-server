@@ -1,5 +1,6 @@
 package com.streamarr.server.services.artwork;
 
+import com.streamarr.server.domain.media.ArtworkPriority;
 import com.streamarr.server.domain.media.ArtworkStepsAttempt;
 import com.streamarr.server.domain.media.Image;
 import com.streamarr.server.domain.media.ImageEntityType;
@@ -13,6 +14,7 @@ import com.streamarr.server.exceptions.ImageStorageException;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.repositories.media.ImageRepository;
 import com.streamarr.server.repositories.media.ItemResultRepository;
+import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.events.library.CollectablesChangedEvent;
 import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.ImageVariantService.GeneratedVariant;
@@ -135,6 +137,7 @@ public class ImageService {
 
     itemResults.overwrite(savedArtwork(first, attempt, storedKey));
     publishArtworkChange(first);
+    announceStoredResult(first);
 
     for (var image : images) {
       if (insertedImageIds.contains(image.getId()) || imageRepository.existsById(image.getId())) {
@@ -166,6 +169,7 @@ public class ImageService {
       var first = replacement.images().getFirst();
       itemResults.overwrite(savedArtwork(first, attempt, first.getKey()));
       publishArtworkChange(first);
+      announceStoredResult(first);
       deleteFilesAfterCommit(resolveAbsolutePaths(replacedPaths));
     } catch (RuntimeException e) {
       if (!cleanupDeferred) {
@@ -182,6 +186,14 @@ public class ImageService {
     }
 
     events.publishEvent(new CollectablesChangedEvent(Set.of(image.getEntityId())));
+  }
+
+  // A wait for primary artwork reads the target once the result commits, before old files go.
+  private void announceStoredResult(Image image) {
+    if (ArtworkPriority.of(image.getEntityType()) == ArtworkPriority.PRIMARY) {
+      var stored = new ArtworkResultsStoredEvent(image.getEntityId());
+      runAfterCommit(() -> events.publishEvent(stored));
+    }
   }
 
   private String storedKeyOf(Image image) {

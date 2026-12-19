@@ -95,7 +95,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
         () -> new IllegalStateException("The directory streams of this wrapper never fail"),
         Integer.MAX_VALUE,
         _ -> Optional.empty(),
-        new Hooks(beforeAccessCheck, _ -> {}));
+        new Hooks(beforeAccessCheck, _ -> {}, _ -> {}));
   }
 
   /**
@@ -110,7 +110,18 @@ public class ThrowingFileSystemWrapper extends FileSystem {
         () -> new IllegalStateException("The directory streams of this wrapper never fail"),
         Integer.MAX_VALUE,
         _ -> Optional.empty(),
-        new Hooks(_ -> {}, beforeFileOpens));
+        new Hooks(_ -> {}, beforeFileOpens, _ -> {}));
+  }
+
+  /** Returns a wrapper that never fails and runs {@code beforeDelete} with each path it deletes. */
+  public static ThrowingFileSystemWrapper runningBeforeEachDelete(
+      FileSystem delegate, Consumer<Path> beforeDelete) {
+    return new ThrowingFileSystemWrapper(
+        delegate,
+        () -> new IllegalStateException("The directory streams of this wrapper never fail"),
+        Integer.MAX_VALUE,
+        _ -> Optional.empty(),
+        new Hooks(_ -> {}, _ -> {}, beforeDelete));
   }
 
   private ThrowingFileSystemWrapper(
@@ -140,9 +151,12 @@ public class ThrowingFileSystemWrapper extends FileSystem {
     this.throwingProvider = new ThrowingFileSystemProvider(delegate.provider(), this);
   }
 
-  private record Hooks(Consumer<Path> beforeAccessCheck, Consumer<Path> beforeFileOpens) {
+  private record Hooks(
+      Consumer<Path> beforeAccessCheck,
+      Consumer<Path> beforeFileOpens,
+      Consumer<Path> beforeDelete) {
 
-    private static final Hooks NONE = new Hooks(_ -> {}, _ -> {});
+    private static final Hooks NONE = new Hooks(_ -> {}, _ -> {}, _ -> {});
   }
 
   private void throwIfALaterAttributeReadFails(Path path) throws IOException {
@@ -421,6 +435,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
 
     @Override
     public void delete(Path path) throws IOException {
+      fileSystem.hooks.beforeDelete().accept(unwrap(path));
       delegate.delete(unwrap(path));
     }
 
