@@ -4,11 +4,7 @@ import static com.streamarr.server.fixtures.ProbeTaskRequestFixture.snapshotOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import com.streamarr.library.v1.LibraryEvent;
-import com.streamarr.library.v1.LibraryStatusChanged;
 import com.streamarr.server.domain.Library;
-import com.streamarr.server.domain.LibraryOperationKind;
-import com.streamarr.server.domain.LibraryOperationStop;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -20,20 +16,26 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
+import com.streamarr.server.graphql.subscriptions.LibraryEventBridge;
+import com.streamarr.server.graphql.subscriptions.LibrarySubscriptionsInstance;
 import com.streamarr.server.repositories.LibraryOperationRepository;
-import com.streamarr.server.repositories.LibraryOperationRepository.StopOutcome;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.concurrency.ResultWait;
 import com.streamarr.server.services.concurrency.Sleeper;
+import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.mutation.MutationTransactions;
+import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.probe.ProbeAttemptEnds;
+import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.ControlledClockConfiguration;
 import com.streamarr.server.support.LibraryOperationDriver;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.nats.client.Connection;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,11 +51,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.AnnotationConfigUtils;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.event.TransactionalEventListenerFactory;
 
 @Tag("IntegrationTest")
 @DisplayName("Library scans across server instances")
@@ -63,7 +68,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import(ControlledClockConfiguration.class)
 class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest {
 
-  private static final String LIBRARY_EVENTS = "streamarr.library.events";
   private static final Duration STOP_BOUND = Duration.ofSeconds(2);
   private static final Duration BOUND = Duration.ofSeconds(20);
   private static final Duration FULL_CHECK_INTERVAL = Duration.ofSeconds(30);
@@ -73,13 +77,19 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
   @Autowired private LibraryRepository libraries;
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private LibraryOperationRepository libraryOperations;
+  @Autowired private LibraryOperationScheduling scheduling;
+  @Autowired private MutationTransactions mutationTransactions;
+  @Autowired private LibraryMutationTransaction libraryMutationTransaction;
+  @Autowired private LibraryQueryService libraryQueries;
+  @Autowired private AuthTestSupport authTestSupport;
   @Autowired private MediaFileContainerInfoRepository outcomes;
-  @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private ProbeAttemptEnds attemptEnds;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private MutableClock clock;
 
-  private Connection otherInstance;
+  private LibrarySubscriptionsInstance otherInstance;
+  private GenericApplicationContext otherInstanceEvents;
+  private TestIdentity admin;
   private Library library;
   private MediaFile mediaFile;
 
@@ -95,7 +105,9 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
 
   @BeforeEach
   void connectAnotherServerInstanceAndSaveAFileToProbe() throws Exception {
-    otherInstance = NATS.server().connect();
+    otherInstance = new LibrarySubscriptionsInstance(NATS.server().url(), libraryQueries);
+    otherInstanceEvents = springEventsOf(otherInstance);
+    admin = authTestSupport.createAdminIdentity();
     awaitReceivingStatusChanges();
     var root = Files.createDirectories(tempDir.resolve("movies"));
     library =
@@ -103,47 +115,52 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
             LibraryFixtureCreator.unsavedLibraryBuilder()
                 .name("Scan stop " + UUID.randomUUID())
                 .filepathUri(FilepathCodec.encode(root))
-                .status(LibraryStatus.HEALTHY)
+                // A stopped scan gives this status back; a finished scan leaves the library
+                // HEALTHY.
+                .status(LibraryStatus.UNHEALTHY)
                 .build());
     mediaFile = matchedFile(root.resolve("Movie (2024).mkv"));
   }
 
   @AfterEach
-  void removeTheLibraryAndDisconnect() throws InterruptedException {
+  void removeTheLibraryAndDisconnect() {
     mediaFiles.delete(mediaFile);
     libraries.delete(library);
+    authTestSupport.deleteIdentity(admin);
+    otherInstanceEvents.close();
     otherInstance.close();
   }
 
   @Test
   @DisplayName(
-      "Should end a scan that waits for a probe within two seconds when another server instance"
-          + " stores a stop for its library")
-  void
-      shouldEndAScanThatWaitsForAProbeWithinTwoSecondsWhenAnotherServerInstanceStoresAStopForItsLibrary()
-          throws Exception {
+      "Should stop a scan that waits for a probe within two seconds when another server instance"
+          + " stops it")
+  void shouldStopAScanThatWaitsForAProbeWithinTwoSecondsWhenAnotherServerInstanceStopsIt()
+      throws Exception {
     try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
       await().atMost(BOUND).until(() -> probesWaiting() == 1);
 
-      storeStopOnAnotherServerInstance();
-      otherInstance.publish(LIBRARY_EVENTS, statusChanged(library.getId()));
+      var stopRequested = System.nanoTime();
+      stopOnTheOtherServerInstance(otherInstanceEvents);
 
       scan.await(STOP_BOUND);
+      assertThat(Duration.ofNanos(System.nanoTime() - stopRequested)).isLessThan(STOP_BOUND);
     }
 
-    assertThat(statusOf(library)).isEqualTo(LibraryStatus.HEALTHY);
+    assertThat(statusOf(library)).isEqualTo(LibraryStatus.UNHEALTHY);
   }
 
   @Test
   @DisplayName(
-      "Should end a scan that waits for a probe at the next check of all pending probes when the"
-          + " status change is lost")
-  void shouldEndAScanThatWaitsForAProbeAtTheNextCheckOfAllPendingProbesWhenTheStatusChangeIsLost()
-      throws Exception {
+      "Should stop a scan that waits for a probe at the next check of all pending probes when the"
+          + " other server instance's status change is lost")
+  void
+      shouldStopAScanThatWaitsForAProbeAtTheNextCheckOfAllPendingProbesWhenTheOtherServerInstancesStatusChangeIsLost()
+          throws Exception {
     try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
       await().atMost(BOUND).until(() -> probesWaiting() == 1);
       var fullReadsBefore = fullProbeReads();
-      storeStopOnAnotherServerInstance();
+      stopOnTheOtherServerInstance(withoutStatusChanges(otherInstanceEvents));
 
       clock.advance(FULL_CHECK_INTERVAL);
 
@@ -151,7 +168,7 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
       assertThat(fullProbeReads() - fullReadsBefore).isOne();
     }
 
-    assertThat(statusOf(library)).isEqualTo(LibraryStatus.HEALTHY);
+    assertThat(statusOf(library)).isEqualTo(LibraryStatus.UNHEALTHY);
   }
 
   @Test
@@ -190,13 +207,39 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
             .build());
   }
 
-  // As another instance's LibraryOperationService stores a stop. Its bridge would then publish
-  // the library's status change.
-  private void storeStopOnAnotherServerInstance() {
-    var stop = new LibraryOperationStop(library.getId(), LibraryOperationKind.SCAN);
-    StopOutcome outcome =
-        transactionTemplate.execute(_ -> libraryOperations.stopLibraryOperation(stop));
-    assertThat(outcome).isInstanceOf(StopOutcome.Stored.class);
+  // Stops the scan through the other instance's own service, which publishes its events to them.
+  private void stopOnTheOtherServerInstance(ApplicationEventPublisher events) {
+    var otherService =
+        LibraryOperationService.builder()
+            .libraryOperations(libraryOperations)
+            .scheduling(scheduling)
+            .mutationTransactions(mutationTransactions)
+            .libraryMutationTransaction(libraryMutationTransaction)
+            .eventPublisher(events)
+            .metrics(new LibraryOperationMetrics(new SimpleMeterRegistry()))
+            .build();
+
+    var stopped = otherService.stopLibraryScan(authTestSupport.identityOf(admin), library.getId());
+
+    assertThat(stopped).isInstanceOf(Outcome.Accepted.class);
+  }
+
+  // The other instance's Spring events, so its bridge sends a status change once the stop commits.
+  private static GenericApplicationContext springEventsOf(LibrarySubscriptionsInstance instance) {
+    var events = new GenericApplicationContext();
+    AnnotationConfigUtils.registerAnnotationConfigProcessors(events);
+    events.registerBean(TransactionalEventListenerFactory.class);
+    events.registerBean(LibraryEventBridge.class, instance::getBridge);
+    events.refresh();
+    return events;
+  }
+
+  private static ApplicationEventPublisher withoutStatusChanges(ApplicationEventPublisher events) {
+    return event -> {
+      if (!(event instanceof LibraryStatusChangedEvent)) {
+        events.publishEvent(event);
+      }
+    };
   }
 
   // The instance subscribes on threads of its own, so the test publishes status changes until one
@@ -214,8 +257,9 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
             .readNamed(UnaryOperator.identity())
             .build();
     try (var waiting = BoundedTask.start(wait::await)) {
-      var probe = statusChanged(UUID.randomUUID());
-      NatsTraffic.publishUntil(otherInstance, LIBRARY_EVENTS, probe, waiting::isDone);
+      var probe = new LibraryStatusChangedEvent(UUID.randomUUID());
+      NatsTraffic.publishUntil(
+          () -> otherInstance.getBridge().onLibraryStatusChanged(probe), waiting::isDone);
       waiting.await(BOUND);
     }
   }
@@ -230,15 +274,6 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
             .size(Files.size(source))
             .status(MediaFileStatus.MATCHED)
             .build());
-  }
-
-  private static byte[] statusChanged(UUID libraryId) {
-    return LibraryEvent.newBuilder()
-        .setServerInstanceId(UUID.randomUUID().toString())
-        .setLibraryStatusChanged(
-            LibraryStatusChanged.newBuilder().setLibraryId(libraryId.toString()))
-        .build()
-        .toByteArray();
   }
 
   private double probesWaiting() {

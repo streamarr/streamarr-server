@@ -28,7 +28,7 @@ import reactor.core.scheduler.Schedulers;
  * production classes and connected to the same NATS server and library data.
  */
 @Getter
-final class LibrarySubscriptionsInstance implements AutoCloseable {
+public final class LibrarySubscriptionsInstance implements AutoCloseable {
 
   static final Duration CONNECT_BOUND = Duration.ofSeconds(30);
   private static final Map<String, String> SUBSCRIPTION_SETTINGS =
@@ -43,7 +43,7 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
   private final LibraryContentsBroadcasters contentsBroadcasters;
   private final LibraryEventBridge bridge;
 
-  LibrarySubscriptionsInstance(String natsUrl, LibraryQueryService libraryQueries) {
+  public LibrarySubscriptionsInstance(String natsUrl, LibraryQueryService libraryQueries) {
     var meterRegistry = new SimpleMeterRegistry();
     var properties =
         new Binder(new MapConfigurationPropertySource(SUBSCRIPTION_SETTINGS))
