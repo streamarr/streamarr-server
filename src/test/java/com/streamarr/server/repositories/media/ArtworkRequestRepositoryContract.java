@@ -326,9 +326,9 @@ public interface ArtworkRequestRepositoryContract {
 
   @Test
   @DisplayName(
-      "Should keep the pending request's library operation id when a request from outside an"
-          + " operation changes the sources")
-  default void shouldKeepThePendingLibraryOperationIdWhenARequestFromOutsideChangesTheSources() {
+      "Should keep the pending request's library operation id when a request from outside an operation changes the sources")
+  default void
+      shouldKeepThePendingRequestsLibraryOperationIdWhenARequestFromOutsideAnOperationChangesTheSources() {
     var movie = createMovie();
     var operation = UUID.randomUUID();
     var first = saveFor(operation, artwork(movie, POSTER));
@@ -343,9 +343,9 @@ public interface ArtworkRequestRepositoryContract {
 
   @Test
   @DisplayName(
-      "Should keep the request unchanged when a request from outside an operation matches a"
-          + " request that an operation waits for")
-  default void shouldKeepTheRequestUnchangedWhenARequestFromOutsideMatchesAnOperationsRequest() {
+      "Should keep the request unchanged when a request from outside an operation matches an operation's request")
+  default void
+      shouldKeepTheRequestUnchangedWhenARequestFromOutsideAnOperationMatchesAnOperationsRequest() {
     var movie = createMovie();
     var operation = UUID.randomUUID();
     var first = saveFor(operation, artwork(movie, POSTER));
@@ -360,9 +360,9 @@ public interface ArtworkRequestRepositoryContract {
 
   @Test
   @DisplayName(
-      "Should take over the pending generation when an operation requests artwork that a request"
-          + " from outside an operation already covers")
-  default void shouldTakeOverThePendingGenerationWhenAnOperationRequestsCoveredArtwork() {
+      "Should take over the pending generation when an operation requests artwork that a request from outside an operation covers")
+  default void
+      shouldTakeOverThePendingGenerationWhenAnOperationRequestsArtworkThatARequestFromOutsideAnOperationCovers() {
     var movie = createMovie();
     var watcherRequest = save(movie, ImageRefreshMode.FORCE_REFRESH, POSTER);
     var operation = UUID.randomUUID();
@@ -377,8 +377,7 @@ public interface ArtworkRequestRepositoryContract {
 
   @Test
   @DisplayName(
-      "Should take over the pending generation when an operation requests artwork that an ended"
-          + " operation requested")
+      "Should take over the pending generation when an operation requests an ended operation's artwork")
   default void shouldTakeOverThePendingGenerationWhenAnOperationRequestsAnEndedOperationsArtwork() {
     var movie = createMovie();
     var endedOperation = saveFor(UUID.randomUUID(), artwork(movie, POSTER));
@@ -406,9 +405,9 @@ public interface ArtworkRequestRepositoryContract {
 
   @Test
   @DisplayName(
-      "Should give the taking-over operation's id to a final result of the pending generation and"
-          + " leave a result that waits to retry with its id")
-  default void shouldGiveTheTakingOverOperationsIdToAFinalResultAndLeaveAResultThatWaitsToRetry() {
+      "Should give a final result the operation's id and leave a result that waits to retry when an operation takes over")
+  default void
+      shouldGiveAFinalResultTheOperationsIdAndLeaveAResultThatWaitsToRetryWhenAnOperationTakesOver() {
     var movie = createMovie();
     var endedOperation = UUID.randomUUID();
     var pending = saveFor(endedOperation, artwork(movie, POSTER, BACKDROP));
@@ -431,9 +430,9 @@ public interface ArtworkRequestRepositoryContract {
 
   @Test
   @DisplayName(
-      "Should leave a final result of an older generation with its id when an operation takes over"
-          + " the pending generation")
-  default void shouldLeaveAFinalResultOfAnOlderGenerationWithItsIdWhenAnOperationTakesOver() {
+      "Should leave a final result of an older generation with its id when an operation takes over the pending generation")
+  default void
+      shouldLeaveAFinalResultOfAnOlderGenerationWithItsIdWhenAnOperationTakesOverThePendingGeneration() {
     var movie = createMovie();
     var endedOperation = UUID.randomUUID();
     var older = saveFor(endedOperation, artwork(movie, POSTER));
@@ -458,8 +457,8 @@ public interface ArtworkRequestRepositoryContract {
 
   @Test
   @DisplayName(
-      "Should save an artwork result with the library operation id that its request carries")
-  default void shouldSaveAnArtworkResultWithTheLibraryOperationIdThatItsRequestCarries() {
+      "Should save an artwork result with the library operation id when its request carries one")
+  default void shouldSaveAnArtworkResultWithTheLibraryOperationIdWhenItsRequestCarriesOne() {
     var movie = createMovie();
     var operation = UUID.randomUUID();
     var saved = saveFor(operation, artwork(movie, POSTER));
@@ -490,9 +489,9 @@ public interface ArtworkRequestRepositoryContract {
 
   @Test
   @DisplayName(
-      "Should count the images of an operation's primary requests that have no result for the"
-          + " operation")
-  default void shouldCountTheImagesOfAnOperationsPrimaryRequestsThatHaveNoResultForTheOperation() {
+      "Should count only the images of the operation's primary requests that have no result when other requests are pending")
+  default void
+      shouldCountOnlyTheImagesOfTheOperationsPrimaryRequestsThatHaveNoResultWhenOtherRequestsArePending() {
     var operation = UUID.randomUUID();
     var movie = createMovie();
     var saved = saveFor(operation, artwork(movie, POSTER, BACKDROP));
@@ -540,10 +539,8 @@ public interface ArtworkRequestRepositoryContract {
   }
 
   @Test
-  @DisplayName(
-      "Should count a result that waits to retry as a result for the operation when its images"
-          + " are counted")
-  default void shouldCountAResultThatWaitsToRetryAsAResultForTheOperation() {
+  @DisplayName("Should not count an image when its result for the operation waits to retry")
+  default void shouldNotCountAnImageWhenItsResultForTheOperationWaitsToRetry() {
     var operation = UUID.randomUUID();
     var movie = createMovie();
     var saved = saveFor(operation, artwork(movie, POSTER));
@@ -564,8 +561,8 @@ public interface ArtworkRequestRepositoryContract {
 
   @Test
   @DisplayName(
-      "Should count an image whose only result belongs to an older generation or another operation")
-  default void shouldCountAnImageWhoseOnlyResultBelongsToAnOlderGenerationOrAnotherOperation() {
+      "Should count an image when its only result belongs to an older generation or another operation")
+  default void shouldCountAnImageWhenItsOnlyResultBelongsToAnOlderGenerationOrAnotherOperation() {
     var endedOperation = UUID.randomUUID();
     var movie = createMovie();
     var older = saveFor(endedOperation, artwork(movie, POSTER));
