@@ -271,8 +271,12 @@ public class ImageService {
   }
 
   private void deleteFilesAfterCommit(List<Path> files) {
+    runAfterCommit(() -> deleteFiles(files));
+  }
+
+  private static void runAfterCommit(Runnable action) {
     if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-      deleteFiles(files);
+      action.run();
       return;
     }
 
@@ -280,7 +284,7 @@ public class ImageService {
         new TransactionSynchronization() {
           @Override
           public void afterCommit() {
-            deleteFiles(files);
+            action.run();
           }
         });
   }
