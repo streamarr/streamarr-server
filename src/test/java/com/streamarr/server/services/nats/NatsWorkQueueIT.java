@@ -60,7 +60,9 @@ class NatsWorkQueueIT {
     var serverInstance = serverInstance(done(received));
     serverInstance.start();
     try (var watcher = ReportingLibraryWatcher.connect(nats)) {
+      await().atMost(BOUND).until(() -> nats.clientConnections().open() == 2);
       serverInstance.stop();
+      await().atMost(BOUND).until(() -> nats.clientConnections().open() == 1);
       watcher.reportChanged(LIBRARY_ID, Path.of("/media/film.mkv"));
       watcher.reportDeleted(LIBRARY_ID, Path.of("/media/film.mkv"));
       watcher.reportChanged(LIBRARY_ID, Path.of("/media/other.mkv"));
@@ -88,7 +90,9 @@ class NatsWorkQueueIT {
       var received = new LinkedBlockingQueue<FileChange>();
       var second = serverInstance(done(received));
       second.start();
+      await().atMost(BOUND).until(() -> nats.clientConnections().open() == 3);
       first.stop();
+      await().atMost(BOUND).until(() -> nats.clientConnections().open() == 2);
 
       watcher.reportChanged(LIBRARY_ID, Path.of("/media/film.mkv"));
 
