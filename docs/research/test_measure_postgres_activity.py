@@ -133,5 +133,50 @@ class ComposeEnvironmentTests(unittest.TestCase):
         self.assertEqual(len(set(started)), 2, started)
 
 
+class Clock(program["Compose"]):
+    """Answers the reset and the read of pg_stat_statements as PostgreSQL does, on a clock that
+    each command advances while it starts."""
+
+    COMMAND_START = 0.1
+
+    def __init__(self, calls):
+        self.calls = calls
+        self.now = 0.0
+        self.reset_at = None
+
+    def run(self, *arguments, check=True):
+        statement = arguments[-1]
+        self.now += self.COMMAND_START
+        if "pg_stat_statements_reset()" in statement:
+            self.reset_at = self.now
+            self.now += 0.05
+            return ""
+        return json.dumps({"seconds": self.now - self.reset_at, "evicted": 0, "statements": [
+            {"queryid": 1, "calls": self.calls, "total_exec_time": 1.0, "rows": 0,
+             "query": "BEGIN"}]})
+
+
+class WindowTests(unittest.TestCase):
+    """Measurement window"""
+
+    def test_should_divide_calls_by_the_database_time_between_reset_and_read_when_commands_take_time(
+            self):
+        database = Clock(calls=139)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        docker = FakeDocker(Path(folder.name))
+
+        def playback():
+            database.now += 0.83
+
+        with patch.dict(os.environ, PATH=docker.path):
+            scenario = program["measure"](database, "Playback", playback)
+
+        self.assertAlmostEqual(scenario["windowSeconds"], 0.98, places=6)
+        report = program["markdown"]({"serverImage": "image", "workerImage": "worker",
+                                      "scenarios": [scenario]})
+        self.assertIn("| **Total** | 1 | 139 | 141.84 |", report)
+
+
 if __name__ == "__main__":
     unittest.main()

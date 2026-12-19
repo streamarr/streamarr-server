@@ -278,25 +278,28 @@ def host_load():
 
 
 def snapshot(compose):
+    """Every statement's counters but the script's own, and PostgreSQL's seconds since the reset."""
     return json.loads(compose.psql(
-        "select coalesce(json_agg(s), '[]') from (select queryid, calls, total_exec_time, rows,"
-        " query from pg_stat_statements where dbid = (select oid from pg_database"
-        f" where datname = current_database()) and userid <> '{READER}'::regrole) s"))
+        "select json_build_object('seconds', extract(epoch from clock_timestamp() - stats_reset),"
+        " 'evicted', dealloc, 'statements', (select coalesce(json_agg(s), '[]') from (select"
+        " queryid, calls, total_exec_time, rows, query from pg_stat_statements where dbid = (select"
+        " oid from pg_database where datname = current_database())"
+        f" and userid <> '{READER}'::regrole) s)) from pg_stat_statements_info"))
 
 
 def measure(compose, name, scenario):
-    """Runs the scenario between a reset and a read of pg_stat_statements."""
+    """Runs the scenario between a reset and a read of pg_stat_statements. The window is the time
+    between them, so it holds every counted statement, even one sent while a command starts."""
     print(f"Measuring: {name}", flush=True)
     load_before = host_load()
     compose.sql("select pg_stat_statements_reset()")
-    began = time.monotonic()
     details = scenario() or {}
-    window = time.monotonic() - began
-    statements = snapshot(compose)
-    details["evictedStatements"] = int(compose.value("select dealloc from pg_stat_statements_info"))
+    counters = snapshot(compose)
+    details["evictedStatements"] = counters["evicted"]
+    statements = counters["statements"]
     for statement in statements:
         statement["source"] = source(statement["query"])
-    return {"name": name, "windowSeconds": round(window, 1), "details": details,
+    return {"name": name, "windowSeconds": float(counters["seconds"]), "details": details,
             "loadBefore": load_before, "loadAfter": host_load(),
             "statements": sorted(statements, key=lambda s: -s["calls"])}
 
@@ -388,7 +391,7 @@ def markdown(results):
         for statement in statements:
             statement["source"] = source(statement["query"])
         details = ", ".join(f"{key} {value}" for key, value in scenario["details"].items())
-        lines += [f"### {scenario['name']}", "", f"Window: {window} s. {details}.",
+        lines += [f"### {scenario['name']}", "", f"Window: {window:.2f} s. {details}.",
                   f"Host load average (1, 5, 15 min) before: {scenario['loadBefore']['loadAverage']},"
                   f" after: {scenario['loadAfter']['loadAverage']}. Running containers:"
                   f" {scenario['loadAfter']['runningContainers']}.", "",
