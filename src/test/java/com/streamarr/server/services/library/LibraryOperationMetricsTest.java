@@ -28,4 +28,15 @@ class LibraryOperationMetricsTest {
     assertThat(duration.count()).isOne();
     assertThat(duration.totalTime(TimeUnit.NANOSECONDS)).isZero();
   }
+
+  @Test
+  @DisplayName("Should time the operation with its duration when the duration is positive")
+  void shouldTimeTheOperationWithItsDurationWhenTheDurationIsPositive() {
+    metrics.timeOperation(
+        LibraryOperationKind.SCAN, LibraryOperationConclusion.FINISHED, Duration.ofSeconds(5));
+
+    var duration = meterRegistry.get(LibraryOperationMetrics.DURATION).timer();
+    assertThat(duration.count()).isOne();
+    assertThat(duration.totalTime(TimeUnit.SECONDS)).isEqualTo(5);
+  }
 }
