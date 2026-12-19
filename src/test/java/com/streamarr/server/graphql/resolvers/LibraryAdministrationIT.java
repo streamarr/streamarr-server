@@ -386,53 +386,56 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
     mediaFileWithRequestedProbe(library);
     var administration = "$.data.library.administration";
     var scanEnded = scanEndedListener.scanEnded(library.getId());
-    UUID scanId;
+    var artworkGeneration = new AtomicReference<Long>();
     String running;
     String stopping;
+    String idle;
 
-    // The stopped scheduler keeps the scan open until the test starts the scheduler.
-    libraryOperationScheduler.stop();
-    try {
-      postGraphQl(startLibraryScanMutation(library.getId()), adminToken);
-      scanId =
-          UUID.fromString(
-              JsonPath.read(
-                  libraryOperationProgress(library.getId(), adminToken),
-                  administration + ".currentOperation.id"));
-      var artworkGeneration = requestPosterAndBackdrop(movie, scanId);
-      try {
+    try (AutoCloseable _ = () -> removeLibrary(library.getId(), adminToken)) {
+      // The stopped scheduler keeps the scan open until the test starts the scheduler.
+      libraryOperationScheduler.stop();
+      try (AutoCloseable _ = () -> letTheScanEnd(movie, artworkGeneration, scanEnded)) {
+        postGraphQl(startLibraryScanMutation(library.getId()), adminToken);
+        var scanId =
+            UUID.fromString(
+                JsonPath.read(
+                    libraryOperationProgress(library.getId(), adminToken),
+                    administration + ".currentOperation.id"));
+        artworkGeneration.set(requestPosterAndBackdrop(movie, scanId));
         running = libraryOperationProgress(library.getId(), adminToken);
         postGraphQl(stopLibraryMutation("stopLibraryScan", library.getId()), adminToken);
         stopping = libraryOperationProgress(library.getId(), adminToken);
-      } finally {
-        // A stopped scan still waits for its primary artwork, which nothing fetches in this test.
-        transactionTemplate.executeWithoutResult(_ ->
-            artworkRequests.tryCompleteGeneration(
-                new ArtworkTarget(movie.getId(), ImageEntityType.MOVIE), artworkGeneration));
       }
-    } finally {
-      libraryOperationScheduler.start();
+      idle = libraryOperationProgress(library.getId(), adminToken);
     }
 
-    try {
-      scanEnded.get(BOUND_SECONDS, TimeUnit.SECONDS);
-      var idle = libraryOperationProgress(library.getId(), adminToken);
+    var progress =
+        Map.of("probes", Map.of("saved", 1, "failed", 2, "pending", 3), "primaryImagesPending", 2);
+    assertThat(JsonPath.<Object>read(running, administration + ".currentOperation.progress"))
+        .isEqualTo(progress);
+    assertThat(JsonPath.<String>read(stopping, administration + ".status")).isEqualTo("STOPPING");
+    assertThat(JsonPath.<Object>read(stopping, administration + ".currentOperation.progress"))
+        .isEqualTo(progress);
+    assertThat(JsonPath.<Object>read(idle, administration + ".currentOperation")).isNull();
+  }
 
-      var progress =
-          Map.of(
-              "probes", Map.of("saved", 1, "failed", 2, "pending", 3), "primaryImagesPending", 2);
-      assertThat(JsonPath.<Object>read(running, administration + ".currentOperation.progress"))
-          .isEqualTo(progress);
-      assertThat(JsonPath.<String>read(stopping, administration + ".status")).isEqualTo("STOPPING");
-      assertThat(JsonPath.<Object>read(stopping, administration + ".currentOperation.progress"))
-          .isEqualTo(progress);
-      assertThat(JsonPath.<Object>read(idle, administration + ".currentOperation")).isNull();
-    } finally {
-      postGraphQl(removeLibraryMutation(library.getId()), adminToken)
-          .andExpect(status().isOk())
-          .andExpect(
-              jsonPath("$.data.removeLibrary.removedLibraryId").value(library.getId().toString()));
-    }
+  // A stopped scan still waits for its primary artwork, which nothing fetches in this test.
+  private void letTheScanEnd(
+      Movie movie, AtomicReference<Long> artworkGeneration, CompletableFuture<Void> scanEnded)
+      throws Exception {
+    Optional.ofNullable(artworkGeneration.get())
+        .ifPresent(generation ->
+            transactionTemplate.executeWithoutResult(_ ->
+                artworkRequests.tryCompleteGeneration(
+                    new ArtworkTarget(movie.getId(), ImageEntityType.MOVIE), generation)));
+    libraryOperationScheduler.start();
+    scanEnded.get(BOUND_SECONDS, TimeUnit.SECONDS);
+  }
+
+  private void removeLibrary(UUID libraryId, String token) throws Exception {
+    postGraphQl(removeLibraryMutation(libraryId), token)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.removeLibrary.removedLibraryId").value(libraryId.toString()));
   }
 
   private MediaFile mediaFileWithRequestedProbe(Library library) {
