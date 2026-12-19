@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Measure the SQL that two server instances send to PostgreSQL in three scenarios (#1219).
 
-Runs docker-compose.yml with postgres-activity.compose.yml, resets pg_stat_statements before each
-scenario and reads it after. Writes results.md and results.json to the output folder. Uses only
-the standard library. See postgres-activity-before-1219.md.
+Runs docker-compose.yml with postgres-activity.compose.yml in a new Compose project, resets
+pg_stat_statements before each scenario and reads it after. Writes results.md and results.json to
+a new output folder. --compare prints every statement of two runs side by side. Uses only the
+standard library. See postgres-activity-before-1219.md.
 """
 
 import argparse
