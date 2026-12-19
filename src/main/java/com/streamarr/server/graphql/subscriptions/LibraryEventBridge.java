@@ -22,6 +22,7 @@ import com.streamarr.server.services.nats.ConditionalOnNats;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;
 import com.streamarr.server.services.nats.ServerInstance;
+import com.streamarr.server.services.streaming.RemovedMediaFileSessions;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
@@ -31,7 +32,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Publishes this server instance's committed library changes to the other instances through NATS,
- * and hands the changes that they publish to this instance's library subscriptions.
+ * and hands the changes that they publish to this instance's library subscriptions and sessions.
  */
 @Component
 @ConditionalOnNats
@@ -41,17 +42,20 @@ public class LibraryEventBridge {
   private final ServerInstance serverInstance;
   private final LibraryEventListener libraries;
   private final LibraryContentsEventListener libraryContents;
+  private final RemovedMediaFileSessions sessions;
 
   @Builder
   LibraryEventBridge(
       @NonNull NatsMessaging nats,
       @NonNull ServerInstance serverInstance,
       @NonNull LibraryEventListener libraries,
-      @NonNull LibraryContentsEventListener libraryContents) {
+      @NonNull LibraryContentsEventListener libraryContents,
+      @NonNull RemovedMediaFileSessions sessions) {
     this.nats = nats;
     this.serverInstance = serverInstance;
     this.libraries = libraries;
     this.libraryContents = libraryContents;
+    this.sessions = sessions;
     nats.subscribe(NatsSubject.LIBRARY_EVENTS, this::receive);
   }
 
@@ -131,6 +135,7 @@ public class LibraryEventBridge {
   private void removeLibrary(UUID libraryId) {
     libraries.publishLibraryRemoved(libraryId);
     libraryContents.completeLibrary(libraryId);
+    sessions.endWhereMediaFilesNoLongerExist();
   }
 
   private static LibraryItemAdded itemAdded(LibraryItemAddedEvent event) {

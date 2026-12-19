@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.mutation.Outcome;
@@ -38,7 +39,9 @@ class StreamingSessionCleanupListenerTest {
   private final StreamingSessionCleanupListener listener =
       new StreamingSessionCleanupListener(
           new RemovedMediaFileSessions(
-              fakeStreamingService, playbackServiceBuilder(fakeStreamingService).build()));
+              fakeStreamingService,
+              playbackServiceBuilder(fakeStreamingService).build(),
+              new FakeMediaFileRepository()));
 
   @Test
   @DisplayName("Should finish media cleanup when closing logical playback throws")
@@ -50,7 +53,8 @@ class StreamingSessionCleanupListenerTest {
     streams.addSession(buildSessionForMediaFile(command.mediaFileId()));
     streams.failNextDestroy(initial.currentFormatAttempt().streamSessionId());
 
-    new StreamingSessionCleanupListener(new RemovedMediaFileSessions(streams, playback))
+    new StreamingSessionCleanupListener(
+            new RemovedMediaFileSessions(streams, playback, new FakeMediaFileRepository()))
         .onLibraryRemoved(
             new LibraryRemovedEvent(UUID.randomUUID(), Set.of(command.mediaFileId())));
 
@@ -78,7 +82,8 @@ class StreamingSessionCleanupListenerTest {
             playback.access(playbackRequest(initial, removed)).orElseThrow().currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Pending.class);
 
-    new StreamingSessionCleanupListener(new RemovedMediaFileSessions(streams, playback))
+    new StreamingSessionCleanupListener(
+            new RemovedMediaFileSessions(streams, playback, new FakeMediaFileRepository()))
         .onLibraryRemoved(
             new LibraryRemovedEvent(UUID.randomUUID(), Set.of(removed.mediaFileId())));
     work.forEach(Runnable::run);
@@ -146,7 +151,8 @@ class StreamingSessionCleanupListenerTest {
       throw new IllegalStateException("The stream session registry is unavailable");
     });
     var cleanup =
-        new StreamingSessionCleanupListener(new RemovedMediaFileSessions(streams, playback));
+        new StreamingSessionCleanupListener(
+            new RemovedMediaFileSessions(streams, playback, new FakeMediaFileRepository()));
 
     assertThatCode(() ->
             cleanup.onLibraryRemoved(

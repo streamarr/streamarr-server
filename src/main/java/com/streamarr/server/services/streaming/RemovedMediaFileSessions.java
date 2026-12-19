@@ -1,6 +1,9 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.repositories.media.MediaFileRepository;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +17,7 @@ public class RemovedMediaFileSessions {
 
   private final StreamingService streamingService;
   private final PlaybackSessionService playbackSessionService;
+  private final MediaFileRepository mediaFileRepository;
 
   /** Ends this server instance's playback sessions and stream sessions that play these files. */
   public void end(Set<UUID> mediaFileIds) {
@@ -30,6 +34,28 @@ public class RemovedMediaFileSessions {
     } catch (Exception e) {
       log.warn("Failed to terminate streaming sessions: {}", e.getMessage());
     }
+  }
+
+  /**
+   * Ends this server instance's sessions whose media files no longer exist, because another server
+   * instance's message names only the removed library and its media file rows are gone.
+   */
+  public void endWhereMediaFilesNoLongerExist() {
+    end(missingMediaFilesPlayingHere());
+  }
+
+  private Set<UUID> missingMediaFilesPlayingHere() {
+    var playing = new HashSet<UUID>();
+    playbackSessionService.activity().stream()
+        .map(PlaybackSessionActivity::mediaFileId)
+        .forEach(playing::add);
+    streamingService.getAllSessions().stream()
+        .map(StreamSession::getMediaFileId)
+        .forEach(playing::add);
+    mediaFileRepository.findAllById(playing).stream()
+        .map(MediaFile::getId)
+        .forEach(playing::remove);
+    return playing;
   }
 
   private void closePlaybackSessions(Set<UUID> mediaFileIds) {

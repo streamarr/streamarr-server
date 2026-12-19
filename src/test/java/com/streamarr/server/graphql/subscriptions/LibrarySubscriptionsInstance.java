@@ -1,14 +1,18 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.library.v1.LibraryItemCountChanged;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.library.LibraryQueryService;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
+import com.streamarr.server.services.streaming.RemovedMediaFileSessions;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.nats.client.Connection;
 import java.time.Duration;
@@ -48,12 +52,18 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
     contentsBroadcasters =
         new LibraryContentsBroadcasters(meterRegistry, Schedulers.immediate(), properties);
     nats = new NatsMessaging(new NatsProperties(natsUrl));
+    var streams = new FakeStreamingService();
     bridge =
         LibraryEventBridge.builder()
             .nats(nats)
             .serverInstance(new ServerInstance())
             .libraries(new LibraryEventListener(libraryQueries, broadcasters, meterRegistry))
             .libraryContents(new LibraryContentsEventListener(contentsBroadcasters))
+            .sessions(
+                new RemovedMediaFileSessions(
+                    streams,
+                    playbackServiceBuilder(streams).build(),
+                    new FakeMediaFileRepository()))
             .build();
     nats.start();
   }

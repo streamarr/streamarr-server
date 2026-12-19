@@ -1,0 +1,82 @@
+package com.streamarr.server.services.streaming;
+
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fakes.FakeStreamingService;
+import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import java.util.ArrayDeque;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+@Tag("UnitTest")
+@DisplayName("Removed Media File Sessions Tests")
+class RemovedMediaFileSessionsTest {
+
+  private final FakeMediaFileRepository storedMediaFiles = new FakeMediaFileRepository();
+
+  @Test
+  @DisplayName(
+      "Should end stream sessions whose media files are gone and keep the rest when another server"
+          + " instance removes a library")
+  void shouldEndStreamSessionsWhoseMediaFilesAreGoneWhenAnotherServerInstanceRemovesALibrary() {
+    var streams = new FakeStreamingService();
+    var kept = buildSessionForMediaFile(storedMediaFile().getId());
+    streams.addSession(kept);
+    streams.addSession(buildSessionForMediaFile(UUID.randomUUID()));
+
+    new RemovedMediaFileSessions(streams, playbackServiceBuilder(streams).build(), storedMediaFiles)
+        .endWhereMediaFilesNoLongerExist();
+
+    assertThat(streams.getAllSessions())
+        .extracting(StreamSession::getSessionId)
+        .containsExactly(kept.getSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should close pending playback whose media file is gone and keep stored media's playback when"
+          + " another server instance removes a library")
+  void shouldClosePendingPlaybackWhoseMediaFileIsGoneWhenAnotherServerInstanceRemovesALibrary() {
+    var streams = new FakeCreatingStreamingService();
+    var work = new ArrayDeque<Runnable>();
+    var playback = playbackServiceBuilder(streams).executor(work::add).build();
+    var removed = startPlaybackBuilder().build();
+    var initial = acceptedPlayback(playback.start(removed));
+    var stored = startPlaybackBuilder().mediaFileId(storedMediaFile().getId()).build();
+    var retained = acceptedPlayback(playback.start(stored));
+    var oldChildId = initial.currentFormatAttempt().streamSessionId();
+    playback.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(oldChildId, UUID.randomUUID(), "default"));
+    streams.destroySession(oldChildId);
+    assertThat(streams.getAllSessions())
+        .extracting(StreamSession::getMediaFileId)
+        .doesNotContain(removed.mediaFileId());
+
+    new RemovedMediaFileSessions(streams, playback, storedMediaFiles)
+        .endWhereMediaFilesNoLongerExist();
+    work.forEach(Runnable::run);
+
+    assertThat(playback.access(playbackRequest(initial, removed))).isEmpty();
+    assertThat(playback.access(playbackRequest(retained, stored))).contains(retained);
+  }
+
+  private MediaFile storedMediaFile() {
+    return storedMediaFiles.save(
+        MediaFile.builder().filepathUri("file:///media/" + UUID.randomUUID() + ".mkv").build());
+  }
+
+  private StreamSession buildSessionForMediaFile(UUID mediaFileId) {
+    return StreamSessionFixture.defaultSessionBuilder().mediaFileId(mediaFileId).build();
+  }
+}
