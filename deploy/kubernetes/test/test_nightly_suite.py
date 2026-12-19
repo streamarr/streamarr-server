@@ -311,10 +311,6 @@ class FakeNats:
                 connection.sendall(b"PONG\r\n")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FakeWebSocketServer:
     """Accepts one graphql-transport-ws client, acknowledges it, then sends each given message as a text frame."""
 
@@ -354,3 +350,7 @@ class FakeWebSocketServer:
 def text_frame(message):
     payload = json.dumps(message).encode()
     return bytes([0x81, len(payload)]) + payload
+
+
+if __name__ == "__main__":
+    unittest.main()
