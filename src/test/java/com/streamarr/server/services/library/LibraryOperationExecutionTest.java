@@ -2269,6 +2269,31 @@ class LibraryOperationExecutionTest {
 
     @Test
     @DisplayName(
+        "Should end the scan and time it as zero when the database's clock runs ahead of the"
+            + " server instance's")
+    void shouldEndTheScanAndTimeItAsZeroWhenTheDatabasesClockRunsAheadOfTheServerInstances()
+        throws IOException {
+      createRootLibraryDirectory();
+      var skewed =
+          serviceBuilder()
+              .executionClock(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(-1)))
+              .build();
+
+      var result = skewed.scanLibrary(savedLibraryId);
+
+      assertThat(result).isEqualTo(new LibraryOperationExecutionResult.Ended());
+      var duration =
+          meterRegistry
+              .get("streamarr.library.operations.duration")
+              .tag("kind", LibraryOperationKind.SCAN.tagValue())
+              .tag("conclusion", "finished")
+              .timer();
+      assertThat(duration.count()).isOne();
+      assertThat(duration.totalTime(TimeUnit.NANOSECONDS)).isZero();
+    }
+
+    @Test
+    @DisplayName(
         "Should leave the library busy and count the failed end when the end cannot be saved")
     void shouldLeaveTheLibraryBusyAndCountTheFailedEndWhenTheEndCannotBeSaved() throws IOException {
       createRootLibraryDirectory();
@@ -2841,9 +2866,15 @@ class LibraryOperationExecutionTest {
     private ApplicationEventPublisher publisher = capturingEventPublisher;
     private LibraryOperationRepository executionLibraryOperations = libraryOperations;
     private FileSystem cleanupFileSystem = fileSystem;
+    private Clock executionClock = Clock.systemUTC();
 
     private RunnerBuilder executionLibraryOperations(LibraryOperationRepository repository) {
       this.executionLibraryOperations = repository;
+      return this;
+    }
+
+    private RunnerBuilder executionClock(Clock executionClock) {
+      this.executionClock = executionClock;
       return this;
     }
 
@@ -2914,7 +2945,7 @@ class LibraryOperationExecutionTest {
                       .build())
               .eventPublisher(publisher)
               .transactionManager(transactionManager)
-              .clock(Clock.systemUTC())
+              .clock(executionClock)
               .metrics(metrics)
               .build();
       return new OperationRunner(identity, service, scheduling, execution);
