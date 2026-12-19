@@ -42,11 +42,11 @@ public class JooqLibraryProbeCountRepository implements LibraryProbeCountReposit
         .and(
             MEDIA_FILE_CONTAINER_INFO.PROBE_VERSION.ge(MEDIA_FILE_PROBE_TASK_REQUEST.PROBE_VERSION))
         .where(MEDIA_FILE.LIBRARY_ID.eq(libraryId))
-        .fetchSingle(record ->
+        .fetchSingle(row ->
             LibraryProbeCounts.builder()
-                .saved(record.value1())
-                .failed(record.value2())
-                .pending(record.value3())
+                .saved(row.value1())
+                .failed(row.value2())
+                .pending(row.value3())
                 .build());
   }
 }
