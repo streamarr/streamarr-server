@@ -153,7 +153,8 @@ class ComposeEnvironmentTests(unittest.TestCase):
                                STREAMARR_SERVER_IMAGE="example/server:measured")
 
         services = json.loads(self.docker.config.read_text())
-        self.assertEqual(services["streamarr-server-2"]["image"], "example/server:measured")
+        for server in ("streamarr-server", "streamarr-server-2"):
+            self.assertEqual(services[server]["image"], "example/server:measured", server)
 
     def assert_each_run_removed_the_project_it_started(self, runs):
         lifecycle = self.docker.lifecycle()
@@ -262,9 +263,33 @@ def start_database(test_case):
     # pg_ctl -w returns once the server accepts connections.
     subprocess.run(["docker", "exec", "-u", "postgres", container, "sh", "-c",
                     "initdb -D /tmp/data -A trust >/dev/null && pg_ctl -D /tmp/data -w -l /tmp/log"
-                    " start >/dev/null && createuser -s activity_reader && createdb streamarr"],
+                    " -o '-c shared_preload_libraries=pg_stat_statements' start >/dev/null"
+                    " && createuser -s activity_reader && createdb streamarr"],
                    capture_output=True, text=True, check=True)
     return Database(container)
+
+
+class SnapshotTests(unittest.TestCase):
+    """Counter snapshot"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.database = start_database(cls)
+        cls.database.sql("create extension pg_stat_statements")
+
+    def test_should_read_the_server_s_statements_and_postgresql_s_time_since_the_reset_when_measuring(
+            self):
+        def scenario():
+            self.database.sql("select 42", role="postgres")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            measured = program["measure"](self.database, "Fixture", scenario)
+
+        self.assertGreater(measured["windowSeconds"], 0)
+        self.assertLess(measured["windowSeconds"], 60)
+        self.assertEqual([(s["query"], s["calls"]) for s in measured["statements"]],
+                         [("select $1", 1)])
+        self.assertEqual(measured["details"], {"evictedStatements": 0})
 
 
 class PlaybackFixtureTests(unittest.TestCase):
@@ -309,6 +334,20 @@ class PlaybackFixtureTests(unittest.TestCase):
             " union all select media_file_id from session_progress) r group by 1 order by 1")
         self.assertEqual(rows, [[other, "4"]])
         self.assertEqual(self.database.value("select count(*) from media_file"), "2")
+
+    def test_should_refuse_the_playback_when_a_row_about_the_file_survives_the_deletion(self):
+        library = "44444444-4444-4444-4444-444444444444"
+        played = "dddddddd-0000-0000-0000-000000000000"
+        self.database.sql(
+            "create table kept_reference (media_file_id uuid references media_file (id));"
+            " create rule keep_rows as on delete to kept_reference do instead nothing;"
+            " insert into media_file (id, library_id, filename) values"
+            f" ('{played}', '{library}', 'D (2001).mp4');"
+            f" insert into kept_reference (media_file_id) values ('{played}')")
+        self.addCleanup(self.database.sql, "drop table kept_reference")
+
+        with self.assertRaisesRegex(RuntimeError, "still has 1 rows"):
+            program["play_unprobed_file"](None, self.database, library)
 
     def test_should_refuse_the_playback_when_scheduled_work_is_left(self):
         library = "33333333-3333-3333-3333-333333333333"
