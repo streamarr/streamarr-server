@@ -516,9 +516,10 @@ def main():
     threading.Thread(target=tmdb.serve_forever, daemon=True).start()
     ports = [os.environ.get("STREAMARR_MEASURE_PORT", "18080"),
              os.environ.get("STREAMARR_MEASURE_PORT_2", "18081")]
-    # The shell's own settings could point Compose at an installation's data or another worker.
-    environment = {key: value for key, value in os.environ.items()
-                   if not key.startswith(("STREAMARR_", "POSTGRES_", "TMDB_", "COMPOSE_"))}
+    # The shell's own settings could point Compose at an installation's data, another worker or
+    # an installation's token keys.
+    environment = {key: value for key, value in os.environ.items() if not key.startswith(
+        ("STREAMARR_", "POSTGRES_", "TMDB_", "COMPOSE_", "AUTH_TOKEN_"))}
     if "STREAMARR_SERVER_IMAGE" in os.environ:
         environment["STREAMARR_SERVER_IMAGE"] = os.environ["STREAMARR_SERVER_IMAGE"]
     compose = Compose(f"streamarr-pg-activity-{uuid.uuid4().hex[:8]}", dict(

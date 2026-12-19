@@ -86,8 +86,9 @@ STREAMARR_SERVER_IMAGE=streamarr/streamarr-server:sha-<commit> \
 if the folder exists. Without `--output` it uses `target/postgres-activity`. It starts a new Compose
 project, `streamarr-pg-activity-` and a random suffix, runs the three scenarios and then removes that
 project and its volumes, even when a step fails. It writes `results.md`, `results.json` and
-`compose.log`. It ignores the shell's `STREAMARR_`, `POSTGRES_`, `TMDB_` and `COMPOSE_` settings,
-except `STREAMARR_SERVER_IMAGE`, so a run never uses an installation's data or another worker.
+`compose.log`. It ignores the shell's `STREAMARR_`, `POSTGRES_`, `TMDB_`, `COMPOSE_` and
+`AUTH_TOKEN_` settings, except `STREAMARR_SERVER_IMAGE`, so a run never uses an installation's data,
+token keys or another worker.
 Without `STREAMARR_SERVER_IMAGE`, Compose runs the image that `docker-compose.yml` names.
 `--movies` and `--idle-seconds` change the defaults. `--render <results.json>` groups an earlier
 run's statements again. `--compare` compares two runs (see below). The run took about 12 minutes.

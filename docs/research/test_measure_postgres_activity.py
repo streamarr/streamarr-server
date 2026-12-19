@@ -1,8 +1,9 @@
 """Check measure-postgres-activity.py without starting the measured deployment.
 
 A fake `docker` command stands in for Docker. It records each call, and it answers `compose up`
-with the configuration that the real Compose resolves, then fails, so no container starts. The
-fixture tests run SQL in a throwaway PostgreSQL container. Run from the repository root:
+by saving the tested fields of the configuration that the real Compose resolves, then fails, so no
+container starts. The fixture tests run SQL in a throwaway PostgreSQL container. Run from the
+repository root:
 python3 -m unittest discover -s docs/research -p 'test_*.py'
 """
 
@@ -23,17 +24,26 @@ ROOT = HERE.parents[1]
 program = runpy.run_path(str(SCRIPT))
 WORKER_PIN = dict(line.split("=", 1) for line in (ROOT / "worker-image.env").read_text().split())[
     "STREAMARR_WORKER_IMAGE"]
-FAKE_DOCKER = """#!{python}
+FAKE_DOCKER = """
 import json, subprocess, sys
 arguments = sys.argv[1:]
-with open({log!r}, "a") as log:
+with open(LOG, "a") as log:
     log.write(json.dumps(arguments) + "\\n")
 if "up" in arguments:
     up = arguments.index("up")
-    resolved = subprocess.run([{docker!r}, *arguments[:up], "config", "--format", "json"],
+    resolved = subprocess.run([DOCKER, *arguments[:up], "config", "--format", "json"],
                               capture_output=True, text=True)
-    with open({config!r}, "w") as config:
-        config.write(resolved.stdout or resolved.stderr)
+    # Only the fields under test: the resolved configuration holds every setting it inherits.
+    services = {name: {
+        "image": service["image"],
+        "binds": [volume["source"] for volume in service.get("volumes", [])
+                  if volume["type"] == "bind"],
+        "workerSlots": service.get("environment", {}).get("TRANSCODE_WORKER_SLOTS"),
+        "tokenSettings": [key for key, value in service.get("environment", {}).items()
+                          if key.startswith("AUTH_TOKEN_") and value is not None]}
+        for name, service in json.loads(resolved.stdout or "{}").get("services", {}).items()}
+    with open(CONFIG, "w") as config:
+        config.write(json.dumps(services) if services else resolved.stderr)
     sys.exit(1)
 """
 
@@ -44,9 +54,8 @@ class FakeDocker:
         self.config = folder / "resolved-config.json"
         command = folder / "bin" / "docker"
         command.parent.mkdir()
-        command.write_text(FAKE_DOCKER.format(python=sys.executable, log=str(self.log),
-                                              docker=shutil.which("docker"),
-                                              config=str(self.config)))
+        command.write_text(f"#!{sys.executable}\nLOG, CONFIG, DOCKER = {str(self.log)!r},"
+                           f" {str(self.config)!r}, {shutil.which('docker')!r}" + FAKE_DOCKER)
         command.chmod(0o755)
         self.path = f"{command.parent}{os.pathsep}{os.environ['PATH']}"
 
@@ -110,20 +119,28 @@ class ComposeEnvironmentTests(unittest.TestCase):
                                STREAMARR_WORKER_IMAGE="example/worker:local",
                                STREAMARR_WORKER_SLOTS="4", COMPOSE_PROFILES="observability")
 
-        services = json.loads(self.docker.config.read_text())["services"]
-        binds = {volume["source"] for service in services.values()
-                 for volume in service.get("volumes", []) if volume["type"] == "bind"}
+        services = json.loads(self.docker.config.read_text())
+        binds = {source for service in services.values() for source in service["binds"]}
         self.assertEqual(binds, {str(self.folder / "run" / "media")})
         self.assertEqual(services["transcode-worker"]["image"], WORKER_PIN)
-        self.assertEqual(services["transcode-worker"]["environment"]["TRANSCODE_WORKER_SLOTS"],
-                         "1")
+        self.assertEqual(services["transcode-worker"]["workerSlots"], "1")
         self.assertNotIn("otel-collector", services)
+
+    def test_should_let_the_servers_keep_their_own_signing_key_when_the_shell_exports_token_keys(
+            self):
+        self.docker.run_script("--output", str(self.folder / "run"), "--movies", "1",
+                               AUTH_TOKEN_SIGNING_KEY="dummy-signing-key",
+                               AUTH_TOKEN_VERIFICATION_KEYS="dummy-verification-keys")
+
+        services = json.loads(self.docker.config.read_text())
+        for server in ("streamarr-server", "streamarr-server-2"):
+            self.assertEqual(services[server]["tokenSettings"], [], server)
 
     def test_should_run_the_shell_s_server_image_when_streamarr_server_image_is_set(self):
         self.docker.run_script("--output", str(self.folder / "run"), "--movies", "1",
                                STREAMARR_SERVER_IMAGE="example/server:measured")
 
-        services = json.loads(self.docker.config.read_text())["services"]
+        services = json.loads(self.docker.config.read_text())
         self.assertEqual(services["streamarr-server-2"]["image"], "example/server:measured")
 
     def test_should_remove_only_the_project_it_started_when_two_runs_fail(self):
