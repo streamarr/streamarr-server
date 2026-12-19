@@ -57,8 +57,6 @@ public class LibraryEventBridge {
     this.libraryContents = libraryContents;
     this.sessions = sessions;
     nats.subscribe(NatsSubject.LIBRARY_EVENTS, this::receive);
-    // A LibraryRemoved message published while this instance was disconnected never arrives.
-    nats.whenReconnected(sessions::endWhereMediaFilesNoLongerExist);
   }
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)

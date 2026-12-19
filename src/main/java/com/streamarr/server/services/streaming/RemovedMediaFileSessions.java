@@ -41,7 +41,6 @@ public class RemovedMediaFileSessions {
    * this instance holds no session. A failed read ends no session; the next call reads again.
    */
   public void endWhereMediaFilesNoLongerExist() {
-    // Returns normally, so a failure never skips the NATS reconnect actions that run after it.
     try {
       end(missingMediaFilesPlayingHere());
     } catch (RuntimeException failure) {
