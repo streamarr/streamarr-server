@@ -1375,7 +1375,7 @@ class LibraryResolverTest {
         "Should return the first 100 of 101 titles and a next page when items names no size")
     void shouldReturnTheFirst100Of101TitlesAndANextPageWhenItemsNamesNoSize() {
       var libraryId = UUID.randomUUID();
-      var titles = IntStream.rangeClosed(1, 101).mapToObj(n -> "Title %03d".formatted(n)).toList();
+      var titles = IntStream.rangeClosed(1, 101).mapToObj("Title %03d"::formatted).toList();
       stubMovieLibraryHolding(libraryId, titles);
 
       var result =
