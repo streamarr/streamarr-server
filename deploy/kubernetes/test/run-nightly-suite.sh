@@ -84,13 +84,18 @@ start_viewer() {
   nightly wait-played --viewer "$viewer" --segments 2
 }
 
-# Stops the viewer's player, requires that it exits without a failure, then ends the playback session.
-stop_viewer() {
+# Stops the viewer's player and requires that it exits without a failure.
+stop_player() {
   touch "$client/viewers/$1/stop"
   if ! wait "$(cat "$client/viewers/$1/player.pid")"; then
     echo "FAILED: the player of $1 failed. See its player.log."
     return 1
   fi
+}
+
+# Stops the viewer's player, then ends the playback session.
+stop_viewer() {
+  stop_player "$1" || return
   nightly stop-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$client/viewers/$1"
 }
 
