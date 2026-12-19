@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryOperation;
+import com.streamarr.server.domain.LibraryOperationConclusion;
+import com.streamarr.server.domain.LibraryOperationEnd;
 import com.streamarr.server.domain.LibraryOperationKind;
 import com.streamarr.server.domain.LibraryOperationRejection;
 import com.streamarr.server.domain.LibraryStatus;
@@ -30,6 +32,7 @@ import com.streamarr.server.services.mutation.MutationTransactions;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.pagination.PageRequest;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -68,7 +71,9 @@ class LibraryAdministrationServiceTest {
           authorizationService,
           libraryManagementService,
           libraryOperationService,
-          new LibrarySkippedFilesList(skippedFiles));
+          new LibrarySkippedFilesList(skippedFiles),
+          libraryOperations,
+          new LibraryOperationHistoryList(libraryOperations));
 
   @Test
   @DisplayName("Should authorize and add a Library through the application service")
@@ -256,6 +261,86 @@ class LibraryAdministrationServiceTest {
     assertThatThrownBy(
             () -> libraryAdministrationService.skippedFiles(identity, libraryId, firstPage))
         .isInstanceOf(AccessDeniedException.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should return the library's open operation while it stops when library administration is"
+          + " viewed")
+  void shouldReturnTheLibrarysOpenOperationWhileItStopsWhenLibraryAdministrationIsViewed() {
+    var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    libraryAdministrationService.startLibraryScan(identity, libraryId);
+    libraryAdministrationService.stopLibraryScan(identity, libraryId);
+
+    var current = libraryAdministrationService.currentLibraryOperation(identity, libraryId);
+
+    assertThat(current).isEqualTo(libraryOperations.operationFor(libraryId));
+    assertThat(current)
+        .hasValueSatisfying(operation -> {
+          assertThat(operation.stopRequested()).isTrue();
+          assertThat(operation.end()).isEmpty();
+        });
+    assertThat(authorizationService.recordedIntents())
+        .endsWith(new Intent.ViewLibraryAdministration());
+  }
+
+  @Test
+  @DisplayName("Should return no operation when the library is idle")
+  void shouldReturnNoOperationWhenTheLibraryIsIdle() {
+    var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    endedScan(libraryId, Instant.parse("2026-12-01T10:00:00Z"));
+
+    assertThat(libraryAdministrationService.currentLibraryOperation(identity, libraryId)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should page the library's ended operations, most recent end first, when library"
+          + " administration is viewed")
+  void shouldPageTheLibrarysEndedOperationsMostRecentEndFirstWhenLibraryAdministrationIsViewed() {
+    var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    var otherLibraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    var earlier = endedScan(libraryId, Instant.parse("2026-12-01T10:00:00Z"));
+    var later = endedScan(libraryId, Instant.parse("2026-12-01T11:00:00Z"));
+    endedScan(otherLibraryId, Instant.parse("2026-12-01T12:00:00Z"));
+    libraryAdministrationService.startLibraryScan(identity, libraryId);
+
+    var page =
+        libraryAdministrationService.libraryOperationHistory(
+            identity,
+            libraryId,
+            new PageRequest(Optional.empty(), PaginationDirection.FORWARD, 10));
+
+    assertThat(page.rows()).extracting(row -> row.item().id()).containsExactly(later, earlier);
+    assertThat(authorizationService.recordedIntents())
+        .endsWith(new Intent.ViewLibraryAdministration());
+  }
+
+  @Test
+  @DisplayName("Should refuse the library's operations when authorization denies")
+  void shouldRefuseTheLibrarysOperationsWhenAuthorizationDenies() {
+    var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    var firstPage = new PageRequest(Optional.empty(), PaginationDirection.FORWARD, 10);
+    authorizationService.denyAll();
+
+    assertThatThrownBy(
+            () -> libraryAdministrationService.currentLibraryOperation(identity, libraryId))
+        .isInstanceOf(AccessDeniedException.class);
+    assertThatThrownBy(() ->
+            libraryAdministrationService.libraryOperationHistory(identity, libraryId, firstPage))
+        .isInstanceOf(AccessDeniedException.class);
+  }
+
+  private UUID endedScan(UUID libraryId, Instant endedAt) {
+    libraryAdministrationService.startLibraryScan(identity, libraryId);
+    var scanId = libraryOperations.operationFor(libraryId).orElseThrow().id();
+    libraryOperations.tryEndLibraryOperation(
+        LibraryOperationEnd.builder()
+            .libraryOperationId(scanId)
+            .conclusion(LibraryOperationConclusion.FINISHED)
+            .endedAt(endedAt)
+            .build());
+    return scanId;
   }
 
   private static SkippedFile softLink(UUID libraryId, UUID scanId, String filepathUri) {

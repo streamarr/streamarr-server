@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.when;
 
+import com.jayway.jsonpath.JsonPath;
 import com.netflix.graphql.dgs.DgsQueryExecutor;
 import com.netflix.graphql.dgs.test.EnableDgsTest;
 import com.streamarr.server.domain.AlphabetLetter;
@@ -14,10 +15,14 @@ import com.streamarr.server.domain.ExternalAgentStrategy;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryBackend;
 import com.streamarr.server.domain.LibraryMetadata;
+import com.streamarr.server.domain.LibraryOperation;
+import com.streamarr.server.domain.LibraryOperationConclusion;
+import com.streamarr.server.domain.LibraryOperationEnd;
 import com.streamarr.server.domain.LibraryOperationKind;
 import com.streamarr.server.domain.LibraryOperationRejection;
 import com.streamarr.server.domain.LibraryOperationStopRejection;
 import com.streamarr.server.domain.LibraryStatus;
+import com.streamarr.server.domain.NewLibraryOperation;
 import com.streamarr.server.domain.SkippedFile;
 import com.streamarr.server.domain.SkippedFileReason;
 import com.streamarr.server.domain.media.ImageRefreshMode;
@@ -36,11 +41,15 @@ import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.exceptions.UnsupportedMediaTypeException;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.fakes.FakeLibraryMetadataRepository;
+import com.streamarr.server.fakes.FakeLibraryOperationRepository;
+import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.FakeSkippedFileRepository;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dataloaders.LibraryItemCountDataLoader;
+import com.streamarr.server.repositories.LibraryOperationRepository;
+import com.streamarr.server.repositories.LibraryOperationRepository.StoreOutcome;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.SkippedFileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
@@ -56,16 +65,19 @@ import com.streamarr.server.services.library.AddLibraryRejection;
 import com.streamarr.server.services.library.LibraryAdministrationService;
 import com.streamarr.server.services.library.LibraryCountsService;
 import com.streamarr.server.services.library.LibraryManagementService;
+import com.streamarr.server.services.library.LibraryOperationHistoryList;
 import com.streamarr.server.services.library.LibraryOperationService;
 import com.streamarr.server.services.library.LibraryPathOverlap;
 import com.streamarr.server.services.library.LibraryQueryService;
 import com.streamarr.server.services.library.LibrarySkippedFilesList;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.pagination.ListIdentity;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
 import com.streamarr.server.services.pagination.PaginationService;
 import com.streamarr.server.support.security.WithAccountContext;
 import com.streamarr.server.support.security.WithProfileContext;
+import graphql.GraphQLError;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -85,6 +97,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -104,6 +117,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       LibraryItemCountDataLoader.class,
       LibraryAdministrationService.class,
       LibrarySkippedFilesList.class,
+      LibraryOperationHistoryList.class,
       PaginationService.class,
       RelayConnectionAdapter.class,
       PositionCursorCodec.class,
@@ -127,7 +141,18 @@ class LibraryResolverTest {
   private static final FakeSkippedFileRepository FAKE_SKIPPED_FILES =
       new FakeSkippedFileRepository();
 
+  private static final FakeLibraryRepository FAKE_OPERATION_LIBRARIES = new FakeLibraryRepository();
+
+  private static final FakeLibraryOperationRepository FAKE_LIBRARY_OPERATIONS =
+      new FakeLibraryOperationRepository(FAKE_OPERATION_LIBRARIES);
+
   @TestBean private LibraryCountsService libraryCountsService;
+
+  @TestBean private LibraryOperationRepository libraryOperationRepository;
+
+  static LibraryOperationRepository libraryOperationRepository() {
+    return FAKE_LIBRARY_OPERATIONS;
+  }
 
   @TestBean private SkippedFileRepository skippedFileRepository;
 
@@ -146,6 +171,8 @@ class LibraryResolverTest {
   @Autowired private FakeAuthorizationDecider authorizationDecider;
 
   @Autowired private AuthorizationService authorizationService;
+
+  @Autowired private PositionCursorCodec positionCursors;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
 
@@ -318,6 +345,193 @@ class LibraryResolverTest {
               Map.of("id", libraryId.toString()));
 
       assertThat(reasons).containsExactly(reason.name());
+    }
+
+    @Test
+    @DisplayName(
+        "Should return the open operation with its requester and start and no end when a"
+            + " ServerAdmin selects the library's current operation")
+    void shouldReturnTheOpenOperationWithItsRequesterAndStartWhenAServerAdminSelectsIt() {
+      var libraryId = savedLibraryOfOperations();
+      var requester = UUID.randomUUID();
+      FAKE_LIBRARY_OPERATIONS.requestAs(requester);
+      var scan = storedScan(libraryId);
+
+      Map<String, Object> current =
+          dgsQueryExecutor.executeAndExtractJsonPath(
+              """
+              query($id: ID!) {
+                library(id: $id) {
+                  administration {
+                    currentOperation { id kind requestedBy startedOn endedOn conclusion }
+                  }
+                }
+              }
+              """,
+              "data.library.administration.currentOperation",
+              Map.of("id", libraryId.toString()));
+
+      assertThat(current)
+          .containsEntry("id", scan.id().toString())
+          .containsEntry("kind", "SCAN")
+          .containsEntry("requestedBy", requester.toString())
+          .containsEntry("startedOn", scan.createdOn().toString())
+          .containsEntry("endedOn", null)
+          .containsEntry("conclusion", null);
+    }
+
+    @Test
+    @DisplayName("Should return a null current operation when the library is idle")
+    void shouldReturnANullCurrentOperationWhenTheLibraryIsIdle() {
+      var libraryId = savedLibraryOfOperations();
+      endedScan(libraryId, LibraryOperationConclusion.FINISHED, Instant.now());
+
+      var result =
+          dgsQueryExecutor.execute(
+              "query($id: ID!) { library(id: $id) { administration { currentOperation { id } } } }",
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors()).isEmpty();
+      assertThat(
+              JsonPath.<Object>read(
+                  result.toSpecification(), "$.data.library.administration.currentOperation"))
+          .isNull();
+    }
+
+    @Test
+    @DisplayName(
+        "Should page the library's ended operations with their ends and conclusions, most recent"
+            + " end first, when a ServerAdmin selects them")
+    void shouldPageTheLibrarysEndedOperationsMostRecentEndFirstWhenAServerAdminSelectsThem() {
+      var libraryId = savedLibraryOfOperations();
+      var earlierEnd = Instant.parse("2026-12-01T10:00:00Z");
+      var laterEnd = Instant.parse("2026-12-01T11:00:00Z");
+      var earlier = endedScan(libraryId, LibraryOperationConclusion.FAILED, earlierEnd);
+      var later = endedScan(libraryId, LibraryOperationConclusion.FINISHED, laterEnd);
+      storedScan(libraryId);
+      var query =
+          """
+          query($id: ID!, $after: String) {
+            library(id: $id) {
+              administration {
+                operations(first: 1, after: $after) {
+                  edges { node { id endedOn conclusion } }
+                  pageInfo { hasNextPage endCursor }
+                }
+              }
+            }
+          }
+          """;
+      var operations = "$.data.library.administration.operations";
+
+      var firstPage =
+          dgsQueryExecutor.executeAndGetDocumentContext(query, Map.of("id", libraryId.toString()));
+      var secondPage =
+          dgsQueryExecutor.executeAndGetDocumentContext(
+              query,
+              Map.of(
+                  "id",
+                  libraryId.toString(),
+                  "after",
+                  firstPage.read(operations + ".pageInfo.endCursor")));
+
+      assertThat(firstPage.<List<Map<String, Object>>>read(operations + ".edges[*].node"))
+          .containsExactly(
+              Map.of(
+                  "id",
+                  later.toString(),
+                  "endedOn",
+                  laterEnd.toString(),
+                  "conclusion",
+                  "FINISHED"));
+      assertThat(firstPage.<Boolean>read(operations + ".pageInfo.hasNextPage")).isTrue();
+      assertThat(secondPage.<List<Map<String, Object>>>read(operations + ".edges[*].node"))
+          .containsExactly(
+              Map.of(
+                  "id",
+                  earlier.toString(),
+                  "endedOn",
+                  earlierEnd.toString(),
+                  "conclusion",
+                  "FAILED"));
+      assertThat(secondPage.<Boolean>read(operations + ".pageInfo.hasNextPage")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Should reject an operations cursor when it is malformed")
+    void shouldRejectAnOperationsCursorWhenItIsMalformed() {
+      var libraryId = savedLibraryOfOperations();
+
+      assertThat(operationsAfter(libraryId, "not-a-cursor"))
+          .singleElement()
+          .satisfies(
+              error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_CURSOR"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"library-operations, false", "library-skipped-files, true"})
+    @DisplayName(
+        "Should reject an operations cursor when it continues another library's history or another"
+            + " list")
+    void shouldRejectAnOperationsCursorWhenItContinuesAnotherLibrarysHistoryOrAnotherList(
+        String list, boolean issuedForTheQueriedLibrary) {
+      var libraryId = savedLibraryOfOperations();
+      var scope = issuedForTheQueriedLibrary ? libraryId : UUID.randomUUID();
+      var cursor =
+          positionCursors
+              .encode(
+                  new ListIdentity(list, scope),
+                  new Position(new SortValue.OfInstant(Instant.now()), UUID.randomUUID()))
+              .getValue();
+
+      assertThat(operationsAfter(libraryId, cursor))
+          .singleElement()
+          .satisfies(
+              error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_CURSOR"));
+    }
+
+    private List<GraphQLError> operationsAfter(UUID libraryId, String cursor) {
+      return dgsQueryExecutor
+          .execute(
+              """
+              query($id: ID!, $after: String) {
+                library(id: $id) {
+                  administration { operations(after: $after) { edges { node { id } } } }
+                }
+              }
+              """,
+              Map.of("id", libraryId.toString(), "after", cursor))
+          .getErrors();
+    }
+
+    private UUID savedLibraryOfOperations() {
+      var libraryId = UUID.randomUUID();
+      when(libraryRepository.findById(libraryId))
+          .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
+      var library = buildMovieLibrary(libraryId);
+      library.setFilepathUri("file:///media/" + libraryId);
+      FAKE_OPERATION_LIBRARIES.save(library);
+      return libraryId;
+    }
+
+    private LibraryOperation storedScan(UUID libraryId) {
+      return switch (FAKE_LIBRARY_OPERATIONS.storeLibraryOperation(
+          NewLibraryOperation.scan(libraryId))) {
+        case StoreOutcome.Stored(var stored, _) -> stored;
+        case StoreOutcome.Rejected(var rejection) ->
+            throw new AssertionError("The scan was not stored: " + rejection);
+      };
+    }
+
+    private UUID endedScan(UUID libraryId, LibraryOperationConclusion conclusion, Instant endedAt) {
+      var scan = storedScan(libraryId);
+      FAKE_LIBRARY_OPERATIONS.tryEndLibraryOperation(
+          LibraryOperationEnd.builder()
+              .libraryOperationId(scan.id())
+              .conclusion(conclusion)
+              .endedAt(endedAt)
+              .build());
+      return scan.id();
     }
 
     @Test

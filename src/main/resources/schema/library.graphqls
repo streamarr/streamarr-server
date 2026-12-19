@@ -42,6 +42,53 @@ type LibraryAdministration {
     the library watcher reports it appears after the next scan.
     """
     skippedFiles(first: Int, after: String, last: Int, before: String): SkippedFileConnection!
+    "The library's scan or refresh that has not ended, also while the library shows STOPPING. Null while the library is idle."
+    currentOperation: LibraryOperation
+    """
+    The library's scans and refreshes that have ended, the most recent end first, and the higher ID
+    first when two end at the same time. A cursor continues only this library's history.
+    """
+    operations(first: Int, after: String, last: Int, before: String): LibraryOperationConnection!
+}
+
+"""
+A scan or refresh of a library. It keeps its ID when it runs again after a restart or on another
+server instance, so the library's history shows it once.
+"""
+type LibraryOperation {
+    id: ID!
+    kind: LibraryOperationKind!
+    "The actor ID of the Account that requested the operation, or the System actor's ID for work that no user requested."
+    requestedBy: ID!
+    "When the server first stored the operation."
+    startedOn: String!
+    "Null until the operation ends."
+    endedOn: String
+    "Null until the operation ends."
+    conclusion: LibraryOperationConclusion
+}
+
+enum LibraryOperationKind {
+    SCAN
+    REFRESH
+}
+
+"How a library operation ended."
+enum LibraryOperationConclusion {
+    FINISHED
+    FAILED
+    "A ServerAdmin stopped the operation, and its admitted tasks finished."
+    STOPPED
+}
+
+type LibraryOperationConnection {
+    edges: [LibraryOperationEdge!]!
+    pageInfo: PageInfo!
+}
+
+type LibraryOperationEdge {
+    node: LibraryOperation!
+    cursor: String!
 }
 
 "A file that a scan found in its library's folder and skipped."
