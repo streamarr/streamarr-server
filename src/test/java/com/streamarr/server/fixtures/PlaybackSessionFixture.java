@@ -31,11 +31,26 @@ public class PlaybackSessionFixture {
   public static StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder
       startPlaybackBuilder() {
     return StartPlaybackSessionCommand.builder()
+        .playbackSessionId(UUID.randomUUID())
         .mediaFileId(UUID.randomUUID())
         .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
         .options(StreamingOptions.builder().quality(VideoQuality.AUTO).build())
         .capabilityDeclaration(
             ClientCapabilityDeclarationFixture.defaultDeclarationBuilder().build());
+  }
+
+  /** The same start as {@code command}, under a playback session ID of its own. */
+  public static StartPlaybackSessionCommand underANewPlaybackSessionId(
+      StartPlaybackSessionCommand command) {
+    return StartPlaybackSessionCommand.builder()
+        .playbackSessionId(UUID.randomUUID())
+        .mediaFileId(command.mediaFileId())
+        .identity(command.identity())
+        .options(command.options())
+        .capabilityDeclaration(command.capabilityDeclaration())
+        .startPosition(command.startPosition())
+        .subtitleTrackPosition(command.subtitleTrackPosition())
+        .build();
   }
 
   public static PlaybackSessionRequest playbackRequest(

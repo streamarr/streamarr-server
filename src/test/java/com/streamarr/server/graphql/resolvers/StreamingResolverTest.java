@@ -262,6 +262,7 @@ class StreamingResolverTest {
         playbackSessions
             .start(
                 StartPlaybackSessionCommand.builder()
+                    .playbackSessionId(UUID.randomUUID())
                     .mediaFileId(UUID.randomUUID())
                     .identity(otherIdentity)
                     .options(StreamingOptions.builder().build())
@@ -1543,6 +1544,7 @@ class StreamingResolverTest {
         playbackSessions
             .start(
                 StartPlaybackSessionCommand.builder()
+                    .playbackSessionId(UUID.randomUUID())
                     .mediaFileId(UUID.randomUUID())
                     .identity(otherIdentity)
                     .options(StreamingOptions.builder().build())
@@ -4617,6 +4619,7 @@ class StreamingResolverTest {
 
   private static StreamSession.StreamSessionBuilder sessionBuilderLike(StreamSession session) {
     return StreamSession.builder()
+        .playbackSessionId(UUID.randomUUID())
         .sessionId(session.getSessionId())
         .authority(session.getAuthority())
         .mediaFileId(session.getMediaFileId())
@@ -4630,6 +4633,7 @@ class StreamingResolverTest {
   // The caller's Account starts the stream session, as the playback service records it.
   private StreamSession buildSessionOwnedBy(UUID sessionId, UUID profileId) {
     return StreamSession.builder()
+        .playbackSessionId(UUID.randomUUID())
         .sessionId(sessionId)
         .authority(
             defaultPlaybackAuthorityBuilder()
@@ -5299,6 +5303,7 @@ class StreamingResolverTest {
 
       var session =
           StreamSession.builder()
+              .playbackSessionId(command.playbackSessionId())
               .sessionId(command.streamSessionId())
               .mediaFileId(command.mediaFileId())
               .authority(nextResult.getAuthority())

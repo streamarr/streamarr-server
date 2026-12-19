@@ -92,6 +92,7 @@ class PlaybackVideoDetailsTest {
     return service
         .start(
             StartPlaybackSessionCommand.builder()
+                .playbackSessionId(UUID.randomUUID())
                 .mediaFileId(UUID.randomUUID())
                 .identity(profileScopedBuilder().build())
                 .capabilityDeclaration(defaultDeclarationBuilder().build())

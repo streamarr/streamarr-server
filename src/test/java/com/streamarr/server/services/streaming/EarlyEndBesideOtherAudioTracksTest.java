@@ -53,6 +53,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
@@ -418,6 +419,7 @@ class EarlyEndBesideOtherAudioTracksTest {
   private StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder start(
       MediaFile mediaFile) {
     return StartPlaybackSessionCommand.builder()
+        .playbackSessionId(UUID.randomUUID())
         .mediaFileId(mediaFile.getId())
         .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
         .capabilityDeclaration(defaultDeclarationBuilder().build());

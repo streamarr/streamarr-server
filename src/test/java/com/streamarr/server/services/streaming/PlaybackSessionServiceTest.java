@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.underANewPlaybackSessionId;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -1058,7 +1059,8 @@ class PlaybackSessionServiceTest {
                 assertThat(failed.reason())
                     .isEqualTo(new PlaybackSessionFailure.AttemptsExhausted()));
     assertThat(streams.getAllSessions()).isEmpty();
-    assertThat(accepted(playback.start(command)).formatAttemptCount()).isEqualTo(1);
+    assertThat(accepted(playback.start(underANewPlaybackSessionId(command))).formatAttemptCount())
+        .isEqualTo(1);
   }
 
   // ADR 0052: a fixed quality's failed HLS copy falls back to an encode at the same quality.
@@ -4855,7 +4857,7 @@ class PlaybackSessionServiceTest {
     assertThat(encode.playbackChoice()).isEqualTo(VideoQuality.AUTO);
     assertThat(encode.formatAttemptCount()).isEqualTo(4);
 
-    var picked = startDirectPlay(steps.playback(), steps.command());
+    var picked = startDirectPlay(steps.playback(), underANewPlaybackSessionId(steps.command()));
     steps.playback().close(request(encode, steps.command()));
 
     assertThat(picked.playbackSessionId()).isNotEqualTo(encode.playbackSessionId());
@@ -4879,7 +4881,7 @@ class PlaybackSessionServiceTest {
             .playback()
             .reportFormatFailure(report(steps.stripped(), steps.command()).build())
             .orElseThrow();
-    var picked = startDirectPlay(steps.playback(), steps.command());
+    var picked = startDirectPlay(steps.playback(), underANewPlaybackSessionId(steps.command()));
     steps.playback().close(request(encode, steps.command()));
 
     var dolbyVisionCopy =
@@ -5747,7 +5749,7 @@ class PlaybackSessionServiceTest {
   void shouldRemoveAllOwnershipWhenOneChildCleanupFailsDuringShutdown() {
     var command = startCommand().build();
     var first = accepted(service.start(command));
-    var second = accepted(service.start(command));
+    var second = accepted(service.start(underANewPlaybackSessionId(command)));
     streams.failDestroy = true;
     assertThatThrownBy(service::closeAll)
         .isInstanceOf(IllegalStateException.class)
@@ -6076,6 +6078,7 @@ class PlaybackSessionServiceTest {
 
   private StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder startCommand() {
     return StartPlaybackSessionCommand.builder()
+        .playbackSessionId(UUID.randomUUID())
         .mediaFileId(UUID.randomUUID())
         .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
         .options(StreamingOptions.builder().quality(VideoQuality.AUTO).build())
@@ -6144,6 +6147,7 @@ class PlaybackSessionServiceTest {
       var session =
           sessionFor(command)
               .sessionId(command.streamSessionId())
+              .playbackSessionId(command.playbackSessionId())
               .mediaFileId(command.mediaFileId())
               .authority(command.identity().playbackAuthority())
               .options(command.options())

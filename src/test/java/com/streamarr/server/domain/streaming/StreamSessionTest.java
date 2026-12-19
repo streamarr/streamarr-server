@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -46,6 +47,7 @@ class StreamSessionTest {
   void shouldRejectConstructionWhenTheSessionIdIsMissing() {
     var builder =
         StreamSession.builder()
+            .playbackSessionId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build())
             .mediaFileId(UUID.randomUUID());
 
@@ -55,10 +57,26 @@ class StreamSessionTest {
   }
 
   @Test
+  @DisplayName("Should reject construction when the playback session id is missing")
+  void shouldRejectConstructionWhenThePlaybackSessionIdIsMissing() {
+    var builder =
+        StreamSession.builder()
+            .sessionId(UUID.randomUUID())
+            .mediaFileId(UUID.randomUUID())
+            .authority(defaultPlaybackAuthorityBuilder().build())
+            .sourcePath(Path.of("/media/movie.mkv"));
+
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("playbackSessionId");
+  }
+
+  @Test
   @DisplayName("Should reject construction when the media file id is missing")
   void shouldRejectConstructionWhenTheMediaFileIdIsMissing() {
     var builder =
         StreamSession.builder()
+            .playbackSessionId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build())
             .sessionId(UUID.randomUUID());
 
@@ -72,6 +90,7 @@ class StreamSessionTest {
   void shouldRejectConstructionWhenTheSourcePathIsMissing() {
     var builder =
         StreamSession.builder()
+            .playbackSessionId(UUID.randomUUID())
             .sessionId(UUID.randomUUID())
             .mediaFileId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build());

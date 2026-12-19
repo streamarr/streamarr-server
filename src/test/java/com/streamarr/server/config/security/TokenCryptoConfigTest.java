@@ -162,7 +162,7 @@ class TokenCryptoConfigTest {
     var signedDecisions =
         new SignedDecisionsService(
                 config.jwtEncoder(keys), keys, StreamingProperties.builder().build())
-            .signedDecisionsOf(defaultLadderSessionBuilder().build(), UUID.randomUUID());
+            .signedDecisionsOf(defaultLadderSessionBuilder().build());
 
     var jwtDecoder = decoder(keys);
 

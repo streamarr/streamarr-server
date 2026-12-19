@@ -138,6 +138,7 @@ class HlsPlaylistServiceTest {
     var source = VideoPlaybackFactsFixture.sdrH264FactsBuilder().build();
     var session =
         StreamSession.builder()
+            .playbackSessionId(UUID.randomUUID())
             .sessionId(UUID.randomUUID())
             .mediaFileId(UUID.randomUUID())
             .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))
@@ -172,6 +173,7 @@ class HlsPlaylistServiceTest {
   private StreamSession createSessionWithAudio(AudioDecision audio, String videoCodecFamily) {
     var session =
         StreamSession.builder()
+            .playbackSessionId(UUID.randomUUID())
             .sessionId(UUID.randomUUID())
             .mediaFileId(UUID.randomUUID())
             .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))
@@ -228,6 +230,7 @@ class HlsPlaylistServiceTest {
 
     var session =
         StreamSession.builder()
+            .playbackSessionId(UUID.randomUUID())
             .sessionId(UUID.randomUUID())
             .mediaFileId(UUID.randomUUID())
             .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))
@@ -1538,6 +1541,7 @@ class HlsPlaylistServiceTest {
 
       var session =
           StreamSession.builder()
+              .playbackSessionId(UUID.randomUUID())
               .sessionId(UUID.randomUUID())
               .mediaFileId(UUID.randomUUID())
               .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))

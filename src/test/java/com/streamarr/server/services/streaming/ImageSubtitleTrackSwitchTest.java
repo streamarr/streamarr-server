@@ -691,6 +691,7 @@ class ImageSubtitleTrackSwitchTest {
     return accepted(
         playback.start(
             StartPlaybackSessionCommand.builder()
+                .playbackSessionId(UUID.randomUUID())
                 .mediaFileId(rig.storeFile(request))
                 .identity(viewer)
                 .options(request.options().build())

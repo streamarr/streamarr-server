@@ -792,6 +792,7 @@ class HardwareEncoderFailureRangeTest {
                 .build());
     command =
         StartPlaybackSessionCommand.builder()
+            .playbackSessionId(UUID.randomUUID())
             .mediaFileId(file.getId())
             .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
             .options(options)

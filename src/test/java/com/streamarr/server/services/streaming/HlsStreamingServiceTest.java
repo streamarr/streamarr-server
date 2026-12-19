@@ -5765,6 +5765,7 @@ class HlsStreamingServiceTest {
 
   private StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder logicalStart() {
     return StartPlaybackSessionCommand.builder()
+        .playbackSessionId(UUID.randomUUID())
         .mediaFileId(seedMediaFile().getId())
         .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
         .options(defaultOptions())
@@ -8025,6 +8026,7 @@ class HlsStreamingServiceTest {
     transcodeExecutor.setExecutionTargets(List.of());
     var command =
         CreateStreamSessionCommand.builder()
+            .playbackSessionId(UUID.randomUUID())
             .streamSessionId(UUID.randomUUID())
             .mediaFileId(file.getId())
             .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
@@ -8426,6 +8428,7 @@ class HlsStreamingServiceTest {
   private static StreamSession detachedSession(StreamSession source) {
     var copy =
         StreamSession.builder()
+            .playbackSessionId(source.getPlaybackSessionId())
             .sessionId(source.getSessionId())
             .mediaFileId(source.getMediaFileId())
             .authority(source.getAuthority())

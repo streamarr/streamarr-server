@@ -181,6 +181,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
       var session =
           defaultSessionBuilder()
               .sessionId(command.streamSessionId())
+              .playbackSessionId(command.playbackSessionId())
               .mediaFileId(command.mediaFileId())
               .authority(command.identity().playbackAuthority())
               .options(command.options())

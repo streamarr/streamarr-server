@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.signed;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.services.streaming.StreamUrlLimit;
-import java.util.UUID;
 import java.util.function.LongSupplier;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -22,10 +21,10 @@ public class StreamRequestSizeLimit implements StreamUrlLimit {
   @NonNull private final LongSupplier maximumRequestHeaderBytes;
 
   @Override
-  public boolean admits(@NonNull StreamSession session, @NonNull UUID playbackSessionId) {
+  public boolean admits(@NonNull StreamSession session) {
     var pathBytes =
         session.getSessionId().toString().length()
-            + signedDecisions.longestSignedDecisionsLength(session, playbackSessionId);
+            + signedDecisions.longestSignedDecisionsLength(session);
     return pathBytes + REQUEST_ALLOWANCE_BYTES <= maximumRequestHeaderBytes.getAsLong();
   }
 }

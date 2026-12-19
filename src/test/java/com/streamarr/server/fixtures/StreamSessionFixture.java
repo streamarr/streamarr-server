@@ -41,6 +41,7 @@ public final class StreamSessionFixture {
 
   public static StreamSession.StreamSessionBuilder defaultSessionBuilder() {
     return StreamSession.builder()
+        .playbackSessionId(UUID.randomUUID())
         .sessionId(UUID.randomUUID())
         .mediaFileId(UUID.randomUUID())
         .authority(defaultPlaybackAuthorityBuilder().build())
@@ -162,6 +163,7 @@ public final class StreamSessionFixture {
   public static CreateStreamSessionCommand.CreateStreamSessionCommandBuilder
       newStreamSessionCommandBuilder() {
     return CreateStreamSessionCommand.builder()
+        .playbackSessionId(UUID.randomUUID())
         .streamSessionId(UUID.randomUUID())
         .options(StreamingOptions.builder().quality(VideoQuality.AUTO).build())
         .capabilityDeclaration(

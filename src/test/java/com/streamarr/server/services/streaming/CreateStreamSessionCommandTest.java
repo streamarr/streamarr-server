@@ -38,6 +38,7 @@ class CreateStreamSessionCommandTest {
   void shouldRefuseACommandWhenItCarriesNoCapabilityDeclaration() {
     var command =
         CreateStreamSessionCommand.builder()
+            .playbackSessionId(UUID.randomUUID())
             .streamSessionId(UUID.randomUUID())
             .mediaFileId(UUID.randomUUID())
             .identity(identityFor(playbackAuthorityFor(UUID.randomUUID())))
