@@ -85,13 +85,14 @@ public record ArtworkFixture(
     results.stampStoredResultsWith(artworkClock);
     var requests = new FakeArtworkRequestRepository(results);
     images.checkArtworkGenerationsWith(requests::isPendingGeneration);
+    var announcer = new ArtworkResultsAnnouncer(publisher, new SimpleMeterRegistry());
     var imageService =
         ImageServiceFixture.imageServiceBuilder()
             .imageRepository(images)
             .fileSystem(imageFileSystem)
             .itemResults(results)
             .events(publisher)
-            .announcer(new ArtworkResultsAnnouncer(publisher, new SimpleMeterRegistry()))
+            .announcer(announcer)
             .build();
     var stepsRunner =
         ArtworkStepsRunner.builder()
@@ -101,7 +102,7 @@ public record ArtworkFixture(
             .imageDownloader(downloader)
             .cpuPermits(new CpuPermits(Runtime.getRuntime().availableProcessors()))
             .clock(artworkClock)
-            .eventPublisher(publisher)
+            .announcer(announcer)
             .build();
     var scheduling = new FakeArtworkScheduling();
     scheduling.runStepsWith(stepsRunner, requests, artworkClock);

@@ -109,6 +109,7 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private ApplicationContext applicationContext;
+  @Autowired private ArtworkResultsAnnouncer announcer;
 
   private final List<ArtworkScheduler> startedSchedulers = new ArrayList<>();
   private UUID movieId;
@@ -430,7 +431,7 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
         .imageDownloader(imageDownloader)
         .cpuPermits(cpuPermits)
         .clock(Clock.systemUTC())
-        .eventPublisher(applicationContext)
+        .announcer(announcer)
         .build();
   }
 

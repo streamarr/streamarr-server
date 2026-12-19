@@ -9,6 +9,7 @@ import static com.streamarr.server.support.PostgresLockTestSupport.awaitWaitersB
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.lockRow;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 
 import com.streamarr.server.AbstractWireMockIntegrationTest;
 import com.streamarr.server.domain.media.ArtworkPriority;
@@ -54,6 +55,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -69,6 +71,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -76,7 +79,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEvent;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.PayloadApplicationEvent;
@@ -101,7 +103,7 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
   @Autowired private ImageService imageService;
   @Autowired private TmdbImageDownloader imageDownloader;
   @Autowired private CpuPermits cpuPermits;
-  @Autowired private ApplicationEventPublisher eventPublisher;
+  @Autowired private ArtworkResultsAnnouncer announcer;
   @Autowired private ArtworkAttemptEnds attemptEnds;
   @Autowired private ConfigurableApplicationContext context;
   @Autowired private MeterRegistry meterRegistry;
@@ -281,6 +283,25 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
     assertThat(run.announcements()).isEqualTo(2);
     assertThat(run.listenerFailures()).isZero();
     assertThat(run.failuresCounted()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should finish with both results stored when a listener fails at the announcement of the"
+          + " remaining results")
+  void shouldFinishWithBothResultsStoredWhenAListenerFailsAtTheAnnouncementOfTheRemainingResults() {
+    stubImage("/poster.jpg");
+    var generation = request("/poster.jpg", ImageRefreshMode.PRESERVE);
+
+    var run = runStepsWhileTheStoredResultListenerFailsAt(Set.of(2));
+
+    assertThat(run.outcome()).isEqualTo(new ArtworkStepsOutcome.Finished(generation));
+    assertThat(run.listenerFailures()).isOne();
+    assertThat(run.failuresCounted()).isEqualTo(1.0);
+    assertThat(artworkOutcomes())
+        .containsOnly(
+            entry(ImageType.POSTER, new ItemOutcome.Succeeded()),
+            entry(ImageType.BACKDROP, new ItemOutcome.Unavailable()));
   }
 
   @Test
@@ -539,7 +560,7 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
         .imageDownloader(downloader)
         .cpuPermits(cpuPermits)
         .clock(clock)
-        .eventPublisher(eventPublisher)
+        .announcer(announcer)
         .build();
   }
 
@@ -609,6 +630,12 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
         .filter(result -> result.imageType() == ImageType.POSTER)
         .findFirst()
         .orElseThrow();
+  }
+
+  private Map<ImageType, ItemOutcome> artworkOutcomes() {
+    return itemResults.findByItem(entityId, ImageEntityType.MOVIE).stream()
+        .filter(result -> result.step() == ItemStep.ARTWORK)
+        .collect(Collectors.toMap(ItemResult::imageType, ItemResult::outcome));
   }
 
   private List<Path> storedArtworkFiles() throws IOException {

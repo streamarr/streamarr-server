@@ -16,7 +16,6 @@ import com.streamarr.server.services.artwork.ArtworkPlan.PlannedImage.DownloadIm
 import com.streamarr.server.services.artwork.ArtworkPlan.PlannedImage.KeepStoredImage;
 import com.streamarr.server.services.artwork.ArtworkPlan.PlannedImage.ReportUnavailable;
 import com.streamarr.server.services.artwork.ImageService.ProcessedImage;
-import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.concurrency.CpuPermits;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
@@ -33,7 +32,6 @@ import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
@@ -52,7 +50,7 @@ public class ArtworkStepsRunner {
   private final TmdbImageDownloader imageDownloader;
   private final CpuPermits cpuPermits;
   private final Clock clock;
-  private final ApplicationEventPublisher eventPublisher;
+  private final ArtworkResultsAnnouncer announcer;
 
   /** What one step left to do after its attempt. */
   private sealed interface StepOutcome {
@@ -263,7 +261,7 @@ public class ArtworkStepsRunner {
   // The image service announces each saved image itself, once its result commits.
   private void announceStoredResults(ArtworkTarget target, boolean stored) {
     if (stored && ArtworkPriority.of(target.targetType()) == ArtworkPriority.PRIMARY) {
-      eventPublisher.publishEvent(new ArtworkResultsStoredEvent(target.targetId()));
+      announcer.announceStoredResults(target.targetId());
     }
   }
 

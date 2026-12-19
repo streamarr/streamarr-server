@@ -52,6 +52,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -1410,6 +1411,27 @@ class ArtworkRequestServiceTest {
           .containsExactly(
               new ArtworkResultsStoredEvent(movie.targetId()),
               new ArtworkResultsStoredEvent(movie.targetId()));
+    }
+
+    @Test
+    @DisplayName(
+        "Should finish with both results stored when a listener fails at the announcement of the"
+            + " remaining results")
+    void
+        shouldFinishWithBothResultsStoredWhenAListenerFailsAtTheAnnouncementOfTheRemainingResults() {
+      var movie = requestedMovie(POSTER);
+      var announcements = new AtomicInteger();
+      events.whilePublishing(event -> {
+        if (event instanceof ArtworkResultsStoredEvent && announcements.incrementAndGet() == 2) {
+          throw new IllegalStateException("A listener of stored results failed");
+        }
+      });
+
+      var outcome = announcing.stepsRunner().runSteps(movie);
+
+      assertThat(outcome).isInstanceOf(ArtworkStepsOutcome.Finished.class);
+      assertThat(announcements).hasValue(2);
+      assertThat(itemResults.findByItem(movie.targetId(), ImageEntityType.MOVIE)).hasSize(2);
     }
 
     @Test
