@@ -49,6 +49,9 @@ class HlsSubtitlePlaylistTest {
           .sessionTimeout(Duration.ofSeconds(60))
           .build();
   private static final String TOKEN = "test-token";
+  private static final UUID PLAYBACK_SESSION_ID =
+      UUID.fromString("5e474efa-df47-407a-9716-b97fb2f04e12");
+  private static final String QUERY = "ps=" + PLAYBACK_SESSION_ID + "&t=" + TOKEN;
   private static final String SDH_CHARACTERISTICS =
       "\"public.accessibility.transcribes-spoken-dialog,"
           + "public.accessibility.describes-music-and-sound\"";
@@ -81,7 +84,7 @@ class HlsSubtitlePlaylistTest {
                 entry("NAME", "\"English\""),
                 entry("LANGUAGE", "\"en\""),
                 entry("AUTOSELECT", "NO"),
-                entry("URI", "\"subtitles/0/stream.m3u8?t=" + TOKEN + "\""))),
+                entry("URI", "\"subtitles/0/stream.m3u8?" + QUERY + "\""))),
         renditionCase(
             "a forced track",
             rendition(3, "English Forced").languageTag(Optional.of("en")).forced(true),
@@ -90,7 +93,7 @@ class HlsSubtitlePlaylistTest {
                 entry("LANGUAGE", "\"en\""),
                 entry("FORCED", "YES"),
                 entry("AUTOSELECT", "YES"),
-                entry("URI", "\"subtitles/3/stream.m3u8?t=" + TOKEN + "\""))),
+                entry("URI", "\"subtitles/3/stream.m3u8?" + QUERY + "\""))),
         renditionCase(
             "an SDH track",
             rendition(1, "English SDH")
@@ -106,14 +109,14 @@ class HlsSubtitlePlaylistTest {
                 entry("LANGUAGE", "\"en\""),
                 entry("AUTOSELECT", "NO"),
                 entry("CHARACTERISTICS", SDH_CHARACTERISTICS),
-                entry("URI", "\"subtitles/1/stream.m3u8?t=" + TOKEN + "\""))),
+                entry("URI", "\"subtitles/1/stream.m3u8?" + QUERY + "\""))),
         renditionCase(
             "a track without a language",
             rendition(2, "Signs and Songs"),
             attributes(
                 entry("NAME", "\"Signs and Songs\""),
                 entry("AUTOSELECT", "NO"),
-                entry("URI", "\"subtitles/2/stream.m3u8?t=" + TOKEN + "\""))));
+                entry("URI", "\"subtitles/2/stream.m3u8?" + QUERY + "\""))));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -227,8 +230,7 @@ class HlsSubtitlePlaylistTest {
     var subtitles = service.generateSubtitlePlaylist(session, TOKEN);
 
     assertThat(subtitles.lines().filter(line -> !line.isBlank() && !line.startsWith("#")))
-        .containsExactly(
-            "segment0.vtt?t=" + TOKEN, "segment1.vtt?t=" + TOKEN, "segment2.vtt?t=" + TOKEN);
+        .containsExactly("segment0.vtt?" + QUERY, "segment1.vtt?" + QUERY, "segment2.vtt?" + QUERY);
     assertThat(subtitles)
         .startsWith("#EXTM3U\n")
         .contains("#EXT-X-PLAYLIST-TYPE:VOD\n", "#EXT-X-MEDIA-SEQUENCE:0\n")
@@ -239,12 +241,13 @@ class HlsSubtitlePlaylistTest {
   // A copy of 20 s of video whose keyframes sit at 0, 7 and 13 s.
   private static StreamSession.StreamSessionBuilder copyOfUnevenKeyframes() {
     return copySessionBuilder(
-        defaultProbeBuilder()
-            .duration(Duration.ofSeconds(20))
-            .keyframes(
-                ProbeFixture.keyframesAt(
-                    Duration.ZERO, Duration.ofSeconds(7), Duration.ofSeconds(13)))
-            .build());
+            defaultProbeBuilder()
+                .duration(Duration.ofSeconds(20))
+                .keyframes(
+                    ProbeFixture.keyframesAt(
+                        Duration.ZERO, Duration.ofSeconds(7), Duration.ofSeconds(13)))
+                .build())
+        .playbackSessionId(PLAYBACK_SESSION_ID);
   }
 
   private static List<SubtitleRendition> twoRenditions() {

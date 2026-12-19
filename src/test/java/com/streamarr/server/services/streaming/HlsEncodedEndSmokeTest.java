@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
+import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
@@ -558,7 +559,7 @@ class HlsEncodedEndSmokeTest {
   }
 
   private List<String> advertisedSegmentNames(StreamSession session) {
-    var suffix = "?t=" + TOKEN;
+    var suffix = "?" + streamUrlQuery(session, TOKEN);
     return playlistService
         .generateMediaPlaylist(session, StreamSession.defaultVariant(), TOKEN)
         .lines()

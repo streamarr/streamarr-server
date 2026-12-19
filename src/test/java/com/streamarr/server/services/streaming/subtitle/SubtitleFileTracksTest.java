@@ -9,6 +9,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -174,12 +175,18 @@ class SubtitleFileTracksTest {
     assertThat(subtitleRenditionLines(playlists.generateMultivariantPlaylist(session, TOKEN)))
         .containsExactly(
             "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English · SRT\","
-                + "LANGUAGE=\"en\",AUTOSELECT=NO,URI=\"subtitles/0/stream.m3u8?t=playback-token\"",
+                + "LANGUAGE=\"en\",AUTOSELECT=NO,URI=\"subtitles/0/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"",
             "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English Forced · SRT\","
                 + "LANGUAGE=\"en\",FORCED=YES,AUTOSELECT=YES,"
-                + "URI=\"subtitles/1/stream.m3u8?t=playback-token\"",
+                + "URI=\"subtitles/1/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"",
             "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Unknown · SRT\","
-                + "AUTOSELECT=NO,URI=\"subtitles/2/stream.m3u8?t=playback-token\"");
+                + "AUTOSELECT=NO,URI=\"subtitles/2/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"");
     assertThat(session.getSubtitles().renditions())
         .extracting(SubtitleRendition::position)
         .containsExactly(0, 1, 2);

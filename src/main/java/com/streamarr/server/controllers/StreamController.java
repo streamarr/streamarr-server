@@ -13,11 +13,13 @@ import com.streamarr.server.services.streaming.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.MissingStreamSessions;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.StoredSegment;
+import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.playlist.StreamUrlQuery;
 import com.streamarr.server.services.streaming.subtitle.SubtitleLayerFile;
 import com.streamarr.server.services.streaming.subtitle.SubtitleLayerFiles;
 import com.streamarr.server.services.streaming.subtitle.SubtitleSegments;
@@ -723,16 +725,19 @@ public class StreamController {
       throw new AccessDeniedException("Playback token is not valid for this stream session.");
     }
 
-    missingStreamSessions.startIfMissing(sessionId, StreamController::signedDecisions, identity);
+    missingStreamSessions.startIfMissing(sessionId, () -> requestUrl(sessionId), identity);
   }
 
   // Every handler maps below the class's path, which always names the signed decisions.
   @SuppressWarnings("unchecked")
-  private static String signedDecisions() {
+  private static StreamRequestUrl requestUrl(UUID sessionId) {
+    var request = currentRequest();
     var variables =
-        (Map<String, String>)
-            currentRequest().getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
-    return variables.get("signedDecisions");
+        (Map<String, String>) request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+    return new StreamRequestUrl(
+        sessionId,
+        variables.get("signedDecisions"),
+        Optional.ofNullable(request.getParameter(StreamUrlQuery.PLAYBACK_SESSION)));
   }
 
   private Optional<StreamSession> findSession(UUID sessionId) {

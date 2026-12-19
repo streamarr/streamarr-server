@@ -306,9 +306,10 @@ class AdversarialPlaybackTest {
   private ExecutionResult requestSession(MediaFile file) {
     return queries.execute(
         """
-        mutation($id: ID!) {
+        mutation($playbackSessionId: ID!, $id: ID!) {
           createPlaybackSession(
             input: {
+              playbackSessionId: $playbackSessionId
               mediaFileId: $id
               capabilities: {
                 video: [{
@@ -327,7 +328,7 @@ class AdversarialPlaybackTest {
           }
         }
         """,
-        Map.of("id", file.getId().toString()));
+        Map.of("playbackSessionId", UUID.randomUUID().toString(), "id", file.getId().toString()));
   }
 
   @TestConfiguration

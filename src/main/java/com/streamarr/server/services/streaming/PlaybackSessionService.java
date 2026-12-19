@@ -110,7 +110,12 @@ public class PlaybackSessionService implements AutoCloseable {
     var first =
         FormatAttemptPlanner.planTheFirstFormatAttempt(
             UUID.randomUUID(), requestedQuality(command));
-    var playback = register(command, first);
+    var registered = register(command, first);
+    if (registered.isEmpty()) {
+      return Outcome.rejected(new StartPlaybackSessionRejection.PlaybackSessionIdInUse());
+    }
+
+    var playback = registered.get();
     try {
       var outcome = createStreamSession(playback.commandFor(first));
       return switch (outcome) {
@@ -166,7 +171,8 @@ public class PlaybackSessionService implements AutoCloseable {
     return Optional.ofNullable(command.options().quality()).orElse(VideoQuality.AUTO);
   }
 
-  private PlaybackSession register(
+  // The client chooses the playback session ID (ADR 0119), so a start can name one already in use.
+  private Optional<PlaybackSession> register(
       StartPlaybackSessionCommand command, PlannedStreamSession first) {
     synchronized (registration) {
       if (closed) {
@@ -185,9 +191,12 @@ public class PlaybackSessionService implements AutoCloseable {
               .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
-      sessions.put(playback.id(), playback);
+      if (sessions.putIfAbsent(playback.id(), playback) != null) {
+        return Optional.empty();
+      }
+
       streamOwners.add(first.streamSessionId(), playback);
-      return playback;
+      return Optional.of(playback);
     }
   }
 

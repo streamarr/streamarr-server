@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playback
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
+import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -500,7 +501,7 @@ class HlsStreamingSmokeTest {
         .contains("#EXT-X-TARGETDURATION:6")
         .contains("#EXT-X-MEDIA-SEQUENCE:0")
         .contains("#EXT-X-PLAYLIST-TYPE:VOD")
-        .contains("#EXT-X-MAP:URI=\"init.mp4?t=smoke-token\"")
+        .contains("#EXT-X-MAP:URI=\"init.mp4?" + streamUrlQuery(session, "smoke-token") + "\"")
         .contains("#EXT-X-ENDLIST")
         .doesNotContain("#EXT-X-STREAM-INF");
   }
@@ -527,10 +528,14 @@ class HlsStreamingSmokeTest {
     var segmentLines =
         playlist
             .lines()
-            .filter(l -> l.startsWith("segment") && l.endsWith(".m4s?t=smoke-token"))
+            .filter(
+                l ->
+                    l.startsWith("segment")
+                        && l.endsWith(".m4s?" + streamUrlQuery(session, "smoke-token")))
             .toList();
     assertThat(segmentLines).hasSizeGreaterThan(1);
-    assertThat(segmentLines.getFirst()).isEqualTo("segment0.m4s?t=smoke-token");
+    assertThat(segmentLines.getFirst())
+        .isEqualTo("segment0.m4s?" + streamUrlQuery(session, "smoke-token"));
   }
 
   @Test

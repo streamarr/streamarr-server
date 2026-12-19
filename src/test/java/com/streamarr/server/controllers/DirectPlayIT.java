@@ -27,6 +27,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
@@ -63,6 +64,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -213,7 +216,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
     var streamSession = createPlaybackSession(mediaFile, VideoQuality.AUTO);
 
     assertThat(streamSession.read("$.__typename", String.class)).isEqualTo("HlsStreamSession");
-    assertThat(streamSession.read("$.streamUrl", String.class)).contains("/multivariant.m3u8?t=");
+    assertThat(streamSession.read("$.streamUrl", String.class)).contains("/multivariant.m3u8?ps=");
   }
 
   // Playlists name their media playlists and segments relative to their own URLs, so the
@@ -270,12 +273,18 @@ class DirectPlayIT extends AbstractIntegrationTest {
     var streamUrl = streamSession.read("$.streamUrl", String.class);
 
     var path = streamUrl.substring(0, streamUrl.indexOf('?')).split("/");
-    var playbackToken =
-        AuthenticatedIdentity.fromJwt(
-            jwtDecoder.decode(streamUrl.substring(streamUrl.indexOf("?t=") + 3)));
+    var query = queryOf(streamUrl);
+    var playbackToken = AuthenticatedIdentity.fromJwt(jwtDecoder.decode(query.getFirst("t")));
     assertThat(path[3]).isEqualTo(streamSession.read("$.id", String.class));
-    assertThat(signedDecisionsService.verify(path[4], UUID.fromString(path[3]), playbackToken))
+    var url =
+        new StreamRequestUrl(
+            UUID.fromString(path[3]), path[4], Optional.ofNullable(query.getFirst("ps")));
+    assertThat(signedDecisionsService.verify(url, playbackToken))
         .isInstanceOf(SignedDecisionsVerification.Verified.class);
+  }
+
+  private static MultiValueMap<String, String> queryOf(String url) {
+    return UriComponentsBuilder.fromUriString(url).build().getQueryParams();
   }
 
   private HttpResponse<String> get(URI uri) throws Exception {
@@ -320,7 +329,8 @@ class DirectPlayIT extends AbstractIntegrationTest {
         """
         mutation {
           createPlaybackSession(input: {
-            mediaFileId: "%s", options: {quality: %s}, capabilities: %s
+            playbackSessionId: "%s", mediaFileId: "%s", options: {quality: %s}
+            capabilities: %s
           }) {
             playbackSession {
               currentFormatAttempt {
@@ -332,7 +342,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
           }
         }
         """
-            .formatted(source.getId(), quality, CAPABILITIES);
+            .formatted(UUID.randomUUID(), source.getId(), quality, CAPABILITIES);
     var response =
         client.send(
             HttpRequest.newBuilder(URI.create("http://localhost:%d/graphql".formatted(port)))

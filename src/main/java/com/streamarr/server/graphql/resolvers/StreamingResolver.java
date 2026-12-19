@@ -16,6 +16,7 @@ import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
+import com.streamarr.server.graphql.Ids;
 import com.streamarr.server.graphql.dto.PlaybackSessionDto;
 import com.streamarr.server.graphql.dto.StreamingOptionsInput;
 import com.streamarr.server.graphql.mutation.InputPath;
@@ -116,9 +117,18 @@ public class StreamingResolver {
   public CreatePlaybackSessionPayload createPlaybackSession(
       @InputArgument CreatePlaybackSessionInput input) {
     authorizationService.requireProfile();
+    var playbackSessionId = Ids.canonicalUuid(input.playbackSessionId());
+    if (playbackSessionId.isEmpty()) {
+      return MutationPayloads.inputError(
+          new CreateStreamSessionError.InvalidIdError(
+              "Enter the playback session ID as a lowercase UUID.",
+              InputPath.of(PLAYBACK_SESSION_ID)),
+          CreatePlaybackSessionPayload::new);
+    }
+
     return MutationPayloads.withUuid(
         input.mediaFileId(),
-        id -> createSession(id, input),
+        mediaFileId -> createSession(playbackSessionId.get(), mediaFileId, input),
         () ->
             MutationPayloads.inputError(
                 new CreateStreamSessionError.InvalidIdError(
@@ -127,12 +137,12 @@ public class StreamingResolver {
   }
 
   private CreatePlaybackSessionPayload createSession(
-      UUID mediaFileId, CreatePlaybackSessionInput input) {
+      UUID playbackSessionId, UUID mediaFileId, CreatePlaybackSessionInput input) {
     try {
       var outcome =
           playbackSessions.start(
               StartPlaybackSessionCommand.builder()
-                  .playbackSessionId(UUID.randomUUID())
+                  .playbackSessionId(playbackSessionId)
                   .mediaFileId(mediaFileId)
                   .identity(authorizationService.currentIdentity())
                   .options(mapOptions(input.options()))
@@ -157,6 +167,10 @@ public class StreamingResolver {
       case CapabilityDeclarationRejection declarationRejection ->
           CapabilityDeclarationErrors.toError(declarationRejection);
       case StartPlaybackSessionRejection.SubtitleTrackNotExtracted() -> subtitleTrackNotExtracted();
+      case StartPlaybackSessionRejection.PlaybackSessionIdInUse() ->
+          new PlaybackSessionError.PlaybackSessionIdInUseError(
+              "Another playback session already uses this ID. Start playback again.",
+              InputPath.of(PLAYBACK_SESSION_ID));
     };
   }
 

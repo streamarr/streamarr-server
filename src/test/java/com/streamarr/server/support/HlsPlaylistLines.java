@@ -1,5 +1,6 @@
 package com.streamarr.server.support;
 
+import com.streamarr.server.domain.streaming.StreamSession;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,11 @@ public final class HlsPlaylistLines {
   private static final Pattern ATTRIBUTE = Pattern.compile("[:,]([A-Z0-9-]+)=(\"[^\"]*\"|[^,]*)");
 
   private HlsPlaylistLines() {}
+
+  /** The query of every URI in a stream session's playlists: {@code ps}, then {@code t}. */
+  public static String streamUrlQuery(StreamSession session, String playbackToken) {
+    return "ps=" + session.getPlaybackSessionId() + "&t=" + playbackToken;
+  }
 
   /** The {@code EXT-X-MEDIA} lines of a multivariant playlist's subtitle renditions, in order. */
   public static List<String> subtitleRenditionLines(String multivariant) {

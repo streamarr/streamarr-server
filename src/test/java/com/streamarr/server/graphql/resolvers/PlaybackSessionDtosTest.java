@@ -74,6 +74,7 @@ class PlaybackSessionDtosTest {
                       playbackServiceBuilder(new FakeCreatingStreamingService()).build())))
           .build();
   private final UUID viewerProfileId = UUID.randomUUID();
+  private final UUID playbackSessionId = UUID.randomUUID();
   private final UUID streamSessionId = UUID.randomUUID();
 
   @Test
@@ -104,7 +105,9 @@ class PlaybackSessionDtosTest {
                         hls -> {
                           var root =
                               "/api/stream/%s/%s/".formatted(streamSessionId, SIGNED_DECISIONS);
-                          assertThat(hls.streamUrl()).startsWith(root + "multivariant.m3u8?t=");
+                          assertThat(hls.streamUrl())
+                              .startsWith(
+                                  root + "multivariant.m3u8?ps=" + playbackSessionId + "&t=");
                           var token = TokenTestSupport.decode(tokenOf(hls.streamUrl()), properties);
                           assertThat(token.getClaimAsString(TokenClaims.PROFILE_ID))
                               .isEqualTo(viewerProfileId.toString());
@@ -161,7 +164,7 @@ class PlaybackSessionDtosTest {
                     .build())
             .build();
     return PlaybackSessionDetails.builder()
-        .id(UUID.randomUUID())
+        .id(playbackSessionId)
         .formatAttemptCount(1)
         .maximumFormatAttempts(3)
         .requestedChoice(VideoQuality.AUTO)
@@ -190,6 +193,6 @@ class PlaybackSessionDtosTest {
   }
 
   private static String tokenOf(String url) {
-    return url.substring(url.indexOf("?t=") + "?t=".length());
+    return url.substring(url.indexOf("&t=") + "&t=".length());
   }
 }

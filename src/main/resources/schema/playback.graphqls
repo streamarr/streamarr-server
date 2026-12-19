@@ -522,6 +522,13 @@ enum PlaybackFormatFailure {
 }
 
 input CreatePlaybackSessionInput {
+    """
+    The ID of the new playback session, which the client chooses: a random UUID in its canonical lowercase form.
+    The server refuses any other form with InvalidIdError, and an ID that another playback session uses with
+    PlaybackSessionIdInUseError. The client sends the ID as the ps query parameter on this request and on every later
+    playback GraphQL request over HTTP. Every stream URL of the playback session carries it as ps too.
+    """
+    playbackSessionId: ID!
     mediaFileId: ID!
     options: StreamingOptionsInput
     "What the client's current player and display accept."
@@ -554,7 +561,7 @@ type CreatePlaybackSessionPayload {
     userErrors: [CreatePlaybackSessionError!]!
 }
 
-union CreatePlaybackSessionError = InvalidIdError | PlaybackSessionClosedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError | CapabilityValuesRequiredError | HlsAacCapabilityRequiredError | CapabilityListTooLongError | CapabilityMaximumInvalidError | CapabilityProfileMismatchError | AudioMinBlockSizeInvalidError | SubtitleTrackNotExtractedError | PlaybackStartupFailedError
+union CreatePlaybackSessionError = InvalidIdError | PlaybackSessionIdInUseError | PlaybackSessionClosedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError | CapabilityValuesRequiredError | HlsAacCapabilityRequiredError | CapabilityListTooLongError | CapabilityMaximumInvalidError | CapabilityProfileMismatchError | AudioMinBlockSizeInvalidError | SubtitleTrackNotExtractedError | PlaybackStartupFailedError
 
 input ReportPlaybackFormatFailureInput {
     playbackSessionId: ID!
@@ -686,6 +693,15 @@ union DestroyPlaybackSessionError = InvalidIdError
 
 type PlaybackSessionClosedError implements MutationError {
     message: String!
+}
+
+"""
+Another playback session on the server instance already uses the playbackSessionId that the client chose. The
+client chooses a new ID and creates the playback session again.
+"""
+type PlaybackSessionIdInUseError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
 }
 
 type PlaybackOutputMismatchError implements MutationError {

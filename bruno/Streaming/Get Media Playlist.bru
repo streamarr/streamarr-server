@@ -5,7 +5,7 @@ meta {
 }
 
 get {
-  url: {{BASE_URL}}{{STREAM_ROOT}}stream.m3u8?t={{PLAYBACK_TOKEN}}
+  url: {{BASE_URL}}{{STREAM_ROOT}}stream.m3u8?ps={{PLAYBACK_SESSION_ID}}&t={{PLAYBACK_TOKEN}}
   body: none
   auth: none
 }
@@ -17,7 +17,7 @@ docs {
 
 script:post-response {
   if (res.status === 200 && typeof res.body === "string") {
-    const segment = res.body.match(/^[^#\s]+\.m4s\?t=\S+$/m);
+    const segment = res.body.match(/^[^#\s]+\.m4s\?ps=[^&\s]+&t=\S+$/m);
     if (segment) {
       bru.setVar("SEGMENT_PATH", segment[0]);
     }

@@ -6,6 +6,7 @@ import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind
 import static java.net.http.HttpResponse.BodyHandlers.ofByteArray;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Named.named;
 
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
@@ -82,17 +83,22 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -429,6 +435,40 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("differingPs")
+  @DisplayName(
+      "Should answer 404 and start nothing when the stream URL's ps differs from the signed"
+          + " playback session ID")
+  void shouldAnswer404AndStartNothingWhenTheStreamUrlsPsDiffersFromTheSignedPlaybackSessionId(
+      UnaryOperator<Optional<String>> differing) throws Exception {
+    var playing = play(VideoQuality.AUTO, aPlaybackSessionIdWithLetters());
+    stop(playing);
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+    var issuedPs = Optional.of(playing.playbackSessionId().toString());
+
+    var response = get(playing.withPs(differing.apply(issuedPs)).streamUrl());
+
+    assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+    assertThat(playbackSessionService.holds(playing.playbackSessionId())).isFalse();
+    assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore);
+    // The URL as issued still starts both again, so ps alone refused the request.
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+  }
+
+  // A random UUID can hold only digits, which uppercase leaves unchanged.
+  private static UUID aPlaybackSessionIdWithLetters() {
+    return UUID.fromString("abcdef00" + UUID.randomUUID().toString().substring(8));
+  }
+
+  static Stream<Named<UnaryOperator<Optional<String>>>> differingPs() {
+    return Stream.of(
+        named("another playback session", _ -> Optional.of(UUID.randomUUID().toString())),
+        named("the same ID in uppercase", ps -> ps.map(String::toUpperCase)),
+        named("no ps", _ -> Optional.empty()));
+  }
+
   @Test
   @DisplayName(
       "Should answer an empty 503, then start the stream session on the retry, when no worker"
@@ -748,6 +788,20 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
       return streamUrl.getPath().split("/")[4];
     }
 
+    // The stream URL with ps, or without one when empty, beside the same playback token.
+    Playing withPs(Optional<String> ps) {
+      var others =
+          Arrays.stream(streamUrl.getRawQuery().split("&"))
+              .filter(param -> !param.startsWith("ps="));
+      var query =
+          Stream.concat(ps.map(id -> "ps=" + id).stream(), others).collect(Collectors.joining("&"));
+      return new Playing(
+          playbackSessionId,
+          streamSessionId,
+          typename,
+          URI.create(streamUrl.toString().replace(streamUrl.getRawQuery(), query)));
+    }
+
     Playing withSignedDecisions(String signedDecisions) {
       return new Playing(
           playbackSessionId,
@@ -758,12 +812,17 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   }
 
   private Playing play(VideoQuality quality) throws Exception {
+    return play(quality, UUID.randomUUID());
+  }
+
+  private Playing play(VideoQuality quality, UUID playbackSessionId) throws Exception {
     var answer =
         graphql(
             """
             mutation {
               createPlaybackSession(input: {
-                mediaFileId: "%s", options: {quality: %s}, capabilities: %s
+                playbackSessionId: "%s", mediaFileId: "%s", options: {quality: %s},
+                capabilities: %s
               }) {
                 playbackSession {
                   id
@@ -774,7 +833,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
                 userErrors { __typename }
               }
             }"""
-                .formatted(mediaFile.getId(), quality, CAPABILITIES));
+                .formatted(playbackSessionId, mediaFile.getId(), quality, CAPABILITIES));
     assertThat(answer.read("$.data.createPlaybackSession.userErrors", List.class)).isEmpty();
     var session = "$.data.createPlaybackSession.playbackSession";
     var streamSession = session + ".currentFormatAttempt.streamSession";

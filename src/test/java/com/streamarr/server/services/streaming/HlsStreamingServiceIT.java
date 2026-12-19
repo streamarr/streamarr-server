@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
+import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -319,9 +320,9 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
             playlistService.generateMediaPlaylist(session, StreamSession.defaultVariant(), "token"))
         .contains(
             "#EXT-X-VERSION:6",
-            "#EXT-X-MAP:URI=\"init.mp4?t=token\"",
+            "#EXT-X-MAP:URI=\"init.mp4?" + streamUrlQuery(session, "token") + "\"",
             "#EXTINF:7.000000,",
-            "segment11.m4s?t=token",
+            "segment11.m4s?" + streamUrlQuery(session, "token"),
             "#EXT-X-ENDLIST")
         .doesNotContain("segment12.m4s", ".ts?");
     assertThat(scheduledRequest()).contains(refresh);
@@ -346,7 +347,10 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
                 KeyframePacketScanReason.NO_CONTAINER_INDEX, scanned));
     assertThat(
             playlistService.generateMediaPlaylist(session, StreamSession.defaultVariant(), "token"))
-        .contains("#EXTINF:6.000000,", "segment19.m4s?t=token", "#EXT-X-ENDLIST")
+        .contains(
+            "#EXTINF:6.000000,",
+            "segment19.m4s?" + streamUrlQuery(session, "token"),
+            "#EXT-X-ENDLIST")
         .doesNotContain("segment20.m4s");
     assertThat(startedRequests(session))
         .extracting(TranscodeRequest::startSequenceNumber, TranscodeRequest::keyframeSeekPosition)
@@ -377,7 +381,10 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
     assertThat(session.getMediaEnd()).isEqualTo(Duration.ofMillis(playbackEndMillis));
     assertThat(
             playlistService.generateMediaPlaylist(session, StreamSession.defaultVariant(), "token"))
-        .contains("#EXTINF:6.000000,", "segment" + lastSegment + ".m4s?t=token", "#EXT-X-ENDLIST")
+        .contains(
+            "#EXTINF:6.000000,",
+            "segment" + lastSegment + ".m4s?" + streamUrlQuery(session, "token"),
+            "#EXT-X-ENDLIST")
         .doesNotContain("segment" + (lastSegment + 1) + ".m4s");
     assertThat(startedRequests(session))
         .singleElement()

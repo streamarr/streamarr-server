@@ -296,12 +296,14 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
             auth.profileBearer(viewer),
             """
             mutation {
-              createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+              createPlaybackSession(
+                input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}
+              ) {
                 playbackSession { id }
               }
             }
             """
-                .formatted(mediaFileId, CAPABILITIES));
+                .formatted(UUID.randomUUID(), mediaFileId, CAPABILITIES));
     assertThat(created.path("errors").isMissingNode()).as("errors in %s", created).isTrue();
     var playbackId =
         created

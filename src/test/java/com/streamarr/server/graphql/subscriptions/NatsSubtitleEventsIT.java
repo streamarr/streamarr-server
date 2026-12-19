@@ -277,7 +277,12 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
             """
             mutation {
               createPlaybackSession(
-                input: {mediaFileId: "%s", options: {subtitleLanguage: EN}, capabilities: %s}
+                input: {
+                  playbackSessionId: "%s"
+                  mediaFileId: "%s"
+                  options: {subtitleLanguage: EN}
+                  capabilities: %s
+                }
               ) {
                 playbackSession {
                   id
@@ -288,7 +293,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
               }
             }
             """
-                .formatted(mediaFileId, PlaybackSubscriptionIT.CAPABILITIES));
+                .formatted(UUID.randomUUID(), mediaFileId, PlaybackSubscriptionIT.CAPABILITIES));
     assertThat(created.path("errors").isMissingNode()).as("errors in %s", created).isTrue();
     var playback = created.at("/data/createPlaybackSession/playbackSession");
     storedExtractions.store(

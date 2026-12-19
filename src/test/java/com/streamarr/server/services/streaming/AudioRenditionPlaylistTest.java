@@ -10,6 +10,7 @@ import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
 import static com.streamarr.server.support.HlsPlaylistLines.attributesOf;
+import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -90,9 +91,13 @@ class AudioRenditionPlaylistTest {
     assertThat(audioTags(playlist))
         .containsExactly(
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English\",LANGUAGE=\"en\","
-                + "DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/1/stream.m3u8?t=t\"",
+                + "DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/1/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"",
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"French\",LANGUAGE=\"fr\","
-                + "AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/2/stream.m3u8?t=t\"");
+                + "AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/2/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"");
     assertThat(streamInfTags(playlist))
         .isNotEmpty()
         .allSatisfy(
@@ -269,7 +274,9 @@ class AudioRenditionPlaylistTest {
         .isEqualTo(
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English Music and effects\","
                 + "LANGUAGE=\"en\",AUTOSELECT=NO,CHANNELS=\"2\","
-                + "URI=\"audio/2/stream.m3u8?t=t\"");
+                + "URI=\"audio/2/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"");
   }
 
   static Stream<Arguments> wordsThatMarkMusicAndEffects() {
@@ -333,7 +340,9 @@ class AudioRenditionPlaylistTest {
         .containsExactly(
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English Music and effects\","
                 + "LANGUAGE=\"en\",DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\","
-                + "URI=\"audio/1/stream.m3u8?t=t\"");
+                + "URI=\"audio/1/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"");
   }
 
   @Test
@@ -362,7 +371,9 @@ class AudioRenditionPlaylistTest {
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English Audio description\","
                 + "LANGUAGE=\"en\",AUTOSELECT=YES,"
                 + "CHARACTERISTICS=\"public.accessibility.describes-video\",CHANNELS=\"2\","
-                + "URI=\"audio/2/stream.m3u8?t=t\"");
+                + "URI=\"audio/2/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"");
   }
 
   @Test
@@ -384,7 +395,9 @@ class AudioRenditionPlaylistTest {
         .containsExactly(
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English\",LANGUAGE=\"en\","
                 + "DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"16/JOC\","
-                + "URI=\"audio/1/stream.m3u8?t=t\"");
+                + "URI=\"audio/1/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"");
     assertThat(streamInfTags(playlist))
         .isNotEmpty()
         .allSatisfy(tag -> assertThat(audioCodecsOf(tag)).containsExactly("ec-3"));
@@ -407,7 +420,9 @@ class AudioRenditionPlaylistTest {
     assertThat(audioTags(playlist))
         .containsExactly(
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English\",LANGUAGE=\"en\","
-                + "DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/1/stream.m3u8?t=t\"");
+                + "DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/1/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"");
   }
 
   @ParameterizedTest(name = "{0}")
@@ -530,15 +545,23 @@ class AudioRenditionPlaylistTest {
     assertThat(audioTags(playlist))
         .containsExactly(
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English\",LANGUAGE=\"en\","
-                + "DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/1/stream.m3u8?t=t\"",
+                + "DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/1/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"",
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English Commentary\","
-                + "LANGUAGE=\"en\",AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/2/stream.m3u8?t=t\"",
+                + "LANGUAGE=\"en\",AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/2/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"",
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English Audio description\","
                 + "LANGUAGE=\"en\",AUTOSELECT=YES,"
                 + "CHARACTERISTICS=\"public.accessibility.describes-video\",CHANNELS=\"2\","
-                + "URI=\"audio/3/stream.m3u8?t=t\"",
+                + "URI=\"audio/3/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"",
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English Music and effects\","
-                + "LANGUAGE=\"en\",AUTOSELECT=NO,CHANNELS=\"2\",URI=\"audio/4/stream.m3u8?t=t\"");
+                + "LANGUAGE=\"en\",AUTOSELECT=NO,CHANNELS=\"2\",URI=\"audio/4/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"");
   }
 
   @Test
@@ -588,7 +611,9 @@ class AudioRenditionPlaylistTest {
     assertThat(audioTags(playlist))
         .containsExactly(
             "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Unknown\",DEFAULT=YES,"
-                + "AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/1/stream.m3u8?t=t\"");
+                + "AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/1/stream.m3u8?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"");
   }
 
   @Test
@@ -609,7 +634,10 @@ class AudioRenditionPlaylistTest {
     var video = playlists.generateMediaPlaylist(session, firstVariantLabel(session), TOKEN);
     assertThat(rendition)
         .startsWith("#EXTM3U\n#EXT-X-VERSION:6\n")
-        .contains("#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI=\"init.mp4?t=t\"\n")
+        .contains(
+            "#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI=\"init.mp4?"
+                + streamUrlQuery(session, TOKEN)
+                + "\"\n")
         .endsWith("#EXT-X-ENDLIST\n");
     assertThat(segmentLines(rendition)).isNotEmpty().isEqualTo(segmentLines(video));
   }

@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessi
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static com.streamarr.server.fixtures.StreamSessionFixture.withActiveVariantHandles;
+import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.StreamPaths.STREAM_SESSION;
 import static com.streamarr.server.support.StreamPaths.resourceOf;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -293,7 +294,7 @@ class StreamControllerTest {
   }
 
   private static void assertPlaylistEmbedsValidatedToken(String body) {
-    assertThat(body).contains("?t=" + VALIDATED_TOKEN);
+    assertThat(body).contains("&t=" + VALIDATED_TOKEN);
     assertThat(body).doesNotContain(SPOOFED_PARAM);
   }
 
@@ -685,7 +686,8 @@ class StreamControllerTest {
           + " session delivers that rendition")
   void shouldServeAnAudioRenditionsMediaPlaylistWithTheValidatedTokenWhenTheSessionDeliversIt()
       throws Exception {
-    streamingService.setSession(buildRenditionsSession());
+    var session = buildRenditionsSession();
+    streamingService.setSession(session);
 
     var result =
         mockMvc
@@ -697,7 +699,8 @@ class StreamControllerTest {
 
     var body = result.getResponse().getContentAsString();
     assertThat(result.getResponse().getContentType()).isEqualTo("application/vnd.apple.mpegurl");
-    assertThat(body).contains("#EXT-X-MAP:URI=\"init.mp4?t=" + VALIDATED_TOKEN + "\"");
+    assertThat(body)
+        .contains("#EXT-X-MAP:URI=\"init.mp4?" + streamUrlQuery(session, VALIDATED_TOKEN) + "\"");
     assertPlaylistEmbedsValidatedToken(body);
   }
 
@@ -791,7 +794,8 @@ class StreamControllerTest {
           + " rendition")
   void shouldServeTheSubtitlePlaylistWithTheValidatedTokenWhenTheSessionHasTheRendition()
       throws Exception {
-    streamingService.setSession(buildSubtitledSession());
+    var session = buildSubtitledSession();
+    streamingService.setSession(session);
 
     var result =
         mockMvc
@@ -803,7 +807,7 @@ class StreamControllerTest {
 
     assertThat(result.getResponse().getContentType()).isEqualTo("application/vnd.apple.mpegurl");
     assertThat(result.getResponse().getContentAsString())
-        .contains("segment0.vtt?t=" + VALIDATED_TOKEN)
+        .contains("segment0.vtt?" + streamUrlQuery(session, VALIDATED_TOKEN))
         .doesNotContain(SPOOFED_PARAM, "#EXT-X-MAP");
   }
 

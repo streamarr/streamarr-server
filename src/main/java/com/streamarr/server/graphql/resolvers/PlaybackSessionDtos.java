@@ -17,6 +17,7 @@ import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.PlaybackSessionDetails;
 import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.StreamSessionDetails;
+import com.streamarr.server.services.streaming.playlist.StreamUrlQuery;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import java.time.Duration;
@@ -67,7 +68,9 @@ public class PlaybackSessionDtos {
           case PlaybackSessionDetails.FormatAttempt.Ready(var streamSession) ->
               new PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt(
                   streamSessionDto(
-                      streamSession, streamUrlsOf(streamSession, caller), replacementTrackReader));
+                      streamSession,
+                      streamUrlsOf(details.id(), streamSession, caller),
+                      replacementTrackReader));
           case PlaybackSessionDetails.FormatAttempt.Failed(var streamSessionId, var reason) ->
               new PlaybackFormatAttemptDto.FailedPlaybackFormatAttempt(
                   streamSessionId.toString(), PlaybackSessionErrors.ofFailure(reason));
@@ -284,26 +287,31 @@ public class PlaybackSessionDtos {
 
   // The issuer refuses to mint for a stream session that the caller does not own, so every DTO
   // checks ownership wherever it is built.
-  private StreamUrls streamUrlsOf(StreamSessionDetails session, AuthenticatedIdentity caller) {
+  private StreamUrls streamUrlsOf(
+      UUID playbackSessionId, StreamSessionDetails session, AuthenticatedIdentity caller) {
     var grant =
         PlaybackTokenGrant.builder()
             .streamSessionId(session.id())
             .ownerProfileId(session.ownerProfileId())
             .validity(playbackTokenValidity(session))
             .build();
-    return new StreamUrls(
-        session.id(), session.signedDecisions(), playbackTokenIssuer.issue(caller, grant));
+    return new StreamUrls(playbackSessionId, session, playbackTokenIssuer.issue(caller, grant));
   }
 
   /**
    * The URLs of one stream session's resources, which all carry its signed decisions right after
-   * its ID, and one playback token.
+   * its ID, and its playback session ID and one playback token in the query.
    */
-  private record StreamUrls(UUID sessionId, String signedDecisions, AccessToken token) {
+  private record StreamUrls(
+      UUID playbackSessionId, StreamSessionDetails session, AccessToken token) {
 
     String of(String resource) {
-      return "/api/stream/%s/%s/%s?t=%s"
-          .formatted(sessionId, signedDecisions, resource, token.value());
+      return "/api/stream/%s/%s/%s?%s"
+          .formatted(
+              session.id(),
+              session.signedDecisions(),
+              resource,
+              StreamUrlQuery.of(playbackSessionId, token.value()));
     }
   }
 

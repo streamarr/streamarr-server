@@ -17,6 +17,7 @@ import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.PlaybackProbeService;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.StartPlaybackSessionAgainCommand;
+import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
@@ -71,12 +72,12 @@ public class StreamSessionRestarts implements MissingStreamSessions {
   @Override
   public void startIfMissing(
       @NonNull UUID streamSessionId,
-      @NonNull Supplier<String> signedDecisions,
+      @NonNull Supplier<StreamRequestUrl> url,
       @NonNull AuthenticatedIdentity identity) {
     while (streamingService.findSession(streamSessionId).isEmpty()) {
       var start = new Object();
       if (starting.putIfAbsent(streamSessionId, start) == null) {
-        startAsTheOnlyRequest(streamSessionId, signedDecisions.get(), identity, start);
+        startAsTheOnlyRequest(streamSessionId, url.get(), identity, start);
         return;
       }
 
@@ -85,9 +86,9 @@ public class StreamSessionRestarts implements MissingStreamSessions {
   }
 
   private void startAsTheOnlyRequest(
-      UUID streamSessionId, String signedDecisions, AuthenticatedIdentity identity, Object start) {
+      UUID streamSessionId, StreamRequestUrl url, AuthenticatedIdentity identity, Object start) {
     try {
-      startAgain(streamSessionId, signedDecisions, identity);
+      startAgain(url, identity);
     } finally {
       starting.remove(streamSessionId, start);
       heldRequests.wakeSession(streamSessionId);
@@ -107,9 +108,8 @@ public class StreamSessionRestarts implements MissingStreamSessions {
   }
 
   // Signed decisions that do not verify end the request before any PostgreSQL query (ADR 0018).
-  private void startAgain(
-      UUID streamSessionId, String signedDecisions, AuthenticatedIdentity identity) {
-    if (!(signedDecisionsService.verify(signedDecisions, streamSessionId, identity)
+  private void startAgain(StreamRequestUrl url, AuthenticatedIdentity identity) {
+    if (!(signedDecisionsService.verify(url, identity)
         instanceof SignedDecisionsVerification.Verified(var decisions))) {
       return;
     }
@@ -125,7 +125,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
     replayed(decisions, identity)
         .ifPresent(
             session -> {
-              session.keepSignedDecisions(() -> signedDecisions);
+              session.keepSignedDecisions(url::signedDecisions);
               playbackSessions.startAgain(
                   StartPlaybackSessionAgainCommand.builder()
                       .playbackSessionId(decisions.playbackSessionId())

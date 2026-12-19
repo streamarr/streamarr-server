@@ -820,7 +820,9 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
   private static String createMutation(UUID mediaFileId) {
     return """
         mutation {
-          createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+          createPlaybackSession(
+            input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}
+          ) {
             playbackSession {
               id
               currentFormatAttempt { ... on ReadyPlaybackFormatAttempt { streamSession { id } } }
@@ -828,7 +830,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
           }
         }
         """
-        .formatted(mediaFileId, CAPABILITIES);
+        .formatted(UUID.randomUUID(), mediaFileId, CAPABILITIES);
   }
 
   private static String timelineMutation(String streamId, int positionSeconds, String state) {

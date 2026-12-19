@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.StreamMeasurementFixture.concat;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.everySecond;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.repeat;
 import static com.streamarr.server.support.HlsPlaylistLines.audioRenditionLines;
+import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.within;
@@ -299,14 +300,14 @@ class HlsPlaylistServiceTest {
 
     var playlist = service.generateMultivariantPlaylist(session, "test-token");
 
-    assertThat(playlist).contains("stream.m3u8?t=test-token");
+    assertThat(playlist).contains("stream.m3u8?" + streamUrlQuery(session, "test-token"));
   }
 
   @ParameterizedTest(name = "{0}")
   @ValueSource(
       strings = {
         "#EXT-X-VERSION:6",
-        "#EXT-X-MAP:URI=\"init.mp4?t=test-token\"",
+        "#EXT-X-MAP:URI=\"init.mp4?ps=",
         "#EXT-X-PLAYLIST-TYPE:VOD",
         "#EXT-X-TARGETDURATION:6",
         "#EXT-X-ENDLIST"
@@ -722,9 +723,9 @@ class HlsPlaylistServiceTest {
         service.generateMediaPlaylist(session, StreamSession.defaultVariant(), "test-token");
 
     assertThat(playlist)
-        .contains("segment0.m4s?t=test-token")
-        .contains("segment1.m4s?t=test-token")
-        .contains("segment2.m4s?t=test-token");
+        .contains("segment0.m4s?" + streamUrlQuery(session, "test-token"))
+        .contains("segment1.m4s?" + streamUrlQuery(session, "test-token"))
+        .contains("segment2.m4s?" + streamUrlQuery(session, "test-token"));
   }
 
   @Test
@@ -804,7 +805,10 @@ class HlsPlaylistServiceTest {
     var segmentLines =
         playlist
             .lines()
-            .filter(l -> l.startsWith("segment") && l.endsWith(".m4s?t=test-token"))
+            .filter(
+                l ->
+                    l.startsWith("segment")
+                        && l.endsWith(".m4s?" + streamUrlQuery(session, "test-token")))
             .toList();
     assertThat(segmentLines).hasSize(4);
   }
@@ -842,7 +846,10 @@ class HlsPlaylistServiceTest {
     var segmentLines =
         playlist
             .lines()
-            .filter(l -> l.startsWith("segment") && l.endsWith(".m4s?t=test-token"))
+            .filter(
+                l ->
+                    l.startsWith("segment")
+                        && l.endsWith(".m4s?" + streamUrlQuery(session, "test-token")))
             .toList();
     assertThat(segmentLines).hasSize(20);
   }
@@ -858,7 +865,10 @@ class HlsPlaylistServiceTest {
     var segmentLines =
         playlist
             .lines()
-            .filter(l -> l.startsWith("segment") && l.endsWith(".m4s?t=test-token"))
+            .filter(
+                l ->
+                    l.startsWith("segment")
+                        && l.endsWith(".m4s?" + streamUrlQuery(session, "test-token")))
             .toList();
     assertThat(segmentLines).hasSize(20);
   }
@@ -904,9 +914,9 @@ class HlsPlaylistServiceTest {
       var playlist = service.generateMultivariantPlaylist(session, "test-token");
 
       assertThat(playlist)
-          .contains("1080p/stream.m3u8?t=test-token")
-          .contains("720p/stream.m3u8?t=test-token")
-          .contains("480p/stream.m3u8?t=test-token");
+          .contains("1080p/stream.m3u8?" + streamUrlQuery(session, "test-token"))
+          .contains("720p/stream.m3u8?" + streamUrlQuery(session, "test-token"))
+          .contains("480p/stream.m3u8?" + streamUrlQuery(session, "test-token"));
     }
 
     @Test
@@ -990,7 +1000,11 @@ class HlsPlaylistServiceTest {
 
     private static String streamInfFor(String playlist, String variantLabel) {
       var lines = playlist.lines().toList();
-      var uri = variantLabel + "/stream.m3u8?t=test-token";
+      var uri =
+          lines.stream()
+              .filter(line -> line.startsWith(variantLabel + "/stream.m3u8?"))
+              .findFirst()
+              .orElseThrow();
       return lines.get(lines.indexOf(uri) - 1);
     }
 
