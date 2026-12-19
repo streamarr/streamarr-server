@@ -727,7 +727,7 @@ class LibraryManagementServiceTest {
   @DisplayName("Should match a later episode when TMDB failed its season a minute earlier")
   void shouldMatchALaterEpisodeWhenTmdbFailedItsSeasonAMinuteEarlier() throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
-    var folder = Files.createDirectories(fileSystem.getPath("/library/Harbor Relay/Season 01"));
+    var folder = Files.createDirectories(harborRelayFolderIn(library).resolve("Season 01"));
     var first = Files.createFile(folder.resolve("Harbor.Relay.S01E01.mkv"));
     var later = Files.createFile(folder.resolve("Harbor.Relay.S01E02.mkv"));
     var tmdb = new FakeTmdbHttpService();
@@ -741,6 +741,10 @@ class LibraryManagementServiceTest {
     clock.advance(Duration.ofMinutes(1));
     service.processDiscoveredFile(library.getId(), later);
 
+    assertThat(fakeMediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(first)))
+        .as("TMDB failed the season when the first episode reached matching")
+        .hasValueSatisfying(
+            file -> assertThat(file.getStatus()).isEqualTo(MediaFileStatus.ENRICHMENT_FAILED));
     assertMatchedEpisode(later, "Harbor Relay");
   }
 
@@ -749,8 +753,8 @@ class LibraryManagementServiceTest {
       "Should match an episode of a newly aired season when the season list is an hour old")
   void shouldMatchAnEpisodeOfANewlyAiredSeasonWhenTheSeasonListIsAnHourOld() throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
-    var seasonOne = Files.createDirectories(fileSystem.getPath("/library/Harbor Relay/Season 01"));
-    var seasonTwo = Files.createDirectories(fileSystem.getPath("/library/Harbor Relay/Season 02"));
+    var seasonOne = Files.createDirectories(harborRelayFolderIn(library).resolve("Season 01"));
+    var seasonTwo = Files.createDirectories(harborRelayFolderIn(library).resolve("Season 02"));
     var aired = Files.createFile(seasonOne.resolve("Harbor.Relay.S01E01.mkv"));
     var newlyAired = Files.createFile(seasonTwo.resolve("Harbor.Relay.S02E01.mkv"));
     var tmdb = new FakeTmdbHttpService();
@@ -763,6 +767,7 @@ class LibraryManagementServiceTest {
     clock.advance(Duration.ofHours(1));
     service.processDiscoveredFile(library.getId(), newlyAired);
 
+    assertMatchedEpisode(aired, "Harbor Relay");
     assertMatchedEpisode(newlyAired, "Harbor Relay");
   }
 
@@ -1866,6 +1871,10 @@ class LibraryManagementServiceTest {
                 .build());
     provider.willReturnSeasonDetailsFor(searchResult.externalId(), season);
     return provider;
+  }
+
+  private Path harborRelayFolderIn(Library library) {
+    return FilepathCodec.decode(fileSystem, library.getFilepathUri()).resolve("Harbor Relay");
   }
 
   private LibraryManagementService serviceMatchingSeriesOn(
