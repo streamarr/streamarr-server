@@ -42,7 +42,6 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
   private final LibraryBroadcasters broadcasters;
   private final LibraryContentsBroadcasters contentsBroadcasters;
   private final LibraryEventBridge bridge;
-  private final ProbeAttemptEnds attemptEnds;
 
   LibrarySubscriptionsInstance(String natsUrl, LibraryQueryService libraryQueries) {
     var meterRegistry = new SimpleMeterRegistry();
@@ -53,7 +52,6 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
     contentsBroadcasters =
         new LibraryContentsBroadcasters(meterRegistry, Schedulers.immediate(), properties);
     nats = new NatsMessaging(new NatsProperties(natsUrl));
-    attemptEnds = new ProbeAttemptEnds(meterRegistry);
     bridge =
         LibraryEventBridge.builder()
             .nats(nats)
@@ -61,7 +59,7 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
             .libraries(new LibraryEventListener(libraryQueries, broadcasters, meterRegistry))
             .libraryContents(new LibraryContentsEventListener(contentsBroadcasters))
             .sessions(removedMediaFileSessionsBuilder(new FakeStreamingService()).build())
-            .scanStops(new ScanStopListener(attemptEnds))
+            .scanStops(new ScanStopListener(new ProbeAttemptEnds(meterRegistry)))
             .build();
     nats.start();
   }
