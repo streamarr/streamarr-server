@@ -11,8 +11,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Named.named;
 
-import com.google.common.jimfs.Configuration;
-import com.google.common.jimfs.Jimfs;
 import com.streamarr.server.domain.media.ArtworkPriority;
 import com.streamarr.server.domain.media.ArtworkSources;
 import com.streamarr.server.domain.media.ArtworkTarget;
@@ -37,7 +35,6 @@ import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fakes.GatedImageDownloader;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.TestImages;
-import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
 import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
@@ -54,13 +51,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -1570,72 +1562,6 @@ class ArtworkRequestServiceTest {
 
     @Test
     @DisplayName(
-        "Should end an operation's wait at the next check when the files of replaced artwork are"
-            + " still being deleted")
-    void shouldEndAnOperationsWaitAtTheNextCheckWhenTheFilesOfReplacedArtworkAreStillBeingDeleted()
-        throws Exception {
-      var images = Jimfs.newFileSystem(Configuration.unix());
-      var replacedFiles =
-          Set.of(
-              images.getPath("/data/images/movie/poster"),
-              images.getPath("/data/images/movie/backdrop"));
-      var deletedReplacedFiles = new AtomicInteger();
-      var lastDeletionHeld = new CountDownLatch(1);
-      var lastDeletionReleased = new CountDownLatch(1);
-      waiting =
-          waitingFixture()
-              .fileSystem(
-                  ThrowingFileSystemWrapper.runningBeforeEachDelete(
-                      images,
-                      path -> {
-                        if (replacedFiles.contains(path)
-                            && deletedReplacedFiles.incrementAndGet() == replacedFiles.size()) {
-                          lastDeletionHeld.countDown();
-                          awaitWithinBound(lastDeletionReleased);
-                        }
-                      }))
-              .build();
-      waiting.scheduling().holdScheduledSteps();
-      var movie = new ArtworkTarget(UUID.randomUUID(), ImageEntityType.MOVIE);
-      imageRepository.save(
-          imageBuilder(movie.targetId()).key("/poster.jpg").path("movie/poster").build());
-      imageRepository.save(
-          imageBuilder(movie.targetId())
-              .imageType(ImageType.BACKDROP)
-              .key("/backdrop.jpg")
-              .path("movie/backdrop")
-              .build());
-      var steps = new AtomicReference<BoundedTask<ArtworkStepsOutcome>>();
-      sleeper.onSleep(sleeps -> {
-        if (sleeps == 1) {
-          steps.set(BoundedTask.start(() -> waiting.stepsRunner().runSteps(movie)));
-          awaitWithinBound(lastDeletionHeld);
-        }
-      });
-      var run =
-          waiting
-              .artworkRequestService()
-              .openLibraryOperationRun(
-                  "refresh", ImageRefreshMode.FORCE_REFRESH, UUID.randomUUID());
-      waiting
-          .artworkRequestService()
-          .requestPrimaryArtwork(run, movieArtwork(movie.targetId(), POSTER, BACKDROP));
-
-      ArtworkRunSummary summary;
-      try {
-        summary = waiting.closeAndAwait(run);
-      } finally {
-        lastDeletionReleased.countDown();
-      }
-
-      steps.get().await(BOUND);
-      assertThat(summary.counts().saved()).isEqualTo(2);
-      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
-      assertThat(reads("event")).isOne();
-    }
-
-    @Test
-    @DisplayName(
         "Should read no artwork when an event names a target of another operation while an"
             + " operation waits")
     void shouldReadNoArtworkWhenAnEventNamesATargetOfAnotherOperationWhileAnOperationWaits() {
@@ -1811,15 +1737,6 @@ class ArtworkRequestServiceTest {
           .tag("cause", cause)
           .counter()
           .count();
-    }
-
-    private static void awaitWithinBound(CountDownLatch latch) {
-      try {
-        assertThat(latch.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
-      } catch (InterruptedException interrupted) {
-        Thread.currentThread().interrupt();
-        throw new AssertionError("Interrupted while waiting for the latch", interrupted);
-      }
     }
   }
 

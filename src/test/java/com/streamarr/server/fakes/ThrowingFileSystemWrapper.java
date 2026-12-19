@@ -105,12 +105,6 @@ public class ThrowingFileSystemWrapper extends FileSystem {
     return new ThrowingFileSystemWrapper(delegate, Hooks.NONE.withBeforeFileOpens(beforeFileOpens));
   }
 
-  /** Returns a wrapper that never fails and runs {@code beforeDelete} with each path it deletes. */
-  public static ThrowingFileSystemWrapper runningBeforeEachDelete(
-      FileSystem delegate, Consumer<Path> beforeDelete) {
-    return new ThrowingFileSystemWrapper(delegate, Hooks.NONE.withBeforeDelete(beforeDelete));
-  }
-
   private ThrowingFileSystemWrapper(FileSystem delegate, Hooks hooks) {
     this(
         delegate,
@@ -148,12 +142,9 @@ public class ThrowingFileSystemWrapper extends FileSystem {
   }
 
   @With
-  private record Hooks(
-      Consumer<Path> beforeAccessCheck,
-      Consumer<Path> beforeFileOpens,
-      Consumer<Path> beforeDelete) {
+  private record Hooks(Consumer<Path> beforeAccessCheck, Consumer<Path> beforeFileOpens) {
 
-    private static final Hooks NONE = new Hooks(_ -> {}, _ -> {}, _ -> {});
+    private static final Hooks NONE = new Hooks(_ -> {}, _ -> {});
   }
 
   private void throwIfALaterAttributeReadFails(Path path) throws IOException {
@@ -432,7 +423,6 @@ public class ThrowingFileSystemWrapper extends FileSystem {
 
     @Override
     public void delete(Path path) throws IOException {
-      fileSystem.hooks.beforeDelete().accept(unwrap(path));
       delegate.delete(unwrap(path));
     }
 

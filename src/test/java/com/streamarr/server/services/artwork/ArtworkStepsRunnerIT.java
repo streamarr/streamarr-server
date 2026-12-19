@@ -57,6 +57,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Semaphore;
@@ -161,6 +162,54 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
 
       assertThat(waiting.await(Duration.ofSeconds(10))).isEmpty();
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end an operation's wait for replaced artwork after the last replacement commits and"
+          + " before its replaced files are deleted")
+  void
+      shouldEndAnOperationsWaitForReplacedArtworkAfterTheLastReplacementCommitsAndBeforeItsReplacedFilesAreDeleted()
+          throws Exception {
+    stubImage("/poster.jpg");
+    stubImage("/backdrop.jpg");
+    saveRequest(posterAndBackdropRequest().refreshMode(ImageRefreshMode.PRESERVE));
+    artworkStepsRunner.runSteps(movie);
+    var replacedFiles = storedArtworkFiles();
+    var operation = UUID.randomUUID();
+    saveRequest(
+        posterAndBackdropRequest()
+            .refreshMode(ImageRefreshMode.FORCE_REFRESH)
+            .libraryOperationId(Optional.of(operation)));
+    var fullReads = new Semaphore(0);
+    var wait = operationWait(operation, fullReads);
+    var waitEnded = new CountDownLatch(1);
+    var announcements = new CopyOnWriteArrayList<Announcement>();
+
+    try (var waiting =
+        BoundedTask.start(() -> {
+          var stillPending = wait.await();
+          waitEnded.countDown();
+          return stillPending;
+        })) {
+      assertThat(fullReads.tryAcquire(10, TimeUnit.SECONDS)).isTrue();
+
+      onEachStoredResultAnnouncementWhile(
+          () -> announcements.add(holdLastAnnouncement(operation, waitEnded, replacedFiles)),
+          () -> artworkStepsRunner.runSteps(movie));
+
+      assertThat(waiting.await(Duration.ofSeconds(10))).isEmpty();
+    }
+
+    assertThat(replacedFiles).isNotEmpty();
+    assertThat(announcements).hasSize(2);
+    assertThat(announcements.getFirst().pendingElsewhere()).containsExactly(entityId);
+    assertThat(announcements.getFirst().replacedFilesLeft()).hasSameElementsAs(replacedFiles);
+    var last = announcements.getLast();
+    assertThat(last.pendingElsewhere()).isEmpty();
+    assertThat(last.waitEnded()).isTrue();
+    assertThat(last.replacedFilesLeft()).isNotEmpty();
+    assertThat(storedArtworkFiles()).doesNotContainAnyElementsOf(replacedFiles);
   }
 
   @Test
@@ -491,6 +540,24 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
             .generation());
   }
 
+  private void saveRequest(NewArtworkRequest.NewArtworkRequestBuilder request) {
+    transactionTemplate.executeWithoutResult(_ -> requests.saveRequest(request.build()));
+  }
+
+  private NewArtworkRequest.NewArtworkRequestBuilder posterAndBackdropRequest() {
+    return NewArtworkRequest.builder()
+        .artwork(
+            ArtworkSources.builder()
+                .targetId(entityId)
+                .targetType(ImageEntityType.MOVIE)
+                .sources(
+                    List.of(
+                        new TmdbImageSource(ImageType.POSTER, "/poster.jpg"),
+                        new TmdbImageSource(ImageType.BACKDROP, "/backdrop.jpg")))
+                .build())
+        .requestedAt(Instant.now());
+  }
+
   private ArtworkSources posterArtwork(String key) {
     return ArtworkSources.builder()
         .targetId(entityId)
@@ -540,21 +607,78 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
 
   private <T> T failTheFirstStoredResultListenerWhile(Supplier<T> action) {
     var failed = new AtomicBoolean();
-    ApplicationListener<ApplicationEvent> failing =
+    return onEachStoredResultAnnouncementWhile(
+        () -> {
+          if (failed.compareAndSet(false, true)) {
+            throw new IllegalStateException("A listener of stored results failed");
+          }
+        },
+        action);
+  }
+
+  private <T> T onEachStoredResultAnnouncementWhile(Runnable listener, Supplier<T> action) {
+    ApplicationListener<ApplicationEvent> listening =
         event -> {
           if (event instanceof PayloadApplicationEvent<?> payload
               && payload.getPayload() instanceof ArtworkResultsStoredEvent stored
-              && stored.targetId().equals(entityId)
-              && failed.compareAndSet(false, true)) {
-            throw new IllegalStateException("A listener of stored results failed");
+              && stored.targetId().equals(entityId)) {
+            listener.run();
           }
         };
-    context.addApplicationListener(failing);
+    context.addApplicationListener(listening);
     try {
       return action.get();
     } finally {
-      context.removeApplicationListener(failing);
+      context.removeApplicationListener(listening);
     }
+  }
+
+  // Reads on another connection. The last write leaves nothing pending, and its announcement waits
+  // for the wait to end, which holds the deletion of the files it replaced.
+  private Announcement holdLastAnnouncement(
+      UUID libraryOperationId, CountDownLatch waitEnded, List<Path> replacedFiles) {
+    var pendingElsewhere =
+        CompletableFuture.supplyAsync(() ->
+                requests.findPrimaryTargetsAwaitingResultForLibraryOperation(libraryOperationId))
+            .orTimeout(10, TimeUnit.SECONDS)
+            .join();
+    var ended = pendingElsewhere.isEmpty() && awaitWithinBound(waitEnded);
+    var replacedFilesLeft = replacedFiles.stream().filter(Files::exists).toList();
+    return new Announcement(pendingElsewhere, ended, replacedFilesLeft);
+  }
+
+  private record Announcement(
+      Set<UUID> pendingElsewhere, boolean waitEnded, List<Path> replacedFilesLeft) {}
+
+  private static boolean awaitWithinBound(CountDownLatch latch) {
+    try {
+      return latch.await(10, TimeUnit.SECONDS);
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  // As a library operation waits for its artwork. Before the 30 s full read, only events prompt a
+  // read.
+  private ResultWait<UUID> operationWait(UUID libraryOperationId, Semaphore fullReads) {
+    return ResultWait.<UUID>builder()
+        .events(attemptEnds.events())
+        .clock(Clock.systemUTC())
+        .sleeper(Sleeper.parking())
+        .checkInterval(Duration.ofMillis(50))
+        .pending(Set.of())
+        .readAll(_ -> {
+          var pending =
+              requests.findPrimaryTargetsAwaitingResultForLibraryOperation(libraryOperationId);
+          fullReads.release();
+          return pending;
+        })
+        .readNamed(targetIds ->
+            requests.findPrimaryTargetsAwaitingResultForLibraryOperation(
+                libraryOperationId, targetIds))
+        .keysCanJoin(true)
+        .build();
   }
 
   private <T> T rejectSucceededResultsWhile(Supplier<T> action) {
