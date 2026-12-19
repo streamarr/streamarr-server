@@ -423,17 +423,34 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
   private void letTheScanEnd(
       Movie movie, AtomicReference<Long> artworkGeneration, CompletableFuture<Void> scanEnded)
       throws Exception {
-    try {
-      Optional.ofNullable(artworkGeneration.get())
-          .ifPresent(generation ->
-              transactionTemplate.executeWithoutResult(_ ->
-                  artworkRequests.tryCompleteGeneration(
-                      new ArtworkTarget(movie.getId(), ImageEntityType.MOVIE), generation)));
-    } finally {
-      libraryOperationScheduler.start();
+    try (AutoCloseable _ = () -> scanEnded.get(BOUND_SECONDS, TimeUnit.SECONDS)) {
+      try {
+        completeTheArtwork(movie, artworkGeneration);
+      } catch (RuntimeException failure) {
+        completeTheArtworkAgain(movie, artworkGeneration, failure);
+        throw failure;
+      } finally {
+        libraryOperationScheduler.start();
+      }
     }
+  }
 
-    scanEnded.get(BOUND_SECONDS, TimeUnit.SECONDS);
+  // A completion that rolled back left the request in place, so a new transaction tries once more.
+  private void completeTheArtworkAgain(
+      Movie movie, AtomicReference<Long> artworkGeneration, RuntimeException failure) {
+    try {
+      completeTheArtwork(movie, artworkGeneration);
+    } catch (RuntimeException retryFailure) {
+      failure.addSuppressed(retryFailure);
+    }
+  }
+
+  private void completeTheArtwork(Movie movie, AtomicReference<Long> artworkGeneration) {
+    Optional.ofNullable(artworkGeneration.get())
+        .ifPresent(generation ->
+            transactionTemplate.executeWithoutResult(_ ->
+                artworkRequests.tryCompleteGeneration(
+                    new ArtworkTarget(movie.getId(), ImageEntityType.MOVIE), generation)));
   }
 
   private void removeLibrary(UUID libraryId, String token) throws Exception {
