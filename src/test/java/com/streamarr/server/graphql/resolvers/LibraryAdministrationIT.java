@@ -362,11 +362,8 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName(
-      "Should show the library's probes and the scan's pending primary artwork while the scan runs"
-          + " and stops, and no progress once the library is idle")
-  void shouldShowTheProgressOfTheScanWhileItRunsAndStopsAndNoneOnceTheLibraryIsIdle()
-      throws Exception {
+  @DisplayName("Should show the scan's progress when it runs or stops and none when it has ended")
+  void shouldShowTheScansProgressWhenItRunsOrStopsAndNoneWhenItHasEnded() throws Exception {
     identity = authTestSupport.createAdminIdentity();
     var adminToken = authTestSupport.profileBearer(identity);
     var library = saveLibraryNamed("Progress", libraryDirectory);

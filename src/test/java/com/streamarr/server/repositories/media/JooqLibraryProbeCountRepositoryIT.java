@@ -58,9 +58,9 @@ class JooqLibraryProbeCountRepositoryIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should count the library's requested probes as saved, failed or pending when the library"
-          + " has files in each state")
-  void shouldCountTheLibrarysRequestedProbesAsSavedFailedOrPending() {
+      "Should count each requested probe as saved, failed or pending when the library has files in"
+          + " each state")
+  void shouldCountEachRequestedProbeAsSavedFailedOrPendingWhenTheLibraryHasFilesInEachState() {
     var library = createLibrary();
     var probed = createMediaFile(library);
     request(probed, SNAPSHOT);
