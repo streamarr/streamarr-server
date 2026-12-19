@@ -98,14 +98,30 @@ STREAMARR_SERVER_IMAGE=streamarr-server:nightly \
 
 The suite checks these scenarios one after another on one cluster:
 
-- A viewer plays. Its playback GraphQL requests and its stream requests carry one `ps`, and the gateway
-  access log shows one upstream host for all of them.
-- A meshed client with the server ServiceAccount gets a NATS session. A client with the worker
-  ServiceAccount gets the NATS greeting but no answer to its first command.
+1. A viewer plays. Its playback GraphQL requests and its stream requests carry one `ps`, and the gateway
+   access log shows one upstream host for all of them.
+2. Two viewers play through a rolling update with the same server image. They see only connection errors
+   and empty HTTP 503 responses. After the update, each initialization segment matches the original byte
+   for byte, no job attempt from before the update runs, and the workers run one FFmpeg process per viewer.
+   Each viewer's active stream shows one running worker.
+3. One viewer plays on each of the 3 server instances, so one of the 2 workers encodes for two of them.
+   The suite deletes the Pod of one of those with no grace period. Its viewer keeps playing from another
+   server instance.
+4. A meshed client with the server ServiceAccount gets a NATS session. A client with the worker
+   ServiceAccount gets the NATS greeting but no answer to its first command.
+5. Once the Deployment is ready again, the viewer that moved plays one more segment and stops its player.
+   It then switches audio and subtitle tracks, reports its timeline and stops playback.
+   Its playback subscription goes through another server instance than its playback session, and the
+   gateway access log proves it. The subscription delivers the audio switch. The subtitle switch keeps the
+   stream session, activeStreams shows the reported position and state, and after the stop
+   `playbackSession(id:)` returns no session.
+6. In the same failure, the job attempts that the worker runs for the other server instances continue.
+7. A file changes three times. The library shows the chapter of the last version.
 
 The players retry a connection error or an empty HTTP 503 every second for up to 60 seconds. Any other
 failure fails the suite. Each wait has a bound, and the suite repeats no scenario.
 
 The script prints the evidence directory. It holds `results.txt` with each scenario's result and run
-time, each viewer's requests, the gateway access log and every Pod's logs. The client's tokens stay in a
-separate directory that the script deletes, and the saved logs show each URL without its playback token.
+time, each viewer's requests, the gateway access log, the job attempts and every Pod's logs. The client's
+tokens stay in a separate directory that the script deletes, and the saved logs show each URL without its
+playback token.

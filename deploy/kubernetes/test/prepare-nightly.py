@@ -46,8 +46,12 @@ def fit_chart(resources):
 
     worker = container(resources, "streamarr-transcode-worker")
     set_env(worker, "CPU_REQUEST", WORKER_PROCESSORS)
+    # Several viewers and the old copy of a moved stream session encode at once.
+    set_env(worker, "TRANSCODE_WORKER_SLOTS", "3")
     # The order matters: JAVA_TOOL_OPTIONS reads CPU_REQUEST.
     worker["env"].sort(key=lambda entry: entry["name"] == "JAVA_TOOL_OPTIONS")
+
+    set_env(container(resources, "streamarr-library-watcher"), "LIBRARY_WATCHER_STABILIZATION_PERIOD", "5")
     return resources
 
 

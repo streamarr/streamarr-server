@@ -1,8 +1,13 @@
 """Check the nightly suite's readings of access logs, players' requests, playlists and NATS replies."""
 
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
+import queue
 import socket
+import tempfile
 import threading
+import time
 import unittest
 
 import nightly_suite
@@ -48,6 +53,70 @@ class AccessLogTests(unittest.TestCase):
             with self.subTest(lines=lines), self.assertRaisesRegex(Failure, "lacks"):
                 nightly_suite.same_upstream(nightly_suite.access_log_entries(lines), PS)
 
+    def test_holder_is_the_address_of_the_latest_successful_stream_request(self):
+        lines = [entry(stream(), upstream="10.0.0.2:8080"), entry(stream(), upstream="10.0.0.3:8080"),
+                 entry(stream(), upstream="10.0.0.4:8080", code=503), entry(f"/graphql?ps={PS}", "10.0.0.5:8080")]
+
+        self.assertEqual(nightly_suite.holder(nightly_suite.access_log_entries(lines), PS), "10.0.0.3")
+
+    def test_holder_fails_without_a_successful_stream_request(self):
+        lines = [entry(stream(), code=503), entry(stream(ps="another"))]
+
+        with self.assertRaisesRegex(Failure, "No stream request"):
+            nightly_suite.holder(nightly_suite.access_log_entries(lines), PS)
+
+
+class RouteTests(unittest.TestCase):
+    def test_routes_read_the_latest_route_probe_of_each_key(self):
+        lines = [entry(f"/api/auth/status?ps={PS}", "10.0.0.2:8080"), entry(stream(), "10.0.0.5:8080"),
+                 entry("/api/auth/status?ps=other", "10.0.0.3:8080"), entry(f"/api/auth/status?ps={PS}", "10.0.0.4:8080")]
+
+        found = nightly_suite.routes(nightly_suite.access_log_entries(lines), [PS, "other"])
+
+        self.assertEqual(found, {PS: "10.0.0.4", "other": "10.0.0.3"})
+
+    def test_routes_fail_while_a_key_lacks_its_route_probe(self):
+        lines = [entry(f"/api/auth/status?ps={PS}"), entry("/graphql?ps=other")]
+
+        with self.assertRaisesRegex(Failure, "no route probe with ps=other"):
+            nightly_suite.routes(nightly_suite.access_log_entries(lines), [PS, "other"])
+
+    def test_keys_per_server_chooses_one_key_for_each_server_instance(self):
+        found = {"a": "10.0.0.2", "b": "10.0.0.2", "c": "10.0.0.3", "d": "10.0.0.4", "e": "10.0.0.3"}
+
+        self.assertEqual(nightly_suite.keys_per_server(found, 3), ["a", "c", "d"])
+
+    def test_keys_per_server_fails_when_the_keys_reach_too_few_server_instances(self):
+        with self.assertRaisesRegex(Failure, "reached 2 server instances, not 3"):
+            nightly_suite.keys_per_server({"a": "10.0.0.2", "b": "10.0.0.3"}, 3)
+
+
+    def test_key_apart_chooses_a_key_on_another_server_instance(self):
+        found = {PS: "10.0.0.2", "same": "10.0.0.2", "apart": "10.0.0.3"}
+
+        self.assertEqual(nightly_suite.key_apart(found, PS), "apart")
+
+    def test_the_subscription_reached_another_server_instance_than_the_playback_session(self):
+        lines = [entry(f"/graphql?ps={PS}", "10.0.0.4:8080"), entry("/api/auth/status?ps=apart", "10.0.0.3:8080"),
+                 entry(f"/graphql?ps={PS}", "10.0.0.2:8080"), entry("/graphql?ps=apart", "10.0.0.3:8080", 101)]
+
+        subscribed = nightly_suite.subscription_apart(nightly_suite.access_log_entries(lines), "apart", PS)
+
+        self.assertEqual(subscribed, "10.0.0.3")
+
+    def test_the_subscription_fails_on_the_playback_sessions_server_instance_or_before_it_is_logged(self):
+        logs = {"one server instance": [entry("/api/auth/status?ps=apart", "10.0.0.2:8080"),
+                                        entry(f"/graphql?ps={PS}", "10.0.0.2:8080"),
+                                        entry("/graphql?ps=apart", "10.0.0.2:8080", 101)],
+                "not logged yet": [entry("/api/auth/status?ps=apart", "10.0.0.3:8080"),
+                                   entry(f"/graphql?ps={PS}", "10.0.0.2:8080")]}
+        for case, lines in logs.items():
+            with self.subTest(case), self.assertRaises(Failure):
+                nightly_suite.subscription_apart(nightly_suite.access_log_entries(lines), "apart", PS)
+        with self.assertRaisesRegex(Failure, "no WebSocket"):
+            nightly_suite.upgraded(nightly_suite.access_log_entries(logs["not logged yet"]), "apart")
+
+
 class PlayerTests(unittest.TestCase):
     def test_only_connection_errors_and_empty_503s_are_allowed(self):
         self.assertEqual(nightly_suite.classify(Response(200, b"segment")), "ok")
@@ -58,7 +127,7 @@ class PlayerTests(unittest.TestCase):
     def test_an_empty_200_is_no_playback(self):
         self.assertEqual(nightly_suite.classify(Response(200, b"")), "unexpected")
 
-    def test_reads_the_variant_default_audio_rendition_and_segments_of_the_playlists(self):
+    def test_reads_the_variant_audio_renditions_and_segments_of_the_playlists(self):
         multivariant = "\n".join([
             "#EXTM3U",
             '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="French",DEFAULT=NO,URI="audio/2/stream.m3u8"',
@@ -68,8 +137,92 @@ class PlayerTests(unittest.TestCase):
                               "#EXTINF:6.0,", "segment1.m4s", "#EXT-X-ENDLIST"])
 
         self.assertEqual(nightly_suite.multivariant_entries(multivariant),
-                         {"video": "360p/stream.m3u8", "audio": "audio/1/stream.m3u8"})
+                         {"video": "360p/stream.m3u8", "audio": "audio/1/stream.m3u8",
+                          "audioNames": ["English", "French"]})
         self.assertEqual(nightly_suite.media_playlist_uris(playlist), ("init.mp4", ["segment0.m4s", "segment1.m4s"]))
+
+    def test_check_passes_when_initialization_segments_match_and_failures_are_allowed(self):
+        with SegmentServer({"/video-init": b"video", "/audio-init": b"audio"}) as server, \
+                tempfile.TemporaryDirectory() as folder:
+            viewer = played_viewer(folder, server.url, outcomes=["ok", "connection error", "empty 503", "ok"])
+
+            counts = viewer.check()
+
+        self.assertEqual(counts, {"ok": 4, "connection error": 1, "empty 503": 1})
+
+    def test_check_fails_when_an_initialization_segment_differs_by_one_byte(self):
+        with SegmentServer({"/video-init": b"videO", "/audio-init": b"audio"}) as server, \
+                tempfile.TemporaryDirectory() as folder:
+            viewer = played_viewer(folder, server.url, outcomes=["ok"])
+
+            with self.assertRaisesRegex(Failure, "video initialization segment differs"):
+                viewer.check()
+
+    def test_check_fails_on_another_failure_or_a_failed_player(self):
+        with SegmentServer({"/video-init": b"video", "/audio-init": b"audio"}) as server, \
+                tempfile.TemporaryDirectory() as folder:
+            viewer = played_viewer(folder, server.url, outcomes=["ok", "unexpected"])
+            with self.assertRaisesRegex(Failure, "answered 500"):
+                viewer.check()
+
+            (Path(folder) / "failure.txt").write_text("segment 3 failed for longer than 60 s")
+            with self.assertRaisesRegex(Failure, "player of .* failed"):
+                viewer.check()
+
+
+class EncodeTests(unittest.TestCase):
+    def test_two_workers_for_one_viewer_and_none_for_another_are_not_one_encode_each(self):
+        streams = {"rolling-1": {"workers": ["worker-a", "worker-b"]}, "rolling-2": {"workers": []},
+                   "rolling-3": None, "rolling-4": {"workers": ["worker-a"]}}
+
+        problems = nightly_suite.viewers_without_one_worker(streams)
+
+        self.assertEqual(problems, {"rolling-1": ["worker-a", "worker-b"], "rolling-2": [], "rolling-3": []})
+
+
+class ControlTests(unittest.TestCase):
+    def test_reads_the_current_stream_session_of_a_ready_format_attempt(self):
+        sessions = [{"currentFormatAttempt": {"streamSession": {"id": "stream-1"}}}, {}, {"currentFormatAttempt": {}}]
+
+        current = [nightly_suite.current_stream_session(session) for session in sessions]
+
+        self.assertEqual(current, ["stream-1", None, None])
+
+    def test_the_active_stream_shows_the_timeline_only_at_the_reported_position_and_state(self):
+        stream = {"positionSeconds": 60, "state": "PAUSED"}
+        readings = [(stream, 60, "PAUSED"), (stream, 66, "PAUSED"), (stream, 60, "PLAYING"), (None, 60, "PAUSED")]
+
+        shown = [nightly_suite.shows_timeline(*reading) for reading in readings]
+
+        self.assertEqual(shown, [True, False, False, False])
+
+
+class FailurePlacementTests(unittest.TestCase):
+    def test_chooses_nothing_until_one_worker_encodes_for_two_server_instances(self):
+        placements = [["a", "10.0.0.2", "worker-1", "attempt-a"], ["b", "10.0.0.2", "worker-1", "attempt-b"],
+                      ["c", "10.0.0.3", "worker-2", "attempt-c"]]
+
+        self.assertIsNone(nightly_suite.choose_failure(placements))
+
+    def test_fails_one_server_instance_of_a_worker_that_encodes_for_two(self):
+        placements = [["a", "10.0.0.2", "worker-1", "attempt-a"], ["b", "10.0.0.3", "worker-2", "attempt-b"],
+                      ["c", "10.0.0.2", "worker-2", "attempt-c"]]
+
+        self.assertEqual(nightly_suite.choose_failure(placements),
+                         {"holder": "10.0.0.3", "moved": ["b"], "others": [("a", "attempt-a"), ("c", "attempt-c")]})
+
+    def test_rejects_a_viewer_without_exactly_one_new_job_attempt(self):
+        for line in ("a 10.0.0.2", "a 10.0.0.2 worker-1 attempt-a worker-2 attempt-b"):
+            with self.subTest(line=line), self.assertRaisesRegex(Failure, "one new job attempt"):
+                nightly_suite.read_placements([line])
+
+
+class LibraryTests(unittest.TestCase):
+    def test_first_chapter_of_the_first_media_file(self):
+        self.assertEqual(nightly_suite.first_chapter([{"chapters": [{"title": "Version 3"}]}]), "Version 3")
+        self.assertIsNone(nightly_suite.first_chapter([{"chapters": []}]))
+        self.assertIsNone(nightly_suite.first_chapter(None))
+
 
 class NatsSessionTests(unittest.TestCase):
     def test_reports_a_session_when_nats_answers_the_first_command(self):
@@ -85,6 +238,56 @@ class NatsSessionTests(unittest.TestCase):
 
         with self.assertRaisesRegex(Failure, "did not reach NATS"):
             nightly_suite.check_nats_session({"greeted": False, "session": False}, "denied")
+
+
+def played_viewer(folder, url, outcomes):
+    viewer = nightly_suite.Viewer(folder)
+    nightly_suite.write_json(viewer.folder / "viewer.json", {
+        "video": {"initialization": f"{url}/video-init"}, "audio": {"initialization": f"{url}/audio-init"}})
+    (viewer.folder / "video-initialization.mp4").write_bytes(b"video")
+    (viewer.folder / "audio-initialization.mp4").write_bytes(b"audio")
+    for number, outcome in enumerate(outcomes):
+        viewer.log(f"video segment {number}", outcome, 500 if outcome == "unexpected" else 200)
+    return viewer
+
+
+class SubscriptionTests(unittest.TestCase):
+    def test_a_change_after_a_quiet_interval_arrives(self):
+        change = {"audioSelection": {"renditionName": "fra"}}
+        with FakeWebSocketServer() as server, nightly_suite.WebSocket(server.url, "token") as subscription:
+            quiet = subscription.changes(time.monotonic() + 0.3)
+            server.send({"id": "1", "type": "next", "payload": {"data": {"playbackSessionChanged": change}}})
+
+            self.assertEqual((quiet, subscription.changes(time.monotonic() + 1)), ([], [change]))
+
+    def test_the_handshake_carries_the_routing_key(self):
+        with FakeWebSocketServer() as server, nightly_suite.WebSocket(f"{server.url}?ps={PS}", "token"):
+            self.assertEqual(server.request_line, f"GET /graphql?ps={PS} HTTP/1.1\r\n".encode())
+
+
+class SegmentServer:
+    def __init__(self, segments):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = segments[self.path]
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def __enter__(self):
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_):
+        self.server.shutdown()
+        self.server.server_close()
 
 
 class FakeNats:
@@ -106,6 +309,47 @@ class FakeNats:
             connection.makefile("rb").readline()
             if self.answer:
                 connection.sendall(b"PONG\r\n")
+
+
+class FakeWebSocketServer:
+    """Accepts one graphql-transport-ws client, acknowledges it, then sends each given message as a text frame."""
+
+    def __init__(self):
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.url = f"http://127.0.0.1:{self.listener.getsockname()[1]}/graphql"
+        self.messages = queue.Queue()
+        self.request_line = None
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.messages.put(None)
+        self.thread.join(5)
+        self.listener.close()
+
+    def send(self, message):
+        self.messages.put(message)
+
+    def serve(self):
+        connection, _ = self.listener.accept()
+        with connection, connection.makefile("rb") as requests:
+            self.request_line = requests.readline()
+            while requests.readline() not in (b"\r\n", b""):
+                pass
+            connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+            length = requests.read(2)[1] & 0x7F
+            requests.read(4 + length)
+            connection.sendall(text_frame({"type": "connection_ack"}))
+            while (message := self.messages.get()) is not None:
+                connection.sendall(text_frame(message))
+
+
+def text_frame(message):
+    payload = json.dumps(message).encode()
+    return bytes([0x81, len(payload)]) + payload
 
 
 if __name__ == "__main__":

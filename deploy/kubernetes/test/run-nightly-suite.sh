@@ -78,19 +78,91 @@ passed() {
 start_viewer() {
   local viewer="$client/viewers/$1"
   mkdir -p "$viewer"
-  nightly start-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$viewer" > "$viewer/ps"
+  nightly start-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$viewer" "${@:2}" > "$viewer/ps"
   nightly play --viewer "$viewer" > "$viewer/player.log" 2>&1 &
+  echo "$!" > "$viewer/player.pid"
   nightly wait-played --viewer "$viewer" --segments 2
 }
 
-stop_viewer() {
+# Stops the viewer's player and requires that it exits without a failure.
+stop_player() {
   touch "$client/viewers/$1/stop"
+  if ! wait "$(cat "$client/viewers/$1/player.pid")"; then
+    echo "FAILED: the player of $1 failed. See its player.log."
+    return 1
+  fi
+}
+
+# Stops the viewer's player, then ends the playback session.
+stop_viewer() {
+  stop_player "$1" || return
   nightly stop-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$client/viewers/$1"
+}
+
+check_viewer() {
+  local counts
+  nightly wait-played --viewer "$client/viewers/$1" --segments 3
+  counts=$(nightly check-viewer --viewer "$client/viewers/$1")
+  echo "$1 requests: $counts"
+}
+
+# Prints the address of the server instance that served the viewer's latest stream request.
+holder() {
+  gateway_log > "$client/gateway.log" || return
+  nightly holder --log "$client/gateway.log" --ps "$(cat "$client/viewers/$1/ps")"
+}
+
+# Saves the gateway access log once the given nightly command reads it without a failure.
+read_gateway_log() {
+  local deadline=$((SECONDS + 60))
+  until gateway_log > "$client/gateway.log" &&
+    nightly "$@" --log "$client/gateway.log" 2> "$client/gateway-log-read.txt"; do
+    if ((SECONDS > deadline)); then
+      echo "FAILED: the gateway access log lacks what nightly $1 reads after 60 s:" >&2
+      cat "$client/gateway-log-read.txt" >&2
+      return 1
+    fi
+    sleep 2
+  done
 }
 
 server_pod_at() {
   kubectl -n streamarr get pods -l app.kubernetes.io/name=streamarr-server \
     -o jsonpath='{range .items[*]}{.status.podIP} {.metadata.name}{"\n"}{end}' | awk -v ip="$1" '$1 == ip { print $2 }'
+}
+
+# Prints one line per FFmpeg process on the workers: the worker pod and the job attempt it runs.
+job_attempts() {
+  local pods pod
+  pods=$(kubectl -n streamarr get pods -l app.kubernetes.io/name=streamarr-transcode-worker -o name) || return
+  for pod in $pods; do
+    kubectl -n streamarr exec "$pod" -c worker -- sh -c 'for process in /proc/[0-9]*; do
+        case "$(tr "\0" " " < "$process/cmdline" 2> /dev/null)" in ffmpeg*)
+          tr "\0" "\n" < "$process/environ" | sed -n "s/^STREAMARR_JOB_ATTEMPT_ID=//p" ;;
+        esac
+      done' | sed "s|^|${pod#pod/} |" || return
+  done
+}
+
+# Waits until the workers run one FFmpeg process per viewer and each viewer's stream shows one running worker.
+wait_for_one_encode_per_viewer() {
+  local deadline=$((SECONDS + 180))
+  until one_encode_per_viewer "$@"; do
+    if ((SECONDS > deadline)); then
+      echo "FAILED: after 180 s, the viewers $* have these encodes and running workers:"
+      cat "$runtime/job-attempts.txt" "$runtime/active-streams.txt"
+      return 1
+    fi
+    sleep 5
+  done
+  echo "Each of the viewers $* has one encode:" && cat "$runtime/job-attempts.txt" "$runtime/active-streams.txt"
+}
+
+one_encode_per_viewer() {
+  local processes
+  processes=$(job_attempts | tee "$runtime/job-attempts.txt" | wc -l) || return
+  nightly one-worker-each --gateway "$gateway" --state "$client/state.json" --folder "$client/viewers" "$@" \
+    > "$runtime/active-streams.txt" 2>&1 && ((processes == $#))
 }
 
 nats_client() {
@@ -198,6 +270,116 @@ scenario_worker_has_no_nats_session() {
   passed "scenario 4: the worker ServiceAccount's client got no NATS session"
 }
 
+scenario_rolling_update() {
+  step "Scenario 2: playback continues through a rolling update with the same server image"
+  local replaced viewer
+  start_viewer rolling-1
+  start_viewer rolling-2
+  job_attempts > "$runtime/job-attempts-before-update.txt"
+  replaced=$(kubectl -n streamarr get pods -l app.kubernetes.io/name=streamarr-server -o name)
+  kubectl -n streamarr rollout restart deployment/streamarr-server > /dev/null
+  kubectl -n streamarr rollout status deployment/streamarr-server --timeout=900s
+  # shellcheck disable=SC2086 # One pod name per word.
+  kubectl -n streamarr wait --for=delete $replaced --timeout=180s
+  for viewer in rolling-1 rolling-2; do
+    check_viewer "$viewer"
+  done
+  wait_for_one_encode_per_viewer rolling-1 rolling-2
+  if grep -qxF -f "$runtime/job-attempts-before-update.txt" "$runtime/job-attempts.txt"; then
+    echo "FAILED: a job attempt from before the update still runs" && return 1
+  fi
+  for viewer in rolling-1 rolling-2; do
+    stop_viewer "$viewer"
+  done
+  passed "scenario 2: playback continued and each viewer has one encode"
+}
+
+scenario_server_instance_fails() {
+  step "Scenarios 3 and 6: a server pod is deleted with no grace period while a worker encodes for it and another"
+  place_viewers_for_failure
+  local failed viewer attempt current
+  failed=$(cat "$runtime/failure/holder")
+  echo "Deleting $(server_pod_at "$failed") at $failed"
+  kubectl -n streamarr delete pod "$(server_pod_at "$failed")" --grace-period=0 --force > /dev/null 2>&1
+  while read -r viewer <&3; do
+    check_viewer "$viewer"
+    current=$(holder "$viewer")
+    if [[ -z $current || $current == "$failed" ]]; then
+      echo "FAILED: $viewer plays from '$current', not from another server instance than $failed" && return 1
+    fi
+  done 3< "$runtime/failure/moved"
+  passed "scenario 3: another server instance started each moved stream session again"
+  job_attempts > "$runtime/job-attempts.txt"
+  while read -r viewer attempt <&3; do
+    check_viewer "$viewer"
+    if ! grep -q " $attempt\$" "$runtime/job-attempts.txt"; then
+      echo "FAILED: $viewer's job attempt $attempt ended" && return 1
+    fi
+    stop_viewer "$viewer"
+  done 3< "$runtime/failure/others"
+  passed "scenario 6: the job attempts for the other server instances continued"
+}
+
+# Starts a viewer on each of the 3 server instances. With 2 workers, one worker encodes for two of them.
+place_viewers_for_failure() {
+  local count=0 key before after address
+  mkdir -p "$runtime/failure"
+  : > "$runtime/failure/placements"
+  nightly probe-routes --gateway "$gateway" --count 30 > "$client/keys"
+  read_gateway_log routes --keys "$client/keys" > "$client/routes"
+  nightly keys-per-server --routes "$client/routes" --servers 3 > "$client/failure-keys"
+  while read -r key <&3; do
+    count=$((count + 1))
+    before=$(job_attempts)
+    start_viewer "failure-$count" --ps "$key"
+    address=$(holder "failure-$count")
+    after=$(job_attempts)
+    echo "failure-$count $address $(grep -vxF -- "$before" <<< "$after" || true)" | tee -a "$runtime/failure/placements"
+  done 3< "$client/failure-keys"
+  nightly choose-failure --placements "$runtime/failure/placements" --folder "$runtime/failure"
+  if [[ ! -f "$runtime/failure/holder" ]]; then
+    echo "FAILED: no worker encoded for two server instances" && return 1
+  fi
+}
+
+scenario_controls_after_move() {
+  step "Scenario 5: the controls of a playback session that moved work"
+  local viewer ps key subscribed
+  viewer=$(head -n 1 "$runtime/failure/moved")
+  ps=$(cat "$client/viewers/$viewer/ps")
+  # A replacement Pod joins the ring hash once it's ready, and can take keys from the other Pods.
+  kubectl -n streamarr rollout status deployment/streamarr-server --timeout=600s
+  nightly probe-routes --gateway "$gateway" --count 30 --key "$ps" > "$client/keys"
+  read_gateway_log routes --keys "$client/keys" > "$client/routes"
+  key=$(nightly key-apart --routes "$client/routes" --from "$ps")
+  # A stream request starts the stream session again on the server instance that the ps now reaches.
+  nightly wait-played --viewer "$client/viewers/$viewer" --segments 1
+  stop_player "$viewer"
+  nightly control-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$client/viewers/$viewer" \
+    --subscription-ps "$key"
+  read_gateway_log upgraded --ps "$key"
+  subscribed=$(nightly subscription-apart --log "$client/gateway.log" --subscription-ps "$key" --ps "$ps")
+  passed "scenario 5: the track switches and timeline reports worked, the subscription on" \
+    "$(server_pod_at "$subscribed") got the audio switch, and playback stopped"
+}
+
+write_changing_film() {
+  docker exec "$node" sh -c "cat /var/local/streamarr/media/staging/changing-$1.mkv \
+    > '/var/local/streamarr/media/movies/Changing Film (2024)/Changing Film (2024).mkv'"
+}
+
+scenario_file_changes() {
+  step "Scenario 7: the library shows the final state of a file that changed several times"
+  write_changing_film 1
+  nightly wait-chapter --gateway "$gateway" --state "$client/state.json" --title "Changing Film" --chapter "Version 1"
+  write_changing_film 2
+  # Past the watcher's stabilization period, so the watcher reports each change.
+  sleep 6
+  write_changing_film 3
+  nightly wait-chapter --gateway "$gateway" --state "$client/state.json" --title "Changing Film" --chapter "Version 3"
+  passed "scenario 7: the library shows the file's final version"
+}
+
 cd "$repository"
 started=$SECONDS
 create_cluster
@@ -207,4 +389,8 @@ nightly bootstrap --gateway "$gateway" --state "$client/state.json"
 passed "setup: the cluster, the chart and the library are ready"
 scenario_one_instance_per_playback_session
 scenario_worker_has_no_nats_session
+scenario_rolling_update
+scenario_server_instance_fails
+scenario_controls_after_move
+scenario_file_changes
 echo "GREEN: the nightly Kubernetes suite passed in $SECONDS s"
