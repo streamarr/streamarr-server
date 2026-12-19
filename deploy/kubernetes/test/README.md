@@ -109,7 +109,8 @@ The suite checks these scenarios one after another on one cluster:
    server instance.
 4. A meshed client with the server ServiceAccount gets a NATS session. A client with the worker
    ServiceAccount gets the NATS greeting but no answer to its first command.
-5. The viewer that moved switches audio and subtitle tracks, reports its timeline and stops playback.
+5. Once the Deployment is ready again, the viewer that moved plays one more segment and stops its player.
+   It then switches audio and subtitle tracks, reports its timeline and stops playback.
    Its playback subscription goes through another server instance than its playback session, and the
    gateway access log proves it. The subscription delivers the audio switch. The subtitle switch keeps the
    stream session, activeStreams shows the reported position and state, and after the stop

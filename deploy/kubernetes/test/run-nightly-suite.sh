@@ -345,9 +345,6 @@ place_viewers_for_failure() {
 scenario_controls_after_move() {
   step "Scenario 5: the controls of a playback session that moved work"
   local viewer ps key subscribed
-  while read -r viewer; do
-    touch "$client/viewers/$viewer/stop"
-  done < "$runtime/failure/moved"
   viewer=$(head -n 1 "$runtime/failure/moved")
   ps=$(cat "$client/viewers/$viewer/ps")
   # A replacement Pod joins the ring hash once it's ready, and can take keys from the other Pods.
@@ -355,6 +352,9 @@ scenario_controls_after_move() {
   nightly probe-routes --gateway "$gateway" --count 30 --key "$ps" > "$client/keys"
   read_gateway_log routes --keys "$client/keys" > "$client/routes"
   key=$(nightly key-apart --routes "$client/routes" --from "$ps")
+  # A stream request starts the stream session again on the server instance that the ps now reaches.
+  nightly wait-played --viewer "$client/viewers/$viewer" --segments 1
+  stop_player "$viewer"
   nightly control-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$client/viewers/$viewer" \
     --subscription-ps "$key"
   read_gateway_log upgraded --ps "$key"
