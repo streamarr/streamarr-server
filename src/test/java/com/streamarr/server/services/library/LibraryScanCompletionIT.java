@@ -31,6 +31,7 @@ import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.services.streaming.FfprobeService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.LibraryOperationDriver;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -38,6 +39,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -148,14 +150,17 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
             .eventPublisher(holdingAfterCommit(held, release))
             .build(),
         new AbstractSchedulerListener() {});
-    var fullReadsBefore = fullProbeReads();
 
     try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
-      await().atMost(Duration.ofSeconds(10)).until(() -> fullProbeReads() > fullReadsBefore);
+      await().atMost(Duration.ofSeconds(10)).until(() -> probesWaiting() == 1);
+      var eventReadsBefore = probeReads("event");
+      var fullReadsBefore = probeReads("full");
       probing.complete(null);
       assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
 
       scan.await(HELD_COMPLETION_BOUND);
+      assertThat(probeReads("event")).isGreaterThan(eventReadsBefore);
+      assertThat(probeReads("full")).isEqualTo(fullReadsBefore);
     } finally {
       probing.complete(null);
       release.countDown();
@@ -356,14 +361,20 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
     }
   }
 
-  // Polled because a scan's wait for probes gives a test no hook before its first read.
-  private double fullProbeReads() {
-    return meterRegistry
-        .get("streamarr.library.operations.result_reads")
-        .tag("waiter", "probes")
-        .tag("cause", "full")
-        .counter()
-        .count();
+  // Polled because a scan's wait for probes gives a test no hook once it finds a probe pending.
+  private double probesWaiting() {
+    return meterRegistry.get("streamarr.probes.waiting").gauge().value();
+  }
+
+  private double probeReads(String cause) {
+    return Optional.ofNullable(
+            meterRegistry
+                .find("streamarr.library.operations.result_reads")
+                .tag("waiter", "probes")
+                .tag("cause", cause)
+                .counter())
+        .map(Counter::count)
+        .orElse(0.0);
   }
 
   private void scan(Library scanned) throws Exception {
