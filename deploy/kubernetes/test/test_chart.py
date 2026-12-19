@@ -159,6 +159,19 @@ def gibibytes(quantity):
     return int(match.group(1))
 
 
+def pool_size_variable():
+    setting = application_settings()["spring"]["datasource"]["hikari"]["maximum-pool-size"]
+    match = re.fullmatch(r"\$\{(\w+):(\d+)\}", setting)
+    if not match:
+        raise AssertionError(f"Unexpected maximum-pool-size {setting}")
+    return match.group(1), match.group(2)
+
+
+def postgresql_settings(container):
+    arguments = container.get("args", [])
+    return dict(setting.split("=", 1) for flag, setting in zip(arguments, arguments[1:]) if flag == "-c")
+
+
 def seconds(duration):
     match = re.fullmatch(r"(\d+)s", duration)
     if not match:
@@ -222,7 +235,7 @@ class RoutingTests(unittest.TestCase):
 
 class ServerTests(unittest.TestCase):
     def test_server_rolls_out_the_replica_count_from_values(self):
-        for settings, replicas in (((), 2), (("--set", "server.replicas=3"), 3)):
+        for settings, replicas in (((), 2), (("--set", "server.replicas=3", "--set", "postgresql.maxConnections=128"), 3)):
             with self.subTest(replicas=replicas):
                 spec = render(*settings).get("Deployment", SERVER)["spec"]
 
@@ -347,6 +360,39 @@ class ServerTests(unittest.TestCase):
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("postgresql.url", result.stderr)
+
+
+class ConnectionBudgetTests(unittest.TestCase):
+    def test_server_pool_size_from_values_reaches_the_variable_that_the_server_reads(self):
+        variable, server_default = pool_size_variable()
+        for settings, size in (((), server_default), (("--set", "server.connectionPoolSize=20"), "20")):
+            with self.subTest(size=size):
+                values = render(*settings).values(SERVER)
+
+                self.assertEqual(values.get(variable), size)
+
+    def test_default_chart_renders_against_the_postgresql_default_connection_limit(self):
+        result = template()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(yaml.safe_load((CHART / "values.yaml").read_text())["postgresql"].get("maxConnections"), 100)
+
+    def test_chart_refuses_to_render_when_server_pods_and_a_surge_pod_need_more_connections_than_postgresql_allows(self):
+        result = template("--set", "server.replicas=3")
+
+        self.assertNotEqual(result.returncode, 0)
+        for detail in ("128", "server.replicas", "server.connectionPoolSize", "postgresql.maxConnections"):
+            self.assertIn(detail, result.stderr)
+
+    def test_connection_budget_counts_a_surge_pod_and_keeps_eight_connections_for_superusers_and_administration(self):
+        # (4 server pods + 1 surge pod) × 10 + 8 = 58
+        pods = ("--set", "server.replicas=4", "--set", "server.connectionPoolSize=10")
+
+        fits = template(*pods, "--set", "postgresql.maxConnections=58")
+        exceeds = template(*pods, "--set", "postgresql.maxConnections=57")
+
+        self.assertEqual(fits.returncode, 0, fits.stderr)
+        self.assertNotEqual(exceeds.returncode, 0, "57 connections are one too few")
 
 
 class WorkerSessionTests(unittest.TestCase):
@@ -651,6 +697,16 @@ class NightlyValuesTests(unittest.TestCase):
         self.assertEqual(claim["spec"]["accessModes"], volume["spec"]["accessModes"])
         self.assertLessEqual(gibibytes(claim["spec"]["resources"]["requests"]["storage"]),
                              gibibytes(volume["spec"]["capacity"]["storage"]))
+
+    def test_nightly_values_fit_the_connection_limit_that_the_nightly_postgresql_allows(self):
+        values = yaml.safe_load((NIGHTLY / "nightly-values.yaml").read_text())
+
+        result = template("--values", str(NIGHTLY / "nightly-values.yaml"))
+        postgresql = nightly_fixtures().pod("postgresql")["containers"][0]
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(postgresql_settings(postgresql).get("max_connections"),
+                         str(values["postgresql"].get("maxConnections")))
 
 
 class GpuGuideTests(unittest.TestCase):

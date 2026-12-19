@@ -478,11 +478,17 @@ These values configure the chart:
 |`postgresql.credentialsSecretName`
 |The Secret that holds the database user name and password. Default: `streamarr-postgresql`.
 
+|`postgresql.maxConnections`
+|The `max_connections` that the database allows. The chart checks the server instances' connections against it but does not change the database. Default: `100`, PostgreSQL's default.
+
 |`tokenSigningKey.secretName`
 |The Secret that holds the token signing key. Default: `streamarr-token-signing-key`.
 
 |`server.image`, `server.replicas`
 |The server image and the number of server instances. The image defaults to this release, and two instances run.
+
+|`server.connectionPoolSize`
+|The database connections in each server instance's pool, passed to the server as `HIKARI_MAXIMUM_POOL_SIZE`. Default: `30`.
 
 |`worker.image`, `worker.replicas`
 |The worker image and the number of workers. The image defaults to the `worker-image.env` pin, and two workers run.
@@ -546,6 +552,15 @@ The pod's grace period covers that wait and the server's own stop time.
 The Istio proxy runs as a native sidecar, so the proxy starts before the server and stops after it.
 A `PodDisruptionBudget` lets a node drain evict only one server pod at a time.
 The budget does not limit rolling updates or node failures.
+
+Each server instance keeps its whole connection pool open, even when idle: `server.connectionPoolSize` connections, 30 by default.
+During a rolling update, the new pod runs beside the `server.replicas` pods.
+The chart therefore refuses to render when `(server.replicas + 1) × server.connectionPoolSize + 8` exceeds `postgresql.maxConnections`.
+The 8 cover the 3 connections that PostgreSQL reserves for superusers and 5 for administration and monitoring.
+PostgreSQL's default of 100 fits the default two server instances, which need (2 + 1) × 30 + 8 = 98.
+Three server instances need 128: raise `max_connections` in PostgreSQL and set `postgresql.maxConnections` to match, or lower `server.connectionPoolSize` to 23.
+Kubernetes starts the next new pod while a replaced pod still stops, so for up to 20 s one more pod holds connections than the rule counts.
+Until the replaced pod has closed its pool, the new pod's pool may not fill.
 
 Each worker requests two CPUs and sets no CPU limit, so it can use idle cores on its node.
 Keep the request at two CPUs or more. At one CPU, the JVM runs virtual threads on a single carrier thread.
