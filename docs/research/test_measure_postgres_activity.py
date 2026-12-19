@@ -94,5 +94,44 @@ class OutputFolderTests(unittest.TestCase):
                 self.assertEqual(self.docker.calls(), [])
 
 
+class ComposeEnvironmentTests(unittest.TestCase):
+    """Compose environment"""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name).resolve()
+        self.docker = FakeDocker(self.folder)
+
+    def test_should_resolve_private_volumes_and_the_pinned_worker_when_the_shell_exports_settings(
+            self):
+        self.docker.run_script("--output", str(self.folder / "run"), "--movies", "1",
+                               STREAMARR_DATA_PATH="/example/existing",
+                               STREAMARR_WORKER_IMAGE="example/worker:local",
+                               STREAMARR_WORKER_SLOTS="4", COMPOSE_PROFILES="observability")
+
+        services = json.loads(self.docker.config.read_text())["services"]
+        binds = {volume["source"] for service in services.values()
+                 for volume in service.get("volumes", []) if volume["type"] == "bind"}
+        self.assertEqual(binds, {str(self.folder / "run" / "media")})
+        self.assertEqual(services["transcode-worker"]["image"], WORKER_PIN)
+        self.assertEqual(services["transcode-worker"]["environment"]["TRANSCODE_WORKER_SLOTS"],
+                         "1")
+        self.assertNotIn("otel-collector", services)
+
+    def test_should_remove_only_the_project_it_started_when_two_runs_fail(self):
+        for run in ("first", "second"):
+            self.docker.run_script("--output", str(self.folder / run), "--movies", "1")
+
+        calls = [call for call in self.docker.calls() if call[0] == "compose"]
+        started = []
+        for call in calls:
+            if subcommand_of(call) == "up":
+                started.append(project_of(call))
+            if subcommand_of(call) == "down":
+                self.assertEqual(project_of(call), started[-1] if started else None, call)
+        self.assertEqual(len(set(started)), 2, started)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -26,7 +26,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OVERRIDE = HERE / "postgres-activity.compose.yml"
 FIXTURE = ROOT / "src/test/resources/BigBuckBunny_320x180_10s.mp4"
-PROJECT = "streamarr-pg-activity"
 EMAIL = "measure@example.com"
 DATABASE = "streamarr"
 # The script reads PostgreSQL as this role, so the tables leave out its own statements.
@@ -118,11 +117,12 @@ def source(query):
 
 
 class Compose:
-    def __init__(self, environment):
+    def __init__(self, project, environment):
+        self.project = project
         self.environment = environment
 
     def run(self, *arguments, check=True):
-        command = ["docker", "compose", "--project-name", PROJECT, "--file", "docker-compose.yml",
+        command = ["docker", "compose", "--project-name", self.project, "--file", "docker-compose.yml",
                    "--file", str(OVERRIDE), "--env-file", "worker-image.env", *arguments]
         result = subprocess.run(command, cwd=ROOT, env=self.environment, capture_output=True,
                                 text=True)
@@ -264,6 +264,13 @@ def sign_in(client, password):
     client.bearer = client.post("/api/auth/select-profile", {"profileId": profile})["accessToken"]
 
 
+def image_of(compose, service):
+    """The image that a service runs: its name and its ID."""
+    container = compose.run("ps", "-q", service).strip()
+    return subprocess.run(["docker", "inspect", "--format", "{{.Config.Image}} {{.Image}}",
+                           container], capture_output=True, text=True).stdout.strip()
+
+
 def host_load():
     containers = subprocess.run(["docker", "ps", "-q"], capture_output=True, text=True).stdout
     return {"loadAverage": [round(load, 2) for load in os.getloadavg()],
@@ -373,7 +380,8 @@ def segment_or_none(client, url):
 def markdown(results):
     """Each group's calls, every statement outside Other and Transaction control, and the ten most
     frequent statements inside them."""
-    lines = [f"Server image: `{results['serverImage']}`", ""]
+    lines = [f"Server image: `{results['serverImage']}`. Worker image:"
+             f" `{results['workerImage']}`.", ""]
     for scenario in results["scenarios"]:
         window = scenario["windowSeconds"]
         statements = scenario["statements"]
@@ -412,7 +420,6 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "target/postgres-activity")
     parser.add_argument("--render", type=Path, metavar="RESULTS_JSON",
                         help="group and print the statements of an earlier run instead")
-    parser.add_argument("--keep", action="store_true", help="leave the deployment running")
     arguments = parser.parse_args()
     arguments.output = arguments.output.resolve()
     if arguments.render:
@@ -435,12 +442,17 @@ def main():
     threading.Thread(target=tmdb.serve_forever, daemon=True).start()
     ports = [os.environ.get("STREAMARR_MEASURE_PORT", "18080"),
              os.environ.get("STREAMARR_MEASURE_PORT_2", "18081")]
-    compose = Compose(dict(
-        os.environ, POSTGRES_USER=DATABASE, POSTGRES_PASSWORD="measure", POSTGRES_DB=DATABASE,
+    # The shell's own settings could point Compose at an installation's data or another worker.
+    environment = {key: value for key, value in os.environ.items()
+                   if not key.startswith(("STREAMARR_", "POSTGRES_", "TMDB_", "COMPOSE_"))}
+    if "STREAMARR_SERVER_IMAGE" in os.environ:
+        environment["STREAMARR_SERVER_IMAGE"] = os.environ["STREAMARR_SERVER_IMAGE"]
+    compose = Compose(f"streamarr-pg-activity-{uuid.uuid4().hex[:8]}", dict(
+        environment, POSTGRES_USER=DATABASE, POSTGRES_PASSWORD="measure", POSTGRES_DB=DATABASE,
         STREAMARR_MEDIA_PATH=str(media), STREAMARR_FAKE_TMDB_PORT=str(tmdb.server_port),
         STREAMARR_MEASURE_PORT=ports[0], STREAMARR_MEASURE_PORT_2=ports[1]))
     clients = [Client(port) for port in ports]
-    compose.run("down", "--volumes", "--remove-orphans")
+    print(f"Compose project: {compose.project}", flush=True)
     try:
         compose.run("up", "--detach")
         for client in clients:
@@ -453,11 +465,8 @@ def main():
         compose.sql("create extension pg_stat_statements;"
                     f" create role {READER} login superuser", role=DATABASE)
         password = set_up_server_admin(clients[0])
-        container = compose.run("ps", "-q", "streamarr-server").strip()
-        image = subprocess.run(["docker", "inspect", "--format", "{{.Config.Image}} {{.Image}}",
-                                container], capture_output=True, text=True).stdout.strip()
-
-        results = {"serverImage": image, "scenarios": []}
+        results = {"serverImage": image_of(compose, "streamarr-server"),
+                   "workerImage": image_of(compose, "transcode-worker"), "scenarios": []}
 
         def record(scenario):
             results["scenarios"].append(scenario)
@@ -481,8 +490,7 @@ def main():
     finally:
         (arguments.output / "compose.log").write_text(
             compose.run("logs", "--no-color", "--timestamps", check=False))
-        if not arguments.keep:
-            compose.run("down", "--volumes", "--remove-orphans", check=False)
+        compose.run("down", "--volumes", "--remove-orphans", check=False)
         tmdb.shutdown()
 
 
