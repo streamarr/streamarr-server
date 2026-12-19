@@ -392,6 +392,32 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     assertThat(answered.has("data")).as("%s", answered).isFalse();
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("operationsOnAPlaybackSession")
+  @DisplayName(
+      "Should refuse each operation on a playback session with PS_MISMATCH and keep the playback"
+          + " session when the operation and ps both spell its ID in uppercase")
+  void shouldRefuseEachOperationOnAPlaybackSessionWithPsMismatchWhenItAndPsSpellItsIdInUppercase(
+      String operation) {
+    var chosen = aPlaybackSessionIdWithLetters();
+    var streamSessionId = streamSessionIdOf(create(graphQlWithPs(chosen), chosen));
+    var uppercase = chosen.toUpperCase(Locale.ROOT);
+    var document = operation.formatted(uppercase, streamSessionId, mediaFile.getId(), CAPABILITIES);
+
+    var answered =
+        graphQlWithPs(uppercase).execute(authTestSupport.profileBearer(identity), document);
+
+    assertThat(firstErrorCode(answered)).as("%s", answered).isEqualTo("PS_MISMATCH");
+    assertThat(answered.has("data")).as("%s", answered).isFalse();
+    assertThat(playbackSessions.holds(UUID.fromString(chosen))).isTrue();
+  }
+
+  // Create refuses an ID in any spelling but the canonical one with InvalidIdError.
+  static Stream<Named<String>> operationsOnAPlaybackSession() {
+    return playbackOperations()
+        .filter(operation -> !operation.getName().equals("createPlaybackSession"));
+  }
+
   // Each document takes a playback session ID, a stream session ID, a media file ID and the
   // capabilities, in that order.
   static Stream<Named<String>> playbackOperations() {

@@ -79,7 +79,7 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
         executionContext.getNormalizedQueryTree().get().getTopLevelFields().stream()
             .map(this::playbackSessionNamedBy)
             .flatMap(Optional::stream)
-            .anyMatch(named -> !ps.equals(Optional.of(named)));
+            .anyMatch(named -> !ps.equals(Optional.of(named.toString())));
     if (misrouted) {
       return Optional.of(TransportRefusals.psMismatch());
     }
@@ -87,16 +87,19 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
     return Optional.empty();
   }
 
-  private Optional<String> playbackSessionNamedBy(ExecutableNormalizedField field) {
+  // Create refuses an ID in any spelling but the canonical one with InvalidIdError, before it
+  // starts anything, so only a canonical ID needs a matching ps.
+  private Optional<UUID> playbackSessionNamedBy(ExecutableNormalizedField field) {
     var arguments = field.getResolvedArguments();
     return switch (field.getName()) {
-      case "playbackSession" -> Optional.of(idArgument(arguments, "id"));
-      case "createPlaybackSession",
-          "reportPlaybackFormatFailure",
+      case "playbackSession" -> uuidOf(idArgument(arguments, "id"));
+      case "createPlaybackSession" ->
+          Ids.canonicalUuid(idArgument(inputArgument(arguments), "playbackSessionId"));
+      case "reportPlaybackFormatFailure",
           "switchPlaybackAudioTrack",
           "switchPlaybackSubtitleTrack",
           "destroyPlaybackSession" ->
-          Optional.of(idArgument(inputArgument(arguments), "playbackSessionId"));
+          uuidOf(idArgument(inputArgument(arguments), "playbackSessionId"));
       case "reportStreamSessionTimeline" ->
           playbackSessionOfStreamSession(idArgument(arguments, "sessionId"));
       default -> Optional.empty();
@@ -105,11 +108,10 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
 
   // A stream session that this server instance lacks, or that another Profile owns, keeps the
   // missing-session answer of the timeline report.
-  private Optional<String> playbackSessionOfStreamSession(String streamSessionId) {
+  private Optional<UUID> playbackSessionOfStreamSession(String streamSessionId) {
     return uuidOf(streamSessionId)
         .flatMap(id ->
-            sessionProgressService.playbackSessionOf(authorizationService.currentIdentity(), id))
-        .map(UUID::toString);
+            sessionProgressService.playbackSessionOf(authorizationService.currentIdentity(), id));
   }
 
   // Parses as execution does, so only an ID that execution refuses as malformed goes unchecked.
