@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
@@ -19,6 +20,7 @@ import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 
 @Slf4j
 @Builder
@@ -28,6 +30,7 @@ final class WorkerSessionEvents {
   @NonNull private final WorkerPlacement placement;
   @NonNull private final WorkerProbes probes;
   @NonNull private final SubtitleExtractionAttempts subtitles;
+  @NonNull private final ApplicationEventPublisher eventPublisher;
 
   StreamObserver<EstablishWorkerSessionRequest> open(
       UUID authenticatedWorkerId, StreamObserver<EstablishWorkerSessionResponse> responseObserver) {
@@ -85,6 +88,7 @@ final class WorkerSessionEvents {
       workerSessionId =
           connections.register(authenticatedWorkerId, request.getRegistration(), responseObserver);
       registered = true;
+      eventPublisher.publishEvent(new WorkerCapacityGrantedEvent());
     }
 
     // Each encoder list names at most one encoder per codec family: video_encoders the one that
@@ -163,6 +167,7 @@ final class WorkerSessionEvents {
 
     private void changeProbeCapacity(ProbeCapacityChanged changed) {
       if (probes.tryChangeProbeCapacity(authenticatedWorkerId, workerSessionId, changed)) {
+        eventPublisher.publishEvent(new WorkerCapacityGrantedEvent());
         return;
       }
 

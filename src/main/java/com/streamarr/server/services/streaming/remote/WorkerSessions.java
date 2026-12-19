@@ -127,6 +127,7 @@ public final class WorkerSessions
             .placement(placement)
             .probes(probes)
             .subtitles(subtitles)
+            .eventPublisher(eventPublisher)
             .build();
     routes =
         WorkerSessionGrpcService.Routes.builder()

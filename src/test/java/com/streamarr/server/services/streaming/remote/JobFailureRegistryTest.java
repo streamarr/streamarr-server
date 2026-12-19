@@ -16,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.transcode.v1.JobAttemptFailed;
@@ -55,6 +56,10 @@ class JobFailureRegistryTest {
               .meterRegistry(meters)
               .eventPublisher(event -> {
                 events.publishEvent(event);
+                if (event instanceof WorkerCapacityGrantedEvent) {
+                  return;
+                }
+
                 published.complete(null);
                 resume.orTimeout(10, TimeUnit.SECONDS).join();
               }));

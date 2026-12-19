@@ -7,6 +7,8 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
@@ -50,9 +52,32 @@ class WorkerProbeCapacityTest {
   private static final int PROBE_VERSION = 1;
 
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+  private final CapturingEventPublisher eventPublisher = new CapturingEventPublisher();
   private final InProcessListener listener =
-      InProcessListener.serving(InProcessListener.defaultSessions().meterRegistry(meterRegistry));
+      InProcessListener.serving(
+          InProcessListener.defaultSessions()
+              .meterRegistry(meterRegistry)
+              .eventPublisher(eventPublisher));
   private final WorkerSessions sessions = listener.sessions();
+
+  @Test
+  @DisplayName("Should report granted worker capacity when a worker registers")
+  void shouldReportGrantedWorkerCapacityWhenAWorkerRegisters() {
+    registerSession(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
+
+    assertThat(eventPublisher.getEventsOfType(WorkerCapacityGrantedEvent.class)).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("Should report granted worker capacity when the worker changes its probe capacity")
+  void shouldReportGrantedWorkerCapacityWhenTheWorkerChangesItsProbeCapacity() {
+    var worker =
+        registerSession(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
+
+    worker.send(capacityChanged(3, 1));
+
+    assertThat(eventPublisher.getEventsOfType(WorkerCapacityGrantedEvent.class)).hasSize(2);
+  }
 
   @Test
   @DisplayName(
