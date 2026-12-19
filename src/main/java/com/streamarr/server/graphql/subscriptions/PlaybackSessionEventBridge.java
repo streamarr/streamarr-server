@@ -35,7 +35,6 @@ import org.springframework.stereotype.Component;
 public class PlaybackSessionEventBridge {
 
   private static final String FIELD = "playbackSessionChanged";
-  private static final String SUBTITLE_FIELD = "playbackSubtitleExtractionFinished";
 
   private final NatsMessaging nats;
   private final ServerInstance serverInstance;
@@ -85,13 +84,12 @@ public class PlaybackSessionEventBridge {
 
   /**
    * Publishes a playback session that this server instance holds when its current stream session
-   * gains the text tracks of a finished subtitle extraction.
+   * gains the text tracks of a finished subtitle extraction. Throws when reading it fails.
    */
   public void publishFinishedSubtitleExtraction(@NonNull HeldPlaybackSession held) {
-    publish(
-        SUBTITLE_FIELD,
+    nats.publish(
         NatsSubject.playbackSubtitles(held.snapshot().playbackSessionId()),
-        () -> Optional.of(held));
+        PlaybackSessionMessages.toMessage(serverInstance.id(), changeOf(held)));
   }
 
   /** Hands the receiver each change that another server instance publishes until it closes. */

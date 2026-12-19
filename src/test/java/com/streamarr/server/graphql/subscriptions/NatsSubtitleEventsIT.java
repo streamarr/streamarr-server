@@ -13,6 +13,7 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import com.streamarr.playback.v1.PlaybackSessionProto.PlaybackSessionChanged;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
@@ -46,6 +47,7 @@ import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StreamSessionDetails;
 import com.streamarr.server.services.streaming.SubtitleEventBridge;
 import com.streamarr.server.services.streaming.SubtitleExtractionAnnouncer;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
@@ -72,6 +74,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -343,6 +346,29 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
         .isEqualTo(subscriber.authSessionId().toString());
     assertThat(token.getClaimAsString(TokenClaims.PROFILE_ID))
         .isEqualTo(subscriber.profileId().toString());
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver the finished extraction at the playback session's next change when reading"
+          + " it to publish through NATS failed once")
+  void shouldDeliverTheFinishedExtractionAtTheNextChangeWhenReadingItToPublishFailedOnce() {
+    var mediaFileId = subtitledFile();
+    var preferences = new PreferencesUnavailableOnce();
+    var holder = anotherHolder(anotherConnection(), preferences);
+    var playbackSessionId = UUID.randomUUID();
+    var playing = holder.play(startOf(playbackSessionId, mediaFileId));
+    var socket = subscribeHereTo(playbackSessionId);
+    holder.finishExtractionOf(mediaFileId);
+
+    holder.announcer().onPlaybackSessionChanged(new PlaybackSessionChangedEvent(playbackSessionId));
+
+    var streamSession =
+        playbackIn(socket.nextMessageFor(FIELD)).at("/currentFormatAttempt/streamSession");
+    assertThat(streamSession.path("id").asString()).isEqualTo(playing.getSessionId().toString());
+    assertThat(streamSession.at("/replacementSubtitleTracks/0/name").asString())
+        .isEqualTo(TRACK_NAME);
+    assertThat(preferences.failed).isTrue();
   }
 
   // ADR 0119: another server instance rebuilds the same stream session from its signed decisions,
@@ -673,6 +699,22 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
       }
 
       throw new AssertionError("The playback session started no stream session");
+    }
+  }
+
+  // Fails the first read of the Profile's language preferences, as a database can. Only the read
+  // that publishes the finished extraction reads them.
+  private static final class PreferencesUnavailableOnce implements PlaybackLanguagePreferences {
+
+    private final AtomicBoolean failed = new AtomicBoolean();
+
+    @Override
+    public LanguagePreference languagePreferenceFor(UUID profileId, MediaFile file) {
+      if (failed.compareAndSet(false, true)) {
+        throw new IllegalStateException("The database is unavailable");
+      }
+
+      return noLanguagePreferences().languagePreferenceFor(profileId, file);
     }
   }
 

@@ -6,8 +6,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Passes each notice of a finished subtitle extraction to the operations of its playback session
- * without reading: each subscriber reads the playback session on a delivery thread.
+ * Hands each notice of a finished subtitle extraction to its owner's operations, and with NATS
+ * publishes it. A failed publication reaches the announcer, which reads again at the next change.
  */
 @Component
 @RequiredArgsConstructor

@@ -475,8 +475,8 @@ public class StreamingResolver {
               finishedExtraction(request, notice, field).ifPresent(delivery::next));
     }
 
-    // Another server instance can tell a stream session again after a move (ADR 0119). A delivery
-    // that failed does not count.
+    // A stream session can be told again: by another server instance after a move (ADR 0119), or
+    // here once its publication failed. A delivery that failed does not count.
     var delivered = ConcurrentHashMap.<UUID>newKeySet();
     return finishedSubtitleExtractions
         .owned(request.playbackSessionId(), request.identity().playbackAuthority())

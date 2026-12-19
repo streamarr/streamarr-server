@@ -6,13 +6,13 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServi
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringAtOnce;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -25,7 +25,6 @@ import org.springframework.beans.factory.support.StaticListableBeanFactory;
 @DisplayName("Playback Subtitle Event Listener Tests")
 class PlaybackSubtitleEventListenerTest {
 
-  private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final PlaybackSessionService playbackSessions =
       playbackServiceBuilder(new FakeCreatingStreamingService()).build();
   private final StaticListableBeanFactory bridges = new StaticListableBeanFactory();
@@ -58,34 +57,26 @@ class PlaybackSubtitleEventListenerTest {
     assertThat(otherPlaybackSession).isEmpty();
   }
 
-  // ADR 0120: playback never depends on NATS, so local subscribers hear of it regardless.
+  // ADR 0120: playback never depends on NATS, so local subscribers hear of it regardless. The
+  // announcer that published the notice reads it again at the playback session's next change.
   @Test
   @DisplayName(
-      "Should pass the finished extraction to its owner's operation when reading it to publish"
-          + " through NATS fails")
-  void shouldPassTheFinishedExtractionToItsOwnersOperationWhenReadingItToPublishFails() {
+      "Should pass the finished extraction to its owner's operation and fail the notice when"
+          + " reading it to publish through NATS fails")
+  void shouldPassTheFinishedExtractionToItsOwnersOperationAndFailWhenReadingItToPublishFails() {
     bridges.addBean(
-        "bridge",
-        unconnectedBridgeBuilder(playbackSessions, new UnavailableMediaFiles())
-            .meterRegistry(meterRegistry)
-            .build());
+        "bridge", unconnectedBridgeBuilder(playbackSessions, new UnavailableMediaFiles()).build());
     var start = startPlaybackBuilder().build();
     var finished = finishedExtractionOf(start);
     var received = subscribe(finished.playbackSessionId(), start.identity().playbackAuthority());
 
-    listener.onPlaybackSubtitleExtractionFinished(finished);
+    assertThatThrownBy(() -> listener.onPlaybackSubtitleExtractionFinished(finished))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("The database is unavailable");
 
     assertThat(received)
         .containsExactly(
             new FinishedSubtitleExtractions.Notice.FinishedHere(finished.streamSessionId()));
-    assertThat(
-            meterRegistry
-                .counter(
-                    LibraryEventListener.PUBLICATION_FAILURES_METRIC,
-                    "field",
-                    "playbackSubtitleExtractionFinished")
-                .count())
-        .isEqualTo(1);
   }
 
   // The notice that the announcer publishes for the current stream session of the playback session.
