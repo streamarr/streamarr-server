@@ -367,7 +367,6 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
     }
   }
 
-  // Polled because a scan's wait for probes gives a test no hook once it finds a probe pending.
   private double probesWaiting() {
     return meterRegistry.get("streamarr.probes.waiting").gauge().value();
   }
