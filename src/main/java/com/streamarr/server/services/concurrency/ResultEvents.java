@@ -5,6 +5,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import lombok.NonNull;
@@ -20,7 +21,7 @@ public final class ResultEvents<K> {
   private final Set<Listening<K>> listenings = ConcurrentHashMap.newKeySet();
   private final Counter eventReads;
   private final Counter fullReads;
-  private volatile BooleanSupplier receiving = () -> true;
+  private final AtomicReference<BooleanSupplier> receiving = new AtomicReference<>(() -> true);
   private volatile boolean shuttingDown;
 
   /** Counts the reads of stored results by cause, tagged with the {@code waiter} that reads. */
@@ -43,7 +44,7 @@ public final class ResultEvents<K> {
    * does, each wait reads all of its pending results at every check.
    */
   public void receiveWhile(@NonNull BooleanSupplier connected) {
-    receiving = connected;
+    receiving.set(connected);
   }
 
   /** Wakes each wait, which from now on reads all of its pending results at every check. */
@@ -53,7 +54,7 @@ public final class ResultEvents<K> {
   }
 
   boolean arrive() {
-    return !shuttingDown && receiving.getAsBoolean();
+    return !shuttingDown && receiving.get().getAsBoolean();
   }
 
   Listening<K> listen() {
