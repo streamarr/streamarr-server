@@ -1,8 +1,10 @@
 package com.streamarr.server.graphql.cursor;
 
+import com.streamarr.server.domain.pagination.PaginationDirection;
 import com.streamarr.server.services.pagination.PaginationOptions;
 import com.streamarr.server.services.pagination.PaginationService;
 import graphql.schema.DataFetchingEnvironment;
+import java.util.Objects;
 
 /**
  * Reads the Relay connection arguments of a field and applies one default page size: a request that
@@ -15,18 +17,29 @@ public final class ConnectionArguments {
 
   public static PaginationOptions paginationOptions(
       PaginationService paginationService, DataFetchingEnvironment dfe, int defaultPageSize) {
-    int first = dfe.getArgumentOrDefault("first", 0);
+    Integer first = dfe.getArgument("first");
     String after = dfe.getArgument("after");
-    int last = dfe.getArgumentOrDefault("last", 0);
+    Integer last = dfe.getArgument("last");
     String before = dfe.getArgument("before");
-    if (first != 0 || last != 0) {
-      return paginationService.getPaginationOptions(first, after, last, before);
-    }
-
-    if (before != null) {
+    if (first == null && last == null && before != null) {
       return paginationService.getPaginationOptions(0, after, defaultPageSize, before);
     }
 
-    return paginationService.getPaginationOptions(defaultPageSize, after, 0, null);
+    if (first == null && last == null) {
+      return paginationService.getPaginationOptions(defaultPageSize, after, 0, null);
+    }
+
+    var options =
+        paginationService.getPaginationOptions(
+            Objects.requireNonNullElse(first, 0),
+            after,
+            Objects.requireNonNullElse(last, 0),
+            before);
+    // The service reads a last of zero as no last, which would page forward.
+    if (first == null && after == null) {
+      return options.toBuilder().paginationDirection(PaginationDirection.REVERSE).build();
+    }
+
+    return options;
   }
 }

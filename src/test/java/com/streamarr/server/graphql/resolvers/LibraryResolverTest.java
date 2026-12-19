@@ -457,6 +457,71 @@ class LibraryResolverTest {
       assertThat(secondPage.<Boolean>read(operations + ".pageInfo.hasNextPage")).isFalse();
     }
 
+    @ParameterizedTest(name = "Should return [{1}] when operations takes ({0})")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            ''                       | later earlier | false | false
+            first: null              | later earlier | false | false
+            last: null               | later earlier | false | false
+            first: null, last: null  | later earlier | false | false
+            first: 1, last: null     | later         | true  | false
+            first: null, last: 1     | earlier       | false | true
+            first: 0                 | ''            | true  | false
+            last: 0                  | ''            | false | true
+            """)
+    @DisplayName(
+        "Should page by the default size only when operations names neither size, and keep a"
+            + " zero size")
+    void shouldPageByTheDefaultSizeOnlyWhenOperationsNamesNeitherSize(
+        String sizes, String expected, boolean hasNextPage, boolean hasPreviousPage) {
+      var libraryId = savedLibraryOfOperations();
+      var endedScans =
+          Map.of(
+              "earlier",
+              endedScan(
+                      libraryId,
+                      LibraryOperationConclusion.FAILED,
+                      Instant.parse("2026-12-01T10:00:00Z"))
+                  .toString(),
+              "later",
+              endedScan(
+                      libraryId,
+                      LibraryOperationConclusion.FINISHED,
+                      Instant.parse("2026-12-01T11:00:00Z"))
+                  .toString());
+      var arguments = sizes.isEmpty() ? "" : "(" + sizes + ")";
+
+      var result =
+          dgsQueryExecutor.execute(
+              """
+              query($id: ID!) {
+                library(id: $id) {
+                  administration {
+                    operations%s { edges { node { id } } pageInfo { hasNextPage hasPreviousPage } }
+                  }
+                }
+              }
+              """
+                  .formatted(arguments),
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors()).isEmpty();
+      var operations = "$.data.library.administration.operations";
+      var specification = result.toSpecification();
+      assertThat(JsonPath.<List<String>>read(specification, operations + ".edges[*].node.id"))
+          .containsExactlyElementsOf(
+              Arrays.stream(expected.split(" "))
+                  .filter(name -> !name.isEmpty())
+                  .map(endedScans::get)
+                  .toList());
+      assertThat(JsonPath.<Boolean>read(specification, operations + ".pageInfo.hasNextPage"))
+          .isEqualTo(hasNextPage);
+      assertThat(JsonPath.<Boolean>read(specification, operations + ".pageInfo.hasPreviousPage"))
+          .isEqualTo(hasPreviousPage);
+    }
+
     @Test
     @DisplayName("Should reject an operations cursor when it is malformed")
     void shouldRejectAnOperationsCursorWhenItIsMalformed() {
