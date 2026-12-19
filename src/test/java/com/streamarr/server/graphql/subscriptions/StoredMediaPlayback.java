@@ -16,7 +16,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.Builder;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.function.ThrowingConsumer;
 
 /** Starts playback of media files that it stores, and on close removes everything it created. */
 @Builder
@@ -69,8 +72,12 @@ final class StoredMediaPlayback implements AutoCloseable {
     assertAll(
         "removing the stored media playback",
         () -> playbackSessions.closeMediaFiles(Set.copyOf(mediaFileIds)),
-        () -> mediaFileIds.forEach(mediaFiles::deleteById),
-        () -> libraryIds.forEach(libraries::deleteById));
+        () -> assertAll("deleting its media files", each(mediaFileIds, mediaFiles::deleteById)),
+        () -> assertAll("deleting its libraries", each(libraryIds, libraries::deleteById)));
+  }
+
+  private static Stream<Executable> each(List<UUID> ids, ThrowingConsumer<UUID> step) {
+    return ids.stream().map(id -> () -> step.accept(id));
   }
 
   record StartedPlayback(UUID playbackSessionId, UUID streamSessionId, UUID mediaFileId) {}
