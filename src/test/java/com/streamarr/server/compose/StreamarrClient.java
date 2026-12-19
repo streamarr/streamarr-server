@@ -148,6 +148,37 @@ final class StreamarrClient implements AutoCloseable {
         Map.of("input", Map.of("libraryId", libraryId)));
   }
 
+  /** A library's scan status and the start of its latest scan, which only a ServerAdmin sees. */
+  record LibraryScan(String status, String startedOn) {}
+
+  LibraryScan libraryScan(String libraryId) {
+    var administration =
+        graphql(
+                """
+                query ($id: ID!) {
+                  library(id: $id) { administration { status scanStartedOn } }
+                }
+                """,
+                Map.of("id", libraryId))
+            .at("/library/administration");
+    return new LibraryScan(
+        administration.path("status").asString(), administration.path("scanStartedOn").asString());
+  }
+
+  List<String> movieTitles(String libraryId) {
+    return graphql(
+            """
+            query ($id: ID!) {
+              library(id: $id) { items(first: 10) { edges { node { ... on Movie { title } } } } }
+            }
+            """,
+            Map.of("id", libraryId))
+        .at("/library/items/edges")
+        .valueStream()
+        .map(edge -> edge.at("/node/title").asString())
+        .toList();
+  }
+
   /** The media file of the first movie that a scan of the library adds. */
   String awaitMediaFile(String libraryId) {
     return await()

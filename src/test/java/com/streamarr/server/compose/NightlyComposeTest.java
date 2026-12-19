@@ -25,7 +25,7 @@ import org.springframework.util.FileSystemUtils;
 
 /**
  * Runs {@code docker-compose.yml} with the server image under test in {@code
- * STREAMARR_SERVER_IMAGE}, the pinned worker and a one-movie library, then interrupts the services.
+ * STREAMARR_SERVER_IMAGE}, the pinned worker and library watcher, and a one-movie library.
  */
 @Tag("NightlyComposeTest")
 @DisplayName("Nightly Docker Compose Tests")
@@ -33,7 +33,9 @@ class NightlyComposeTest {
 
   private static final Path WORK = Path.of("target", "nightly-compose").toAbsolutePath();
   private static final Path MEDIA = WORK.resolve("media");
+  private static final Path FIXTURE = Path.of("src/test/resources/BigBuckBunny_320x180_10s.mp4");
   private static final String MOVIE = "movies/Big Buck Bunny (2008).mp4";
+  private static final String ADDED_MOVIE = "movies/Sintel (2010).mp4";
   // The fixture plays 24 times in the movie. Hold-back keeps the encode about 60 s ahead of a
   // stalled player, so the movie outlasts every outage and the encode never finishes during one.
   private static final String FIXTURE_REPEATS = "23";
@@ -88,8 +90,7 @@ class NightlyComposeTest {
 
   // The worker's FFmpeg writes the movie, so the runner needs no FFmpeg of its own.
   private static void addTheMovieFile() {
-    compose.copyToService(
-        Path.of("src/test/resources/BigBuckBunny_320x180_10s.mp4"), WORKER, "/tmp/fixture.mp4");
+    compose.copyToService(FIXTURE, WORKER, "/tmp/fixture.mp4");
     compose.exec(
         WORKER,
         "/cnb/lifecycle/launcher",
@@ -264,6 +265,29 @@ class NightlyComposeTest {
           .as("library of the status change after NATS returned")
           .isEqualTo(moviesLibraryId);
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should add the movie without a scan when a file appears in the watched library folder")
+  void shouldAddTheMovieWithoutAScanWhenAFileAppearsInTheWatchedLibraryFolder() throws IOException {
+    var scanBefore =
+        await()
+            .atMost(DEPLOYMENT_BOUND)
+            .pollInterval(Duration.ofSeconds(1))
+            .until(
+                () -> client.libraryScan(moviesLibraryId), scan -> scan.status().equals("HEALTHY"));
+
+    Files.copy(FIXTURE, MEDIA.resolve(ADDED_MOVIE));
+
+    // The library watcher reports a file once the file has gone 30 s without a change.
+    await()
+        .atMost(DEPLOYMENT_BOUND)
+        .pollInterval(Duration.ofSeconds(1))
+        .until(() -> client.movieTitles(moviesLibraryId), titles -> titles.contains("Sintel"));
+    assertThat(client.libraryScan(moviesLibraryId))
+        .as("scan of the library after the movie appeared")
+        .isEqualTo(scanBefore);
   }
 
   private Player startPlayback() {
