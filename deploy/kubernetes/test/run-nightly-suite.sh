@@ -80,11 +80,17 @@ start_viewer() {
   mkdir -p "$viewer"
   nightly start-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$viewer" "${@:2}" > "$viewer/ps"
   nightly play --viewer "$viewer" > "$viewer/player.log" 2>&1 &
+  echo "$!" > "$viewer/player.pid"
   nightly wait-played --viewer "$viewer" --segments 2
 }
 
+# Stops the viewer's player, requires that it exits without a failure, then ends the playback session.
 stop_viewer() {
   touch "$client/viewers/$1/stop"
+  if ! wait "$(cat "$client/viewers/$1/player.pid")"; then
+    echo "FAILED: the player of $1 failed. See its player.log."
+    return 1
+  fi
   nightly stop-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$client/viewers/$1"
 }
 
