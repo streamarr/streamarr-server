@@ -152,7 +152,7 @@ public class ProbeSchedulingConfiguration {
             List.of(new ReleaseAtShutdown(probeTaskRepository)));
     schedulerOverridesFactory
         .getChecks()
-        .register(ServerScheduler.PROBE, scheduler::triggerCheckForDueExecutions);
+        .register(ServerScheduler.PROBE, () -> SchedulerChecks.trigger(scheduler));
     return scheduler;
   }
 

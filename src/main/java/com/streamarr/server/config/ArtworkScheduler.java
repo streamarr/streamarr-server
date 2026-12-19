@@ -146,13 +146,13 @@ public final class ArtworkScheduler {
     }
   }
 
-  private void triggerCheckForDueExecutions() {
+  private boolean triggerCheckForDueExecutions() {
     var started = running;
     if (started == null) {
-      return;
+      return false;
     }
 
-    started.triggerCheckForDueExecutions();
+    return SchedulerChecks.trigger(started);
   }
 
   public synchronized void start() {

@@ -1,6 +1,7 @@
 package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.Scheduler;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
 import java.util.function.Supplier;
 import lombok.NonNull;
 import org.springframework.context.SmartLifecycle;
@@ -61,12 +62,12 @@ abstract class OnDemandScheduler implements SmartLifecycle {
     return BackgroundWorkStop.PHASE;
   }
 
-  final void triggerCheckForDueExecutions() {
+  final boolean triggerCheckForDueExecutions() {
     var scheduler = running;
     if (scheduler == null) {
-      return;
+      return false;
     }
 
-    scheduler.triggerCheckForDueExecutions();
+    return SchedulerChecks.trigger(scheduler);
   }
 }

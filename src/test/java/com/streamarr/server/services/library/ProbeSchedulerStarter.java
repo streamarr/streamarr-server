@@ -11,6 +11,7 @@ import com.streamarr.server.config.ProbeSchedulingConfiguration;
 import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
 import com.streamarr.server.services.scheduler.ServerScheduler;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
@@ -93,7 +94,7 @@ record ProbeSchedulerStarter(
     var client = SchedulerClient.Builder.create(dataSource, task).serializer(serializer).build();
     overridesFactory
         .getChecks()
-        .register(ServerScheduler.PROBE, scheduler::triggerCheckForDueExecutions);
+        .register(ServerScheduler.PROBE, () -> SchedulerChecks.trigger(scheduler));
     scheduler.start();
     return new StartedProbeScheduler(scheduler, client);
   }

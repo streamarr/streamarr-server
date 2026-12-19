@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -221,7 +222,8 @@ class SchedulerChecksTest {
       "Should count one check by the latest cause when two prompts arrive before the scheduler"
           + " queries")
   void shouldCountOneCheckByTheLatestCauseWhenTwoPromptsArriveBeforeTheSchedulerQueries() {
-    checks.register(ServerScheduler.PROBE, triggers.get(ServerScheduler.PROBE)::incrementAndGet);
+    checks.register(
+        ServerScheduler.PROBE, () -> triggers.get(ServerScheduler.PROBE).incrementAndGet() > 0);
     checks.scheduled(ServerScheduler.PROBE, clock.instant());
     clock.advance(ONE_SECOND);
     checks.onWorkerCapacityGranted(
@@ -312,11 +314,12 @@ class SchedulerChecksTest {
     assertThat(meterRegistry.find("streamarr.scheduler.wake_ups_sent").counter()).isNull();
   }
 
-  private static Runnable queryingCheck(
+  private static BooleanSupplier queryingCheck(
       SchedulerChecks checks, ServerScheduler scheduler, AtomicInteger triggers) {
     return () -> {
       triggers.incrementAndGet();
       checks.countCheck(scheduler);
+      return true;
     };
   }
 

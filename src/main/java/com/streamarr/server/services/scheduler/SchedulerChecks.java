@@ -1,5 +1,6 @@
 package com.streamarr.server.services.scheduler;
 
+import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
@@ -17,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import lombok.Builder;
 import lombok.NonNull;
@@ -67,9 +69,23 @@ public class SchedulerChecks {
     nats.ifPresent(messaging -> messaging.subscribe(NatsSubject.SCHEDULER_WAKE_UPS, this::receive));
   }
 
-  /** Lets this server instance check the scheduler, in place of the check registered before. */
-  public void register(@NonNull ServerScheduler scheduler, @NonNull Runnable check) {
+  /**
+   * Lets this server instance check the scheduler, in place of the check registered before. The
+   * check returns false when the scheduler is not running, so it does not look for work.
+   */
+  public void register(@NonNull ServerScheduler scheduler, @NonNull BooleanSupplier check) {
     checked.get(scheduler).check = check;
+  }
+
+  /** Prompts the scheduler to look for due work, and returns false when it is not running. */
+  public static boolean trigger(@NonNull Scheduler scheduler) {
+    var state = scheduler.getSchedulerState();
+    if (!state.isStarted() || state.isShuttingDown()) {
+      return false;
+    }
+
+    scheduler.triggerCheckForDueExecutions();
+    return true;
   }
 
   /** The listener through which a scheduler reports the work it stores. */
@@ -238,11 +254,11 @@ public class SchedulerChecks {
     private final OncePerSecond<Cause> checks = new OncePerSecond<>(this::check);
     private final OncePerSecond<ServerScheduler> wakeUps =
         new OncePerSecond<>(SchedulerChecks.this::wakeOtherInstances);
-    private volatile Runnable check = () -> {};
+    private volatile BooleanSupplier check = () -> false;
 
     private void check(Cause cause) {
       unanswered.set(cause);
-      check.run();
+      check.getAsBoolean();
     }
   }
 

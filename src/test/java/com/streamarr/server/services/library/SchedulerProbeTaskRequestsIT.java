@@ -384,7 +384,7 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
             .build();
     scheduler.start();
     assertThat(completed.poll(15, TimeUnit.SECONDS)).isEqualTo(earlier.mediaFileId().toString());
-    checks.register(ServerScheduler.PROBE, scheduler::triggerCheckForDueExecutions);
+    checks.register(ServerScheduler.PROBE, () -> SchedulerChecks.trigger(scheduler));
     var playbackRequests =
         SchedulerProbeTaskRequests.builder()
             .client(scheduler)
@@ -679,7 +679,12 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     await()
         .atMost(Duration.ofSeconds(10))
         .until(() -> NATS.subscriptionsOn(WAKE_UPS) > subscriptionsBefore);
-    checks.register(ServerScheduler.PROBE, () -> checks.countCheck(ServerScheduler.PROBE));
+    checks.register(
+        ServerScheduler.PROBE,
+        () -> {
+          checks.countCheck(ServerScheduler.PROBE);
+          return true;
+        });
     scheduler =
         Scheduler.create(dataSource, task)
             .serializer(probeTaskSerializer)

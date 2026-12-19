@@ -50,6 +50,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
@@ -376,10 +377,11 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     await().atMost(BOUND).until(() -> checks(otherMeters, "poll") > 0);
   }
 
-  private static Runnable recording(Collection<Long> nanoTimes, CountDownLatch checks) {
+  private static BooleanSupplier recording(Collection<Long> nanoTimes, CountDownLatch checks) {
     return () -> {
       nanoTimes.add(System.nanoTime());
       checks.countDown();
+      return true;
     };
   }
 
