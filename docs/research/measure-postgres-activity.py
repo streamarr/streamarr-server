@@ -442,6 +442,42 @@ def markdown(results):
     return "\n".join(lines)
 
 
+def calls_by_statement(scenario):
+    """Each statement's calls by its text, which stays the same across databases."""
+    calls = {}
+    for statement in scenario["statements"]:
+        text = readable(statement["query"])
+        calls[text] = calls.get(text, 0) + statement["calls"]
+    return calls
+
+
+def comparison(before, after):
+    """Each scenario's groups, and every statement of either run in full with its calls in both."""
+    lines = [f"Before: server `{before['serverImage']}`, worker `{before['workerImage']}`.",
+             f"After: server `{after['serverImage']}`, worker `{after['workerImage']}`.", ""]
+    for old, new in zip(before["scenarios"], after["scenarios"]):
+        calls = [calls_by_statement(old), calls_by_statement(new)]
+        windows = [old["windowSeconds"], new["windowSeconds"]]
+        lines += [f"### {' / '.join(dict.fromkeys([old['name'], new['name']]))}", "",
+                  f"Window: {windows[0]:.2f} s before, {windows[1]:.2f} s after.", "",
+                  "| Source | Calls before | Calls after | Per second before | Per second after |",
+                  "| --- | ---: | ---: | ---: | ---: |"]
+        for name in SOURCES + ["**Total**"]:
+            counts = [sum(count for text, count in run.items()
+                          if name == "**Total**" or source(text) == name) for run in calls]
+            lines.append(f"| {name} | {counts[0]} | {counts[1]} | {counts[0] / windows[0]:.2f} |"
+                         f" {counts[1] / windows[1]:.2f} |")
+        lines += ["", "| Calls before | Calls after | Change | Source | Statement |",
+                  "| ---: | ---: | ---: | --- | --- |"]
+        for text in sorted(calls[0].keys() | calls[1].keys(), key=lambda text: (
+                SOURCES.index(source(text)), -max(run.get(text, 0) for run in calls), text)):
+            counts = [run.get(text, 0) for run in calls]
+            lines.append(f"| {counts[0]} | {counts[1]} | {counts[1] - counts[0]:+d} |"
+                         f" {source(text)} | `{text.replace('|', '¦')}` |")
+        lines.append("")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--movies", type=int, default=200, help="movies in the scanned library")
@@ -449,10 +485,15 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "target/postgres-activity")
     parser.add_argument("--render", type=Path, metavar="RESULTS_JSON",
                         help="group and print the statements of an earlier run instead")
+    parser.add_argument("--compare", type=Path, nargs=2, metavar=("BEFORE_JSON", "AFTER_JSON"),
+                        help="print every statement's calls in two earlier runs instead")
     arguments = parser.parse_args()
     arguments.output = arguments.output.resolve()
     if arguments.render:
         print(markdown(json.loads(arguments.render.read_text())))
+        return
+    if arguments.compare:
+        print(comparison(*(json.loads(path.read_text()) for path in arguments.compare)))
         return
     movies = titles(arguments.movies)
     if len(movies) < arguments.movies:

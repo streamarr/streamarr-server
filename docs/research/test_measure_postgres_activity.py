@@ -306,6 +306,7 @@ DUE_WORK = ("SELECT * FROM primary_artwork_scheduled_tasks WHERE picked = $1 AND
             " ORDER BY priority DESC, execution_time ASC FOR UPDATE SKIP LOCKED LIMIT $3")
 CLAIM = ("update primary_artwork_scheduled_tasks set picked = $1, picked_by = $2, last_heartbeat ="
          " $3, version = version + $6 where task_name = $4 and task_instance = $5")
+LONG = "select " + ", ".join(f"movie.column_{index}" for index in range(40)) + " from movie"
 
 
 class ReportTests(unittest.TestCase):
@@ -333,6 +334,18 @@ class ReportTests(unittest.TestCase):
 
         self.assertIn("| Scheduler checks | 1 | 7 | 0.70 |", output)
         self.assertIn("| Scheduler claims | 1 | 3 | 0.30 |", output)
+
+    def test_should_list_each_statement_of_either_run_in_full_when_comparing_two_results_files(
+            self):
+        before = self.write("before.json", results([("BEGIN", 10), (LONG, 5)]))
+        after = self.write("after.json", results([("BEGIN", 12), (CLAIM, 3)]))
+
+        output = self.report("--compare", before, after)
+
+        self.assertIn("| 10 | 12 | +2 | Transaction control | `BEGIN` |", output)
+        self.assertIn(f"| 5 | 0 | -5 | Other | `{LONG}` |", output)
+        self.assertIn(f"| 0 | 3 | +3 | Scheduler claims | `{CLAIM}` |", output)
+        self.assertIn("| **Total** | 15 | 15 | 1.50 | 1.50 |", output)
 
 
 if __name__ == "__main__":
