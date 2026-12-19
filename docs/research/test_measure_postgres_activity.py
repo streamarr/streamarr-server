@@ -178,5 +178,75 @@ class WindowTests(unittest.TestCase):
         self.assertIn("| **Total** | 1 | 139 | 141.84 |", report)
 
 
+class Database(program["Compose"]):
+    """A Compose whose `postgres` service is a throwaway PostgreSQL container."""
+
+    def __init__(self, container):
+        self.container = container
+
+    def run(self, *arguments, check=True):
+        if arguments[:3] != ("exec", "-T", "postgres"):
+            raise AssertionError(f"Only psql runs in the throwaway database, not {arguments}")
+        return subprocess.run(["docker", "exec", "-u", "postgres", self.container, *arguments[3:]],
+                              capture_output=True, text=True, check=True).stdout
+
+
+def start_database(test_case):
+    container = subprocess.run(
+        ["docker", "run", "--detach", "--rm", "--entrypoint", "tail", "postgres:19-alpine", "-f",
+         "/dev/null"], capture_output=True, text=True, check=True).stdout.strip()
+    test_case.addClassCleanup(subprocess.run, ["docker", "rm", "--force", container],
+                              capture_output=True)
+    # pg_ctl -w returns once the server accepts connections.
+    subprocess.run(["docker", "exec", "-u", "postgres", container, "sh", "-c",
+                    "initdb -D /tmp/data -A trust >/dev/null && pg_ctl -D /tmp/data -w -l /tmp/log"
+                    " start >/dev/null && createuser -s activity_reader && createdb streamarr"],
+                   capture_output=True, text=True, check=True)
+    return Database(container)
+
+
+class PlaybackFixtureTests(unittest.TestCase):
+    """Playback fixture"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.database = start_database(cls)
+        cls.database.sql(
+            "create table media_file (id uuid primary key, library_id uuid, filename text);"
+            " create table media_file_container_info (media_file_id uuid primary key"
+            "   references media_file (id));"
+            " create table media_file_probe_task_request (media_file_id uuid primary key"
+            "   references media_file (id));"
+            " create table subtitle_extraction (media_file_id uuid primary key"
+            "   references media_file (id));"
+            " create table session_progress (id uuid primary key, media_file_id uuid not null,"
+            "   constraint progress_file foreign key (media_file_id) references media_file (id));"
+            + "".join(f" create table {table} (task_name text);"
+                      for table in program["SCHEDULER_TABLES"]))
+
+    def test_should_delete_every_row_that_refers_to_the_file_when_preparing_an_unprobed_playback(
+            self):
+        library = "11111111-1111-1111-1111-111111111111"
+        played, other = "aaaaaaaa-0000-0000-0000-000000000000", "bbbbbbbb-0000-0000-0000-000000000000"
+        self.database.sql(
+            f"insert into media_file values ('{played}', '{library}', 'A (2001).mp4'),"
+            f" ('{other}', '{library}', 'B (2001).mp4');"
+            + "".join(f" insert into {table} (media_file_id) values ('{played}'), ('{other}');"
+                      for table in ("media_file_container_info", "media_file_probe_task_request",
+                                    "subtitle_extraction"))
+            + f" insert into session_progress values (gen_random_uuid(), '{played}'),"
+              f" (gen_random_uuid(), '{other}')")
+
+        program["play_unprobed_file"](None, self.database, library)
+
+        rows = self.database.sql(
+            "select media_file_id, count(*) from (select media_file_id from"
+            " media_file_container_info union all select media_file_id from"
+            " media_file_probe_task_request union all select media_file_id from subtitle_extraction"
+            " union all select media_file_id from session_progress) r group by 1 order by 1")
+        self.assertEqual(rows, [[other, "4"]])
+        self.assertEqual(self.database.value("select count(*) from media_file"), "2")
+
+
 if __name__ == "__main__":
     unittest.main()

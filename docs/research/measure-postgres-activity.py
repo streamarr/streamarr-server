@@ -329,11 +329,21 @@ def scheduled_executions(compose):
 
 
 def play_unprobed_file(client, compose, library):
-    """Deletes one file's probe result and request, as V097 deletes results, then plays it."""
+    """Deletes every row that refers to one file, such as its probe result, its probe request and
+    its subtitle extraction, so playback finds no work that an earlier probe did. Then plays the
+    file."""
     media_file = compose.value(
         f"select id from media_file where library_id = '{library}' order by filename limit 1")
-    compose.sql(f"delete from media_file_container_info where media_file_id = '{media_file}';"
-                f" delete from media_file_probe_task_request where media_file_id = '{media_file}'")
+    references = compose.sql(
+        "select conrelid::regclass, attname from pg_constraint join pg_attribute on attrelid ="
+        " conrelid and attnum = conkey[1] where confrelid = 'media_file'::regclass and contype = 'f'")
+    compose.sql("; ".join(f"delete from {table} where {column} = '{media_file}'"
+                          for table, column in references))
+    left = compose.value("select " + " + ".join(
+        f"(select count(*) from {table} where {column} = '{media_file}')"
+        for table, column in references))
+    if left != "0" or scheduled_executions(compose):
+        raise RuntimeError(f"Media file {media_file} still has {left} rows or scheduled work")
     playback = str(uuid.uuid4())
     timings = {"mediaFile": media_file, "playbackSession": playback}
 
