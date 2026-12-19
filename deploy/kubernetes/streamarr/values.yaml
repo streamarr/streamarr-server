@@ -1,5 +1,5 @@
 server:
-  image: streamarr/streamarr-server:0.0.12-SNAPSHOT # x-release-please-version
+  image: streamarr/streamarr-server:0.0.12 # x-release-please-version
   replicas: 2
 
 worker:
