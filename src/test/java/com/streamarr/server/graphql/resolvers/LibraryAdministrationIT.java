@@ -382,17 +382,10 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
                     .outcome(new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA))
                     .build()))
         .isTrue();
-    var failed = mediaFileWithRequestedProbe(library);
-    assertThat(
-            probeOutcomes.trySaveProbeFailure(
-                failed.getId(),
-                PROBE_INPUTS,
-                ProbeAttemptFailure.builder()
-                    .reason(ItemFailureReason.SOURCE_INACCESSIBLE)
-                    .detail("Worker could not read the source")
-                    .failedAt(Instant.parse("2026-12-01T13:00:00Z"))
-                    .build()))
-        .isTrue();
+    failProbe(mediaFileWithRequestedProbe(library));
+    failProbe(mediaFileWithRequestedProbe(library));
+    mediaFileWithRequestedProbe(library);
+    mediaFileWithRequestedProbe(library);
     mediaFileWithRequestedProbe(library);
     var administration = "$.data.library.administration";
     var scanEnded = scanEndedListener.scanEnded(library.getId());
@@ -420,7 +413,7 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
 
       var progress =
           Map.of(
-              "probes", Map.of("saved", 1, "failed", 1, "pending", 1), "primaryImagesPending", 2);
+              "probes", Map.of("saved", 1, "failed", 2, "pending", 3), "primaryImagesPending", 2);
       assertThat(JsonPath.<Object>read(running, administration + ".currentOperation.progress"))
           .isEqualTo(progress);
       assertThat(JsonPath.<String>read(stopping, administration + ".status")).isEqualTo("STOPPING");
@@ -446,6 +439,19 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
                 .build());
     assertThat(probeOutcomes.trySaveProbeRequest(file.getId(), PROBE_INPUTS)).isTrue();
     return file;
+  }
+
+  private void failProbe(MediaFile file) {
+    assertThat(
+            probeOutcomes.trySaveProbeFailure(
+                file.getId(),
+                PROBE_INPUTS,
+                ProbeAttemptFailure.builder()
+                    .reason(ItemFailureReason.SOURCE_INACCESSIBLE)
+                    .detail("Worker could not read the source")
+                    .failedAt(Instant.parse("2026-12-01T13:00:00Z"))
+                    .build()))
+        .isTrue();
   }
 
   private long requestPosterAndBackdrop(Movie movie, UUID libraryOperationId) {
