@@ -46,9 +46,8 @@ class PaginationServiceTest {
     }
 
     @Test
-    @DisplayName(
-        "Should throw exception when paginating with negative last argument and no cursor.")
-    void shouldThrowExceptionWhenPaginatingWithNegativeLastLimitAndNoCursor() {
+    @DisplayName("Should throw an exception when paginating with a negative last and no cursor")
+    void shouldThrowAnExceptionWhenPaginatingWithANegativeLastAndNoCursor() {
       assertThatExceptionOfType(InvalidPaginationArgumentException.class)
           .isThrownBy(() -> paginationService.getPaginationOptions(0, null, -1, null))
           .withMessageContaining("last must not be negative.");
