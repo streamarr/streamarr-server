@@ -107,13 +107,13 @@ holder() {
   nightly holder --log "$client/gateway.log" --ps "$(cat "$client/viewers/$1/ps")"
 }
 
-# Saves each key in $client/keys with the address of the server instance that its route probe reached.
-read_routes() {
+# Saves the gateway access log once the given nightly command reads it without a failure.
+read_gateway_log() {
   local deadline=$((SECONDS + 60))
-  until gateway_log > "$client/gateway.log" &&
-    nightly routes --log "$client/gateway.log" --keys "$client/keys" > "$client/routes"; do
+  until gateway_log > "$client/gateway.log" && nightly "$@" --log "$client/gateway.log"; do
     if ((SECONDS > deadline)); then
-      echo "FAILED: the gateway access log lacks a route probe after 60 s" && return 1
+      echo "FAILED: the gateway access log lacks what nightly $1 reads after 60 s" >&2
+      return 1
     fi
     sleep 2
   done
@@ -318,7 +318,7 @@ place_viewers_for_failure() {
   mkdir -p "$runtime/failure"
   : > "$runtime/failure/placements"
   nightly probe-routes --gateway "$gateway" --count 30 > "$client/keys"
-  read_routes
+  read_gateway_log routes --keys "$client/keys" > "$client/routes"
   nightly keys-per-server --routes "$client/routes" --servers 3 > "$client/failure-keys"
   while read -r key <&3; do
     count=$((count + 1))
