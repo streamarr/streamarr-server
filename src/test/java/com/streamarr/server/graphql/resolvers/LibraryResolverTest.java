@@ -1490,19 +1490,19 @@ class LibraryResolverTest {
         delimiter = '|',
         textBlock =
             """
-            {"first": 1, "after": "Alien"}                  | Brazil
-            {"first": 1, "after": "Alien", "last": null}    | Brazil
-            {"after": "Alien"}                              | Brazil
-            {"last": 1, "before": "Brazil"}                 | Alien
-            {"first": null, "last": 1, "before": "Brazil"}  | Alien
-            {"before": "Brazil"}                            | Alien
+            {"first": 1, "after": "Alien"}                  | Arrival
+            {"first": 1, "after": "Alien", "last": null}    | Arrival
+            {"after": "Alien"}                              | Arrival Brazil
+            {"last": 1, "before": "Brazil"}                 | Arrival
+            {"first": null, "last": 1, "before": "Brazil"}  | Arrival
+            {"before": "Brazil"}                            | Alien Arrival
             """)
     @DisplayName(
         "Should page from the cursor when items takes first with after or last with before")
     void shouldPageFromTheCursorWhenItemsTakesFirstWithAfterOrLastWithBefore(
-        String variables, String title) {
+        String variables, String titles) {
       var libraryId = UUID.randomUUID();
-      stubMovieLibraryHolding(libraryId, List.of("Alien", "Brazil"));
+      stubMovieLibraryHolding(libraryId, List.of("Alien", "Arrival", "Brazil"));
 
       var result = itemsAsTheClientsRequestThem(libraryId, variables);
 
@@ -1510,7 +1510,7 @@ class LibraryResolverTest {
       assertThat(
               JsonPath.<List<String>>read(
                   result.toSpecification(), "$.data.library.items.edges[*].node.title"))
-          .containsExactly(title);
+          .containsExactly(titles.split(" "));
     }
 
     @ParameterizedTest(name = "Should reject an items cursor when {0} is \"{1}\"")
