@@ -121,7 +121,7 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
       return new StopOutcome.Rejected(new LibraryOperationStopRejection.LibraryNotFound());
     }
 
-    var operation = findCurrentLibraryOperation(libraryId);
+    var operation = openLibraryOperation(libraryId);
     if (operation.isEmpty() || operation.get().kind() != stop.kind()) {
       return new StopOutcome.Rejected(
           new LibraryOperationStopRejection.NotInProgress(
@@ -175,6 +175,10 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
   @Override
   @Transactional(readOnly = true)
   public Optional<LibraryOperation> findCurrentLibraryOperation(UUID libraryId) {
+    return openLibraryOperation(libraryId);
+  }
+
+  private Optional<LibraryOperation> openLibraryOperation(UUID libraryId) {
     return dsl.selectFrom(LIBRARY_OPERATION)
         .where(LIBRARY_OPERATION.LIBRARY_ID.eq(libraryId))
         .and(OPEN)
