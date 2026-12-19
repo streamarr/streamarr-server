@@ -223,10 +223,9 @@ class NightlyComposeTest {
 
   @Test
   @DisplayName(
-      "Should keep playback, finish a scan, play a file the scan adds, end subscriptions with"
-          + " SUBSCRIPTION_OVERFLOW and then deliver library events when NATS stops for about 60"
-          + " seconds")
-  void shouldKeepPlaybackAndEndSubscriptionsWithSubscriptionOverflowWhenNatsStopsForAMinute()
+      "Should keep playback, scan and play a new file, end subscriptions and then deliver library"
+          + " events when NATS stops for about a minute")
+  void shouldKeepPlaybackScanAndPlayANewFileEndSubscriptionsAndDeliverEventsWhenNatsStopsAMinute()
       throws IOException {
     var player = startPlayback();
     player.initializationSegment();
