@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringAtOnce;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -40,6 +41,7 @@ import com.streamarr.server.services.streaming.PlaybackSessionDetails;
 import com.streamarr.server.services.streaming.PlaybackSessionMessages;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
+import com.streamarr.server.services.streaming.StartPlaybackSessionAgainCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StreamSessionDetails;
 import com.streamarr.server.services.streaming.SubtitleEventBridge;
@@ -343,6 +345,38 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
         .isEqualTo(subscriber.profileId().toString());
   }
 
+  // ADR 0119: another server instance rebuilds the same stream session from its signed decisions,
+  // and its announcer has not told it. The holders publish through one connection, in order.
+  @Test
+  @DisplayName(
+      "Should deliver a stream session's finished extraction once and the next stream session's"
+          + " too when another server instance holds the playback session after it moves")
+  void shouldDeliverEachStreamSessionsFinishedExtractionOnceWhenThePlaybackSessionMoves() {
+    var mediaFileId = subtitledFile();
+    var holders = anotherConnection();
+    var playbackSessionId = UUID.randomUUID();
+    var first = anotherHolder(holders, noLanguagePreferences());
+    var moved = first.play(startOf(playbackSessionId, mediaFileId));
+    var socket = subscribeHereTo(playbackSessionId);
+    first.finishExtractionOf(mediaFileId);
+    var told = playbackIn(socket.nextMessageFor(FIELD));
+    var second = anotherHolder(holders, noLanguagePreferences());
+    var third = anotherHolder(holders, noLanguagePreferences());
+
+    second.playAgain(startAgainOf(moved));
+    second.finishExtractionOf(mediaFileId);
+    var next = third.play(startOf(playbackSessionId, mediaFileId));
+    third.finishExtractionOf(mediaFileId);
+
+    assertThat(told.at("/currentFormatAttempt/streamSession/id").asString())
+        .isEqualTo(moved.getSessionId().toString());
+    assertThat(
+            playbackIn(socket.nextMessageFor(FIELD))
+                .at("/currentFormatAttempt/streamSession/id")
+                .asString())
+        .isEqualTo(next.getSessionId().toString());
+  }
+
   private Subscription subscribeToTheFinishedExtractionsOf(UUID playbackSessionId)
       throws InterruptedException {
     return subscribeTo(finishedExtractionsSubjectOf(playbackSessionId));
@@ -517,6 +551,22 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
         .build();
   }
 
+  // The stream session as another server instance rebuilds it from its signed decisions.
+  private StartPlaybackSessionAgainCommand startAgainOf(StreamSession moved) {
+    return StartPlaybackSessionAgainCommand.builder()
+        .playbackSessionId(moved.getPlaybackSessionId())
+        .identity(auth.profileIdentityOf(viewer))
+        .streamSession(
+            defaultSessionBuilder()
+                .sessionId(moved.getSessionId())
+                .playbackSessionId(moved.getPlaybackSessionId())
+                .mediaFileId(moved.getMediaFileId())
+                .authority(moved.getAuthority())
+                .options(moved.getOptions())
+                .build())
+        .build();
+  }
+
   // This server instance holds no playback session, so the operation follows the holder's.
   private GraphQlTransportWsTestClient subscribeHereTo(UUID playbackSessionId) {
     var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer));
@@ -607,6 +657,10 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
 
     private StreamSession play(StartPlaybackSessionCommand start) {
       return playing(acceptedPlayback(playbackSessions.start(start)).currentFormatAttempt());
+    }
+
+    private void playAgain(StartPlaybackSessionAgainCommand startAgain) {
+      playbackSessions.startAgain(startAgain);
     }
 
     private void finishExtractionOf(UUID mediaFileId) {

@@ -61,9 +61,17 @@ public record PlaybackSessionDetails(
 
   public sealed interface FormatAttempt {
 
+    UUID streamSessionId();
+
     record Pending(@NonNull UUID streamSessionId) implements FormatAttempt {}
 
-    record Ready(@NonNull StreamSessionDetails streamSession) implements FormatAttempt {}
+    record Ready(@NonNull StreamSessionDetails streamSession) implements FormatAttempt {
+
+      @Override
+      public UUID streamSessionId() {
+        return streamSession.id();
+      }
+    }
 
     record Failed(@NonNull UUID streamSessionId, @NonNull PlaybackSessionFailure reason)
         implements FormatAttempt {}

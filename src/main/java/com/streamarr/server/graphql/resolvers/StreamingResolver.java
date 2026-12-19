@@ -74,6 +74,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
@@ -462,16 +463,27 @@ public class StreamingResolver {
                         published.details(), caller, published::replacementSubtitleTracks)));
   }
 
-  // Each delivery reads the playback session as its caller again (ADR 0042), and only a refusal
-  // of the caller ends the operation.
+  // Each delivery reads the playback session as its caller again (ADR 0042).
   @DgsSubscription
   public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSubtitleExtractionFinished(
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var request = subscriptionRequest(playbackSessionId);
+    if (!finishedSubtitleExtractions.crossesServerInstances()) {
+      return finishedSubtitleExtractions
+          .owned(request.playbackSessionId(), request.identity().playbackAuthority())
+          .handle((notice, delivery) ->
+              finishedExtraction(request, notice, field).ifPresent(delivery::next));
+    }
+
+    // Another server instance can tell a stream session again after a move (ADR 0119). A delivery
+    // that failed does not count.
+    var delivered = ConcurrentHashMap.<UUID>newKeySet();
     return finishedSubtitleExtractions
         .owned(request.playbackSessionId(), request.identity().playbackAuthority())
         .handle((notice, delivery) ->
-            finishedExtraction(request, notice, field).ifPresent(delivery::next));
+            finishedExtraction(request, notice, field)
+                .filter(result -> result.hasErrors() || delivered.add(notice.streamSessionId()))
+                .ifPresent(delivery::next));
   }
 
   private PlaybackSessionRequest subscriptionRequest(String playbackSessionId) {

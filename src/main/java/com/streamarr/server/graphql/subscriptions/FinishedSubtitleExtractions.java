@@ -27,6 +27,11 @@ public class FinishedSubtitleExtractions {
   private final PlaybackSessionService playbackSessions;
   private final PlaybackSessionListens listens = new PlaybackSessionListens();
 
+  /** Whether NATS lets another server instance hold a playback session that is followed here. */
+  public boolean crossesServerInstances() {
+    return bridges.getIfAvailable() != null;
+  }
+
   /**
    * Registers for the notices of the caller's playback session, and listens through NATS for the
    * ones that another server instance publishes while the operation is open.
@@ -77,6 +82,9 @@ public class FinishedSubtitleExtractions {
   /** A notice to read again here, or the playback session that its holder published. */
   public sealed interface Notice {
 
+    /** The stream session whose text tracks the extraction gave. */
+    UUID streamSessionId();
+
     record FinishedHere(@NonNull UUID streamSessionId) implements Notice {
 
       /** Whether the playback session still plays the stream session that was told. */
@@ -86,6 +94,12 @@ public class FinishedSubtitleExtractions {
       }
     }
 
-    record Published(@NonNull PlaybackSessionChange change) implements Notice {}
+    record Published(@NonNull PlaybackSessionChange change) implements Notice {
+
+      @Override
+      public UUID streamSessionId() {
+        return change.details().currentFormatAttempt().streamSessionId();
+      }
+    }
   }
 }
