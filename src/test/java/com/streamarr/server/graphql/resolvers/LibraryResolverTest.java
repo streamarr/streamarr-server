@@ -82,6 +82,7 @@ import com.streamarr.server.services.pagination.PaginationService;
 import com.streamarr.server.support.security.WithAccountContext;
 import com.streamarr.server.support.security.WithProfileContext;
 import graphql.ExecutionResult;
+import graphql.schema.GraphQLFieldDefinition;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -110,6 +111,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.graphql.execution.GraphQlSource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -176,6 +178,8 @@ class LibraryResolverTest {
   @Autowired private FakeAuthorizationDecider authorizationDecider;
 
   @Autowired private AuthorizationService authorizationService;
+
+  @Autowired private GraphQlSource graphQlSource;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
 
@@ -383,6 +387,48 @@ class LibraryResolverTest {
           .containsEntry("kind", "SCAN")
           .containsEntry("requestedBy", requester.toString())
           .containsEntry("startedOn", scan.createdOn().toString());
+    }
+
+    @Test
+    @DisplayName(
+        "Should read no progress counts when a ServerAdmin selects the current operation without"
+            + " its progress")
+    void shouldReadNoProgressCountsWhenAServerAdminSelectsTheCurrentOperationWithoutItsProgress() {
+      var libraryId = savedLibraryOfOperations();
+      var scan = storedScan(libraryId);
+      when(libraryProbeCountRepository.countProbes(any()))
+          .thenThrow(new IllegalStateException("The server read the probe counts."));
+      when(artworkRequestRepository.countPrimaryImagesAwaitingResultForLibraryOperation(any()))
+          .thenThrow(new IllegalStateException("The server read the primary artwork count."));
+
+      var result =
+          dgsQueryExecutor.execute(
+              "query($id: ID!) { library(id: $id) { administration { currentOperation { id } } } }",
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors()).isEmpty();
+      assertThat(
+              JsonPath.<String>read(
+                  result.toSpecification(), "$.data.library.administration.currentOperation.id"))
+          .isEqualTo(scan.id().toString());
+    }
+
+    @Test
+    @DisplayName(
+        "Should offer only saved, failed and pending probes and pending primary images when a"
+            + " client selects progress")
+    void
+        shouldOfferOnlySavedFailedAndPendingProbesAndPendingPrimaryImagesWhenAClientSelectsProgress() {
+      assertThat(
+              graphQlSource
+                  .schema()
+                  .getObjectType("LibraryOperationProgress")
+                  .getFieldDefinitions())
+          .extracting(GraphQLFieldDefinition::getName)
+          .containsExactlyInAnyOrder("probes", "primaryImagesPending");
+      assertThat(graphQlSource.schema().getObjectType("LibraryProbeCounts").getFieldDefinitions())
+          .extracting(GraphQLFieldDefinition::getName)
+          .containsExactlyInAnyOrder("saved", "failed", "pending");
     }
 
     @Test
