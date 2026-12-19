@@ -101,17 +101,18 @@ public class SchedulerChecks {
   }
 
   /**
-   * Checks the scheduler, if it claims by worker capacity, once one of its executions has ended and
-   * its thread no longer counts as running.
+   * Once one of the scheduler's executions has ended and its thread no longer counts as running,
+   * checks the scheduler if it claims by worker capacity, or prompts it again for a prompt that no
+   * query has answered yet.
    */
   public void executionEnded(@NonNull ServerScheduler scheduler) {
     var state = checked.get(scheduler);
-    // A prompt that found every thread busy led to no query. The scheduler queries again only after
-    // an execution ends, and that query is not the prompt's.
-    state.unanswered.set(null);
     if (scheduler.usesWorkerCapacity()) {
       state.checks.request(Cause.CAPACITY);
+      return;
     }
+
+    state.promptAgain();
   }
 
   /**
@@ -141,6 +142,8 @@ public class SchedulerChecks {
    * answered yet, or as a poll.
    */
   public void countCheck(@NonNull ServerScheduler scheduler) {
+    // An execution that ends between a prompt's wake and this query prompts the scheduler again,
+    // which can add one query counted as a poll.
     var cause = Optional.ofNullable(checked.get(scheduler).unanswered.getAndSet(null));
     count(scheduler, cause.orElse(Cause.POLL));
   }
@@ -266,6 +269,15 @@ public class SchedulerChecks {
 
     private void check(Cause cause) {
       unanswered.set(cause);
+      prompt(cause);
+    }
+
+    // db-scheduler skips a query while every thread is busy, and an ended execution frees one.
+    private void promptAgain() {
+      Optional.ofNullable(unanswered.get()).ifPresent(this::prompt);
+    }
+
+    private void prompt(Cause cause) {
       if (!check.getAsBoolean()) {
         unanswered.compareAndSet(cause, null);
       }

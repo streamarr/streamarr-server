@@ -18,6 +18,7 @@ import java.util.EnumSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.BeforeEach;
@@ -229,15 +230,34 @@ class SchedulerChecksTest {
     assertThat(checksBy(ServerScheduler.PROBE, "poll")).isEqualTo(1);
   }
 
-  // db-scheduler skips the query while every thread is busy, so it can query again only after an
-  // execution ends.
+  // db-scheduler skips the query while every thread is busy, and an ended execution frees one.
   @Test
   @DisplayName(
-      "Should count the next query as a poll when an execution ends after a prompt found every"
-          + " thread busy")
-  void shouldCountTheNextQueryAsAPollWhenAnExecutionEndsAfterAPromptFoundEveryThreadBusy() {
-    checks.register(ServerScheduler.ARTWORK_BACKGROUND, () -> true);
+      "Should prompt the scheduler again and count its next query by the prompt's cause when an"
+          + " execution ends before that query")
+  void shouldPromptAgainAndCountTheNextQueryByThePromptsCauseWhenAnExecutionEndsBeforeIt() {
+    var prompts = triggers.get(ServerScheduler.ARTWORK_BACKGROUND);
+    checks.register(ServerScheduler.ARTWORK_BACKGROUND, () -> prompts.incrementAndGet() > 0);
     checks.scheduled(ServerScheduler.ARTWORK_BACKGROUND, clock.instant());
+
+    checks.executionEnded(ServerScheduler.ARTWORK_BACKGROUND);
+    checks.countCheck(ServerScheduler.ARTWORK_BACKGROUND);
+    checks.executionEnded(ServerScheduler.ARTWORK_BACKGROUND);
+
+    assertThat(prompts).as("The prompt, then once more before its query").hasValue(2);
+    assertThat(checksBy(ServerScheduler.ARTWORK_BACKGROUND, "local")).isEqualTo(1);
+    assertThat(checksBy(ServerScheduler.ARTWORK_BACKGROUND, "poll")).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count the next query as a poll when the scheduler has stopped by the time an"
+          + " execution ends after a prompt")
+  void shouldCountTheNextQueryAsAPollWhenTheSchedulerHasStoppedByTheTimeAnExecutionEnds() {
+    var running = new AtomicBoolean(true);
+    checks.register(ServerScheduler.ARTWORK_BACKGROUND, running::get);
+    checks.scheduled(ServerScheduler.ARTWORK_BACKGROUND, clock.instant());
+    running.set(false);
 
     checks.executionEnded(ServerScheduler.ARTWORK_BACKGROUND);
     checks.countCheck(ServerScheduler.ARTWORK_BACKGROUND);

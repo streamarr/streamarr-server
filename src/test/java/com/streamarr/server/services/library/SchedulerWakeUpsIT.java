@@ -13,6 +13,8 @@ import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
 import com.streamarr.server.fakes.FakeFfprobeService;
+import com.streamarr.server.fakes.FakeTaskScheduler;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.properties.NatsProperties;
@@ -39,6 +41,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -48,6 +51,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -107,6 +111,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   private final List<Scheduler> startedSchedulers = new ArrayList<>();
+  private final List<CompletableFuture<Void>> heldProbes = new ArrayList<>();
   private final SimpleMeterRegistry otherMeters = new SimpleMeterRegistry();
   private NatsMessaging otherNats;
   private SchedulerChecks otherChecks;
@@ -149,6 +154,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   @AfterEach
   void disconnectAnotherServerInstance() throws InterruptedException {
     NATS.release();
+    releaseHeldProbes();
     startedSchedulers.forEach(Scheduler::stop);
     otherNats.stop();
     otherProcess.close();
@@ -357,6 +363,105 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(checks(ownMeters, "capacity")).isPositive();
   }
 
+  // The scheduler's one thread runs the first probe, so db-scheduler skips the query that the
+  // prompt asks for. The query after the probe ends is the prompt's.
+  @Test
+  @DisplayName(
+      "Should count the query after an execution ends by the cause of a prompt that found every"
+          + " scheduler thread busy")
+  void shouldCountTheQueryAfterAnExecutionEndsByThePromptsCauseWhenEveryThreadWasBusy()
+      throws Exception {
+    var files = createUnchangedFiles(2);
+    probeTaskRequests.request(files.getFirst());
+    var ownMeters = new SimpleMeterRegistry();
+    var ownChecks = checksOnAStoppedClock(ownMeters, new FakeTaskScheduler());
+    var firstProbeStarted = new CompletableFuture<Void>();
+    var finished = new CountDownLatch(2);
+    startScheduler(
+        probeSchedulerStarter().toBuilder()
+            .overridesFactory(overridesFactoryWith(ownChecks))
+            .applicationListeners(List.of())
+            .threads(1)
+            .pollingInterval(HOURLY)
+            .build(),
+        holdingFirstProbe(firstProbeStarted),
+        countingOk(finished));
+    firstProbeStarted.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+    probeTaskRequests.request(files.getLast());
+
+    ownChecks.checkAfterCommit(ServerScheduler.PROBE);
+    releaseHeldProbes();
+
+    assertThat(finished.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    assertPublished(files);
+    assertThat(checks(ownMeters, "local")).isEqualTo(1);
+  }
+
+  // A prompt during a query leads to one more query. The first probe ends on another thread before
+  // that query, and the capacity check it requests waits for a timer that never runs.
+  @Test
+  @DisplayName(
+      "Should count the query that follows a prompt by the prompt's cause when an execution ends"
+          + " before that query")
+  void shouldCountTheQueryThatFollowsAPromptByItsCauseWhenAnExecutionEndsBeforeThatQuery()
+      throws Exception {
+    var files = createUnchangedFiles(2);
+    probeTaskRequests.request(files.getFirst());
+    var ownMeters = new SimpleMeterRegistry();
+    var capacityCheckWaits = new CompletableFuture<Void>();
+    var ownChecks =
+        checksOnAStoppedClock(
+            ownMeters,
+            new FakeTaskScheduler() {
+              @Override
+              public ScheduledFuture<?> schedule(Runnable task, Instant startTime) {
+                capacityCheckWaits.complete(null);
+                return super.schedule(task, startTime);
+              }
+            });
+    var capacityReads = new AtomicInteger();
+    var inSecondQuery = new CompletableFuture<Void>();
+    var resumeSecondQuery = new CompletableFuture<Void>();
+    var thirdQuery = new CompletableFuture<Void>();
+    var firstProbeStarted = new CompletableFuture<Void>();
+    var finished = new CountDownLatch(2);
+    startScheduler(
+        probeSchedulerStarter().toBuilder()
+            .overridesFactory(overridesFactoryWith(ownChecks))
+            .applicationListeners(List.of())
+            .pollingInterval(HOURLY)
+            .probeCapacity(() -> {
+              var read = capacityReads.incrementAndGet();
+              if (read == 2) {
+                inSecondQuery.complete(null);
+                resumeSecondQuery.orTimeout(BOUND.toSeconds(), TimeUnit.SECONDS).join();
+              }
+
+              if (read == 3) {
+                thirdQuery.complete(null);
+              }
+
+              return ProbeSchedulerStarter.FAKE_WORKERS.probeCapacity();
+            })
+            .build(),
+        holdingFirstProbe(firstProbeStarted),
+        countingOk(finished));
+    firstProbeStarted.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+    startedSchedulers.getLast().triggerCheckForDueExecutions();
+    inSecondQuery.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+    probeTaskRequests.request(files.getLast());
+
+    ownChecks.checkAfterCommit(ServerScheduler.PROBE);
+    releaseHeldProbes();
+    capacityCheckWaits.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+    resumeSecondQuery.complete(null);
+
+    thirdQuery.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+    assertThat(finished.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    assertPublished(files);
+    assertThat(checks(ownMeters, "local")).isEqualTo(1);
+  }
+
   private void startScheduler(
       ProbeSchedulerStarter starter, FfprobeService worker, AbstractSchedulerListener listener) {
     startedSchedulers.add(
@@ -417,6 +522,37 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
         .jdbcCustomization(new DefaultJdbcCustomization(false))
         .checks(checks)
         .build();
+  }
+
+  // A check within a second of the last one waits for one of these timers, which never run.
+  private static SchedulerChecks checksOnAStoppedClock(
+      MeterRegistry meters, FakeTaskScheduler timers) {
+    return SchedulerChecks.builder()
+        .clock(new MutableClock())
+        .taskScheduler(timers)
+        .meterRegistry(meters)
+        .serverInstance(new ServerInstance())
+        .nats(Optional.empty())
+        .build();
+  }
+
+  private FfprobeService holdingFirstProbe(CompletableFuture<Void> started) {
+    var release = new CompletableFuture<Void>();
+    heldProbes.add(release);
+    var probes = new AtomicInteger();
+    var worker = new FakeFfprobeService();
+    return request -> {
+      if (probes.incrementAndGet() == 1) {
+        started.complete(null);
+        release.orTimeout(BOUND.toSeconds(), TimeUnit.SECONDS).join();
+      }
+
+      return worker.probe(request);
+    };
+  }
+
+  private void releaseHeldProbes() {
+    heldProbes.forEach(release -> release.complete(null));
   }
 
   private SchedulerChecks checksWithoutNats(MeterRegistry meters) {
