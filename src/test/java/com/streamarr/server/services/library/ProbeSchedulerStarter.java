@@ -3,6 +3,7 @@ package com.streamarr.server.services.library;
 import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
@@ -21,6 +22,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import javax.sql.DataSource;
 import lombok.Builder;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -40,7 +42,8 @@ record ProbeSchedulerStarter(
     Environment environment,
     List<SchedulerListener> applicationListeners,
     int threads,
-    Duration pollingInterval) {
+    Duration pollingInterval,
+    UnaryOperator<DbSchedulerOverrides> adjustOverrides) {
 
   static final ProbeCapacitySource FAKE_WORKERS =
       () ->
@@ -68,6 +71,7 @@ record ProbeSchedulerStarter(
         .pollingInterval(
             UnstartedSchedulerConfiguration.schedulerProperties(context.getEnvironment())
                 .getPollingInterval())
+        .adjustOverrides(UnaryOperator.identity())
         .build();
   }
 
@@ -84,7 +88,7 @@ record ProbeSchedulerStarter(
     var scheduler =
         DbSchedulerConfigurationSupport.buildScheduler(
             properties,
-            pickingOverridesFactory().newOverrides(ServerScheduler.PROBE),
+            adjustOverrides.apply(pickingOverridesFactory().newOverrides(ServerScheduler.PROBE)),
             StatsRegistry.NOOP,
             clock::instant,
             dataSource,

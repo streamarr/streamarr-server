@@ -79,10 +79,12 @@ public class SchedulerChecks {
     checked.get(scheduler).check = check;
   }
 
-  /** Prompts the scheduler to look for due work, and returns false when it is not running. */
+  /**
+   * Prompts the scheduler to look for due work, and returns false once it is shutting down. A
+   * scheduler that is still starting keeps the prompt for the check after its first.
+   */
   public static boolean trigger(@NonNull Scheduler scheduler) {
-    var state = scheduler.getSchedulerState();
-    if (!state.isStarted() || state.isShuttingDown()) {
+    if (scheduler.getSchedulerState().isShuttingDown()) {
       return false;
     }
 

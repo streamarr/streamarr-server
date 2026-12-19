@@ -18,6 +18,7 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.properties.NatsProperties;
+import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
@@ -51,9 +52,12 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
@@ -462,6 +466,41 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(checks(ownMeters, "local")).isEqualTo(1);
   }
 
+  // db-scheduler starts its due thread, then its housekeeping, and only then counts as started. The
+  // request commits while the first check's probe runs and the housekeeping has not started.
+  @Test
+  @DisplayName(
+      "Should start work requested after the scheduler's first check when the scheduler has not"
+          + " finished starting and checks only once an hour")
+  void shouldStartWorkRequestedAfterTheFirstCheckWhenTheSchedulerHasNotFinishedStarting()
+      throws Exception {
+    var files = createUnchangedFiles(2);
+    probeTaskRequests.request(files.getFirst());
+    var ownChecks = checksWithoutNats(new SimpleMeterRegistry());
+    var firstProbeStarted = new CompletableFuture<Void>();
+    var secondProbeFinished = new CountDownLatch(1);
+    var housekeeping =
+        housekeepingThatFirstRuns(() -> {
+          firstProbeStarted.orTimeout(BOUND.toSeconds(), TimeUnit.SECONDS).join();
+          probeTaskRequests.request(files.getLast());
+          ownChecks.checkAfterCommit(ServerScheduler.PROBE);
+        });
+
+    startScheduler(
+        probeSchedulerStarter().toBuilder()
+            .overridesFactory(overridesFactoryWith(ownChecks))
+            .applicationListeners(List.of())
+            .pollingInterval(HOURLY)
+            .adjustOverrides(
+                overrides -> overrides.toBuilder().housekeeperExecutor(housekeeping).build())
+            .build(),
+        holdingFirstProbe(firstProbeStarted),
+        countingOk(secondProbeFinished));
+
+    assertThat(secondProbeFinished.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    assertPublished(List.of(files.getLast()));
+  }
+
   private void startScheduler(
       ProbeSchedulerStarter starter, FfprobeService worker, AbstractSchedulerListener listener) {
     startedSchedulers.add(
@@ -534,6 +573,23 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
         .serverInstance(new ServerInstance())
         .nats(Optional.empty())
         .build();
+  }
+
+  // Runs the action where db-scheduler's start schedules its first housekeeping task.
+  private static ScheduledExecutorService housekeepingThatFirstRuns(Runnable action) {
+    var first = new AtomicBoolean(true);
+    return new ScheduledThreadPoolExecutor(
+        1, SystemWork.newThreadFactoryRunningAsSystemActor("scheduler-housekeeper-")) {
+      @Override
+      public ScheduledFuture<?> scheduleWithFixedDelay(
+          Runnable command, long initialDelay, long delay, TimeUnit unit) {
+        if (first.getAndSet(false)) {
+          action.run();
+        }
+
+        return super.scheduleWithFixedDelay(command, initialDelay, delay, unit);
+      }
+    };
   }
 
   private FfprobeService holdingFirstProbe(CompletableFuture<Void> started) {
