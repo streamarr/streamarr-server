@@ -422,8 +422,11 @@ def main():
     if len(movies) < arguments.movies:
         parser.error(f"--movies allows at most {len(movies)}")
 
+    try:
+        arguments.output.mkdir(parents=True)
+    except FileExistsError:
+        parser.error(f"{arguments.output} exists. Name a new folder with --output.")
     media = arguments.output / "media"
-    shutil.rmtree(arguments.output, ignore_errors=True)
     (media / "movies").mkdir(parents=True)
     for title in movies:
         shutil.copyfile(FIXTURE, media / "movies" / f"{title} (2001).mp4")

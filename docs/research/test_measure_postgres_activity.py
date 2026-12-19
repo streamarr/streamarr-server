@@ -1,0 +1,98 @@
+"""Check measure-postgres-activity.py without starting the measured deployment.
+
+A fake `docker` command stands in for Docker. It records each call, and it answers `compose up`
+with the configuration that the real Compose resolves, then fails, so no container starts. The
+fixture tests run SQL in a throwaway PostgreSQL container. Run from the repository root:
+python3 -m unittest discover -s docs/research -p 'test_*.py'
+"""
+
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+SCRIPT = HERE / "measure-postgres-activity.py"
+ROOT = HERE.parents[1]
+program = runpy.run_path(str(SCRIPT))
+WORKER_PIN = dict(line.split("=", 1) for line in (ROOT / "worker-image.env").read_text().split())[
+    "STREAMARR_WORKER_IMAGE"]
+FAKE_DOCKER = """#!{python}
+import json, subprocess, sys
+arguments = sys.argv[1:]
+with open({log!r}, "a") as log:
+    log.write(json.dumps(arguments) + "\\n")
+if "up" in arguments:
+    up = arguments.index("up")
+    resolved = subprocess.run([{docker!r}, *arguments[:up], "config", "--format", "json"],
+                              capture_output=True, text=True)
+    with open({config!r}, "w") as config:
+        config.write(resolved.stdout or resolved.stderr)
+    sys.exit(1)
+"""
+
+
+class FakeDocker:
+    def __init__(self, folder):
+        self.log = folder / "docker-calls.jsonl"
+        self.config = folder / "resolved-config.json"
+        command = folder / "bin" / "docker"
+        command.parent.mkdir()
+        command.write_text(FAKE_DOCKER.format(python=sys.executable, log=str(self.log),
+                                              docker=shutil.which("docker"),
+                                              config=str(self.config)))
+        command.chmod(0o755)
+        self.path = f"{command.parent}{os.pathsep}{os.environ['PATH']}"
+
+    def calls(self):
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def run_script(self, *arguments, **environment):
+        return subprocess.run([sys.executable, str(SCRIPT), *arguments], cwd=ROOT,
+                              env=dict(os.environ, PATH=self.path, **environment),
+                              capture_output=True, text=True, timeout=120)
+
+
+def project_of(call):
+    return call[call.index("--project-name") + 1]
+
+
+def subcommand_of(call):
+    return call[call.index("worker-image.env") + 1]
+
+
+class OutputFolderTests(unittest.TestCase):
+    """Output folder"""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name).resolve()
+        self.docker = FakeDocker(self.folder)
+
+    def test_should_refuse_the_folder_and_keep_its_files_when_the_output_folder_exists(self):
+        existing = self.folder / "earlier-run"
+        existing.mkdir()
+        (existing / "results.json").write_text("{}")
+        (self.folder / "link").symlink_to(existing)
+
+        for output in (existing, self.folder / "link"):
+            with self.subTest(output=output.name):
+                result = self.docker.run_script("--output", str(output), "--movies", "1")
+
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("exists", result.stderr)
+                self.assertEqual((existing / "results.json").read_text(), "{}")
+                self.assertEqual(self.docker.calls(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
