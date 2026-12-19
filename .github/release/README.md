@@ -73,5 +73,6 @@ A rerun adopts a release that the failed run already created for the merged PR's
 If it reports an unprocessed merged release PR, restore that PR's original release title and structured release body before retrying. A pending release must be processed before another release PR is prepared.
 Re-run **Release Publisher** with the already-published release's tag after an image publishing failure.
 Correct a failed required check through the normal PR workflow; keep the release PR pending until the ruleset allows it to merge.
+Release Please reads at most 1500 commits of `main`'s history, set by `commit-search-depth`; commits from merged branches count too. Commits older than that limit are left out of the release PR's changelog. Once the snapshot commit after the last release falls outside it as well, Release Please proposes a snapshot PR in place of the release PR. Raise the depth above `git rev-list --count <last release tag>..origin/main` in `release-please-config.json`, and the next run on `main` rebuilds the release PR.
 
 The release notes omit author attribution, and automated squash merges explicitly use an empty commit body.
