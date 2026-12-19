@@ -1,0 +1,129 @@
+package com.streamarr.server.services.concurrency;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.UnaryOperator;
+import lombok.Builder;
+import lombok.NonNull;
+
+/**
+ * Waits until the stored results show no pending key. It listens for events before its first read,
+ * reads the results that events name at most once per check interval, and reads all pending results
+ * every 30 s and when woken.
+ */
+@Builder
+public final class ResultWait<K> {
+
+  private static final Duration FULL_CHECK_INTERVAL = Duration.ofSeconds(30);
+
+  @NonNull private final ResultEvents<K> events;
+  @NonNull private final Clock clock;
+  @NonNull private final Sleeper sleeper;
+  @NonNull private final Duration checkInterval;
+  @NonNull private final Set<K> pending;
+
+  // Each read returns the keys still pending. Reading all may find keys that the wait did not know.
+  @NonNull private final UnaryOperator<Set<K>> readAll;
+  @NonNull private final UnaryOperator<Set<K>> readNamed;
+
+  // Read only with all pending results, so a missed event delays the end by one full check.
+  @Builder.Default private final BooleanSupplier ended = () -> false;
+
+  /** Waits until no key is pending or the end is reached, and returns the keys still pending. */
+  public Set<K> await() throws InterruptedException {
+    try (var listening = events.listen()) {
+      var waiting = new Waiting(listening);
+      waiting.readAll();
+      while (waiting.continues()) {
+        waiting.nextRound();
+      }
+
+      return waiting.stillPending;
+    }
+  }
+
+  private final class Waiting {
+
+    private final ResultEvents.Listening<K> listening;
+    private final Set<K> named = new HashSet<>();
+    private Set<K> stillPending = Set.copyOf(pending);
+    private boolean endReached;
+    private Instant fullReadAt;
+    private Instant eventReadAt = Instant.MIN;
+
+    private Waiting(ResultEvents.Listening<K> listening) {
+      this.listening = listening;
+    }
+
+    private boolean continues() {
+      return !stillPending.isEmpty() && !endReached;
+    }
+
+    private void nextRound() throws InterruptedException {
+      var now = clock.instant();
+      if (listening.takeWake() || !now.isBefore(nextFullReadAt())) {
+        readAll();
+        return;
+      }
+
+      named.addAll(listening.takeNamed());
+      named.retainAll(stillPending);
+      var nextEventReadAt = eventReadAt.plus(checkInterval);
+      if (!named.isEmpty() && !now.isBefore(nextEventReadAt)) {
+        readNamed(now);
+        return;
+      }
+
+      sleeper.sleep(Duration.between(now, wakeAt(now, nextEventReadAt)));
+    }
+
+    // Wakes at least once per check interval, so a wait sees in time that events stop arriving.
+    private Instant wakeAt(Instant now, Instant nextEventReadAt) {
+      var wakeAt = earlier(now.plus(checkInterval), nextFullReadAt());
+      if (named.isEmpty()) {
+        return wakeAt;
+      }
+
+      return earlier(wakeAt, nextEventReadAt);
+    }
+
+    private Instant nextFullReadAt() {
+      if (events.arrive()) {
+        return fullReadAt.plus(FULL_CHECK_INTERVAL);
+      }
+
+      return fullReadAt.plus(checkInterval);
+    }
+
+    private void readAll() {
+      fullReadAt = clock.instant();
+      events.countFullRead();
+      stillPending = Set.copyOf(ResultWait.this.readAll.apply(stillPending));
+      endReached = !stillPending.isEmpty() && ended.getAsBoolean();
+    }
+
+    private void readNamed(Instant now) {
+      eventReadAt = now;
+      events.countEventRead();
+      var read = Set.copyOf(named);
+      named.clear();
+      var stillNamed = ResultWait.this.readNamed.apply(read);
+      var remaining = new HashSet<>(stillPending);
+      remaining.removeAll(read);
+      remaining.addAll(stillNamed);
+      stillPending = Set.copyOf(remaining);
+    }
+
+    private static Instant earlier(Instant first, Instant second) {
+      if (second.isBefore(first)) {
+        return second;
+      }
+
+      return first;
+    }
+  }
+}

@@ -15,6 +15,6 @@ public class TimeConfiguration {
 
   @Bean
   public Sleeper sleeper() {
-    return duration -> Thread.sleep(duration.toMillis());
+    return Sleeper.parking();
   }
 }
