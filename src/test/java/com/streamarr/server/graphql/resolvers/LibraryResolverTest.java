@@ -1439,6 +1439,10 @@ class LibraryResolverTest {
             {"before": "Brazil", "first": 0, "last": 1}
             {"first": 1, "last": 1}
             {"after": "Alien", "before": "Brazil"}
+            {"after": "", "last": 1}
+            {"before": " ", "first": 1}
+            {"after": "", "before": "Brazil"}
+            {"after": "", "first": 1, "last": 1}
             """)
     @DisplayName(
         "Should report INVALID_INPUT when items takes anything but first with after or last with"
@@ -1454,6 +1458,31 @@ class LibraryResolverTest {
           .singleElement()
           .satisfies(
               error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_INPUT"));
+    }
+
+    @ParameterizedTest(name = "Should report INVALID_CURSOR when items takes {0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            {"first": 1, "after": ""}
+            {"first": 1, "after": "not-a-cursor"}
+            {"last": 1, "before": " "}
+            {"last": 1, "before": "not-a-cursor"}
+            """)
+    @DisplayName(
+        "Should report INVALID_CURSOR when items takes a blank or malformed cursor with its own size")
+    void shouldReportInvalidCursorWhenItemsTakesABlankOrMalformedCursorWithItsOwnSize(
+        String variables) {
+      var libraryId = UUID.randomUUID();
+      stubMovieLibraryHolding(libraryId, List.of("Alien", "Brazil"));
+
+      var result = itemsAsTheClientsRequestThem(libraryId, variables);
+
+      assertThat(result.getErrors())
+          .singleElement()
+          .satisfies(
+              error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_CURSOR"));
     }
 
     @ParameterizedTest(name = "Should return [{1}] when items takes {0}")
@@ -1739,6 +1768,7 @@ class LibraryResolverTest {
     }
 
     // The web and Apple clients send all four arguments as variables and leave out the unused.
+    // A movie title in after or before stands for that movie's cursor.
     private ExecutionResult itemsAsTheClientsRequestThem(UUID libraryId, String variablesJson) {
       var listed =
           dgsQueryExecutor
@@ -1753,7 +1783,9 @@ class LibraryResolverTest {
           new HashMap<String, Object>(JsonPath.<Map<String, Object>>read(variablesJson, "$"));
       variables.put("id", libraryId.toString());
       variables.replaceAll((name, value) ->
-          List.of("after", "before").contains(name) ? cursors.get(titles.indexOf(value)) : value);
+          List.of("after", "before").contains(name) && titles.contains(value)
+              ? cursors.get(titles.indexOf(value))
+              : value);
 
       return dgsQueryExecutor.execute(
           """
