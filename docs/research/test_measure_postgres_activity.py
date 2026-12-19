@@ -248,5 +248,50 @@ class PlaybackFixtureTests(unittest.TestCase):
         self.assertEqual(self.database.value("select count(*) from media_file"), "2")
 
 
+class ScanCheckTests(unittest.TestCase):
+    """Scan check"""
+
+    LIBRARY = "22222222-2222-2222-2222-222222222222"
+    MOVIES = ["cccccccc-0000-0000-0000-000000000001", "cccccccc-0000-0000-0000-000000000002"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.database = start_database(cls)
+        cls.database.sql(
+            "create table library (id uuid primary key, status text);"
+            " create table media_file (id uuid primary key, library_id uuid, status text);"
+            " create table base_collectable (id uuid primary key, library_id uuid);"
+            " create table item_result (item_id uuid, step text, image_type text, outcome text)")
+
+    def setUp(self):
+        self.complete_scan()
+
+    def complete_scan(self):
+        self.database.sql(
+            "truncate library, media_file, base_collectable, item_result;"
+            f" insert into library values ('{self.LIBRARY}', 'HEALTHY');"
+            + "".join(f" insert into media_file values (gen_random_uuid(), '{self.LIBRARY}',"
+                      f" 'MATCHED'); insert into base_collectable values ('{movie}',"
+                      f" '{self.LIBRARY}'); insert into item_result values ('{movie}', 'ARTWORK',"
+                      f" 'POSTER', 'SUCCEEDED'), ('{movie}', 'ARTWORK', 'BACKDROP', 'SUCCEEDED');"
+                      for movie in self.MOVIES))
+
+    def test_should_refuse_the_scan_when_the_library_is_unhealthy_or_misses_a_file_or_an_image(
+            self):
+        program["require_complete_scan"](self.database, self.LIBRARY, 2)
+        for name, change in [
+                ("unhealthy library", "update library set status = 'UNHEALTHY'"),
+                ("unmatched file", "update media_file set status = 'UNMATCHED' where id ="
+                                   " (select id from media_file limit 1)"),
+                ("failed image", "update item_result set outcome = 'FAILED' where image_type ="
+                                 f" 'BACKDROP' and item_id = '{self.MOVIES[0]}'")]:
+            with self.subTest(name):
+                self.complete_scan()
+                self.database.sql(change)
+
+                with self.assertRaisesRegex(RuntimeError, "scan"):
+                    program["require_complete_scan"](self.database, self.LIBRARY, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

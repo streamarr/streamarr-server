@@ -319,8 +319,22 @@ def scan(client, compose, folder):
     seconds = compose.value(
         "select extract(epoch from scan_completed_on - scan_started_on) from library"
         f" where id = '{library}'")
-    return {"library": library, "scanSeconds": round(float(seconds), 1),
-            "mediaFiles": int(compose.value("select count(*) from media_file"))}
+    return {"library": library, "scanSeconds": round(float(seconds), 1)}
+
+
+def require_complete_scan(compose, library, movies):
+    """Stops the run unless the scan left the library healthy, matched every file and saved each
+    movie's poster and backdrop, as LargeMovieLibraryScanIT requires. A failed scan sends less SQL."""
+    found = compose.sql(
+        "select status, (select count(*) from media_file where library_id = library.id and status ="
+        " 'MATCHED'), (select count(*) from item_result join base_collectable on base_collectable.id"
+        " = item_result.item_id where base_collectable.library_id = library.id and step = 'ARTWORK'"
+        " and outcome = 'SUCCEEDED' and image_type in ('POSTER', 'BACKDROP')) from library"
+        f" where id = '{library}'")
+    expected = [["HEALTHY", str(movies), str(2 * movies)]]
+    if found != expected:
+        raise RuntimeError(f"The scan left status, matched files and saved images {found},"
+                           f" not {expected}")
 
 
 def scheduled_executions(compose):
@@ -485,17 +499,18 @@ def main():
             results["scenarios"].append(scenario)
             (arguments.output / "results.md").write_text(markdown(results))
             (arguments.output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
-            return scenario
 
         record(measure(compose, f"Both instances idle for {arguments.idle_seconds} s",
                        lambda: time.sleep(arguments.idle_seconds)))
         sign_in(clients[0], password)
-        scanned = record(measure(compose, f"Scan of a library of {arguments.movies} movies",
-                                 lambda: scan(clients[0], compose, "/media/movies")))
+        scanned = measure(compose, f"Scan of a library of {arguments.movies} movies",
+                          lambda: scan(clients[0], compose, "/media/movies"))
         began = time.monotonic()
         wait_for("the scheduled work after the scan", lambda: scheduled_executions(compose) == 0,
                  1800, 2)
         scanned["details"]["backgroundWorkAfterScanSeconds"] = round(time.monotonic() - began)
+        require_complete_scan(compose, scanned["details"]["library"], arguments.movies)
+        record(scanned)
         sign_in(clients[0], password)
         record(measure(compose, "Playback of a file the server has never probed",
                        play_unprobed_file(clients[0], compose, scanned["details"]["library"])))
