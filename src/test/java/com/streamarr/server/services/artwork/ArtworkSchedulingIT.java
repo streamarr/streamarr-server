@@ -65,6 +65,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
@@ -289,6 +290,36 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
     assertThat(retryDelay()).isEqualTo(LONGER_THAN_THE_FIRST_RETRY_DELAY);
 
     saved.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+
+    assertThat(posterResult().outcome()).isEqualTo(new ItemOutcome.Succeeded());
+  }
+
+  // Polls an hour apart leave each retry to the timer that its reschedule sets. The host asks for
+  // no
+  // wait, so each retry waits the exponential backoff.
+  @Test
+  @DisplayName(
+      "Should save the image after two exponential retry delays without another poll when the"
+          + " host answers too many requests to two attempts")
+  void shouldSaveTheImageAfterTwoExponentialRetryDelaysWithoutAnotherPoll() throws Exception {
+    stubTooManyRequestsThenImage("/poster.jpg", 12, Duration.ZERO);
+    var attempts = new LinkedBlockingQueue<ExecutionComplete>();
+    startPrimaryScheduler(
+        primaryScheduler().pollingInterval(Duration.ofHours(1)).build(),
+        new AbstractSchedulerListener() {
+          @Override
+          public void onExecutionComplete(ExecutionComplete completed) {
+            attempts.add(completed);
+          }
+        });
+    requestMovieArtwork(ImageRefreshMode.PRESERVE, POSTER);
+
+    assertThat(attempts.poll(BOUND.toSeconds(), TimeUnit.SECONDS)).as("First attempt").isNotNull();
+    assertThat(retryDelay()).isEqualTo(FIRST_RETRY_DELAY);
+    assertThat(attempts.poll(BOUND.toSeconds(), TimeUnit.SECONDS)).as("Second attempt").isNotNull();
+    assertThat(consecutiveFailures()).isEqualTo(2);
+    assertThat(retryDelay()).isEqualTo(FIRST_RETRY_DELAY.multipliedBy(2));
+    assertThat(attempts.poll(BOUND.toSeconds(), TimeUnit.SECONDS)).as("Third attempt").isNotNull();
 
     assertThat(posterResult().outcome()).isEqualTo(new ItemOutcome.Succeeded());
   }

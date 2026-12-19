@@ -1,7 +1,6 @@
 package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.fixtures.SchedulerChecksFixture;
@@ -23,12 +22,18 @@ import com.streamarr.server.services.scheduler.ServerScheduler;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
 import com.streamarr.server.services.subtitle.SubtitleExtractionExecution;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
@@ -51,12 +56,28 @@ import org.springframework.transaction.PlatformTransactionManager;
 class SchedulerConfigurationPollingIT extends AbstractIntegrationTest {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
-  private static final int POLLS = 3;
+  private static final Duration SHARED = Duration.ofSeconds(2);
+  // A poll waits the interval after the poll before it, and the query takes far less than this.
+  private static final Duration POLL_SLACK = Duration.ofSeconds(1);
+  // db-scheduler times its wait on the wall clock, and the test on another clock.
+  private static final Duration CLOCK_TOLERANCE = Duration.ofMillis(50);
 
   @Autowired private ApplicationContext context;
 
+  private final Map<String, BlockingQueue<Long>> pollTimes = new ConcurrentHashMap<>();
   // The schedulers count their checks here rather than in the context, whose own schedulers poll.
-  private final SimpleMeterRegistry checkMeters = new SimpleMeterRegistry();
+  private final SimpleMeterRegistry checkMeters =
+      new SimpleMeterRegistry() {
+        @Override
+        protected Counter newCounter(Meter.Id id) {
+          var counter = super.newCounter(id);
+          if (!"poll".equals(id.getTag("cause"))) {
+            return counter;
+          }
+
+          return new PollRecordingCounter(counter, pollTimes(id.getTag("scheduler")));
+        }
+      };
   private Optional<SmartLifecycle> started = Optional.empty();
 
   @AfterEach
@@ -64,26 +85,28 @@ class SchedulerConfigurationPollingIT extends AbstractIntegrationTest {
     started.ifPresent(SmartLifecycle::stop);
   }
 
-  // The test profile polls every 100 ms at the shared interval. The probe scheduler's hourly
-  // interval would leave a scheduler at the one poll that its start runs.
   @ParameterizedTest
   @EnumSource(SchedulerConfiguration.class)
   @DisplayName(
-      "Should poll at the shared interval instead of the probe scheduler's when a configuration"
-          + " builds its scheduler")
+      "Should poll at the shared interval instead of the probe scheduler's hourly one when a"
+          + " configuration builds its scheduler")
   void shouldPollAtTheSharedIntervalInsteadOfTheProbeSchedulersWhenAConfigurationBuildsIt(
-      SchedulerConfiguration configuration) {
-    var environment = withHourlyProbePolls();
-    var scheduler = configuration.build.apply(this, environment);
+      SchedulerConfiguration configuration) throws InterruptedException {
+    var scheduler = configuration.build.apply(this, withSharedAndHourlyProbePolls());
     started = Optional.of(scheduler);
 
     scheduler.start();
 
-    await()
-        .atMost(BOUND)
-        .untilAsserted(() ->
-            assertThat(configuration.schedulers)
-                .allSatisfy(it -> assertThat(polls(it)).isGreaterThanOrEqualTo(POLLS)));
+    for (var polled : configuration.schedulers) {
+      var times = pollTimes(polled.schedulerName());
+      var first = times.poll(BOUND.toMillis(), TimeUnit.MILLISECONDS);
+      var second = times.poll(BOUND.toMillis(), TimeUnit.MILLISECONDS);
+      assertThat(second).as("%s's second poll within %s", polled, BOUND).isNotNull();
+      assertThat(Duration.ofNanos(second - first))
+          .as("%s's time between polls", polled)
+          .isGreaterThan(SHARED.minus(CLOCK_TOLERANCE))
+          .isLessThan(SHARED.plus(POLL_SLACK));
+    }
   }
 
   @RequiredArgsConstructor
@@ -118,7 +141,7 @@ class SchedulerConfigurationPollingIT extends AbstractIntegrationTest {
             bean(Clock.class),
             bean(ArtworkSchedulingProperties.class),
             List.of(),
-            bean(SchedulerPollingProperties.class),
+            sharedPolls(),
             environment);
   }
 
@@ -129,7 +152,7 @@ class SchedulerConfigurationPollingIT extends AbstractIntegrationTest {
             bean(DataSource.class),
             bean(LibraryOperationExecution.class),
             bean(LibraryOperationSchedulingProperties.class),
-            bean(SchedulerPollingProperties.class),
+            sharedPolls(),
             bean(Clock.class),
             environment);
   }
@@ -146,7 +169,7 @@ class SchedulerConfigurationPollingIT extends AbstractIntegrationTest {
             bean(BitrateScanRepository.class),
             new SimpleMeterRegistry(),
             bean(ProbeSchedulingProperties.class),
-            bean(SchedulerPollingProperties.class),
+            sharedPolls(),
             bean(Clock.class),
             environment);
   }
@@ -161,7 +184,7 @@ class SchedulerConfigurationPollingIT extends AbstractIntegrationTest {
             bean(SubtitleExtractionRepository.class),
             bean(ProbeSchedulingProperties.class),
             bean(SubtitleExtractionProperties.class),
-            bean(SchedulerPollingProperties.class),
+            sharedPolls(),
             bean(Clock.class),
             context,
             environment);
@@ -182,27 +205,50 @@ class SchedulerConfigurationPollingIT extends AbstractIntegrationTest {
         configuration.probeTaskSerializer(), bean(DataSource.class), claims, checks);
   }
 
-  private ConfigurableEnvironment withHourlyProbePolls() {
+  private ConfigurableEnvironment withSharedAndHourlyProbePolls() {
     var environment = new StandardEnvironment();
     environment.merge((ConfigurableEnvironment) context.getEnvironment());
     environment
         .getPropertySources()
         .addFirst(
             new MapPropertySource(
-                "hourly probe polls", Map.of("db-scheduler.polling-interval", "1h")));
+                "shared and hourly probe polls",
+                Map.of(
+                    "scheduler.polling-interval",
+                    SHARED.toString(),
+                    "db-scheduler.polling-interval",
+                    "1h")));
     // The merge copies the context's bound view of its own sources; bind from these instead.
     ConfigurationPropertySources.attach(environment);
     return environment;
   }
 
-  private double polls(ServerScheduler scheduler) {
-    return Optional.ofNullable(
-            checkMeters
-                .find("streamarr.scheduler.checks")
-                .tags("scheduler", scheduler.schedulerName(), "cause", "poll")
-                .counter())
-        .map(counter -> counter.count())
-        .orElse(0.0);
+  private static SchedulerPollingProperties sharedPolls() {
+    return SchedulerPollingProperties.builder().pollingInterval(SHARED).build();
+  }
+
+  private BlockingQueue<Long> pollTimes(String scheduler) {
+    return pollTimes.computeIfAbsent(scheduler, _ -> new LinkedBlockingQueue<>());
+  }
+
+  private record PollRecordingCounter(Counter counter, BlockingQueue<Long> nanoTimes)
+      implements Counter {
+
+    @Override
+    public void increment(double amount) {
+      nanoTimes.add(System.nanoTime());
+      counter.increment(amount);
+    }
+
+    @Override
+    public double count() {
+      return counter.count();
+    }
+
+    @Override
+    public Id getId() {
+      return counter.getId();
+    }
   }
 
   private <T> T bean(Class<T> type) {
