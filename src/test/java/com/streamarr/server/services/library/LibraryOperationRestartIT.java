@@ -26,6 +26,8 @@ import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryBackend;
 import com.streamarr.server.domain.LibraryOperation;
+import com.streamarr.server.domain.LibraryOperationConclusion;
+import com.streamarr.server.domain.LibraryOperationEnd;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.media.ArtworkPriority;
 import com.streamarr.server.domain.media.ImageRefreshMode;
@@ -34,6 +36,8 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.pagination.PaginationDirection;
+import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.properties.ArtworkRunProperties;
 import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.repositories.LibraryRepository;
@@ -47,6 +51,7 @@ import com.streamarr.server.services.artwork.ArtworkRunWaiter;
 import com.streamarr.server.services.concurrency.Sleeper;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.pagination.PageRequest;
 import com.streamarr.server.support.ArtworkSchedulerStarter;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.LibraryOperationSchedulerStarter;
@@ -94,6 +99,7 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
 
   @Autowired private LibraryOperationScheduler contextScheduler;
   @Autowired private LibraryOperationService libraryOperationService;
+  @Autowired private LibraryAdministrationService libraryAdministrationService;
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private LibraryOperationRepository libraryOperations;
@@ -357,6 +363,14 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
     assertThat(readWhenRunAgain.get(BOUND.toSeconds(), TimeUnit.SECONDS)).contains(requested);
     assertThat(libraryStatus(library)).isEqualTo(LibraryStatus.HEALTHY);
     assertThat(storedLibraryOperations()).isZero();
+    assertThat(historyOf(library))
+        .singleElement()
+        .satisfies(ended -> {
+          assertThat(ended.toBuilder().end(Optional.empty()).build()).isEqualTo(requested);
+          assertThat(ended.end())
+              .map(LibraryOperationEnd::conclusion)
+              .contains(LibraryOperationConclusion.FINISHED);
+        });
   }
 
   @Test
@@ -466,6 +480,7 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
     var outcome =
         libraryOperationService.startLibraryScan(
             authTestSupport.identityOf(admin), library.getId());
+    var libraryOperationId = storedLibraryOperationId();
     leaveExecutionPickedByADeadInstance();
 
     var completed = new CompletableFuture<ExecutionComplete>();
@@ -485,6 +500,9 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
         .containsExactly(MediaFileStatus.MATCHED);
     assertThat(storedLibraryOperations()).isZero();
     assertThat(scheduledLibraryOperations()).isZero();
+    assertThat(historyOf(library))
+        .extracting(LibraryOperation::id)
+        .containsExactly(libraryOperationId);
   }
 
   @Test
@@ -633,6 +651,18 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
         WHERE library_operation.ended_at IS NULL
         """,
         Integer.class);
+  }
+
+  private List<LibraryOperation> historyOf(Library library) {
+    return libraryAdministrationService
+        .libraryOperationHistory(
+            authTestSupport.identityOf(admin),
+            library.getId(),
+            new PageRequest(Optional.empty(), PaginationDirection.FORWARD, 10))
+        .rows()
+        .stream()
+        .map(Row::item)
+        .toList();
   }
 
   private UUID storedLibraryOperationId() {

@@ -18,6 +18,7 @@ import com.streamarr.server.graphql.cursor.LibraryItemCursors;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dto.AlphabetIndexDto;
+import com.streamarr.server.graphql.dto.LibraryOperationDetails;
 import com.streamarr.server.graphql.dto.SkippedFileDetails;
 import com.streamarr.server.graphql.inputs.AddLibraryInput;
 import com.streamarr.server.graphql.inputs.MediaFilterInput;
@@ -58,6 +59,8 @@ import org.dataloader.DataLoader;
 public class LibraryResolver {
 
   private static final int SKIPPED_FILES_PAGE_SIZE = 100;
+
+  private static final int LIBRARY_OPERATIONS_PAGE_SIZE = 100;
 
   private final LibraryQueryService libraryQueries;
   private final AuthorizationService authorizationService;
@@ -241,6 +244,29 @@ public class LibraryResolver {
         libraryAdministrationService.skippedFiles(
             authorizationService.currentIdentity(), library.getId(), request);
     return relayConnectionAdapter.toConnection(page, list, SkippedFileDetails::from);
+  }
+
+  @DgsData(parentType = "LibraryAdministration")
+  public Optional<LibraryOperationDetails> currentOperation(DataFetchingEnvironment dfe) {
+    Library library = dfe.getSource();
+    return libraryAdministrationService
+        .currentLibraryOperation(authorizationService.currentIdentity(), library.getId())
+        .map(LibraryOperationDetails::from);
+  }
+
+  @DgsData(parentType = "LibraryAdministration")
+  public Connection<LibraryOperationDetails> operations(DataFetchingEnvironment dfe) {
+    Library library = dfe.getSource();
+    var list = new ListIdentity("library-operations", library.getId());
+    var request =
+        positionCursors.pageRequest(
+            list,
+            ConnectionArguments.paginationOptions(
+                paginationService, dfe, LIBRARY_OPERATIONS_PAGE_SIZE));
+    var page =
+        libraryAdministrationService.libraryOperationHistory(
+            authorizationService.currentIdentity(), library.getId(), request);
+    return relayConnectionAdapter.toConnection(page, list, LibraryOperationDetails::from);
   }
 
   @DgsTypeResolver(name = "Media")
