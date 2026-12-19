@@ -15,6 +15,7 @@ import com.streamarr.server.fakes.FakeItemResultRepository;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.metadata.ImageVariantService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -41,7 +42,8 @@ class ImageDataLoaderTest {
                 new ImageProperties("/data/images"),
                 Jimfs.newFileSystem(Configuration.unix()),
                 new FakeItemResultRepository(),
-                _ -> {}));
+                _ -> {},
+                new SimpleMeterRegistry()));
   }
 
   @Test

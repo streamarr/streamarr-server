@@ -18,6 +18,7 @@ import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.events.library.CollectablesChangedEvent;
 import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.ImageVariantService.GeneratedVariant;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
@@ -47,6 +48,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @RequiredArgsConstructor
 public class ImageService {
 
+  static final String ANNOUNCEMENT_FAILURES_METRIC =
+      "streamarr.artwork.result_announcement_failures";
+
   private static final Pattern CONTENT_SHA256 = Pattern.compile("[0-9a-f]{64}");
 
   private record ArtworkIdentity(
@@ -58,6 +62,7 @@ public class ImageService {
   private final FileSystem fileSystem;
   private final ItemResultRepository itemResults;
   private final ApplicationEventPublisher events;
+  private final MeterRegistry meterRegistry;
 
   public record ProcessedImage(List<Image> images, List<Path> writtenFiles) {}
 
@@ -202,6 +207,7 @@ public class ImageService {
     try {
       events.publishEvent(stored);
     } catch (RuntimeException e) {
+      meterRegistry.counter(ANNOUNCEMENT_FAILURES_METRIC).increment();
       log.warn("Could not announce the stored artwork results of {}", stored.targetId(), e);
     }
   }

@@ -1105,7 +1105,8 @@ class ArtworkRequestServiceTest {
                   new ImageProperties("/data/images"),
                   artwork.fileSystem(),
                   itemResults,
-                  _ -> {}),
+                  _ -> {},
+                  new SimpleMeterRegistry()),
               clock);
       var movie = movieArtwork(UUID.randomUUID(), POSTER);
       var operationRun =

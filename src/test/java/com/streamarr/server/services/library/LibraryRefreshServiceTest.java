@@ -151,7 +151,8 @@ class LibraryRefreshServiceTest {
             new ImageProperties("/data/images"),
             fileSystem,
             new FakeItemResultRepository(),
-            _ -> {});
+            _ -> {},
+            new SimpleMeterRegistry());
 
     var seriesService =
         new SeriesService(

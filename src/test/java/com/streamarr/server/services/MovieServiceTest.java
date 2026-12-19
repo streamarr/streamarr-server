@@ -44,6 +44,7 @@ import com.streamarr.server.services.artwork.FinishedImageCounts;
 import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.MetadataResult;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -91,7 +92,8 @@ class MovieServiceTest {
             new ImageProperties("/data/images"),
             fileSystem,
             new FakeItemResultRepository(),
-            _ -> {});
+            _ -> {},
+            new SimpleMeterRegistry());
     movieService =
         new MovieService(
             movieRepository,

@@ -25,6 +25,7 @@ import com.streamarr.server.fakes.FakeItemResultRepository;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.metadata.ImageVariantService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
@@ -66,7 +67,8 @@ class ImageControllerTest {
             imageProperties,
             fileSystem,
             new FakeItemResultRepository(),
-            _ -> {});
+            _ -> {},
+            new SimpleMeterRegistry());
     var controller = new ImageController(imageService);
     mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
   }
@@ -258,7 +260,8 @@ class ImageControllerTest {
             new ImageProperties("/data/images"),
             fileSystem,
             new FakeItemResultRepository(),
-            _ -> {});
+            _ -> {},
+            new SimpleMeterRegistry());
 
     assertThat(secondImageService.findByEntity(entityId, ImageEntityType.MOVIE)).isEmpty();
 

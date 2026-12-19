@@ -45,6 +45,7 @@ import com.streamarr.server.fixtures.AmbientArtworkFixture;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.metadata.ImageVariantService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.awt.Color;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -77,6 +78,7 @@ class ImageServiceTest {
   private ImageService imageService;
   private FileSystem fileSystem;
   private Consumer<Object> listeners;
+  private SimpleMeterRegistry meterRegistry;
 
   @BeforeEach
   void setUp() {
@@ -85,6 +87,7 @@ class ImageServiceTest {
     var imageProperties = new ImageProperties("/data/images");
     var imageVariantService = new ImageVariantService();
     listeners = _ -> {};
+    meterRegistry = new SimpleMeterRegistry();
     imageService =
         new ImageService(
             imageRepository,
@@ -92,7 +95,8 @@ class ImageServiceTest {
             imageProperties,
             fileSystem,
             new FakeItemResultRepository(),
-            event -> listeners.accept(event));
+            event -> listeners.accept(event),
+            meterRegistry);
   }
 
   @Test
@@ -631,6 +635,8 @@ class ImageServiceTest {
 
       assertThat(existingArtwork.absolutePath()).doesNotExist();
       assertThat(replacement.writtenFiles()).allSatisfy(path -> assertThat(path).exists());
+      assertThat(meterRegistry.get(ImageService.ANNOUNCEMENT_FAILURES_METRIC).counter().count())
+          .isEqualTo(1.0);
     } finally {
       TransactionSynchronizationManager.clearSynchronization();
       imageService.deleteFiles(replacement.writtenFiles());

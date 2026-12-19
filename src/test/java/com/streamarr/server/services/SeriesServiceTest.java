@@ -46,6 +46,7 @@ import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.metadata.series.SeasonDetails;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -97,7 +98,8 @@ class SeriesServiceTest {
             new ImageProperties("/data/images"),
             fileSystem,
             new FakeItemResultRepository(),
-            _ -> {});
+            _ -> {},
+            new SimpleMeterRegistry());
     seriesService =
         new SeriesService(
             seriesRepository,

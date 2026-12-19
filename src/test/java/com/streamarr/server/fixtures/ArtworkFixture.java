@@ -94,7 +94,8 @@ public record ArtworkFixture(
             new ImageProperties("/data/images"),
             imageFileSystem,
             results,
-            publisher);
+            publisher,
+            new SimpleMeterRegistry());
     var stepsRunner =
         ArtworkStepsRunner.builder()
             .requests(requests)
