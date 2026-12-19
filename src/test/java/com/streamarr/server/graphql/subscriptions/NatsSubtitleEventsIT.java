@@ -1,7 +1,12 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringAtOnce;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.streamarr.playback.v1.PlaybackSessionProto.PlaybackSessionChanged;
@@ -11,31 +16,43 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
+import com.streamarr.server.properties.AuthTokenProperties;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
+import com.streamarr.server.services.auth.TokenClaims;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.nats.NatsMessaging;
+import com.streamarr.server.services.nats.NatsSubject;
 import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
+import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
 import com.streamarr.server.services.streaming.PlaybackSessionChange;
 import com.streamarr.server.services.streaming.PlaybackSessionDetails;
 import com.streamarr.server.services.streaming.PlaybackSessionMessages;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
+import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StreamSessionDetails;
 import com.streamarr.server.services.streaming.SubtitleEventBridge;
 import com.streamarr.server.services.streaming.SubtitleExtractionAnnouncer;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
+import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
+import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlHttpTestClient;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
+import com.streamarr.server.support.TokenTestSupport;
 import com.streamarr.subtitle.v1.SubtitleEvent;
 import com.streamarr.subtitle.v1.SubtitleExtractionFinished;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -59,6 +76,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -69,6 +87,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
 
 @Tag("IntegrationTest")
 @DisplayName("NATS Subtitle Events Integration Tests")
@@ -100,6 +119,9 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
   @Autowired private PlaybackSubscriptionIT.StoredExtractions storedExtractions;
   @Autowired private ToldPlaybackSessions told;
   @Autowired private ReplacementSubtitleTracks replacementTracks;
+  @Autowired private MediaFileRepository mediaFiles;
+  @Autowired private SignedDecisionsService signedDecisions;
+  @Autowired private AuthTokenProperties tokenProperties;
   private final List<NatsMessaging> otherInstances = new ArrayList<>();
   private final List<Movie> createdMovies = new ArrayList<>();
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
@@ -280,12 +302,50 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
             fence.playbackSessionId(), fence.streamSessionId()));
 
     assertThat(subjectsThrough(published, finishedExtractionsSubjectOf(fence)))
+        .isNotEmpty()
         .doesNotContain(finishedExtractionsSubjectOf(replaced));
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver the replacement subtitle tracks under the subscriber's own playback token"
+          + " when the server instance that holds the playback session finishes its extraction")
+  void shouldDeliverTheTracksUnderTheSubscribersOwnTokenWhenTheHolderFinishesTheExtraction() {
+    var mediaFileId = subtitledFile();
+    var holder = anotherHolder(anotherConnection(), noLanguagePreferences());
+    var playbackSessionId = UUID.randomUUID();
+    var playing = holder.play(startOf(playbackSessionId, mediaFileId));
+    var socket = subscribeHereTo(playbackSessionId);
+
+    holder.finishExtractionOf(mediaFileId);
+
+    var playback = playbackIn(socket.nextMessageFor(FIELD));
+    assertThat(playback.path("id").asString()).isEqualTo(playbackSessionId.toString());
+    var streamSession = playback.at("/currentFormatAttempt/streamSession");
+    assertThat(streamSession.path("id").asString()).isEqualTo(playing.getSessionId().toString());
+    assertThat(streamSession.path("replacementSubtitleTracks"))
+        .singleElement()
+        .satisfies(track -> assertThat(track.path("name").asString()).isEqualTo(TRACK_NAME));
+    var streamUrl = streamSession.path("streamUrl").asString();
+    assertThat(streamUrl)
+        .startsWith(
+            "/api/stream/%s/%s/multivariant.m3u8?ps=%s&t="
+                .formatted(
+                    playing.getSessionId(),
+                    signedDecisions.signedDecisionsOf(playing),
+                    playbackSessionId));
+    var token =
+        TokenTestSupport.decode(streamUrl.substring(streamUrl.indexOf("&t=") + 3), tokenProperties);
+    var subscriber = auth.profileIdentityOf(viewer).playbackAuthority();
+    assertThat(token.getClaimAsString(TokenClaims.SESSION_ID))
+        .isEqualTo(subscriber.authSessionId().toString());
+    assertThat(token.getClaimAsString(TokenClaims.PROFILE_ID))
+        .isEqualTo(subscriber.profileId().toString());
   }
 
   private Subscription subscribeToTheFinishedExtractionsOf(UUID playbackSessionId)
       throws InterruptedException {
-    return subscribeTo("streamarr.playback." + playbackSessionId + ".subtitles");
+    return subscribeTo(finishedExtractionsSubjectOf(playbackSessionId));
   }
 
   private Subscription subscribeTo(String subject) throws InterruptedException {
@@ -301,7 +361,11 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
   }
 
   private static String finishedExtractionsSubjectOf(StartedPlayback playback) {
-    return "streamarr.playback." + playback.playbackSessionId() + ".subtitles";
+    return finishedExtractionsSubjectOf(playback.playbackSessionId());
+  }
+
+  private static String finishedExtractionsSubjectOf(UUID playbackSessionId) {
+    return "streamarr.playback." + playbackSessionId + ".subtitles";
   }
 
   // Earlier tests' playback sessions may publish on the subjects too.
@@ -363,23 +427,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
 
   // Each stream session starts before its file's extraction is stored, as ADR 0097 describes.
   private StartedPlayback startedPlayback() {
-    var file =
-        MediaFile.builder()
-            .libraryId(library.getId())
-            .filename(UUID.randomUUID() + ".mkv")
-            .filepathUri("file:///media/subtitled-" + UUID.randomUUID() + ".mkv")
-            .status(MediaFileStatus.MATCHED)
-            .build();
-    var movie =
-        movies.saveAndFlush(
-            Movie.builder()
-                .title("Subtitled")
-                .titleSort("Subtitled")
-                .library(library)
-                .files(Set.of(file))
-                .build());
-    createdMovies.add(movie);
-    var mediaFileId = movie.getFiles().iterator().next().getId();
+    var mediaFileId = savedFile();
     var playbackSessionId = UUID.randomUUID().toString();
     var created =
         http.executeForPlaybackSession(
@@ -407,14 +455,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
                 .formatted(playbackSessionId, mediaFileId, PlaybackSubscriptionIT.CAPABILITIES));
     assertThat(created.path("errors").isMissingNode()).as("errors in %s", created).isTrue();
     var playback = created.at("/data/createPlaybackSession/playbackSession");
-    storedExtractions.store(
-        mediaFileId,
-        SubtitleRendition.builder()
-            .trackNumber(2)
-            .position(3)
-            .name(new RenditionName(TRACK_NAME, Set.of()))
-            .languageTag(Optional.of("en"))
-            .build());
+    storeTheExtractionOf(mediaFileId);
     return new StartedPlayback(
         UUID.fromString(playback.path("id").asString()),
         UUID.fromString(playback.at("/currentFormatAttempt/streamSession/id").asString()),
@@ -427,6 +468,158 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
         .setSubtitleExtractionFinished(
             SubtitleExtractionFinished.newBuilder().setMediaFileId(mediaFileId.toString()))
         .build();
+  }
+
+  // The holder's announcer does not hear its playback sessions start, so the extraction is stored
+  // before they start.
+  private UUID subtitledFile() {
+    var mediaFileId = savedFile();
+    storeTheExtractionOf(mediaFileId);
+    return mediaFileId;
+  }
+
+  private UUID savedFile() {
+    var file =
+        MediaFile.builder()
+            .libraryId(library.getId())
+            .filename(UUID.randomUUID() + ".mkv")
+            .filepathUri("file:///media/subtitled-" + UUID.randomUUID() + ".mkv")
+            .status(MediaFileStatus.MATCHED)
+            .build();
+    var movie =
+        movies.saveAndFlush(
+            Movie.builder()
+                .title("Subtitled")
+                .titleSort("Subtitled")
+                .library(library)
+                .files(Set.of(file))
+                .build());
+    createdMovies.add(movie);
+    return movie.getFiles().iterator().next().getId();
+  }
+
+  private void storeTheExtractionOf(UUID mediaFileId) {
+    storedExtractions.store(
+        mediaFileId,
+        SubtitleRendition.builder()
+            .trackNumber(2)
+            .position(3)
+            .name(new RenditionName(TRACK_NAME, Set.of()))
+            .languageTag(Optional.of("en"))
+            .build());
+  }
+
+  private StartPlaybackSessionCommand startOf(UUID playbackSessionId, UUID mediaFileId) {
+    return startPlaybackBuilder()
+        .playbackSessionId(playbackSessionId)
+        .mediaFileId(mediaFileId)
+        .identity(auth.profileIdentityOf(viewer))
+        .build();
+  }
+
+  // This server instance holds no playback session, so the operation follows the holder's.
+  private GraphQlTransportWsTestClient subscribeHereTo(UUID playbackSessionId) {
+    var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer));
+    sockets.add(socket);
+    socket.subscribe(FIELD, finishedExtractionOf(playbackSessionId));
+    var subject = finishedExtractionsSubjectOf(playbackSessionId);
+    await()
+        .atMost(NatsTraffic.BOUND)
+        .until(() -> NatsServerContainer.shared().subscriptionsOn(subject) == 1);
+    return socket;
+  }
+
+  private static String finishedExtractionOf(UUID playbackSessionId) {
+    return """
+    subscription {
+      playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
+        id
+        currentFormatAttempt {
+          ... on ReadyPlaybackFormatAttempt {
+            streamSession { id streamUrl replacementSubtitleTracks { name } }
+          }
+        }
+      }
+    }
+    """
+        .formatted(playbackSessionId);
+  }
+
+  private static JsonNode playbackIn(JsonNode message) {
+    var payload = message.path("payload");
+    assertThat(payload.has("errors")).as("errors in %s", message).isFalse();
+    return payload.at("/data/" + FIELD);
+  }
+
+  // NATS lists a connection's subscription once it connects, and drops what it publishes before.
+  private NatsMessaging anotherConnection() {
+    var nats = new NatsMessaging(new NatsProperties(NatsServerContainer.shared().url()));
+    otherInstances.add(nats);
+    var connected = UUID.randomUUID();
+    nats.listen(NatsSubject.playbackSubtitles(connected), _ -> {});
+    nats.start();
+    await()
+        .atMost(NatsTraffic.BOUND)
+        .until(() ->
+            NatsServerContainer.shared().subscriptionsOn(finishedExtractionsSubjectOf(connected))
+                == 1);
+    return nats;
+  }
+
+  // Another server instance with playback sessions of its own and the production bridge.
+  private Holder anotherHolder(NatsMessaging nats, PlaybackLanguagePreferences preferences) {
+    var playbackSessions = playbackServiceBuilder(new FakeCreatingStreamingService()).build();
+    var bridges = new StaticListableBeanFactory();
+    bridges.addBean(
+        "bridge",
+        PlaybackSessionEventBridge.builder()
+            .nats(nats)
+            .serverInstance(new ServerInstance())
+            .playbackSessions(playbackSessions)
+            .signedDecisions(signedDecisions)
+            .replacementTracks(
+                new ReplacementSubtitleTrackDetails(
+                    replacementTracks,
+                    new PreferredSubtitleTrack(mediaFiles, preferences, playbackSessions)))
+            .meterRegistry(new SimpleMeterRegistry())
+            .build());
+    var listener =
+        new PlaybackSubtitleEventListener(
+            new FinishedSubtitleExtractions(
+                broadcasterDeliveringAtOnce(),
+                bridges.getBeanProvider(PlaybackSessionEventBridge.class),
+                playbackSessions));
+    return new Holder(
+        playbackSessions,
+        SubtitleExtractionAnnouncer.builder()
+            .playbackSessions(playbackSessions)
+            .replacementTracks(replacementTracks)
+            .eventPublisher(notice ->
+                listener.onPlaybackSubtitleExtractionFinished(
+                    (PlaybackSubtitleExtractionFinishedEvent) notice))
+            .containedFailures(new ContainedFailureMetrics(new SimpleMeterRegistry()))
+            .checkExecutor(Runnable::run)
+            .build());
+  }
+
+  private record Holder(
+      PlaybackSessionService playbackSessions, SubtitleExtractionAnnouncer announcer) {
+
+    private StreamSession play(StartPlaybackSessionCommand start) {
+      return playing(acceptedPlayback(playbackSessions.start(start)).currentFormatAttempt());
+    }
+
+    private void finishExtractionOf(UUID mediaFileId) {
+      announcer.onSubtitleExtractionFinished(new SubtitleExtractionFinishedEvent(mediaFileId));
+    }
+
+    private static StreamSession playing(PlaybackFormatAttempt attempt) {
+      if (attempt instanceof PlaybackFormatAttempt.Ready(var session)) {
+        return session;
+      }
+
+      throw new AssertionError("The playback session started no stream session");
+    }
   }
 
   private record StartedPlayback(UUID playbackSessionId, UUID streamSessionId, UUID mediaFileId) {}

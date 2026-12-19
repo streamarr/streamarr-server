@@ -25,7 +25,6 @@ import com.streamarr.server.services.streaming.PlaybackSessionChange;
 import com.streamarr.server.services.streaming.PlaybackSessionDetails;
 import com.streamarr.server.services.streaming.PlaybackSessionMessages;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
-import com.streamarr.server.services.streaming.StreamSessionDetails;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.support.ActiveSubscriptions;
@@ -41,7 +40,6 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
@@ -72,8 +70,6 @@ import tools.jackson.databind.JsonNode;
 class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
 
   private static final String CHANGED = "playbackSessionChanged";
-  private static final String EXTRACTION_FINISHED = "playbackSubtitleExtractionFinished";
-  private static final String TRACK_NAME = "Director's Commentary";
   private static final Duration BOUND = Duration.ofSeconds(10);
   private static final String STATE =
       """
@@ -199,40 +195,6 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
         changeIn(socket.nextMessageFor(CHANGED))
             .at("/currentFormatAttempt/streamSession/streamUrl")
             .asString();
-    var root = "/api/stream/%s/%s/".formatted(streamSession.id(), streamSession.signedDecisions());
-    assertThat(streamUrl).startsWith(root + "multivariant.m3u8?ps=" + details.id() + "&t=");
-    var token =
-        TokenTestSupport.decode(streamUrl.substring(streamUrl.indexOf("&t=") + 3), tokenProperties);
-    assertThat(token.getClaimAsString(TokenClaims.SESSION_ID))
-        .isEqualTo(owner.authSessionId().toString());
-  }
-
-  @Test
-  @DisplayName(
-      "Should deliver the replacement subtitle tracks with a playback token for the owner when"
-          + " another server instance that holds the playback session publishes a finished"
-          + " extraction")
-  void
-      shouldDeliverTheReplacementSubtitleTracksToTheOwnerWhenAnotherInstanceFinishesTheExtraction() {
-    var streamSession = hlsStreamSessionDetailsBuilder(owner.profileId()).build();
-    var details =
-        playbackSessionDetailsBuilder()
-            .currentFormatAttempt(new PlaybackSessionDetails.FormatAttempt.Ready(streamSession))
-            .build();
-    var socket = connect();
-    socket.subscribe(EXTRACTION_FINISHED, finishedExtractions(details.id()));
-    activeSubscriptions.awaitCount(EXTRACTION_FINISHED, 1);
-    var finished = messageOf(details, owner, List.of(commentaryTrack()));
-
-    NatsTraffic.publishUntil(
-        () -> otherProcess.publish(subtitlesSubjectOf(details.id()), finished.toByteArray()),
-        () -> !deliveriesOf(socket, EXTRACTION_FINISHED).isEmpty());
-
-    var playback = deliveriesOf(socket, EXTRACTION_FINISHED).getFirst();
-    assertThat(playback.path("id").asString()).isEqualTo(details.id().toString());
-    var delivered = playback.at("/currentFormatAttempt/streamSession");
-    assertThat(delivered.at("/replacementSubtitleTracks/0/name").asString()).isEqualTo(TRACK_NAME);
-    var streamUrl = delivered.path("streamUrl").asString();
     var root = "/api/stream/%s/%s/".formatted(streamSession.id(), streamSession.signedDecisions());
     assertThat(streamUrl).startsWith(root + "multivariant.m3u8?ps=" + details.id() + "&t=");
     var token =
@@ -369,51 +331,11 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   }
 
   private GraphQlTransportWsTestClient follow(UUID playbackSessionId, String operation) {
-    var socket = connect();
+    var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer));
+    sockets.add(socket);
     socket.subscribe(operation, changes(playbackSessionId));
     activeSubscriptions.awaitCount(CHANGED, 1);
     return socket;
-  }
-
-  private GraphQlTransportWsTestClient connect() {
-    var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer));
-    sockets.add(socket);
-    return socket;
-  }
-
-  private static String finishedExtractions(UUID playbackSessionId) {
-    return """
-    subscription {
-      playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
-        id
-        currentFormatAttempt {
-          ... on ReadyPlaybackFormatAttempt {
-            streamSession {
-              replacementSubtitleTracks { name }
-              ... on HlsStreamSession { streamUrl }
-            }
-          }
-        }
-      }
-    }
-    """
-        .formatted(playbackSessionId);
-  }
-
-  private static StreamSessionDetails.ReplacementSubtitleTrack commentaryTrack() {
-    return StreamSessionDetails.ReplacementSubtitleTrack.builder()
-        .position(3)
-        .name(TRACK_NAME)
-        .language(Optional.of("en"))
-        .build();
-  }
-
-  private static List<JsonNode> deliveriesOf(
-      GraphQlTransportWsTestClient socket, String operation) {
-    return socket.receivedMessages().stream()
-        .filter(message -> operation.equals(message.path("id").asString()))
-        .map(message -> deliveredIn(message, operation))
-        .toList();
   }
 
   private static String changes(UUID playbackSessionId) {
@@ -453,19 +375,12 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   }
 
   private PlaybackSessionChanged messageOf(PlaybackSessionDetails details, PlaybackAuthority by) {
-    return messageOf(details, by, List.of());
-  }
-
-  private PlaybackSessionChanged messageOf(
-      PlaybackSessionDetails details,
-      PlaybackAuthority by,
-      List<StreamSessionDetails.ReplacementSubtitleTrack> replacementSubtitleTracks) {
     return PlaybackSessionMessages.toMessage(
         otherInstance,
         PlaybackSessionChange.builder()
             .owner(by)
             .details(details)
-            .replacementSubtitleTracks(replacementSubtitleTracks)
+            .replacementSubtitleTracks(List.of())
             .build());
   }
 
@@ -477,10 +392,6 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     return "streamarr.playback." + playbackSessionId;
   }
 
-  private static String subtitlesSubjectOf(UUID playbackSessionId) {
-    return subjectOf(playbackSessionId) + ".subtitles";
-  }
-
   private static List<Integer> attemptCountsOf(
       GraphQlTransportWsTestClient socket, String operation) {
     return socket.receivedMessages().stream()
@@ -490,13 +401,9 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   }
 
   private static JsonNode changeIn(JsonNode message) {
-    return deliveredIn(message, CHANGED);
-  }
-
-  private static JsonNode deliveredIn(JsonNode message, String field) {
     var payload = message.path("payload");
     assertThat(payload.path("errors").isMissingNode()).as("errors in %s", payload).isTrue();
-    return payload.path("data").path(field);
+    return payload.path("data").path(CHANGED);
   }
 
   private void flush() throws InterruptedException {
