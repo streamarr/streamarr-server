@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.RemovedMediaFileSessionsFixture.removedMediaFileSessionsBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
@@ -37,7 +38,9 @@ class RemovedMediaFileSessionsTest {
     streams.addSession(kept);
     streams.addSession(buildSessionForMediaFile(UUID.randomUUID()));
 
-    new RemovedMediaFileSessions(streams, playbackServiceBuilder(streams).build(), storedMediaFiles)
+    removedMediaFileSessionsBuilder(streams)
+        .mediaFileRepository(storedMediaFiles)
+        .build()
         .endWhereMediaFilesNoLongerExist();
 
     assertThat(streams.getAllSessions())
@@ -68,7 +71,10 @@ class RemovedMediaFileSessionsTest {
         .extracting(StreamSession::getMediaFileId)
         .doesNotContain(removed.mediaFileId());
 
-    new RemovedMediaFileSessions(streams, playback, storedMediaFiles)
+    removedMediaFileSessionsBuilder(streams)
+        .playbackSessionService(playback)
+        .mediaFileRepository(storedMediaFiles)
+        .build()
         .endWhereMediaFilesNoLongerExist();
     work.forEach(Runnable::run);
 
@@ -85,7 +91,9 @@ class RemovedMediaFileSessionsTest {
   void shouldReadNoMediaFilesWhenThisServerInstanceHoldsNoSessions() {
     var streams = new FakeStreamingService();
 
-    new RemovedMediaFileSessions(streams, playbackServiceBuilder(streams).build(), storedMediaFiles)
+    removedMediaFileSessionsBuilder(streams)
+        .mediaFileRepository(storedMediaFiles)
+        .build()
         .endWhereMediaFilesNoLongerExist();
 
     assertThat(storedMediaFiles.findAllByIdReads()).isZero();
@@ -100,8 +108,7 @@ class RemovedMediaFileSessionsTest {
     var session = buildSessionForMediaFile(UUID.randomUUID());
     streams.addSession(session);
     var checking =
-        new RemovedMediaFileSessions(
-            streams, playbackServiceBuilder(streams).build(), storedMediaFiles);
+        removedMediaFileSessionsBuilder(streams).mediaFileRepository(storedMediaFiles).build();
     storedMediaFiles.failNextFindAllByIdWith(
         new DataAccessResourceFailureException("PostgreSQL is unavailable"));
 

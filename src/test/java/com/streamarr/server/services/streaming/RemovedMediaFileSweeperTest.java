@@ -4,12 +4,14 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.RemovedMediaFileSessionsFixture.removedMediaFileSessionsBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -23,8 +25,13 @@ class RemovedMediaFileSweeperTest {
   private final FakeMediaFileRepository storedMediaFiles = new FakeMediaFileRepository();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final PlaybackSessionService playback = playbackServiceBuilder(streams).build();
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final RemovedMediaFileSessions sessions =
-      new RemovedMediaFileSessions(streams, playback, storedMediaFiles);
+      removedMediaFileSessionsBuilder(streams)
+          .playbackSessionService(playback)
+          .mediaFileRepository(storedMediaFiles)
+          .containedFailures(new ContainedFailureMetrics(meters))
+          .build();
 
   @Test
   @DisplayName(
@@ -40,6 +47,14 @@ class RemovedMediaFileSweeperTest {
     assertThat(playback.access(playbackRequest(initial, removed)))
         .as("the removed media file's playback after the failed read")
         .contains(initial);
+    assertThat(
+            meters
+                .counter(
+                    "streamarr.streaming.contained_failures",
+                    "operation",
+                    "removed_media_file_read")
+                .count())
+        .isEqualTo(1);
 
     new RemovedMediaFileSweeper(sessions).sweep();
 

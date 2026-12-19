@@ -6,6 +6,7 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -13,11 +14,13 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 @RequiredArgsConstructor
+@Builder
 public class RemovedMediaFileSessions {
 
   private final StreamingService streamingService;
   private final PlaybackSessionService playbackSessionService;
   private final MediaFileRepository mediaFileRepository;
+  private final ContainedFailureMetrics containedFailures;
 
   /** Ends this server instance's playback sessions and stream sessions that play these files. */
   public void end(Set<UUID> mediaFileIds) {
@@ -44,6 +47,7 @@ public class RemovedMediaFileSessions {
     try {
       end(missingMediaFilesPlayingHere());
     } catch (RuntimeException failure) {
+      containedFailures.countRemovedMediaFileReadFailure();
       log.warn("Failed to find the sessions of media files that no longer exist", failure);
     }
   }
