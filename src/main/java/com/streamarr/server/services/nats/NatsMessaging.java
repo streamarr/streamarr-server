@@ -65,8 +65,8 @@ public class NatsMessaging implements SmartLifecycle, ApplicationListener<Contex
   }
 
   /**
-   * Hands the message to the NATS client, and returns whether the client took it. The client may
-   * still lose a message that it took, as it loses any message when the connection drops.
+   * Hands the message to the NATS client, and returns false without a connection or when the client
+   * refuses it. True does not mean NATS has the message: the client can still discard it.
    */
   public <T extends Message> boolean publish(@NonNull NatsSubject<T> subject, @NonNull T message) {
     var connected = Optional.ofNullable(current.get()).map(Attempt::connection);

@@ -710,7 +710,7 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
   }
 
   private double wakeUps() {
-    return probeCount(checkMeters.find("streamarr.scheduler.wake_ups_sent"));
+    return probeCount(checkMeters.find("streamarr.scheduler.wake_up_send_attempts"));
   }
 
   private static double probeCount(Search search) {

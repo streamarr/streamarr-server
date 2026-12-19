@@ -9,6 +9,7 @@ import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;
 import com.streamarr.server.services.nats.ServerInstance;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
@@ -39,7 +40,8 @@ public class SchedulerChecks {
 
   private static final Duration SPACING = Duration.ofSeconds(1);
   private static final String CHECKS_METRIC = "streamarr.scheduler.checks";
-  private static final String WAKE_UPS_SENT_METRIC = "streamarr.scheduler.wake_ups_sent";
+  private static final String WAKE_UP_SEND_ATTEMPTS_METRIC =
+      "streamarr.scheduler.wake_up_send_attempts";
   private static final String WAKE_UPS_RECEIVED_METRIC = "streamarr.scheduler.wake_ups_received";
   private static final String SCHEDULER_TAG = "scheduler";
 
@@ -204,7 +206,7 @@ public class SchedulerChecks {
 
   // During a NATS outage the client drops the message once its queue is full, without waiting.
   private void wakeOtherInstances(ServerScheduler scheduler) {
-    var published =
+    var handedToClient =
         nats.map(messaging ->
                 messaging.publish(
                     NatsSubject.schedulerWakeUps(scheduler.schedulerName()),
@@ -213,12 +215,14 @@ public class SchedulerChecks {
                         .setScheduler(scheduler.schedulerName())
                         .build()))
             .orElse(false);
-    if (!published) {
+    if (!handedToClient) {
       return;
     }
 
-    meterRegistry
-        .counter(WAKE_UPS_SENT_METRIC, SCHEDULER_TAG, scheduler.schedulerName())
+    Counter.builder(WAKE_UP_SEND_ATTEMPTS_METRIC)
+        .description("Wake-ups handed to the NATS client, which can still discard them")
+        .tag(SCHEDULER_TAG, scheduler.schedulerName())
+        .register(meterRegistry)
         .increment();
   }
 

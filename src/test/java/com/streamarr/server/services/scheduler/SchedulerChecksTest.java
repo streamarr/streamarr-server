@@ -323,9 +323,9 @@ class SchedulerChecksTest {
   // The NATS client has no connection to take the wake-up, as before its first connection.
   @Test
   @DisplayName(
-      "Should check the scheduler and count no wake-up as sent when NATS messaging has not"
+      "Should check the scheduler and count no wake-up send attempt when NATS messaging has not"
           + " connected")
-  void shouldCheckTheSchedulerAndCountNoWakeUpAsSentWhenNatsMessagingHasNotConnected() {
+  void shouldCheckTheSchedulerAndCountNoWakeUpSendAttemptWhenNatsMessagingHasNotConnected() {
     var unconnected =
         SchedulerChecks.builder()
             .clock(clock)
@@ -341,7 +341,7 @@ class SchedulerChecksTest {
     unconnected.scheduled(ServerScheduler.PROBE, clock.instant());
 
     assertThat(probeChecks).hasValue(1);
-    assertThat(meterRegistry.find("streamarr.scheduler.wake_ups_sent").counter()).isNull();
+    assertThat(meterRegistry.find("streamarr.scheduler.wake_up_send_attempts").counter()).isNull();
   }
 
   private static BooleanSupplier queryingCheck(

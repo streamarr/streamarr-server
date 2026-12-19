@@ -43,6 +43,7 @@ class SchedulerChecksIT {
   private final MutableClock clock = new MutableClock();
   private final FakeTaskScheduler taskScheduler = new FakeTaskScheduler();
   private final ServerInstance serverInstance = new ServerInstance();
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final NatsServerContainer server = NatsServerContainer.shared();
   private long subscriptionsBefore;
   private NatsMessaging nats;
@@ -58,7 +59,7 @@ class SchedulerChecksIT {
         SchedulerChecks.builder()
             .clock(clock)
             .taskScheduler(taskScheduler)
-            .meterRegistry(new SimpleMeterRegistry())
+            .meterRegistry(meters)
             .serverInstance(serverInstance)
             .nats(Optional.of(nats))
             .build();
@@ -85,6 +86,14 @@ class SchedulerChecksIT {
     assertThat(wakeUpsBefore(ServerScheduler.LIBRARY_OPERATION))
         .containsExactly(ServerScheduler.PROBE.schedulerName());
     assertThat(taskScheduler.pendingTaskCount()).isZero();
+    assertThat(
+            meters
+                .get("streamarr.scheduler.wake_up_send_attempts")
+                .tag("scheduler", ServerScheduler.PROBE.schedulerName())
+                .counter()
+                .count())
+        .as("Wake-ups handed to the NATS client")
+        .isEqualTo(1);
   }
 
   @Test

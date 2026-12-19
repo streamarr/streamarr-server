@@ -235,7 +235,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
         .getChecks()
         .register(ServerScheduler.PROBE, recording(localChecks, twoLocalChecks));
     otherChecks.register(ServerScheduler.PROBE, recording(otherInstanceChecks, twoOtherChecks));
-    var sentBefore = count(meterRegistry, "streamarr.scheduler.wake_ups_sent");
+    var sentBefore = count(meterRegistry, "streamarr.scheduler.wake_up_send_attempts");
     var started = System.nanoTime();
 
     requests.forEach(probeTaskRequests::request);
@@ -246,7 +246,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(gaps(localChecks)).allSatisfy(gap -> assertThat(gap).isGreaterThan(ALMOST_A_SECOND));
     assertThat(gaps(otherInstanceChecks))
         .allSatisfy(gap -> assertThat(gap).isGreaterThan(ALMOST_A_SECOND));
-    assertThat(count(meterRegistry, "streamarr.scheduler.wake_ups_sent") - sentBefore)
+    assertThat(count(meterRegistry, "streamarr.scheduler.wake_up_send_attempts") - sentBefore)
         .isBetween(1.0, seconds + 1.0);
   }
 
