@@ -339,6 +339,13 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
                     authTestSupport.identityOf(admin), library.getId()));
     heldResponses.awaitHeldResponses(1, BOUND);
     var currentWhileHeld = currentOperationOf(library);
+    var storedOn =
+        jdbcTemplate
+            .queryForObject(
+                "SELECT created_on FROM library_operation WHERE library_id = ?",
+                Timestamp.class,
+                library.getId())
+            .toInstant();
     beforeRestart.stop();
     var requested =
         libraryOperations.findLibraryOperation(storedLibraryOperationId()).orElseThrow();
@@ -377,7 +384,7 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
             "id", requested.id().toString(),
             "kind", "SCAN",
             "requestedBy", admin.account().getId().toString(),
-            "startedOn", requested.createdOn().toString());
+            "startedOn", storedOn.toString());
     assertThat(currentWhileHeld).isEqualTo(stored);
     assertThat(currentWhenRunAgain).isEqualTo(stored);
     assertThat(libraryStatus(library)).isEqualTo(LibraryStatus.HEALTHY);
