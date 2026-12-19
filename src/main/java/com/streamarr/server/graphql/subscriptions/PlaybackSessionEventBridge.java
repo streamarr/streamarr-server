@@ -18,8 +18,10 @@ import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -64,29 +66,41 @@ public class PlaybackSessionEventBridge {
    * nothing once the playback session ended or when reading it fails.
    */
   public void publish(@NonNull UUID playbackSessionId) {
+    publish(
+        FIELD,
+        NatsSubject.playback(playbackSessionId),
+        () -> playbackSessions.held(playbackSessionId));
+  }
+
+  private void publish(
+      String field,
+      NatsSubject<PlaybackSessionChanged> subject,
+      Supplier<Optional<HeldPlaybackSession>> held) {
     try {
-      playbackSessions
-          .held(playbackSessionId)
+      held.get()
           .map(this::changeOf)
           .ifPresent(change ->
               nats.publish(
-                  NatsSubject.playback(playbackSessionId),
-                  PlaybackSessionMessages.toMessage(serverInstance.id(), change)));
+                  subject, PlaybackSessionMessages.toMessage(serverInstance.id(), change)));
     } catch (RuntimeException e) {
       // Publication never fails playback. Other server instances' operations wait for the next
       // change.
       meterRegistry
-          .counter(LibraryEventListener.PUBLICATION_FAILURES_METRIC, "field", FIELD)
+          .counter(LibraryEventListener.PUBLICATION_FAILURES_METRIC, "field", field)
           .increment();
-      log.warn("Could not publish a {} change through NATS.", FIELD, e);
+      log.warn("Could not publish a {} change through NATS.", field, e);
     }
   }
 
   /** Hands the receiver each change that another server instance publishes until it closes. */
   public NatsListen listen(
       @NonNull UUID playbackSessionId, @NonNull Consumer<PlaybackSessionChange> receiver) {
-    return nats.listen(
-        NatsSubject.playback(playbackSessionId), message -> receive(message, receiver));
+    return listen(NatsSubject.playback(playbackSessionId), receiver);
+  }
+
+  private NatsListen listen(
+      NatsSubject<PlaybackSessionChanged> subject, Consumer<PlaybackSessionChange> receiver) {
+    return nats.listen(subject, message -> receive(message, receiver));
   }
 
   // The client reports a message that fails to read to its error listener, which logs it.

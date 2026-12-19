@@ -52,6 +52,7 @@ import com.streamarr.server.services.streaming.AudioTrackSwitchRejection;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
+import com.streamarr.server.services.streaming.PlaybackSessionChange;
 import com.streamarr.server.services.streaming.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
@@ -447,15 +448,21 @@ public class StreamingResolver {
               .observe(request)
               .map(snapshot -> payloads.read(field, () -> toPlaybackDto(snapshot, caller)));
       case PlaybackSessionChanges.Notice.Published(var change) ->
-          playbackSessions
-              .observePublished(request, change)
-              .map(published ->
-                  payloads.read(
-                      field,
-                      () ->
-                          playbackSessionDtos.of(
-                              published.details(), caller, published::replacementSubtitleTracks)));
+          publishedPlayback(request, change, field);
     };
+  }
+
+  private Optional<DataFetcherResult<PlaybackSessionDto>> publishedPlayback(
+      PlaybackSessionRequest request, PlaybackSessionChange change, DataFetchingEnvironment field) {
+    var caller = request.identity();
+    return playbackSessions
+        .observePublished(request, change)
+        .map(published ->
+            payloads.read(
+                field,
+                () ->
+                    playbackSessionDtos.of(
+                        published.details(), caller, published::replacementSubtitleTracks)));
   }
 
   // Each delivery reads the playback session as its caller again (ADR 0042), and only a refusal

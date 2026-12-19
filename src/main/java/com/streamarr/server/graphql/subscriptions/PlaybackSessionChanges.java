@@ -1,11 +1,8 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
-import com.streamarr.server.services.nats.NatsListen;
 import com.streamarr.server.services.streaming.PlaybackSessionChange;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import lombok.NonNull;
@@ -26,8 +23,7 @@ public class PlaybackSessionChanges {
   private final KeyedSubscriptionBroadcaster<Audience, Notice> broadcaster;
   private final ObjectProvider<PlaybackSessionEventBridge> bridges;
   private final PlaybackSessionService playbackSessions;
-  // The operations here that follow one playback session share one listen on its subject.
-  private final Map<UUID, Listening> listenings = new HashMap<>();
+  private final PlaybackSessionListens listens = new PlaybackSessionListens();
 
   /** Whether NATS lets another server instance hold a playback session that is followed here. */
   public boolean crossesServerInstances() {
@@ -50,7 +46,8 @@ public class PlaybackSessionChanges {
       return notices;
     }
 
-    return Flux.using(() -> follow(bridge, playbackSessionId), _ -> notices, this::unfollow);
+    return listens.following(
+        playbackSessionId, () -> bridge.listen(playbackSessionId, this::published), notices);
   }
 
   /** Hands a change here to the operations that follow it, and to the other server instances. */
@@ -74,25 +71,6 @@ public class PlaybackSessionChanges {
         new Audience.Owner(change.details().id(), change.owner()), new Notice.Published(change));
   }
 
-  private synchronized Listening follow(PlaybackSessionEventBridge bridge, UUID playbackSessionId) {
-    var listening =
-        listenings.computeIfAbsent(
-            playbackSessionId,
-            _ ->
-                new Listening(
-                    playbackSessionId, bridge.listen(playbackSessionId, this::published)));
-    listening.followers++;
-    return listening;
-  }
-
-  private synchronized void unfollow(Listening listening) {
-    listening.followers--;
-    if (listening.followers == 0) {
-      listenings.remove(listening.playbackSessionId);
-      listening.listen.close();
-    }
-  }
-
   /** The operations that a change reaches. */
   public sealed interface Audience {
 
@@ -110,17 +88,5 @@ public class PlaybackSessionChanges {
     record Changed() implements Notice {}
 
     record Published(@NonNull PlaybackSessionChange change) implements Notice {}
-  }
-
-  private static final class Listening {
-
-    private final UUID playbackSessionId;
-    private final NatsListen listen;
-    private int followers;
-
-    private Listening(UUID playbackSessionId, NatsListen listen) {
-      this.playbackSessionId = playbackSessionId;
-      this.listen = listen;
-    }
   }
 }
