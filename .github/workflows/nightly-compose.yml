@@ -1,0 +1,59 @@
+name: Nightly Docker Compose suite
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    name: Run the nightly Docker Compose suite
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Require standalone worker image
+        run: bash .github/actions/require-worker-image.sh
+
+      - name: Read Maven image version
+        id: image
+        run: |
+          version=$(python3 -c 'import xml.etree.ElementTree as E; print(E.parse("pom.xml").find("{*}version").text)')
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up JDK 25
+        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
+
+      - name: Build and verify the server image
+        id: package
+        uses: $/.github/actions/pack-build
+        with:
+          image-version: ${{ steps.image.outputs.version }}
+
+      - name: Run the nightly Docker Compose suite
+        env:
+          STREAMARR_SERVER_IMAGE: ${{ steps.package.outputs.image }}
+        run: >-
+          ./mvnw --batch-mode test -Dsurefire.excludedGroups= -Dgroups=NightlyComposeTest
+          -Djacoco.skip=true -Dcheckstyle.skip=true -Dspotless.check.skip=true
+
+      - name: Upload the container logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-compose-logs
+          path: |
+            target/nightly-compose/compose.log
+            target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 14
