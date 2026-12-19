@@ -1,6 +1,7 @@
 package com.streamarr.server.services.concurrency;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.fakes.CountingSleeper;
 import com.streamarr.server.fakes.MutableClock;
@@ -166,8 +167,36 @@ class ResultWaitTest {
 
   @Test
   @DisplayName(
-      "Should read all pending results at once and then at every check when the shutdown begins")
-  void shouldReadAllPendingResultsAtOnceAndThenAtEveryCheckWhenTheShutdownBegins()
+      "Should end the wait at once with an interrupt when the shutdown begins and the wait ends at"
+          + " the shutdown")
+  void shouldEndTheWaitAtOnceWithAnInterruptWhenTheShutdownBeginsAndTheWaitEndsAtTheShutdown() {
+    sleeper.onSleep(sleeps -> {
+      assertThat(sleeps).as("sleeps after the shutdown began").isOne();
+      events.beginShutdown();
+    });
+    var wait = builderFor("first").ended(events::isShuttingDown).build();
+
+    assertThatThrownBy(wait::await).isInstanceOf(InterruptedException.class);
+    assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the wait with an interrupt without sleeping when the wait listens after the"
+          + " shutdown began")
+  void shouldEndTheWaitWithAnInterruptWithoutSleepingWhenTheWaitListensAfterTheShutdownBegan() {
+    events.beginShutdown();
+    var wait = builderFor("first").ended(events::isShuttingDown).build();
+
+    assertThatThrownBy(wait::await).isInstanceOf(InterruptedException.class);
+    assertThat(sleeper.sleeps()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should read all pending results at once and then at every check when the shutdown begins"
+          + " and the wait does not end at the shutdown")
+  void shouldReadAllPendingResultsAtOnceAndThenAtEveryCheckWhenTheWaitDoesNotEndAtTheShutdown()
       throws Exception {
     sleeper.onSleep(sleeps -> {
       if (sleeps == 1) {

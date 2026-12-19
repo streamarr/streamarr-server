@@ -1502,9 +1502,28 @@ class ArtworkRequestServiceTest {
 
     @Test
     @DisplayName(
-        "Should check all pending artwork at once and at every check when the server instance"
-            + " begins to shut down")
-    void shouldCheckAllPendingArtworkAtOnceAndAtEveryCheckWhenTheServerInstanceBeginsToShutDown() {
+        "Should stop an operation's wait for artwork at once with an interrupt when the server"
+            + " instance begins to shut down")
+    void shouldStopAnOperationsWaitForArtworkAtOnceWithAnInterruptWhenTheServerBeginsToShutDown() {
+      sleeper.onSleep(_ -> attemptEnds.onContextClosed());
+      var run = openOperationRun();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+      run.close();
+      var artworkRunWaiter = waiting.artworkRunWaiter();
+
+      assertThatThrownBy(() -> artworkRunWaiter.awaitLibraryOperationResults(run))
+          .isInstanceOf(InterruptedException.class);
+      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep a task's wait reading its artwork at every task check when the server"
+            + " instance begins to shut down")
+    void shouldKeepATasksWaitReadingItsArtworkAtEveryTaskCheckWhenTheServerBeginsToShutDown()
+        throws Exception {
       waiting.scheduling().tellAttemptEndsTo(SchedulerListeners.NOOP);
       sleeper.onSleep(sleeps -> {
         if (sleeps == 1) {
@@ -1515,16 +1534,20 @@ class ArtworkRequestServiceTest {
           waiting.scheduling().runPendingSteps();
         }
       });
-      var run = openOperationRun();
+      var task = openOperationRun().openTaskRun();
       waiting
           .artworkRequestService()
-          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+          .requestPrimaryArtwork(task, movieArtwork(UUID.randomUUID(), POSTER));
+      task.close();
 
-      var summary = waiting.closeAndAwait(run);
+      boolean finished;
+      try (var wait =
+          BoundedTask.start(() -> waiting.artworkRunWaiter().tryAwaitTaskResults(task))) {
+        finished = wait.await(BOUND);
+      }
 
-      assertThat(summary.counts().saved()).isOne();
-      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL, CHECK_INTERVAL);
-      assertThat(reads("full")).isEqualTo(3);
+      assertThat(finished).isTrue();
+      assertThat(sleeper.sleeps()).containsExactly(TASK_CHECK_INTERVAL, TASK_CHECK_INTERVAL);
     }
 
     private ArtworkRun openOperationRun() {

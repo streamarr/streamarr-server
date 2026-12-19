@@ -17,6 +17,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.FileSystem;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Objects;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -39,7 +40,8 @@ public final class FileDiscoveryRunsFixture {
       @NonNull FakeProbeTaskRequests probeTaskRequests,
       @NonNull FileSystem fileSystem,
       Sleeper sleeper,
-      Clock clock) {
+      Clock clock,
+      ProbeAttemptEnds attemptEnds) {
     var probeSleeper = sleeper;
     if (probeSleeper == null) {
       probeSleeper = FileDiscoveryRunsFixture::yieldUntilInterrupted;
@@ -69,7 +71,7 @@ public final class FileDiscoveryRunsFixture {
                 .properties(new ProbeSchedulingProperties(null, CHECK_INTERVAL, null))
                 .capacitySource(() -> ProbeCapacity.builder().build())
                 .scanProbesWaiting(new ScanProbesWaiting(new SimpleMeterRegistry()))
-                .attemptEnds(attemptEndsWithoutEvents())
+                .attemptEnds(withoutEvents(attemptEnds))
                 .build())
         .mediaFiles(mediaFiles)
         .build();
@@ -77,10 +79,12 @@ public final class FileDiscoveryRunsFixture {
 
   // The fakes store results without ending attempts, so waits read all pending probes at every
   // check, as while NATS is disconnected.
-  private static ProbeAttemptEnds attemptEndsWithoutEvents() {
-    var attemptEnds = new ProbeAttemptEnds(new SimpleMeterRegistry());
-    attemptEnds.forScans().receiveWhile(() -> false);
-    return attemptEnds;
+  private static ProbeAttemptEnds withoutEvents(ProbeAttemptEnds attemptEnds) {
+    var ends =
+        Objects.requireNonNullElseGet(
+            attemptEnds, () -> new ProbeAttemptEnds(new SimpleMeterRegistry()));
+    ends.forScans().receiveWhile(() -> false);
+    return ends;
   }
 
   private static void yieldUntilInterrupted(Duration ignored) throws InterruptedException {

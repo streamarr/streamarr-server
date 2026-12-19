@@ -47,10 +47,18 @@ public final class ResultEvents<K> {
     receiving.set(connected);
   }
 
-  /** Wakes each wait, which from now on reads all of its pending results at every check. */
+  /**
+   * Wakes each wait. A wait whose end includes the shutdown ends; the others read all of their
+   * pending results at every check from now on.
+   */
   public void beginShutdown() {
     shuttingDown = true;
     wakeAll();
+  }
+
+  /** Whether this server instance began to shut down. */
+  public boolean isShuttingDown() {
+    return shuttingDown;
   }
 
   boolean arrive() {

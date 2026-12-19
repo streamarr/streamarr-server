@@ -97,6 +97,7 @@ import com.streamarr.server.services.parsers.show.regex.EpisodeRegexFixtures;
 import com.streamarr.server.services.parsers.video.DefaultVideoFileMetadataParser;
 import com.streamarr.server.services.parsers.video.ExternalIdVideoFileMetadataParser;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
+import com.streamarr.server.services.probe.ProbeAttemptEnds;
 import com.streamarr.server.services.validation.IgnoredFileValidator;
 import com.streamarr.server.services.validation.VideoExtensionValidator;
 import com.streamarr.server.support.BoundedTask;
@@ -254,6 +255,7 @@ class LibraryOperationExecutionTest {
   private final FakeProbeTaskRequests probeTaskRequests = succeedingProbeRequests(probeOutcomes);
   private final MutableClock probeClock = new MutableClock();
   private final CountingSleeper probeCheckSleeper = new CountingSleeper(probeClock);
+  private final ProbeAttemptEnds probeAttemptEnds = new ProbeAttemptEnds(new SimpleMeterRegistry());
   private final FileDiscoveryRuns fileDiscoveryRuns = fileDiscoveryRunsWith(artwork);
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
@@ -875,6 +877,31 @@ class LibraryOperationExecutionTest {
 
       assertThat(whileWaiting).hasValue(new ScanState(LibraryStatus.SCANNING, 0));
       assertThat(libraryStatus()).isEqualTo(LibraryStatus.HEALTHY);
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep the operation stored when the server instance shuts down while a scan waits"
+            + " for a probe")
+    void shouldKeepTheOperationStoredWhenTheServerInstanceShutsDownWhileAScanWaitsForAProbe()
+        throws Exception {
+      saveMatchedMediaFile(createMovieFile(createRootLibraryDirectory(), "Held", "Held.mkv"));
+      probeTaskRequests.dispatchWith(_ -> {});
+      probeCheckSleeper.onSleep(_ -> probeAttemptEnds.onContextClosed());
+
+      LibraryOperationExecutionResult result;
+      try (var scan = BoundedTask.start(() -> operations.scanLibrary(savedLibraryId))) {
+        result = scan.await(SCAN_BOUND);
+      }
+
+      assertThat(result).isEqualTo(new LibraryOperationExecutionResult.Interrupted());
+      assertThat(probeCheckSleeper.sleeps()).hasSize(1);
+      assertThat(libraryStatus()).isEqualTo(LibraryStatus.SCANNING);
+      assertThat(
+              libraryOperations.findLibraryOperation(
+                  operations.scheduling().scheduledExecutions().getLast()))
+          .isPresent();
+      assertThat(capturingEventPublisher.getEventsOfType(ScanEndedEvent.class)).isEmpty();
     }
 
     @Test
@@ -2759,6 +2786,7 @@ class LibraryOperationExecutionTest {
         .fileSystem(libraryFileSystem)
         .sleeper(probeCheckSleeper)
         .clock(probeClock)
+        .attemptEnds(probeAttemptEnds)
         .build();
   }
 

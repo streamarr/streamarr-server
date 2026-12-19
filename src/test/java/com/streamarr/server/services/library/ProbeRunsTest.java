@@ -2,6 +2,7 @@ package com.streamarr.server.services.library;
 
 import static com.streamarr.server.fixtures.AdmissionEndFixture.neverReached;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
@@ -230,20 +231,19 @@ class ProbeRunsTest {
   }
 
   @Test
-  @DisplayName("Should stop waiting at once when the server instance begins to shut down")
-  void shouldStopWaitingAtOnceWhenTheServerInstanceBeginsToShutDown() throws Exception {
+  @DisplayName(
+      "Should stop waiting at once with an interrupt when the server instance begins to shut down"
+          + " before its scheduler does")
+  void shouldStopWaitingAtOnceWithAnInterruptWhenTheServerInstanceBeginsToShutDown()
+      throws Exception {
     var run = probeRuns.open();
     run.request(mediaFile("movie.mkv").getId());
-    var shuttingDown = new AtomicBoolean();
-    sleeper.onSleep(_ -> {
-      shuttingDown.set(true);
-      attemptEnds.onContextClosed();
-    });
+    sleeper.onSleep(_ -> attemptEnds.onContextClosed());
 
-    var summary = probeRuns.awaitResults(run, RUN_DESCRIPTION, shuttingDown::get);
-
-    assertThat(summary.count(RequestedProbeResult.READY)).isZero();
+    assertThatThrownBy(() -> probeRuns.awaitResults(run, RUN_DESCRIPTION, neverReached()))
+        .isInstanceOf(InterruptedException.class);
     assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
+    assertThat(waitingGauge()).isZero();
   }
 
   @Test

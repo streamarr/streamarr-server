@@ -33,13 +33,20 @@ public final class ResultWait<K> {
   // Read only with all pending results, so a missed event delays the end by one full check.
   @Builder.Default private final BooleanSupplier ended = () -> false;
 
-  /** Waits until no key is pending or the end is reached, and returns the keys still pending. */
+  /**
+   * Waits until no key is pending or the end is reached, and returns the keys still pending. An end
+   * reached after the server instance began to shut down throws {@link InterruptedException}.
+   */
   public Set<K> await() throws InterruptedException {
     try (var listening = events.listen()) {
       var waiting = new Waiting(listening);
       waiting.readAll();
       while (waiting.continues()) {
         waiting.nextRound();
+      }
+
+      if (waiting.endReached && events.isShuttingDown()) {
+        throw new InterruptedException("The server instance began to shut down");
       }
 
       return waiting.stillPending;
