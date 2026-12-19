@@ -389,25 +389,35 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
     mediaFileWithRequestedProbe(library);
     var administration = "$.data.library.administration";
     var scanEnded = scanEndedListener.scanEnded(library.getId());
+    UUID scanId;
+    String running;
+    String stopping;
 
+    // The stopped scheduler keeps the scan open until the test starts the scheduler.
+    libraryOperationScheduler.stop();
     try {
-      // The stopped scheduler keeps the scan open until the test starts the scheduler.
-      libraryOperationScheduler.stop();
       postGraphQl(startLibraryScanMutation(library.getId()), adminToken);
-      var scanId =
+      scanId =
           UUID.fromString(
               JsonPath.read(
                   libraryOperationProgress(library.getId(), adminToken),
                   administration + ".currentOperation.id"));
       var artworkGeneration = requestPosterAndBackdrop(movie, scanId);
-      var running = libraryOperationProgress(library.getId(), adminToken);
-      postGraphQl(stopLibraryMutation("stopLibraryScan", library.getId()), adminToken);
-      var stopping = libraryOperationProgress(library.getId(), adminToken);
-      // A stopped scan still waits for its primary artwork, which nothing fetches in this test.
-      transactionTemplate.executeWithoutResult(_ ->
-          artworkRequests.tryCompleteGeneration(
-              new ArtworkTarget(movie.getId(), ImageEntityType.MOVIE), artworkGeneration));
+      try {
+        running = libraryOperationProgress(library.getId(), adminToken);
+        postGraphQl(stopLibraryMutation("stopLibraryScan", library.getId()), adminToken);
+        stopping = libraryOperationProgress(library.getId(), adminToken);
+      } finally {
+        // A stopped scan still waits for its primary artwork, which nothing fetches in this test.
+        transactionTemplate.executeWithoutResult(_ ->
+            artworkRequests.tryCompleteGeneration(
+                new ArtworkTarget(movie.getId(), ImageEntityType.MOVIE), artworkGeneration));
+      }
+    } finally {
       libraryOperationScheduler.start();
+    }
+
+    try {
       scanEnded.get(BOUND_SECONDS, TimeUnit.SECONDS);
       var idle = libraryOperationProgress(library.getId(), adminToken);
 
@@ -421,8 +431,10 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
           .isEqualTo(progress);
       assertThat(JsonPath.<Object>read(idle, administration + ".currentOperation")).isNull();
     } finally {
-      libraryOperationScheduler.start();
-      postGraphQl(removeLibraryMutation(library.getId()), adminToken).andExpect(status().isOk());
+      postGraphQl(removeLibraryMutation(library.getId()), adminToken)
+          .andExpect(status().isOk())
+          .andExpect(
+              jsonPath("$.data.removeLibrary.removedLibraryId").value(library.getId().toString()));
     }
   }
 
