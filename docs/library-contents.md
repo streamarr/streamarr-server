@@ -107,8 +107,12 @@ server pagination anchors if removal empties a partial window; a cursor represen
 position even when its original item has been removed. Page merges deduplicate IDs.
 This retained-position behavior is Streamarr's keyset contract: the
 [Relay reference algorithm](https://relay.dev/graphql/connections.htm#sec-Pagination-algorithm)
-only applies a boundary when its edge still exists. Keep retained navigation anchors separate
-from a live connection's `pageInfo` cursors, which describe its current first and last edges.
+only applies a boundary when its edge still exists. Streamarr supports only two of that
+algorithm's argument pairs: `first` with an optional `after`, and `last` with an optional
+`before`. Any other mix, such as `after` with `last` or `first` with `last`, fails with
+`INVALID_INPUT`. A separate issue can add the rest of the algorithm. Keep retained navigation
+anchors separate from a live connection's `pageInfo` cursors, which describe its current first
+and last edges.
 Whole-library counts cannot be derived from a loaded window. Apply the separate count
 payload even when a change affects a title outside that window. See
 [library-counts.md](library-counts.md) for when counts change and top-level semantics.

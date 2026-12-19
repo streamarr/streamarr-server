@@ -79,10 +79,12 @@ import com.streamarr.server.services.pagination.Pager;
 import com.streamarr.server.services.pagination.PaginationService;
 import com.streamarr.server.support.security.WithAccountContext;
 import com.streamarr.server.support.security.WithProfileContext;
+import graphql.ExecutionResult;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1424,44 +1426,62 @@ class LibraryResolverTest {
               error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_INPUT"));
     }
 
-    @ParameterizedTest(name = "Should report INVALID_INPUT when items takes ({0}: $cursor, {1})")
+    @ParameterizedTest(name = "Should report INVALID_INPUT when items takes {0}")
     @CsvSource(
         delimiter = '|',
         textBlock =
             """
-            after  | last: 1
-            after  | first: null, last: 1
-            before | first: 1
-            before | first: 1, last: null
+            {"after": "Alien", "last": 1}
+            {"after": "Alien", "first": null, "last": 1}
+            {"after": "Alien", "first": 1, "last": 0}
+            {"before": "Brazil", "first": 1}
+            {"before": "Brazil", "first": 1, "last": null}
+            {"before": "Brazil", "first": 0, "last": 1}
+            {"first": 1, "last": 1}
+            {"after": "Alien", "before": "Brazil"}
             """)
-    @DisplayName("Should report INVALID_INPUT when an items cursor comes with only the other size")
-    void shouldReportInvalidInputWhenAnItemsCursorComesWithOnlyTheOtherSize(
-        String cursorArgument, String sizes) {
+    @DisplayName(
+        "Should report INVALID_INPUT when items takes anything but first with after or last with"
+            + " before")
+    void shouldReportInvalidInputWhenItemsTakesAnythingButFirstWithAfterOrLastWithBefore(
+        String variables) {
       var libraryId = UUID.randomUUID();
       stubMovieLibraryHolding(libraryId, List.of("Alien", "Brazil"));
-      List<String> cursors =
-          dgsQueryExecutor.executeAndExtractJsonPath(
-              "query($id: ID!) { library(id: $id) { items { edges { cursor } } } }",
-              "data.library.items.edges[*].cursor",
-              Map.of("id", libraryId.toString()));
-      var cursor = cursorArgument.equals("after") ? cursors.getFirst() : cursors.getLast();
 
-      var result =
-          dgsQueryExecutor.execute(
-              """
-              query($id: ID!, $cursor: String) {
-                library(id: $id) {
-                  items(%s: $cursor, %s) { edges { node { ... on Movie { title } } } }
-                }
-              }
-              """
-                  .formatted(cursorArgument, sizes),
-              Map.of("id", libraryId.toString(), "cursor", cursor));
+      var result = itemsAsTheClientsRequestThem(libraryId, variables);
 
       assertThat(result.getErrors())
           .singleElement()
           .satisfies(
               error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_INPUT"));
+    }
+
+    @ParameterizedTest(name = "Should return [{1}] when items takes {0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            {"first": 1, "after": "Alien"}                  | Brazil
+            {"first": 1, "after": "Alien", "last": null}    | Brazil
+            {"after": "Alien"}                              | Brazil
+            {"last": 1, "before": "Brazil"}                 | Alien
+            {"first": null, "last": 1, "before": "Brazil"}  | Alien
+            {"before": "Brazil"}                            | Alien
+            """)
+    @DisplayName(
+        "Should page from the cursor when items takes first with after or last with before")
+    void shouldPageFromTheCursorWhenItemsTakesFirstWithAfterOrLastWithBefore(
+        String variables, String title) {
+      var libraryId = UUID.randomUUID();
+      stubMovieLibraryHolding(libraryId, List.of("Alien", "Brazil"));
+
+      var result = itemsAsTheClientsRequestThem(libraryId, variables);
+
+      assertThat(result.getErrors()).isEmpty();
+      assertThat(
+              JsonPath.<List<String>>read(
+                  result.toSpecification(), "$.data.library.items.edges[*].node.title"))
+          .containsExactly(title);
     }
 
     @ParameterizedTest(name = "Should reject an items cursor when {0} is \"{1}\"")
@@ -1716,6 +1736,36 @@ class LibraryResolverTest {
           .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
       when(movieService.getMoviesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
           .thenAnswer(invocation -> Pager.page(movies, libraryId, invocation.getArgument(1)));
+    }
+
+    // The web and Apple clients send all four arguments as variables and leave out the unused.
+    private ExecutionResult itemsAsTheClientsRequestThem(UUID libraryId, String variablesJson) {
+      var listed =
+          dgsQueryExecutor
+              .execute(
+                  "query($id: ID!) { library(id: $id) { items { edges { cursor node { ... on Movie"
+                      + " { title } } } } } }",
+                  Map.of("id", libraryId.toString()))
+              .toSpecification();
+      List<String> titles = JsonPath.read(listed, "$.data.library.items.edges[*].node.title");
+      List<String> cursors = JsonPath.read(listed, "$.data.library.items.edges[*].cursor");
+      var variables =
+          new HashMap<String, Object>(JsonPath.<Map<String, Object>>read(variablesJson, "$"));
+      variables.put("id", libraryId.toString());
+      variables.replaceAll((name, value) ->
+          List.of("after", "before").contains(name) ? cursors.get(titles.indexOf(value)) : value);
+
+      return dgsQueryExecutor.execute(
+          """
+          query($id: ID!, $first: Int, $after: String, $last: Int, $before: String) {
+            library(id: $id) {
+              items(first: $first, after: $after, last: $last, before: $before) {
+                edges { node { ... on Movie { title } } }
+              }
+            }
+          }
+          """,
+          variables);
     }
   }
 
