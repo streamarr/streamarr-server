@@ -29,12 +29,14 @@ import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.pagination.ListOrder;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.domain.pagination.SortValue;
+import com.streamarr.server.domain.pagination.SortValueKind;
 import com.streamarr.server.domain.streaming.WatchStatus;
 import com.streamarr.server.exceptions.LibraryOperationNotStartedException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
@@ -44,6 +46,7 @@ import com.streamarr.server.fakes.FakeLibraryMetadataRepository;
 import com.streamarr.server.fakes.FakeLibraryOperationRepository;
 import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.FakeSkippedFileRepository;
+import com.streamarr.server.fakes.InMemoryPagedList;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
@@ -75,6 +78,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.pagination.ListIdentity;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
+import com.streamarr.server.services.pagination.Pager;
 import com.streamarr.server.services.pagination.PaginationService;
 import com.streamarr.server.support.security.WithAccountContext;
 import com.streamarr.server.support.security.WithProfileContext;
@@ -1584,6 +1588,70 @@ class LibraryResolverTest {
 
       assertThat(result.getErrors()).isNotEmpty();
       assertThat(result.getErrors().get(0).getMessage()).contains("Unsupported media type");
+    }
+
+    @ParameterizedTest(name = "Should return [{1}] when items takes ({0})")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            ''                       | Alien Brazil | false | false
+            first: null              | Alien Brazil | false | false
+            last: null               | Alien Brazil | false | false
+            first: null, last: null  | Alien Brazil | false | false
+            first: 1, last: null     | Alien        | true  | false
+            first: null, last: 1     | Brazil       | false | true
+            first: 0                 | ''           | true  | false
+            last: 0                  | ''           | false | true
+            """)
+    @DisplayName("Should page by the default size only when items names neither size")
+    void shouldPageByTheDefaultSizeOnlyWhenItemsNamesNeitherSize(
+        String sizes, String expected, boolean hasNextPage, boolean hasPreviousPage) {
+      var libraryId = UUID.randomUUID();
+      var movies =
+          new InMemoryPagedList<Movie, UUID>(
+              ListOrder.builder()
+                  .valueKind(SortValueKind.TEXT)
+                  .direction(SortDirection.ASC)
+                  .build(),
+              Stream.of("Alien", "Brazil")
+                  .map(title -> {
+                    var movie = Movie.builder().title(title).titleSort(title).build();
+                    movie.setId(UUID.randomUUID());
+                    return titleRow(movie);
+                  })
+                  .toList());
+      when(libraryRepository.findById(libraryId))
+          .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
+      when(movieService.getMoviesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
+          .thenAnswer(invocation -> Pager.page(movies, libraryId, invocation.getArgument(1)));
+      var arguments = sizes.isEmpty() ? "" : "(" + sizes + ")";
+
+      var result =
+          dgsQueryExecutor.execute(
+              """
+              query($id: ID!) {
+                library(id: $id) {
+                  items%s {
+                    edges { node { ... on Movie { title } } }
+                    pageInfo { hasNextPage hasPreviousPage }
+                  }
+                }
+              }
+              """
+                  .formatted(arguments),
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors()).isEmpty();
+      var items = "$.data.library.items";
+      var specification = result.toSpecification();
+      assertThat(JsonPath.<List<String>>read(specification, items + ".edges[*].node.title"))
+          .containsExactlyElementsOf(
+              Arrays.stream(expected.split(" ")).filter(title -> !title.isEmpty()).toList());
+      assertThat(JsonPath.<Boolean>read(specification, items + ".pageInfo.hasNextPage"))
+          .isEqualTo(hasNextPage);
+      assertThat(JsonPath.<Boolean>read(specification, items + ".pageInfo.hasPreviousPage"))
+          .isEqualTo(hasPreviousPage);
     }
 
     @Test

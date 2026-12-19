@@ -61,6 +61,8 @@ import org.dataloader.DataLoader;
 @RequiredArgsConstructor
 public class LibraryResolver {
 
+  private static final int ITEMS_PAGE_SIZE = 100;
+
   private static final int SKIPPED_FILES_PAGE_SIZE = 100;
 
   private static final int LIBRARY_OPERATIONS_PAGE_SIZE = 100;
@@ -188,11 +190,6 @@ public class LibraryResolver {
       @InputArgument MediaFilterInput filter,
       DataFetchingEnvironment dfe) {
     Library library = dfe.getSource();
-    int first = dfe.getArgumentOrDefault("first", 0);
-    String after = dfe.getArgument("after");
-    int last = dfe.getArgumentOrDefault("last", 0);
-    String before = dfe.getArgument("before");
-
     var effectiveFilter =
         MediaFilterMapper.from(
             MediaFilterRequest.builder()
@@ -204,7 +201,7 @@ public class LibraryResolver {
     var list = LibraryItemCursors.listOf(effectiveFilter);
     var request =
         positionCursors.pageRequest(
-            list, paginationService.getPaginationOptions(first, after, last, before));
+            list, ConnectionArguments.paginationOptions(paginationService, dfe, ITEMS_PAGE_SIZE));
 
     var page =
         libraryQueries.getItems(
