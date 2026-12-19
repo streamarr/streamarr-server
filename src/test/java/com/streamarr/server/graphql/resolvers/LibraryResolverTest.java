@@ -172,8 +172,6 @@ class LibraryResolverTest {
 
   @Autowired private AuthorizationService authorizationService;
 
-  @Autowired private PositionCursorCodec positionCursors;
-
   @MockitoBean private UserAccountRepository userAccountRepository;
 
   @MockitoBean private LibraryRepository libraryRepository;
