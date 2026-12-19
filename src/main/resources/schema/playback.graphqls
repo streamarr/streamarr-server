@@ -89,7 +89,10 @@ extend type Subscription {
     Requires a selected Profile that may play. A refusal ends the operation with AUTHENTICATION_REQUIRED.
     Only the caller that created the playback session receives changes. For another caller's id
     or an unknown id the operation stays open and silent.
-    When the observed playback session ends, its owner's operation completes without a final value.
+    Without NATS configured, the owner's operation completes without a final value when the observed
+    playback session ends. With NATS configured, even on one server instance, the server does not
+    complete the operation when the playback session ends. The client completes the operation when it
+    stops following the playback session.
 
     Subscribe, then query playbackSession using the same selection. Repeat after reconnecting.
     """

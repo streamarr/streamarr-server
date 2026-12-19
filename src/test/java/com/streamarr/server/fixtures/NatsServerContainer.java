@@ -79,6 +79,16 @@ public final class NatsServerContainer extends GenericContainer<NatsServerContai
     return subscriptions;
   }
 
+  /** The subscriptions on one subject that the server's open client connections hold. */
+  public long subscriptionsOn(String subject) {
+    return monitoring("connz?subs=1")
+        .get("connections")
+        .valueStream()
+        .flatMap(connection -> connection.path("subscriptions_list").valueStream())
+        .filter(subscribed -> subject.equals(subscribed.asString()))
+        .count();
+  }
+
   private JsonNode monitoring(String endpoint) {
     var uri =
         URI.create("http://" + getHost() + ":" + getMappedPort(MONITORING_PORT) + "/" + endpoint);

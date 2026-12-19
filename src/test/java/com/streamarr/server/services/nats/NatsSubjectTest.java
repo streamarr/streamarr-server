@@ -2,9 +2,11 @@ package com.streamarr.server.services.nats;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.playback.v1.PlaybackSessionProto.PlaybackSessionChanged;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -24,6 +26,18 @@ class NatsSubjectTest {
             .toList();
 
     assertThat(patterns).isNotEmpty().doesNotHaveDuplicates();
+  }
+
+  @Test
+  @DisplayName(
+      "Should name a playback session's subject after its id when the subject carries its changes")
+  void shouldNameAPlaybackSessionsSubjectAfterItsIdWhenTheSubjectCarriesItsChanges() {
+    var playbackSessionId = UUID.randomUUID();
+
+    var subject = NatsSubject.playback(playbackSessionId);
+
+    assertThat(subject.name()).isEqualTo("streamarr.playback." + playbackSessionId);
+    assertThat(subject.parser()).isSameAs(PlaybackSessionChanged.parser());
   }
 
   private static Object subject(Field field) {

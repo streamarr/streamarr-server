@@ -6,11 +6,13 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.google.protobuf.ByteString;
+import com.google.protobuf.Message;
 import com.streamarr.library.v1.LibraryAdded;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.librarywatcher.v1.LibraryFolder;
 import com.streamarr.librarywatcher.v1.LibraryListReply;
 import com.streamarr.librarywatcher.v1.LibraryListRequest;
+import com.streamarr.playback.v1.PlaybackSessionProto.PlaybackSessionChanged;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
@@ -23,6 +25,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -381,6 +384,126 @@ class NatsMessagingIT {
     }
   }
 
+  @Test
+  @DisplayName("Should hand each message on its subject to a listen until the listen closes")
+  void shouldHandEachMessageOnItsSubjectToAListenUntilTheListenCloses()
+      throws InterruptedException {
+    var nats = NatsServerContainer.shared();
+    var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+    var subject = NatsSubject.playback(UUID.randomUUID());
+    var received = new LinkedBlockingQueue<PlaybackSessionChanged>();
+    var fenceSubject = NatsSubject.playback(UUID.randomUUID());
+    var fences = new LinkedBlockingQueue<PlaybackSessionChanged>();
+    messaging.start();
+    try (var otherProcess = nats.connect()) {
+      var listen = messaging.listen(subject, received::add);
+      messaging.listen(fenceSubject, fences::add);
+      awaitListening(otherProcess, subject, received);
+      awaitListening(otherProcess, fenceSubject, fences);
+      var change = playbackSessionChanged();
+      otherProcess.publish(subject.name(), change.toByteArray());
+      assertThat(take(received)).isEqualTo(change);
+
+      listen.close();
+      // The listens share one thread, so the fence arrives after any message on the closed subject.
+      var fence = playbackSessionChanged();
+      otherProcess.publish(subject.name(), playbackSessionChanged().toByteArray());
+      otherProcess.publish(fenceSubject.name(), fence.toByteArray());
+
+      assertThat(take(fences)).isEqualTo(fence);
+      assertThat(received).isEmpty();
+    } finally {
+      messaging.stop();
+    }
+  }
+
+  @Test
+  @DisplayName("Should hand messages to each open listen when NATS messaging starts again")
+  void shouldHandMessagesToEachOpenListenWhenNatsMessagingStartsAgain()
+      throws InterruptedException {
+    var nats = NatsServerContainer.shared();
+    var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+    var beforeStart = NatsSubject.playback(UUID.randomUUID());
+    var receivedBeforeStart = new LinkedBlockingQueue<PlaybackSessionChanged>();
+    var whileStopped = NatsSubject.playback(UUID.randomUUID());
+    var receivedWhileStopped = new LinkedBlockingQueue<PlaybackSessionChanged>();
+    var closed = NatsSubject.playback(UUID.randomUUID());
+    var receivedClosed = new LinkedBlockingQueue<PlaybackSessionChanged>();
+    messaging.listen(beforeStart, receivedBeforeStart::add);
+    var closedListen = messaging.listen(closed, receivedClosed::add);
+    try (var otherProcess = nats.connect()) {
+      messaging.start();
+      awaitListening(otherProcess, beforeStart, receivedBeforeStart);
+      messaging.stop();
+      messaging.listen(whileStopped, receivedWhileStopped::add);
+      closedListen.close();
+
+      messaging.start();
+
+      awaitListening(otherProcess, beforeStart, receivedBeforeStart);
+      var change = playbackSessionChanged();
+      var fence = playbackSessionChanged();
+      otherProcess.publish(whileStopped.name(), change.toByteArray());
+      otherProcess.publish(closed.name(), playbackSessionChanged().toByteArray());
+      otherProcess.publish(beforeStart.name(), fence.toByteArray());
+      assertThat(take(receivedWhileStopped)).isEqualTo(change);
+      assertThat(take(receivedBeforeStart)).isEqualTo(fence);
+      assertThat(receivedClosed).isEmpty();
+    } finally {
+      messaging.stop();
+    }
+  }
+
+  @Test
+  @DisplayName("Should hand each message to a listen once when NATS restores the same connection")
+  void shouldHandEachMessageToAListenOnceWhenNatsRestoresTheSameConnection()
+      throws InterruptedException {
+    try (var nats = ProxiedNatsServer.start()) {
+      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+      var subject = NatsSubject.playback(UUID.randomUUID());
+      var received = new LinkedBlockingQueue<PlaybackSessionChanged>();
+      messaging.listen(subject, received::add);
+      messaging.start();
+      try (var otherProcess = nats.server().connect()) {
+        awaitListening(otherProcess, subject, received);
+        nats.cut();
+        await().atMost(BOUND).until(() -> nats.server().clientConnections().open() == 1);
+        nats.restore();
+        awaitListening(otherProcess, subject, received);
+        var first = playbackSessionChanged();
+        var second = playbackSessionChanged();
+
+        otherProcess.publish(subject.name(), first.toByteArray());
+        otherProcess.publish(subject.name(), second.toByteArray());
+
+        assertThat(take(received)).isEqualTo(first);
+        assertThat(take(received)).isEqualTo(second);
+        assertThat(nats.server().clientSubscriptions()).isEqualTo(1);
+      } finally {
+        messaging.stop();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("Should not fail the caller when a listen closes after NATS messaging stops")
+  void shouldNotFailTheCallerWhenAListenClosesAfterNatsMessagingStops()
+      throws InterruptedException {
+    var nats = NatsServerContainer.shared();
+    var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+    var subject = NatsSubject.playback(UUID.randomUUID());
+    var received = new LinkedBlockingQueue<PlaybackSessionChanged>();
+    var listen = messaging.listen(subject, received::add);
+    messaging.start();
+    try (var otherProcess = nats.connect()) {
+      awaitListening(otherProcess, subject, received);
+    }
+
+    messaging.stop();
+
+    assertThatCode(listen::close).doesNotThrowAnyException();
+  }
+
   private static NatsMessaging answering(
       NatsServerContainer nats, AtomicInteger answers, LibraryListReply reply) {
     var messaging = new NatsMessaging(new NatsProperties(nats.url()));
@@ -426,16 +549,30 @@ class NatsMessagingIT {
   // message arrives. One connection's messages arrive in order, so the fence is the last probe.
   private static void awaitReceiving(Connection otherProcess, BlockingQueue<LibraryEvent> received)
       throws InterruptedException {
-    var probe = libraryAdded().toByteArray();
+    awaitDelivery(otherProcess, LIBRARY_EVENTS, NatsMessagingIT::libraryAdded, received);
+  }
+
+  private static void awaitListening(
+      Connection otherProcess,
+      NatsSubject<PlaybackSessionChanged> subject,
+      BlockingQueue<PlaybackSessionChanged> received)
+      throws InterruptedException {
+    awaitDelivery(otherProcess, subject.name(), NatsMessagingIT::playbackSessionChanged, received);
+  }
+
+  private static <T extends Message> void awaitDelivery(
+      Connection otherProcess, String subject, Supplier<T> messages, BlockingQueue<T> received)
+      throws InterruptedException {
+    var probe = messages.get().toByteArray();
     await()
         .atMost(CONNECT_BOUND)
         .until(
             () -> {
-              otherProcess.publish(LIBRARY_EVENTS, probe);
+              otherProcess.publish(subject, probe);
               return !received.isEmpty();
             });
-    var fence = libraryAdded();
-    otherProcess.publish(LIBRARY_EVENTS, fence.toByteArray());
+    var fence = messages.get();
+    otherProcess.publish(subject, fence.toByteArray());
     var deadline = System.nanoTime() + BOUND.toNanos();
     for (var event = received.poll(BOUND.toNanos(), TimeUnit.NANOSECONDS);
         !fence.equals(event);
@@ -444,7 +581,7 @@ class NatsMessagingIT {
     }
   }
 
-  private static LibraryEvent take(BlockingQueue<LibraryEvent> received) {
+  private static <T> T take(BlockingQueue<T> received) {
     try {
       var event = received.poll(BOUND.toMillis(), TimeUnit.MILLISECONDS);
       assertThat(event).as("a message within %s", BOUND).isNotNull();
@@ -453,6 +590,12 @@ class NatsMessagingIT {
       Thread.currentThread().interrupt();
       throw new AssertionError("Interrupted while waiting for a message", e);
     }
+  }
+
+  private static PlaybackSessionChanged playbackSessionChanged() {
+    return PlaybackSessionChanged.newBuilder()
+        .setServerInstanceId(UUID.randomUUID().toString())
+        .build();
   }
 
   private static LibraryEvent libraryAdded() {

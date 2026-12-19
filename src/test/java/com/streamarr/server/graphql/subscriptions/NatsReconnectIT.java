@@ -1,5 +1,10 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
+import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.identity.v1.Passport;
@@ -10,6 +15,7 @@ import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.services.nats.NatsMessaging;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.support.ActiveSubscriptions;
@@ -32,6 +38,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -40,6 +48,7 @@ import reactor.core.publisher.Flux;
 @Tag("IntegrationTest")
 @DisplayName("NATS Reconnect Integration Tests")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(ActiveStreamSubscriptionIT.RegisteringStreams.class)
 // The context stays connected to this class's own NATS server, so it closes with the class.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class NatsReconnectIT extends AbstractIntegrationTest {
@@ -48,6 +57,7 @@ class NatsReconnectIT extends AbstractIntegrationTest {
   private static final Duration RECONNECT_BOUND = Duration.ofSeconds(30);
   private static final String PROFILE_EVENTS = "streamarr.profile.events";
   private static final String LIBRARY_ADDED = "libraryAdded";
+  private static final String PLAYBACK_CHANGED = "playbackSessionChanged";
 
   @LocalServerPort private int port;
 
@@ -61,9 +71,9 @@ class NatsReconnectIT extends AbstractIntegrationTest {
   @Autowired
   private KeyedSubscriptionBroadcaster<UUID, WatchStateChange> watchStateChangeBroadcaster;
 
-  @Autowired
-  private KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent>
-      playbackSessionChangedBroadcaster;
+  @Autowired private PlaybackSessionChanges playbackChanges;
+  @Autowired private PlaybackSessionService playbackSessions;
+  @Autowired private ApplicationEventPublisher events;
 
   @Autowired
   private KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
@@ -118,19 +128,25 @@ class NatsReconnectIT extends AbstractIntegrationTest {
     socket.subscribe(LIBRARY_ADDED, "subscription { libraryAdded { id } }");
     new ActiveSubscriptions(meterRegistry).awaitCount(LIBRARY_ADDED, 1);
     var natsFed =
-        Map.of(
-            "libraryStatusChanged", operation(libraries.getStatusChanges().register()),
-            "libraryAdded", operation(libraries.getAdditions().register()),
-            "libraryRemoved", operation(libraries.getRemovedLibraries().register()),
-            "libraryItemAdded", operation(libraryContents.getAdditions().register(key())),
-            "libraryItemUpdated", operation(libraryContents.getUpdates().register(key())),
-            "libraryItemRemoved", operation(libraryContents.getRemovals().register(key())),
-            "libraryItemCountChanged",
-                operation(libraryContents.getItemCountChanges().register(key())),
-            "watchStateChanged", operation(watchStateChangeBroadcaster.register(key())),
-            "playbackSubtitleExtractionFinished",
-                operation(playbackSubtitleExtractionFinishedBroadcaster.register(key())),
-            "activeStreamsChanged", operation(activeStreams.getChanges().register()));
+        Map.ofEntries(
+            entry("libraryStatusChanged", operation(libraries.getStatusChanges().register())),
+            entry("libraryAdded", operation(libraries.getAdditions().register())),
+            entry("libraryRemoved", operation(libraries.getRemovedLibraries().register())),
+            entry("libraryItemAdded", operation(libraryContents.getAdditions().register(key()))),
+            entry("libraryItemUpdated", operation(libraryContents.getUpdates().register(key()))),
+            entry("libraryItemRemoved", operation(libraryContents.getRemovals().register(key()))),
+            entry(
+                "libraryItemCountChanged",
+                operation(libraryContents.getItemCountChanges().register(key()))),
+            entry("watchStateChanged", operation(watchStateChangeBroadcaster.register(key()))),
+            entry(
+                "playbackSubtitleExtractionFinished",
+                operation(playbackSubtitleExtractionFinishedBroadcaster.register(key()))),
+            entry("activeStreamsChanged", operation(activeStreams.getChanges().register())),
+            entry(
+                "playbackSessionChanged",
+                operation(
+                    playbackChanges.owned(key(), defaultPlaybackAuthorityBuilder().build()))));
     var reconnected = reconnection();
 
     NATS.restartServer();
@@ -149,20 +165,36 @@ class NatsReconnectIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should keep delivering each subscription that only this server instance feeds when it"
-          + " reconnects to NATS")
-  void shouldKeepDeliveringEachSubscriptionThatOnlyThisInstanceFeedsWhenItReconnectsToNats()
-      throws InterruptedException {
-    var playbackSessionId = UUID.randomUUID();
-    var playbackChanges = operation(playbackSessionChangedBroadcaster.register(playbackSessionId));
+      "Should deliver a change of a playback session that this server instance holds to its owner"
+          + " when NATS is unavailable")
+  void shouldDeliverAChangeHereToItsOwnerWhenNatsIsUnavailable() throws InterruptedException {
+    var viewer = auth.createIdentity();
+    identities.add(viewer);
+    var start = startPlaybackBuilder().identity(auth.profileIdentityOf(viewer)).build();
+    var playback = acceptedPlayback(playbackSessions.start(start));
+    var playbackSessionId = playback.playbackSessionId();
+    var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer));
+    sockets.add(socket);
+    socket.subscribe(
+        PLAYBACK_CHANGED,
+        """
+        subscription { playbackSessionChanged(playbackSessionId: "%s") { id } }
+        """
+            .formatted(playbackSessionId));
+    new ActiveSubscriptions(meterRegistry).awaitCount(PLAYBACK_CHANGED, 1);
     var reconnected = reconnection();
+    NATS.cut();
+    try {
+      events.publishEvent(new PlaybackSessionChangedEvent(playbackSessionId));
 
-    NATS.restartServer();
-
-    awaitReconnection(reconnected);
-    var playbackChange = new PlaybackSessionChangedEvent(playbackSessionId);
-    playbackSessionChangedBroadcaster.broadcast(playbackSessionId, playbackChange);
-    assertThat(playbackChanges.take()).isEqualTo(playbackChange);
+      var delivered = socket.nextMessageFor(PLAYBACK_CHANGED);
+      assertThat(delivered.at("/payload/data/playbackSessionChanged/id").asString())
+          .isEqualTo(playbackSessionId.toString());
+    } finally {
+      NATS.restore();
+      playbackSessions.close(playbackRequest(playback, start));
+      awaitReconnection(reconnected);
+    }
   }
 
   private <T> RecordingSubscriber<T> operation(Flux<T> registration) {

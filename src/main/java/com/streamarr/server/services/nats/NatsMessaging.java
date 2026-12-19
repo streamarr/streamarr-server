@@ -10,16 +10,20 @@ import io.nats.client.Dispatcher;
 import io.nats.client.JetStreamApiException;
 import io.nats.client.JetStreamManagement;
 import io.nats.client.MessageConsumer;
+import io.nats.client.MessageHandler;
 import io.nats.client.Nats;
 import io.nats.client.Options;
+import io.nats.client.Subscription;
 import io.nats.client.api.ConsumerConfiguration;
 import io.nats.client.api.RetentionPolicy;
 import io.nats.client.api.StreamConfiguration;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -49,9 +53,11 @@ public class NatsMessaging implements SmartLifecycle, ApplicationListener<Contex
 
   private final String url;
   private final List<Registration> registrations = new ArrayList<>();
+  private final Set<Listen> listens = new HashSet<>();
   private final List<Runnable> reconnectActions = new CopyOnWriteArrayList<>();
   private final AtomicReference<Attempt> current = new AtomicReference<>();
   private Connection subscribedConnection;
+  private Dispatcher listenDispatcher;
   private volatile boolean closing;
 
   public NatsMessaging(@NonNull NatsProperties properties) {
@@ -102,6 +108,27 @@ public class NatsMessaging implements SmartLifecycle, ApplicationListener<Contex
         new WorkConsumer<>(
             queue,
             (tokens, message) -> closing ? WorkOutcome.RETRY : receiver.receive(tokens, message)));
+  }
+
+  /**
+   * Hands every message on the subject to the receiver until the listen closes, on one thread that
+   * every listen shares. Unlike a receiver, a listen opens and closes at any time.
+   */
+  public synchronized <T extends Message> NatsListen listen(
+      @NonNull NatsSubject<T> subject, @NonNull Consumer<T> receiver) {
+    var listen = new Listen(new Receiver<>(subject, receiver));
+    listens.add(listen);
+    if (listenDispatcher != null) {
+      listen.open(listenDispatcher);
+    }
+
+    return () -> stopListening(listen);
+  }
+
+  private synchronized void stopListening(Listen listen) {
+    if (listens.remove(listen)) {
+      listen.close();
+    }
   }
 
   /**
@@ -219,6 +246,10 @@ public class NatsMessaging implements SmartLifecycle, ApplicationListener<Contex
         var reconnected = connected == subscribedConnection;
         subscribedConnection = connected;
         registrations.forEach(registration -> registration.connected(connected, reconnected));
+        if (!reconnected) {
+          listenDispatcher = connected.createDispatcher();
+          listens.forEach(listen -> listen.open(listenDispatcher));
+        }
       }
     }
   }
@@ -248,11 +279,12 @@ public class NatsMessaging implements SmartLifecycle, ApplicationListener<Contex
         return;
       }
 
-      connected
-          .createDispatcher(
-              message ->
-                  parse(subject.name(), subject.parser(), message.getData()).ifPresent(receiver))
-          .subscribe(subject.name());
+      connected.createDispatcher(handler()).subscribe(subject.name());
+    }
+
+    private MessageHandler handler() {
+      return message ->
+          parse(subject.name(), subject.parser(), message.getData()).ifPresent(receiver);
     }
   }
 
@@ -397,6 +429,40 @@ public class NatsMessaging implements SmartLifecycle, ApplicationListener<Contex
       return parse(subject, queue.parser(), data)
           .map(message -> receiver.receive(tokens, message))
           .orElse(WorkOutcome.REJECTED);
+    }
+  }
+
+  // A closed connection refuses a subscription and its removal. The next connection opens every
+  // listen again, and a closed connection keeps none of its subscriptions.
+  private static final class Listen {
+
+    private final Receiver<?> receiver;
+    private Dispatcher dispatcher;
+    private Subscription subscription;
+
+    private Listen(Receiver<?> receiver) {
+      this.receiver = receiver;
+    }
+
+    private void open(Dispatcher shared) {
+      dispatcher = shared;
+      try {
+        subscription = shared.subscribe(receiver.subject().name(), receiver.handler());
+      } catch (IllegalStateException _) {
+        subscription = null;
+      }
+    }
+
+    private void close() {
+      if (subscription == null) {
+        return;
+      }
+
+      try {
+        dispatcher.unsubscribe(subscription);
+      } catch (IllegalStateException _) {
+        // The connection closed, and its subscriptions with it.
+      }
     }
   }
 }

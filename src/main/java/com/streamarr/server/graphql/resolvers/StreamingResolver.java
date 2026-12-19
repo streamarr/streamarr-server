@@ -43,6 +43,7 @@ import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedError;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedInput;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedPayload;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
+import com.streamarr.server.graphql.subscriptions.PlaybackSessionChanges;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
@@ -62,7 +63,6 @@ import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
 import com.streamarr.server.services.streaming.SwitchPlaybackSubtitleTrackCommand;
 import com.streamarr.server.services.streaming.SwitchedTrack;
-import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
@@ -99,7 +99,7 @@ public class StreamingResolver {
 
   private final KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
       finishedSubtitleExtractions;
-  private final KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent> playbackChanges;
+  private final PlaybackSessionChanges playbackChanges;
 
   private final SubscriptionPayloads payloads;
   private final SubtitleTrackSwitcher subtitleTrackSwitcher;
@@ -415,19 +415,56 @@ public class StreamingResolver {
   public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSessionChanged(
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var request = playbackRequest(parseUuid(playbackSessionId));
-    var changes =
-        playbackSessions.ownsOpenSession(request)
-            ? playbackChanges.register(
-                request.playbackSessionId(), () -> playbackSessions.ownsOpenSession(request))
-            : playbackChanges.registerWithoutKey();
-    return changes.handle(
-        (_, delivery) ->
-            playbackSessions
-                .observe(request)
-                .map(
-                    snapshot ->
-                        payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())))
-                .ifPresentOrElse(delivery::next, delivery::complete));
+    if (!playbackSessions.ownsOpenSession(request) || playbackChanges.crossesServerInstances()) {
+      return ownersChanges(request, field);
+    }
+
+    return playbackChanges
+        .heldHere(request.playbackSessionId(), () -> playbackSessions.ownsOpenSession(request))
+        .handle(
+            (_, delivery) ->
+                playbackSessions
+                    .observe(request)
+                    .map(
+                        snapshot ->
+                            payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())))
+                    .ifPresentOrElse(delivery::next, delivery::complete));
+  }
+
+  // Another server instance may hold the playback session, now or after its requests move. The
+  // operation starts with the next change, and no local copy ends it. The service checks the caller
+  // before any token is minted.
+  private Flux<DataFetcherResult<PlaybackSessionDto>> ownersChanges(
+      PlaybackSessionRequest request, DataFetchingEnvironment field) {
+    return playbackChanges
+        .owned(request.playbackSessionId(), request.identity().playbackAuthority())
+        .handle(
+            (notice, delivery) -> ownersChange(request, notice, field).ifPresent(delivery::next));
+  }
+
+  private Optional<DataFetcherResult<PlaybackSessionDto>> ownersChange(
+      PlaybackSessionRequest request,
+      PlaybackSessionChanges.Notice notice,
+      DataFetchingEnvironment field) {
+    var caller = request.identity();
+    return switch (notice) {
+      case PlaybackSessionChanges.Notice.Changed() ->
+          playbackSessions
+              .observe(request)
+              .map(snapshot -> payloads.read(field, () -> toPlaybackDto(snapshot, caller)));
+      case PlaybackSessionChanges.Notice.Published(var change) ->
+          playbackSessions
+              .observePublished(request, change)
+              .map(
+                  published ->
+                      payloads.read(
+                          field,
+                          () ->
+                              playbackSessionDtos.of(
+                                  published.details(),
+                                  caller,
+                                  published::replacementSubtitleTracks)));
+    };
   }
 
   // Each delivery reads the playback session as its caller again (ADR 0042), and only a refusal
