@@ -314,8 +314,9 @@ def results(*scenarios):
     return {"serverImage": "server", "workerImage": "worker", "scenarios": [
         {"name": "Scan", "windowSeconds": 10.0, "details": {}, "loadBefore": {"loadAverage": []},
          "loadAfter": {"loadAverage": [], "runningContainers": 0},
-         "statements": [{"queryid": index, "calls": calls, "total_exec_time": 1.0, "rows": 0,
-                         "query": query} for index, (query, calls) in enumerate(statements)]}
+         "statements": [{"queryid": queryid[0] if queryid else query, "calls": calls,
+                         "total_exec_time": 1.0, "rows": 0, "query": query}
+                        for query, calls, *queryid in statements]}
         for statements in scenarios]}
 
 
@@ -363,6 +364,18 @@ class ReportTests(unittest.TestCase):
         self.assertIn(f"| 5 | 0 | -5 | Other | `{LONG}` |", output)
         self.assertIn(f"| 0 | 3 | +3 | Scheduler claims | `{CLAIM}` |", output)
         self.assertIn("| **Total** | 15 | 15 | 1.50 | 1.50 |", output)
+
+    def test_should_match_a_statement_by_its_queryid_when_postgresql_kept_its_literals_in_one_run(
+            self):
+        before = self.write("before.json", results(
+            [("select set_config('streamarr.actor_id', $1, true)", 5, 7)]))
+        after = self.write("after.json", results([("select set_config($2, $1, $3)", 6, 7)]))
+
+        output = self.report("--compare", before, after)
+
+        self.assertIn("| 5 | 6 | +1 | Transaction control |"
+                      " `select set_config('streamarr.actor_id', $1, true)` |", output)
+        self.assertNotIn("set_config($2, $1, $3)", output)
 
 
 if __name__ == "__main__":

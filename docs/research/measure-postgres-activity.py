@@ -443,11 +443,12 @@ def markdown(results):
     return "\n".join(lines)
 
 
-def calls_by_statement(scenario):
-    """Each statement's calls by its text, which stays the same across databases."""
+def calls_by_statement(scenario, texts):
+    """Each statement's calls by its text, or by the text in texts of its queryid. PostgreSQL keeps
+    the literals of a statement prepared before the reset, so one statement's text can differ."""
     calls = {}
     for statement in scenario["statements"]:
-        text = readable(statement["query"])
+        text = texts.get(statement["queryid"], readable(statement["query"]))
         calls[text] = calls.get(text, 0) + statement["calls"]
     return calls
 
@@ -457,7 +458,9 @@ def comparison(before, after):
     lines = [f"Before: server `{before['serverImage']}`, worker `{before['workerImage']}`.",
              f"After: server `{after['serverImage']}`, worker `{after['workerImage']}`.", ""]
     for old, new in zip(before["scenarios"], after["scenarios"]):
-        calls = [calls_by_statement(old), calls_by_statement(new)]
+        texts = {statement["queryid"]: readable(statement["query"])
+                 for statement in old["statements"]}
+        calls = [calls_by_statement(old, texts), calls_by_statement(new, texts)]
         windows = [old["windowSeconds"], new["windowSeconds"]]
         lines += [f"### {' / '.join(dict.fromkeys([old['name'], new['name']]))}", "",
                   f"Window: {windows[0]:.2f} s before, {windows[1]:.2f} s after.", "",
