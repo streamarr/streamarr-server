@@ -4,6 +4,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import lombok.Builder;
@@ -47,7 +48,6 @@ public class RemovedMediaFileSessions {
     try {
       end(missingMediaFilesPlayingHere());
     } catch (RuntimeException failure) {
-      containedFailures.countRemovedMediaFileReadFailure();
       log.warn("Failed to find the sessions of media files that no longer exist", failure);
     }
   }
@@ -64,10 +64,17 @@ public class RemovedMediaFileSessions {
       return playing;
     }
 
-    mediaFileRepository.findAllById(playing).stream()
-        .map(MediaFile::getId)
-        .forEach(playing::remove);
+    storedMediaFiles(playing).stream().map(MediaFile::getId).forEach(playing::remove);
     return playing;
+  }
+
+  private List<MediaFile> storedMediaFiles(Set<UUID> mediaFileIds) {
+    try {
+      return mediaFileRepository.findAllById(mediaFileIds);
+    } catch (RuntimeException failure) {
+      containedFailures.countRemovedMediaFileReadFailure();
+      throw failure;
+    }
   }
 
   private void closePlaybackSessions(Set<UUID> mediaFileIds) {

@@ -15,6 +15,7 @@ import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.ArrayDeque;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -114,6 +115,34 @@ class RemovedMediaFileSessionsTest {
 
     assertThatCode(checking::endWhereMediaFilesNoLongerExist).doesNotThrowAnyException();
     assertThat(streams.getAllSessions()).containsExactly(session);
+  }
+
+  @Test
+  @DisplayName(
+      "Should return normally and count no failed media file read when listing this server"
+          + " instance's stream sessions fails")
+  void shouldReturnNormallyAndCountNoFailedMediaFileReadWhenListingStreamSessionsFails() {
+    var streams = new FakeCreatingStreamingService();
+    var meters = new SimpleMeterRegistry();
+    var checking =
+        removedMediaFileSessionsBuilder(streams)
+            .mediaFileRepository(storedMediaFiles)
+            .containedFailures(new ContainedFailureMetrics(meters))
+            .build();
+    streams.afterNextSnapshot(() -> {
+      throw new IllegalStateException("The stream session registry is unavailable");
+    });
+
+    assertThatCode(checking::endWhereMediaFilesNoLongerExist).doesNotThrowAnyException();
+    assertThat(
+            meters
+                .counter(
+                    "streamarr.streaming.contained_failures",
+                    "operation",
+                    "removed_media_file_read")
+                .count())
+        .as("failed media file reads")
+        .isZero();
   }
 
   private MediaFile storedMediaFile() {
