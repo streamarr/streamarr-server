@@ -77,11 +77,11 @@ type LibraryOperationProgress {
 }
 
 type LibraryProbeCounts {
-    "Probes with a stored probe result for the file's current source, a media error included."
+    "Probes with a result for the requested source from the requested probe version or a newer one, a media error included."
     saved: Int!
-    "Probes whose latest attempt failed. The server retries them in the background."
+    "Probes without such a result whose latest attempt for the requested inputs failed. The server retries them in the background."
     failed: Int!
-    "Probes that wait for an attempt, including probes that wait for a worker."
+    "Probes with neither such a result nor a failed attempt for the requested inputs, including probes that a worker is running or that wait for a worker."
     pending: Int!
 }
 
