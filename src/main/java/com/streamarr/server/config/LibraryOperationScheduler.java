@@ -11,6 +11,8 @@ import com.streamarr.server.exceptions.LibraryOperationNotScheduledException;
 import com.streamarr.server.services.library.LibraryOperationExecution;
 import com.streamarr.server.services.library.LibraryOperationScheduling;
 import com.streamarr.server.services.library.LibraryOperationTaskDefinition;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
@@ -18,8 +20,6 @@ import java.util.function.Supplier;
 import javax.sql.DataSource;
 import lombok.Builder;
 import lombok.NonNull;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * The db-scheduler dedicated to library operations (ADR 0027). Not a {@link Scheduler} bean, and a
@@ -30,19 +30,24 @@ public final class LibraryOperationScheduler extends OnDemandScheduler
 
   public static final String TABLE_NAME = "library_operation_scheduled_tasks";
 
+  private static final ServerScheduler SCHEDULER = ServerScheduler.LIBRARY_OPERATION;
+
   private final Task<UUID> task;
   private final SchedulerClient client;
+  private final SchedulerChecks checks;
   private final Clock clock;
 
   private LibraryOperationScheduler(
       Task<UUID> task,
       SchedulerClient client,
       Supplier<Scheduler> newScheduler,
+      SchedulerChecks checks,
       Clock clock,
       boolean autoStartup) {
     super(newScheduler, autoStartup);
     this.task = task;
     this.client = client;
+    this.checks = checks;
     this.clock = clock;
   }
 
@@ -72,7 +77,7 @@ public final class LibraryOperationScheduler extends OnDemandScheduler
         overridesFactory.taskRepository(TABLE_NAME, "library-operation-release", clock);
     schedulerProperties.setTableName(TABLE_NAME);
     schedulerProperties.setThreads(threads);
-    var schedulerListeners = listenersOrNone(listeners);
+    var schedulerListeners = overridesFactory.listenersWithChecks(SCHEDULER, listeners);
     Supplier<Scheduler> newScheduler =
         () ->
             DbSchedulerConfigurationSupport.buildScheduler(
@@ -84,47 +89,29 @@ public final class LibraryOperationScheduler extends OnDemandScheduler
                 List.of(task),
                 schedulerListeners,
                 List.of(new ReleaseAtShutdown(operationTasks)));
-    return new LibraryOperationScheduler(task, client, newScheduler, clock, autoStartup);
-  }
-
-  private static List<SchedulerListener> listenersOrNone(List<SchedulerListener> listeners) {
-    if (listeners == null) {
-      return List.of();
-    }
-
-    return List.copyOf(listeners);
+    var checks = overridesFactory.getChecks();
+    var scheduler =
+        new LibraryOperationScheduler(task, client, newScheduler, checks, clock, autoStartup);
+    checks.register(SCHEDULER, scheduler::triggerCheckForDueExecutions);
+    return scheduler;
   }
 
   /**
-   * Schedules the execution in the caller's transaction. Once the transaction commits, the running
-   * scheduler checks for due executions at once instead of at its next poll.
+   * Schedules the execution in the caller's transaction. Once the transaction commits, the
+   * scheduler checks for due executions, and the other server instances are woken.
    */
   @Override
   public void scheduleExecution(@NonNull UUID libraryOperationId) {
+    var now = clock.instant();
     try {
       client.scheduleIfNotExists(
-          LibraryOperationTaskDefinition.instance(task, libraryOperationId), clock.instant());
+          LibraryOperationTaskDefinition.instance(task, libraryOperationId), now);
     } catch (RuntimeException e) {
       // The client reports a failed insert with its own unchecked types, including shaded JDBC
       // exceptions that Spring cannot translate.
       throw new LibraryOperationNotScheduledException(libraryOperationId, e);
     }
 
-    checkForDueExecutionsAfterCommit();
-  }
-
-  private void checkForDueExecutionsAfterCommit() {
-    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-      triggerCheckForDueExecutions();
-      return;
-    }
-
-    TransactionSynchronizationManager.registerSynchronization(
-        new TransactionSynchronization() {
-          @Override
-          public void afterCommit() {
-            triggerCheckForDueExecutions();
-          }
-        });
+    checks.scheduled(SCHEDULER, now);
   }
 }

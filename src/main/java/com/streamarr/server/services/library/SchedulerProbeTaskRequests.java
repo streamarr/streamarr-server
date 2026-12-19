@@ -11,6 +11,8 @@ import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.ProbeTaskPriorityRepository;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -18,8 +20,6 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * The single entry point for requesting a probe, idempotent per media file: new inputs never move a
@@ -35,6 +35,7 @@ public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
   private final Task<ProbeTaskRequest> task;
   private final MediaFileContainerInfoRepository outcomes;
   private final ProbeTaskPriorityRepository priorities;
+  private final SchedulerChecks checks;
   private final Clock clock;
 
   @Override
@@ -75,15 +76,9 @@ public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
     }
 
     priorities.tryRaisePendingPriority(instance, Priority.HIGH);
-    // The scheduler's own check when a request is stored runs before this transaction commits, so
-    // it misses the request, which would then wait for the next poll.
-    TransactionSynchronizationManager.registerSynchronization(
-        new TransactionSynchronization() {
-          @Override
-          public void afterCommit() {
-            client.triggerCheckForDueExecutions();
-          }
-        });
+    // A probe that was already pending may wait for background capacity, which its raised priority
+    // no longer needs.
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
   }
 
   private boolean hasSavedFailure(UUID mediaFileId) {

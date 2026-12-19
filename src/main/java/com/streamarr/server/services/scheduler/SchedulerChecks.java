@@ -80,8 +80,8 @@ public class SchedulerChecks {
   }
 
   /**
-   * The listener to which the scheduler, its clients and its task repositories report the work they
-   * store, and through which the scheduler reports the executions that end on this server instance.
+   * The listener through which a scheduler reports the work it stores and the executions that end
+   * on this server instance.
    */
   public SchedulerListener listener(@NonNull ServerScheduler scheduler) {
     return new AbstractSchedulerListener() {

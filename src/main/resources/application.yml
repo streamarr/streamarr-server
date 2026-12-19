@@ -312,7 +312,8 @@ db-scheduler:
   polling-strategy-upper-limit-fraction-of-threads: 1.0
   heartbeat-interval: ${PROBE_HEARTBEAT_INTERVAL:15s}
   missed-heartbeats-limit: 4
-  immediate-execution-enabled: true
+  # Stored work prompts a check through the scheduler checks, at most once per second.
+  immediate-execution-enabled: false
   delay-startup-until-context-ready: true
   # Each scheduler lets its running executions end for this long when the server shuts down, then
   # interrupts them. An interrupted execution is released and runs again when a server starts.

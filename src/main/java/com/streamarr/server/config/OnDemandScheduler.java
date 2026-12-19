@@ -13,7 +13,8 @@ abstract class OnDemandScheduler implements SmartLifecycle {
 
   private final Supplier<Scheduler> newScheduler;
   private final boolean autoStartup;
-  private Scheduler running;
+  // Written under this monitor; read without it, so a check never waits for a stop to end.
+  private volatile Scheduler running;
 
   OnDemandScheduler(Supplier<Scheduler> newScheduler, boolean autoStartup) {
     this.newScheduler = newScheduler;
@@ -60,11 +61,12 @@ abstract class OnDemandScheduler implements SmartLifecycle {
     return BackgroundWorkStop.PHASE;
   }
 
-  final synchronized void triggerCheckForDueExecutions() {
-    if (running == null) {
+  final void triggerCheckForDueExecutions() {
+    var scheduler = running;
+    if (scheduler == null) {
       return;
     }
 
-    running.triggerCheckForDueExecutions();
+    scheduler.triggerCheckForDueExecutions();
   }
 }

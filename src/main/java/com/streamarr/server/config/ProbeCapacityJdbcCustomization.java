@@ -12,6 +12,7 @@ import com.github.kagkarlsson.scheduler.task.Priority;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.streaming.ProbeExecutionsInProgress;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
@@ -47,6 +48,7 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
   private final ProbeCapacitySource capacitySource;
   private final PlaybackProbeClaims playbackProbeClaims;
   private final SubtitleExtractionCapacitySource extractionCapacitySource;
+  private final SchedulerChecks checks;
   private final int probeSchedulerUpperLimit;
   private final int scanSchedulerUpperLimit;
   private final int extractionSchedulerUpperLimit;
@@ -61,6 +63,7 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
       @NonNull ProbeCapacitySource capacitySource,
       @NonNull PlaybackProbeClaims playbackProbeClaims,
       @NonNull SubtitleExtractionCapacitySource extractionCapacitySource,
+      @NonNull SchedulerChecks checks,
       int probeSchedulerUpperLimit,
       int scanSchedulerUpperLimit,
       int extractionSchedulerUpperLimit) {
@@ -68,14 +71,17 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
     this.capacitySource = capacitySource;
     this.playbackProbeClaims = playbackProbeClaims;
     this.extractionCapacitySource = extractionCapacitySource;
+    this.checks = checks;
     this.probeSchedulerUpperLimit = probeSchedulerUpperLimit;
     this.scanSchedulerUpperLimit = scanSchedulerUpperLimit;
     this.extractionSchedulerUpperLimit = extractionSchedulerUpperLimit;
   }
 
+  // Each scheduler builds its claim here at each check that finds room for an execution.
   @Override
   public String createGenericSelectForUpdateQuery(
       String tableName, int limit, String requiredAndCondition, boolean orderByPriority) {
+    SchedulerTables.schedulerOf(tableName).ifPresent(checks::countCheck);
     return switch (tableName) {
       case PROBE_TABLE -> probeClaim(limit, requiredAndCondition, orderByPriority);
       case KeyframeScanScheduledTasks.TABLE_NAME -> {

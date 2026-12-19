@@ -8,6 +8,7 @@ import com.github.kagkarlsson.scheduler.jdbc.PostgreSqlJdbcCustomization;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.fakes.MutableNanoClock;
+import com.streamarr.server.fixtures.SchedulerChecksFixture;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
@@ -183,9 +184,8 @@ class ProbeCapacityJdbcCustomizationTest {
   }
 
   @Test
-  @DisplayName(
-      "Should reject the customization when a capacity source or the playback claims are missing")
-  void shouldRejectTheCustomizationWhenACapacitySourceOrThePlaybackClaimsAreMissing() {
+  @DisplayName("Should reject the customization when a collaborator is missing")
+  void shouldRejectTheCustomizationWhenACollaboratorIsMissing() {
     var capacity = ProbeCapacity.builder().build();
 
     assertThatNullPointerException()
@@ -205,6 +205,37 @@ class ProbeCapacityJdbcCustomizationTest {
                 .playbackProbeClaims(playbackProbeClaims)
                 .build())
         .withMessageContaining("extractionCapacitySource");
+    assertThatNullPointerException()
+        .isThrownBy(() ->
+            ProbeCapacityJdbcCustomization.builder()
+                .capacitySource(() -> capacity)
+                .playbackProbeClaims(playbackProbeClaims)
+                .extractionCapacitySource(() -> SubtitleExtractionCapacity.NONE)
+                .build())
+        .withMessageContaining("checks");
+  }
+
+  @Test
+  @DisplayName("Should count a poll of the table's scheduler when the scheduler builds its claim")
+  void shouldCountAPollOfTheTablesSchedulerWhenTheSchedulerBuildsItsClaim() {
+    var meterRegistry = new SimpleMeterRegistry();
+    var customization =
+        customizationBuilder(ProbeCapacity.NONE, SubtitleExtractionCapacity.NONE)
+            .checks(
+                SchedulerChecksFixture.defaultChecksBuilder().meterRegistry(meterRegistry).build())
+            .build();
+
+    customization.createGenericSelectForUpdateQuery(
+        LibraryOperationScheduler.TABLE_NAME, 4, CONDITION, false);
+    customization.createGenericSelectForUpdateQuery("artwork_tasks", 4, CONDITION, false);
+
+    assertThat(meterRegistry.find("streamarr.scheduler.checks").counters())
+        .singleElement()
+        .satisfies(counter -> {
+          assertThat(counter.getId().getTag("scheduler")).isEqualTo("library-operation");
+          assertThat(counter.getId().getTag("cause")).isEqualTo("poll");
+          assertThat(counter.count()).isOne();
+        });
   }
 
   @Test
@@ -243,14 +274,19 @@ class ProbeCapacityJdbcCustomizationTest {
 
   private ProbeCapacityJdbcCustomization customization(
       ProbeCapacity capacity, SubtitleExtractionCapacity extractionCapacity) {
+    return customizationBuilder(capacity, extractionCapacity).build();
+  }
+
+  private ProbeCapacityJdbcCustomization.ProbeCapacityJdbcCustomizationBuilder customizationBuilder(
+      ProbeCapacity capacity, SubtitleExtractionCapacity extractionCapacity) {
     return ProbeCapacityJdbcCustomization.builder()
         .capacitySource(() -> capacity)
         .playbackProbeClaims(playbackProbeClaims)
         .extractionCapacitySource(() -> extractionCapacity)
+        .checks(SchedulerChecksFixture.defaultChecksBuilder().build())
         .probeSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT)
         .scanSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT)
-        .extractionSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT)
-        .build();
+        .extractionSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT);
   }
 
   @Builder

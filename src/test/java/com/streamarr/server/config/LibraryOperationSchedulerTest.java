@@ -9,6 +9,7 @@ import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.streamarr.server.fakes.FakeLibraryOperationRepository;
 import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.UnreachableDataSource;
+import com.streamarr.server.fixtures.SchedulerChecksFixture;
 import com.streamarr.server.services.library.LibraryOperationExecution;
 import java.time.Clock;
 import java.util.Map;
@@ -69,6 +70,7 @@ class LibraryOperationSchedulerTest {
                             .serializer(Serializer.DEFAULT_JAVA_SERIALIZER)
                             .dataSource(new UnreachableDataSource())
                             .jdbcCustomization(new DefaultJdbcCustomization(false))
+                            .checks(SchedulerChecksFixture.defaultChecksBuilder().build())
                             .build()),
             "dataSource", builder -> builder.dataSource(new UnreachableDataSource()),
             "execution", builder -> builder.execution(execution),

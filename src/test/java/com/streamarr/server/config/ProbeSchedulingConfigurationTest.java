@@ -13,7 +13,9 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
+import com.streamarr.server.fixtures.SchedulerChecksFixture;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -45,6 +47,8 @@ class ProbeSchedulingConfigurationTest {
 
   private static final long BOUND_SECONDS = 5;
   private static final String PROBE_TABLE = JdbcTaskRepository.DEFAULT_TABLE_NAME;
+  private static final SchedulerChecks CHECKS =
+      SchedulerChecksFixture.defaultChecksBuilder().build();
 
   private final ProbeSchedulingConfiguration configuration = new ProbeSchedulingConfiguration();
 
@@ -151,7 +155,7 @@ class ProbeSchedulingConfigurationTest {
     var overrides =
         builder.overrides(
             configuration.schedulerOverridesFactory(
-                serializer, new DriverManagerDataSource(), jdbcCustomization()));
+                serializer, new DriverManagerDataSource(), jdbcCustomization(), CHECKS));
     try (var _ = overrides.executorService().orElseThrow()) {
       assertThat(overrides.serializer()).containsSame(serializer);
     }
@@ -166,7 +170,10 @@ class ProbeSchedulingConfigurationTest {
     var overrides =
         builder.overrides(
             configuration.schedulerOverridesFactory(
-                configuration.probeTaskSerializer(), new DriverManagerDataSource(), customization));
+                configuration.probeTaskSerializer(),
+                new DriverManagerDataSource(),
+                customization,
+                CHECKS));
     try (var _ = overrides.executorService().orElseThrow()) {
       assertThat(overrides.jdbcCustomization()).containsSame(customization);
     }
@@ -211,6 +218,7 @@ class ProbeSchedulingConfigurationTest {
                     .build(),
             new PlaybackProbeClaims(System::nanoTime, new SimpleMeterRegistry()),
             () -> SubtitleExtractionCapacity.NONE,
+            CHECKS,
             environment);
 
     // Two of the eight threads run probe executions, so db-scheduler asks for at most six probes.
@@ -236,6 +244,7 @@ class ProbeSchedulingConfigurationTest {
             () -> ProbeCapacity.builder().freeKeyframePacketScanUnits(2).build(),
             new PlaybackProbeClaims(System::nanoTime, new SimpleMeterRegistry()),
             () -> SubtitleExtractionCapacity.NONE,
+            CHECKS,
             environment);
 
     assertThat(
@@ -260,6 +269,7 @@ class ProbeSchedulingConfigurationTest {
             () -> ProbeCapacity.NONE,
             new PlaybackProbeClaims(System::nanoTime, new SimpleMeterRegistry()),
             () -> SubtitleExtractionCapacity.builder().freeUnits(2).build(),
+            CHECKS,
             environment);
 
     // One of the three threads runs an extraction that no worker runs yet.
@@ -275,7 +285,7 @@ class ProbeSchedulingConfigurationTest {
 
   private SchedulerOverridesFactory overridesFactory(DataSource dataSource) {
     return configuration.schedulerOverridesFactory(
-        configuration.probeTaskSerializer(), dataSource, jdbcCustomization());
+        configuration.probeTaskSerializer(), dataSource, jdbcCustomization(), CHECKS);
   }
 
   private static ProbeCapacityJdbcCustomization jdbcCustomization() {
@@ -283,6 +293,7 @@ class ProbeSchedulingConfigurationTest {
         .capacitySource(() -> ProbeCapacity.NONE)
         .playbackProbeClaims(new PlaybackProbeClaims(System::nanoTime, new SimpleMeterRegistry()))
         .extractionCapacitySource(() -> SubtitleExtractionCapacity.NONE)
+        .checks(CHECKS)
         .probeSchedulerUpperLimit(1)
         .scanSchedulerUpperLimit(1)
         .extractionSchedulerUpperLimit(1)

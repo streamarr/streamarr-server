@@ -18,8 +18,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 @Configuration(proxyBeanMethods = false)
 public class ArtworkSchedulingConfiguration {
 
-  private static final String PRIMARY_TABLE = "primary_artwork_scheduled_tasks";
-  private static final String BACKGROUND_TABLE = "background_artwork_scheduled_tasks";
+  static final String PRIMARY_TABLE = "primary_artwork_scheduled_tasks";
+  static final String BACKGROUND_TABLE = "background_artwork_scheduled_tasks";
   private static final String PRIMARY_TASK = "primary-artwork-steps";
   private static final String BACKGROUND_TASK = "background-artwork-steps";
 

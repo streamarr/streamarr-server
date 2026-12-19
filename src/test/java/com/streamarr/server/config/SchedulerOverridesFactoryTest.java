@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.github.kagkarlsson.scheduler.jdbc.DefaultJdbcCustomization;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
+import com.streamarr.server.fixtures.SchedulerChecksFixture;
 import java.util.Map;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
@@ -17,7 +18,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 class SchedulerOverridesFactoryTest {
 
   @ParameterizedTest
-  @ValueSource(strings = {"serializer", "dataSource", "jdbcCustomization"})
+  @ValueSource(strings = {"serializer", "dataSource", "jdbcCustomization", "checks"})
   @DisplayName("Should reject a scheduler overrides factory when a required setting is missing")
   void shouldRejectASchedulerOverridesFactoryWhenARequiredSettingIsMissing(String missing) {
     var builder = builderWithout(missing);
@@ -32,7 +33,9 @@ class SchedulerOverridesFactoryTest {
             "serializer", builder -> builder.serializer(Serializer.DEFAULT_JAVA_SERIALIZER),
             "dataSource", builder -> builder.dataSource(new DriverManagerDataSource()),
             "jdbcCustomization",
-                builder -> builder.jdbcCustomization(new DefaultJdbcCustomization(false)));
+                builder -> builder.jdbcCustomization(new DefaultJdbcCustomization(false)),
+            "checks",
+                builder -> builder.checks(SchedulerChecksFixture.defaultChecksBuilder().build()));
     var builder = SchedulerOverridesFactory.builder();
     settings.forEach((name, setIt) -> {
       if (!name.equals(missing)) {

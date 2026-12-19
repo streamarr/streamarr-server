@@ -833,9 +833,11 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
                 .capacitySource(capacity)
                 .playbackProbeClaims(playbackProbeClaims)
                 .extractionCapacitySource(() -> SubtitleExtractionCapacity.NONE)
+                .checks(schedulerOverridesFactory.getChecks())
                 .probeSchedulerUpperLimit(threads)
                 .scanSchedulerUpperLimit(probeScheduling.keyframePacketScanSchedulerThreads())
-                .build());
+                .build(),
+            schedulerOverridesFactory.getChecks());
   }
 
   // The scheduler and the completion read time from one clock, so a deferred probe runs again

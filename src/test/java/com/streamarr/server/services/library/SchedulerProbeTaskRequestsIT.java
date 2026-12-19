@@ -29,6 +29,7 @@ import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fixtures.BitrateScanRequesters;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.SchedulerChecksFixture;
 import com.streamarr.server.properties.LibraryWatcherProperties;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -38,6 +39,7 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import com.streamarr.server.services.streaming.PlaybackProbeService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -356,8 +358,11 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
             .build();
     scheduler.start();
     assertThat(completed.poll(15, TimeUnit.SECONDS)).isEqualTo(earlier.mediaFileId().toString());
+    var checks = SchedulerChecksFixture.defaultChecksBuilder().build();
+    checks.register(ServerScheduler.PROBE, scheduler::triggerCheckForDueExecutions);
     var playbackRequests =
-        new SchedulerProbeTaskRequests(scheduler, task, outcomes, priorities, Clock.systemUTC());
+        new SchedulerProbeTaskRequests(
+            scheduler, task, outcomes, priorities, checks, Clock.systemUTC());
 
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(_ -> playbackRequests.requestAheadOfQueuedProbes(requested));

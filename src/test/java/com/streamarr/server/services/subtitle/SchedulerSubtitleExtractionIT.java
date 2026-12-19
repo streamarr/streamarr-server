@@ -920,8 +920,10 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
                 .capacitySource(() -> ProbeCapacity.NONE)
                 .playbackProbeClaims(playbackProbeClaims)
                 .extractionCapacitySource(extractionCapacity)
+                .checks(overridesFactory.getChecks())
                 .extractionSchedulerUpperLimit(1)
-                .build());
+                .build(),
+            overridesFactory.getChecks());
   }
 
   private AbstractSchedulerListener recordingCompletions() {

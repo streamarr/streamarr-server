@@ -7,6 +7,7 @@ import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.github.kagkarlsson.scheduler.task.Task;
+import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import com.streamarr.server.domain.task.BitrateScanPriority;
 import com.streamarr.server.domain.task.BitrateScanTaskRequest;
 import com.streamarr.server.domain.task.KeyframePacketScanTaskRequest;
@@ -22,6 +23,8 @@ import com.streamarr.server.services.library.KeyframePacketScanCompletion;
 import com.streamarr.server.services.library.KeyframePacketScanExecution;
 import com.streamarr.server.services.library.KeyframePacketScanRequests;
 import com.streamarr.server.services.library.KeyframePacketScanTask;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.List;
@@ -39,21 +42,26 @@ import org.springframework.transaction.PlatformTransactionManager;
 public final class KeyframePacketScanScheduler extends OnDemandScheduler
     implements KeyframePacketScanRequests, BitrateScanRequests {
 
+  private static final ServerScheduler SCHEDULER = ServerScheduler.KEYFRAME_AND_BITRATE_SCAN;
+
   private final Task<KeyframePacketScanTaskRequest> task;
   private final Task<BitrateScanTaskRequest> bitrateScanTask;
   private final SchedulerClient client;
+  private final SchedulerChecks checks;
   private final Clock clock;
 
   private KeyframePacketScanScheduler(
       Tasks tasks,
       SchedulerClient client,
       Supplier<Scheduler> newScheduler,
+      SchedulerChecks checks,
       Clock clock,
       boolean autoStartup) {
     super(newScheduler, autoStartup);
     this.task = tasks.keyframePacketScan();
     this.bitrateScanTask = tasks.bitrateScan();
     this.client = client;
+    this.checks = checks;
     this.clock = clock;
   }
 
@@ -110,7 +118,7 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
             .build();
     schedulerProperties.setTableName(KeyframeScanScheduledTasks.TABLE_NAME);
     schedulerProperties.setThreads(properties.keyframePacketScanSchedulerThreads());
-    var schedulerListeners = listenersOrNone(listeners);
+    var schedulerListeners = overridesFactory.listenersWithChecks(SCHEDULER, listeners);
     Supplier<Scheduler> newScheduler =
         () ->
             DbSchedulerConfigurationSupport.buildScheduler(
@@ -122,34 +130,35 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
                 List.of(task, bitrateScanTask),
                 schedulerListeners,
                 List.of(new ReleaseAtShutdown(scanTasks)));
-    return new KeyframePacketScanScheduler(
-        new Tasks(task, bitrateScanTask), client, newScheduler, clock, autoStartup);
-  }
-
-  private static List<SchedulerListener> listenersOrNone(List<SchedulerListener> listeners) {
-    if (listeners == null) {
-      return List.of();
-    }
-
-    return List.copyOf(listeners);
+    var checks = overridesFactory.getChecks();
+    var scheduler =
+        new KeyframePacketScanScheduler(
+            new Tasks(task, bitrateScanTask), client, newScheduler, checks, clock, autoStartup);
+    checks.register(SCHEDULER, scheduler::triggerCheckForDueExecutions);
+    return scheduler;
   }
 
   @Override
   public void request(@NonNull KeyframePacketScanTaskRequest request) {
-    client.scheduleIfNotExists(
-        task.instance(request.mediaFileId().toString(), request), clock.instant());
+    schedule(task.instance(request.mediaFileId().toString(), request));
   }
 
   @Override
   public void request(
       @NonNull BitrateScanTaskRequest request, @NonNull BitrateScanPriority priority) {
-    client.scheduleIfNotExists(
+    schedule(
         bitrateScanTask
             .instanceBuilder(request.mediaFileId().toString())
             .data(request)
             .priority(priority.value())
-            .build(),
-        clock.instant());
+            .build());
+  }
+
+  private void schedule(TaskInstance<?> instance) {
+    var now = clock.instant();
+    if (client.scheduleIfNotExists(instance, now)) {
+      checks.scheduled(SCHEDULER, now);
+    }
   }
 
   private record Tasks(

@@ -95,7 +95,8 @@ The server claims a due probe only when a compatible worker has a free unit of t
 Playback probes are claimed ahead of every other probe.
 The server sends a playback probe to a worker with a free playback probe unit first.
 A probe that waits for capacity stays pending without a failure.
-When a probe finishes, the next due probe starts within `PROBE_POLLING_INTERVAL`, which defaults to `1s`.
+When a probe finishes, or a worker grants probe capacity, the server that holds the worker's session checks for the next due probe at once, at most once per second.
+Without such a prompt, a server checks every `PROBE_POLLING_INTERVAL`, which defaults to `1s`.
 One server runs at most `PROBE_SCHEDULER_THREADS` probes at once, 128 by default, and at most `PROBE_KEYFRAME_PACKET_SCAN_SCHEDULER_THREADS` keyframe packet scans, 16 by default.
 Raise `PROBE_SCHEDULER_THREADS` when the connected workers grant more probe units than that.
 For workers sharing one NAS, start with `PROBE_KEYFRAME_PACKET_SCAN_SCHEDULER_THREADS=1` on the server and raise it as storage throughput allows.
@@ -105,7 +106,7 @@ A probe that waits for a worker's result holds no database connection, so the se
 
 A worker that grants a background probe capacity of `0` receives no background probes, and the server logs a warning when that worker connects.
 When no connected worker can run probes, due probes stay pending without a failure.
-They start at the first poll after a worker that can run them connects.
+They start when a worker that can run them connects.
 A scan waits for its probes until then.
 
 The server logs each capacity and the playback slots of each worker that connects.

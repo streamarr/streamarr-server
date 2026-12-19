@@ -25,6 +25,8 @@ import com.streamarr.server.services.library.MediaProbeTask;
 import com.streamarr.server.services.library.ProbeExecution;
 import com.streamarr.server.services.library.ProbeTaskCompletion;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -61,6 +63,7 @@ public class ProbeSchedulingConfiguration {
       ProbeCapacitySource probeCapacitySource,
       PlaybackProbeClaims playbackProbeClaims,
       SubtitleExtractionCapacitySource subtitleExtractionCapacitySource,
+      SchedulerChecks schedulerChecks,
       Environment environment) {
     var properties =
         Binder.get(environment)
@@ -83,6 +86,7 @@ public class ProbeSchedulingConfiguration {
         .scanSchedulerUpperLimit(
             pollingStrategy.getUpperLimit(probeProperties.keyframePacketScanSchedulerThreads()))
         .extractionCapacitySource(subtitleExtractionCapacitySource)
+        .checks(schedulerChecks)
         .extractionSchedulerUpperLimit(
             pollingStrategy.getUpperLimit(extractionProperties.schedulerThreads()))
         .build();
@@ -96,11 +100,13 @@ public class ProbeSchedulingConfiguration {
   public SchedulerOverridesFactory schedulerOverridesFactory(
       Serializer probeTaskSerializer,
       DataSource dataSource,
-      ProbeCapacityJdbcCustomization probeCapacityJdbcCustomization) {
+      ProbeCapacityJdbcCustomization probeCapacityJdbcCustomization,
+      SchedulerChecks schedulerChecks) {
     return SchedulerOverridesFactory.builder()
         .serializer(probeTaskSerializer)
         .dataSource(dataSource)
         .jdbcCustomization(probeCapacityJdbcCustomization)
+        .checks(schedulerChecks)
         .build();
   }
 
@@ -119,23 +125,30 @@ public class ProbeSchedulingConfiguration {
   @Bean(destroyMethod = "")
   @ConditionalOnProperty(name = "db-scheduler.enabled", havingValue = "true", matchIfMissing = true)
   @DependsOnDatabaseInitialization
+  @SuppressWarnings("java:S107") // Spring injects each collaborator by type.
   public Scheduler probeScheduler(
       DbSchedulerProperties properties,
       DbSchedulerOverrides dbSchedulerOverrides,
+      SchedulerOverridesFactory schedulerOverridesFactory,
       StatsRegistry statsRegistry,
       DataSource dataSource,
       List<Task<?>> tasks,
       List<SchedulerListener> listeners,
       TaskRepository probeTaskRepository) {
-    return DbSchedulerConfigurationSupport.buildScheduler(
-        properties,
-        dbSchedulerOverrides,
-        statsRegistry,
-        new SystemClock(),
-        dataSource,
-        tasks,
-        listeners,
-        List.of(new ReleaseAtShutdown(probeTaskRepository)));
+    var scheduler =
+        DbSchedulerConfigurationSupport.buildScheduler(
+            properties,
+            dbSchedulerOverrides,
+            statsRegistry,
+            new SystemClock(),
+            dataSource,
+            tasks,
+            schedulerOverridesFactory.listenersWithChecks(ServerScheduler.PROBE, listeners),
+            List.of(new ReleaseAtShutdown(probeTaskRepository)));
+    schedulerOverridesFactory
+        .getChecks()
+        .register(ServerScheduler.PROBE, scheduler::triggerCheckForDueExecutions);
+    return scheduler;
   }
 
   @Bean
