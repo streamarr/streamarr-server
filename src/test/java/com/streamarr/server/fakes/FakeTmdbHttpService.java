@@ -51,6 +51,9 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
   // --- TV season details failures: "seriesId:season" → failure ---
   private final Map<String, IOException> tvSeasonDetailsFailures = new HashMap<>();
 
+  // --- Series and season requests answered before TMDB stops answering; null = no limit ---
+  private Integer remainingAnswers;
+
   public FakeTmdbHttpService() {
     super("", "", "", null, null, null, Clock.systemUTC());
   }
@@ -125,6 +128,10 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
     tvSeasonDetailsFailures.remove(seasonDetailKey(seriesId, seasonNumber));
   }
 
+  public void answerOnlyTheNextRequest() {
+    remainingAnswers = 1;
+  }
+
   // --- Overrides ---
 
   @Override
@@ -167,6 +174,7 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
       throw failure;
     }
 
+    spendAnswer();
     return tvSeriesMetadata.get(seriesId);
   }
 
@@ -183,7 +191,20 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
       throw failure;
     }
 
+    spendAnswer();
     return tvSeasonDetails.get(key);
+  }
+
+  private void spendAnswer() throws IOException {
+    if (remainingAnswers == null) {
+      return;
+    }
+
+    if (remainingAnswers == 0) {
+      throw new IOException("TMDB stopped answering");
+    }
+
+    remainingAnswers--;
   }
 
   private static String seasonDetailKey(String seriesId, int seasonNumber) {
