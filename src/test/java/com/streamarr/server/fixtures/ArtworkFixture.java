@@ -17,6 +17,7 @@ import com.streamarr.server.services.artwork.ArtworkRunSummary;
 import com.streamarr.server.services.artwork.ArtworkRunWaiter;
 import com.streamarr.server.services.artwork.ArtworkStepsRunner;
 import com.streamarr.server.services.artwork.ImageService;
+import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.concurrency.CpuPermits;
 import com.streamarr.server.services.concurrency.Sleeper;
 import com.streamarr.server.services.metadata.ImageVariantService;
@@ -33,6 +34,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lombok.Builder;
+import org.springframework.context.ApplicationEventPublisher;
 
 /**
  * Artwork services wired over in-memory fakes: requests, results and images in fakes that keep the
@@ -52,8 +54,9 @@ public record ArtworkFixture(
   private static final Duration CHECK_INTERVAL = Duration.ofMillis(10);
 
   /**
-   * Unset collaborators default to empty fakes, a downloader with no image, the system clock, and a
-   * sleeper that checks recorded results again without waiting in real time.
+   * Unset collaborators default to empty fakes, a downloader with no image, the system clock, a
+   * sleeper that checks recorded results again without waiting in real time, and a publisher that
+   * tells the waits about stored results.
    */
   @Builder
   private static ArtworkFixture create(
@@ -63,7 +66,8 @@ public record ArtworkFixture(
       FileSystem fileSystem,
       FakeItemResultRepository itemResults,
       Sleeper sleeper,
-      ArtworkAttemptEnds attemptEnds) {
+      ArtworkAttemptEnds attemptEnds,
+      ApplicationEventPublisher eventPublisher) {
     var images = Objects.requireNonNullElseGet(imageRepository, FakeImageRepository::new);
     var downloader = Objects.requireNonNullElseGet(imageDownloader, FakeTmdbHttpService::new);
     var artworkClock = Objects.requireNonNullElseGet(clock, Clock::systemUTC);
@@ -72,6 +76,7 @@ public record ArtworkFixture(
     var results = Objects.requireNonNullElseGet(itemResults, FakeItemResultRepository::new);
     var resultSleeper = Objects.requireNonNullElse(sleeper, ArtworkFixture::yieldUntilInterrupted);
     var ends = Objects.requireNonNullElseGet(attemptEnds, ArtworkFixture::attemptEndsWithoutEvents);
+    var publisher = Objects.requireNonNullElse(eventPublisher, storedResultsTo(ends));
 
     results.stampStoredResultsWith(artworkClock);
     var requests = new FakeArtworkRequestRepository(results);
@@ -92,10 +97,10 @@ public record ArtworkFixture(
             .imageDownloader(downloader)
             .cpuPermits(new CpuPermits(Runtime.getRuntime().availableProcessors()))
             .clock(artworkClock)
+            .eventPublisher(publisher)
             .build();
     var scheduling = new FakeArtworkScheduling();
     scheduling.runStepsWith(stepsRunner, requests, artworkClock);
-    scheduling.tellAttemptEndsTo(ends);
     return new ArtworkFixture(
         new ArtworkRequestService(requests, scheduling, imageService, artworkClock),
         ArtworkRunWaiter.builder()
@@ -149,6 +154,15 @@ public record ArtworkFixture(
     var attemptEnds = new ArtworkAttemptEnds(new SimpleMeterRegistry());
     attemptEnds.events().receiveWhile(() -> false);
     return attemptEnds;
+  }
+
+  // As Spring delivers the event to the waits' listener in the application.
+  private static ApplicationEventPublisher storedResultsTo(ArtworkAttemptEnds attemptEnds) {
+    return event -> {
+      if (event instanceof ArtworkResultsStoredEvent stored) {
+        attemptEnds.onResultsStored(stored);
+      }
+    };
   }
 
   private static void yieldUntilInterrupted(Duration ignored) throws InterruptedException {

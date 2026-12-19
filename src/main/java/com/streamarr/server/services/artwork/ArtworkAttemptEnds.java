@@ -1,12 +1,8 @@
 package com.streamarr.server.services.artwork;
 
-import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
-import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
-import com.streamarr.server.domain.media.ArtworkPriority;
-import com.streamarr.server.domain.media.ArtworkTarget;
+import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.concurrency.ResultEvents;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.util.Optional;
 import java.util.UUID;
 import lombok.NonNull;
 import org.springframework.context.event.ContextClosedEvent;
@@ -14,11 +10,11 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Signals the end of each primary artwork attempt, keyed by target, to the waits for primary
- * artwork. db-scheduler calls the listener after the attempt's results and completion are saved.
+ * Signals the target of each attempt whose primary artwork results committed to the waits for
+ * primary artwork. Each wait then reads the target's stored results.
  */
 @Component
-public class ArtworkAttemptEnds extends AbstractSchedulerListener {
+public class ArtworkAttemptEnds {
 
   private final ResultEvents<UUID> events;
 
@@ -30,23 +26,13 @@ public class ArtworkAttemptEnds extends AbstractSchedulerListener {
     return events;
   }
 
-  @Override
-  public void onExecutionComplete(ExecutionComplete executionComplete) {
-    primaryTargetOf(executionComplete).ifPresent(target -> events.signal(target.targetId()));
+  @EventListener
+  public void onResultsStored(ArtworkResultsStoredEvent event) {
+    events.signal(event.targetId());
   }
 
   @EventListener(ContextClosedEvent.class)
   public void onContextClosed() {
     events.beginShutdown();
-  }
-
-  // Every scheduler calls every listener, so only primary artwork steps carry a primary target.
-  static Optional<ArtworkTarget> primaryTargetOf(ExecutionComplete executionComplete) {
-    if (executionComplete.getExecution().taskInstance.getData() instanceof ArtworkTarget target
-        && ArtworkPriority.of(target.targetType()) == ArtworkPriority.PRIMARY) {
-      return Optional.of(target);
-    }
-
-    return Optional.empty();
   }
 }

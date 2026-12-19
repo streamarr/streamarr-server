@@ -9,10 +9,10 @@ option java_package = "com.streamarr.artwork.v1";
 message ArtworkEvent {
   string server_instance_id = 1;
   oneof event {
-    ArtworkAttemptEnded artwork_attempt_ended = 2;
+    ArtworkResultsStored artwork_results_stored = 2;
   }
 }
 
-message ArtworkAttemptEnded {
+message ArtworkResultsStored {
   string target_id = 1;
 }

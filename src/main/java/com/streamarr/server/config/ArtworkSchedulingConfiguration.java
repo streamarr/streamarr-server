@@ -1,7 +1,6 @@
 package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
-import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.streamarr.server.properties.ArtworkSchedulingProperties;
 import com.streamarr.server.repositories.media.ArtworkRequestRepository;
 import com.streamarr.server.services.artwork.ArtworkStepsRunner;
@@ -34,7 +33,6 @@ public class ArtworkSchedulingConfiguration {
       ArtworkRequestRepository requests,
       Clock clock,
       ArtworkSchedulingProperties properties,
-      List<SchedulerListener> listeners,
       Environment environment) {
     // Each scheduler gets its own builder and settings, because building one changes its settings.
     Supplier<ArtworkScheduler.ArtworkSchedulerBuilder> newScheduler =
@@ -54,7 +52,6 @@ public class ArtworkSchedulingConfiguration {
                 .get()
                 .tableName(PRIMARY_TABLE)
                 .taskName(PRIMARY_TASK)
-                .listeners(listeners)
                 .threads(properties.primaryThreads())
                 .build())
         .background(

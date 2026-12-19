@@ -430,6 +430,7 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
         .imageDownloader(imageDownloader)
         .cpuPermits(cpuPermits)
         .clock(Clock.systemUTC())
+        .eventPublisher(applicationContext)
         .build();
   }
 

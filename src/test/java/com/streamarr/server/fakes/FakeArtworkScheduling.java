@@ -1,6 +1,5 @@
 package com.streamarr.server.fakes;
 
-import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
 import com.github.kagkarlsson.scheduler.task.Execution;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
@@ -26,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * Runs scheduled artwork steps through the real {@link ArtworkStepsRunner} on the calling thread,
  * as soon as they are scheduled unless a test holds them. The real {@link
- * ArtworkStepsTaskCompletion} completes each attempt, and then the listener learns that it ended.
+ * ArtworkStepsTaskCompletion} completes each attempt.
  */
 public class FakeArtworkScheduling implements ArtworkScheduling {
 
@@ -36,7 +35,6 @@ public class FakeArtworkScheduling implements ArtworkScheduling {
   private volatile ArtworkStepsRunner stepsRunner;
   private volatile ArtworkStepsTaskCompletion completion;
   private volatile Clock clock;
-  private volatile SchedulerListener listener = SchedulerListeners.NOOP;
   private volatile boolean runWhenScheduled = true;
   private volatile boolean runBackgroundWhenScheduled = true;
 
@@ -51,10 +49,6 @@ public class FakeArtworkScheduling implements ArtworkScheduling {
             .artworkTasks(artworkTasks)
             .clock(clock)
             .build();
-  }
-
-  public void tellAttemptEndsTo(SchedulerListener listener) {
-    this.listener = listener;
   }
 
   /** Keeps scheduled steps pending until the test calls {@link #runPendingSteps}. */
@@ -139,13 +133,11 @@ public class FakeArtworkScheduling implements ArtworkScheduling {
             now,
             1L);
     var removedBefore = artworkTasks.removed().size();
-    var complete = ExecutionComplete.success(execution, now, now);
     completion
         .handlerFor(target, outcome)
         .complete(
-            complete,
+            ExecutionComplete.success(execution, now, now),
             new ExecutionOperations<>(artworkTasks, SchedulerListeners.NOOP, execution, () -> now));
-    listener.onExecutionComplete(complete);
     if (artworkTasks.removed().size() > removedBefore) {
       return Completion.REMOVED;
     }

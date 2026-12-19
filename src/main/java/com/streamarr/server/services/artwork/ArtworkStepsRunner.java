@@ -16,6 +16,7 @@ import com.streamarr.server.services.artwork.ArtworkPlan.PlannedImage.DownloadIm
 import com.streamarr.server.services.artwork.ArtworkPlan.PlannedImage.KeepStoredImage;
 import com.streamarr.server.services.artwork.ArtworkPlan.PlannedImage.ReportUnavailable;
 import com.streamarr.server.services.artwork.ImageService.ProcessedImage;
+import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.concurrency.CpuPermits;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
@@ -32,6 +33,7 @@ import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
@@ -50,6 +52,7 @@ public class ArtworkStepsRunner {
   private final TmdbImageDownloader imageDownloader;
   private final CpuPermits cpuPermits;
   private final Clock clock;
+  private final ApplicationEventPublisher eventPublisher;
 
   /** What one step left to do after its attempt. */
   private sealed interface StepOutcome {
@@ -75,7 +78,7 @@ public class ArtworkStepsRunner {
 
   /**
    * Runs the steps of the target's pending artwork request that have no final result of its
-   * generation yet, and stores each step's result.
+   * generation yet, and stores each step's result. Announces a primary target's committed results.
    */
   public ArtworkStepsOutcome runSteps(ArtworkTarget target) {
     var pending = requests.findRequest(target);
@@ -237,7 +240,9 @@ public class ArtworkStepsRunner {
     var interrupted =
         Thread.interrupted()
             || outcomes.stream().anyMatch(StepOutcome.Interrupted.class::isInstance);
+    var imageSaved = outcomes.stream().anyMatch(StepOutcome.Saved.class::isInstance);
     if (outcomes.stream().anyMatch(StepOutcome.Obsolete.class::isInstance)) {
+      announceStoredResults(attempt.target(), imageSaved);
       return new ArtworkStepsOutcome.Finished(attempt.generation());
     }
 
@@ -246,13 +251,23 @@ public class ArtworkStepsRunner {
             .filter(StepOutcome.ResultToStore.class::isInstance)
             .map(StepOutcome.ResultToStore.class::cast)
             .toList();
-    return switch (storeResults(attempt, unsaved)) {
+    var storage = storeResults(attempt, unsaved);
+    announceStoredResults(
+        attempt.target(), imageSaved || (storage == ResultStorage.STORED && !unsaved.isEmpty()));
+    return switch (storage) {
       case OBSOLETE -> new ArtworkStepsOutcome.Finished(attempt.generation());
       case NOT_STORED ->
           new ArtworkStepsOutcome.Unfinished(
               attempt.generation(), attempt.libraryOperationId(), Optional.empty());
       case STORED -> outcomeOfStoredAttempt(attempt, unsaved, interrupted);
     };
+  }
+
+  // The waits for primary artwork read the target's results once they commit.
+  private void announceStoredResults(ArtworkTarget target, boolean stored) {
+    if (stored && ArtworkPriority.of(target.targetType()) == ArtworkPriority.PRIMARY) {
+      eventPublisher.publishEvent(new ArtworkResultsStoredEvent(target.targetId()));
+    }
   }
 
   // Each step's result is stored; what remains depends on the outcomes.

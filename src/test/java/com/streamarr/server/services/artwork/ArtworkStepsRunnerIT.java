@@ -36,7 +36,10 @@ import com.streamarr.server.repositories.media.ItemResultRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.concurrency.CpuPermits;
+import com.streamarr.server.services.concurrency.ResultWait;
+import com.streamarr.server.services.concurrency.Sleeper;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
 import com.streamarr.server.support.TestFixtureWork;
 import java.io.IOException;
@@ -45,25 +48,30 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -85,6 +93,8 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
   @Autowired private ImageService imageService;
   @Autowired private TmdbImageDownloader imageDownloader;
   @Autowired private CpuPermits cpuPermits;
+  @Autowired private ApplicationEventPublisher eventPublisher;
+  @Autowired private ArtworkAttemptEnds attemptEnds;
 
   private UUID entityId;
   private ArtworkTarget movie;
@@ -109,6 +119,41 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
     assertThat(storedPosterKeys()).containsOnly("/poster.jpg");
     assertThat(posterResult().outcome()).isEqualTo(new ItemOutcome.Succeeded());
     assertThat(posterResult().artworkGeneration()).isEqualTo(generation);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end a wait for the target's primary artwork when the steps store its results")
+  void shouldEndAWaitForTheTargetsPrimaryArtworkWhenTheStepsStoreItsResults() throws Exception {
+    stubImage("/poster.jpg");
+    request("/poster.jpg", ImageRefreshMode.PRESERVE);
+    var fullReads = new Semaphore(0);
+    UnaryOperator<Set<UUID>> readResults =
+        pending ->
+            itemResults.findByItem(entityId, ImageEntityType.MOVIE).isEmpty() ? pending : Set.of();
+    // The wait's clock stands still, so after its first read only an event prompts a read.
+    var wait =
+        ResultWait.<UUID>builder()
+            .events(attemptEnds.events())
+            .clock(Clock.fixed(Instant.now(), ZoneOffset.UTC))
+            .sleeper(Sleeper.parking())
+            .checkInterval(Duration.ofHours(1))
+            .pending(Set.of(entityId))
+            .readAll(pending -> {
+              var stillPending = readResults.apply(pending);
+              fullReads.release();
+              return stillPending;
+            })
+            .readNamed(readResults)
+            .build();
+
+    try (var waiting = BoundedTask.start(wait::await)) {
+      assertThat(fullReads.tryAcquire(10, TimeUnit.SECONDS)).isTrue();
+
+      artworkStepsRunner.runSteps(movie);
+
+      assertThat(waiting.await(Duration.ofSeconds(10))).isEmpty();
+    }
   }
 
   @Test
@@ -371,6 +416,7 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
         .imageDownloader(downloader)
         .cpuPermits(cpuPermits)
         .clock(clock)
+        .eventPublisher(eventPublisher)
         .build();
   }
 

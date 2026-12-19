@@ -3,27 +3,28 @@ package com.streamarr.server.services.artwork;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import com.github.kagkarlsson.scheduler.task.Execution;
-import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
-import com.github.kagkarlsson.scheduler.task.TaskInstance;
-import com.streamarr.server.domain.media.ArtworkTarget;
-import com.streamarr.server.domain.media.ImageEntityType;
 import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.properties.NatsProperties;
+import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.concurrency.ResultWait;
 import com.streamarr.server.services.concurrency.Sleeper;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.support.BoundedTask;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.UnaryOperator;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -32,38 +33,43 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Artwork Event Bridge Integration Tests")
 class ArtworkEventBridgeIT {
 
-  // Below the 30 s between checks of all pending artwork, so only an event or a wake ends a wait.
   private static final Duration BOUND = Duration.ofSeconds(10);
   private static final Duration CONNECT_BOUND = Duration.ofSeconds(30);
 
   @Test
   @DisplayName(
-      "Should end a wait for a target's primary artwork on another server instance when an attempt"
-          + " at the target's steps ends")
-  void shouldEndAWaitForATargetsPrimaryArtworkOnAnotherServerInstanceWhenAnAttemptEnds()
-      throws Exception {
+      "Should end a wait for a target's primary artwork on another server instance when the"
+          + " target's results are stored")
+  void
+      shouldEndAWaitForATargetsPrimaryArtworkOnAnotherServerInstanceWhenTheTargetsResultsAreStored()
+          throws Exception {
     var url = NatsServerContainer.shared().url();
     var publishingNats = new NatsMessaging(new NatsProperties(url));
     var receivingNats = new NatsMessaging(new NatsProperties(url));
     var publishing = bridge(publishingNats, new ArtworkAttemptEnds(new SimpleMeterRegistry()));
-    var receivingEnds = new ArtworkAttemptEnds(new SimpleMeterRegistry());
+    var receivingReads = new SimpleMeterRegistry();
+    var receivingEnds = new ArtworkAttemptEnds(receivingReads);
     bridge(receivingNats, receivingEnds);
     publishingNats.start();
     receivingNats.start();
-    var target = new ArtworkTarget(UUID.randomUUID(), ImageEntityType.MOVIE);
-    var recorded = new AtomicBoolean();
 
-    try (var wait = waitForArtwork(receivingEnds, target.targetId(), recorded)) {
-      recorded.set(true);
-      // The other instance subscribes on threads of its own, so the attempt ends until one arrives.
-      await()
-          .atMost(BOUND)
-          .until(() -> {
-            publishing.onExecutionComplete(attemptEnded(target));
-            return wait.isDone();
-          });
+    try {
+      awaitReceiving(publishing, receivingEnds);
+      var target = UUID.randomUUID();
+      var stored = ConcurrentHashMap.<UUID>newKeySet();
+      var fullReads = new Semaphore(0);
+      try (var wait = waitForArtwork(receivingEnds, Set.of(target), stored, fullReads)) {
+        assertThat(fullReads.tryAcquire(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        var eventReadsBefore = reads(receivingReads, "event");
+        var fullReadsBefore = reads(receivingReads, "full");
+        stored.add(target);
 
-      assertThat(wait.await(BOUND)).isEmpty();
+        publishing.onResultsStored(new ArtworkResultsStoredEvent(target));
+
+        assertThat(wait.await(BOUND)).isEmpty();
+        assertThat(reads(receivingReads, "event") - eventReadsBefore).isOne();
+        assertThat(reads(receivingReads, "full") - fullReadsBefore).isZero();
+      }
     } finally {
       publishingNats.stop();
       receivingNats.stop();
@@ -78,22 +84,42 @@ class ArtworkEventBridgeIT {
       throws Exception {
     try (var nats = ProxiedNatsServer.start()) {
       var messaging = new NatsMessaging(new NatsProperties(nats.url()));
-      var attemptEnds = new ArtworkAttemptEnds(new SimpleMeterRegistry());
+      var otherNats = new NatsMessaging(new NatsProperties(nats.server().url()));
+      var readCounts = new SimpleMeterRegistry();
+      var attemptEnds = new ArtworkAttemptEnds(readCounts);
       bridge(messaging, attemptEnds);
+      var otherInstance = bridge(otherNats, new ArtworkAttemptEnds(new SimpleMeterRegistry()));
       messaging.start();
+      otherNats.start();
+      var restoredTarget = UUID.randomUUID();
+      var laterTarget = UUID.randomUUID();
+      var stored = ConcurrentHashMap.<UUID>newKeySet();
+      var fullReads = new Semaphore(0);
       await().atMost(CONNECT_BOUND).until(messaging::isConnected);
-      var recorded = new AtomicBoolean();
 
-      try (var wait = waitForArtwork(attemptEnds, UUID.randomUUID(), recorded)) {
-        await().atMost(BOUND).until(wait::isWaiting);
+      try (var wait =
+          waitForArtwork(attemptEnds, Set.of(restoredTarget, laterTarget), stored, fullReads)) {
+        assertThat(fullReads.tryAcquire(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
         nats.cut();
         await().atMost(CONNECT_BOUND).until(() -> !messaging.isConnected());
-        recorded.set(true);
+        stored.add(restoredTarget);
         nats.restore();
 
-        assertThat(wait.await(CONNECT_BOUND)).isEmpty();
+        assertThat(fullReads.tryAcquire(CONNECT_BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(wait.isDone()).isFalse();
+        var eventReadsBefore = reads(readCounts, "event");
+        var fullReadsBefore = reads(readCounts, "full");
+        stored.add(laterTarget);
+        NatsTraffic.publishUntil(
+            () -> otherInstance.onResultsStored(new ArtworkResultsStoredEvent(laterTarget)),
+            wait::isDone);
+
+        assertThat(wait.await(BOUND)).isEmpty();
+        assertThat(reads(readCounts, "event") - eventReadsBefore).isOne();
+        assertThat(reads(readCounts, "full") - fullReadsBefore).isZero();
       } finally {
         messaging.stop();
+        otherNats.stop();
       }
     }
   }
@@ -106,37 +132,54 @@ class ArtworkEventBridgeIT {
         .build();
   }
 
-  // A wait that checks again only when an event names the target or a wake prompts a full read.
+  // The receiving instance subscribes on threads of its own, so nothing else tells when it
+  // receives.
+  private static void awaitReceiving(ArtworkEventBridge publishing, ArtworkAttemptEnds receiving)
+      throws Exception {
+    var probe = UUID.randomUUID();
+    var stored = ConcurrentHashMap.<UUID>newKeySet();
+    var fullReads = new Semaphore(0);
+    try (var wait = waitForArtwork(receiving, Set.of(probe), stored, fullReads)) {
+      assertThat(fullReads.tryAcquire(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+      stored.add(probe);
+      NatsTraffic.publishUntil(
+          () -> publishing.onResultsStored(new ArtworkResultsStoredEvent(probe)), wait::isDone);
+      wait.await(BOUND);
+    }
+  }
+
+  // The wait's clock stands still, so after its first read only an event or a wake prompts a read.
   private static BoundedTask<Set<UUID>> waitForArtwork(
-      ArtworkAttemptEnds attemptEnds, UUID targetId, AtomicBoolean recorded) {
-    UnaryOperator<Set<UUID>> read = targetIds -> recorded.get() ? Set.of() : targetIds;
+      ArtworkAttemptEnds attemptEnds, Set<UUID> targetIds, Set<UUID> stored, Semaphore fullReads) {
     var wait =
         ResultWait.<UUID>builder()
             .events(attemptEnds.events())
-            .clock(Clock.systemUTC())
+            .clock(Clock.fixed(Instant.now(), ZoneOffset.UTC))
             .sleeper(Sleeper.parking())
             .checkInterval(Duration.ofHours(1))
-            .pending(Set.of(targetId))
-            .readAll(read)
-            .readNamed(read)
+            .pending(targetIds)
+            .readAll(pending -> {
+              var stillPending = withoutStored(pending, stored);
+              fullReads.release();
+              return stillPending;
+            })
+            .readNamed(named -> withoutStored(named, stored))
             .build();
     return BoundedTask.start(wait::await);
   }
 
-  private static ExecutionComplete attemptEnded(ArtworkTarget target) {
-    var now = Instant.now();
-    var execution =
-        new Execution(
-            now,
-            new TaskInstance<>(
-                "primary-artwork-steps", ArtworkStepsTask.instanceId(target), target),
-            true,
-            "artwork-event-bridge-it",
-            null,
-            null,
-            0,
-            now,
-            1L);
-    return ExecutionComplete.success(execution, now, now);
+  private static Set<UUID> withoutStored(Set<UUID> targetIds, Set<UUID> stored) {
+    var pending = new HashSet<>(targetIds);
+    pending.removeAll(stored);
+    return pending;
+  }
+
+  private static double reads(MeterRegistry readCounts, String cause) {
+    return readCounts
+        .get("streamarr.library.operations.result_reads")
+        .tag("waiter", "primary_artwork")
+        .tag("cause", cause)
+        .counter()
+        .count();
   }
 }

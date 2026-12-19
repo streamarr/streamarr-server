@@ -1,10 +1,8 @@
 package com.streamarr.server.services.artwork;
 
-import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
-import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
-import com.streamarr.artwork.v1.ArtworkAttemptEnded;
 import com.streamarr.artwork.v1.ArtworkEvent;
-import com.streamarr.server.domain.media.ArtworkTarget;
+import com.streamarr.artwork.v1.ArtworkResultsStored;
+import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.nats.ConditionalOnNats;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;
@@ -12,16 +10,17 @@ import com.streamarr.server.services.nats.ServerInstance;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Publishes the end of each primary artwork attempt on this server instance to the other instances
- * through NATS, and signals the ends that they publish to this instance's waits for primary
- * artwork. A waiting library operation reads all of its pending artwork after a reconnect.
+ * Publishes each target whose primary artwork results committed here to the other server instances
+ * through NATS, and signals the targets they publish to this instance's waits for primary artwork.
+ * A waiting library operation reads all of its pending artwork after a reconnect.
  */
 @Component
 @ConditionalOnNats
-public class ArtworkEventBridge extends AbstractSchedulerListener {
+public class ArtworkEventBridge {
 
   private final NatsMessaging nats;
   private final ServerInstance serverInstance;
@@ -41,18 +40,14 @@ public class ArtworkEventBridge extends AbstractSchedulerListener {
     nats.whenReconnected(events::wakeAll);
   }
 
-  @Override
-  public void onExecutionComplete(ExecutionComplete executionComplete) {
-    ArtworkAttemptEnds.primaryTargetOf(executionComplete).ifPresent(this::publish);
-  }
-
-  private void publish(ArtworkTarget target) {
-    var ended = ArtworkAttemptEnded.newBuilder().setTargetId(target.targetId().toString());
+  @EventListener
+  public void onResultsStored(ArtworkResultsStoredEvent event) {
+    var stored = ArtworkResultsStored.newBuilder().setTargetId(event.targetId().toString());
     nats.publish(
         NatsSubject.ARTWORK_EVENTS,
         ArtworkEvent.newBuilder()
             .setServerInstanceId(serverInstance.id().toString())
-            .setArtworkAttemptEnded(ended)
+            .setArtworkResultsStored(stored)
             .build());
   }
 
@@ -62,10 +57,10 @@ public class ArtworkEventBridge extends AbstractSchedulerListener {
     }
 
     switch (event.getEventCase()) {
-      case ARTWORK_ATTEMPT_ENDED ->
+      case ARTWORK_RESULTS_STORED ->
           attemptEnds
               .events()
-              .signal(UUID.fromString(event.getArtworkAttemptEnded().getTargetId()));
+              .signal(UUID.fromString(event.getArtworkResultsStored().getTargetId()));
       case EVENT_NOT_SET -> {
         // An event that a later version of the contract added.
       }
