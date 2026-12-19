@@ -3,6 +3,7 @@ package com.streamarr.server.controllers;
 import static com.streamarr.server.support.GraphQlResults.firstErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.media.MediaFile;
@@ -57,6 +58,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -421,8 +423,17 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
 
     var answered = graphQl().execute(authTestSupport.profileBearer(identity), document);
 
-    assertThat(firstErrorCode(answered)).as("%s", answered).isEqualTo("PS_MISMATCH");
     assertThat(answered.has("data")).as("%s", answered).isFalse();
+    assertThat(answered.path("errors").size()).as("%s", answered).isEqualTo(1);
+    assertThat(answered.at("/errors/0/message").asString())
+        .isEqualTo(
+            "A playback query or mutation sends the ID of its playback session as the ps query"
+                + " parameter.");
+    var extensions = answered.at("/errors/0/extensions");
+    assertThat(extensions.size()).as("%s", extensions).isEqualTo(3);
+    assertThat(extensions.path("code").asString()).isEqualTo("PS_MISMATCH");
+    assertThat(extensions.path("errorType").asString()).isEqualTo("BAD_REQUEST");
+    assertThat(extensions.path("classification").asString()).isEqualTo("BAD_REQUEST");
   }
 
   @ParameterizedTest(name = "{0}")
@@ -617,26 +628,61 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     assertThat(playbackSessions.holds(UUID.fromString(chosen))).isTrue();
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("directivesLeavingOutTheField")
   @DisplayName(
-      "Should answer a query without ps when @include leaves out its playbackSession field")
-  void shouldAnswerAQueryWithoutPsWhenIncludeLeavesOutItsPlaybackSessionField() {
-    var document =
-        """
-        query Read($withPlayback: Boolean!) {
-          libraries { id }
-          playbackSession(id: "%s") @include(if: $withPlayback) { id }
-        }
-        """
-            .formatted(UUID.randomUUID());
-
+      "Should answer a query without ps when a directive leaves out its playbackSession field")
+  void shouldAnswerAQueryWithoutPsWhenADirectiveLeavesOutItsPlaybackSessionField(
+      String directive, boolean flag) {
     var answered =
         graphQl()
             .execute(
-                authTestSupport.profileBearer(identity), document, Map.of("withPlayback", false));
+                authTestSupport.profileBearer(identity),
+                queryWithAPlaybackSessionField(directive),
+                Map.of("flag", flag));
 
     assertThat(answered.path("errors").isMissingNode()).as("%s", answered).isTrue();
     assertThat(answered.at("/data/libraries").isArray()).as("%s", answered).isTrue();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("directivesKeepingTheField")
+  @DisplayName(
+      "Should refuse a query with PS_MISMATCH when a directive keeps its playbackSession field and"
+          + " the query has no ps")
+  void shouldRefuseAQueryWithPsMismatchWhenADirectiveKeepsItsPlaybackSessionFieldAndItHasNoPs(
+      String directive, boolean flag) {
+    var answered =
+        graphQl()
+            .execute(
+                authTestSupport.profileBearer(identity),
+                queryWithAPlaybackSessionField(directive),
+                Map.of("flag", flag));
+
+    assertThat(firstErrorCode(answered)).as("%s", answered).isEqualTo("PS_MISMATCH");
+    assertThat(answered.has("data")).as("%s", answered).isFalse();
+  }
+
+  static Stream<Arguments> directivesLeavingOutTheField() {
+    return Stream.of(
+        arguments(named("@include(if: false)", "@include(if: $flag)"), false),
+        arguments(named("@skip(if: true)", "@skip(if: $flag)"), true));
+  }
+
+  static Stream<Arguments> directivesKeepingTheField() {
+    return Stream.of(
+        arguments(named("@include(if: true)", "@include(if: $flag)"), true),
+        arguments(named("@skip(if: false)", "@skip(if: $flag)"), false));
+  }
+
+  private static String queryWithAPlaybackSessionField(String directive) {
+    return """
+    query Read($flag: Boolean!) {
+      libraries { id }
+      playbackSession(id: "%s") %s { id }
+    }
+    """
+        .formatted(UUID.randomUUID(), directive);
   }
 
   @ParameterizedTest(name = "{0}")
