@@ -104,6 +104,7 @@ import com.streamarr.server.graphql.dto.PlaybackFormatAttemptDto;
 import com.streamarr.server.graphql.dto.PlaybackSessionDto;
 import com.streamarr.server.graphql.dto.StreamSessionDto;
 import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackSubtitleTrackInput;
+import com.streamarr.server.graphql.subscriptions.FinishedSubtitleExtractions;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
 import com.streamarr.server.graphql.subscriptions.PlaybackSessionChanges;
 import com.streamarr.server.graphql.subscriptions.SubscriptionOverflowException;
@@ -129,6 +130,7 @@ import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
+import com.streamarr.server.services.streaming.StreamSessionDetails;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
@@ -210,6 +212,7 @@ import reactor.core.publisher.Flux;
       StreamingResolver.class,
       PlaybackSessionDtos.class,
       PlaybackSessionChanges.class,
+      FinishedSubtitleExtractions.class,
       ReplacementSubtitleTrackDetails.class,
       StreamSessionFieldResolver.class,
       SubscriptionPayloads.class,
@@ -1408,7 +1411,8 @@ class StreamingResolverTest {
     var notice = noticeForAPlaybackSessionOfAnotherProfile();
     var foreign = subscribeToTheFinishedExtractionOf(notice.playbackSessionId());
     var absent = subscribeToTheFinishedExtractionOf(UUID.randomUUID());
-    var owners = receiving(finishedExtractions.register(notice.playbackSessionId()));
+    var owner = playbackSessions.held(notice.playbackSessionId()).orElseThrow().owner();
+    var owners = receiving(finishedExtractions.owned(notice.playbackSessionId(), owner));
 
     deliveriesHeld = true;
     IntStream.rangeClosed(0, OPERATION_BUFFER).forEach(_ -> broadcast(notice));
@@ -1678,6 +1682,73 @@ class StreamingResolverTest {
   }
 
   @Test
+  @DisplayName(
+      "Should deliver the replacement subtitle tracks with the owner's own playback token when"
+          + " another server instance publishes a finished extraction")
+  void shouldDeliverTheTracksWithTheOwnersOwnPlaybackTokenWhenAnotherInstancePublishesThem() {
+    var caller = callerAuthority();
+    var streamSession = hlsStreamSessionDetailsBuilder(caller.profileId()).build();
+    var details =
+        playbackSessionDetailsBuilder()
+            .currentFormatAttempt(new PlaybackSessionDetails.FormatAttempt.Ready(streamSession))
+            .build();
+    var operation = executeTheSubscriptionTo(details.id());
+
+    finishedExtractions.published(finishedExtractionPublished(details, caller));
+
+    var delivered = JsonPath.parse(operation.awaitDelivered(1).getFirst().toSpecification());
+    assertThat(delivered.read(DELIVERED_PLAYBACK + ".id", String.class))
+        .isEqualTo(details.id().toString());
+    assertThat(delivered.<List<String>>read(DELIVERED_REPLACEMENT_TRACKS + "[*].name"))
+        .containsExactly("Director's Commentary");
+    var streamUrl =
+        delivered.read(
+            DELIVERED_PLAYBACK + ".currentFormatAttempt.streamSession.streamUrl", String.class);
+    assertThat(decodeToken(playbackTokenIn(streamUrl)).getClaimAsString(TokenClaims.PROFILE_ID))
+        .isEqualTo(caller.profileId().toString());
+    assertThat(operation.isOpen()).isTrue();
+  }
+
+  @ParameterizedTest
+  @MethodSource("otherOwners")
+  @DisplayName(
+      "Should deliver nothing and stay open when someone else owns the finished extraction that"
+          + " another server instance publishes")
+  void shouldDeliverNothingAndStayOpenWhenSomeoneElseOwnsThePublishedFinishedExtraction(
+      UnaryOperator<PlaybackAuthority.PlaybackAuthorityBuilder> otherOwner) {
+    var caller = callerAuthority();
+    var details = playbackSessionDetailsBuilder().build();
+    var operation = subscribeToTheFinishedExtractionOf(details.id());
+
+    finishedExtractions.published(
+        finishedExtractionPublished(details, otherOwner.apply(authorityLike(caller)).build()));
+    assertThat(operation.delivered).isEmpty();
+    assertThat(operation.isOpen()).isTrue();
+
+    finishedExtractions.published(finishedExtractionPublished(details, caller));
+    assertThat(operation.delivered).hasSize(1);
+  }
+
+  // ADR 0042: the server authorizes the caller again before each delivery.
+  @Test
+  @DisplayName(
+      "Should end the operation with the refusal when the owner may no longer play as another"
+          + " server instance publishes a finished extraction")
+  void shouldEndTheOperationWithTheRefusalWhenTheOwnerMayNoLongerPlayAsAnotherInstancePublishes() {
+    var caller = callerAuthority();
+    var details = playbackSessionDetailsBuilder().build();
+    var operation = subscribeToTheFinishedExtractionOf(details.id());
+    AUTHORITY_GATE.deny();
+
+    finishedExtractions.published(finishedExtractionPublished(details, caller));
+
+    assertThat(operation.errors)
+        .singleElement()
+        .isInstanceOf(AuthenticationRequiredException.class);
+    assertThat(operation.delivered).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should refuse the subscription when the caller may not play")
   void shouldRefuseTheSubscriptionWhenTheCallerMayNotPlay() {
     AUTHORITY_GATE.deny();
@@ -1737,7 +1808,7 @@ class StreamingResolverTest {
   }
 
   private void broadcast(PlaybackSubtitleExtractionFinishedEvent notice) {
-    finishedExtractions.broadcast(notice.playbackSessionId(), notice);
+    finishedExtractions.finishedHere(notice);
   }
 
   private static void deliverHeld() {
@@ -1763,7 +1834,10 @@ class StreamingResolverTest {
                 id
                 currentFormatAttempt {
                   ... on ReadyPlaybackFormatAttempt {
-                    streamSession { replacementSubtitleTracks { position name language forced } }
+                    streamSession {
+                      streamUrl
+                      replacementSubtitleTracks { position name language forced }
+                    }
                   }
                 }
               }
@@ -1804,6 +1878,23 @@ class StreamingResolverTest {
         .owner(owner)
         .details(details)
         .replacementSubtitleTracks(List.of())
+        .build();
+  }
+
+  // Another server instance holds the playback session and published it when its extraction
+  // finished.
+  private static PlaybackSessionChange finishedExtractionPublished(
+      PlaybackSessionDetails details, PlaybackAuthority owner) {
+    return PlaybackSessionChange.builder()
+        .owner(owner)
+        .details(details)
+        .replacementSubtitleTracks(
+            List.of(
+                StreamSessionDetails.ReplacementSubtitleTrack.builder()
+                    .position(3)
+                    .name("Director's Commentary")
+                    .language(Optional.of("en"))
+                    .build()))
         .build();
   }
 
@@ -4740,7 +4831,8 @@ class StreamingResolverTest {
     }
 
     @Bean
-    KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
+    KeyedSubscriptionBroadcaster<
+            FinishedSubtitleExtractions.Audience, FinishedSubtitleExtractions.Notice>
         playbackSubtitleExtractionFinishedBroadcaster() {
       return broadcasterDeliveringThrough(TestConfig::deliverUnlessHeld);
     }
@@ -4804,9 +4896,7 @@ class StreamingResolverTest {
   @Autowired private PlaybackSessionChanges playbackChanges;
   @Autowired private AuthorizationService authorizationService;
 
-  @Autowired
-  private KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
-      finishedExtractions;
+  @Autowired private FinishedSubtitleExtractions finishedExtractions;
 
   @BeforeEach
   void resetStubService() {

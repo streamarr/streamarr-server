@@ -1,7 +1,6 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -14,11 +13,10 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class PlaybackSubtitleEventListener {
 
-  private final KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
-      playbackSubtitleExtractionFinishedBroadcaster;
+  private final FinishedSubtitleExtractions finishedSubtitleExtractions;
 
   @EventListener
   public void onPlaybackSubtitleExtractionFinished(PlaybackSubtitleExtractionFinishedEvent event) {
-    playbackSubtitleExtractionFinishedBroadcaster.broadcast(event.playbackSessionId(), event);
+    finishedSubtitleExtractions.finishedHere(event);
   }
 }

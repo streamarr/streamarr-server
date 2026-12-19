@@ -3,7 +3,6 @@ package com.streamarr.server.graphql.subscriptions;
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.services.nats.ConditionalOnNats;
 import com.streamarr.server.services.nats.NatsMessaging;
-import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import java.util.UUID;
 import lombok.NonNull;
 import org.springframework.stereotype.Component;
@@ -22,7 +21,8 @@ class NatsFedSubscriptions {
       @NonNull LibraryContentsBroadcasters libraryContents,
       @NonNull KeyedSubscriptionBroadcaster<UUID, WatchStateChange> watchStateChangeBroadcaster,
       @NonNull
-          KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
+          KeyedSubscriptionBroadcaster<
+                  FinishedSubtitleExtractions.Audience, FinishedSubtitleExtractions.Notice>
               playbackSubtitleExtractionFinishedBroadcaster,
       @NonNull ActiveStreamBroadcaster activeStreams,
       @NonNull

@@ -253,6 +253,7 @@ A server instance still delivers its own events directly to its subscribers, als
 A server instance that reconnects to NATS may have missed other instances' messages.
 `NatsFedSubscriptions` then ends the operations of each subscription field that NATS feeds with `SUBSCRIPTION_OVERFLOW`, and clients subscribe and query again.
 With NATS configured, even on one server instance, the owner's `playbackSessionChanged` operation follows the playback session from any server instance.
+The owner's `playbackSubtitleExtractionFinished` operation does too: when a finished subtitle extraction gives the current stream session text tracks, the server instance that holds the playback session publishes it on `streamarr.playback.<playbackSessionId>.subtitles`, and the subscribing server instance checks the owner and issues its own playback token.
 The server then does not complete the operation when the playback session ends.
 The client completes the operation when the client stops following the playback session.
 Only `services.nats` uses the NATS client, and it accepts and returns only protobuf messages (`ArchitectureTest`).

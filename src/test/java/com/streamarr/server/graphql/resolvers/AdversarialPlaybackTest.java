@@ -33,6 +33,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
+import com.streamarr.server.graphql.subscriptions.FinishedSubtitleExtractions;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
 import com.streamarr.server.graphql.subscriptions.PlaybackSessionChanges;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
@@ -50,7 +51,6 @@ import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
-import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
@@ -93,6 +93,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       StreamingResolver.class,
       PlaybackSessionDtos.class,
       PlaybackSessionChanges.class,
+      FinishedSubtitleExtractions.class,
       SubscriptionPayloads.class,
       StreamarrDataFetcherExceptionHandler.class,
       AdversarialPlaybackTest.TestConfig.class,
@@ -365,7 +366,8 @@ class AdversarialPlaybackTest {
     }
 
     @Bean
-    KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
+    KeyedSubscriptionBroadcaster<
+            FinishedSubtitleExtractions.Audience, FinishedSubtitleExtractions.Notice>
         playbackSubtitleExtractionFinishedBroadcaster() {
       return broadcasterDeliveringAtOnce();
     }

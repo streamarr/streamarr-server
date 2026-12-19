@@ -42,7 +42,7 @@ import com.streamarr.server.graphql.mutation.watchprogress.MarkUnwatchedPayload;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedError;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedInput;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedPayload;
-import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
+import com.streamarr.server.graphql.subscriptions.FinishedSubtitleExtractions;
 import com.streamarr.server.graphql.subscriptions.PlaybackSessionChanges;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -51,7 +51,6 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.AudioTrackSwitchRejection;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
-import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.PlaybackSessionChange;
 import com.streamarr.server.services.streaming.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
@@ -64,7 +63,6 @@ import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
 import com.streamarr.server.services.streaming.SwitchPlaybackSubtitleTrackCommand;
 import com.streamarr.server.services.streaming.SwitchedTrack;
-import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
@@ -98,8 +96,7 @@ public class StreamingResolver {
   private final SessionProgressService sessionProgressService;
   private final WatchStatusService watchStatusService;
 
-  private final KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
-      finishedSubtitleExtractions;
+  private final FinishedSubtitleExtractions finishedSubtitleExtractions;
   private final PlaybackSessionChanges playbackChanges;
 
   private final SubscriptionPayloads payloads;
@@ -471,14 +468,10 @@ public class StreamingResolver {
   public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSubtitleExtractionFinished(
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var request = subscriptionRequest(playbackSessionId);
-    return noticesFor(request)
-        .handle((finished, delivery) ->
-            playbackSessions
-                .access(request)
-                .filter(snapshot -> plays(snapshot, finished.streamSessionId()))
-                .map(snapshot ->
-                    payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())))
-                .ifPresent(delivery::next));
+    return finishedSubtitleExtractions
+        .owned(request.playbackSessionId(), request.identity().playbackAuthority())
+        .handle((notice, delivery) ->
+            finishedExtraction(request, notice, field).ifPresent(delivery::next));
   }
 
   private PlaybackSessionRequest subscriptionRequest(String playbackSessionId) {
@@ -490,20 +483,20 @@ public class StreamingResolver {
         .build();
   }
 
-  // Only the playback session's own caller registers for its notices. Any other operation is
-  // open and registered under no key, so no notice can end it and tell its caller that the
-  // playback session exists.
-  private Flux<PlaybackSubtitleExtractionFinishedEvent> noticesFor(PlaybackSessionRequest request) {
-    if (playbackSessions.access(request).isEmpty()) {
-      return finishedSubtitleExtractions.registerWithoutKey();
-    }
-
-    return finishedSubtitleExtractions.register(request.playbackSessionId());
-  }
-
-  private static boolean plays(PlaybackSessionSnapshot snapshot, UUID streamSessionId) {
-    return snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session)
-        && session.getSessionId().equals(streamSessionId);
+  private Optional<DataFetcherResult<PlaybackSessionDto>> finishedExtraction(
+      PlaybackSessionRequest request,
+      FinishedSubtitleExtractions.Notice notice,
+      DataFetchingEnvironment field) {
+    return switch (notice) {
+      case FinishedSubtitleExtractions.Notice.FinishedHere finished ->
+          playbackSessions
+              .access(request)
+              .filter(finished::playedBy)
+              .map(snapshot ->
+                  payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())));
+      case FinishedSubtitleExtractions.Notice.Published(var change) ->
+          publishedPlayback(request, change, field);
+    };
   }
 
   private PlaybackSessionRequest playbackRequest(UUID id) {

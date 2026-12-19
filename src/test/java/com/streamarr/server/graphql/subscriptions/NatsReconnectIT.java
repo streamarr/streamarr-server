@@ -17,7 +17,6 @@ import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
-import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
@@ -75,9 +74,7 @@ class NatsReconnectIT extends AbstractIntegrationTest {
   @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private ApplicationEventPublisher events;
 
-  @Autowired
-  private KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
-      playbackSubtitleExtractionFinishedBroadcaster;
+  @Autowired private FinishedSubtitleExtractions finishedSubtitleExtractions;
 
   private final List<RecordingSubscriber<?>> operations = new ArrayList<>();
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
@@ -141,7 +138,9 @@ class NatsReconnectIT extends AbstractIntegrationTest {
             entry("watchStateChanged", operation(watchStateChangeBroadcaster.register(key()))),
             entry(
                 "playbackSubtitleExtractionFinished",
-                operation(playbackSubtitleExtractionFinishedBroadcaster.register(key()))),
+                operation(
+                    finishedSubtitleExtractions.owned(
+                        key(), defaultPlaybackAuthorityBuilder().build()))),
             entry("activeStreamsChanged", operation(activeStreams.getChanges().register())),
             entry(
                 "playbackSessionChanged",

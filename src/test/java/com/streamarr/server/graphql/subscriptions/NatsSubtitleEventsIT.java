@@ -3,6 +3,8 @@ package com.streamarr.server.graphql.subscriptions;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.protobuf.InvalidProtocolBufferException;
+import com.streamarr.playback.v1.PlaybackSessionProto.PlaybackSessionChanged;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.MediaFile;
@@ -21,8 +23,12 @@ import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedE
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.PlaybackSessionChange;
+import com.streamarr.server.services.streaming.PlaybackSessionDetails;
+import com.streamarr.server.services.streaming.PlaybackSessionMessages;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
+import com.streamarr.server.services.streaming.StreamSessionDetails;
 import com.streamarr.server.services.streaming.SubtitleEventBridge;
 import com.streamarr.server.services.streaming.SubtitleExtractionAnnouncer;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
@@ -35,7 +41,9 @@ import com.streamarr.subtitle.v1.SubtitleExtractionFinished;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.nats.client.Connection;
+import io.nats.client.Subscription;
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -44,6 +52,7 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -228,6 +237,106 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
     assertThat(streamSession.path("replacementSubtitleTracks"))
         .singleElement()
         .satisfies(track -> assertThat(track.path("name").asString()).isEqualTo(TRACK_NAME));
+  }
+
+  @Test
+  @DisplayName(
+      "Should publish the playback session with its owner, its replacement subtitle tracks and no"
+          + " playback token when its extraction finishes on this server instance")
+  void shouldPublishThePlaybackSessionWithItsOwnerAndTracksWhenItsExtractionFinishesHere()
+      throws InterruptedException {
+    var started = startedPlayback();
+    var published = subscribeToTheFinishedExtractionsOf(started.playbackSessionId());
+
+    events.publishEvent(new SubtitleExtractionFinishedEvent(started.mediaFileId()));
+
+    var message = nextMessageOf(published);
+    var change = PlaybackSessionMessages.fromMessage(message);
+    assertThat(change.owner()).isEqualTo(auth.profileIdentityOf(viewer).playbackAuthority());
+    assertThat(streamSessionIdOf(change)).isEqualTo(started.streamSessionId());
+    assertThat(change.replacementSubtitleTracks())
+        .extracting(StreamSessionDetails.ReplacementSubtitleTrack::name)
+        .containsExactly(TRACK_NAME);
+    assertThat(message.toString()).doesNotContain("&t=");
+  }
+
+  // The announcer told a stream session that another one replaced before the notice was handled.
+  // Both notices leave through one connection, so NATS hands them over in that order.
+  @Test
+  @DisplayName(
+      "Should publish nothing for a finished extraction when the stream session that was told is no"
+          + " longer the current one")
+  void shouldPublishNothingWhenTheStreamSessionThatWasToldIsNoLongerTheCurrentOne()
+      throws InterruptedException {
+    var replaced = startedPlayback();
+    var fence = startedPlayback();
+    var published = subscribeTo("streamarr.playback.*.subtitles");
+
+    events.publishEvent(
+        new PlaybackSubtitleExtractionFinishedEvent(
+            replaced.playbackSessionId(), UUID.randomUUID()));
+    events.publishEvent(
+        new PlaybackSubtitleExtractionFinishedEvent(
+            fence.playbackSessionId(), fence.streamSessionId()));
+
+    assertThat(subjectsThrough(published, finishedExtractionsSubjectOf(fence)))
+        .doesNotContain(finishedExtractionsSubjectOf(replaced));
+  }
+
+  private Subscription subscribeToTheFinishedExtractionsOf(UUID playbackSessionId)
+      throws InterruptedException {
+    return subscribeTo("streamarr.playback." + playbackSessionId + ".subtitles");
+  }
+
+  private Subscription subscribeTo(String subject) throws InterruptedException {
+    var published = otherProcess.subscribe(subject);
+    try {
+      otherProcess.flush(NatsTraffic.BOUND);
+    } catch (TimeoutException e) {
+      throw new AssertionError(
+          "NATS did not confirm the subscription within " + NatsTraffic.BOUND, e);
+    }
+
+    return published;
+  }
+
+  private static String finishedExtractionsSubjectOf(StartedPlayback playback) {
+    return "streamarr.playback." + playback.playbackSessionId() + ".subtitles";
+  }
+
+  // Earlier tests' playback sessions may publish on the subjects too.
+  private static List<String> subjectsThrough(Subscription published, String last)
+      throws InterruptedException {
+    var subjects = new ArrayList<String>();
+    var deadline = System.nanoTime() + NatsTraffic.BOUND.toNanos();
+    while (subjects.isEmpty() || !subjects.getLast().equals(last)) {
+      var remaining = Duration.ofNanos(deadline - System.nanoTime());
+      var message = remaining.isPositive() ? published.nextMessage(remaining) : null;
+      assertThat(message).as("a message on %s within %s", last, NatsTraffic.BOUND).isNotNull();
+      subjects.add(message.getSubject());
+    }
+
+    return subjects;
+  }
+
+  private static PlaybackSessionChanged nextMessageOf(Subscription published)
+      throws InterruptedException {
+    var message = published.nextMessage(NatsTraffic.BOUND);
+    assertThat(message).as("a finished extraction within %s", NatsTraffic.BOUND).isNotNull();
+    try {
+      return PlaybackSessionChanged.parseFrom(message.getData());
+    } catch (InvalidProtocolBufferException e) {
+      throw new AssertionError("A message on the subject is not a playback session", e);
+    }
+  }
+
+  private static UUID streamSessionIdOf(PlaybackSessionChange change) {
+    if (change.details().currentFormatAttempt()
+        instanceof PlaybackSessionDetails.FormatAttempt.Ready(var streamSession)) {
+      return streamSession.id();
+    }
+
+    throw new AssertionError("A finished extraction of a playback session that is not ready");
   }
 
   // Another server instance has its own playback sessions, and this one plays nothing.

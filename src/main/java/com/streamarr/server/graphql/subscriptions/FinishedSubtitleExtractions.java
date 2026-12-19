@@ -1,0 +1,91 @@
+package com.streamarr.server.graphql.subscriptions;
+
+import com.streamarr.server.domain.streaming.PlaybackAuthority;
+import com.streamarr.server.services.streaming.HeldPlaybackSession;
+import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
+import com.streamarr.server.services.streaming.PlaybackSessionChange;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
+import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
+import java.util.UUID;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Component;
+import reactor.core.publisher.Flux;
+
+/**
+ * The playbackSubtitleExtractionFinished operations of this server instance. An operation follows
+ * its caller's playback session here and, with NATS, wherever another server instance holds it.
+ */
+@Component
+@RequiredArgsConstructor
+public class FinishedSubtitleExtractions {
+
+  private final KeyedSubscriptionBroadcaster<Audience, Notice> broadcaster;
+  private final ObjectProvider<PlaybackSessionEventBridge> bridges;
+  private final PlaybackSessionService playbackSessions;
+  private final PlaybackSessionListens listens = new PlaybackSessionListens();
+
+  /**
+   * Registers for the notices of the caller's playback session, and listens through NATS for the
+   * ones that another server instance publishes while the operation is open.
+   */
+  public Flux<Notice> owned(@NonNull UUID playbackSessionId, @NonNull PlaybackAuthority caller) {
+    var notices = broadcaster.register(new Audience(playbackSessionId, caller));
+    var bridge = bridges.getIfAvailable();
+    if (bridge == null) {
+      return notices;
+    }
+
+    return listens.following(
+        playbackSessionId,
+        () -> bridge.listenForFinishedSubtitleExtractions(playbackSessionId, this::published),
+        notices);
+  }
+
+  /**
+   * Hands a notice here to its owner's operations and to the other server instances, unless another
+   * stream session became the current one first.
+   */
+  public void finishedHere(@NonNull PlaybackSubtitleExtractionFinishedEvent event) {
+    var finished = new Notice.FinishedHere(event.streamSessionId());
+    playbackSessions
+        .held(event.playbackSessionId())
+        .filter(held -> finished.playedBy(held.snapshot()))
+        .ifPresent(held -> tell(held, finished));
+  }
+
+  private void tell(HeldPlaybackSession held, Notice.FinishedHere finished) {
+    broadcaster.broadcast(
+        new Audience(held.snapshot().playbackSessionId(), held.owner()), finished);
+    var bridge = bridges.getIfAvailable();
+    if (bridge != null) {
+      bridge.publishFinishedSubtitleExtraction(held);
+    }
+  }
+
+  public void published(@NonNull PlaybackSessionChange change) {
+    broadcaster.broadcast(
+        new Audience(change.details().id(), change.owner()), new Notice.Published(change));
+  }
+
+  // The owner is part of the key, so another caller's operation never receives a notice and cannot
+  // overflow on it, which would tell its caller that the playback session exists.
+  public record Audience(@NonNull UUID playbackSessionId, @NonNull PlaybackAuthority owner) {}
+
+  /** A notice to read again here, or the playback session that its holder published. */
+  public sealed interface Notice {
+
+    record FinishedHere(@NonNull UUID streamSessionId) implements Notice {
+
+      /** Whether the playback session still plays the stream session that was told. */
+      public boolean playedBy(@NonNull PlaybackSessionSnapshot snapshot) {
+        return snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session)
+            && session.getSessionId().equals(streamSessionId);
+      }
+    }
+
+    record Published(@NonNull PlaybackSessionChange change) implements Notice {}
+  }
+}
