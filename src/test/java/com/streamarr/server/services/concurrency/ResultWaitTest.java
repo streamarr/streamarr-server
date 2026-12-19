@@ -129,6 +129,28 @@ class ResultWaitTest {
   }
 
   @Test
+  @DisplayName(
+      "Should not read a named result again when the check of all pending results that follows the"
+          + " event read it")
+  void shouldNotReadANamedResultAgainWhenTheCheckOfAllPendingResultsThatFollowsTheEventReadIt()
+      throws Exception {
+    sleeper.onSleep(_ -> {
+      if (totalSlept().equals(FULL_CHECK_INTERVAL)) {
+        events.signal("first");
+      }
+
+      if (totalSlept().equals(FULL_CHECK_INTERVAL.plus(CHECK_INTERVAL))) {
+        storeAndSignal("first");
+      }
+    });
+
+    waitFor("first").await();
+
+    assertThat(namedReads).containsExactly(Set.of("first"));
+    assertThat(reads("full")).isEqualTo(2);
+  }
+
+  @Test
   @DisplayName("Should read all pending results at once when the wait is woken")
   void shouldReadAllPendingResultsAtOnceWhenTheWaitIsWoken() throws Exception {
     sleeper.onSleep(_ -> {

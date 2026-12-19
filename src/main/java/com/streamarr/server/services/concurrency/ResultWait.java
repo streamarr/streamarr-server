@@ -99,7 +99,10 @@ public final class ResultWait<K> {
       return fullReadAt.plus(checkInterval);
     }
 
+    // Reads the keys that events named before it, so it drops them; keys named during it stay.
     private void readAll() {
+      listening.takeNamed();
+      named.clear();
       fullReadAt = clock.instant();
       events.countFullRead();
       stillPending = Set.copyOf(ResultWait.this.readAll.apply(stillPending));
