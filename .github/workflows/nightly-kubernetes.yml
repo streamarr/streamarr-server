@@ -14,7 +14,7 @@ permissions:
 
 # The joint release sets the worker and library watcher digests that the server commit runs with.
 env:
-  WORKER_IMAGE: streamarr/streamarr-transcode-worker:sha-851dbd432e843fbf06168cea338d60f63c33cccc@sha256:a8a9735ec0ee9aafd9d70e5bd6307780915646da923246f0f70a9968100a9793
+  WORKER_IMAGE: streamarr/streamarr-transcode-worker:0.1.0@sha256:3e1db18cddbe69eb9e3b46d51d345bd602a8581023419f4703794f2bd541cb7c
   LIBRARY_WATCHER_IMAGE: streamarr/streamarr-library-watcher:0.1.0@sha256:0ae9b7c11fc0e9233cc61c198b21c56de78b4b62c443896248f71fccc4ec5e74
 
 jobs:
