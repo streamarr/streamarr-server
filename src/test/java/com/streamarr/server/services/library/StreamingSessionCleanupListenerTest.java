@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
@@ -130,6 +131,28 @@ class StreamingSessionCleanupListenerTest {
     listener.onLibraryRemoved(event);
 
     assertThat(fakeStreamingService.getAllSessions()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should close the removed media's playback and return normally when listing the stream"
+          + " sessions fails")
+  void shouldCloseTheRemovedMediasPlaybackAndReturnNormallyWhenListingTheStreamSessionsFails() {
+    var streams = new FakeCreatingStreamingService();
+    var playback = playbackServiceBuilder(streams).build();
+    var command = startPlaybackBuilder().build();
+    var initial = acceptedPlayback(playback.start(command));
+    streams.afterNextSnapshot(() -> {
+      throw new IllegalStateException("The stream session registry is unavailable");
+    });
+    var cleanup =
+        new StreamingSessionCleanupListener(new RemovedMediaFileSessions(streams, playback));
+
+    assertThatCode(() ->
+            cleanup.onLibraryRemoved(
+                new LibraryRemovedEvent(UUID.randomUUID(), Set.of(command.mediaFileId()))))
+        .doesNotThrowAnyException();
+    assertThat(playback.access(playbackRequest(initial, command))).isEmpty();
   }
 
   private StreamSession buildSessionForMediaFile(UUID mediaFileId) {
