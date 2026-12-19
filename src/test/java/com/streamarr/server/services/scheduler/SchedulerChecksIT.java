@@ -1,9 +1,10 @@
 package com.streamarr.server.services.scheduler;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
-import com.github.kagkarlsson.scheduler.task.TaskInstance;
+import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.streamarr.scheduler.v1.SchedulerWakeUp;
 import com.streamarr.server.fakes.FakeTaskScheduler;
@@ -24,13 +25,16 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
@@ -39,6 +43,8 @@ class SchedulerChecksIT {
 
   private static final Duration BOUND = Duration.ofSeconds(10);
   private static final String WAKE_UPS = "streamarr.scheduler.wake.*";
+  private static final TaskInstanceId STORED_PROBE =
+      TaskInstanceId.of("media-probe", "stored-media-file");
 
   private final MutableClock clock = new MutableClock();
   private final FakeTaskScheduler taskScheduler = new FakeTaskScheduler();
@@ -147,8 +153,7 @@ class SchedulerChecksIT {
 
     new TransactionTemplate(new FakeTransactionManager())
         .executeWithoutResult(_ -> {
-          listener.onExecutionScheduled(
-              new TaskInstance<>("probe", "1", (Void) null), clock.instant());
+          listener.onExecutionScheduled(STORED_PROBE, clock.instant());
           checks.released(ServerScheduler.ARTWORK_PRIMARY);
         });
 
@@ -166,11 +171,29 @@ class SchedulerChecksIT {
 
     new TransactionTemplate(new FakeTransactionManager())
         .executeWithoutResult(status -> {
-          listener.onExecutionScheduled(
-              new TaskInstance<>("probe", "1", (Void) null), clock.instant());
+          listener.onExecutionScheduled(STORED_PROBE, clock.instant());
           checks.scheduled(ServerScheduler.LIBRARY_OPERATION, clock.instant());
           status.setRollbackOnly();
         });
+
+    assertThat(wakeUpsBefore(ServerScheduler.ARTWORK_BACKGROUND)).isEmpty();
+    assertThat(taskScheduler.pendingTaskCount()).isZero();
+  }
+
+  @Test
+  @DisplayName("Should send no wake-up when the commit of the transaction that stores work fails")
+  void shouldSendNoWakeUpWhenTheCommitOfTheTransactionThatStoresWorkFails() throws Exception {
+    var listener = checks.listener(ServerScheduler.PROBE);
+    var transactions = new FakeTransactionManager();
+    transactions.failNextCommitWith(new TransactionSystemException("The database refused"));
+
+    assertThatThrownBy(() ->
+            new TransactionTemplate(transactions)
+                .executeWithoutResult(_ -> {
+                  listener.onExecutionScheduled(STORED_PROBE, clock.instant());
+                  checks.scheduled(ServerScheduler.LIBRARY_OPERATION, clock.instant());
+                }))
+        .isInstanceOf(TransactionSystemException.class);
 
     assertThat(wakeUpsBefore(ServerScheduler.ARTWORK_BACKGROUND)).isEmpty();
     assertThat(taskScheduler.pendingTaskCount()).isZero();
@@ -235,8 +258,7 @@ class SchedulerChecksIT {
             "subtitle-extraction")
         .forEach(name -> publishWakeUp(UUID.randomUUID().toString(), name));
 
-    await().atMost(BOUND).until(() -> prompted.size() == ServerScheduler.values().length);
-    assertThat(prompted)
+    assertThat(nextPrompts(prompted, ServerScheduler.values().length))
         .containsExactly(
             ServerScheduler.PROBE,
             ServerScheduler.ARTWORK_PRIMARY,
@@ -256,22 +278,35 @@ class SchedulerChecksIT {
 
     publishWakeUp(serverInstance.id().toString(), "library-operation");
     publishWakeUp(UUID.randomUUID().toString(), "transcode");
-    publishWakeUp(UUID.randomUUID().toString(), "probe");
+    publishWakeUp(UUID.randomUUID().toString(), "artwork-background");
 
-    await().atMost(BOUND).until(() -> !prompted.isEmpty());
-    assertThat(prompted)
+    assertThat(nextPrompts(prompted, 1))
         .as("NATS delivers the wake-ups in order, so the first two were ignored")
-        .containsExactly(ServerScheduler.PROBE);
+        .containsExactly(ServerScheduler.ARTWORK_BACKGROUND);
+    assertThat(prompted).isEmpty();
+    assertThat(taskScheduler.pendingTaskCount()).isZero();
   }
 
   // Each scheduler's first prompt runs at once; the clock stands still, so no later one runs.
-  private List<ServerScheduler> recordPrompts() {
-    var prompted = new CopyOnWriteArrayList<ServerScheduler>();
+  private BlockingQueue<ServerScheduler> recordPrompts() {
+    var prompted = new LinkedBlockingQueue<ServerScheduler>();
     for (var scheduler : ServerScheduler.values()) {
       checks.register(scheduler, () -> prompted.add(scheduler));
     }
 
     return prompted;
+  }
+
+  private static List<ServerScheduler> nextPrompts(
+      BlockingQueue<ServerScheduler> prompted, int count) throws InterruptedException {
+    var next = new ArrayList<ServerScheduler>();
+    for (var i = 0; i < count; i++) {
+      var scheduler = prompted.poll(BOUND.toSeconds(), TimeUnit.SECONDS);
+      assertThat(scheduler).as("A prompt within %s", BOUND).isNotNull();
+      next.add(scheduler);
+    }
+
+    return next;
   }
 
   private void publishWakeUp(String serverInstanceId, String scheduler) {
