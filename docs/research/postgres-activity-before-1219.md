@@ -163,6 +163,9 @@ python3 docs/research/measure-postgres-activity.py --compare \
   every statement of either run in full with its calls before and after and the change. It matches
   a statement by `queryid` first and then by text, so a statement whose stored text differs still
   shows as one row. A statement whose SQL changed shows as one row that falls to 0 and one new row.
+- `--compare` stops with an error if a file holds fewer than the three scenarios, the runs differ
+  in idle time or library size, or PostgreSQL evicted statements, whose calls would be missing. A
+  run that fails keeps the results of the scenarios it finished for diagnosis.
 - Compare each scenario's calls first. The idle window lasts about 600 s in both runs, so its rates
   per second compare too. Report the host load of both runs beside the results.
 - An earlier run of the same image, with the script before the review fixes, counted 14,878 idle

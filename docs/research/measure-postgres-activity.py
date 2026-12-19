@@ -453,6 +453,24 @@ def calls_by_statement(scenario, texts):
     return calls
 
 
+def comparison_problems(before, after):
+    """Why two results files do not measure the same work: a run that stopped early, another idle
+    time or library size, or statements that PostgreSQL evicted with their calls."""
+    problems = []
+    for label, results in (("before", before), ("after", after)):
+        if len(results["scenarios"]) != 3:
+            problems.append(f"The {label} file holds {len(results['scenarios'])} of the 3 scenarios.")
+        for scenario in results["scenarios"]:
+            evicted = scenario["details"].get("evictedStatements", "an unknown number of")
+            if evicted != 0:
+                problems.append(f"PostgreSQL evicted {evicted} statements during"
+                                f" '{scenario['name']}' in the {label} file.")
+    problems += [f"The before file measured '{old['name']}', the after file '{new['name']}'."
+                 for old, new in zip(before["scenarios"], after["scenarios"])
+                 if old["name"] != new["name"]]
+    return problems
+
+
 def comparison(before, after):
     """Each scenario's groups, and every statement of either run in full with its calls in both."""
     lines = [f"Before: server `{before['serverImage']}`, worker `{before['workerImage']}`.",
@@ -497,7 +515,11 @@ def main():
         print(markdown(json.loads(arguments.render.read_text())))
         return
     if arguments.compare:
-        print(comparison(*(json.loads(path.read_text()) for path in arguments.compare)))
+        before, after = (json.loads(path.read_text()) for path in arguments.compare)
+        problems = comparison_problems(before, after)
+        if problems:
+            parser.error("cannot compare the two runs. " + " ".join(problems))
+        print(comparison(before, after))
         return
     movies = titles(arguments.movies)
     if len(movies) < arguments.movies:

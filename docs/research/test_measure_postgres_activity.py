@@ -371,9 +371,12 @@ class ReportTests(unittest.TestCase):
         file.write_text(json.dumps(content))
         return str(file)
 
+    def run_script(self, *arguments):
+        return subprocess.run([sys.executable, str(SCRIPT), *arguments], capture_output=True,
+                              text=True, timeout=30)
+
     def report(self, *arguments):
-        result = subprocess.run([sys.executable, str(SCRIPT), *arguments], capture_output=True,
-                                text=True, timeout=30)
+        result = self.run_script(*arguments)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
@@ -410,6 +413,34 @@ class ReportTests(unittest.TestCase):
         self.assertIn("| 5 | 6 | +1 | Transaction control |"
                       " `select set_config('streamarr.actor_id', $1, true)` |", output)
         self.assertNotIn("set_config($2, $1, $3)", output)
+
+    def test_should_refuse_the_comparison_when_a_file_misses_a_scenario_or_measured_another_workload(
+            self):
+        complete = results(statement("BEGIN", calls=10))
+        ended_after_idle, ended_after_scan, smaller, evicted = (results() for _ in range(4))
+        del ended_after_idle["scenarios"][1:]
+        del ended_after_scan["scenarios"][2:]
+        smaller["scenarios"][1]["name"] = "Scan of a library of 2 movies"
+        evicted["scenarios"][1]["details"]["evictedStatements"] = 12
+
+        for name, before, after, reason in [
+                ("after file ended after idle", complete, ended_after_idle,
+                 "The after file holds 1 of the 3 scenarios."),
+                ("before file ended after the scan", ended_after_scan, complete,
+                 "The before file holds 2 of the 3 scenarios."),
+                ("another library size", complete, smaller,
+                 "The before file measured 'Scan of a library of 200 movies', the after file"
+                 " 'Scan of a library of 2 movies'."),
+                ("evicted statements", complete, evicted,
+                 "PostgreSQL evicted 12 statements during 'Scan of a library of 200 movies' in the"
+                 " after file")]:
+            with self.subTest(name):
+                result = self.run_script("--compare", self.write("before.json", before),
+                                         self.write("after.json", after))
+
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn(reason, result.stderr)
+                self.assertEqual(result.stdout, "")
 
 
 if __name__ == "__main__":
