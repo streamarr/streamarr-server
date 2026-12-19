@@ -160,7 +160,7 @@ class ResultWaitTest {
       assertThat(sleeps).as("sleeps after the shutdown began").isOne();
       events.beginShutdown();
     });
-    var wait = builderFor("first").ended(events::isShuttingDown).build();
+    var wait = builderFor("first").endsAtShutdown(true).build();
 
     assertThatThrownBy(wait::await).isInstanceOf(InterruptedException.class);
     assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
@@ -168,14 +168,37 @@ class ResultWaitTest {
 
   @Test
   @DisplayName(
-      "Should end the wait with an interrupt without sleeping when the wait listens after the"
+      "Should end the wait with an interrupt without reading when the shutdown begins and the next"
+          + " read would fail")
+  void shouldEndTheWaitWithAnInterruptWithoutReadingWhenTheShutdownBeginsAndTheNextReadWouldFail() {
+    sleeper.onSleep(_ -> events.beginShutdown());
+    var wait =
+        builderFor("first")
+            .readAll(pending -> {
+              if (events.isShuttingDown()) {
+                throw new IllegalStateException("The database is closed");
+              }
+
+              return pending;
+            })
+            .endsAtShutdown(true)
+            .build();
+
+    assertThatThrownBy(wait::await).isInstanceOf(InterruptedException.class);
+    assertThat(reads("full")).isOne();
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the wait with an interrupt without reading when the wait listens after the"
           + " shutdown began")
-  void shouldEndTheWaitWithAnInterruptWithoutSleepingWhenTheWaitListensAfterTheShutdownBegan() {
+  void shouldEndTheWaitWithAnInterruptWithoutReadingWhenTheWaitListensAfterTheShutdownBegan() {
     events.beginShutdown();
-    var wait = builderFor("first").ended(events::isShuttingDown).build();
+    var wait = builderFor("first").endsAtShutdown(true).build();
 
     assertThatThrownBy(wait::await).isInstanceOf(InterruptedException.class);
     assertThat(sleeper.sleeps()).isEmpty();
+    assertThat(reads("full")).isZero();
   }
 
   @Test

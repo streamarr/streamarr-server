@@ -57,7 +57,7 @@ public class ArtworkRunWaiter {
         .readNamed(targetIds ->
             requests.findPrimaryTargetsAwaitingResultForLibraryOperation(
                 libraryOperationId, targetIds))
-        .ended(attemptEnds.events()::isShuttingDown)
+        .endsAtShutdown(true)
         .build()
         .await();
     var counts =

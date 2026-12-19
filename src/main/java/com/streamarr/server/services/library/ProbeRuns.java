@@ -66,16 +66,16 @@ public class ProbeRuns {
   private ProbeRunSummary awaitPendingResults(
       ProbeRun run, String description, AdmissionEnd admissionEnd) throws InterruptedException {
     var waiting = new Waiting(run, description);
-    var scanEvents = attemptEnds.forScans();
     ResultWait.<UUID>builder()
-        .events(scanEvents)
+        .events(attemptEnds.forScans())
         .clock(clock)
         .sleeper(sleeper)
         .checkInterval(properties.resultCheckInterval())
         .pending(waiting.pending.keySet())
         .readAll(waiting::read)
         .readNamed(waiting::read)
-        .ended(() -> scanEvents.isShuttingDown() || admissionEnd.isReached())
+        .ended(admissionEnd::isReached)
+        .endsAtShutdown(true)
         .build()
         .await();
     return ProbeRunSummary.builder().counts(waiting.counts).elapsed(elapsed(run)).build();

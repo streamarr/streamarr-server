@@ -33,9 +33,13 @@ public final class ResultWait<K> {
   // Read only with all pending results, so a missed event delays the end by one full check.
   @Builder.Default private final BooleanSupplier ended = () -> false;
 
+  // A library operation's wait reads nothing once the server instance begins to shut down (ADR
+  // 0122).
+  @Builder.Default private final boolean endsAtShutdown = false;
+
   /**
-   * Waits until no key is pending or the end is reached, and returns the keys still pending. An end
-   * reached after the server instance began to shut down throws {@link InterruptedException}.
+   * Waits until no key is pending or the end is reached, and returns the keys still pending. A wait
+   * that ends at shutdown throws {@link InterruptedException} instead of its next read.
    */
   public Set<K> await() throws InterruptedException {
     try (var listening = events.listen()) {
@@ -45,11 +49,13 @@ public final class ResultWait<K> {
         waiting.nextRound();
       }
 
-      if (waiting.endReached && events.isShuttingDown()) {
-        throw new InterruptedException("The server instance began to shut down");
-      }
-
       return waiting.stillPending;
+    }
+  }
+
+  private void throwIfShuttingDown() throws InterruptedException {
+    if (endsAtShutdown && events.isShuttingDown()) {
+      throw new InterruptedException("The server instance began to shut down");
     }
   }
 
@@ -107,7 +113,8 @@ public final class ResultWait<K> {
     }
 
     // Reads the keys that events named before it, so it drops them; keys named during it stay.
-    private void readAll() {
+    private void readAll() throws InterruptedException {
+      throwIfShuttingDown();
       listening.takeNamed();
       named.clear();
       fullReadAt = clock.instant();
@@ -116,7 +123,8 @@ public final class ResultWait<K> {
       endReached = !stillPending.isEmpty() && ended.getAsBoolean();
     }
 
-    private void readNamed(Instant now) {
+    private void readNamed(Instant now) throws InterruptedException {
+      throwIfShuttingDown();
       eventReadAt = now;
       events.countEventRead();
       var read = Set.copyOf(named);
