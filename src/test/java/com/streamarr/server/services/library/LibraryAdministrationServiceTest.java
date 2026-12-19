@@ -274,8 +274,8 @@ class LibraryAdministrationServiceTest {
 
     var current = libraryAdministrationService.currentLibraryOperation(identity, libraryId);
 
-    assertThat(current).isEqualTo(libraryOperations.operationFor(libraryId));
     assertThat(current)
+        .isEqualTo(libraryOperations.operationFor(libraryId))
         .hasValueSatisfying(operation -> {
           assertThat(operation.stopRequested()).isTrue();
           assertThat(operation.end()).isEmpty();
