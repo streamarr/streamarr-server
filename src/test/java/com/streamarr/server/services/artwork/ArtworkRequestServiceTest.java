@@ -1731,6 +1731,27 @@ class ArtworkRequestServiceTest {
 
     @Test
     @DisplayName(
+        "Should end an operation's wait for artwork with an interrupt instead of counting its"
+            + " results when the server instance begins to shut down during the read that finds"
+            + " them all")
+    void
+        shouldEndAnOperationsWaitForArtworkWithAnInterruptInsteadOfCountingItsResultsWhenTheServerInstanceBeginsToShutDownDuringTheReadThatFindsThemAll() {
+      var run = openOperationRun();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+      run.close();
+      waiting.scheduling().runPendingSteps();
+      waiting.requests().runDuringPrimaryTargetReads(attemptEnds::onContextClosed);
+      var artworkRunWaiter = waiting.artworkRunWaiter();
+
+      assertThatThrownBy(() -> artworkRunWaiter.awaitLibraryOperationResults(run))
+          .isInstanceOf(InterruptedException.class);
+      assertThat(sleeper.sleeps()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
         "Should keep a task's wait reading its artwork at every task check when the server"
             + " instance begins to shut down")
     void

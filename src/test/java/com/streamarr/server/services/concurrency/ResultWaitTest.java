@@ -225,6 +225,41 @@ class ResultWaitTest {
 
   @Test
   @DisplayName(
+      "Should end the wait with an interrupt without looking up its end when the shutdown begins"
+          + " during a read that leaves a result pending")
+  void
+      shouldEndTheWaitWithAnInterruptWithoutLookingUpItsEndWhenTheShutdownBeginsDuringAReadThatLeavesAResultPending() {
+    var endLookups = new AtomicInteger();
+    duringFirstFullRead = events::beginShutdown;
+    var wait =
+        builderFor("first")
+            .ended(() -> {
+              endLookups.incrementAndGet();
+              return false;
+            })
+            .endsAtShutdown(true)
+            .build();
+
+    assertThatThrownBy(wait::await).isInstanceOf(InterruptedException.class);
+    assertThat(endLookups).hasValue(0);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the wait with an interrupt instead of its result when the shutdown begins during"
+          + " the read that leaves no result pending")
+  void
+      shouldEndTheWaitWithAnInterruptInsteadOfItsResultWhenTheShutdownBeginsDuringTheReadThatLeavesNoResultPending() {
+    stored.add("first");
+    duringFirstFullRead = events::beginShutdown;
+    var wait = builderFor("first").endsAtShutdown(true).build();
+
+    assertThatThrownBy(wait::await).isInstanceOf(InterruptedException.class);
+    assertThat(reads("full")).isOne();
+  }
+
+  @Test
+  @DisplayName(
       "Should end the wait with an interrupt without reading when the wait listens after the"
           + " shutdown began")
   void shouldEndTheWaitWithAnInterruptWithoutReadingWhenTheWaitListensAfterTheShutdownBegan() {

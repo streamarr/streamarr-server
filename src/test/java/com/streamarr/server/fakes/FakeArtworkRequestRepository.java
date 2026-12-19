@@ -40,6 +40,7 @@ public class FakeArtworkRequestRepository implements ArtworkRequestRepository {
   private long lastGeneration;
   private int completionEvidenceReads;
   private RuntimeException nextCompletionEvidenceReadFailure;
+  private Runnable duringPrimaryTargetReads = () -> {};
 
   /** Holds the fake item results to this repository's generations, as the database does. */
   public FakeArtworkRequestRepository(FakeItemResultRepository itemResults) {
@@ -195,16 +196,26 @@ public class FakeArtworkRequestRepository implements ArtworkRequestRepository {
         .sum();
   }
 
+  /**
+   * Runs {@code hook} in each read of an operation's primary targets, after the read finds them.
+   */
+  public synchronized void runDuringPrimaryTargetReads(Runnable hook) {
+    duringPrimaryTargetReads = hook;
+  }
+
   @Override
   public synchronized Set<UUID> findPrimaryTargetsAwaitingResultForLibraryOperation(
       UUID libraryOperationId) {
-    return requests.values().stream()
-        .filter(request -> request.libraryOperationId().equals(Optional.of(libraryOperationId)))
-        .filter(request ->
-            ArtworkPriority.of(request.artwork().targetType()) == ArtworkPriority.PRIMARY)
-        .filter(request -> imagesAwaitingResultFor(request, libraryOperationId) > 0)
-        .map(request -> request.artwork().targetId())
-        .collect(Collectors.toSet());
+    var awaiting =
+        requests.values().stream()
+            .filter(request -> request.libraryOperationId().equals(Optional.of(libraryOperationId)))
+            .filter(request ->
+                ArtworkPriority.of(request.artwork().targetType()) == ArtworkPriority.PRIMARY)
+            .filter(request -> imagesAwaitingResultFor(request, libraryOperationId) > 0)
+            .map(request -> request.artwork().targetId())
+            .collect(Collectors.toSet());
+    duringPrimaryTargetReads.run();
+    return awaiting;
   }
 
   @Override

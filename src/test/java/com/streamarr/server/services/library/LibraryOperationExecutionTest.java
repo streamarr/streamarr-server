@@ -930,6 +930,31 @@ class LibraryOperationExecutionTest {
     }
 
     @Test
+    @DisplayName(
+        "Should keep the operation stored when the server instance shuts down during a read that"
+            + " finds a probe pending and the next stop lookup would fail")
+    void
+        shouldKeepTheOperationStoredWhenTheServerInstanceShutsDownDuringAReadThatFindsAProbePendingAndTheNextStopLookupWouldFail()
+            throws Exception {
+      saveMatchedMediaFile(createMovieFile(createRootLibraryDirectory(), "Held", "Held.mkv"));
+      probeTaskRequests.dispatchWith(_ -> {});
+      probeOutcomes.runDuringProbeStateReads(() -> {
+        libraryOperations.failStoredStopReadsWith(
+            new DataAccessResourceFailureException("The connection pool is closed"));
+        probeAttemptEnds.onContextClosed();
+      });
+
+      LibraryOperationExecutionResult result;
+      try (var scan = BoundedTask.start(() -> operations.scanLibrary(savedLibraryId))) {
+        result = scan.await(SCAN_BOUND);
+      }
+
+      assertThat(result).isEqualTo(new LibraryOperationExecutionResult.Interrupted());
+      assertThat(libraryStatus()).isEqualTo(LibraryStatus.SCANNING);
+      assertThat(capturingEventPublisher.getEventsOfType(ScanEndedEvent.class)).isEmpty();
+    }
+
+    @Test
     @DisplayName("Should stay scanning when required artwork is not saved")
     void shouldStayScanningWhenRequiredArtworkIsNotSaved() throws Exception {
       createMovieFile(createRootLibraryDirectory(), "About Time", "About Time (2013).mkv");

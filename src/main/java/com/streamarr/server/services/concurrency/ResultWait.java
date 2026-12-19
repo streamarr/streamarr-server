@@ -43,7 +43,7 @@ public final class ResultWait<K> {
 
   /**
    * Waits until no key is pending or the end is reached, and returns the keys still pending. A wait
-   * that ends at shutdown throws {@link InterruptedException} instead of its next read.
+   * that ends at shutdown throws {@link InterruptedException} instead of its next read or result.
    */
   public Set<K> await() throws InterruptedException {
     try (var listening = events.listen()) {
@@ -53,6 +53,7 @@ public final class ResultWait<K> {
         waiting.nextRound();
       }
 
+      throwIfShuttingDown();
       return waiting.stillPending;
     }
   }
@@ -125,7 +126,12 @@ public final class ResultWait<K> {
       fullReadAt = clock.instant();
       events.countFullRead();
       stillPending = Set.copyOf(ResultWait.this.readAll.apply(stillPending));
-      endReached = !stillPending.isEmpty() && ended.getAsBoolean();
+      if (stillPending.isEmpty()) {
+        return;
+      }
+
+      throwIfShuttingDown();
+      endReached = ended.getAsBoolean();
     }
 
     private void readNamed(Instant now) throws InterruptedException {
