@@ -1,0 +1,187 @@
+# What the chart expects to exist before installation, plus the test's own fixtures.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: streamarr-nightly-media
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /var/local/streamarr/media
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: streamarr-media
+  namespace: streamarr
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: streamarr-nightly-media
+  resources:
+    requests:
+      storage: 10Gi
+---
+# The chart's shared claim names this class, and the single kind node serves it from a folder.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: streamarr-nightly-data
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: streamarr-nightly-shared
+  hostPath:
+    path: /var/local/streamarr/data
+    type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgresql
+  namespace: streamarr
+spec:
+  selector:
+    app: postgresql
+  ports:
+    - name: tcp-postgresql
+      port: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgresql
+  namespace: streamarr
+spec:
+  selector:
+    matchLabels:
+      app: postgresql
+  template:
+    metadata:
+      labels:
+        app: postgresql
+      annotations:
+        sidecar.istio.io/inject: "false"
+    spec:
+      containers:
+        - name: postgresql
+          image: ${postgresql_image}
+          env:
+            - name: POSTGRES_DB
+              value: streamarr
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: streamarr-postgresql
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: streamarr-postgresql
+                  key: password
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "streamarr", "-d", "streamarr"]
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tmdb-stub
+  namespace: streamarr
+spec:
+  selector:
+    app: tmdb-stub
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tmdb-stub
+  namespace: streamarr
+spec:
+  selector:
+    matchLabels:
+      app: tmdb-stub
+  template:
+    metadata:
+      labels:
+        app: tmdb-stub
+      annotations:
+        sidecar.istio.io/inject: "false"
+    spec:
+      containers:
+        - name: tmdb-stub
+          image: ${python_image}
+          command: ["python3", "/stub/tmdb-stub.py"]
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          volumeMounts:
+            - name: stub
+              mountPath: /stub
+      volumes:
+        - name: stub
+          configMap:
+            name: tmdb-stub
+---
+# The worker image's FFmpeg writes the library. A file appears in the library folder only once
+# complete, so no scan finds half a file.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: media-fixture
+  namespace: streamarr
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      annotations:
+        sidecar.istio.io/inject: "false"
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: media-fixture
+          image: ${worker_image}
+          imagePullPolicy: Never
+          command: ["/cnb/lifecycle/launcher", "bash", "/fixture/make-media.sh"]
+          resources:
+            requests:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: media
+              mountPath: /media
+            - name: fixture
+              mountPath: /fixture
+      volumes:
+        - name: media
+          hostPath:
+            path: /var/local/streamarr/media
+            type: Directory
+        - name: fixture
+          configMap:
+            name: media-fixture

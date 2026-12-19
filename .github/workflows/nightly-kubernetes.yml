@@ -1,0 +1,96 @@
+name: Nightly Kubernetes
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+# The joint release sets the worker and library watcher digests that the server commit runs with.
+env:
+  WORKER_IMAGE: streamarr/streamarr-transcode-worker:sha-851dbd432e843fbf06168cea338d60f63c33cccc@sha256:a8a9735ec0ee9aafd9d70e5bd6307780915646da923246f0f70a9968100a9793
+  LIBRARY_WATCHER_IMAGE: streamarr/streamarr-library-watcher:0.1.0@sha256:0ae9b7c11fc0e9233cc61c198b21c56de78b4b62c443896248f71fccc4ec5e74
+
+jobs:
+  suite:
+    name: Run the nightly Kubernetes suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Read Maven image version
+        id: version
+        run: |
+          version=$(python3 -c 'import xml.etree.ElementTree as E; print(E.parse("pom.xml").find("{*}version").text)')
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore Maven dependencies for the image build
+        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
+
+      - name: Build the server image
+        id: server
+        uses: $/.github/actions/pack-build
+        with:
+          image-version: ${{ steps.version.outputs.version }}
+
+      # kind loads images by tag, not by digest.
+      - name: Tag the images under test
+        env:
+          SERVER_IMAGE: ${{ steps.server.outputs.image }}
+        run: |
+          docker tag "${SERVER_IMAGE}" streamarr-server:nightly
+          for image in "${WORKER_IMAGE}" "${LIBRARY_WATCHER_IMAGE}"; do
+            docker pull --quiet "${image}"
+          done
+          docker tag "${WORKER_IMAGE}" streamarr-transcode-worker:nightly
+          docker tag "${LIBRARY_WATCHER_IMAGE}" streamarr-library-watcher:nightly
+
+      - name: Install kind, istioctl and Helm
+        run: |
+          tools="${RUNNER_TEMP}/tools"
+          mkdir -p "${tools}"
+          cd "${tools}"
+          curl --proto '=https' --tlsv1.2 -fsSLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          curl --proto '=https' --tlsv1.2 -fsSLo istioctl.tar.gz https://github.com/istio/istio/releases/download/1.31.0/istioctl-1.31.0-linux-amd64.tar.gz
+          curl --proto '=https' --tlsv1.2 -fsSLo helm.tar.gz https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz
+          sha256sum --check --strict <<'EOF'
+          aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind
+          ef3f4368122c9008d344b7c824e563dae6fec9078eb2b90e87836063887d15a8  istioctl.tar.gz
+          6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656  helm.tar.gz
+          EOF
+          chmod +x kind
+          tar -xzf istioctl.tar.gz istioctl
+          tar -xzf helm.tar.gz --strip-components=1 linux-amd64/helm
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Run the nightly Kubernetes suite
+        env:
+          STREAMARR_SERVER_IMAGE: streamarr-server:nightly
+          STREAMARR_WORKER_IMAGE: streamarr-transcode-worker:nightly
+          STREAMARR_LIBRARY_WATCHER_IMAGE: streamarr-library-watcher:nightly
+          STREAMARR_EVIDENCE_DIR: ${{ runner.temp }}/nightly-kubernetes
+        run: |
+          KIND_BIN="${RUNNER_TEMP}/tools/kind" ISTIOCTL_BIN="${RUNNER_TEMP}/tools/istioctl" \
+            HELM_BIN="${RUNNER_TEMP}/tools/helm" bash deploy/kubernetes/test/run-nightly-suite.sh
+
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-kubernetes-evidence
+          path: ${{ runner.temp }}/nightly-kubernetes
+          if-no-files-found: warn
+          retention-days: 14

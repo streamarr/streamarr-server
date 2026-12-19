@@ -74,3 +74,38 @@ The policy follows Istio's
 and [authenticated workload principals](https://istio.io/latest/docs/concepts/security/).
 Port 9090 requires strict mTLS and denies principals other than the worker ServiceAccount.
 Other ports inherit their existing authentication and authorization policies.
+
+# Nightly Kubernetes suite
+
+`run-nightly-suite.sh` installs the chart on a disposable kind cluster with three server instances,
+two standalone workers, the library watcher and the NATS subchart. The harness runs one PostgreSQL Pod
+and a TMDB stub as fixtures. A Job writes the library with the worker image's FFmpeg: a ten-minute film
+with two audio tracks and a text subtitle track. Every GraphQL and HLS request goes through the Istio
+ingress gateway, which kind maps to `127.0.0.1:18080`.
+
+The `Nightly Kubernetes` workflow runs the suite every night and on demand. To run it locally, pass the
+three images by local tags and the same tool binaries as the mesh validation:
+
+```sh
+STREAMARR_SERVER_IMAGE=streamarr-server:nightly \
+  STREAMARR_WORKER_IMAGE=streamarr-transcode-worker:nightly \
+  STREAMARR_LIBRARY_WATCHER_IMAGE=streamarr-library-watcher:nightly \
+  KIND_BIN=/absolute/temporary/path/kind \
+  ISTIOCTL_BIN=/absolute/temporary/path/istioctl \
+  HELM_BIN=/absolute/temporary/path/helm \
+  bash deploy/kubernetes/test/run-nightly-suite.sh
+```
+
+The suite checks these scenarios one after another on one cluster:
+
+- A viewer plays. Its playback GraphQL requests and its stream requests carry one `ps`, and the gateway
+  access log shows one upstream host for all of them.
+- A meshed client with the server ServiceAccount gets a NATS session. A client with the worker
+  ServiceAccount gets the NATS greeting but no answer to its first command.
+
+The players retry a connection error or an empty HTTP 503 every second for up to 60 seconds. Any other
+failure fails the suite. Each wait has a bound, and the suite repeats no scenario.
+
+The script prints the evidence directory. It holds `results.txt` with each scenario's result and run
+time, each viewer's requests, the gateway access log and every Pod's logs. The client's tokens stay in a
+separate directory that the script deletes, and the saved logs show each URL without its playback token.
