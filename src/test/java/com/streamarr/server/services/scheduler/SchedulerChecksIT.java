@@ -3,12 +3,16 @@ package com.streamarr.server.services.scheduler;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.streamarr.scheduler.v1.SchedulerWakeUp;
 import com.streamarr.server.fakes.FakeTaskScheduler;
+import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.properties.NatsProperties;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent.Kind;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -18,22 +22,29 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
 @DisplayName("Scheduler Checks Integration Tests")
 class SchedulerChecksIT {
 
   private static final Duration BOUND = Duration.ofSeconds(10);
+  private static final String WAKE_UPS = "streamarr.scheduler.wake.*";
 
   private final MutableClock clock = new MutableClock();
   private final FakeTaskScheduler taskScheduler = new FakeTaskScheduler();
   private final ServerInstance serverInstance = new ServerInstance();
+  private final NatsServerContainer server = NatsServerContainer.shared();
+  private long subscriptionsBefore;
   private NatsMessaging nats;
   private SchedulerChecks checks;
   private Connection otherProcess;
@@ -41,7 +52,7 @@ class SchedulerChecksIT {
 
   @BeforeEach
   void connect() throws InterruptedException, TimeoutException {
-    var server = NatsServerContainer.shared();
+    subscriptionsBefore = server.subscriptionsOn(WAKE_UPS);
     nats = new NatsMessaging(new NatsProperties(server.url()));
     checks =
         SchedulerChecks.builder()
@@ -89,6 +100,154 @@ class SchedulerChecksIT {
     assertThat(wakeUpsBefore(ServerScheduler.LIBRARY_OPERATION))
         .containsExactly(ServerScheduler.PROBE.schedulerName());
     assertThat(taskScheduler.pendingTaskCount()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should wake the other server instances after the transaction that stores work due now"
+          + " commits")
+  void shouldWakeTheOtherServerInstancesAfterTheTransactionThatStoresWorkDueNowCommits()
+      throws Exception {
+    var listener = checks.listener(ServerScheduler.PROBE);
+
+    new TransactionTemplate(new FakeTransactionManager())
+        .executeWithoutResult(_ -> {
+          listener.onExecutionScheduled(
+              new TaskInstance<>("probe", "1", (Void) null), clock.instant());
+          checks.released(ServerScheduler.ARTWORK_PRIMARY);
+        });
+
+    assertThat(wakeUpsBefore(ServerScheduler.ARTWORK_BACKGROUND))
+        .as("The wake-up goes out after the one sent inside the transaction")
+        .containsExactly(
+            ServerScheduler.ARTWORK_PRIMARY.schedulerName(), ServerScheduler.PROBE.schedulerName());
+  }
+
+  @Test
+  @DisplayName(
+      "Should send no wake-up when the transaction that stores or reschedules work rolls back")
+  void shouldSendNoWakeUpWhenTheTransactionThatStoresOrReschedulesWorkRollsBack() throws Exception {
+    var listener = checks.listener(ServerScheduler.PROBE);
+
+    new TransactionTemplate(new FakeTransactionManager())
+        .executeWithoutResult(status -> {
+          listener.onExecutionScheduled(
+              new TaskInstance<>("probe", "1", (Void) null), clock.instant());
+          checks.scheduled(ServerScheduler.LIBRARY_OPERATION, clock.instant());
+          status.setRollbackOnly();
+        });
+
+    assertThat(wakeUpsBefore(ServerScheduler.ARTWORK_BACKGROUND)).isEmpty();
+    assertThat(taskScheduler.pendingTaskCount()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should wake the other server instances when work stored for later comes due, and not when"
+          + " its transaction commits")
+  void shouldWakeTheOtherServerInstancesWhenWorkStoredForLaterComesDueAndNotAtItsCommit()
+      throws Exception {
+    var dueIn = Duration.ofSeconds(30);
+    new TransactionTemplate(new FakeTransactionManager())
+        .executeWithoutResult(
+            _ -> checks.scheduled(ServerScheduler.PROBE, clock.instant().plus(dueIn)));
+
+    clock.advance(dueIn.minusMillis(1));
+    taskScheduler.runTasksDueAt(clock.instant());
+    checks.released(ServerScheduler.ARTWORK_PRIMARY);
+    clock.advance(Duration.ofMillis(1));
+    taskScheduler.runTasksDueAt(clock.instant());
+
+    assertThat(wakeUpsBefore(ServerScheduler.ARTWORK_BACKGROUND))
+        .as("Nothing goes out before the work is due")
+        .containsExactly(
+            ServerScheduler.ARTWORK_PRIMARY.schedulerName(), ServerScheduler.PROBE.schedulerName());
+  }
+
+  @Test
+  @DisplayName(
+      "Should wake the other server instances at once when work arrives within a second of a"
+          + " worker capacity check")
+  void shouldWakeTheOtherServerInstancesAtOnceWhenWorkArrivesWithinASecondOfACapacityCheck()
+      throws Exception {
+    var capacityCheck = clock.instant();
+    checks.onWorkerCapacityGranted(new WorkerCapacityGrantedEvent(Set.of(Kind.PROBE)));
+    clock.advance(Duration.ofMillis(500));
+
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+
+    assertThat(wakeUpsBefore(ServerScheduler.LIBRARY_OPERATION))
+        .containsExactly(ServerScheduler.PROBE.schedulerName());
+    assertThat(taskScheduler.pendingStartTimes())
+        .as("The local check waits for the second after the capacity check")
+        .containsExactly(capacityCheck.plusSeconds(1));
+  }
+
+  @Test
+  @DisplayName(
+      "Should check each named scheduler when wake-ups from another server instance name the six"
+          + " schedulers")
+  void shouldCheckEachNamedSchedulerWhenWakeUpsFromAnotherServerInstanceNameTheSixSchedulers()
+      throws Exception {
+    var prompted = recordPrompts();
+
+    List.of(
+            "probe",
+            "artwork-primary",
+            "artwork-background",
+            "library-operation",
+            "keyframe-and-bitrate-scan",
+            "subtitle-extraction")
+        .forEach(name -> publishWakeUp(UUID.randomUUID().toString(), name));
+
+    await().atMost(BOUND).until(() -> prompted.size() == ServerScheduler.values().length);
+    assertThat(prompted)
+        .containsExactly(
+            ServerScheduler.PROBE,
+            ServerScheduler.ARTWORK_PRIMARY,
+            ServerScheduler.ARTWORK_BACKGROUND,
+            ServerScheduler.LIBRARY_OPERATION,
+            ServerScheduler.KEYFRAME_AND_BITRATE_SCAN,
+            ServerScheduler.SUBTITLE_EXTRACTION);
+  }
+
+  @Test
+  @DisplayName(
+      "Should check no scheduler when a wake-up comes from this server instance or names an"
+          + " unknown scheduler")
+  void shouldCheckNoSchedulerWhenAWakeUpComesFromThisServerInstanceOrNamesAnUnknownScheduler()
+      throws Exception {
+    var prompted = recordPrompts();
+
+    publishWakeUp(serverInstance.id().toString(), "library-operation");
+    publishWakeUp(UUID.randomUUID().toString(), "transcode");
+    publishWakeUp(UUID.randomUUID().toString(), "probe");
+
+    await().atMost(BOUND).until(() -> !prompted.isEmpty());
+    assertThat(prompted)
+        .as("NATS delivers the wake-ups in order, so the first two were ignored")
+        .containsExactly(ServerScheduler.PROBE);
+  }
+
+  // Each scheduler's first prompt runs at once; the clock stands still, so no later one runs.
+  private List<ServerScheduler> recordPrompts() {
+    var prompted = new CopyOnWriteArrayList<ServerScheduler>();
+    for (var scheduler : ServerScheduler.values()) {
+      checks.register(scheduler, () -> prompted.add(scheduler));
+    }
+
+    await().atMost(BOUND).until(() -> server.subscriptionsOn(WAKE_UPS) > subscriptionsBefore);
+    return prompted;
+  }
+
+  private void publishWakeUp(String serverInstanceId, String scheduler) {
+    otherProcess.publish(
+        "streamarr.scheduler.wake." + scheduler,
+        SchedulerWakeUp.newBuilder()
+            .setServerInstanceId(serverInstanceId)
+            .setScheduler(scheduler)
+            .build()
+            .toByteArray());
   }
 
   // The same connection sends the marker last, and NATS keeps one connection's order.
