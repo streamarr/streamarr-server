@@ -493,7 +493,8 @@ def comparison_problems(before, after):
 
 
 def comparison(before, after):
-    """Each scenario's groups, and every statement of either run in full with its calls in both."""
+    """Each scenario's groups, and every statement of either run in full with its calls and rates in
+    both."""
     lines = [f"Before: server `{before['serverImage']}`, worker `{before['workerImage']}`.",
              f"After: server `{after['serverImage']}`, worker `{after['workerImage']}`.", ""]
     for old, new in zip(before["scenarios"], after["scenarios"]):
@@ -508,13 +509,14 @@ def comparison(before, after):
             counts = [sum(row[2] for row in group), sum(row[3] for row in group)]
             lines.append(f"| {name} | {counts[0]} | {counts[1]} | {counts[0] / windows[0]:.2f} |"
                          f" {counts[1] / windows[1]:.2f} |")
-        lines += ["", "| Calls before | Calls after | Change | Source | Statement |",
-                  "| ---: | ---: | ---: | --- | --- |"]
+        lines += ["", "| Calls before | Calls after | Change | Per second before | Per second after"
+                  " | Source | Statement |", "| ---: | ---: | ---: | ---: | ---: | --- | --- |"]
         shared = Counter(row[0] for row in rows)
         for text, queryids, *counts in sorted(rows, key=lambda row: (
                 SOURCES.index(source(row[0])), -max(row[2:]), row[0], str(row[1]))):
             label = f" (queryid {', '.join(map(str, queryids))})" if shared[text] > 1 else ""
             lines.append(f"| {counts[0]} | {counts[1]} | {counts[1] - counts[0]:+d} |"
+                         f" {counts[0] / windows[0]:.2f} | {counts[1] / windows[1]:.2f} |"
                          f" {source(text)} | `{text.replace('|', '¦')}`{label} |")
         lines.append("")
     return "\n".join(lines)

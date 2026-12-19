@@ -160,12 +160,12 @@ python3 docs/research/measure-postgres-activity.py --compare \
 ```
 
 - `--compare` prints, for each scenario, both windows, each group's calls and rate in both runs, and
-  every statement of either run in full with its calls before and after and the change. It keeps
-  one row for each `queryid`. It pairs the two runs' statements by `queryid` first, so a statement
-  whose stored text differs still shows as one row. Then it pairs a statement by text when no other
-  unpaired statement in either run has that text. Distinct statements can share a text, such as
-  `select $1`, so a row names its queryids when another row shows the same text. A statement whose
-  SQL changed shows as one row that falls to 0 and one new row.
+  every statement of either run in full with its calls before and after, the change and its rate in
+  each run. It keeps one row for each `queryid`. It pairs the two runs' statements by `queryid`
+  first, so a statement whose stored text differs still shows as one row. Then it pairs a statement
+  by text when no other unpaired statement in either run has that text. Distinct statements can
+  share a text, such as `select $1`, so a row names its queryids when another row shows the same
+  text. A statement whose SQL changed shows as one row that falls to 0 and one new row.
 - `--compare` stops with an error if a file holds fewer than the three scenarios, the runs differ
   in idle time or library size, or PostgreSQL evicted statements, whose calls would be missing. A
   run that fails keeps the results of the scenarios it finished for diagnosis.

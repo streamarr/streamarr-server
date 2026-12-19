@@ -396,10 +396,22 @@ class ReportTests(unittest.TestCase):
 
         output = self.report("--compare", before, after)
 
-        self.assertIn("| 10 | 12 | +2 | Transaction control | `BEGIN` |", output)
-        self.assertIn(f"| 5 | 0 | -5 | Other | `{LONG}` |", output)
-        self.assertIn(f"| 0 | 3 | +3 | Scheduler claims | `{CLAIM}` |", output)
+        self.assertIn("| 10 | 12 | +2 | 1.00 | 1.20 | Transaction control | `BEGIN` |", output)
+        self.assertIn(f"| 5 | 0 | -5 | 0.50 | 0.00 | Other | `{LONG}` |", output)
+        self.assertIn(f"| 0 | 3 | +3 | 0.00 | 0.30 | Scheduler claims | `{CLAIM}` |", output)
         self.assertIn("| **Total** | 15 | 15 | 1.50 | 1.50 |", output)
+
+    def test_should_divide_each_run_s_calls_by_its_own_window_when_the_windows_differ(self):
+        before = self.write("before.json", results(statement("BEGIN", calls=10)))
+        shorter = results(statement("BEGIN", calls=12), statement(CLAIM, calls=3))
+        shorter["scenarios"][1]["windowSeconds"] = 4.0
+        after = self.write("after.json", shorter)
+
+        output = self.report("--compare", before, after)
+
+        self.assertIn("| **Total** | 10 | 15 | 1.00 | 3.75 |", output)
+        self.assertIn("| 10 | 12 | +2 | 1.00 | 3.00 | Transaction control | `BEGIN` |", output)
+        self.assertIn(f"| 0 | 3 | +3 | 0.00 | 0.75 | Scheduler claims | `{CLAIM}` |", output)
 
     def test_should_match_a_statement_by_its_queryid_when_postgresql_kept_its_literals_in_one_run(
             self):
@@ -410,7 +422,7 @@ class ReportTests(unittest.TestCase):
 
         output = self.report("--compare", before, after)
 
-        self.assertIn("| 5 | 6 | +1 | Transaction control |"
+        self.assertIn("| 5 | 6 | +1 | 0.50 | 0.60 | Transaction control |"
                       " `select set_config('streamarr.actor_id', $1, true)` |", output)
         self.assertNotIn("set_config($2, $1, $3)", output)
 
@@ -426,8 +438,10 @@ class ReportTests(unittest.TestCase):
 
         output = self.report("--compare", before, after)
 
-        self.assertIn(f"| 1 | 3 | +2 | Other | `select $1` (queryid {literal}) |", output)
-        self.assertIn(f"| 3 | 1 | -2 | Other | `select $1` (queryid {boolean}) |", output)
+        self.assertIn(f"| 1 | 3 | +2 | 0.10 | 0.30 | Other | `select $1` (queryid {literal}) |",
+                      output)
+        self.assertIn(f"| 3 | 1 | -2 | 0.30 | 0.10 | Other | `select $1` (queryid {boolean}) |",
+                      output)
 
     def test_should_pair_statements_by_text_only_when_one_unpaired_statement_in_each_run_has_it(
             self):
@@ -440,11 +454,11 @@ class ReportTests(unittest.TestCase):
 
         output = self.report("--compare", before, after)
 
-        self.assertIn("| 4 | 6 | +2 | Other | `select title from movie` |", output)
-        for row in ("| 1 | 0 | -1 | Other | `select $1` (queryid 3) |",
-                    "| 2 | 0 | -2 | Other | `select $1` (queryid 4) |",
-                    "| 0 | 5 | +5 | Other | `select $1` (queryid 5) |",
-                    "| 0 | 7 | +7 | Other | `select $1` (queryid 6) |"):
+        self.assertIn("| 4 | 6 | +2 | 0.40 | 0.60 | Other | `select title from movie` |", output)
+        for row in ("| 1 | 0 | -1 | 0.10 | 0.00 | Other | `select $1` (queryid 3) |",
+                    "| 2 | 0 | -2 | 0.20 | 0.00 | Other | `select $1` (queryid 4) |",
+                    "| 0 | 5 | +5 | 0.00 | 0.50 | Other | `select $1` (queryid 5) |",
+                    "| 0 | 7 | +7 | 0.00 | 0.70 | Other | `select $1` (queryid 6) |"):
             self.assertIn(row, output)
 
     def test_should_refuse_the_comparison_when_a_file_misses_a_scenario_or_measured_another_workload(
