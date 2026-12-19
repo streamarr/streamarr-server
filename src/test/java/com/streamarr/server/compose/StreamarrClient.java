@@ -223,7 +223,6 @@ final class StreamarrClient implements AutoCloseable {
                     }
                   ) {
                     playbackSession {
-                      id
                       currentFormatAttempt {
                         ... on ReadyPlaybackFormatAttempt { streamSession { streamUrl } }
                       }
