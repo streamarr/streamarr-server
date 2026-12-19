@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -204,12 +205,22 @@ final class StreamarrClient implements AutoCloseable {
   }
 
   Playback startPlayback(String mediaFileId) {
+    var playbackSessionId = UUID.randomUUID().toString();
     var session =
-        graphql(
+        playbackGraphql(
+                playbackSessionId,
                 """
-                mutation ($mediaFileId: ID!, $capabilities: ClientCapabilityDeclarationInput!) {
+                mutation (
+                  $playbackSessionId: ID!
+                  $mediaFileId: ID!
+                  $capabilities: ClientCapabilityDeclarationInput!
+                ) {
                   createPlaybackSession(
-                    input: { mediaFileId: $mediaFileId, capabilities: $capabilities }
+                    input: {
+                      playbackSessionId: $playbackSessionId
+                      mediaFileId: $mediaFileId
+                      capabilities: $capabilities
+                    }
                   ) {
                     playbackSession {
                       id
@@ -221,16 +232,20 @@ final class StreamarrClient implements AutoCloseable {
                   }
                 }
                 """,
-                Map.of("mediaFileId", mediaFileId, "capabilities", CAPABILITIES))
+                Map.of(
+                    "playbackSessionId", playbackSessionId,
+                    "mediaFileId", mediaFileId,
+                    "capabilities", CAPABILITIES))
             .path("createPlaybackSession");
     assertThat(session.path("userErrors").values()).as("errors starting playback").isEmpty();
     var streamUrl = session.at("/playbackSession/currentFormatAttempt/streamSession/streamUrl");
     assertThat(streamUrl.asString()).as("stream URL of the playback session").isNotEmpty();
-    return new Playback(session.at("/playbackSession/id").asString(), streamUrl.asString());
+    return new Playback(playbackSessionId, streamUrl.asString());
   }
 
   void destroyPlayback(String playbackSessionId) {
-    graphql(
+    playbackGraphql(
+        playbackSessionId,
         """
         mutation ($input: DestroyPlaybackSessionInput!) {
           destroyPlaybackSession(input: $input) { userErrors { __typename } }
@@ -286,9 +301,24 @@ final class StreamarrClient implements AutoCloseable {
   }
 
   private JsonNode graphql(String bearer, String document, Map<String, Object> variables) {
-    var response =
+    return data(postJson("/graphql", Optional.of(bearer), query(document, variables)));
+  }
+
+  // A playback GraphQL request carries the ID of its playback session as ps.
+  private JsonNode playbackGraphql(
+      String playbackSessionId, String document, Map<String, Object> variables) {
+    return data(
         postJson(
-            "/graphql", Optional.of(bearer), Map.of("query", document, "variables", variables));
+            "/graphql?ps=" + playbackSessionId,
+            Optional.of(profileBearer),
+            query(document, variables)));
+  }
+
+  private static Map<String, Object> query(String document, Map<String, Object> variables) {
+    return Map.of("query", document, "variables", variables);
+  }
+
+  private static JsonNode data(JsonNode response) {
     assertThat(response.path("errors").valueStream().map(StreamarrClient::errorCode))
         .as("GraphQL error codes")
         .isEmpty();
