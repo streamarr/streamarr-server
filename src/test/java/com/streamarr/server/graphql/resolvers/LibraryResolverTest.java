@@ -522,12 +522,20 @@ class LibraryResolverTest {
           .isEqualTo(hasPreviousPage);
     }
 
-    @Test
-    @DisplayName("Should reject an operations cursor when it is malformed")
-    void shouldRejectAnOperationsCursorWhenItIsMalformed() {
+    @ParameterizedTest(name = "Should reject an operations cursor when {0} is \"{1}\"")
+    @CsvSource({
+      "after, not-a-cursor",
+      "before, not-a-cursor",
+      "after, ''",
+      "before, ''",
+      "after, '  '",
+      "before, '  '"
+    })
+    @DisplayName("Should reject an operations cursor when it is malformed or blank")
+    void shouldRejectAnOperationsCursorWhenItIsMalformedOrBlank(String argument, String cursor) {
       var libraryId = savedLibraryOfOperations();
 
-      assertThat(operationsAfter(libraryId, "not-a-cursor"))
+      assertThat(operationsFrom(libraryId, argument, cursor))
           .singleElement()
           .satisfies(
               error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_CURSOR"));
@@ -549,23 +557,24 @@ class LibraryResolverTest {
                   new Position(new SortValue.OfInstant(Instant.now()), UUID.randomUUID()))
               .getValue();
 
-      assertThat(operationsAfter(libraryId, cursor))
+      assertThat(operationsFrom(libraryId, "after", cursor))
           .singleElement()
           .satisfies(
               error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_CURSOR"));
     }
 
-    private List<GraphQLError> operationsAfter(UUID libraryId, String cursor) {
+    private List<GraphQLError> operationsFrom(UUID libraryId, String argument, String cursor) {
       return dgsQueryExecutor
           .execute(
               """
-              query($id: ID!, $after: String) {
+              query($id: ID!, $cursor: String) {
                 library(id: $id) {
-                  administration { operations(after: $after) { edges { node { id } } } }
+                  administration { operations(%s: $cursor) { edges { node { id } } } }
                 }
               }
-              """,
-              Map.of("id", libraryId.toString(), "after", cursor))
+              """
+                  .formatted(argument),
+              Map.of("id", libraryId.toString(), "cursor", cursor))
           .getErrors();
     }
 

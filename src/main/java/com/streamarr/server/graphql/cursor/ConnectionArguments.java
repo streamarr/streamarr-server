@@ -18,9 +18,9 @@ public final class ConnectionArguments {
   public static PaginationOptions paginationOptions(
       PaginationService paginationService, DataFetchingEnvironment dfe, int defaultPageSize) {
     Integer first = dfe.getArgument("first");
-    String after = dfe.getArgument("after");
+    var after = cursorArgument(dfe, "after");
     Integer last = dfe.getArgument("last");
-    String before = dfe.getArgument("before");
+    var before = cursorArgument(dfe, "before");
     if (first == null && last == null && before != null) {
       return paginationService.getPaginationOptions(0, after, defaultPageSize, before);
     }
@@ -41,5 +41,15 @@ public final class ConnectionArguments {
     }
 
     return options;
+  }
+
+  // The pagination service treats a blank cursor as none, which would restart the list.
+  private static String cursorArgument(DataFetchingEnvironment dfe, String name) {
+    String cursor = dfe.getArgument(name);
+    if (cursor != null && cursor.isBlank()) {
+      throw new InvalidCursorException("Cursor is blank.");
+    }
+
+    return cursor;
   }
 }
