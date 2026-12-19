@@ -6,9 +6,12 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServi
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -40,5 +43,23 @@ class PlaybackSessionEventBridgeTest {
                     "playbackSessionChanged")
                 .count())
         .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse to publish or listen for finished extractions when a part of the request is"
+          + " missing")
+  void shouldRefuseToPublishOrListenForFinishedExtractionsWhenAPartOfTheRequestIsMissing() {
+    var bridge =
+        unconnectedBridgeBuilder(
+                playbackServiceBuilder(streams).build(), new FakeMediaFileRepository())
+            .build();
+
+    assertThatThrownBy(() -> bridge.publishFinishedSubtitleExtraction(null))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> bridge.listenForFinishedSubtitleExtractions(null, _ -> {}))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> bridge.listenForFinishedSubtitleExtractions(UUID.randomUUID(), null))
+        .isInstanceOf(NullPointerException.class);
   }
 }

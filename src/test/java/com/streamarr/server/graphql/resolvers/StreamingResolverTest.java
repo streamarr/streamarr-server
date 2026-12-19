@@ -27,7 +27,6 @@ import static com.streamarr.server.support.TokenTestSupport.tokenProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.awaitility.Awaitility.await;
 
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
@@ -166,7 +165,10 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -1379,6 +1381,32 @@ class StreamingResolverTest {
     assertThat(operation.isOpen()).isTrue();
   }
 
+  @Test
+  @DisplayName(
+      "Should deliver nothing when the stream session that was told is replaced while its notice"
+          + " awaits delivery")
+  void shouldDeliverNothingWhenTheToldStreamSessionIsReplacedWhileItsNoticeAwaitsDelivery() {
+    STUB_SERVICE.setNextResult(buildDirectPlaySessionOfTwoAudioTracks());
+    var created = startPlaybackReadingChoices(VideoQuality.ORIGINAL);
+    var playbackId = UUID.fromString(created.read(CREATED_PLAYBACK + ".id", String.class));
+    var told = currentStreamSessionIdOf(playbackId.toString());
+    var operation = subscribeToTheFinishedExtractionOf(playbackId);
+    deliveriesHeld = true;
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, UUID.fromString(told)));
+    STUB_SERVICE.setNextResult(
+        buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264")));
+    switchAudioTrack(playbackId.toString(), told, TO_THE_SECOND_TRACK);
+
+    deliverHeld();
+
+    assertThat(operation.delivered).isEmpty();
+    var current = UUID.fromString(currentStreamSessionIdOf(playbackId.toString()));
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, current));
+    assertThat(operation.delivered)
+        .extracting(delivery -> delivery.getData().id())
+        .containsExactly(playbackId.toString());
+  }
+
   // Without NATS, only an operation whose caller held the playback session when it opened follows
   // it.
   @Test
@@ -1814,9 +1842,7 @@ class StreamingResolverTest {
     subscriptions.add(
         Flux.from(deliveries)
             .subscribe(
-                operation.delivered::add,
-                operation.errors::add,
-                () -> operation.completed.set(true)));
+                operation::deliver, operation.errors::add, () -> operation.completed.set(true)));
     return operation;
   }
 
@@ -1844,14 +1870,37 @@ class StreamingResolverTest {
 
   /** What one subscription operation received. The broadcasting thread starts each delivery. */
   private static final class Operation<T> {
+    private static final Duration DELIVERY_BOUND = Duration.ofSeconds(10);
+
     private final List<T> delivered = new CopyOnWriteArrayList<>();
+    private final BlockingQueue<T> unawaited = new LinkedBlockingQueue<>();
     private final List<Throwable> errors = new CopyOnWriteArrayList<>();
     private final AtomicBoolean completed = new AtomicBoolean();
+    private int awaited;
+
+    private void deliver(T delivery) {
+      delivered.add(delivery);
+      unawaited.add(delivery);
+    }
 
     // GraphQL resolves a delivery's selected fields on its own threads.
     private List<T> awaitDelivered(int count) {
-      await().until(() -> delivered.size() >= count);
+      for (; awaited < count; awaited++) {
+        assertThat(nextDelivery())
+            .as("delivery %d within %s", awaited + 1, DELIVERY_BOUND)
+            .isNotNull();
+      }
+
       return delivered;
+    }
+
+    private T nextDelivery() {
+      try {
+        return unawaited.poll(DELIVERY_BOUND.toMillis(), TimeUnit.MILLISECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new AssertionError("Interrupted while awaiting a delivery", e);
+      }
     }
 
     private boolean isOpen() {

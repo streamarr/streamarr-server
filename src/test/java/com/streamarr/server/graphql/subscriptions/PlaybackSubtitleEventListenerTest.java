@@ -11,12 +11,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.PlaybackSessionChange;
 import com.streamarr.server.services.streaming.PlaybackSessionDetails;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
+import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -42,8 +45,9 @@ class PlaybackSubtitleEventListenerTest {
 
   @Test
   @DisplayName(
-      "Should pass the finished extraction only to its owner's operations of its playback session")
-  void shouldPassTheFinishedExtractionOnlyToItsOwnersOperationsOfItsPlaybackSession() {
+      "Should pass the finished extraction only to its owner's operations when several callers"
+          + " follow playback sessions")
+  void shouldPassTheFinishedExtractionOnlyToItsOwnersOperationsWhenSeveralCallersFollow() {
     var start = startPlaybackBuilder().build();
     var owner = start.identity().playbackAuthority();
     var finished = finishedExtractionOf(start);
@@ -85,6 +89,25 @@ class PlaybackSubtitleEventListenerTest {
 
   @Test
   @DisplayName(
+      "Should pass nothing to the owner's operations when the stream session that was told failed"
+          + " before the notice was handled")
+  void shouldPassNothingWhenTheStreamSessionThatWasToldFailedBeforeTheNoticeWasHandled() {
+    var start = startPlaybackBuilder().build();
+    var finished = finishedExtractionOf(start);
+    var received = subscribe(finished.playbackSessionId(), start.identity().playbackAuthority());
+    playbackSessions.onTerminalTranscodeFailure(invalidSpecificationOf(finished.streamSessionId()));
+    assertThat(playbackSessions.held(finished.playbackSessionId()))
+        .get()
+        .extracting(held -> held.snapshot().currentFormatAttempt())
+        .isInstanceOf(PlaybackFormatAttempt.Failed.class);
+
+    listener.onPlaybackSubtitleExtractionFinished(finished);
+
+    assertThat(received).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
       "Should pass a finished extraction that another server instance published only to its"
           + " owner's operations when several callers follow its playback session")
   void shouldPassAPublishedFinishedExtractionOnlyToItsOwnersOperationsWhenSeveralCallersFollow() {
@@ -101,6 +124,23 @@ class PlaybackSubtitleEventListenerTest {
         .containsExactly(new FinishedSubtitleExtractions.Notice.Published(published));
     assertThat(anotherSignIn).isEmpty();
     assertThat(otherPlaybackSession).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should refuse a registration or a finished extraction when a part of it is missing")
+  void shouldRefuseARegistrationOrAFinishedExtractionWhenAPartOfItIsMissing() {
+    var owner = startPlaybackBuilder().build().identity().playbackAuthority();
+
+    assertThatThrownBy(() -> extractions.owned(null, owner))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> extractions.owned(UUID.randomUUID(), null))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> extractions.finishedHere(null))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> extractions.published(null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() ->
+            new FinishedSubtitleExtractions.Notice.FinishedHere(UUID.randomUUID()).playedBy(null))
+        .isInstanceOf(NullPointerException.class);
   }
 
   // The notice that the announcer publishes for the current stream session of the playback session.
@@ -122,6 +162,15 @@ class PlaybackSubtitleEventListenerTest {
                         hlsStreamSessionDetailsBuilder(owner.profileId()).build()))
                 .build())
         .replacementSubtitleTracks(List.of())
+        .build();
+  }
+
+  private static TerminalTranscodeFailureEvent invalidSpecificationOf(UUID streamSessionId) {
+    return TerminalTranscodeFailureEvent.builder()
+        .streamSessionId(streamSessionId)
+        .jobAttemptId(UUID.randomUUID())
+        .variantLabel("default")
+        .failure(TranscodeFailure.INVALID_SPECIFICATION)
         .build();
   }
 
