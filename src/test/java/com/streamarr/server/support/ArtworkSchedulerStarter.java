@@ -28,7 +28,8 @@ public record ArtworkSchedulerStarter(
     ArtworkStepsRunner stepsRunner,
     ArtworkRequestRepository requests,
     Environment environment,
-    Clock clock) {
+    Clock clock,
+    Duration pollingInterval) {
 
   public static final String PRIMARY_TABLE = "primary_artwork_scheduled_tasks";
   public static final String BACKGROUND_TABLE = "background_artwork_scheduled_tasks";
@@ -42,6 +43,9 @@ public record ArtworkSchedulerStarter(
         .requests(context.getBean(ArtworkRequestRepository.class))
         .environment(context.getEnvironment())
         .clock(Clock.systemUTC())
+        .pollingInterval(
+            UnstartedSchedulerConfiguration.schedulerProperties(context.getEnvironment())
+                .getPollingInterval())
         .build();
   }
 
@@ -49,6 +53,7 @@ public record ArtworkSchedulerStarter(
   public ArtworkScheduler start(ArtworkPriority priority, SchedulerListener listener) {
     var properties = UnstartedSchedulerConfiguration.schedulerProperties(environment);
     properties.setShutdownMaxWait(Duration.ofMillis(200));
+    properties.setPollingInterval(pollingInterval);
     var scheduler =
         ArtworkScheduler.builder()
             .schedulerProperties(properties)

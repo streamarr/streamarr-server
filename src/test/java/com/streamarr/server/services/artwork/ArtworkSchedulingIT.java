@@ -86,6 +86,7 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
 
   private static final Duration BOUND = Duration.ofSeconds(20);
   private static final Duration FIRST_RETRY_DELAY = Duration.ofSeconds(5);
+  private static final Duration LONGER_THAN_THE_FIRST_RETRY_DELAY = Duration.ofSeconds(6);
   private static final String PRIMARY_TABLE = ArtworkSchedulerStarter.PRIMARY_TABLE;
   private static final String BACKGROUND_TABLE = ArtworkSchedulerStarter.BACKGROUND_TABLE;
   private static final String PROBE_TABLE = "scheduled_tasks";
@@ -215,7 +216,7 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
       "Should store a temporary failure and save the image later when the host answers too many requests")
   void shouldStoreATemporaryFailureAndSaveTheImageLaterWhenTheHostAnswersTooManyRequests()
       throws Exception {
-    stubTooManyRequestsThenImage("/poster.jpg", 6);
+    stubTooManyRequestsThenImage("/poster.jpg", 6, Duration.ZERO);
     stubImage("/backdrop.jpg");
     var failed = new CompletableFuture<ExecutionComplete>();
     var saved = new CompletableFuture<ExecutionComplete>();
@@ -256,6 +257,40 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
             imageRepository.findByEntityIdAndEntityTypeAndImageType(
                 movieId, ImageEntityType.MOVIE, ImageType.POSTER))
         .isNotEmpty();
+  }
+
+  // Polls an hour apart leave the retry to the timer that its reschedule sets.
+  @Test
+  @DisplayName(
+      "Should save the image at the host's Retry-After without another poll when the host answers"
+          + " too many requests")
+  void shouldSaveTheImageAtTheHostsRetryAfterWithoutAnotherPollWhenTheHostAnswersTooManyRequests()
+      throws Exception {
+    stubTooManyRequestsThenImage("/poster.jpg", 6, LONGER_THAN_THE_FIRST_RETRY_DELAY);
+    var failed = new CompletableFuture<ExecutionComplete>();
+    var saved = new CompletableFuture<ExecutionComplete>();
+    startPrimaryScheduler(
+        primaryScheduler().pollingInterval(Duration.ofHours(1)).build(),
+        new AbstractSchedulerListener() {
+          @Override
+          public void onExecutionComplete(ExecutionComplete completed) {
+            if (!failed.isDone()) {
+              failed.complete(completed);
+              return;
+            }
+
+            saved.complete(completed);
+          }
+        });
+    requestMovieArtwork(ImageRefreshMode.PRESERVE, POSTER);
+
+    failed.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+
+    assertThat(retryDelay()).isEqualTo(LONGER_THAN_THE_FIRST_RETRY_DELAY);
+
+    saved.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+
+    assertThat(posterResult().outcome()).isEqualTo(new ItemOutcome.Succeeded());
   }
 
   @Test
@@ -627,16 +662,21 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
                 .withBody(createTestImage(600, 900)));
   }
 
-  // The HTTP client retries a 429 five times, so the first attempt ends with the sixth answer.
-  private void stubTooManyRequestsThenImage(String path, int tooManyRequests) {
+  // The HTTP client retries a 429 five times, so the first attempt ends with the sixth answer. Only
+  // that answer asks the artwork steps to wait: the client waits for the others' Retry-After.
+  private void stubTooManyRequestsThenImage(String path, int tooManyRequests, Duration lastWait) {
     var state = STARTED;
     for (var answer = 1; answer <= tooManyRequests; answer++) {
       var next = "answer-" + answer;
+      var wait = answer == tooManyRequests ? lastWait : Duration.ZERO;
       wireMock.stubFor(
           get(urlPathEqualTo(path))
               .inScenario("rate limited " + path)
               .whenScenarioStateIs(state)
-              .willReturn(aResponse().withStatus(429).withHeader("Retry-After", "0"))
+              .willReturn(
+                  aResponse()
+                      .withStatus(429)
+                      .withHeader("Retry-After", String.valueOf(wait.toSeconds())))
               .willSetStateTo(next));
       state = next;
     }
