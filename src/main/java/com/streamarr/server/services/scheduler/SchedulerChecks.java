@@ -101,6 +101,11 @@ public class SchedulerChecks {
     afterCommit(() -> stored(scheduler, executionTime));
   }
 
+  /** Checks the scheduler once the caller's transaction commits, and wakes no other instance. */
+  public void checkAfterCommit(@NonNull ServerScheduler scheduler) {
+    afterCommit(() -> checked.get(scheduler).checks.request(Cause.LOCAL));
+  }
+
   /**
    * Wakes the other server instances for an execution that a shutdown released, unless a wake-up
    * for the scheduler went out within the last second. It sets no timer: the peers poll for it.
