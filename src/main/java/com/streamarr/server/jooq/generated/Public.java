@@ -29,8 +29,10 @@ import com.streamarr.server.jooq.generated.tables.LibraryOperation;
 import com.streamarr.server.jooq.generated.tables.MediaFile;
 import com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk;
 import com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunkStream;
+import com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanTaskRequest;
 import com.streamarr.server.jooq.generated.tables.MediaFileChapter;
 import com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo;
+import com.streamarr.server.jooq.generated.tables.MediaFileKeyframePacketScanTaskRequest;
 import com.streamarr.server.jooq.generated.tables.MediaFileKeyframePositions;
 import com.streamarr.server.jooq.generated.tables.MediaFileLearnedStreamEnd;
 import com.streamarr.server.jooq.generated.tables.MediaFileMeasuredStream;
@@ -66,6 +68,7 @@ import com.streamarr.server.jooq.generated.tables.SkippedFile;
 import com.streamarr.server.jooq.generated.tables.SubtitleExtraction;
 import com.streamarr.server.jooq.generated.tables.SubtitleExtractionFont;
 import com.streamarr.server.jooq.generated.tables.SubtitleExtractionLostLines;
+import com.streamarr.server.jooq.generated.tables.SubtitleExtractionTaskRequest;
 import com.streamarr.server.jooq.generated.tables.SubtitleExtractionTrack;
 import com.streamarr.server.jooq.generated.tables.UserAccount;
 import com.streamarr.server.jooq.generated.tables.WatchHistory;
@@ -141,8 +144,10 @@ public class Public extends SchemaImpl {
             MediaFile.MEDIA_FILE,
             MediaFileBitrateScanChunk.MEDIA_FILE_BITRATE_SCAN_CHUNK,
             MediaFileBitrateScanChunkStream.MEDIA_FILE_BITRATE_SCAN_CHUNK_STREAM,
+            MediaFileBitrateScanTaskRequest.MEDIA_FILE_BITRATE_SCAN_TASK_REQUEST,
             MediaFileChapter.MEDIA_FILE_CHAPTER,
             MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO,
+            MediaFileKeyframePacketScanTaskRequest.MEDIA_FILE_KEYFRAME_PACKET_SCAN_TASK_REQUEST,
             MediaFileKeyframePositions.MEDIA_FILE_KEYFRAME_POSITIONS,
             MediaFileLearnedStreamEnd.MEDIA_FILE_LEARNED_STREAM_END,
             MediaFileMeasuredStream.MEDIA_FILE_MEASURED_STREAM,
@@ -178,6 +183,7 @@ public class Public extends SchemaImpl {
             SubtitleExtraction.SUBTITLE_EXTRACTION,
             SubtitleExtractionFont.SUBTITLE_EXTRACTION_FONT,
             SubtitleExtractionLostLines.SUBTITLE_EXTRACTION_LOST_LINES,
+            SubtitleExtractionTaskRequest.SUBTITLE_EXTRACTION_TASK_REQUEST,
             SubtitleExtractionTrack.SUBTITLE_EXTRACTION_TRACK,
             UserAccount.USER_ACCOUNT,
             WatchHistory.WATCH_HISTORY

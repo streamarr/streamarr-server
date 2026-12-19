@@ -12,12 +12,15 @@ import com.streamarr.server.jooq.generated.enums.MediaFileStatus;
 import com.streamarr.server.jooq.generated.tables.BaseCollectable.BaseCollectablePath;
 import com.streamarr.server.jooq.generated.tables.Library.LibraryPath;
 import com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk.MediaFileBitrateScanChunkPath;
+import com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanTaskRequest.MediaFileBitrateScanTaskRequestPath;
 import com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MediaFileContainerInfoPath;
+import com.streamarr.server.jooq.generated.tables.MediaFileKeyframePacketScanTaskRequest.MediaFileKeyframePacketScanTaskRequestPath;
 import com.streamarr.server.jooq.generated.tables.MediaFileLearnedStreamEnd.MediaFileLearnedStreamEndPath;
 import com.streamarr.server.jooq.generated.tables.MediaFileProbeTaskRequest.MediaFileProbeTaskRequestPath;
 import com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MediaFileStreamMeasurementPath;
 import com.streamarr.server.jooq.generated.tables.SessionProgress.SessionProgressPath;
 import com.streamarr.server.jooq.generated.tables.SubtitleExtraction.SubtitleExtractionPath;
+import com.streamarr.server.jooq.generated.tables.SubtitleExtractionTaskRequest.SubtitleExtractionTaskRequestPath;
 import com.streamarr.server.jooq.generated.tables.records.MediaFileRecord;
 
 import java.time.OffsetDateTime;
@@ -266,6 +269,19 @@ public class MediaFile extends TableImpl<MediaFileRecord> {
         return _mediaFileBitrateScanChunk;
     }
 
+    private transient MediaFileBitrateScanTaskRequestPath _mediaFileBitrateScanTaskRequest;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.media_file_bitrate_scan_task_request</code> table
+     */
+    public MediaFileBitrateScanTaskRequestPath mediaFileBitrateScanTaskRequest() {
+        if (_mediaFileBitrateScanTaskRequest == null)
+            _mediaFileBitrateScanTaskRequest = new MediaFileBitrateScanTaskRequestPath(this, null, Keys.MEDIA_FILE_BITRATE_SCAN_TASK_REQUEST__MEDIA_FILE_BITRATE_SCAN_TASK_REQUEST_MEDIA_FILE_ID_FKEY.getInverseKey());
+
+        return _mediaFileBitrateScanTaskRequest;
+    }
+
     private transient MediaFileContainerInfoPath _mediaFileContainerInfo;
 
     /**
@@ -277,6 +293,19 @@ public class MediaFile extends TableImpl<MediaFileRecord> {
             _mediaFileContainerInfo = new MediaFileContainerInfoPath(this, null, Keys.MEDIA_FILE_CONTAINER_INFO__MEDIA_FILE_CONTAINER_INFO_MEDIA_FILE_ID_FKEY.getInverseKey());
 
         return _mediaFileContainerInfo;
+    }
+
+    private transient MediaFileKeyframePacketScanTaskRequestPath _mediaFileKeyframePacketScanTaskRequest;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.media_file_keyframe_packet_scan_task_request</code> table
+     */
+    public MediaFileKeyframePacketScanTaskRequestPath mediaFileKeyframePacketScanTaskRequest() {
+        if (_mediaFileKeyframePacketScanTaskRequest == null)
+            _mediaFileKeyframePacketScanTaskRequest = new MediaFileKeyframePacketScanTaskRequestPath(this, null, Keys.MEDIA_FILE_KEYFRAME_PACKET_SCAN_TASK_REQUEST__MEDIA_FILE_KEYFRAME_PACKET_SCAN_TASK_REQUEST_MEDIA_FILE_ID_FKEY.getInverseKey());
+
+        return _mediaFileKeyframePacketScanTaskRequest;
     }
 
     private transient MediaFileLearnedStreamEndPath _mediaFileLearnedStreamEnd;
@@ -329,6 +358,19 @@ public class MediaFile extends TableImpl<MediaFileRecord> {
             _subtitleExtraction = new SubtitleExtractionPath(this, null, Keys.SUBTITLE_EXTRACTION__SUBTITLE_EXTRACTION_MEDIA_FILE_ID_FKEY.getInverseKey());
 
         return _subtitleExtraction;
+    }
+
+    private transient SubtitleExtractionTaskRequestPath _subtitleExtractionTaskRequest;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.subtitle_extraction_task_request</code> table
+     */
+    public SubtitleExtractionTaskRequestPath subtitleExtractionTaskRequest() {
+        if (_subtitleExtractionTaskRequest == null)
+            _subtitleExtractionTaskRequest = new SubtitleExtractionTaskRequestPath(this, null, Keys.SUBTITLE_EXTRACTION_TASK_REQUEST__SUBTITLE_EXTRACTION_TASK_REQUEST_MEDIA_FILE_ID_FKEY.getInverseKey());
+
+        return _subtitleExtractionTaskRequest;
     }
 
     @Override
