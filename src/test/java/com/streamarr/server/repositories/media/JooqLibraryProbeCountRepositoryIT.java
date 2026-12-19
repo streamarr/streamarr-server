@@ -9,19 +9,23 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.ChosenVideoStream;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.task.LibraryProbeCounts;
 import com.streamarr.server.domain.task.ProbeAttemptFailure;
 import com.streamarr.server.domain.task.ProbeInputs;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,8 +43,23 @@ class JooqLibraryProbeCountRepositoryIT extends AbstractIntegrationTest {
   private static final SourceFileSnapshot CHANGED_SNAPSHOT =
       new SourceFileSnapshot(5678, Instant.parse("2026-12-02T12:00:00Z"));
   private static final ProbeOutcome SUCCESS =
-      new ProbeOutcome.Success(
-          ProbeContainer.builder().build(), List.of(), new KeyframeKnowledge.NotReported());
+      ProbeOutcome.Success.builder()
+          .container(ProbeContainer.builder().build())
+          .streams(
+              List.of(
+                  StreamInfo.builder()
+                      .index(0)
+                      .codecType("video")
+                      .codec(Optional.of("h264"))
+                      .build()))
+          .keyframes(new KeyframeKnowledge.NotReported())
+          .chosenVideoStream(
+              Optional.of(
+                  new ChosenVideoStream(
+                      0,
+                      VideoPlaybackFactsFixture.declaredRateRule(
+                          VideoPlaybackFactsFixture.FILM_RATE))))
+          .build();
 
   @Autowired private LibraryProbeCountRepository probeCounts;
   @Autowired private LibraryRepository libraries;
