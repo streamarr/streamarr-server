@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.12](https://github.com/streamarr/streamarr-server/compare/v0.0.11...v0.0.12) (2026-12-19)
+
+
+### Changes
+
+* run worker v0.1.0 in CI, the Helm chart and the nightly suites ([#1270](https://github.com/streamarr/streamarr-server/issues/1270)) ([125fa20](https://github.com/streamarr/streamarr-server/commit/125fa2049811fb0011d9b274fb4c47b7d49f6b39))
+
+
+### Refactoring
+
+* reformat Java sources with google-java-format 2.0.0 ([#1220](https://github.com/streamarr/streamarr-server/issues/1220)) ([c41839c](https://github.com/streamarr/streamarr-server/commit/c41839cd4eb165a2152d9301bd207c9d55dbb24e))
+
 ## [0.0.11](https://github.com/streamarr/streamarr-server/compare/v0.0.10...v0.0.11) (2026-12-19)
 
 
