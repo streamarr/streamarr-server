@@ -189,6 +189,34 @@ final class StreamarrClient implements AutoCloseable {
         .orElseThrow();
   }
 
+  /** The media file of the movie with the title, polled often to find it early in a scan. */
+  String awaitMediaFile(String libraryId, String title) {
+    return await()
+        .atMost(SCAN_BOUND)
+        .pollInterval(Duration.ofMillis(200))
+        .until(() -> mediaFile(libraryId, title), Optional::isPresent)
+        .orElseThrow();
+  }
+
+  private Optional<String> mediaFile(String libraryId, String title) {
+    return graphql(
+            """
+            query ($id: ID!) {
+              library(id: $id) {
+                items(first: 10) { edges { node { ... on Movie { title files { id } } } } }
+              }
+            }
+            """,
+            Map.of("id", libraryId))
+        .at("/library/items/edges")
+        .valueStream()
+        .map(edge -> edge.path("node"))
+        .filter(movie -> movie.path("title").asString().equals(title))
+        .map(movie -> movie.at("/files/0/id").asString())
+        .filter(id -> !id.isEmpty())
+        .findFirst();
+  }
+
   private Optional<String> firstMediaFile(String libraryId) {
     var file =
         graphql(

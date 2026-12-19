@@ -36,6 +36,7 @@ class NightlyComposeTest {
   private static final Path FIXTURE = Path.of("src/test/resources/BigBuckBunny_320x180_10s.mp4");
   private static final String MOVIE = "movies/Big Buck Bunny (2008).mp4";
   private static final String ADDED_MOVIE = "movies/Sintel (2010).mp4";
+  private static final String SCANNED_MOVIE = "movies/Elephants Dream (2006).mp4";
   // The fixture plays 24 times in the movie. Hold-back keeps the encode about 60 s ahead of a
   // stalled player, so the movie outlasts every outage and the encode never finishes during one.
   private static final String FIXTURE_REPEATS = "23";
@@ -222,9 +223,11 @@ class NightlyComposeTest {
 
   @Test
   @DisplayName(
-      "Should keep playback, end subscriptions with SUBSCRIPTION_OVERFLOW and then deliver library"
-          + " events when NATS stops for about 60 seconds")
-  void shouldKeepPlaybackAndEndSubscriptionsWithSubscriptionOverflowWhenNatsStopsForAMinute() {
+      "Should keep playback, finish a scan, play a file the scan adds, end subscriptions with"
+          + " SUBSCRIPTION_OVERFLOW and then deliver library events when NATS stops for about 60"
+          + " seconds")
+  void shouldKeepPlaybackAndEndSubscriptionsWithSubscriptionOverflowWhenNatsStopsForAMinute()
+      throws IOException {
     var player = startPlayback();
     player.initializationSegment();
     assertThat(player.nextSegment()).isInstanceOf(StreamResponse.Delivered.class);
@@ -250,6 +253,7 @@ class NightlyComposeTest {
         assertThat(endedOperations(socket))
             .as("subscriptions that ended before NATS returned")
             .isEmpty();
+        scanAndPlayTheFileTheScanAdds();
       } finally {
         compose.start(NATS);
       }
@@ -300,9 +304,32 @@ class NightlyComposeTest {
   }
 
   private Player startPlayback() {
-    var playback = client.startPlayback(mediaFileId);
+    return startPlayback(mediaFileId);
+  }
+
+  private Player startPlayback(String playedFileId) {
+    var playback = client.startPlayback(playedFileId);
     playbackSessionIds.add(playback.id());
     return Player.start(client, playback.streamUrl());
+  }
+
+  // NATS carries no wake-up, so the scan and the new file's probe run on this server's own checks.
+  // Playback asks for the file as soon as the scan stores it, while its probe may still be pending.
+  private void scanAndPlayTheFileTheScanAdds() throws IOException {
+    destroyThePlaybackSessions();
+    Files.copy(FIXTURE, MEDIA.resolve(SCANNED_MOVIE));
+
+    client.startLibraryScan(moviesLibraryId);
+    var player = startPlayback(client.awaitMediaFile(moviesLibraryId, "Elephants Dream"));
+
+    player.initializationSegment();
+    assertThat(player.nextSegment())
+        .as("segment of the file that the scan added while NATS is stopped")
+        .isInstanceOf(StreamResponse.Delivered.class);
+    await()
+        .atMost(DEPLOYMENT_BOUND)
+        .pollInterval(Duration.ofSeconds(1))
+        .until(() -> client.libraryScan(moviesLibraryId), scan -> scan.status().equals("HEALTHY"));
   }
 
   private static void awaitPlayableDeployment() {
