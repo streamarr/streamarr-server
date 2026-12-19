@@ -3,6 +3,7 @@ package com.streamarr.server.services.library;
 import static com.streamarr.server.fakes.TestImages.createTestImage;
 import static com.streamarr.server.fixtures.AdmissionEndFixture.neverReached;
 import static com.streamarr.server.fixtures.ImageFixture.imageBuilder;
+import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -56,14 +57,11 @@ import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.CreditServiceFixture;
 import com.streamarr.server.fixtures.LibraryOperationFixture;
 import com.streamarr.server.fixtures.MetadataFixture;
-import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.LibraryMoviesList;
 import com.streamarr.server.services.LibrarySeriesList;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.SeriesService;
-import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.concurrency.AdaptiveAdmissions;
-import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
 import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.metadata.RemoteSearchResult;
@@ -145,14 +143,7 @@ class LibraryRefreshServiceTest {
             .build();
     var fileSystem = Jimfs.newFileSystem(Configuration.unix());
     var imageService =
-        new ImageService(
-            imageRepository,
-            new ImageVariantService(),
-            new ImageProperties("/data/images"),
-            fileSystem,
-            new FakeItemResultRepository(),
-            _ -> {},
-            new SimpleMeterRegistry());
+        imageServiceBuilder().imageRepository(imageRepository).fileSystem(fileSystem).build();
 
     var seriesService =
         new SeriesService(

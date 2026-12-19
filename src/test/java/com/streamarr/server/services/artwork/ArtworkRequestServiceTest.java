@@ -6,6 +6,7 @@ import static com.streamarr.server.fakes.TestImages.createPngImageWithTransparen
 import static com.streamarr.server.fakes.TestImages.createSixteenBitGrayscalePngImage;
 import static com.streamarr.server.fakes.TestImages.createTestImage;
 import static com.streamarr.server.fixtures.ImageFixture.imageBuilder;
+import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -36,9 +37,7 @@ import com.streamarr.server.fakes.GatedImageDownloader;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.TestImages;
 import com.streamarr.server.fixtures.ArtworkFixture;
-import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
-import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -1100,14 +1099,11 @@ class ArtworkRequestServiceTest {
           new ArtworkRequestService(
               artwork.requests(),
               scheduled::add,
-              new ImageService(
-                  imageRepository,
-                  new ImageVariantService(),
-                  new ImageProperties("/data/images"),
-                  artwork.fileSystem(),
-                  itemResults,
-                  _ -> {},
-                  new SimpleMeterRegistry()),
+              imageServiceBuilder()
+                  .imageRepository(imageRepository)
+                  .fileSystem(artwork.fileSystem())
+                  .itemResults(itemResults)
+                  .build(),
               clock);
       var movie = movieArtwork(UUID.randomUUID(), POSTER);
       var operationRun =

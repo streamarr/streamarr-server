@@ -26,6 +26,7 @@ import static com.streamarr.server.fakes.TestImages.createTransparentPngImage;
 import static com.streamarr.server.fakes.TestImages.formatNameOf;
 import static com.streamarr.server.fixtures.ArtworkStepsAttemptFixture.attemptFor;
 import static com.streamarr.server.fixtures.ImageFixture.imageBuilder;
+import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -40,7 +41,6 @@ import com.streamarr.server.domain.media.ImageType;
 import com.streamarr.server.exceptions.ImageProcessingException;
 import com.streamarr.server.exceptions.ImageStorageException;
 import com.streamarr.server.fakes.FakeImageRepository;
-import com.streamarr.server.fakes.FakeItemResultRepository;
 import com.streamarr.server.fixtures.AmbientArtworkFixture;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
@@ -89,14 +89,14 @@ class ImageServiceTest {
     listeners = _ -> {};
     meterRegistry = new SimpleMeterRegistry();
     imageService =
-        new ImageService(
-            imageRepository,
-            imageVariantService,
-            imageProperties,
-            fileSystem,
-            new FakeItemResultRepository(),
-            event -> listeners.accept(event),
-            meterRegistry);
+        imageServiceBuilder()
+            .imageRepository(imageRepository)
+            .imageVariantService(imageVariantService)
+            .imageProperties(imageProperties)
+            .fileSystem(fileSystem)
+            .events(event -> listeners.accept(event))
+            .meterRegistry(meterRegistry)
+            .build();
   }
 
   @Test

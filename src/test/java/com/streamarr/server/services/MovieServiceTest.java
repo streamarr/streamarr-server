@@ -1,6 +1,7 @@
 package com.streamarr.server.services;
 
 import static com.streamarr.server.fakes.TestImages.createTestImage;
+import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsFrom;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,22 +30,17 @@ import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.PaginationDirection;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.fakes.FakeImageRepository;
-import com.streamarr.server.fakes.FakeItemResultRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
 import com.streamarr.server.fakes.FakeTmdbHttpService;
 import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.CreditServiceFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.MetadataFixture;
-import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.artwork.ArtworkRun;
 import com.streamarr.server.services.artwork.ArtworkRunSummary;
 import com.streamarr.server.services.artwork.FinishedImageCounts;
-import com.streamarr.server.services.artwork.ImageService;
-import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.MetadataResult;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -86,14 +82,7 @@ class MovieServiceTest {
             "scan", ImageRefreshMode.PRESERVE, UUID.randomUUID());
     var fileSystem = Jimfs.newFileSystem(Configuration.unix());
     var imageService =
-        new ImageService(
-            imageRepository,
-            new ImageVariantService(),
-            new ImageProperties("/data/images"),
-            fileSystem,
-            new FakeItemResultRepository(),
-            _ -> {},
-            new SimpleMeterRegistry());
+        imageServiceBuilder().imageRepository(imageRepository).fileSystem(fileSystem).build();
     movieService =
         new MovieService(
             movieRepository,

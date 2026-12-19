@@ -8,7 +8,6 @@ import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeItemResultRepository;
 import com.streamarr.server.fakes.FakeTmdbHttpService;
 import com.streamarr.server.properties.ArtworkRunProperties;
-import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.ArtworkAttemptEnds;
 import com.streamarr.server.services.artwork.ArtworkProgressReporter;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
@@ -16,11 +15,9 @@ import com.streamarr.server.services.artwork.ArtworkRun;
 import com.streamarr.server.services.artwork.ArtworkRunSummary;
 import com.streamarr.server.services.artwork.ArtworkRunWaiter;
 import com.streamarr.server.services.artwork.ArtworkStepsRunner;
-import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.concurrency.CpuPermits;
 import com.streamarr.server.services.concurrency.Sleeper;
-import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.FileSystem;
@@ -88,14 +85,12 @@ public record ArtworkFixture(
     var requests = new FakeArtworkRequestRepository(results);
     images.checkArtworkGenerationsWith(requests::isPendingGeneration);
     var imageService =
-        new ImageService(
-            images,
-            new ImageVariantService(),
-            new ImageProperties("/data/images"),
-            imageFileSystem,
-            results,
-            publisher,
-            new SimpleMeterRegistry());
+        ImageServiceFixture.imageServiceBuilder()
+            .imageRepository(images)
+            .fileSystem(imageFileSystem)
+            .itemResults(results)
+            .events(publisher)
+            .build();
     var stepsRunner =
         ArtworkStepsRunner.builder()
             .requests(requests)
