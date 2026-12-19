@@ -56,6 +56,7 @@ CAPABILITIES = {
 }
 
 SCHEDULER_CHECKS = "Scheduler checks"
+SCHEDULER_CLAIMS = "Scheduler claims"
 HEARTBEATS = "Heartbeats"
 MISSED_HEARTBEATS = "Checks for missed heartbeats"
 RESULT_CHECKS = "Result checks in waits"
@@ -64,7 +65,7 @@ PROGRESS_REPORTS = "Progress reports"
 TRANSACTION_CONTROL = "Transaction control"
 SCHEDULER_OTHER = "Other statements on scheduler tables"
 OTHER = "Other"
-SOURCES = [SCHEDULER_CHECKS, HEARTBEATS, MISSED_HEARTBEATS, RESULT_CHECKS, SHARED_READS,
+SOURCES = [SCHEDULER_CHECKS, SCHEDULER_CLAIMS, HEARTBEATS, MISSED_HEARTBEATS, RESULT_CHECKS, SHARED_READS,
            PROGRESS_REPORTS, TRANSACTION_CONTROL, SCHEDULER_OTHER, OTHER]
 SCHEDULER_TABLE = re.compile(r"\b(?:%s)\b" % "|".join(SCHEDULER_TABLES))
 
@@ -85,9 +86,10 @@ def source(query):
         if q.startswith("select count(*) from keyframe_scan_scheduled_tasks"):
             return PROGRESS_REPORTS
         # db-scheduler's lock-and-fetch: the select of due executions, then the claim of each.
-        if "for update skip locked" in q or "set picked = $1, picked_by = $2" in q \
-                or "where picked = $1 and execution_time <= $2" in q:
+        if "for update skip locked" in q or "where picked = $1 and execution_time <= $2" in q:
             return SCHEDULER_CHECKS
+        if "set picked = $1, picked_by = $2" in q:
+            return SCHEDULER_CLAIMS
         if re.search(r"set last_heartbeat = \$1 where", q):
             return HEARTBEATS
         if "where picked = $1 and last_heartbeat <= $2" in q:

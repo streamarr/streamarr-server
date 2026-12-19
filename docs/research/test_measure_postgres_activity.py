@@ -293,5 +293,47 @@ class ScanCheckTests(unittest.TestCase):
                     program["require_complete_scan"](self.database, self.LIBRARY, 2)
 
 
+def results(*scenarios):
+    return {"serverImage": "server", "workerImage": "worker", "scenarios": [
+        {"name": "Scan", "windowSeconds": 10.0, "details": {}, "loadBefore": {"loadAverage": []},
+         "loadAfter": {"loadAverage": [], "runningContainers": 0},
+         "statements": [{"queryid": index, "calls": calls, "total_exec_time": 1.0, "rows": 0,
+                         "query": query} for index, (query, calls) in enumerate(statements)]}
+        for statements in scenarios]}
+
+
+DUE_WORK = ("SELECT * FROM primary_artwork_scheduled_tasks WHERE picked = $1 AND execution_time <= $2"
+            " ORDER BY priority DESC, execution_time ASC FOR UPDATE SKIP LOCKED LIMIT $3")
+CLAIM = ("update primary_artwork_scheduled_tasks set picked = $1, picked_by = $2, last_heartbeat ="
+         " $3, version = version + $6 where task_name = $4 and task_instance = $5")
+
+
+class ReportTests(unittest.TestCase):
+    """Reports of results files"""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name).resolve()
+
+    def write(self, name, content):
+        file = self.folder / name
+        file.write_text(json.dumps(content))
+        return str(file)
+
+    def report(self, *arguments):
+        result = subprocess.run([sys.executable, str(SCRIPT), *arguments], capture_output=True,
+                                text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_should_count_claims_apart_from_due_work_checks_when_grouping_scheduler_statements(self):
+        output = self.report("--render", self.write("run.json", results([(DUE_WORK, 7),
+                                                                         (CLAIM, 3)])))
+
+        self.assertIn("| Scheduler checks | 1 | 7 | 0.70 |", output)
+        self.assertIn("| Scheduler claims | 1 | 3 | 0.30 |", output)
+
+
 if __name__ == "__main__":
     unittest.main()
