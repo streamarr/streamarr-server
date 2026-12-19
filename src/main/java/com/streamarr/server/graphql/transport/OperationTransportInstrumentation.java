@@ -9,13 +9,14 @@ import graphql.GraphQLError;
 import graphql.execution.AbortExecutionException;
 import graphql.execution.CoercedVariables;
 import graphql.execution.ExecutionContext;
-import graphql.execution.FieldCollector;
-import graphql.execution.FieldCollectorParameters;
 import graphql.execution.MergedField;
+import graphql.execution.MergedSelectionSet;
+import graphql.execution.instrumentation.ExecutionStrategyInstrumentationContext;
 import graphql.execution.instrumentation.InstrumentationContext;
 import graphql.execution.instrumentation.InstrumentationState;
 import graphql.execution.instrumentation.SimplePerformantInstrumentation;
 import graphql.execution.instrumentation.parameters.InstrumentationExecuteOperationParameters;
+import graphql.execution.instrumentation.parameters.InstrumentationExecutionStrategyParameters;
 import graphql.language.Argument;
 import graphql.language.Field;
 import graphql.language.ObjectValue;
@@ -48,10 +49,11 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
   public InstrumentationContext<ExecutionResult> beginExecuteOperation(
       InstrumentationExecuteOperationParameters parameters, InstrumentationState state) {
     var executionContext = parameters.getExecutionContext();
+    var operation = executionContext.getOperationDefinition().getOperation();
     // In-process execution, such as the DGS query executor, passes no transport handler.
     Optional<GraphQlTransport> transport =
         executionContext.getGraphQLContext().getOrEmpty(GraphQlTransport.class);
-    var refusal = transport.flatMap(carrier -> refusal(executionContext, carrier));
+    var refusal = transport.flatMap(carrier -> refusal(operation, carrier));
     if (refusal.isPresent()) {
       throw new AbortExecutionException(List.of(refusal.get()));
     }
@@ -59,9 +61,27 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
     return super.beginExecuteOperation(parameters, state);
   }
 
-  private Optional<GraphQLError> refusal(
-      ExecutionContext executionContext, GraphQlTransport transport) {
-    var operation = executionContext.getOperationDefinition().getOperation();
+  // Only the operation's root execution begins a strategy, with the root fields that graphql-java
+  // collected and before any of them runs. Over HTTP, only queries and mutations get this far.
+  @Override
+  public ExecutionStrategyInstrumentationContext beginExecutionStrategy(
+      InstrumentationExecutionStrategyParameters parameters, InstrumentationState state) {
+    var executionContext = parameters.getExecutionContext();
+    var rootFields = parameters.getExecutionStrategyParameters().getFields();
+    var refusal =
+        executionContext
+            .getGraphQLContext()
+            .<GraphQlTransport>getOrEmpty(GraphQlTransport.class)
+            .filter(GraphQlTransport.HTTP::equals)
+            .flatMap(_ -> psRefusal(executionContext, rootFields));
+    if (refusal.isPresent()) {
+      throw new AbortExecutionException(List.of(refusal.get()));
+    }
+
+    return super.beginExecutionStrategy(parameters, state);
+  }
+
+  private static Optional<GraphQLError> refusal(Operation operation, GraphQlTransport transport) {
     var isSubscription = operation == Operation.SUBSCRIPTION;
     if (transport == GraphQlTransport.HTTP && isSubscription) {
       return Optional.of(TransportRefusals.websocketRequired());
@@ -71,16 +91,13 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
       return Optional.of(TransportRefusals.httpRequired());
     }
 
-    if (isSubscription) {
-      return Optional.empty();
-    }
-
-    return psRefusal(executionContext);
+    return Optional.empty();
   }
 
   // The gateway routes by ps, so a playback operation whose ps names another playback session, or
   // none, may have reached a server instance that does not hold its playback session.
-  private Optional<GraphQLError> psRefusal(ExecutionContext executionContext) {
+  private Optional<GraphQLError> psRefusal(
+      ExecutionContext executionContext, MergedSelectionSet rootFields) {
     var ps =
         executionContext
             .getGraphQLContext()
@@ -88,7 +105,8 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
             .map(PlaybackSessionParameter::value);
     var variables = executionContext.getCoercedVariables();
     var misrouted =
-        rootFields(executionContext).stream()
+        rootFields.getSubFieldsList().stream()
+            .map(MergedField::getSingleField)
             .map(field -> playbackSessionNamedBy(field, variables))
             .flatMap(Optional::stream)
             .anyMatch(named -> !ps.equals(Optional.of(named.toString())));
@@ -97,27 +115,6 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
     }
 
     return Optional.empty();
-  }
-
-  // The root fields that execution runs, collected as graphql-java collects them: fragments
-  // spread, and @skip and @include applied. Their arguments stay for execution to coerce.
-  private static List<Field> rootFields(ExecutionContext executionContext) {
-    var schema = executionContext.getGraphQLSchema();
-    var operation = executionContext.getOperationDefinition();
-    var rootType =
-        operation.getOperation() == Operation.MUTATION
-            ? schema.getMutationType()
-            : schema.getQueryType();
-    var parameters =
-        FieldCollectorParameters.newParameters()
-            .schema(schema)
-            .objectType(rootType)
-            .fragments(executionContext.getFragmentsByName())
-            .variables(executionContext.getCoercedVariables().toMap())
-            .graphQLContext(executionContext.getGraphQLContext())
-            .build();
-    var collected = new FieldCollector().collectFields(parameters, operation.getSelectionSet());
-    return collected.getSubFieldsList().stream().map(MergedField::getSingleField).toList();
   }
 
   // Create refuses an ID in any spelling but the canonical one with InvalidIdError, before it
@@ -170,19 +167,26 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
     return switch (input) {
       case ObjectValue literal ->
           literal.getObjectFields().stream()
-              .filter(inputField -> inputField.getName().equals(PLAYBACK_SESSION_ID))
+              .filter(inputField -> PLAYBACK_SESSION_ID.equals(inputField.getName()))
               .findFirst()
               .flatMap(inputField -> idOf(inputField.getValue(), variables));
-      case VariableReference variable
-          when variables.get(variable.getName()) instanceof Map<?, ?> fields ->
-          stringOf(fields.get(PLAYBACK_SESSION_ID));
+      case VariableReference variable ->
+          valueOf(variable, variables)
+              .flatMap(OperationTransportInstrumentation::playbackSessionIdOfInput);
       default -> Optional.empty();
     };
   }
 
+  // A variable's value for an input object is a map of the input's fields.
+  private static Optional<String> playbackSessionIdOfInput(Object input) {
+    return input instanceof Map<?, ?> fields
+        ? stringOf(fields.get(PLAYBACK_SESSION_ID))
+        : Optional.empty();
+  }
+
   private static Optional<Value<?>> argument(Field field, String name) {
     return field.getArguments().stream()
-        .filter(argument -> argument.getName().equals(name))
+        .filter(argument -> name.equals(argument.getName()))
         .<Value<?>>map(Argument::getValue)
         .findFirst();
   }
@@ -190,9 +194,15 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
   private static Optional<String> idOf(Value<?> value, CoercedVariables variables) {
     return switch (value) {
       case StringValue literal -> Optional.of(literal.getValue());
-      case VariableReference variable -> stringOf(variables.get(variable.getName()));
+      case VariableReference variable ->
+          valueOf(variable, variables).flatMap(OperationTransportInstrumentation::stringOf);
       default -> Optional.empty();
     };
+  }
+
+  // Empty when the client sent null for the variable.
+  private static Optional<Object> valueOf(VariableReference variable, CoercedVariables variables) {
+    return Optional.ofNullable(variable.getName()).map(variables::get);
   }
 
   private static Optional<String> stringOf(Object value) {
