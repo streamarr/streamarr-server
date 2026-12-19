@@ -83,7 +83,7 @@ record ProbeSchedulerStarter(
     var scheduler =
         DbSchedulerConfigurationSupport.buildScheduler(
             properties,
-            pickingOverridesFactory().newOverrides(),
+            pickingOverridesFactory().newOverrides(ServerScheduler.PROBE),
             StatsRegistry.NOOP,
             clock::instant,
             dataSource,

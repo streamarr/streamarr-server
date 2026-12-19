@@ -2,7 +2,6 @@ package com.streamarr.server.services.scheduler;
 
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
-import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.streamarr.scheduler.v1.SchedulerWakeUp;
 import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
@@ -13,7 +12,6 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
@@ -79,24 +77,24 @@ public class SchedulerChecks {
     checked.get(scheduler).check = check;
   }
 
-  /**
-   * The listener through which a scheduler reports the work it stores and the executions that end
-   * on this server instance.
-   */
+  /** The listener through which a scheduler reports the work it stores. */
   public SchedulerListener listener(@NonNull ServerScheduler scheduler) {
     return new AbstractSchedulerListener() {
       @Override
       public void onExecutionScheduled(TaskInstanceId taskInstanceId, Instant executionTime) {
         scheduled(scheduler, executionTime);
       }
-
-      @Override
-      public void onExecutionComplete(ExecutionComplete executionComplete) {
-        if (scheduler.usesWorkerCapacity()) {
-          checked.get(scheduler).checks.request(Cause.CAPACITY);
-        }
-      }
     };
+  }
+
+  /**
+   * Checks the scheduler, if it claims by worker capacity, once one of its executions has ended and
+   * its thread no longer counts as running.
+   */
+  public void executionEnded(@NonNull ServerScheduler scheduler) {
+    if (scheduler.usesWorkerCapacity()) {
+      checked.get(scheduler).checks.request(Cause.CAPACITY);
+    }
   }
 
   /**
@@ -138,8 +136,8 @@ public class SchedulerChecks {
 
   @EventListener
   public void onWorkerCapacityGranted(WorkerCapacityGrantedEvent event) {
-    Arrays.stream(ServerScheduler.values())
-        .filter(ServerScheduler::usesWorkerCapacity)
+    event.kinds().stream()
+        .map(SchedulerChecks::claimingBy)
         .forEach(scheduler -> checked.get(scheduler).checks.request(Cause.CAPACITY));
   }
 
@@ -151,6 +149,14 @@ public class SchedulerChecks {
     }
 
     checkEveryScheduler(Cause.OUTAGE);
+  }
+
+  private static ServerScheduler claimingBy(WorkerCapacityGrantedEvent.Kind kind) {
+    return switch (kind) {
+      case PROBE -> ServerScheduler.PROBE;
+      case KEYFRAME_PACKET_SCAN -> ServerScheduler.KEYFRAME_AND_BITRATE_SCAN;
+      case SUBTITLE_EXTRACTION -> ServerScheduler.SUBTITLE_EXTRACTION;
+    };
   }
 
   private void stored(ServerScheduler scheduler, Instant executionTime) {

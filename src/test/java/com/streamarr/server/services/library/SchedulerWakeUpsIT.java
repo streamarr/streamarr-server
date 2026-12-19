@@ -283,7 +283,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   // The worker runs one probe at a time. The scheduler has checks of its own, which nothing but its
-  // start and its executions prompts, and the probes it runs count as running.
+  // start and its executions prompts. A probe counts as running on the worker only while it runs.
   @Test
   @DisplayName(
       "Should start a waiting probe when the worker frees its capacity although the scheduler"
@@ -313,7 +313,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
                 ProbeCapacity.builder()
                     .backgroundProbeCapacity(1)
                     .freeBackgroundProbeUnits(1 - running.get())
-                    .runningProbes(ProbeSchedulerStarter.THREADS)
+                    .runningProbes(running.get())
                     .build())
             .build(),
         oneAtATime,

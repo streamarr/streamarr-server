@@ -16,6 +16,7 @@ import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.fixtures.SchedulerChecksFixture;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.scheduler.SchedulerChecks;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -81,8 +82,16 @@ class ProbeSchedulingConfigurationTest {
   void shouldKeepRunningSchedulerExecutionsWhenAnotherSchedulersExecutorShutsDown()
       throws InterruptedException, ExecutionException, TimeoutException {
     var factory = overridesFactory(new DriverManagerDataSource());
-    try (var first = factory.newOverrides().executorService().orElseThrow();
-        var second = factory.newOverrides().executorService().orElseThrow()) {
+    try (var first =
+            factory
+                .newOverrides(ServerScheduler.LIBRARY_OPERATION)
+                .executorService()
+                .orElseThrow();
+        var second =
+            factory
+                .newOverrides(ServerScheduler.LIBRARY_OPERATION)
+                .executorService()
+                .orElseThrow()) {
       first.shutdown();
 
       var execution = second.submit(() -> true);
@@ -303,7 +312,7 @@ class ProbeSchedulingConfigurationTest {
   // The probe scheduler builds from the overrides bean, and every other scheduler makes its own.
   @RequiredArgsConstructor
   private enum SchedulerBuilder {
-    EVERY_OTHER_SCHEDULER(SchedulerOverridesFactory::newOverrides),
+    EVERY_OTHER_SCHEDULER(factory -> factory.newOverrides(ServerScheduler.LIBRARY_OPERATION)),
     PROBE_SCHEDULER(new ProbeSchedulingConfiguration()::dbSchedulerOverrides);
 
     private final Function<SchedulerOverridesFactory, DbSchedulerOverrides> overrides;

@@ -115,7 +115,7 @@ public class ProbeSchedulingConfiguration {
   @Bean
   public DbSchedulerOverrides dbSchedulerOverrides(
       SchedulerOverridesFactory schedulerOverridesFactory) {
-    return schedulerOverridesFactory.newOverrides();
+    return schedulerOverridesFactory.newOverrides(ServerScheduler.PROBE);
   }
 
   /**

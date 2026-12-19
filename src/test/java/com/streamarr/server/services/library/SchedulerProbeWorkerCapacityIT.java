@@ -48,6 +48,7 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import com.streamarr.server.services.streaming.FfprobeService;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
@@ -882,7 +883,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     scheduler =
         DbSchedulerConfigurationSupport.buildScheduler(
             properties,
-            overridesFactory.newOverrides(),
+            overridesFactory.newOverrides(ServerScheduler.PROBE),
             StatsRegistry.NOOP,
             clock::instant,
             dataSource,

@@ -16,6 +16,8 @@ import com.streamarr.transcode.v1.VideoEncodersChanged;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
+import java.util.EnumSet;
+import java.util.Set;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
@@ -88,7 +90,8 @@ final class WorkerSessionEvents {
       workerSessionId =
           connections.register(authenticatedWorkerId, request.getRegistration(), responseObserver);
       registered = true;
-      eventPublisher.publishEvent(new WorkerCapacityGrantedEvent());
+      eventPublisher.publishEvent(
+          new WorkerCapacityGrantedEvent(EnumSet.allOf(WorkerCapacityGrantedEvent.Kind.class)));
     }
 
     // Each encoder list names at most one encoder per codec family: video_encoders the one that
@@ -167,7 +170,11 @@ final class WorkerSessionEvents {
 
     private void changeProbeCapacity(ProbeCapacityChanged changed) {
       if (probes.tryChangeProbeCapacity(authenticatedWorkerId, workerSessionId, changed)) {
-        eventPublisher.publishEvent(new WorkerCapacityGrantedEvent());
+        eventPublisher.publishEvent(
+            new WorkerCapacityGrantedEvent(
+                Set.of(
+                    WorkerCapacityGrantedEvent.Kind.PROBE,
+                    WorkerCapacityGrantedEvent.Kind.KEYFRAME_PACKET_SCAN)));
         return;
       }
 
@@ -199,6 +206,10 @@ final class WorkerSessionEvents {
         SubtitleExtractionAttemptEndedWithoutReport ended) {
       var attemptId = fromProto(ended.getSubtitleExtractionAttemptId());
       if (subtitles.endWithoutReport(workerSessionId, attemptId)) {
+        // The server may have stopped waiting for the attempt, whose unit stayed taken until now.
+        eventPublisher.publishEvent(
+            new WorkerCapacityGrantedEvent(
+                Set.of(WorkerCapacityGrantedEvent.Kind.SUBTITLE_EXTRACTION)));
         log.debug(
             "Worker {} ended subtitle extraction attempt {} without a report",
             authenticatedWorkerId,

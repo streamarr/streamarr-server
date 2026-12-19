@@ -2,8 +2,6 @@ package com.streamarr.server.services.scheduler;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.github.kagkarlsson.scheduler.task.Execution;
-import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import com.streamarr.server.fakes.FakeTaskScheduler;
 import com.streamarr.server.fakes.FakeTransactionManager;
@@ -14,10 +12,11 @@ import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -153,13 +152,11 @@ class SchedulerChecksTest {
 
   @Test
   @DisplayName(
-      "Should check the scheduler for worker capacity when one of its executions ends on this"
-          + " server instance")
-  void shouldCheckTheSchedulerForWorkerCapacityWhenOneOfItsExecutionsEnds() {
-    checks.listener(ServerScheduler.PROBE).onExecutionComplete(completed("media-probe"));
-    checks
-        .listener(ServerScheduler.ARTWORK_BACKGROUND)
-        .onExecutionComplete(completed("background-artwork-steps"));
+      "Should check only a scheduler that claims by worker capacity when one of its executions"
+          + " ends")
+  void shouldCheckOnlyASchedulerThatClaimsByWorkerCapacityWhenOneOfItsExecutionsEnds() {
+    checks.executionEnded(ServerScheduler.PROBE);
+    checks.executionEnded(ServerScheduler.ARTWORK_BACKGROUND);
 
     assertThat(checksBy(ServerScheduler.PROBE, "capacity")).isEqualTo(1);
     assertThat(triggers.get(ServerScheduler.ARTWORK_BACKGROUND))
@@ -169,15 +166,34 @@ class SchedulerChecksTest {
 
   @Test
   @DisplayName(
-      "Should check each scheduler that uses worker capacity when a worker grants capacity")
-  void shouldCheckEachSchedulerThatUsesWorkerCapacityWhenAWorkerGrantsCapacity() {
-    checks.onWorkerCapacityGranted(new WorkerCapacityGrantedEvent());
+      "Should check only the scheduler that claims by a kind of capacity when a worker grants that"
+          + " kind alone")
+  void shouldCheckOnlyTheSchedulerThatClaimsByAKindOfCapacityWhenAWorkerGrantsThatKindAlone() {
+    checks.onWorkerCapacityGranted(
+        new WorkerCapacityGrantedEvent(
+            Set.of(WorkerCapacityGrantedEvent.Kind.SUBTITLE_EXTRACTION)));
 
-    assertThat(checksBy(ServerScheduler.PROBE, "capacity")).isEqualTo(1);
-    assertThat(checksBy(ServerScheduler.KEYFRAME_AND_BITRATE_SCAN, "capacity")).isEqualTo(1);
-    assertThat(checksBy(ServerScheduler.SUBTITLE_EXTRACTION, "capacity")).isEqualTo(1);
+    assertThat(triggers)
+        .allSatisfy((scheduler, count) ->
+            assertThat(count)
+                .as(scheduler.schedulerName())
+                .hasValue(scheduler == ServerScheduler.SUBTITLE_EXTRACTION ? 1 : 0));
+  }
+
+  @Test
+  @DisplayName(
+      "Should check the probe, scan and subtitle extraction schedulers when a worker grants every"
+          + " kind of capacity")
+  void shouldCheckTheProbeScanAndSubtitleSchedulersWhenAWorkerGrantsEveryKindOfCapacity() {
+    checks.onWorkerCapacityGranted(
+        new WorkerCapacityGrantedEvent(EnumSet.allOf(WorkerCapacityGrantedEvent.Kind.class)));
+
+    assertThat(triggers.get(ServerScheduler.PROBE)).hasValue(1);
+    assertThat(triggers.get(ServerScheduler.KEYFRAME_AND_BITRATE_SCAN)).hasValue(1);
+    assertThat(triggers.get(ServerScheduler.SUBTITLE_EXTRACTION)).hasValue(1);
     assertThat(triggers.get(ServerScheduler.LIBRARY_OPERATION)).hasValue(0);
     assertThat(triggers.get(ServerScheduler.ARTWORK_PRIMARY)).hasValue(0);
+    assertThat(triggers.get(ServerScheduler.ARTWORK_BACKGROUND)).hasValue(0);
   }
 
   @Test
@@ -247,10 +263,5 @@ class SchedulerChecksTest {
 
   private static TaskInstance<Void> instance(String taskName) {
     return new TaskInstance<>(taskName, "1", (Void) null);
-  }
-
-  private static ExecutionComplete completed(String taskName) {
-    var execution = new Execution(Instant.EPOCH, instance(taskName));
-    return ExecutionComplete.success(execution, Instant.EPOCH, Instant.EPOCH);
   }
 }

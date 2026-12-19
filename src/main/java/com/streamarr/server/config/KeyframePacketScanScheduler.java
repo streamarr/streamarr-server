@@ -123,7 +123,7 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
         () ->
             DbSchedulerConfigurationSupport.buildScheduler(
                 schedulerProperties,
-                overridesFactory.newOverrides(),
+                overridesFactory.newOverrides(SCHEDULER),
                 StatsRegistry.NOOP,
                 clock::instant,
                 dataSource,

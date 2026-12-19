@@ -82,7 +82,7 @@ public final class LibraryOperationScheduler extends OnDemandScheduler
         () ->
             DbSchedulerConfigurationSupport.buildScheduler(
                 schedulerProperties,
-                overridesFactory.newOverrides(),
+                overridesFactory.newOverrides(SCHEDULER),
                 StatsRegistry.NOOP,
                 clock::instant,
                 dataSource,

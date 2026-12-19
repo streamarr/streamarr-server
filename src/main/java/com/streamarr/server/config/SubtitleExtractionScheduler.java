@@ -104,7 +104,7 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
         () ->
             DbSchedulerConfigurationSupport.buildScheduler(
                 schedulerProperties,
-                overridesFactory.newOverrides(),
+                overridesFactory.newOverrides(SCHEDULER),
                 StatsRegistry.NOOP,
                 clock::instant,
                 dataSource,

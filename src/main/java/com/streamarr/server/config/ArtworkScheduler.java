@@ -104,7 +104,7 @@ public final class ArtworkScheduler {
         () ->
             DbSchedulerConfigurationSupport.buildScheduler(
                 schedulerProperties,
-                overridesFactory.newOverrides(),
+                overridesFactory.newOverrides(scheduler),
                 StatsRegistry.NOOP,
                 clock::instant,
                 dataSource,

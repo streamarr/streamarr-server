@@ -50,10 +50,20 @@ public final class SchedulerOverridesFactory {
    * Returns the overrides for one new scheduler. Its executor runs each execution, with its
    * completion and failure handlers, as the System actor; a stopping scheduler shuts it down.
    */
-  public DbSchedulerOverrides newOverrides() {
+  public DbSchedulerOverrides newOverrides(@NonNull ServerScheduler scheduler) {
+    var executionThreads = SystemWork.newThreadFactoryRunningAsSystemActor("scheduled-task-");
     return DbSchedulerOverrides.builder()
         .dataSource(new SchedulerTransactionDataSource(dataSource))
-        .executorService(SystemWork.newExecutorRunningAsSystemActor("scheduled-task-"))
+        // db-scheduler counts an execution as running until the command it submits returns.
+        .executorService(
+            Executors.newThreadPerTaskExecutor(command ->
+                executionThreads.newThread(() -> {
+                  try {
+                    command.run();
+                  } finally {
+                    checks.executionEnded(scheduler);
+                  }
+                })))
         // A scheduler's stop waits up to 5 s for its poll and its heartbeats to end after their
         // interrupt. A virtual thread that waits for the database ends at the interrupt, where a
         // platform thread in a socket read waits for the database to answer.
