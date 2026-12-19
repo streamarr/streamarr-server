@@ -110,9 +110,11 @@ holder() {
 # Saves the gateway access log once the given nightly command reads it without a failure.
 read_gateway_log() {
   local deadline=$((SECONDS + 60))
-  until gateway_log > "$client/gateway.log" && nightly "$@" --log "$client/gateway.log"; do
+  until gateway_log > "$client/gateway.log" &&
+    nightly "$@" --log "$client/gateway.log" 2> "$client/gateway-log-read.txt"; do
     if ((SECONDS > deadline)); then
-      echo "FAILED: the gateway access log lacks what nightly $1 reads after 60 s" >&2
+      echo "FAILED: the gateway access log lacks what nightly $1 reads after 60 s:" >&2
+      cat "$client/gateway-log-read.txt" >&2
       return 1
     fi
     sleep 2
