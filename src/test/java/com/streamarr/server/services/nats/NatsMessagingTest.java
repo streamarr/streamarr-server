@@ -31,6 +31,20 @@ class NatsMessagingTest {
   }
 
   @Test
+  @DisplayName(
+      "Should report the message as not handed to NATS when NATS messaging has not started")
+  void shouldReportTheMessageAsNotHandedToNatsWhenNatsMessagingHasNotStarted() {
+    var messaging = new NatsMessaging(new NatsProperties("nats://localhost:4222"));
+    var event =
+        LibraryEvent.newBuilder()
+            .setServerInstanceId(UUID.randomUUID().toString())
+            .setLibraryAdded(LibraryAdded.newBuilder().setLibraryId(UUID.randomUUID().toString()))
+            .build();
+
+    assertThat(messaging.publish(NatsSubject.LIBRARY_EVENTS, event)).isFalse();
+  }
+
+  @Test
   @DisplayName("Should not fail the caller when a listen closes before NATS messaging connects")
   void shouldNotFailTheCallerWhenAListenClosesBeforeNatsMessagingConnects() {
     var messaging = new NatsMessaging(new NatsProperties("nats://localhost:4222"));

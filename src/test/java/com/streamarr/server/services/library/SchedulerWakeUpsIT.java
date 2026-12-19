@@ -39,12 +39,15 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -79,6 +82,8 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   // when something prompts a check.
   private static final Duration HOURLY = Duration.ofHours(1);
   private static final String PROBE = ServerScheduler.PROBE.schedulerName();
+  // Checks one second apart, measured on another clock than the one that spaces them.
+  private static final Duration ALMOST_A_SECOND = Duration.ofMillis(950);
 
   @Autowired private ProbeTaskRequests probeTaskRequests;
   @Autowired private PlaybackProbeService playbackProbes;
@@ -202,21 +207,24 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   void shouldCheckTheProbeSchedulerAtMostAboutOncePerSecondWhen1600ProbesAreScheduled()
       throws Exception {
     var requests = createUnchangedFiles(1_600);
-    var otherProbeChecks = new AtomicInteger();
-    otherChecks.register(ServerScheduler.PROBE, otherProbeChecks::incrementAndGet);
-    var localChecksBefore = checks(meterRegistry, "local");
+    var localChecks = new ConcurrentLinkedQueue<Long>();
+    var otherInstanceChecks = new ConcurrentLinkedQueue<Long>();
+    overridesFactory
+        .getChecks()
+        .register(ServerScheduler.PROBE, () -> localChecks.add(System.nanoTime()));
+    otherChecks.register(ServerScheduler.PROBE, () -> otherInstanceChecks.add(System.nanoTime()));
     var sentBefore = count(meterRegistry, "streamarr.scheduler.wake_ups_sent");
     var started = System.nanoTime();
 
     requests.forEach(probeTaskRequests::request);
 
+    await().atMost(BOUND).until(() -> localChecks.size() > 1 && otherInstanceChecks.size() > 1);
     var seconds = (long) Math.ceil((System.nanoTime() - started) / 1e9);
-    var atMost = seconds + 1;
-    assertThat(checks(meterRegistry, "local") - localChecksBefore).isBetween(1.0, (double) atMost);
+    assertThat(gaps(localChecks)).allSatisfy(gap -> assertThat(gap).isGreaterThan(ALMOST_A_SECOND));
+    assertThat(gaps(otherInstanceChecks))
+        .allSatisfy(gap -> assertThat(gap).isGreaterThan(ALMOST_A_SECOND));
     assertThat(count(meterRegistry, "streamarr.scheduler.wake_ups_sent") - sentBefore)
-        .isBetween(1.0, (double) atMost);
-    await().atMost(BOUND).until(() -> otherProbeChecks.get() > 0);
-    assertThat(otherProbeChecks.get()).isLessThanOrEqualTo((int) atMost + 1);
+        .isBetween(1.0, seconds + 1.0);
   }
 
   @Test
@@ -389,6 +397,13 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
                 .counter())
         .map(Counter::count)
         .orElse(0.0);
+  }
+
+  private static List<Duration> gaps(Collection<Long> nanoTimes) {
+    var times = List.copyOf(nanoTimes);
+    return IntStream.range(1, times.size())
+        .mapToObj(index -> Duration.ofNanos(times.get(index) - times.get(index - 1)))
+        .toList();
   }
 
   private static double count(MeterRegistry meters, String name) {

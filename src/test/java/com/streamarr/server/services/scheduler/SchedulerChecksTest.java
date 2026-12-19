@@ -10,6 +10,7 @@ import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.EnumMap;
@@ -36,6 +37,8 @@ class SchedulerChecksTest {
   private final Map<ServerScheduler, AtomicInteger> triggers = new EnumMap<>(ServerScheduler.class);
   private SchedulerChecks checks;
 
+  // Each scheduler queries for due work as soon as a check prompts it, unless a test says
+  // otherwise.
   @BeforeEach
   void registerEveryScheduler() {
     checks =
@@ -49,7 +52,7 @@ class SchedulerChecksTest {
     for (var scheduler : ServerScheduler.values()) {
       var count = new AtomicInteger();
       triggers.put(scheduler, count);
-      checks.register(scheduler, count::incrementAndGet);
+      checks.register(scheduler, queryingCheck(checks, scheduler, count));
     }
   }
 
@@ -202,12 +205,32 @@ class SchedulerChecksTest {
     checks.scheduled(ServerScheduler.PROBE, clock.instant());
 
     checks.countCheck(ServerScheduler.PROBE);
+
+    assertThat(checksBy(ServerScheduler.PROBE, "local"))
+        .as("The query that the request prompted")
+        .isEqualTo(1);
+    assertThat(checksBy(ServerScheduler.PROBE, "poll"))
+        .as("The query that nothing prompted")
+        .isEqualTo(1);
+  }
+
+  // The scheduler's due thread was busy with a query, so both prompts lead to one more query.
+  @Test
+  @DisplayName(
+      "Should count one check by the latest cause when two prompts arrive before the scheduler"
+          + " queries")
+  void shouldCountOneCheckByTheLatestCauseWhenTwoPromptsArriveBeforeTheSchedulerQueries() {
+    checks.register(ServerScheduler.PROBE, triggers.get(ServerScheduler.PROBE)::incrementAndGet);
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+    clock.advance(ONE_SECOND);
+    checks.onWorkerCapacityGranted(
+        new WorkerCapacityGrantedEvent(Set.of(WorkerCapacityGrantedEvent.Kind.PROBE)));
+
     checks.countCheck(ServerScheduler.PROBE);
 
-    assertThat(checksBy(ServerScheduler.PROBE, "local")).isEqualTo(1);
-    assertThat(checksBy(ServerScheduler.PROBE, "poll"))
-        .as("The first check answered the request; the second came from polling")
-        .isEqualTo(1);
+    assertThat(triggers.get(ServerScheduler.PROBE)).as("Prompts").hasValue(2);
+    assertThat(checksBy(ServerScheduler.PROBE, "capacity")).isEqualTo(1);
+    assertThat(allChecks(ServerScheduler.PROBE)).as("Queries").isEqualTo(1);
   }
 
   @Test
@@ -232,8 +255,8 @@ class SchedulerChecksTest {
             .serverInstance(new ServerInstance())
             .nats(Optional.of(new NatsMessaging(new NatsProperties("nats://localhost:4222"))))
             .build();
-    triggers.forEach(
-        (scheduler, count) -> disconnected.register(scheduler, count::incrementAndGet));
+    triggers.forEach((scheduler, count) ->
+        disconnected.register(scheduler, queryingCheck(disconnected, scheduler, count)));
 
     disconnected.checkEverySchedulerWhileNatsIsDisconnected();
 
@@ -249,6 +272,24 @@ class SchedulerChecksTest {
     checks.checkEverySchedulerWhileNatsIsDisconnected();
 
     assertThat(triggers.values()).allSatisfy(count -> assertThat(count).hasValue(0));
+  }
+
+  private static Runnable queryingCheck(
+      SchedulerChecks checks, ServerScheduler scheduler, AtomicInteger triggers) {
+    return () -> {
+      triggers.incrementAndGet();
+      checks.countCheck(scheduler);
+    };
+  }
+
+  private double allChecks(ServerScheduler scheduler) {
+    return meterRegistry
+        .find("streamarr.scheduler.checks")
+        .tag("scheduler", scheduler.schedulerName())
+        .counters()
+        .stream()
+        .mapToDouble(Counter::count)
+        .sum();
   }
 
   private double checksBy(ServerScheduler scheduler, String cause) {

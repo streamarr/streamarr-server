@@ -18,12 +18,8 @@ import com.streamarr.server.support.LibraryOperationDriver;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
-import java.util.Arrays;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -78,22 +74,20 @@ class SchedulerNatsOutageIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should check every scheduler about once per second while NATS is disconnected")
-  void shouldCheckEverySchedulerAboutOncePerSecondWhileNatsIsDisconnected() {
-    var before = outageChecks();
-    var cut = System.nanoTime();
-
+  @DisplayName(
+      "Should check the probe scheduler about once per second when NATS is disconnected and the"
+          + " scheduler polls only once an hour")
+  void shouldCheckTheProbeSchedulerAboutOncePerSecondWhenNatsIsDisconnectedAndItPollsHourly() {
+    startScheduler(probeExecution, Duration.ofHours(1));
     NATS.cut();
+    await().atMost(BOUND).until(() -> !nats.isConnected());
+    var before = outageChecks();
+    var started = System.nanoTime();
 
-    await()
-        .atMost(BOUND)
-        .until(() ->
-            outageChecks().entrySet().stream()
-                .allMatch(checks -> checks.getValue() >= before.get(checks.getKey()) + 3));
-    var seconds = (long) Math.ceil((System.nanoTime() - cut) / 1e9);
-    assertThat(outageChecks())
-        .allSatisfy((scheduler, checks) ->
-            assertThat(checks - before.get(scheduler)).isLessThanOrEqualTo(seconds + 1.0));
+    await().atMost(BOUND).until(() -> outageChecks() >= before + 3);
+
+    var seconds = (long) Math.ceil((System.nanoTime() - started) / 1e9);
+    assertThat(outageChecks() - before).isLessThanOrEqualTo(seconds + 1.0);
   }
 
   @Test
@@ -136,17 +130,13 @@ class SchedulerNatsOutageIT extends AbstractProbeSchedulerIntegrationTest {
     }
   }
 
-  private Map<ServerScheduler, Double> outageChecks() {
-    return Arrays.stream(ServerScheduler.values())
-        .collect(
-            Collectors.toMap(
-                Function.identity(),
-                scheduler ->
-                    count(
-                        meterRegistry
-                            .find("streamarr.scheduler.checks")
-                            .tags("scheduler", scheduler.schedulerName(), "cause", "outage")
-                            .counter())));
+  // Counted where the scheduler queries PostgreSQL for due work.
+  private double outageChecks() {
+    return count(
+        meterRegistry
+            .find("streamarr.scheduler.checks")
+            .tags("scheduler", ServerScheduler.PROBE.schedulerName(), "cause", "outage")
+            .counter());
   }
 
   private double wakeUpsReceived(String scheduler) {

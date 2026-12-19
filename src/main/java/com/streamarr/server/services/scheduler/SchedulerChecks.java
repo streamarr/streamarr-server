@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import lombok.Builder;
 import lombok.NonNull;
@@ -63,7 +63,7 @@ public class SchedulerChecks {
     this.serverInstance = serverInstance;
     this.nats = nats;
     for (var scheduler : ServerScheduler.values()) {
-      checked.put(scheduler, new Checked(scheduler));
+      checked.put(scheduler, new Checked());
     }
 
     nats.ifPresent(messaging -> {
@@ -125,13 +125,13 @@ public class SchedulerChecks {
     wakeOtherInstances(scheduler);
   }
 
-  /** Counts a check that the scheduler runs: by the cause that prompted it, or as a poll. */
+  /**
+   * Counts a query of the scheduler for due work: by the cause of the latest prompt that no query
+   * answered yet, or as a poll.
+   */
   public void countCheck(@NonNull ServerScheduler scheduler) {
-    if (checked.get(scheduler).prompted.getAndSet(false)) {
-      return;
-    }
-
-    count(scheduler, Cause.POLL);
+    var cause = Optional.ofNullable(checked.get(scheduler).unanswered.getAndSet(null));
+    count(scheduler, cause.orElse(Cause.POLL));
   }
 
   @EventListener
@@ -198,14 +198,19 @@ public class SchedulerChecks {
       return;
     }
 
-    connected
-        .get()
-        .publish(
-            NatsSubject.schedulerWakeUps(scheduler.schedulerName()),
-            SchedulerWakeUp.newBuilder()
-                .setServerInstanceId(serverInstance.id().toString())
-                .setScheduler(scheduler.schedulerName())
-                .build());
+    var published =
+        connected
+            .get()
+            .publish(
+                NatsSubject.schedulerWakeUps(scheduler.schedulerName()),
+                SchedulerWakeUp.newBuilder()
+                    .setServerInstanceId(serverInstance.id().toString())
+                    .setScheduler(scheduler.schedulerName())
+                    .build());
+    if (!published) {
+      return;
+    }
+
     meterRegistry
         .counter(WAKE_UPS_SENT_METRIC, SCHEDULER_TAG, scheduler.schedulerName())
         .increment();
@@ -243,21 +248,15 @@ public class SchedulerChecks {
 
   private final class Checked {
 
-    private final ServerScheduler scheduler;
-    // Set by each check that a request prompts, until the scheduler's next check counts it.
-    private final AtomicBoolean prompted = new AtomicBoolean();
+    // Prompts that reach the scheduler during a query lead to one more query, counted once.
+    private final AtomicReference<Cause> unanswered = new AtomicReference<>();
     private final OncePerSecond<Cause> checks = new OncePerSecond<>(this::check);
     private final OncePerSecond<ServerScheduler> wakeUps =
         new OncePerSecond<>(SchedulerChecks.this::wakeOtherInstances);
     private volatile Runnable check = () -> {};
 
-    private Checked(ServerScheduler scheduler) {
-      this.scheduler = scheduler;
-    }
-
     private void check(Cause cause) {
-      count(scheduler, cause);
-      prompted.set(true);
+      unanswered.set(cause);
       check.run();
     }
   }
