@@ -35,17 +35,20 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
     implements SubtitleExtractionRequests {
 
   private final Task<SubtitleExtractionTaskRequest> task;
+  private final SubtitleExtractionRepository extractions;
   private final SchedulerClient client;
   private final Clock clock;
 
   private SubtitleExtractionScheduler(
       Task<SubtitleExtractionTaskRequest> task,
+      SubtitleExtractionRepository extractions,
       SchedulerClient client,
       Supplier<Scheduler> newScheduler,
       Clock clock,
       boolean autoStartup) {
     super(newScheduler, autoStartup);
     this.task = task;
+    this.extractions = extractions;
     this.client = client;
     this.clock = clock;
   }
@@ -105,13 +108,15 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
                 List.of(task),
                 schedulerListeners,
                 List.of(new ReleaseAtShutdown(extractionTasks)));
-    return new SubtitleExtractionScheduler(task, client, newScheduler, clock, autoStartup);
+    return new SubtitleExtractionScheduler(
+        task, extractions, client, newScheduler, clock, autoStartup);
   }
 
   @Override
   public void request(
       @NonNull SubtitleExtractionTaskRequest request,
       @NonNull SubtitleExtractionPriority priority) {
+    extractions.saveRequest(request.mediaFileId());
     client.scheduleIfNotExists(
         task.instanceBuilder(request.mediaFileId().toString())
             .data(request)

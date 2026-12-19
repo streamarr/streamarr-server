@@ -3,6 +3,7 @@ package com.streamarr.server.services.subtitle;
 import static com.streamarr.server.fixtures.SubtitleAttemptFixture.reportingEveryTrackExtracted;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
+import static com.streamarr.server.jooq.generated.tables.SubtitleExtractionTaskRequest.SUBTITLE_EXTRACTION_TASK_REQUEST;
 import static com.streamarr.server.support.ExecutionThreads.SYSTEM_WORK;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
@@ -275,6 +276,30 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
             new SubtitleExtractionOutcome.Failed(
                 SubtitleExtractionFailureReason.ENDED_WITHOUT_REPORT));
     assertThat(scheduledExtractions()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should store the pending extraction with its failed attempts until the extraction ends")
+  void shouldStoreThePendingExtractionWithItsFailedAttemptsUntilTheExtractionEnds()
+      throws Exception {
+    var file = probedFile();
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+    var requested = failedAttemptsOf(file);
+
+    scheduler.start();
+    var counted = new ArrayList<Optional<Integer>>();
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
+      counted.add(failedAttemptsOf(file));
+      if (attempt < 3) {
+        retryPendingExtractionsNow();
+      }
+    }
+
+    assertThat(requested).contains(0);
+    assertThat(counted).containsExactly(Optional.of(1), Optional.of(2), Optional.empty());
   }
 
   @Test
@@ -980,6 +1005,14 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     return dsl.select(DSL.field("priority", Integer.class))
         .from(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
         .where(DSL.field("task_instance", String.class).eq(file.mediaFileId().toString()))
+        .fetchOptional(Record1::value1);
+  }
+
+  private Optional<Integer> failedAttemptsOf(SubtitleExtractionTaskRequest file) {
+    var pending = SUBTITLE_EXTRACTION_TASK_REQUEST;
+    return dsl.select(pending.FAILED_ATTEMPTS)
+        .from(pending)
+        .where(pending.MEDIA_FILE_ID.eq(file.mediaFileId()))
         .fetchOptional(Record1::value1);
   }
 

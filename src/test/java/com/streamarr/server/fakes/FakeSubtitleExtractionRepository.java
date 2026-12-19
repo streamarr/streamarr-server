@@ -2,6 +2,7 @@ package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
+import com.streamarr.server.domain.task.SubtitleExtractionFailures;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
 import java.util.Map;
 import java.util.Optional;
@@ -19,6 +20,7 @@ public class FakeSubtitleExtractionRepository implements SubtitleExtractionRepos
 
   private final Map<UUID, SourceFileSnapshot> probedSnapshots = new ConcurrentHashMap<>();
   private final Map<UUID, SubtitleExtraction> extractions = new ConcurrentHashMap<>();
+  private final Map<UUID, SubtitleExtractionFailures> failures = new ConcurrentHashMap<>();
 
   /** Gives the media file a stored probe outcome of this source snapshot. */
   public void storeProbeOutcome(UUID mediaFileId, SourceFileSnapshot snapshot) {
@@ -70,6 +72,26 @@ public class FakeSubtitleExtractionRepository implements SubtitleExtractionRepos
   @Override
   public Optional<SourceFileSnapshot> lockStoredSnapshot(UUID mediaFileId) {
     return Optional.ofNullable(probedSnapshots.get(mediaFileId));
+  }
+
+  @Override
+  public void saveRequest(UUID mediaFileId) {
+    failures.putIfAbsent(mediaFileId, SubtitleExtractionFailures.NONE);
+  }
+
+  @Override
+  public SubtitleExtractionFailures findFailures(UUID mediaFileId) {
+    return failures.getOrDefault(mediaFileId, SubtitleExtractionFailures.NONE);
+  }
+
+  @Override
+  public void saveFailures(UUID mediaFileId, SubtitleExtractionFailures counted) {
+    failures.put(mediaFileId, counted);
+  }
+
+  @Override
+  public void deleteRequest(UUID mediaFileId) {
+    failures.remove(mediaFileId);
   }
 
   @Override

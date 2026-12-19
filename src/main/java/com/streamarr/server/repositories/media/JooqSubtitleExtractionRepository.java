@@ -5,6 +5,7 @@ import static com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.
 import static com.streamarr.server.jooq.generated.tables.SubtitleExtraction.SUBTITLE_EXTRACTION;
 import static com.streamarr.server.jooq.generated.tables.SubtitleExtractionFont.SUBTITLE_EXTRACTION_FONT;
 import static com.streamarr.server.jooq.generated.tables.SubtitleExtractionLostLines.SUBTITLE_EXTRACTION_LOST_LINES;
+import static com.streamarr.server.jooq.generated.tables.SubtitleExtractionTaskRequest.SUBTITLE_EXTRACTION_TASK_REQUEST;
 import static com.streamarr.server.jooq.generated.tables.SubtitleExtractionTrack.SUBTITLE_EXTRACTION_TRACK;
 import static com.streamarr.server.repositories.media.StoredOutcomeConditions.snapshotMatches;
 
@@ -22,6 +23,7 @@ import com.streamarr.server.domain.subtitle.SubtitleTrackFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
 import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
+import com.streamarr.server.domain.task.SubtitleExtractionFailures;
 import com.streamarr.server.jooq.generated.tables.records.SubtitleExtractionFontRecord;
 import com.streamarr.server.jooq.generated.tables.records.SubtitleExtractionLostLinesRecord;
 import com.streamarr.server.jooq.generated.tables.records.SubtitleExtractionRecord;
@@ -170,11 +172,58 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
                 row.value1(), Instant.ofEpochSecond(row.value2(), row.value3())));
   }
 
+  @Override
+  @Transactional
+  public void saveRequest(UUID mediaFileId) {
+    var request = SUBTITLE_EXTRACTION_TASK_REQUEST;
+    dsl.insertInto(request, request.MEDIA_FILE_ID)
+        .select(dsl.select(MEDIA_FILE.ID).from(MEDIA_FILE).where(MEDIA_FILE.ID.eq(mediaFileId)))
+        .onConflictDoNothing()
+        .execute();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public SubtitleExtractionFailures findFailures(UUID mediaFileId) {
+    var request = SUBTITLE_EXTRACTION_TASK_REQUEST;
+    return dsl.select(request.FAILED_ATTEMPTS, request.FAILED_INPUTS_DIGEST)
+        .from(request)
+        .where(request.MEDIA_FILE_ID.eq(mediaFileId))
+        .fetchOptional(
+            row -> new SubtitleExtractionFailures(row.value1(), Optional.ofNullable(row.value2())))
+        .orElse(SubtitleExtractionFailures.NONE);
+  }
+
+  @Override
+  @Transactional
+  public void saveFailures(UUID mediaFileId, SubtitleExtractionFailures failures) {
+    var request = SUBTITLE_EXTRACTION_TASK_REQUEST;
+    var digest = failures.failedInputsDigest().orElse(null);
+    dsl.insertInto(request)
+        .set(request.MEDIA_FILE_ID, mediaFileId)
+        .set(request.FAILED_ATTEMPTS, failures.failedAttempts())
+        .set(request.FAILED_INPUTS_DIGEST, digest)
+        .onConflict(request.MEDIA_FILE_ID)
+        .doUpdate()
+        .set(request.FAILED_ATTEMPTS, failures.failedAttempts())
+        .set(request.FAILED_INPUTS_DIGEST, digest)
+        .execute();
+  }
+
+  @Override
+  @Transactional
+  public void deleteRequest(UUID mediaFileId) {
+    var request = SUBTITLE_EXTRACTION_TASK_REQUEST;
+    dsl.deleteFrom(request).where(request.MEDIA_FILE_ID.eq(mediaFileId)).execute();
+  }
+
+  // A request's row only reads the media file's key, so a request adds it while an execution holds
+  // the file.
   private boolean lockMediaFile(UUID mediaFileId) {
     return dsl.select(MEDIA_FILE.ID)
         .from(MEDIA_FILE)
         .where(MEDIA_FILE.ID.eq(mediaFileId))
-        .forUpdate()
+        .forNoKeyUpdate()
         .fetchOptional()
         .isPresent();
   }

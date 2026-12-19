@@ -6,6 +6,7 @@ import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.ExecutionOperations;
 import com.github.kagkarlsson.scheduler.task.RescheduleUpdate;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
+import com.streamarr.server.domain.task.SubtitleExtractionFailures;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
@@ -13,6 +14,7 @@ import com.streamarr.server.services.concurrency.CappedExponentialBackoff;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Optional;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -58,27 +60,26 @@ public class SubtitleExtractionCompletion {
       ExecutionOperations<SubtitleExtractionTaskRequest> operations) {
     var stored = repository.lockStoredSnapshot(request.mediaFileId());
     if (stored.isEmpty()) {
-      operations.remove();
+      remove(request, operations);
       return false;
     }
 
     if (!stored.get().equals(request.snapshot())) {
+      repository.saveFailures(request.mediaFileId(), SubtitleExtractionFailures.NONE);
       operations.reschedule(
-          complete,
-          clock.instant(),
-          request.toBuilder().snapshot(stored.get()).failedAttempts(0).build());
+          complete, clock.instant(), request.toBuilder().snapshot(stored.get()).build());
       return false;
     }
 
     return switch (result) {
       case SubtitleExtractionResult.Completed _ -> {
-        operations.remove();
+        remove(request, operations);
         yield true;
       }
       // Announced, its request would read the same stored probe outcome and run again at once.
       // The media file's next probe publication requests its extraction.
       case SubtitleExtractionResult.SourceChanged _ -> {
-        operations.remove();
+        remove(request, operations);
         yield false;
       }
       case SubtitleExtractionResult.AlreadyStored _ ->
@@ -86,22 +87,8 @@ public class SubtitleExtractionCompletion {
       case SubtitleExtractionResult.Deferred _ ->
           retryAfter(complete, request, properties.busyWorkerRetryDelay());
       case SubtitleExtractionResult.InputsChanged _ -> retryAfter(complete, request, Duration.ZERO);
-      case SubtitleExtractionResult.Failed(var failure)
-          when failedAttempts(request, failure) >= MAX_FAILED_ATTEMPTS -> {
-        repository.publish(failure);
-        operations.remove();
-        yield true;
-      }
-      case SubtitleExtractionResult.Failed(var failure) -> {
-        var attempts = failedAttempts(request, failure);
-        yield retryAfter(
-            complete,
-            request.toBuilder()
-                .failedAttempts(attempts)
-                .failedInputsDigest(failure.inputsDigest())
-                .build(),
-            CappedExponentialBackoff.delayAfter(attempts - 1));
-      }
+      case SubtitleExtractionResult.Failed(var failure) ->
+          countFailedAttempt(request, failure, complete, operations);
     };
   }
 
@@ -112,21 +99,46 @@ public class SubtitleExtractionCompletion {
       ExecutionComplete complete,
       ExecutionOperations<SubtitleExtractionTaskRequest> operations) {
     if (repository.findCurrent(request.mediaFileId(), request.snapshot()).isPresent()) {
-      operations.remove();
+      remove(request, operations);
       return true;
     }
 
     return retryAfter(complete, request, Duration.ZERO);
   }
 
+  private boolean countFailedAttempt(
+      SubtitleExtractionTaskRequest request,
+      SubtitleExtraction failure,
+      ExecutionComplete complete,
+      ExecutionOperations<SubtitleExtractionTaskRequest> operations) {
+    var attempts = failedAttempts(repository.findFailures(request.mediaFileId()), failure);
+    if (attempts >= MAX_FAILED_ATTEMPTS) {
+      repository.publish(failure);
+      remove(request, operations);
+      return true;
+    }
+
+    repository.saveFailures(
+        request.mediaFileId(),
+        new SubtitleExtractionFailures(attempts, Optional.of(failure.inputsDigest())));
+    return retryAfter(complete, request, CappedExponentialBackoff.delayAfter(attempts - 1));
+  }
+
   // Counts a failure with the earlier ones only when they read the same inputs.
   private static int failedAttempts(
-      SubtitleExtractionTaskRequest request, SubtitleExtraction failure) {
-    if (failure.inputsDigest().equals(request.failedInputsDigest())) {
-      return request.failedAttempts() + 1;
+      SubtitleExtractionFailures failures, SubtitleExtraction failure) {
+    if (failures.failedInputsDigest().filter(failure.inputsDigest()::equals).isPresent()) {
+      return failures.failedAttempts() + 1;
     }
 
     return 1;
+  }
+
+  private void remove(
+      SubtitleExtractionTaskRequest request,
+      ExecutionOperations<SubtitleExtractionTaskRequest> operations) {
+    repository.deleteRequest(request.mediaFileId());
+    operations.remove();
   }
 
   // The extraction runs again, so it has not finished.

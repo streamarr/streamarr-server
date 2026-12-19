@@ -12,6 +12,7 @@ import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.ExecutionOperations;
 import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.task.SubtitleExtractionFailures;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
@@ -24,6 +25,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -85,10 +87,10 @@ class SubtitleExtractionCompletionTest {
   void shouldAnnounceThatTheExtractionFinishedWhenTheThirdFailureIsStored() {
     extractions.storeProbeOutcome(MEDIA_FILE_ID, SNAPSHOT);
     var failure = failedBuilder(MEDIA_FILE_ID).build();
-    var twiceFailed =
-        request().failedAttempts(2).failedInputsDigest(failure.inputsDigest()).build();
+    extractions.saveFailures(
+        MEDIA_FILE_ID, new SubtitleExtractionFailures(2, Optional.of(failure.inputsDigest())));
 
-    complete(twiceFailed, new SubtitleExtractionResult.Failed(failure));
+    complete(request().build(), new SubtitleExtractionResult.Failed(failure));
 
     assertThat(extractions.findCurrent(MEDIA_FILE_ID, SNAPSHOT)).contains(failure);
     assertThat(announcements)
