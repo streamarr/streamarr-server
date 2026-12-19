@@ -8,6 +8,7 @@ import com.streamarr.server.fakes.MutableClock;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -82,6 +83,40 @@ class ResultWaitTest {
 
     assertThat(namedReads).containsExactly(Set.of("first"), Set.of("second", "third"));
     assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL, CHECK_INTERVAL);
+  }
+
+  @Test
+  @DisplayName(
+      "Should read all pending results once more when a named read leaves no key pending and keys"
+          + " can join the wait")
+  void shouldReadAllPendingResultsOnceMoreWhenANamedReadLeavesNoKeyPendingAndKeysCanJoinTheWait()
+      throws Exception {
+    var joined = ConcurrentHashMap.<String>newKeySet();
+    sleeper.onSleep(sleeps -> {
+      if (sleeps == 1) {
+        joined.add("second");
+        storeAndSignal("first");
+      }
+
+      if (sleeps == 2) {
+        storeAndSignal("second");
+      }
+    });
+    var wait =
+        builderFor("first")
+            .readAll(pending -> {
+              var all = new HashSet<>(pending);
+              all.addAll(joined);
+              return stillPending(all);
+            })
+            .keysCanJoin(true)
+            .build();
+
+    var stillPending = wait.await();
+
+    assertThat(stillPending).isEmpty();
+    assertThat(namedReads).containsExactly(Set.of("first"), Set.of("second"));
+    assertThat(reads("full")).isEqualTo(3);
   }
 
   @Test

@@ -37,6 +37,10 @@ public final class ResultWait<K> {
   // 0122).
   @Builder.Default private final boolean endsAtShutdown = false;
 
+  // Keys can join while the wait runs, so a named read that leaves no key pending reads all pending
+  // results once more before the wait ends.
+  @Builder.Default private final boolean keysCanJoin = false;
+
   /**
    * Waits until no key is pending or the end is reached, and returns the keys still pending. A wait
    * that ends at shutdown throws {@link InterruptedException} instead of its next read.
@@ -134,6 +138,9 @@ public final class ResultWait<K> {
       remaining.removeAll(read);
       remaining.addAll(stillNamed);
       stillPending = Set.copyOf(remaining);
+      if (stillPending.isEmpty() && keysCanJoin) {
+        readAll();
+      }
     }
 
     private static Instant earlier(Instant first, Instant second) {

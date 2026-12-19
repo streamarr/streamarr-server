@@ -1498,7 +1498,41 @@ class ArtworkRequestServiceTest {
       assertThat(summary.counts().saved()).isEqualTo(2);
       assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
       assertThat(reads("event")).isOne();
-      assertThat(reads("full")).isOne();
+      assertThat(reads("full")).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep an operation waiting for the artwork that a second run of the operation"
+            + " requests when the first run's artwork finishes")
+    void
+        shouldKeepAnOperationWaitingForTheArtworkThatASecondRunOfTheOperationRequestsWhenTheFirstRunsArtworkFinishes() {
+      var operation = UUID.randomUUID();
+      var firstMovie = new ArtworkTarget(UUID.randomUUID(), ImageEntityType.MOVIE);
+      var secondMovie = new ArtworkTarget(UUID.randomUUID(), ImageEntityType.MOVIE);
+      var first = openOperationRun(operation);
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(first, movieArtwork(firstMovie.targetId(), POSTER));
+      sleeper.onSleep(sleeps -> {
+        if (sleeps == 1) {
+          var second = openOperationRun(operation);
+          waiting
+              .artworkRequestService()
+              .requestPrimaryArtwork(second, movieArtwork(secondMovie.targetId(), POSTER));
+          second.close();
+          waiting.stepsRunner().runSteps(firstMovie);
+        }
+
+        if (sleeps == 2) {
+          waiting.stepsRunner().runSteps(secondMovie);
+        }
+      });
+
+      var summary = waiting.closeAndAwait(first);
+
+      assertThat(summary.counts().saved()).isEqualTo(2);
+      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL, CHECK_INTERVAL);
     }
 
     @Test
@@ -1661,9 +1695,13 @@ class ArtworkRequestServiceTest {
     }
 
     private ArtworkRun openOperationRun() {
+      return openOperationRun(UUID.randomUUID());
+    }
+
+    private ArtworkRun openOperationRun(UUID libraryOperationId) {
       return waiting
           .artworkRequestService()
-          .openLibraryOperationRun("scan", ImageRefreshMode.PRESERVE, UUID.randomUUID());
+          .openLibraryOperationRun("scan", ImageRefreshMode.PRESERVE, libraryOperationId);
     }
 
     private double reads(String cause) {

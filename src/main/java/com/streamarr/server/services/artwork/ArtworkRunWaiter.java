@@ -58,6 +58,8 @@ public class ArtworkRunWaiter {
             requests.findPrimaryTargetsAwaitingResultForLibraryOperation(
                 libraryOperationId, targetIds))
         .endsAtShutdown(true)
+        // Another execution of the operation can request artwork while this one waits.
+        .keysCanJoin(true)
         .build()
         .await();
     var counts =
