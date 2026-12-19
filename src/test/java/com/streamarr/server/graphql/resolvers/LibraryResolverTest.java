@@ -1337,23 +1337,7 @@ class LibraryResolverTest {
     void shouldPageByTheDefaultSizeOnlyWhenItemsNamesNeitherSize(
         String sizes, String expected, boolean hasNextPage, boolean hasPreviousPage) {
       var libraryId = UUID.randomUUID();
-      var movies =
-          new InMemoryPagedList<Movie, UUID>(
-              ListOrder.builder()
-                  .valueKind(SortValueKind.TEXT)
-                  .direction(SortDirection.ASC)
-                  .build(),
-              Stream.of("Alien", "Brazil")
-                  .map(title -> {
-                    var movie = Movie.builder().title(title).titleSort(title).build();
-                    movie.setId(UUID.randomUUID());
-                    return titleRow(movie);
-                  })
-                  .toList());
-      when(libraryRepository.findById(libraryId))
-          .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
-      when(movieService.getMoviesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
-          .thenAnswer(invocation -> Pager.page(movies, libraryId, invocation.getArgument(1)));
+      stubMovieLibraryHolding(libraryId, List.of("Alien", "Brazil"));
       var arguments = sizes.isEmpty() ? "" : "(" + sizes + ")";
 
       var result =
@@ -1641,6 +1625,26 @@ class LibraryResolverTest {
       assertThatThrownBy(() -> resolver.resolveMedia(unsupportedMedia))
           .isInstanceOf(UnsupportedMediaTypeException.class)
           .hasMessage("Unsupported media type: Object");
+    }
+
+    private void stubMovieLibraryHolding(UUID libraryId, List<String> titles) {
+      var movies =
+          new InMemoryPagedList<Movie, UUID>(
+              ListOrder.builder()
+                  .valueKind(SortValueKind.TEXT)
+                  .direction(SortDirection.ASC)
+                  .build(),
+              titles.stream()
+                  .map(title -> {
+                    var movie = Movie.builder().title(title).titleSort(title).build();
+                    movie.setId(UUID.randomUUID());
+                    return titleRow(movie);
+                  })
+                  .toList());
+      when(libraryRepository.findById(libraryId))
+          .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
+      when(movieService.getMoviesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
+          .thenAnswer(invocation -> Pager.page(movies, libraryId, invocation.getArgument(1)));
     }
   }
 
