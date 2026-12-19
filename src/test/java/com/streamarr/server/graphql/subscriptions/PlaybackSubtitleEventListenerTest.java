@@ -1,5 +1,7 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.hlsStreamSessionDetailsBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.playbackSessionDetailsBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionEventBridgeFixture.unconnectedBridgeBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
@@ -10,6 +12,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.services.streaming.PlaybackSessionChange;
+import com.streamarr.server.services.streaming.PlaybackSessionDetails;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
@@ -79,12 +83,46 @@ class PlaybackSubtitleEventListenerTest {
             new FinishedSubtitleExtractions.Notice.FinishedHere(finished.streamSessionId()));
   }
 
+  @Test
+  @DisplayName(
+      "Should pass a finished extraction that another server instance published only to its"
+          + " owner's operations when several callers follow its playback session")
+  void shouldPassAPublishedFinishedExtractionOnlyToItsOwnersOperationsWhenSeveralCallersFollow() {
+    var owner = startPlaybackBuilder().build().identity().playbackAuthority();
+    var published = publishedBy(owner);
+    var playbackSessionId = published.details().id();
+    var received = subscribe(playbackSessionId, owner);
+    var anotherSignIn = subscribe(playbackSessionId, anotherSignInOf(owner));
+    var otherPlaybackSession = subscribe(UUID.randomUUID(), owner);
+
+    extractions.published(published);
+
+    assertThat(received)
+        .containsExactly(new FinishedSubtitleExtractions.Notice.Published(published));
+    assertThat(anotherSignIn).isEmpty();
+    assertThat(otherPlaybackSession).isEmpty();
+  }
+
   // The notice that the announcer publishes for the current stream session of the playback session.
   private PlaybackSubtitleExtractionFinishedEvent finishedExtractionOf(
       StartPlaybackSessionCommand start) {
     var playback = acceptedPlayback(playbackSessions.start(start));
     return new PlaybackSubtitleExtractionFinishedEvent(
         playback.playbackSessionId(), playback.currentFormatAttempt().streamSessionId());
+  }
+
+  // Another server instance holds the playback session and published it.
+  private static PlaybackSessionChange publishedBy(PlaybackAuthority owner) {
+    return PlaybackSessionChange.builder()
+        .owner(owner)
+        .details(
+            playbackSessionDetailsBuilder()
+                .currentFormatAttempt(
+                    new PlaybackSessionDetails.FormatAttempt.Ready(
+                        hlsStreamSessionDetailsBuilder(owner.profileId()).build()))
+                .build())
+        .replacementSubtitleTracks(List.of())
+        .build();
   }
 
   private static PlaybackAuthority anotherSignInOf(PlaybackAuthority owner) {

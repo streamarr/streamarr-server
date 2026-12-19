@@ -469,8 +469,7 @@ public class StreamingResolver {
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var request = subscriptionRequest(playbackSessionId);
     if (!finishedSubtitleExtractions.crossesServerInstances()) {
-      return finishedSubtitleExtractions
-          .owned(request.playbackSessionId(), request.identity().playbackAuthority())
+      return noticesHeldHere(request)
           .handle((notice, delivery) ->
               finishedExtraction(request, notice, field).ifPresent(delivery::next));
     }
@@ -484,6 +483,18 @@ public class StreamingResolver {
             finishedExtraction(request, notice, field)
                 .filter(result -> result.hasErrors() || delivered.add(notice.streamSessionId()))
                 .ifPresent(delivery::next));
+  }
+
+  // Only the playback session's own caller registers for its notices. Any other operation is
+  // open and registered under no key, so no notice can end it and tell its caller that the
+  // playback session exists.
+  private Flux<FinishedSubtitleExtractions.Notice> noticesHeldHere(PlaybackSessionRequest request) {
+    if (playbackSessions.access(request).isEmpty()) {
+      return finishedSubtitleExtractions.unowned();
+    }
+
+    return finishedSubtitleExtractions.owned(
+        request.playbackSessionId(), request.identity().playbackAuthority());
   }
 
   private PlaybackSessionRequest subscriptionRequest(String playbackSessionId) {

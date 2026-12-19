@@ -32,6 +32,11 @@ public class FinishedSubtitleExtractions {
     return bridges.getIfAvailable() != null;
   }
 
+  /** Registers an operation that no notice reaches. */
+  public Flux<Notice> unowned() {
+    return broadcaster.registerWithoutKey();
+  }
+
   /**
    * Registers for the notices of the caller's playback session, and listens through NATS for the
    * ones that another server instance publishes while the operation is open.

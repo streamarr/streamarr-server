@@ -130,7 +130,6 @@ import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
-import com.streamarr.server.services.streaming.StreamSessionDetails;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
@@ -1380,6 +1379,30 @@ class StreamingResolverTest {
     assertThat(operation.isOpen()).isTrue();
   }
 
+  // Without NATS, only an operation whose caller held the playback session when it opened follows
+  // it.
+  @Test
+  @DisplayName(
+      "Should deliver nothing and stay open when the caller starts the playback session after"
+          + " subscribing to its ID")
+  void shouldDeliverNothingAndStayOpenWhenTheCallerStartsThePlaybackSessionAfterSubscribing() {
+    var playbackSessionId = UUID.randomUUID();
+    var early = subscribeToTheFinishedExtractionOf(playbackSessionId);
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var notice =
+        noticeForAPlaybackSessionStartedBy(
+            authorizationService.currentIdentity(), playbackSessionId);
+    var current = subscribeToTheFinishedExtractionOf(playbackSessionId);
+
+    broadcast(notice);
+
+    assertThat(early.delivered).isEmpty();
+    assertThat(early.isOpen()).isTrue();
+    assertThat(current.delivered)
+        .extracting(delivery -> delivery.getData().id())
+        .containsExactly(playbackSessionId.toString());
+  }
+
   // The open and every delivery look the same for a playback session of another caller as for one
   // that does not exist, so the subscription tells nobody whether a playback session exists.
   @Test
@@ -1682,73 +1705,6 @@ class StreamingResolverTest {
   }
 
   @Test
-  @DisplayName(
-      "Should deliver the replacement subtitle tracks with the owner's own playback token when"
-          + " another server instance publishes a finished extraction")
-  void shouldDeliverTheTracksWithTheOwnersOwnPlaybackTokenWhenAnotherInstancePublishesThem() {
-    var caller = callerAuthority();
-    var streamSession = hlsStreamSessionDetailsBuilder(caller.profileId()).build();
-    var details =
-        playbackSessionDetailsBuilder()
-            .currentFormatAttempt(new PlaybackSessionDetails.FormatAttempt.Ready(streamSession))
-            .build();
-    var operation = executeTheSubscriptionTo(details.id());
-
-    finishedExtractions.published(finishedExtractionPublished(details, caller));
-
-    var delivered = JsonPath.parse(operation.awaitDelivered(1).getFirst().toSpecification());
-    assertThat(delivered.read(DELIVERED_PLAYBACK + ".id", String.class))
-        .isEqualTo(details.id().toString());
-    assertThat(delivered.<List<String>>read(DELIVERED_REPLACEMENT_TRACKS + "[*].name"))
-        .containsExactly("Director's Commentary");
-    var streamUrl =
-        delivered.read(
-            DELIVERED_PLAYBACK + ".currentFormatAttempt.streamSession.streamUrl", String.class);
-    assertThat(decodeToken(playbackTokenIn(streamUrl)).getClaimAsString(TokenClaims.PROFILE_ID))
-        .isEqualTo(caller.profileId().toString());
-    assertThat(operation.isOpen()).isTrue();
-  }
-
-  @ParameterizedTest
-  @MethodSource("otherOwners")
-  @DisplayName(
-      "Should deliver nothing and stay open when someone else owns the finished extraction that"
-          + " another server instance publishes")
-  void shouldDeliverNothingAndStayOpenWhenSomeoneElseOwnsThePublishedFinishedExtraction(
-      UnaryOperator<PlaybackAuthority.PlaybackAuthorityBuilder> otherOwner) {
-    var caller = callerAuthority();
-    var details = playbackSessionDetailsBuilder().build();
-    var operation = subscribeToTheFinishedExtractionOf(details.id());
-
-    finishedExtractions.published(
-        finishedExtractionPublished(details, otherOwner.apply(authorityLike(caller)).build()));
-    assertThat(operation.delivered).isEmpty();
-    assertThat(operation.isOpen()).isTrue();
-
-    finishedExtractions.published(finishedExtractionPublished(details, caller));
-    assertThat(operation.delivered).hasSize(1);
-  }
-
-  // ADR 0042: the server authorizes the caller again before each delivery.
-  @Test
-  @DisplayName(
-      "Should end the operation with the refusal when the owner may no longer play as another"
-          + " server instance publishes a finished extraction")
-  void shouldEndTheOperationWithTheRefusalWhenTheOwnerMayNoLongerPlayAsAnotherInstancePublishes() {
-    var caller = callerAuthority();
-    var details = playbackSessionDetailsBuilder().build();
-    var operation = subscribeToTheFinishedExtractionOf(details.id());
-    AUTHORITY_GATE.deny();
-
-    finishedExtractions.published(finishedExtractionPublished(details, caller));
-
-    assertThat(operation.errors)
-        .singleElement()
-        .isInstanceOf(AuthenticationRequiredException.class);
-    assertThat(operation.delivered).isEmpty();
-  }
-
-  @Test
   @DisplayName("Should refuse the subscription when the caller may not play")
   void shouldRefuseTheSubscriptionWhenTheCallerMayNotPlay() {
     AUTHORITY_GATE.deny();
@@ -1778,13 +1734,19 @@ class StreamingResolverTest {
   private PlaybackSubtitleExtractionFinishedEvent noticeForAPlaybackSessionOfAnotherProfile() {
     var otherIdentity = identityFor(playbackAuthorityFor(UUID.randomUUID()));
     STUB_SERVICE.setNextResult(buildSessionOwnedBy(UUID.randomUUID(), otherIdentity.profileId()));
-    var foreignPlayback =
+    return noticeForAPlaybackSessionStartedBy(otherIdentity, UUID.randomUUID());
+  }
+
+  // The notice that the announcer publishes for the stream session that the playback starts on.
+  private PlaybackSubtitleExtractionFinishedEvent noticeForAPlaybackSessionStartedBy(
+      AuthenticatedIdentity identity, UUID playbackSessionId) {
+    var playback =
         playbackSessions
             .start(
                 StartPlaybackSessionCommand.builder()
-                    .playbackSessionId(UUID.randomUUID())
+                    .playbackSessionId(playbackSessionId)
                     .mediaFileId(UUID.randomUUID())
-                    .identity(otherIdentity)
+                    .identity(identity)
                     .options(StreamingOptions.builder().build())
                     .capabilityDeclaration(defaultDeclarationBuilder().build())
                     .build())
@@ -1794,8 +1756,7 @@ class StreamingResolverTest {
                   throw new AssertionError(rejections);
                 });
     return new PlaybackSubtitleExtractionFinishedEvent(
-        foreignPlayback.playbackSessionId(),
-        foreignPlayback.currentFormatAttempt().streamSessionId());
+        playback.playbackSessionId(), playback.currentFormatAttempt().streamSessionId());
   }
 
   // The notice that the announcer publishes for the current stream session of a playback session.
@@ -1878,23 +1839,6 @@ class StreamingResolverTest {
         .owner(owner)
         .details(details)
         .replacementSubtitleTracks(List.of())
-        .build();
-  }
-
-  // Another server instance holds the playback session and published it when its extraction
-  // finished.
-  private static PlaybackSessionChange finishedExtractionPublished(
-      PlaybackSessionDetails details, PlaybackAuthority owner) {
-    return PlaybackSessionChange.builder()
-        .owner(owner)
-        .details(details)
-        .replacementSubtitleTracks(
-            List.of(
-                StreamSessionDetails.ReplacementSubtitleTrack.builder()
-                    .position(3)
-                    .name("Director's Commentary")
-                    .language(Optional.of("en"))
-                    .build()))
         .build();
   }
 

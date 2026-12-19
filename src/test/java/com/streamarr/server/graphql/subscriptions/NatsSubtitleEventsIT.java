@@ -27,6 +27,7 @@ import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.properties.AuthTokenProperties;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.auth.TokenClaims;
@@ -127,9 +128,11 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private SignedDecisionsService signedDecisions;
   @Autowired private AuthTokenProperties tokenProperties;
+  @Autowired private UserAccountRepository accounts;
   private final List<NatsMessaging> otherInstances = new ArrayList<>();
   private final List<Movie> createdMovies = new ArrayList<>();
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
+  private final List<AuthTestSupport.TestIdentity> outsiders = new ArrayList<>();
   private AuthTestSupport.TestIdentity viewer;
   private Library library;
   private GraphQlHttpTestClient http;
@@ -207,6 +210,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
     http.close();
     otherInstances.forEach(NatsMessaging::stop);
     otherProcess.close();
+    outsiders.forEach(auth::deleteIdentity);
     auth.deleteIdentity(viewer);
     movies.deleteAll(createdMovies);
     libraries.delete(library);
@@ -401,6 +405,61 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
                 .at("/currentFormatAttempt/streamSession/id")
                 .asString())
         .isEqualTo(next.getSessionId().toString());
+  }
+
+  // The holders publish through one connection, so NATS hands their messages over in order.
+  @Test
+  @DisplayName(
+      "Should deliver nothing when someone else owns the playback session that another server"
+          + " instance publishes under the subscribed ID")
+  void shouldDeliverNothingWhenSomeoneElseOwnsThePlaybackSessionThatAHolderPublishes() {
+    var mediaFileId = subtitledFile();
+    var holders = anotherConnection();
+    var playbackSessionId = UUID.randomUUID();
+    var outsider = auth.createIdentity();
+    outsiders.add(outsider);
+    var outsidersHolder = anotherHolder(holders, noLanguagePreferences());
+    outsidersHolder.play(
+        startPlaybackBuilder()
+            .playbackSessionId(playbackSessionId)
+            .mediaFileId(mediaFileId)
+            .identity(auth.profileIdentityOf(outsider))
+            .build());
+    var viewersHolder = anotherHolder(holders, noLanguagePreferences());
+    var viewers = viewersHolder.play(startOf(playbackSessionId, mediaFileId));
+    var socket = subscribeHereTo(playbackSessionId);
+
+    outsidersHolder.finishExtractionOf(mediaFileId);
+    viewersHolder.finishExtractionOf(mediaFileId);
+
+    assertThat(
+            playbackIn(socket.nextMessageFor(FIELD))
+                .at("/currentFormatAttempt/streamSession/id")
+                .asString())
+        .isEqualTo(viewers.getSessionId().toString());
+  }
+
+  // ADR 0042: the server authorizes the caller again before each delivery.
+  @Test
+  @DisplayName(
+      "Should end the operation with the refusal when its owner may no longer play as another"
+          + " server instance publishes the finished extraction")
+  void shouldEndTheOperationWithTheRefusalWhenTheOwnerMayNoLongerPlayAsAHolderPublishes() {
+    var mediaFileId = subtitledFile();
+    var holder = anotherHolder(anotherConnection(), noLanguagePreferences());
+    var playbackSessionId = UUID.randomUUID();
+    holder.play(startOf(playbackSessionId, mediaFileId));
+    var socket = subscribeHereTo(playbackSessionId);
+    var account = accounts.findById(viewer.account().getId()).orElseThrow();
+    account.setEnabled(false);
+    accounts.saveAndFlush(account);
+
+    holder.finishExtractionOf(mediaFileId);
+
+    var refusal = socket.nextMessageFor(FIELD);
+    assertThat(refusal.path("type").asString()).isEqualTo("error");
+    assertThat(refusal.at("/payload/0/extensions/code").asString())
+        .isEqualTo("AUTHENTICATION_REQUIRED");
   }
 
   private Subscription subscribeToTheFinishedExtractionsOf(UUID playbackSessionId)
