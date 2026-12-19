@@ -166,10 +166,10 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should end an operation's wait for replaced artwork after the last replacement commits and"
-          + " before its replaced files are deleted")
+      "Should end an operation's wait before the replaced files are deleted when the last"
+          + " replacement of its artwork commits")
   void
-      shouldEndAnOperationsWaitForReplacedArtworkAfterTheLastReplacementCommitsAndBeforeItsReplacedFilesAreDeleted()
+      shouldEndAnOperationsWaitBeforeTheReplacedFilesAreDeletedWhenTheLastReplacementOfItsArtworkCommits()
           throws Exception {
     stubImage("/poster.jpg");
     stubImage("/backdrop.jpg");
