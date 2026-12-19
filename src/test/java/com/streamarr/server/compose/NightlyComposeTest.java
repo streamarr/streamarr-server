@@ -314,8 +314,7 @@ class NightlyComposeTest {
   }
 
   // NATS carries no wake-up, so the scan and the new file's probe run on this server's own checks.
-  // The scan's probe waits while the worker is stopped, so playback requests the file's first
-  // probe.
+  // With the worker stopped, the scan's probe waits and playback requests the file's first probe.
   // The watcher stays stopped, so only the scan can add the file.
   private void scanAndPlayTheFileTheScanAdds() throws IOException {
     destroyThePlaybackSessions();
