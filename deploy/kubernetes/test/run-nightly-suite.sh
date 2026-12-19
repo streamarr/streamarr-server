@@ -227,8 +227,7 @@ install_chart() {
   step "Installing the chart with three server instances, two workers, the library watcher and NATS"
   "$helm_bin" dependency update deploy/kubernetes/streamarr > "$runtime/helm.log" 2>&1
   "$helm_bin" template streamarr deploy/kubernetes/streamarr --namespace streamarr \
-    --set postgresql.url=jdbc:postgresql://postgresql:5432/streamarr --set server.replicas=3 \
-    --set sharedStorage.storageClassName=streamarr-nightly-shared \
+    --values deploy/kubernetes/test/nightly-values.yaml \
     --set-string server.image="$server_image" --set-string worker.image="$worker_image" \
     --set-string libraryWatcher.image="$watcher_image" > "$runtime/chart.yaml"
   # The NATS chart's resources name no namespace.
