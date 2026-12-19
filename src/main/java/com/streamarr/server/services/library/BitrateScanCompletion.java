@@ -6,6 +6,7 @@ import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.ExecutionOperations;
 import com.github.kagkarlsson.scheduler.task.RescheduleUpdate;
 import com.streamarr.server.domain.streaming.StreamMeasurementUnavailableReason;
+import com.streamarr.server.domain.task.BitrateScanFailures;
 import com.streamarr.server.domain.task.BitrateScanInputs;
 import com.streamarr.server.domain.task.BitrateScanTaskRequest;
 import com.streamarr.server.domain.task.StreamMeasurementPublication;
@@ -59,12 +60,13 @@ public class BitrateScanCompletion {
     var needed = scans.lockBitrateScanInputs(request.mediaFileId());
     if (needed.isEmpty()) {
       scans.deleteChunks(request.mediaFileId());
-      operations.remove();
+      remove(request, operations);
       return;
     }
 
     var inputs = needed.get();
     if (!inputs.key().equals(request.key())) {
+      scans.saveFailures(request.mediaFileId(), BitrateScanFailures.NONE);
       retryAfter(complete, withInputs(request, inputs), Duration.ZERO);
       return;
     }
@@ -73,7 +75,7 @@ public class BitrateScanCompletion {
       case BitrateScanResult.Completed _ -> retryAfter(complete, request, Duration.ZERO);
       case BitrateScanResult.SourceChanged _ -> {
         scans.deleteChunks(request.mediaFileId());
-        operations.remove();
+        remove(request, operations);
       }
       case BitrateScanResult.ChunkStored _, BitrateScanResult.AllChunksStored _ ->
           publishOrContinue(request, inputs, complete, operations);
@@ -116,7 +118,7 @@ public class BitrateScanCompletion {
             .measurements(measurements.get())
             .build());
     countFinished("measured");
-    operations.remove();
+    remove(request, operations);
   }
 
   // The failed attempts belong to the chunk that starts at their keyframe interval, so a chunk that
@@ -126,9 +128,11 @@ public class BitrateScanCompletion {
       int firstKeyframeInterval,
       ExecutionComplete complete,
       ExecutionOperations<BitrateScanTaskRequest> operations) {
+    var failures = scans.findFailures(request.mediaFileId());
     var attempts = 1;
-    if (request.failedAttempts() > 0 && request.failedKeyframeInterval() == firstKeyframeInterval) {
-      attempts = request.failedAttempts() + 1;
+    if (failures.failedAttempts() > 0
+        && failures.failedKeyframeInterval() == firstKeyframeInterval) {
+      attempts = failures.failedAttempts() + 1;
     }
 
     if (attempts >= MAX_FAILED_ATTEMPTS) {
@@ -136,29 +140,29 @@ public class BitrateScanCompletion {
       return;
     }
 
-    retryAfter(
-        complete,
-        request.toBuilder()
+    scans.saveFailures(
+        request.mediaFileId(),
+        failures.toBuilder()
             .failedAttempts(attempts)
             .failedKeyframeInterval(firstKeyframeInterval)
-            .build(),
-        CappedExponentialBackoff.delayAfter(attempts - 1));
+            .build());
+    retryAfter(complete, request, CappedExponentialBackoff.delayAfter(attempts - 1));
   }
 
   private void countFailedAssembly(
       BitrateScanTaskRequest request,
       ExecutionComplete complete,
       ExecutionOperations<BitrateScanTaskRequest> operations) {
-    var assemblies = request.failedAssemblies() + 1;
+    var failures = scans.findFailures(request.mediaFileId());
+    var assemblies = failures.failedAssemblies() + 1;
     if (assemblies >= MAX_FAILED_ATTEMPTS) {
       markUnavailable(request, StreamMeasurementUnavailableReason.FAILED_ATTEMPTS, operations);
       return;
     }
 
-    retryAfter(
-        complete,
-        request.toBuilder().failedAssemblies(assemblies).build(),
-        CappedExponentialBackoff.delayAfter(assemblies - 1));
+    scans.saveFailures(
+        request.mediaFileId(), failures.toBuilder().failedAssemblies(assemblies).build());
+    retryAfter(complete, request, CappedExponentialBackoff.delayAfter(assemblies - 1));
   }
 
   private void markUnavailable(
@@ -168,6 +172,12 @@ public class BitrateScanCompletion {
     scans.markMeasurementUnavailable(request.mediaFileId(), request.key(), reason);
     scans.deleteChunks(request.mediaFileId());
     countFinished(reason.name().toLowerCase(Locale.ROOT));
+    remove(request, operations);
+  }
+
+  private void remove(
+      BitrateScanTaskRequest request, ExecutionOperations<BitrateScanTaskRequest> operations) {
+    scans.deleteScanRequest(request.mediaFileId());
     operations.remove();
   }
 
@@ -187,9 +197,6 @@ public class BitrateScanCompletion {
         .snapshot(inputs.key().snapshot())
         .keyframePositionsDigest(inputs.key().keyframePositionsDigest())
         .measurementVersion(inputs.key().measurementVersion())
-        .failedAttempts(0)
-        .failedKeyframeInterval(0)
-        .failedAssemblies(0)
         .build();
   }
 }

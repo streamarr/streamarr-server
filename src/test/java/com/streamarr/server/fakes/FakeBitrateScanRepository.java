@@ -3,6 +3,7 @@ package com.streamarr.server.fakes;
 import com.streamarr.server.domain.streaming.StreamMeasurementUnavailableReason;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.task.BitrateScanChunkPublication;
+import com.streamarr.server.domain.task.BitrateScanFailures;
 import com.streamarr.server.domain.task.BitrateScanInputs;
 import com.streamarr.server.domain.task.BitrateScanKey;
 import com.streamarr.server.domain.task.StoredBitrateScanChunk;
@@ -32,6 +33,7 @@ public class FakeBitrateScanRepository implements BitrateScanRepository {
       new ConcurrentHashMap<>();
   // The key that the file's measurement or unavailable mark holds.
   private final Map<UUID, BitrateScanKey> finished = new ConcurrentHashMap<>();
+  private final Map<UUID, BitrateScanFailures> failures = new ConcurrentHashMap<>();
 
   /**
    * Gives the file a stored outcome that needs a bitrate scan with these inputs. Like a stored
@@ -79,6 +81,26 @@ public class FakeBitrateScanRepository implements BitrateScanRepository {
   @Override
   public Optional<BitrateScanInputs> lockBitrateScanInputs(UUID mediaFileId) {
     return findBitrateScanInputs(mediaFileId);
+  }
+
+  @Override
+  public void saveScanRequest(UUID mediaFileId) {
+    failures.putIfAbsent(mediaFileId, BitrateScanFailures.NONE);
+  }
+
+  @Override
+  public BitrateScanFailures findFailures(UUID mediaFileId) {
+    return failures.getOrDefault(mediaFileId, BitrateScanFailures.NONE);
+  }
+
+  @Override
+  public void saveFailures(UUID mediaFileId, BitrateScanFailures counted) {
+    failures.put(mediaFileId, counted);
+  }
+
+  @Override
+  public void deleteScanRequest(UUID mediaFileId) {
+    failures.remove(mediaFileId);
   }
 
   @Override

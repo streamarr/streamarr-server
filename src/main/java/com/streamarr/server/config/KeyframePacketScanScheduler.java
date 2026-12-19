@@ -42,12 +42,13 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
   private final Task<KeyframePacketScanTaskRequest> task;
   private final Task<BitrateScanTaskRequest> bitrateScanTask;
   private final MediaFileContainerInfoRepository outcomes;
+  private final BitrateScanRepository bitrateScans;
   private final SchedulerClient client;
   private final Clock clock;
 
   private KeyframePacketScanScheduler(
       Tasks tasks,
-      MediaFileContainerInfoRepository outcomes,
+      Repositories repositories,
       SchedulerClient client,
       Supplier<Scheduler> newScheduler,
       Clock clock,
@@ -55,7 +56,8 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
     super(newScheduler, autoStartup);
     this.task = tasks.keyframePacketScan();
     this.bitrateScanTask = tasks.bitrateScan();
-    this.outcomes = outcomes;
+    this.outcomes = repositories.outcomes();
+    this.bitrateScans = repositories.bitrateScans();
     this.client = client;
     this.clock = clock;
   }
@@ -126,7 +128,12 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
                 schedulerListeners,
                 List.of(new ReleaseAtShutdown(scanTasks)));
     return new KeyframePacketScanScheduler(
-        new Tasks(task, bitrateScanTask), outcomes, client, newScheduler, clock, autoStartup);
+        new Tasks(task, bitrateScanTask),
+        new Repositories(outcomes, bitrateScans),
+        client,
+        newScheduler,
+        clock,
+        autoStartup);
   }
 
   private static List<SchedulerListener> listenersOrNone(List<SchedulerListener> listeners) {
@@ -147,6 +154,7 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
   @Override
   public void request(
       @NonNull BitrateScanTaskRequest request, @NonNull BitrateScanPriority priority) {
+    bitrateScans.saveScanRequest(request.mediaFileId());
     client.scheduleIfNotExists(
         bitrateScanTask
             .instanceBuilder(request.mediaFileId().toString())
@@ -159,4 +167,8 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
   private record Tasks(
       Task<KeyframePacketScanTaskRequest> keyframePacketScan,
       Task<BitrateScanTaskRequest> bitrateScan) {}
+
+  // The repositories that store each scan's request beside its scheduled execution.
+  private record Repositories(
+      MediaFileContainerInfoRepository outcomes, BitrateScanRepository bitrateScans) {}
 }

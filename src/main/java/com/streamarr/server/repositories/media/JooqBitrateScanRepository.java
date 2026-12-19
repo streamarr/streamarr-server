@@ -3,6 +3,7 @@ package com.streamarr.server.repositories.media;
 import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk.MEDIA_FILE_BITRATE_SCAN_CHUNK;
 import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunkStream.MEDIA_FILE_BITRATE_SCAN_CHUNK_STREAM;
+import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanTaskRequest.MEDIA_FILE_BITRATE_SCAN_TASK_REQUEST;
 import static com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO;
 import static com.streamarr.server.jooq.generated.tables.MediaFileKeyframePositions.MEDIA_FILE_KEYFRAME_POSITIONS;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamInfo.MEDIA_FILE_STREAM_INFO;
@@ -16,6 +17,7 @@ import com.streamarr.server.domain.streaming.MeasuredChunkStream;
 import com.streamarr.server.domain.streaming.StreamMeasurementUnavailableReason;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.task.BitrateScanChunkPublication;
+import com.streamarr.server.domain.task.BitrateScanFailures;
 import com.streamarr.server.domain.task.BitrateScanInputs;
 import com.streamarr.server.domain.task.BitrateScanKey;
 import com.streamarr.server.domain.task.StoredBitrateScanChunk;
@@ -73,6 +75,57 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
     }
 
     return readBitrateScanInputs(mediaFileId);
+  }
+
+  @Override
+  @Transactional
+  public void saveScanRequest(UUID mediaFileId) {
+    var request = MEDIA_FILE_BITRATE_SCAN_TASK_REQUEST;
+    dsl.insertInto(request, request.MEDIA_FILE_ID)
+        .select(dsl.select(MEDIA_FILE.ID).from(MEDIA_FILE).where(MEDIA_FILE.ID.eq(mediaFileId)))
+        .onConflictDoNothing()
+        .execute();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public BitrateScanFailures findFailures(UUID mediaFileId) {
+    var request = MEDIA_FILE_BITRATE_SCAN_TASK_REQUEST;
+    return dsl.select(
+            request.FAILED_ATTEMPTS, request.FAILED_KEYFRAME_INTERVAL, request.FAILED_ASSEMBLIES)
+        .from(request)
+        .where(request.MEDIA_FILE_ID.eq(mediaFileId))
+        .fetchOptional(row ->
+            BitrateScanFailures.builder()
+                .failedAttempts(row.value1())
+                .failedKeyframeInterval(row.value2())
+                .failedAssemblies(row.value3())
+                .build())
+        .orElse(BitrateScanFailures.NONE);
+  }
+
+  @Override
+  @Transactional
+  public void saveFailures(UUID mediaFileId, BitrateScanFailures failures) {
+    var request = MEDIA_FILE_BITRATE_SCAN_TASK_REQUEST;
+    dsl.insertInto(request)
+        .set(request.MEDIA_FILE_ID, mediaFileId)
+        .set(request.FAILED_ATTEMPTS, failures.failedAttempts())
+        .set(request.FAILED_KEYFRAME_INTERVAL, failures.failedKeyframeInterval())
+        .set(request.FAILED_ASSEMBLIES, failures.failedAssemblies())
+        .onConflict(request.MEDIA_FILE_ID)
+        .doUpdate()
+        .set(request.FAILED_ATTEMPTS, failures.failedAttempts())
+        .set(request.FAILED_KEYFRAME_INTERVAL, failures.failedKeyframeInterval())
+        .set(request.FAILED_ASSEMBLIES, failures.failedAssemblies())
+        .execute();
+  }
+
+  @Override
+  @Transactional
+  public void deleteScanRequest(UUID mediaFileId) {
+    var request = MEDIA_FILE_BITRATE_SCAN_TASK_REQUEST;
+    dsl.deleteFrom(request).where(request.MEDIA_FILE_ID.eq(mediaFileId)).execute();
   }
 
   private Optional<BitrateScanInputs> readBitrateScanInputs(UUID mediaFileId) {

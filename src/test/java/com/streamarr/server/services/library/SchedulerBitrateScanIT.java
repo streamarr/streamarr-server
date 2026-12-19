@@ -11,6 +11,7 @@ import static com.streamarr.server.fixtures.StreamMeasurementFixture.concat;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.everySecond;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.repeat;
 import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk.MEDIA_FILE_BITRATE_SCAN_CHUNK;
+import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanTaskRequest.MEDIA_FILE_BITRATE_SCAN_TASK_REQUEST;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MEDIA_FILE_STREAM_MEASUREMENT;
 import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static com.streamarr.server.support.StoppedInstanceExecution.FEWER_THAN_FOUR_MISSED_HEARTBEATS;
@@ -20,7 +21,6 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
-import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.streamarr.server.config.KeyframePacketScanScheduler;
@@ -48,7 +48,6 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.WrittenSamples;
-import com.streamarr.server.domain.task.BitrateScanTaskRequest;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
@@ -96,6 +95,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -111,11 +111,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jooq.DSLContext;
 import org.jooq.ExecuteListener;
+import org.jooq.Record1;
 import org.jooq.impl.DSL;
 import org.jooq.impl.DefaultExecuteListenerProvider;
 import org.junit.jupiter.api.AfterEach;
@@ -152,7 +152,6 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   @Autowired private KeyframePacketScanExecution keyframePacketScanExecution;
   @Autowired private ProbeSchedulingProperties probeScheduling;
   @Autowired private DSLContext dsl;
-  @Autowired private Serializer taskDataSerializer;
   @Autowired private HlsPlaylistService playlists;
   @Autowired private TranscodeDecisionService decisions;
   @Autowired private JdbcTemplate jdbcTemplate;
@@ -587,8 +586,14 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     scanScheduler.stop();
     // Two failed attempts of the first chunk, as a server that stopped after storing the chunk and
     // before completing its execution leaves them.
-    replacePendingScan(
-        pending -> pending.toBuilder().failedAttempts(2).failedKeyframeInterval(0).build());
+    var pending = MEDIA_FILE_BITRATE_SCAN_TASK_REQUEST;
+    assertThat(
+            dsl.update(pending)
+                .set(pending.FAILED_ATTEMPTS, 2)
+                .set(pending.FAILED_KEYFRAME_INTERVAL, 0)
+                .where(pending.MEDIA_FILE_ID.eq(request.mediaFileId()))
+                .execute())
+        .isOne();
 
     retryPendingScansNow();
     startScanScheduler(
@@ -599,7 +604,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     awaitChunkCompletions(1);
 
     assertThat(storedChunks(request)).isOne();
-    assertThat(pendingScan().failedAttempts()).isOne();
+    assertThat(failedChunkAttempts(request)).contains(1);
   }
 
   @Test
@@ -621,9 +626,9 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     var deferred = chunkCompletions.poll(30, TimeUnit.SECONDS);
     assertThat(deferred).isNotNull();
     assertThat(deferred.getResult()).isEqualTo(ExecutionComplete.Result.OK);
-    assertThat(pendingScan().executionTime())
+    assertThat(pendingScanExecutionTime())
         .isEqualTo(deferred.getTimeDone().plus(probeScheduling.busyWorkerRetryDelay()));
-    assertThat(pendingScan().failedAttempts()).isZero();
+    assertThat(failedChunkAttempts(request)).contains(0);
     assertThat(storedChunks(request)).isZero();
   }
 
@@ -648,7 +653,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     var failed = chunkCompletions.poll(30, TimeUnit.SECONDS);
     assertThat(failed).isNotNull();
     assertThat(failed.getResult()).isEqualTo(ExecutionComplete.Result.FAILED);
-    assertThat(pendingScan().failedAttempts()).isZero();
+    assertThat(failedChunkAttempts(request)).contains(0);
     retryPendingScansNow();
     awaitChunkCompletions(2);
 
@@ -688,7 +693,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
           assertThat(failed).isNotNull();
           assertThat(failed.getResult()).isEqualTo(ExecutionComplete.Result.FAILED);
           assertThat(storedChunks(request)).isOne();
-          assertThat(pendingScan().failedAttempts()).isZero();
+          assertThat(failedChunkAttempts(request)).contains(0);
           try (var replacement = scanWorker(server.port(), sessions)) {
             retryPendingScansNow();
             var retried = replacement.nextResponse().getStartProbe().getRequest();
@@ -797,6 +802,28 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(scheduledScanPriorities())
         .as("An unavailable measurement of the same inputs needs no scan")
         .isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should store the pending scan with its failed attempts until the scan ends")
+  void shouldStoreThePendingScanWithItsFailedAttemptsUntilTheScanEnds() throws Exception {
+    var request = probedCopyableFile();
+    var requested = failedChunkAttempts(request);
+    startScanScheduler(
+        _ -> {
+          throw new ProbeTimedOutException(new TimeoutException());
+        },
+        Clock.systemUTC());
+
+    var counted = new ArrayList<Optional<Integer>>();
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      assertThat(chunkCompletions.poll(30, TimeUnit.SECONDS)).isNotNull();
+      counted.add(failedChunkAttempts(request));
+      retryPendingScansNow();
+    }
+
+    assertThat(requested).contains(0);
+    assertThat(counted).containsExactly(Optional.of(1), Optional.of(2), Optional.empty());
   }
 
   private static Stream<Arguments> chunkFailures() {
@@ -1067,37 +1094,23 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
         .fetchSingle(row -> row.value1() + " " + row.value2());
   }
 
-  private record PendingScan(Instant executionTime, int failedAttempts) {}
-
-  private PendingScan pendingScan() {
-    var row =
-        dsl.select(DSL.field("execution_time", Instant.class), DSL.field("task_data", byte[].class))
-            .from(DSL.table(KeyframeScanScheduledTasks.TABLE_NAME))
-            .where(
-                DSL.field("task_name", String.class)
-                    .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME))
-            .and(DSL.field("picked", Boolean.class).isFalse())
-            .fetchSingle();
-    return new PendingScan(
-        row.value1(),
-        taskDataSerializer
-            .deserialize(BitrateScanTaskRequest.class, row.value2())
-            .failedAttempts());
+  private Instant pendingScanExecutionTime() {
+    return dsl.select(DSL.field("execution_time", Instant.class))
+        .from(DSL.table(KeyframeScanScheduledTasks.TABLE_NAME))
+        .where(
+            DSL.field("task_name", String.class)
+                .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME))
+        .and(DSL.field("picked", Boolean.class).isFalse())
+        .fetchSingle()
+        .value1();
   }
 
-  private void replacePendingScan(UnaryOperator<BitrateScanTaskRequest> change) {
-    var data = DSL.field("task_data", byte[].class);
-    var table = DSL.table(KeyframeScanScheduledTasks.TABLE_NAME);
-    var taskName =
-        DSL.field("task_name", String.class).eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME);
-    var pending =
-        taskDataSerializer.deserialize(
-            BitrateScanTaskRequest.class,
-            dsl.select(data).from(table).where(taskName).fetchSingle().value1());
-    dsl.update(table)
-        .set(data, taskDataSerializer.serialize(change.apply(pending)))
-        .where(taskName)
-        .execute();
+  private Optional<Integer> failedChunkAttempts(ProbeTaskRequest request) {
+    var pending = MEDIA_FILE_BITRATE_SCAN_TASK_REQUEST;
+    return dsl.select(pending.FAILED_ATTEMPTS)
+        .from(pending)
+        .where(pending.MEDIA_FILE_ID.eq(request.mediaFileId()))
+        .fetchOptional(Record1::value1);
   }
 
   // Stands in for the retry delay elapsing.

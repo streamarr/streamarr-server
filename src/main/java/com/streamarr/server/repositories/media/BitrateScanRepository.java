@@ -2,6 +2,7 @@ package com.streamarr.server.repositories.media;
 
 import com.streamarr.server.domain.streaming.StreamMeasurementUnavailableReason;
 import com.streamarr.server.domain.task.BitrateScanChunkPublication;
+import com.streamarr.server.domain.task.BitrateScanFailures;
 import com.streamarr.server.domain.task.BitrateScanInputs;
 import com.streamarr.server.domain.task.BitrateScanKey;
 import com.streamarr.server.domain.task.StoredBitrateScanChunk;
@@ -25,6 +26,21 @@ public interface BitrateScanRepository {
    * caller's transaction.
    */
   Optional<BitrateScanInputs> lockBitrateScanInputs(UUID mediaFileId);
+
+  /**
+   * Stores that the file's bitrate scan is scheduled, keeping the failures that its request already
+   * counts. Does nothing when the media file is gone.
+   */
+  void saveScanRequest(UUID mediaFileId);
+
+  /** Reads the failures of the scheduled scan's inputs. */
+  BitrateScanFailures findFailures(UUID mediaFileId);
+
+  /** Stores the failures of the scheduled scan's inputs. */
+  void saveFailures(UUID mediaFileId, BitrateScanFailures failures);
+
+  /** Deletes the file's scan request, with its failures, once its execution ends. */
+  void deleteScanRequest(UUID mediaFileId);
 
   /**
    * Stores a finished chunk only while the stored outcome holds the key's snapshot and keyframe
