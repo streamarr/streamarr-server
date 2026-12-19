@@ -60,12 +60,13 @@ db-scheduler:
 subtitle-extraction:
   backfill-at-startup: false
 
-# Scans that wait for their probes check stored results often, so tests finish soon after a result.
+# Scans that wait for their probes read a stored outcome soon after its event, so tests finish soon
+# after a result.
 probe:
   result-check-interval: 50ms
 
-# Scans and refreshes that wait for primary artwork check its recorded results often, so tests
-# finish soon after a result.
+# Scans and refreshes that wait for primary artwork read a recorded result soon after its event, so
+# tests finish soon after a result.
 artwork:
   runs:
     result-check-interval: 50ms

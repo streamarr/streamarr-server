@@ -11,9 +11,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * Waits until the stored results show no pending key. It listens for events before its first read,
- * reads the results that events name at most once per check interval, and reads all pending results
- * every 30 s, when woken, and at every check once the server instance begins to shut down.
+ * Waits until no stored result is pending, listening before its first read. Results that events
+ * name are read together once per check interval. A wake reads all pending results at once, and a
+ * full read every 30 s covers a lost event (at every check during shutdown).
  */
 @Builder
 public final class ResultWait<K> {
@@ -98,7 +98,8 @@ public final class ResultWait<K> {
       sleeper.sleep(Duration.between(now, wakeAt(now, nextEventReadAt)));
     }
 
-    // Wakes at least once per check interval, so a wait sees in time that events stop arriving.
+    // Sleeps until the named keys' check interval ends, or else one check interval at most, and
+    // never past the 30 s full read. A signal or a wake unparks the sleep sooner.
     private Instant wakeAt(Instant now, Instant nextEventReadAt) {
       var wakeAt = earlier(now.plus(checkInterval), nextFullReadAt());
       if (named.isEmpty()) {

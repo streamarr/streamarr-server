@@ -24,7 +24,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Waits for recorded artwork results, because artwork steps run in db-scheduler and a result
- * recorded after a restart counts as well (ADR 0027). The end of an attempt only prompts a read.
+ * recorded after a restart counts as well (ADR 0027). A stored result's event only prompts a read.
  */
 @Slf4j
 @Service
@@ -81,9 +81,9 @@ public class ArtworkRunWaiter {
   }
 
   /**
-   * Waits until each awaited image type has a result, reading ended attempts often because an
-   * admitted task holds its admission meanwhile. A failed read returns false instead of failing the
-   * task; the operation waits for the same artwork when its walk ends.
+   * Waits until each awaited image type has a result, reading named targets at the shorter task
+   * interval because an admitted task holds its admission meanwhile. A failed read returns false;
+   * the operation waits for the same artwork when its walk ends.
    */
   public boolean tryAwaitTaskResults(ArtworkRun taskRun) throws InterruptedException {
     try {

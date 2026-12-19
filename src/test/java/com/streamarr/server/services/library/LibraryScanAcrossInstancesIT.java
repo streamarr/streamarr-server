@@ -63,7 +63,8 @@ import org.springframework.transaction.event.TransactionalEventListenerFactory;
 @Tag("IntegrationTest")
 @DisplayName("Library scans across server instances")
 // The context stays connected to the class's own NATS server, so it closes with the class. Its
-// clock stands still, so a scan's wait checks all pending probes again only when a test moves it.
+// clock stands still, so a scan's wait reads all pending probes again only when woken or when a
+// test moves the clock to the 30 s full read.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Import(ControlledClockConfiguration.class)
 class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest {
