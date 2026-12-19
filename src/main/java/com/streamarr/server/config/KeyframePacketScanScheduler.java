@@ -41,11 +41,13 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
 
   private final Task<KeyframePacketScanTaskRequest> task;
   private final Task<BitrateScanTaskRequest> bitrateScanTask;
+  private final MediaFileContainerInfoRepository outcomes;
   private final SchedulerClient client;
   private final Clock clock;
 
   private KeyframePacketScanScheduler(
       Tasks tasks,
+      MediaFileContainerInfoRepository outcomes,
       SchedulerClient client,
       Supplier<Scheduler> newScheduler,
       Clock clock,
@@ -53,6 +55,7 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
     super(newScheduler, autoStartup);
     this.task = tasks.keyframePacketScan();
     this.bitrateScanTask = tasks.bitrateScan();
+    this.outcomes = outcomes;
     this.client = client;
     this.clock = clock;
   }
@@ -123,7 +126,7 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
                 schedulerListeners,
                 List.of(new ReleaseAtShutdown(scanTasks)));
     return new KeyframePacketScanScheduler(
-        new Tasks(task, bitrateScanTask), client, newScheduler, clock, autoStartup);
+        new Tasks(task, bitrateScanTask), outcomes, client, newScheduler, clock, autoStartup);
   }
 
   private static List<SchedulerListener> listenersOrNone(List<SchedulerListener> listeners) {
@@ -136,6 +139,7 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
 
   @Override
   public void request(@NonNull KeyframePacketScanTaskRequest request) {
+    outcomes.savePacketScanRequest(request.mediaFileId());
     client.scheduleIfNotExists(
         task.instance(request.mediaFileId().toString(), request), clock.instant());
   }

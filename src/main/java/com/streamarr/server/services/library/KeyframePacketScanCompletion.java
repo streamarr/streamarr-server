@@ -49,30 +49,45 @@ public class KeyframePacketScanCompletion {
       ExecutionOperations<KeyframePacketScanTaskRequest> operations) {
     var needed = outcomes.lockPacketScanInputs(request.mediaFileId());
     if (needed.isEmpty()) {
-      operations.remove();
+      remove(request, operations);
       return;
     }
 
     var inputs = needed.get();
     if (!inputs.equals(request.inputs())) {
+      outcomes.saveFailedPacketScans(request.mediaFileId(), 0);
       operations.reschedule(complete, clock.instant(), withInputs(request, inputs));
       return;
     }
 
     switch (result) {
-      case KeyframePacketScanResult.Completed _ -> operations.remove();
+      case KeyframePacketScanResult.Completed _ -> remove(request, operations);
       case KeyframePacketScanResult.Deferred _ ->
           retryAfter(complete, request, properties.busyWorkerRetryDelay());
-      case KeyframePacketScanResult.Failed _ when request.failedScans() + 1 >= MAX_FAILED_SCANS -> {
-        outcomes.publishKeyframePacketScanFailure(request.mediaFileId(), request.inputs());
-        operations.remove();
-      }
-      case KeyframePacketScanResult.Failed _ ->
-          retryAfter(
-              complete,
-              request.toBuilder().failedScans(request.failedScans() + 1).build(),
-              CappedExponentialBackoff.delayAfter(request.failedScans()));
+      case KeyframePacketScanResult.Failed _ -> countFailedScan(request, complete, operations);
     }
+  }
+
+  private void countFailedScan(
+      KeyframePacketScanTaskRequest request,
+      ExecutionComplete complete,
+      ExecutionOperations<KeyframePacketScanTaskRequest> operations) {
+    var failedScans = outcomes.findFailedPacketScans(request.mediaFileId()) + 1;
+    if (failedScans >= MAX_FAILED_SCANS) {
+      outcomes.publishKeyframePacketScanFailure(request.mediaFileId(), request.inputs());
+      remove(request, operations);
+      return;
+    }
+
+    outcomes.saveFailedPacketScans(request.mediaFileId(), failedScans);
+    retryAfter(complete, request, CappedExponentialBackoff.delayAfter(failedScans - 1));
+  }
+
+  private void remove(
+      KeyframePacketScanTaskRequest request,
+      ExecutionOperations<KeyframePacketScanTaskRequest> operations) {
+    outcomes.deletePacketScanRequest(request.mediaFileId());
+    operations.remove();
   }
 
   private void retryAfter(
@@ -87,7 +102,6 @@ public class KeyframePacketScanCompletion {
     return request.toBuilder()
         .snapshot(inputs.snapshot())
         .probeVersion(inputs.probeVersion())
-        .failedScans(0)
         .build();
   }
 }

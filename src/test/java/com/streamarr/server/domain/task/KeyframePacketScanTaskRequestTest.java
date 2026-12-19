@@ -29,7 +29,7 @@ class KeyframePacketScanTaskRequestTest {
   @DisplayName("Should reject a request when its media file is missing")
   void shouldRejectARequestWhenItsMediaFileIsMissing() {
     assertThatNullPointerException()
-        .isThrownBy(() -> new KeyframePacketScanTaskRequest(null, SOURCE, SNAPSHOT, 3, 0))
+        .isThrownBy(() -> new KeyframePacketScanTaskRequest(null, SOURCE, SNAPSHOT, 3))
         .withMessageContaining("mediaFileId");
   }
 
@@ -39,7 +39,7 @@ class KeyframePacketScanTaskRequestTest {
     var mediaFileId = UUID.randomUUID();
 
     assertThatNullPointerException()
-        .isThrownBy(() -> new KeyframePacketScanTaskRequest(mediaFileId, null, SNAPSHOT, 3, 0))
+        .isThrownBy(() -> new KeyframePacketScanTaskRequest(mediaFileId, null, SNAPSHOT, 3))
         .withMessageContaining("filepathUri");
   }
 
@@ -49,7 +49,7 @@ class KeyframePacketScanTaskRequestTest {
     var mediaFileId = UUID.randomUUID();
 
     assertThatNullPointerException()
-        .isThrownBy(() -> new KeyframePacketScanTaskRequest(mediaFileId, SOURCE, null, 3, 0))
+        .isThrownBy(() -> new KeyframePacketScanTaskRequest(mediaFileId, SOURCE, null, 3))
         .withMessageContaining("snapshot");
   }
 

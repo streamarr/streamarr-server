@@ -3,6 +3,7 @@ package com.streamarr.server.repositories.media;
 import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 import static com.streamarr.server.jooq.generated.tables.MediaFileChapter.MEDIA_FILE_CHAPTER;
 import static com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO;
+import static com.streamarr.server.jooq.generated.tables.MediaFileKeyframePacketScanTaskRequest.MEDIA_FILE_KEYFRAME_PACKET_SCAN_TASK_REQUEST;
 import static com.streamarr.server.jooq.generated.tables.MediaFileKeyframePositions.MEDIA_FILE_KEYFRAME_POSITIONS;
 import static com.streamarr.server.jooq.generated.tables.MediaFileMeasuredStream.MEDIA_FILE_MEASURED_STREAM;
 import static com.streamarr.server.jooq.generated.tables.MediaFileProbeTaskRequest.MEDIA_FILE_PROBE_TASK_REQUEST;
@@ -196,6 +197,47 @@ public class MediaFileContainerInfoRepositoryCustomImpl
 
   private static Condition needsPacketScan() {
     return MEDIA_FILE_CONTAINER_INFO.KEYFRAME_STATUS.eq(KeyframeStatus.PACKET_SCAN_REQUIRED.name());
+  }
+
+  @Override
+  @Transactional
+  public void savePacketScanRequest(UUID mediaFileId) {
+    var request = MEDIA_FILE_KEYFRAME_PACKET_SCAN_TASK_REQUEST;
+    dsl.insertInto(request, request.MEDIA_FILE_ID)
+        .select(dsl.select(MEDIA_FILE.ID).from(MEDIA_FILE).where(MEDIA_FILE.ID.eq(mediaFileId)))
+        .onConflictDoNothing()
+        .execute();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public int findFailedPacketScans(UUID mediaFileId) {
+    var request = MEDIA_FILE_KEYFRAME_PACKET_SCAN_TASK_REQUEST;
+    return dsl.select(request.FAILED_SCANS)
+        .from(request)
+        .where(request.MEDIA_FILE_ID.eq(mediaFileId))
+        .fetchOptional(Record1::value1)
+        .orElse(0);
+  }
+
+  @Override
+  @Transactional
+  public void saveFailedPacketScans(UUID mediaFileId, int failedScans) {
+    var request = MEDIA_FILE_KEYFRAME_PACKET_SCAN_TASK_REQUEST;
+    dsl.insertInto(request)
+        .set(request.MEDIA_FILE_ID, mediaFileId)
+        .set(request.FAILED_SCANS, failedScans)
+        .onConflict(request.MEDIA_FILE_ID)
+        .doUpdate()
+        .set(request.FAILED_SCANS, failedScans)
+        .execute();
+  }
+
+  @Override
+  @Transactional
+  public void deletePacketScanRequest(UUID mediaFileId) {
+    var request = MEDIA_FILE_KEYFRAME_PACKET_SCAN_TASK_REQUEST;
+    dsl.deleteFrom(request).where(request.MEDIA_FILE_ID.eq(mediaFileId)).execute();
   }
 
   @Override

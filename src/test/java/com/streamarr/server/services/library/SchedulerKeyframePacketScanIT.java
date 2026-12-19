@@ -3,6 +3,7 @@ package com.streamarr.server.services.library;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.jooq.generated.tables.MediaFileKeyframePacketScanTaskRequest.MEDIA_FILE_KEYFRAME_PACKET_SCAN_TASK_REQUEST;
 import static com.streamarr.server.support.ExecutionThreads.SYSTEM_WORK;
 import static com.streamarr.server.support.StoppedInstanceExecution.FEWER_THAN_FOUR_MISSED_HEARTBEATS;
 import static com.streamarr.server.support.StoppedInstanceExecution.MORE_THAN_FOUR_MISSED_HEARTBEATS;
@@ -64,7 +65,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -75,6 +78,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jooq.DSLContext;
+import org.jooq.Record1;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -398,6 +402,65 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
         .isEqualTo(3);
   }
 
+  @Test
+  @DisplayName("Should store the pending scan with its failed scans until the scan ends")
+  void shouldStoreThePendingScanWithItsFailedScansUntilTheScanEnds() throws Exception {
+    var request = requestUnchangedFiles(1).getFirst();
+    packetScanRequiredProbe().execute(request, ProbePriority.BACKGROUND);
+    var requested = pendingScanFailures(request);
+    startScanScheduler(
+        _ -> {
+          throw new ProbeTimedOutException(new TimeoutException());
+        },
+        Clock.systemUTC());
+
+    var counted = new ArrayList<Optional<Integer>>();
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      assertThat(scanCompletions.poll(30, TimeUnit.SECONDS)).isNotNull();
+      counted.add(pendingScanFailures(request));
+      retryPendingScansNow();
+    }
+
+    assertThat(requested).contains(0);
+    assertThat(counted).containsExactly(Optional.of(1), Optional.of(2), Optional.empty());
+  }
+
+  @Test
+  @DisplayName(
+      "Should give the new inputs three scans of their own when the outcome changes after two"
+          + " failed scans")
+  void shouldGiveTheNewInputsThreeScansOfTheirOwnWhenTheOutcomeChangesAfterTwoFailedScans()
+      throws Exception {
+    var request = requestUnchangedFiles(1).getFirst();
+    packetScanRequiredProbe().execute(request, ProbePriority.BACKGROUND);
+    var scans = new AtomicInteger();
+    startScanScheduler(
+        _ -> {
+          scans.incrementAndGet();
+          throw new ProbeTimedOutException(new TimeoutException());
+        },
+        Clock.systemUTC());
+    assertThat(scanCompletions.poll(30, TimeUnit.SECONDS)).isNotNull();
+    retryPendingScansNow();
+    assertThat(scanCompletions.poll(30, TimeUnit.SECONDS)).isNotNull();
+
+    var changed = changeSource(request);
+    scheduling.request(changed);
+    packetScanRequiredProbe().execute(changed, ProbePriority.BACKGROUND);
+    retryPendingScansNow();
+    // One completion moves the scan to the new inputs without a scan, and three scans fail.
+    for (var completion = 1; completion <= 4; completion++) {
+      assertThat(scanCompletions.poll(30, TimeUnit.SECONDS)).isNotNull();
+      retryPendingScansNow();
+    }
+
+    assertThat(scans).hasValue(5);
+    assertThat(storedKeyframes(request))
+        .isEqualTo(
+            new KeyframeKnowledge.Unavailable(KeyframesUnavailableReason.PACKET_SCAN_FAILED));
+    assertThat(pendingScanFailures(request)).isEmpty();
+  }
+
   private static Stream<Arguments> scanFailures() {
     return Stream.of(
         arguments(
@@ -717,6 +780,14 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
 
   private KeyframeKnowledge storedKeyframes(ProbeTaskRequest request) {
     return outcomes.findKeyframeKnowledge(request.mediaFileId()).orElseThrow();
+  }
+
+  private Optional<Integer> pendingScanFailures(ProbeTaskRequest request) {
+    var pending = MEDIA_FILE_KEYFRAME_PACKET_SCAN_TASK_REQUEST;
+    return dsl.select(pending.FAILED_SCANS)
+        .from(pending)
+        .where(pending.MEDIA_FILE_ID.eq(request.mediaFileId()))
+        .fetchOptional(Record1::value1);
   }
 
   private int scheduledScans() {

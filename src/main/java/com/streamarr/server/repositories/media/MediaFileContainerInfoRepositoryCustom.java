@@ -45,6 +45,21 @@ public interface MediaFileContainerInfoRepositoryCustom {
   Optional<ProbeInputs> lockPacketScanInputs(UUID mediaFileId);
 
   /**
+   * Stores that the file's packet scan is scheduled, keeping the failed scans that its request
+   * already counts. Does nothing when the media file is gone.
+   */
+  void savePacketScanRequest(UUID mediaFileId);
+
+  /** Reads how many scans of the scheduled packet scan's inputs failed. */
+  int findFailedPacketScans(UUID mediaFileId);
+
+  /** Stores how many scans of the scheduled packet scan's inputs failed. */
+  void saveFailedPacketScans(UUID mediaFileId, int failedScans);
+
+  /** Deletes the file's packet scan request, with its failed scans, once its execution ends. */
+  void deletePacketScanRequest(UUID mediaFileId);
+
+  /**
    * Saves desired inputs and invalidates a changed-source outcome under the media file lock.
    * Different inputs also clear the failure recorded for the previous inputs. Returns false when
    * the media file no longer exists.

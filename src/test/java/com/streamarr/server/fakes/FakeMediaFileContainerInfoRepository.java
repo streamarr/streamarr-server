@@ -42,6 +42,7 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
   private final Map<UUID, ProbeInputs> desiredInputs = new ConcurrentHashMap<>();
   private final Map<UUID, ProbeAttemptFailure> failures = new ConcurrentHashMap<>();
   private final Map<UUID, KeyframeKnowledge> keyframes = new ConcurrentHashMap<>();
+  private final Map<UUID, Integer> failedPacketScans = new ConcurrentHashMap<>();
   private final Map<UUID, ChapterKnowledge> chapters = new ConcurrentHashMap<>();
   private final Map<UUID, StoredMeasurement> measurements = new ConcurrentHashMap<>();
   private final List<ProbePublication> publications = new ArrayList<>();
@@ -240,6 +241,28 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
   }
 
   @Override
+  public void savePacketScanRequest(UUID mediaFileId) {
+    if (!deletedMediaFiles.contains(mediaFileId)) {
+      failedPacketScans.putIfAbsent(mediaFileId, 0);
+    }
+  }
+
+  @Override
+  public int findFailedPacketScans(UUID mediaFileId) {
+    return failedPacketScans.getOrDefault(mediaFileId, 0);
+  }
+
+  @Override
+  public void saveFailedPacketScans(UUID mediaFileId, int failedScans) {
+    failedPacketScans.put(mediaFileId, failedScans);
+  }
+
+  @Override
+  public void deletePacketScanRequest(UUID mediaFileId) {
+    failedPacketScans.remove(mediaFileId);
+  }
+
+  @Override
   public Optional<KeyframeKnowledge> findKeyframeKnowledge(UUID mediaFileId) {
     if (rows.containsKey(mediaFileId)) {
       return Optional.of(keyframes.getOrDefault(mediaFileId, new KeyframeKnowledge.NotReported()));
@@ -414,6 +437,7 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
           synchronized (this) {
             desiredInputs.remove(mediaFileId);
             failures.remove(mediaFileId);
+            failedPacketScans.remove(mediaFileId);
           }
 
           return null;
