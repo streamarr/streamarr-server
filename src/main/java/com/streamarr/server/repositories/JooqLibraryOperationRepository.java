@@ -21,7 +21,10 @@ import jakarta.persistence.EntityManager;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -188,13 +191,23 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
 
   @Override
   @Transactional(readOnly = true)
-  public List<Row<LibraryOperation>> endedLibraryOperationsBeyond(UUID libraryId, Seek seek) {
-    return BY_END
-        .rowsBeyond(
-            dsl.selectFrom(LIBRARY_OPERATION),
-            LIBRARY_OPERATION.LIBRARY_ID.eq(libraryId).and(LIBRARY_OPERATION.ENDED_AT.isNotNull()),
-            seek)
-        .fetch(row -> new Row<>(toLibraryOperation(row), BY_END.rowOf(row).position()));
+  public Map<UUID, List<Row<LibraryOperation>>> endedLibraryOperationsBeyond(
+      Map<UUID, Seek> seeks) {
+    var rows = new LinkedHashMap<UUID, List<Row<LibraryOperation>>>();
+    seeks.keySet().forEach(libraryId -> rows.put(libraryId, new ArrayList<>()));
+    // The filtered table leaves open operations out before each library's rows are ranked.
+    var ended = LIBRARY_OPERATION.where(LIBRARY_OPERATION.ENDED_AT.isNotNull());
+    for (var query : BY_END.rowsBeyondEach(dsl, ended, LIBRARY_OPERATION.LIBRARY_ID, seeks)) {
+      query
+          .fetch()
+          .forEach(fetched -> {
+            var operation = toLibraryOperation(fetched.into(LIBRARY_OPERATION));
+            rows.get(operation.libraryId())
+                .add(new Row<>(operation, BY_END.rowOf(fetched).position()));
+          });
+    }
+
+    return rows;
   }
 
   @Override

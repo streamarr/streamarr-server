@@ -9,6 +9,7 @@ import com.netflix.graphql.dgs.InputArgument;
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.ExternalAgentStrategy;
 import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.LibraryOperation;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.exceptions.InvalidIdException;
@@ -17,6 +18,7 @@ import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.LibraryItemCursors;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
+import com.streamarr.server.graphql.dataloaders.LibraryOperationHistoryLoaderKey;
 import com.streamarr.server.graphql.dto.AlphabetIndexDto;
 import com.streamarr.server.graphql.dto.LibraryOperationDetails;
 import com.streamarr.server.graphql.dto.SkippedFileDetails;
@@ -44,6 +46,7 @@ import com.streamarr.server.services.library.LibraryAdministrationService;
 import com.streamarr.server.services.library.LibraryCountsService.Counts;
 import com.streamarr.server.services.library.LibraryQueryService;
 import com.streamarr.server.services.pagination.ListIdentity;
+import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PaginationService;
 import graphql.relay.Connection;
 import graphql.schema.DataFetchingEnvironment;
@@ -255,7 +258,8 @@ public class LibraryResolver {
   }
 
   @DgsData(parentType = "LibraryAdministration")
-  public Connection<LibraryOperationDetails> operations(DataFetchingEnvironment dfe) {
+  public CompletableFuture<Connection<LibraryOperationDetails>> operations(
+      DataFetchingEnvironment dfe) {
     Library library = dfe.getSource();
     var list = new ListIdentity("library-operations", library.getId());
     var request =
@@ -263,10 +267,14 @@ public class LibraryResolver {
             list,
             ConnectionArguments.paginationOptions(
                 paginationService, dfe, LIBRARY_OPERATIONS_PAGE_SIZE));
-    var page =
-        libraryAdministrationService.libraryOperationHistory(
-            authorizationService.currentIdentity(), library.getId(), request);
-    return relayConnectionAdapter.toConnection(page, list, LibraryOperationDetails::from);
+    DataLoader<LibraryOperationHistoryLoaderKey, ListPage<LibraryOperation>> loader =
+        dfe.getDataLoader("libraryOperationHistory");
+    return loader
+        .load(
+            new LibraryOperationHistoryLoaderKey(
+                authorizationService.currentIdentity(), library.getId(), request))
+        .thenApply(
+            page -> relayConnectionAdapter.toConnection(page, list, LibraryOperationDetails::from));
   }
 
   @DgsTypeResolver(name = "Media")

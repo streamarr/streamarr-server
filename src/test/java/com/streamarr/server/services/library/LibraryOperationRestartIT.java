@@ -654,11 +654,16 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
   }
 
   private List<LibraryOperation> historyOf(Library library) {
+    var firstPage =
+        PageRequest.builder()
+            .position(Optional.empty())
+            .direction(PaginationDirection.FORWARD)
+            .limit(10)
+            .build();
     return libraryAdministrationService
-        .libraryOperationHistory(
-            authTestSupport.identityOf(admin),
-            library.getId(),
-            new PageRequest(Optional.empty(), PaginationDirection.FORWARD, 10))
+        .libraryOperationHistoryPages(
+            authTestSupport.identityOf(admin), Map.of(library.getId(), firstPage))
+        .get(library.getId())
         .rows()
         .stream()
         .map(Row::item)

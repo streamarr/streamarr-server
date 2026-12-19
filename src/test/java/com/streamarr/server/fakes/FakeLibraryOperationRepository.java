@@ -35,6 +35,7 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
   private final Clock clock;
   private final Map<UUID, LibraryOperation> operations = new LinkedHashMap<>();
   private UUID requester = SystemActor.ID;
+  private int historyReads;
 
   public FakeLibraryOperationRepository(LibraryRepository libraries, Clock clock) {
     this.libraries = libraries;
@@ -49,6 +50,12 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
   public synchronized void reset() {
     operations.clear();
     requester = SystemActor.ID;
+    historyReads = 0;
+  }
+
+  /** How many history reads were requested; one read serves any number of libraries. */
+  public synchronized int historyReads() {
+    return historyReads;
   }
 
   /** Names the account that the next stored operations record as their requester. */
@@ -140,18 +147,24 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
   }
 
   @Override
-  public synchronized List<Row<LibraryOperation>> endedLibraryOperationsBeyond(
-      UUID libraryId, Seek seek) {
-    var rows =
-        endedOperationsOf(libraryId).stream()
-            .map(operation ->
-                new Row<>(
-                    operation,
-                    new Position(
-                        new SortValue.OfInstant(operation.end().orElseThrow().endedAt()),
-                        operation.id())))
-            .toList();
-    return InMemoryKeyset.rowsBeyond(rows, seek);
+  public synchronized Map<UUID, List<Row<LibraryOperation>>> endedLibraryOperationsBeyond(
+      Map<UUID, Seek> seeks) {
+    historyReads++;
+    var rows = new LinkedHashMap<UUID, List<Row<LibraryOperation>>>();
+    seeks.forEach((libraryId, seek) ->
+        rows.put(libraryId, InMemoryKeyset.rowsBeyond(endedRowsOf(libraryId), seek)));
+    return rows;
+  }
+
+  private List<Row<LibraryOperation>> endedRowsOf(UUID libraryId) {
+    return endedOperationsOf(libraryId).stream()
+        .map(operation ->
+            new Row<>(
+                operation,
+                new Position(
+                    new SortValue.OfInstant(operation.end().orElseThrow().endedAt()),
+                    operation.id())))
+        .toList();
   }
 
   @Override

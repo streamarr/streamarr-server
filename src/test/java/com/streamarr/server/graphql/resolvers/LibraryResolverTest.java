@@ -48,6 +48,7 @@ import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dataloaders.LibraryItemCountDataLoader;
+import com.streamarr.server.graphql.dataloaders.LibraryOperationHistoryDataLoader;
 import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.repositories.LibraryOperationRepository.StoreOutcome;
 import com.streamarr.server.repositories.LibraryRepository;
@@ -115,6 +116,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       LibraryResolver.class,
       LibraryQueryService.class,
       LibraryItemCountDataLoader.class,
+      LibraryOperationHistoryDataLoader.class,
       LibraryAdministrationService.class,
       LibrarySkippedFilesList.class,
       LibraryOperationHistoryList.class,
@@ -457,6 +459,36 @@ class LibraryResolverTest {
                   "conclusion",
                   "FAILED"));
       assertThat(secondPage.<Boolean>read(operations + ".pageInfo.hasNextPage")).isFalse();
+    }
+
+    @Test
+    @DisplayName(
+        "Should read the history of every listed library in one read when a ServerAdmin lists"
+            + " libraries with their operations")
+    void shouldReadTheHistoryOfEveryListedLibraryInOneReadWhenAServerAdminListsLibraries() {
+      var firstLibraryId = savedLibraryOfOperations();
+      var secondLibraryId = savedLibraryOfOperations();
+      var first =
+          endedScan(
+              firstLibraryId,
+              LibraryOperationConclusion.FINISHED,
+              Instant.parse("2026-12-01T10:00:00Z"));
+      var second =
+          endedScan(
+              secondLibraryId,
+              LibraryOperationConclusion.FAILED,
+              Instant.parse("2026-12-01T11:00:00Z"));
+      when(libraryRepository.findAll())
+          .thenReturn(
+              List.of(buildMovieLibrary(firstLibraryId), buildMovieLibrary(secondLibraryId)));
+
+      List<String> histories =
+          dgsQueryExecutor.executeAndExtractJsonPath(
+              "{ libraries { administration { operations { edges { node { id } } } } } }",
+              "data.libraries[*].administration.operations.edges[*].node.id");
+
+      assertThat(histories).containsExactly(first.toString(), second.toString());
+      assertThat(FAKE_LIBRARY_OPERATIONS.historyReads()).isOne();
     }
 
     @ParameterizedTest(name = "Should return [{1}] when operations takes ({0})")

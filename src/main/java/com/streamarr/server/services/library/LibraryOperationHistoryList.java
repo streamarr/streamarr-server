@@ -9,6 +9,7 @@ import com.streamarr.server.domain.pagination.SortValueKind;
 import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.services.pagination.PagedList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -30,6 +31,11 @@ public class LibraryOperationHistoryList implements PagedList<LibraryOperation, 
 
   @Override
   public List<Row<LibraryOperation>> rowsBeyond(UUID libraryId, Seek seek) {
-    return libraryOperations.endedLibraryOperationsBeyond(libraryId, seek);
+    return rowsBeyond(Map.of(libraryId, seek)).get(libraryId);
+  }
+
+  @Override
+  public Map<UUID, List<Row<LibraryOperation>>> rowsBeyond(Map<UUID, Seek> seeksByLibrary) {
+    return libraryOperations.endedLibraryOperationsBeyond(seeksByLibrary);
   }
 }

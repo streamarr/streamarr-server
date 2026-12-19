@@ -33,6 +33,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.pagination.PageRequest;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -305,13 +306,13 @@ class LibraryAdministrationServiceTest {
     endedScan(otherLibraryId, Instant.parse("2026-12-01T12:00:00Z"));
     libraryAdministrationService.startLibraryScan(identity, libraryId);
 
-    var page =
-        libraryAdministrationService.libraryOperationHistory(
-            identity,
-            libraryId,
-            new PageRequest(Optional.empty(), PaginationDirection.FORWARD, 10));
+    var pages =
+        libraryAdministrationService.libraryOperationHistoryPages(
+            identity, Map.of(libraryId, firstPageOfTen()));
 
-    assertThat(page.rows()).extracting(row -> row.item().id()).containsExactly(later, earlier);
+    assertThat(pages.get(libraryId).rows())
+        .extracting(row -> row.item().id())
+        .containsExactly(later, earlier);
     assertThat(authorizationService.recordedIntents())
         .endsWith(new Intent.ViewLibraryAdministration());
   }
@@ -320,15 +321,23 @@ class LibraryAdministrationServiceTest {
   @DisplayName("Should refuse the library's operations when authorization denies")
   void shouldRefuseTheLibrarysOperationsWhenAuthorizationDenies() {
     var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
-    var firstPage = new PageRequest(Optional.empty(), PaginationDirection.FORWARD, 10);
+    var firstPages = Map.of(libraryId, firstPageOfTen());
     authorizationService.denyAll();
 
     assertThatThrownBy(
             () -> libraryAdministrationService.currentLibraryOperation(identity, libraryId))
         .isInstanceOf(AccessDeniedException.class);
-    assertThatThrownBy(() ->
-            libraryAdministrationService.libraryOperationHistory(identity, libraryId, firstPage))
+    assertThatThrownBy(
+            () -> libraryAdministrationService.libraryOperationHistoryPages(identity, firstPages))
         .isInstanceOf(AccessDeniedException.class);
+  }
+
+  private static PageRequest firstPageOfTen() {
+    return PageRequest.builder()
+        .position(Optional.empty())
+        .direction(PaginationDirection.FORWARD)
+        .limit(10)
+        .build();
   }
 
   private UUID endedScan(UUID libraryId, Instant endedAt) {

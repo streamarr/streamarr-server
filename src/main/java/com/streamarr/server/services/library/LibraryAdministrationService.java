@@ -14,6 +14,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
 import com.streamarr.server.services.pagination.Pager;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -72,13 +73,13 @@ public class LibraryAdministrationService {
   }
 
   /**
-   * A page of the library's ended operations, the most recent end first, for an identity that may
-   * view library administration.
+   * A page of each library's ended operations, the most recent end first, keyed by library, for an
+   * identity that may view library administration. The libraries are read together.
    */
-  public ListPage<LibraryOperation> libraryOperationHistory(
-      AuthenticatedIdentity identity, UUID libraryId, PageRequest request) {
+  public Map<UUID, ListPage<LibraryOperation>> libraryOperationHistoryPages(
+      AuthenticatedIdentity identity, Map<UUID, PageRequest> requests) {
     authorizationService.requireAllowed(identity, new Intent.ViewLibraryAdministration());
-    return Pager.page(libraryOperationHistoryList, libraryId, request);
+    return Pager.pages(libraryOperationHistoryList, requests);
   }
 
   public Outcome<Library, LibraryOperationRejection> startLibraryScan(

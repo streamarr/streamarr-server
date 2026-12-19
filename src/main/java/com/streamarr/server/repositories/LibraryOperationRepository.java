@@ -11,6 +11,7 @@ import com.streamarr.server.domain.NewLibraryOperation;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.NonNull;
@@ -51,8 +52,11 @@ public interface LibraryOperationRepository {
   /** The library's open operation, also while a stop is stored with it. */
   Optional<LibraryOperation> findCurrentLibraryOperation(UUID libraryId);
 
-  /** The library's ended operations beyond the seek, ordered by end time, then ID. */
-  List<Row<LibraryOperation>> endedLibraryOperationsBeyond(UUID libraryId, Seek seek);
+  /**
+   * Each library's ended operations beyond its seek, ordered by end time, then ID, keyed by
+   * library. Seeks that differ only in position share one query.
+   */
+  Map<UUID, List<Row<LibraryOperation>>> endedLibraryOperationsBeyond(Map<UUID, Seek> seeks);
 
   /**
    * Reads whether a ServerAdmin's stop is stored with the operation, as every execution of the

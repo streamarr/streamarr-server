@@ -39,6 +39,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -397,7 +398,10 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
             .direction(PaginationDirection.FORWARD)
             .limit(10)
             .build();
-    return libraryOperations.endedLibraryOperationsBeyond(inspected.getId(), seek).stream()
+    return libraryOperations
+        .endedLibraryOperationsBeyond(Map.of(inspected.getId(), seek))
+        .get(inspected.getId())
+        .stream()
         .map(Row::item)
         .toList();
   }

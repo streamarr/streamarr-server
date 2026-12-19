@@ -7,8 +7,11 @@ import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryOperation;
 import com.streamarr.server.domain.LibraryOperationConclusion;
 import com.streamarr.server.domain.LibraryOperationEnd;
+import com.streamarr.server.domain.pagination.PaginationDirection;
 import com.streamarr.server.domain.pagination.Position;
+import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.SortDirection;
+import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.repositories.LibraryRepository;
@@ -19,11 +22,16 @@ import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.PagedListContract;
 import com.streamarr.server.support.StoredLibraryOperations;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -88,8 +96,53 @@ class LibraryOperationHistoryPagedListIT
 
   @Override
   protected ListPage<LibraryOperation> page(Scope scope, PageRequest request) {
-    return libraryAdministration.libraryOperationHistory(
-        auth.identityOf(scope.admin()), scope.library().getId(), request);
+    var libraryId = scope.library().getId();
+    return libraryAdministration
+        .libraryOperationHistoryPages(auth.identityOf(scope.admin()), Map.of(libraryId, request))
+        .get(libraryId);
+  }
+
+  @Test
+  @DisplayName(
+      "Should page each library's ended operations from its own position when libraries are paged"
+          + " together")
+  void shouldPageEachLibrarysEndedOperationsFromItsOwnPositionWhenLibrariesArePagedTogether() {
+    var first = createScope();
+    var second = createScope();
+    try {
+      var firstEnded = IntStream.range(0, 3).mapToObj(rank -> add(first, rank)).toList();
+      var secondEnded = IntStream.range(0, 3).mapToObj(rank -> add(second, rank)).toList();
+      new StoredLibraryOperations(libraryOperations, transactionManager)
+          .storeScan(first.library().getId());
+      var secondMiddle =
+          new Position(new SortValue.OfInstant(LATEST_END.minusSeconds(1)), secondEnded.get(1));
+      var requests = new LinkedHashMap<UUID, PageRequest>();
+      requests.put(first.library().getId(), from(Optional.empty(), 2));
+      requests.put(second.library().getId(), from(Optional.of(secondMiddle), 1));
+
+      var pages =
+          libraryAdministration.libraryOperationHistoryPages(
+              auth.identityOf(first.admin()), requests);
+
+      assertThat(ids(pages.get(first.library().getId())))
+          .containsExactly(firstEnded.get(0), firstEnded.get(1));
+      assertThat(ids(pages.get(second.library().getId()))).containsExactly(secondEnded.get(2));
+    } finally {
+      deleteScope(first);
+      deleteScope(second);
+    }
+  }
+
+  private static PageRequest from(Optional<Position> position, int limit) {
+    return PageRequest.builder()
+        .position(position)
+        .direction(PaginationDirection.FORWARD)
+        .limit(limit)
+        .build();
+  }
+
+  private static List<UUID> ids(ListPage<LibraryOperation> page) {
+    return page.rows().stream().map(Row::item).map(LibraryOperation::id).toList();
   }
 
   @Override
