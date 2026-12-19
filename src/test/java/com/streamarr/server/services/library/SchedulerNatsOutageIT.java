@@ -40,6 +40,8 @@ class SchedulerNatsOutageIT extends AbstractProbeSchedulerIntegrationTest {
 
   private static final ProxiedNatsServer NATS = ProxiedNatsServer.start();
   private static final Duration BOUND = Duration.ofSeconds(30);
+  // Ticks a second apart reach three checks within three seconds; ticks 5 s apart would not.
+  private static final Duration THREE_TICKS_AND_SLACK = Duration.ofSeconds(6);
   private static final String WAKE_UPS_RECEIVED = "streamarr.scheduler.wake_ups_received";
 
   @Autowired private NatsMessaging nats;
@@ -84,7 +86,7 @@ class SchedulerNatsOutageIT extends AbstractProbeSchedulerIntegrationTest {
     var before = outageChecks();
     var started = System.nanoTime();
 
-    await().atMost(BOUND).until(() -> outageChecks() >= before + 3);
+    await().atMost(THREE_TICKS_AND_SLACK).until(() -> outageChecks() >= before + 3);
 
     var seconds = (long) Math.ceil((System.nanoTime() - started) / 1e9);
     assertThat(outageChecks() - before).isLessThanOrEqualTo(seconds + 1.0);
@@ -92,9 +94,9 @@ class SchedulerNatsOutageIT extends AbstractProbeSchedulerIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should finish a scan and a never-probed file's playback probe during a NATS outage, and"
-          + " answer wake-ups again once NATS reconnects")
-  void shouldFinishAScanAndAPlaybackProbeDuringANatsOutageAndAnswerWakeUpsOnceNatsReconnects()
+      "Should finish a scan and a never-probed file's playback probe, and answer wake-ups after NATS"
+          + " reconnects, when NATS drops for a while")
+  void shouldFinishAScanAndAPlaybackProbeAndAnswerWakeUpsAfterwardsWhenNatsDropsForAWhile()
       throws Exception {
     var files = createUnchangedFiles(2);
     startScheduler(

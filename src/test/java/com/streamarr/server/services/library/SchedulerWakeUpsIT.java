@@ -4,9 +4,11 @@ import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.github.kagkarlsson.scheduler.CurrentlyExecuting;
 import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.jdbc.DefaultJdbcCustomization;
+import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.streamarr.scheduler.v1.SchedulerWakeUp;
 import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -40,10 +42,13 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -170,16 +175,67 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   void shouldStartWorkOnAnotherServerInstanceAtItsPeriodicCheckWhenTheWakeUpDoesNotReachIt()
       throws Exception {
     var periodicInterval = Duration.ofSeconds(2);
+    var pollsAtStart = new CompletableFuture<Double>();
     var probed = new CountDownLatch(1);
-    startOtherScheduler(periodicInterval, countingOk(probed));
+    startOtherScheduler(
+        periodicInterval,
+        new AbstractSchedulerListener() {
+          @Override
+          public void onExecutionStart(CurrentlyExecuting execution) {
+            pollsAtStart.complete(checks(otherMeters, "poll"));
+          }
+
+          @Override
+          public void onExecutionComplete(ExecutionComplete executionComplete) {
+            probed.countDown();
+          }
+        });
     NATS.holdServerReplies();
 
     var requests = requestUnchangedFiles(1);
+    var pollsAtRequest = checks(otherMeters, "poll");
 
-    assertThat(probed.await(periodicInterval.multipliedBy(3).toSeconds(), TimeUnit.SECONDS))
-        .isTrue();
+    assertThat(pollsAtStart.get(periodicInterval.multipliedBy(2).toSeconds(), TimeUnit.SECONDS))
+        .as("The first poll that starts after the request finds the work")
+        .isLessThanOrEqualTo(pollsAtRequest + 1);
+    assertThat(probed.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
     assertPublished(requests);
     assertThat(count(otherMeters, "streamarr.scheduler.wake_ups_received")).isZero();
+  }
+
+  // The other instance's NATS client reconnects through the proxy; this server instance's never
+  // left, so it sends its wake-up into the outage.
+  @Test
+  @DisplayName(
+      "Should check every scheduler once and start work stored during an outage when NATS"
+          + " reconnects, although the instance checks only once an hour")
+  void shouldCheckEverySchedulerOnceAndStartWorkStoredDuringAnOutageWhenNatsReconnects()
+      throws Exception {
+    var probed = new CountDownLatch(1);
+    startOtherScheduler(HOURLY, countingOk(probed));
+    NATS.cut();
+    await().atMost(BOUND).until(() -> !otherNats.isConnected());
+    // The setup's wake-ups can still prompt a library-operation check during the outage.
+    var others = EnumSet.complementOf(EnumSet.of(ServerScheduler.PROBE));
+    var prompted = new CopyOnWriteArrayList<ServerScheduler>();
+    others.forEach(scheduler ->
+        otherChecks.register(
+            scheduler,
+            () -> {
+              if (otherNats.isConnected()) {
+                prompted.add(scheduler);
+              }
+            }));
+
+    var requests = requestUnchangedFiles(1);
+    NATS.restore();
+
+    assertThat(probed.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    assertPublished(requests);
+    assertThat(checks(otherMeters, "outage")).isEqualTo(1.0);
+    assertThat(count(otherMeters, "streamarr.scheduler.wake_ups_received")).isZero();
+    await().atMost(BOUND).until(() -> prompted.size() >= others.size());
+    assertThat(prompted).containsExactlyInAnyOrderElementsOf(others);
   }
 
   @Test
