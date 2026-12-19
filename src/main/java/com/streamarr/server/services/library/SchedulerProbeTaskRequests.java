@@ -17,7 +17,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
+import lombok.Builder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
  * pending instance earlier, and requested inputs stay durable while an execution runs.
  */
 @Service
-@RequiredArgsConstructor
+@Builder
 public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
 
   // The db-scheduler starter's scheduler both stores probe requests and runs them.

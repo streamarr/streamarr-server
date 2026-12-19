@@ -361,8 +361,14 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     var checks = SchedulerChecksFixture.defaultChecksBuilder().build();
     checks.register(ServerScheduler.PROBE, scheduler::triggerCheckForDueExecutions);
     var playbackRequests =
-        new SchedulerProbeTaskRequests(
-            scheduler, task, outcomes, priorities, checks, Clock.systemUTC());
+        SchedulerProbeTaskRequests.builder()
+            .client(scheduler)
+            .task(task)
+            .outcomes(outcomes)
+            .priorities(priorities)
+            .checks(checks)
+            .clock(Clock.systemUTC())
+            .build();
 
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(_ -> playbackRequests.requestAheadOfQueuedProbes(requested));
