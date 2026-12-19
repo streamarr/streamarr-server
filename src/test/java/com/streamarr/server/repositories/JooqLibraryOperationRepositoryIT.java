@@ -131,25 +131,29 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
         .singleElement()
         .isEqualTo(scan.toBuilder().end(Optional.of(end)).build());
     assertThat(libraryOperations.findCurrentLibraryOperation(library.getId())).isEmpty();
+    Boolean locked =
+        new TransactionTemplate(transactionManager)
+            .execute(_ -> libraryOperations.tryLockLibraryOperation(scan.id()));
+    assertThat(locked).isFalse();
   }
 
   @Test
   @DisplayName(
-      "Should refuse a competing operation while one is open, and store and stop a new one once it"
-          + " ends")
-  void shouldRefuseACompetingOperationWhileOneIsOpenAndStoreAndStopANewOneOnceItEnds() {
+      "Should refuse a competing scan naming the open refresh and stop the refresh when an earlier"
+          + " scan has ended")
+  void shouldRefuseACompetingScanAndStopTheOpenRefreshWhenAnEarlierScanHasEnded() {
     library = createLibrary();
     var scan = storeScan(library);
-
-    var competing = storeOutcome(NewLibraryOperation.refresh(library.getId(), PRESERVE));
     endAsSystemActor(finishedEnd(scan.id()));
     var refresh = storeRefresh(library);
+
+    var competing = storeOutcome(NewLibraryOperation.scan(library.getId()));
     var stop = stopAsSystemActor(new LibraryOperationStop(library.getId(), REFRESH));
 
     assertThat(competing)
         .isEqualTo(
             new StoreOutcome.Rejected(
-                new LibraryOperationRejection.LibraryBusy(LibraryStatus.SCANNING, SCAN)));
+                new LibraryOperationRejection.LibraryBusy(LibraryStatus.REFRESHING, REFRESH)));
     assertThat(stop).isInstanceOf(StopOutcome.Stored.class);
     assertThat(libraryOperations.findCurrentLibraryOperation(library.getId()))
         .hasValueSatisfying(current -> {
