@@ -2,7 +2,6 @@ package com.streamarr.server.services.library;
 
 import static com.streamarr.server.fixtures.ProbeTaskRequestFixture.snapshotOf;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryStatus;
@@ -34,6 +33,7 @@ import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.ControlledClockConfiguration;
 import com.streamarr.server.support.LibraryOperationDriver;
+import com.streamarr.server.support.ProbeWaitSleeper;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -42,6 +42,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.AfterAll;
@@ -66,7 +68,7 @@ import org.springframework.transaction.event.TransactionalEventListenerFactory;
 // clock stands still, so a scan's wait reads all pending probes again only when woken or when a
 // test moves the clock to the 30 s full read.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@Import(ControlledClockConfiguration.class)
+@Import({ControlledClockConfiguration.class, ProbeWaitSleeper.Configuration.class})
 class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest {
 
   private static final Duration STOP_BOUND = Duration.ofSeconds(2);
@@ -87,6 +89,7 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
   @Autowired private ProbeAttemptEnds attemptEnds;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private MutableClock clock;
+  @Autowired private ProbeWaitSleeper sleeper;
 
   private LibrarySubscriptionsInstance otherInstance;
   private GenericApplicationContext otherInstanceEvents;
@@ -138,8 +141,10 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
           + " stops it")
   void shouldStopAScanThatWaitsForAProbeWithinTwoSecondsWhenAnotherServerInstanceStopsIt()
       throws Exception {
+    var firstSleep = sleeper.nextProbeWaitSleeps(1);
     try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
-      await().atMost(BOUND).until(() -> probesWaiting() == 1);
+      awaitWithinBound(firstSleep);
+      assertThat(probesWaiting()).isOne();
 
       var stopRequested = System.nanoTime();
       stopOnTheOtherServerInstance(otherInstanceEvents);
@@ -158,8 +163,10 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
   void
       shouldStopAScanThatWaitsForAProbeAtTheNextCheckOfAllPendingProbesWhenTheOtherServerInstancesStatusChangeIsLost()
           throws Exception {
+    var firstSleep = sleeper.nextProbeWaitSleeps(1);
     try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
-      await().atMost(BOUND).until(() -> probesWaiting() == 1);
+      awaitWithinBound(firstSleep);
+      assertThat(probesWaiting()).isOne();
       var fullReadsBefore = fullProbeReads();
       stopOnTheOtherServerInstance(withoutStatusChanges(otherInstanceEvents));
 
@@ -180,8 +187,10 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
       shouldFinishAScanThatWaitsForAProbeAtTheNextCheckOfAllPendingProbesWhenAnotherServerInstanceStoresTheProbesOutcomeWhileNatsIsDown()
           throws Exception {
     NATS.cut();
+    var firstSleep = sleeper.nextProbeWaitSleeps(1);
     try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
-      await().atMost(BOUND).until(() -> probesWaiting() == 1);
+      awaitWithinBound(firstSleep);
+      assertThat(probesWaiting()).isOne();
       var fullReadsBefore = fullProbeReads();
       storeOutcomeOnAnotherServerInstance();
 
@@ -275,6 +284,10 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
             .size(Files.size(source))
             .status(MediaFileStatus.MATCHED)
             .build());
+  }
+
+  private static void awaitWithinBound(CountDownLatch latch) throws InterruptedException {
+    assertThat(latch.await(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
   }
 
   private double probesWaiting() {

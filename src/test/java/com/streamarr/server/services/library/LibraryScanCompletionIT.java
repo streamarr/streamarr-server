@@ -31,6 +31,7 @@ import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.services.streaming.FfprobeService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.LibraryOperationDriver;
+import com.streamarr.server.support.ProbeWaitSleeper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
@@ -51,11 +52,13 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Import;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Tag("IntegrationTest")
 @DisplayName("Library scan completion")
+@Import(ProbeWaitSleeper.Configuration.class)
 class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
 
   private static final Duration SCAN_BOUND = Duration.ofSeconds(20);
@@ -70,6 +73,7 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
   @Autowired private ProbeSchedulingProperties probeScheduling;
   @Autowired private ApplicationEventPublisher applicationEventPublisher;
   @Autowired private MeterRegistry meterRegistry;
+  @Autowired private ProbeWaitSleeper sleeper;
 
   private final List<MediaFile> matchedFiles = new ArrayList<>();
   private final List<Library> scannedLibraries = new ArrayList<>();
@@ -150,9 +154,11 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
             .eventPublisher(holdingAfterCommit(held, release))
             .build(),
         new AbstractSchedulerListener() {});
+    var firstSleep = sleeper.nextProbeWaitSleeps(1);
 
     try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
-      await().atMost(Duration.ofSeconds(10)).until(() -> probesWaiting() == 1);
+      assertThat(firstSleep.await(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(probesWaiting()).isOne();
       var eventReadsBefore = probeReads("event");
       var fullReadsBefore = probeReads("full");
       probing.complete(null);
