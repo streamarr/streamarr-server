@@ -82,6 +82,27 @@ class ResultWaitTest {
   }
 
   @Test
+  @DisplayName(
+      "Should read the pending result that named results belong to once when events name results"
+          + " that the wait does not hold")
+  void shouldReadThePendingResultThatNamedResultsBelongToOnceWhenEventsNameOtherResults()
+      throws Exception {
+    sleeper.onSleep(sleeps -> {
+      if (sleeps == 1) {
+        stored.add("operation");
+        events.signal("first target");
+        events.signal("second target");
+      }
+    });
+
+    var stillPending = builderFor("operation").pendingKeyOf(_ -> "operation").build().await();
+
+    assertThat(namedReads).containsExactly(Set.of("operation"));
+    assertThat(stillPending).isEmpty();
+    assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
+  }
+
+  @Test
   @DisplayName("Should keep waiting for a result when the event names a result still pending")
   void shouldKeepWaitingForAResultWhenTheEventNamesAResultStillPending() throws Exception {
     sleeper.onSleep(sleeps -> {

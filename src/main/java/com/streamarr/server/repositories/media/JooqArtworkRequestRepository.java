@@ -26,6 +26,7 @@ import com.streamarr.server.jooq.generated.enums.ItemResultStep;
 import com.streamarr.server.jooq.generated.tables.records.ArtworkRequestRecord;
 import com.streamarr.server.properties.ArtworkRequestLockProperties;
 import com.streamarr.server.repositories.PostgresTransactionLocks;
+import java.math.BigDecimal;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,7 +38,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
@@ -252,20 +252,7 @@ public class JooqArtworkRequestRepository implements ArtworkRequestRepository {
 
   @Override
   @Transactional(readOnly = true)
-  public Set<UUID> findPrimaryTargetsAwaitingResultForLibraryOperation(UUID libraryOperationId) {
-    return findPrimaryTargetsAwaitingResult(libraryOperationId, DSL.noCondition());
-  }
-
-  @Override
-  @Transactional(readOnly = true)
-  public Set<UUID> findPrimaryTargetsAwaitingResultForLibraryOperation(
-      UUID libraryOperationId, Collection<UUID> targetIds) {
-    return findPrimaryTargetsAwaitingResult(
-        libraryOperationId, ARTWORK_REQUEST.TARGET_ID.in(targetIds));
-  }
-
-  private Set<UUID> findPrimaryTargetsAwaitingResult(
-      UUID libraryOperationId, Condition amongTargets) {
+  public long countPrimaryImagesAwaitingResultForLibraryOperation(UUID libraryOperationId) {
     var resultsForTheOperation =
         DSL.selectCount()
             .from(ITEM_RESULT)
@@ -275,13 +262,16 @@ public class JooqArtworkRequestRepository implements ArtworkRequestRepository {
             .and(ITEM_RESULT.ARTWORK_GENERATION.ge(ARTWORK_REQUEST.GENERATION))
             .and(ITEM_RESULT.LIBRARY_OPERATION_ID.eq(libraryOperationId))
             .<Integer>asField();
-    return dsl.select(ARTWORK_REQUEST.TARGET_ID)
-        .from(ARTWORK_REQUEST)
-        .where(ARTWORK_REQUEST.LIBRARY_OPERATION_ID.eq(libraryOperationId))
-        .and(isPrimaryRequest())
-        .and(amongTargets)
-        .and(ARTWORK_REQUEST.IMAGE_COUNT.gt(resultsForTheOperation))
-        .fetchSet(ARTWORK_REQUEST.TARGET_ID);
+    var awaitingImages =
+        DSL.greatest(ARTWORK_REQUEST.IMAGE_COUNT.minus(resultsForTheOperation), DSL.inline(0));
+    var awaiting =
+        dsl.select(DSL.coalesce(DSL.sum(awaitingImages), DSL.inline(BigDecimal.ZERO)))
+            .from(ARTWORK_REQUEST)
+            .where(ARTWORK_REQUEST.LIBRARY_OPERATION_ID.eq(libraryOperationId))
+            .and(isPrimaryRequest())
+            .fetchSingle()
+            .value1();
+    return awaiting.longValue();
   }
 
   private static Condition isPrimaryRequest() {

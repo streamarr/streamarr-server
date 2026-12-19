@@ -11,7 +11,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -71,14 +70,10 @@ public interface ArtworkRequestRepository {
   List<ArtworkCompletionEvidence> findCompletionEvidence(Collection<ArtworkTarget> targets);
 
   /**
-   * Returns the targets of the operation's primary artwork requests that still need a result for an
-   * image. A result of any outcome counts, so a step that waits to retry holds no operation open.
+   * Counts the images the operation's primary artwork requests still need a result for. A result of
+   * any outcome counts, so a step that waits to retry holds no operation open.
    */
-  Set<UUID> findPrimaryTargetsAwaitingResultForLibraryOperation(UUID libraryOperationId);
-
-  /** Returns those of the given targets that still need a result for the operation, as above. */
-  Set<UUID> findPrimaryTargetsAwaitingResultForLibraryOperation(
-      UUID libraryOperationId, Collection<UUID> targetIds);
+  long countPrimaryImagesAwaitingResultForLibraryOperation(UUID libraryOperationId);
 
   /**
    * Returns the artwork backlog of each target type: the images that pending requests still need,

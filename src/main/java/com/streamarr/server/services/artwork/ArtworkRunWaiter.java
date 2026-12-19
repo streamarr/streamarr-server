@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
@@ -50,13 +51,17 @@ public class ArtworkRunWaiter {
             .orElseThrow(() ->
                 new IllegalArgumentException(
                     "Artwork run belongs to no library operation: " + run.description()));
+    // The end of any primary attempt prompts one count of the operation's images.
+    UnaryOperator<Set<UUID>> countAwaiting =
+        pending ->
+            requests.countPrimaryImagesAwaitingResultForLibraryOperation(libraryOperationId) > 0
+                ? pending
+                : Set.of();
     newWait(properties.resultCheckInterval())
-        .pending(Set.of())
-        .readAll(
-            _ -> requests.findPrimaryTargetsAwaitingResultForLibraryOperation(libraryOperationId))
-        .readNamed(targetIds ->
-            requests.findPrimaryTargetsAwaitingResultForLibraryOperation(
-                libraryOperationId, targetIds))
+        .pending(Set.of(libraryOperationId))
+        .pendingKeyOf(_ -> libraryOperationId)
+        .readAll(countAwaiting)
+        .readNamed(countAwaiting)
         .build()
         .await();
     var counts =

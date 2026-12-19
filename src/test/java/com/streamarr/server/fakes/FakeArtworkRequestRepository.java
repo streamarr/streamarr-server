@@ -22,9 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /**
  * Keeps artwork requests in memory, under the rules of {@code ArtworkRequestRepositoryContract}.
@@ -185,23 +183,14 @@ public class FakeArtworkRequestRepository implements ArtworkRequestRepository {
   }
 
   @Override
-  public synchronized Set<UUID> findPrimaryTargetsAwaitingResultForLibraryOperation(
+  public synchronized long countPrimaryImagesAwaitingResultForLibraryOperation(
       UUID libraryOperationId) {
     return requests.values().stream()
         .filter(request -> request.libraryOperationId().equals(Optional.of(libraryOperationId)))
         .filter(request ->
             ArtworkPriority.of(request.artwork().targetType()) == ArtworkPriority.PRIMARY)
-        .filter(request -> imagesAwaitingResultFor(request, libraryOperationId) > 0)
-        .map(request -> request.artwork().targetId())
-        .collect(Collectors.toSet());
-  }
-
-  @Override
-  public synchronized Set<UUID> findPrimaryTargetsAwaitingResultForLibraryOperation(
-      UUID libraryOperationId, Collection<UUID> targetIds) {
-    var awaiting = findPrimaryTargetsAwaitingResultForLibraryOperation(libraryOperationId);
-    awaiting.retainAll(targetIds);
-    return awaiting;
+        .mapToLong(request -> imagesAwaitingResultFor(request, libraryOperationId))
+        .sum();
   }
 
   private long imagesAwaitingResultFor(StoredArtworkRequest request, UUID libraryOperationId) {

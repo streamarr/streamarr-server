@@ -1404,9 +1404,9 @@ class ArtworkRequestServiceTest {
 
     @Test
     @DisplayName(
-        "Should read the targets of attempts that end together once when an operation waits for"
-            + " their artwork")
-    void shouldReadTheTargetsOfAttemptsThatEndTogetherOnceWhenAnOperationWaitsForTheirArtwork() {
+        "Should count the operation's awaited images once when the attempts that it waits for end"
+            + " together")
+    void shouldCountTheOperationsAwaitedImagesOnceWhenTheAttemptsThatItWaitsForEndTogether() {
       sleeper.onSleep(_ -> waiting.scheduling().runPendingSteps());
       var run = openOperationRun();
       waiting

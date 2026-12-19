@@ -26,7 +26,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
@@ -490,9 +489,9 @@ public interface ArtworkRequestRepositoryContract {
 
   @Test
   @DisplayName(
-      "Should find the targets of an operation's primary requests that have an image without a"
-          + " result for the operation")
-  default void shouldFindTheTargetsOfAnOperationsPrimaryRequestsThatHaveAnImageWithoutAResult() {
+      "Should count the images of an operation's primary requests that have no result for the"
+          + " operation")
+  default void shouldCountTheImagesOfAnOperationsPrimaryRequestsThatHaveNoResultForTheOperation() {
     var operation = UUID.randomUUID();
     var movie = createMovie();
     var saved = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER, BACKDROP);
@@ -500,31 +499,13 @@ public interface ArtworkRequestRepositoryContract {
     saveFor(createMovie(), UUID.randomUUID(), ImageRefreshMode.PRESERVE, POSTER);
     save(createMovie(), ImageRefreshMode.PRESERVE, POSTER);
 
-    assertThat(repository().findPrimaryTargetsAwaitingResultForLibraryOperation(operation))
-        .containsExactly(movie.targetId());
+    assertThat(repository().countPrimaryImagesAwaitingResultForLibraryOperation(operation)).isOne();
   }
 
   @Test
   @DisplayName(
-      "Should find only the named targets that still need a result for the operation when targets"
-          + " are named")
-  default void shouldFindOnlyTheNamedTargetsThatStillNeedAResultWhenTargetsAreNamed() {
-    var operation = UUID.randomUUID();
-    var named = createMovie();
-    saveFor(named, operation, ImageRefreshMode.PRESERVE, POSTER);
-    saveFor(createMovie(), operation, ImageRefreshMode.PRESERVE, POSTER);
-
-    assertThat(
-            repository()
-                .findPrimaryTargetsAwaitingResultForLibraryOperation(
-                    operation, Set.of(named.targetId(), UUID.randomUUID())))
-        .containsExactly(named.targetId());
-  }
-
-  @Test
-  @DisplayName(
-      "Should count a result that waits to retry as a result for the operation when targets that"
-          + " need results are found")
+      "Should count a result that waits to retry as a result for the operation when its images"
+          + " are counted")
   default void shouldCountAResultThatWaitsToRetryAsAResultForTheOperation() {
     var operation = UUID.randomUUID();
     var movie = createMovie();
@@ -540,14 +521,14 @@ public interface ArtworkRequestRepositoryContract {
             .sourceKey(null)
             .build());
 
-    assertThat(repository().findPrimaryTargetsAwaitingResultForLibraryOperation(operation))
-        .isEmpty();
+    assertThat(repository().countPrimaryImagesAwaitingResultForLibraryOperation(operation))
+        .isZero();
   }
 
   @Test
   @DisplayName(
-      "Should find a target whose only result belongs to an older generation or another operation")
-  default void shouldFindATargetWhoseOnlyResultBelongsToAnOlderGenerationOrAnotherOperation() {
+      "Should count an image whose only result belongs to an older generation or another operation")
+  default void shouldCountAnImageWhoseOnlyResultBelongsToAnOlderGenerationOrAnotherOperation() {
     var endedOperation = UUID.randomUUID();
     var movie = createMovie();
     var older = saveFor(movie, endedOperation, ImageRefreshMode.PRESERVE, POSTER);
@@ -560,8 +541,8 @@ public interface ArtworkRequestRepositoryContract {
     var operation = UUID.randomUUID();
     saveFor(movie, operation, ImageRefreshMode.FORCE_REFRESH, POSTER);
 
-    assertThat(repository().findPrimaryTargetsAwaitingResultForLibraryOperation(operation))
-        .containsExactly(movie.targetId());
+    assertThat(repository().countPrimaryImagesAwaitingResultForLibraryOperation(operation))
+        .isEqualTo(2);
   }
 
   private List<ItemResult> artworkResultsOf(ArtworkTarget target) {
