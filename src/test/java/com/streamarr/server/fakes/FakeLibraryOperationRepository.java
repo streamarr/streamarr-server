@@ -11,10 +11,6 @@ import com.streamarr.server.domain.LibraryOperationStopRejection;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.NewLibraryOperation;
 import com.streamarr.server.domain.auth.SystemActor;
-import com.streamarr.server.domain.pagination.Position;
-import com.streamarr.server.domain.pagination.Row;
-import com.streamarr.server.domain.pagination.Seek;
-import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.repositories.LibraryRepository;
 import java.time.Clock;
@@ -35,7 +31,6 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
   private final Clock clock;
   private final Map<UUID, LibraryOperation> operations = new LinkedHashMap<>();
   private UUID requester = SystemActor.ID;
-  private int historyReads;
 
   public FakeLibraryOperationRepository(LibraryRepository libraries, Clock clock) {
     this.libraries = libraries;
@@ -50,12 +45,6 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
   public synchronized void reset() {
     operations.clear();
     requester = SystemActor.ID;
-    historyReads = 0;
-  }
-
-  /** How many history reads were requested; one read serves any number of libraries. */
-  public synchronized int historyReads() {
-    return historyReads;
   }
 
   /** Names the account that the next stored operations record as their requester. */
@@ -93,7 +82,6 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
             .statusBeforeOperation(statusBeforeOperation)
             .createdBy(requester)
             .createdOn(now)
-            .end(Optional.empty())
             .build();
     operations.put(operation.id(), operation);
     return new StoreOutcome.Stored(operation, stored.toBuilder().build());
@@ -137,34 +125,12 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
 
   @Override
   public synchronized Optional<LibraryOperation> findLibraryOperation(UUID libraryOperationId) {
-    return Optional.ofNullable(operations.get(libraryOperationId))
-        .filter(operation -> operation.end().isEmpty());
+    return Optional.ofNullable(operations.get(libraryOperationId));
   }
 
   @Override
   public synchronized Optional<LibraryOperation> findCurrentLibraryOperation(UUID libraryId) {
     return operationFor(libraryId);
-  }
-
-  @Override
-  public synchronized Map<UUID, List<Row<LibraryOperation>>> endedLibraryOperationsBeyond(
-      Map<UUID, Seek> seeks) {
-    historyReads++;
-    var rows = new LinkedHashMap<UUID, List<Row<LibraryOperation>>>();
-    seeks.forEach((libraryId, seek) ->
-        rows.put(libraryId, InMemoryKeyset.rowsBeyond(endedRowsOf(libraryId), seek)));
-    return rows;
-  }
-
-  private List<Row<LibraryOperation>> endedRowsOf(UUID libraryId) {
-    return endedOperationsOf(libraryId).stream()
-        .map(operation ->
-            new Row<>(
-                operation,
-                new Position(
-                    new SortValue.OfInstant(operation.end().orElseThrow().endedAt()),
-                    operation.id())))
-        .toList();
   }
 
   @Override
@@ -176,7 +142,7 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
 
   @Override
   public synchronized boolean tryLockLibraryOperation(UUID libraryOperationId) {
-    return findLibraryOperation(libraryOperationId).isPresent();
+    return operations.containsKey(libraryOperationId);
   }
 
   @Override
@@ -187,22 +153,15 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
   @Override
   public synchronized Optional<LibraryOperationConclusion> tryEndLibraryOperation(
       LibraryOperationEnd end) {
-    var open = findLibraryOperation(end.libraryOperationId());
-    if (open.isEmpty()) {
+    var operation = operations.remove(end.libraryOperationId());
+    if (operation == null) {
       return Optional.empty();
     }
 
-    var operation = open.get();
     var conclusion = end.conclusion();
     if (operation.stopRequested()) {
       conclusion = conclusion.afterStop();
     }
-
-    operations.put(
-        operation.id(),
-        operation.toBuilder()
-            .end(Optional.of(new LibraryOperationEnd(operation.id(), conclusion, end.endedAt())))
-            .build());
 
     var library = libraries.findById(operation.libraryId()).orElseThrow();
     library.setStatus(conclusion.libraryStatus(operation.statusBeforeOperation()));
@@ -214,25 +173,14 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
     return Optional.of(conclusion);
   }
 
-  /** The open operations. */
   public synchronized List<LibraryOperation> libraryOperations() {
-    return new ArrayList<>(
-        operations.values().stream().filter(operation -> operation.end().isEmpty()).toList());
+    return new ArrayList<>(operations.values());
   }
 
-  /** The library's open operation. */
   public synchronized Optional<LibraryOperation> operationFor(UUID libraryId) {
-    return libraryOperations().stream()
-        .filter(operation -> operation.libraryId().equals(libraryId))
-        .findFirst();
-  }
-
-  /** The library's ended operations, in the order they were stored. */
-  public synchronized List<LibraryOperation> endedOperationsOf(UUID libraryId) {
     return operations.values().stream()
         .filter(operation -> operation.libraryId().equals(libraryId))
-        .filter(operation -> operation.end().isPresent())
-        .toList();
+        .findFirst();
   }
 
   // Like the database, it decides on the status. A busy library always has its operation.

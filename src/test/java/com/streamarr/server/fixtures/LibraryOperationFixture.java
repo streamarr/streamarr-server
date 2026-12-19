@@ -26,8 +26,7 @@ public final class LibraryOperationFixture {
         .imageRefreshMode(Optional.of(ImageRefreshMode.PRESERVE))
         .statusBeforeOperation(LibraryStatus.HEALTHY)
         .createdBy(SystemActor.ID)
-        .createdOn(CREATED_ON)
-        .end(Optional.empty());
+        .createdOn(CREATED_ON);
   }
 
   /** A scan of the library. */

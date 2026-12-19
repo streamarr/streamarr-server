@@ -5,7 +5,7 @@ import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
-/** When a library operation ended, and how. */
+/** The end of a library operation that an execution concluded. */
 @Builder
 public record LibraryOperationEnd(
     @NonNull UUID libraryOperationId,

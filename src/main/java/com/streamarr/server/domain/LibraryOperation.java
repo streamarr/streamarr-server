@@ -8,9 +8,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A stored scan or refresh of one library. It is open until its {@code end} is stored, and its row
- * stays as long as the library does. {@code statusBeforeOperation} is the idle status a stopped
- * operation gives back.
+ * A stored scan or refresh of one library, from the transaction that starts it to the one that ends
+ * it. {@code statusBeforeOperation} is the idle status a stopped operation gives back.
  */
 @Builder(toBuilder = true)
 public record LibraryOperation(
@@ -21,5 +20,4 @@ public record LibraryOperation(
     @NonNull LibraryStatus statusBeforeOperation,
     boolean stopRequested,
     @NonNull UUID createdBy,
-    @NonNull Instant createdOn,
-    @NonNull Optional<LibraryOperationEnd> end) {}
+    @NonNull Instant createdOn) {}

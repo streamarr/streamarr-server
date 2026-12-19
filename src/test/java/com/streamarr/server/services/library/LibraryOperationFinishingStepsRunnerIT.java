@@ -107,46 +107,6 @@ class LibraryOperationFinishingStepsRunnerIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName(
-      "Should remove no media file when another execution ends the scan while the finishing step"
-          + " waits")
-  void shouldRemoveNoMediaFileWhenAnotherExecutionEndsTheScanWhileTheFinishingStepWaits()
-      throws Exception {
-    Files.createFile(libraryPath.resolve("Kept (2020).mkv"));
-    var missing = saveMissingMediaFile();
-    var scan = storeScan();
-    var held = new CountDownLatch(1);
-    var release = new CountDownLatch(1);
-    var endPid = new AtomicInteger();
-    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
-      var end =
-          executor.submit(() ->
-              transactionTemplate.execute(_ -> {
-                var ended = libraryOperations.tryEndLibraryOperation(endOf(scan));
-                endPid.set(jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                held.countDown();
-                awaitLatch(release);
-                return ended;
-              }));
-      try {
-        awaitLatch(held);
-        var finishingSteps =
-            executor.submit(
-                () -> runner.runFinishingSteps(scan, LibraryOperationConclusion.FINISHED));
-        awaitWaitersBehind(jdbcTemplate, endPid.get(), 1);
-        release.countDown();
-
-        assertThat(end.get(10, TimeUnit.SECONDS)).contains(LibraryOperationConclusion.FINISHED);
-        finishingSteps.get(10, TimeUnit.SECONDS);
-      } finally {
-        release.countDown();
-      }
-    }
-
-    assertThat(mediaFileRepository.findById(missing.getId())).isPresent();
-  }
-
-  @Test
   @DisplayName("Should make an end wait until a finishing step of the operation commits")
   void shouldMakeAnEndWaitUntilAFinishingStepOfTheOperationCommits() throws Exception {
     var scan = storeScan();

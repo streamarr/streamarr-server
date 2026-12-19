@@ -2,7 +2,6 @@ package com.streamarr.server.repositories;
 
 import static com.streamarr.server.jooq.generated.tables.SkippedFile.SKIPPED_FILE;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
-import static com.streamarr.server.support.PostgresLockTestSupport.awaitWaitersBehind;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -23,6 +22,8 @@ import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.PostgresLockTestSupport;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
 import com.streamarr.server.support.StoredLibraryOperations;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -37,7 +38,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 
 @Tag("IntegrationTest")
@@ -53,7 +53,6 @@ class JooqSkippedFileRepositoryIT extends AbstractIntegrationTest {
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private DataSource dataSource;
   @Autowired private DSLContext dsl;
-  @Autowired private JdbcTemplate jdbcTemplate;
 
   private StoredLibraryOperations libraryOperations;
   private Library library;
@@ -153,16 +152,17 @@ class JooqSkippedFileRepositoryIT extends AbstractIntegrationTest {
       throws Exception {
     var scan = libraryOperations.storeScan(library.getId());
 
-    // The held row parks the end before it locks the library's row, and the save waits behind it.
-    try (var heldLibrary = lockLibraryRow();
-        var end = BoundedTask.start(() -> libraryOperations.endAsSystemActor(scan))) {
-      awaitWaitersBehind(jdbcTemplate, heldLibrary.backendPid(), 1);
+    // The end locks the library's row and then deletes the operation's row, in that order.
+    try (var observer = dataSource.getConnection();
+        var end = dataSource.getConnection()) {
+      end.setAutoCommit(false);
+      executeUpdate(end, "SELECT id FROM library WHERE id = ? FOR UPDATE", library.getId());
 
       try (var save = BoundedTask.start(() -> skippedFiles.trySave(softLink(scan, LINK)))) {
-        awaitWaitersBehind(jdbcTemplate, heldLibrary.backendPid(), 2);
-        heldLibrary.release();
+        awaitBlockedBackendPid(observer, PostgresLockTestSupport.backendPid(end), null);
+        executeUpdate(end, "DELETE FROM library_operation WHERE id = ?", scan);
+        end.commit();
 
-        assertThat(end.await(BOUND)).contains(LibraryOperationConclusion.FINISHED);
         assertThat(save.await(BOUND)).isFalse();
       }
     }
@@ -170,13 +170,12 @@ class JooqSkippedFileRepositoryIT extends AbstractIntegrationTest {
     assertThat(storedSkippedFiles()).isEmpty();
   }
 
-  private PostgresLockTestSupport.HeldRowLock lockLibraryRow() throws Exception {
-    return PostgresLockTestSupport.lockRow(
-        RowLockTarget.builder()
-            .dataSource(dataSource)
-            .table("library")
-            .rowId(library.getId())
-            .build());
+  private static void executeUpdate(Connection connection, String sql, UUID id)
+      throws SQLException {
+    try (var statement = connection.prepareStatement(sql)) {
+      statement.setObject(1, id);
+      statement.execute();
+    }
   }
 
   private PostgresLockTestSupport.HeldRowLock lockSkippedFileRow(UUID skippedFileId)

@@ -502,13 +502,11 @@ class LibraryOperationStopIT extends AbstractScanningIntegrationTest {
   }
 
   private UUID storedLibraryOperationId() {
-    return jdbcTemplate.queryForObject(
-        "SELECT id FROM library_operation WHERE ended_at IS NULL", UUID.class);
+    return jdbcTemplate.queryForObject("SELECT id FROM library_operation", UUID.class);
   }
 
   private int storedLibraryOperations() {
-    return jdbcTemplate.queryForObject(
-        "SELECT count(*) FROM library_operation WHERE ended_at IS NULL", Integer.class);
+    return jdbcTemplate.queryForObject("SELECT count(*) FROM library_operation", Integer.class);
   }
 
   private void deleteScannedRows() {

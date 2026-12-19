@@ -9,7 +9,6 @@ import com.netflix.graphql.dgs.InputArgument;
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.ExternalAgentStrategy;
 import com.streamarr.server.domain.Library;
-import com.streamarr.server.domain.LibraryOperation;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.exceptions.InvalidIdException;
@@ -18,7 +17,6 @@ import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.LibraryItemCursors;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
-import com.streamarr.server.graphql.dataloaders.LibraryOperationHistoryLoaderKey;
 import com.streamarr.server.graphql.dto.AlphabetIndexDto;
 import com.streamarr.server.graphql.dto.LibraryOperationDetails;
 import com.streamarr.server.graphql.dto.SkippedFileDetails;
@@ -46,7 +44,6 @@ import com.streamarr.server.services.library.LibraryAdministrationService;
 import com.streamarr.server.services.library.LibraryCountsService.Counts;
 import com.streamarr.server.services.library.LibraryQueryService;
 import com.streamarr.server.services.pagination.ListIdentity;
-import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PaginationService;
 import graphql.relay.Connection;
 import graphql.schema.DataFetchingEnvironment;
@@ -64,8 +61,6 @@ public class LibraryResolver {
   private static final int ITEMS_PAGE_SIZE = 100;
 
   private static final int SKIPPED_FILES_PAGE_SIZE = 100;
-
-  private static final int LIBRARY_OPERATIONS_PAGE_SIZE = 100;
 
   private final LibraryQueryService libraryQueries;
   private final AuthorizationService authorizationService;
@@ -252,26 +247,6 @@ public class LibraryResolver {
     return libraryAdministrationService
         .currentLibraryOperation(authorizationService.currentIdentity(), library.getId())
         .map(LibraryOperationDetails::from);
-  }
-
-  @DgsData(parentType = "LibraryAdministration")
-  public CompletableFuture<Connection<LibraryOperationDetails>> operations(
-      DataFetchingEnvironment dfe) {
-    Library library = dfe.getSource();
-    var list = new ListIdentity("library-operations", library.getId());
-    var request =
-        positionCursors.pageRequest(
-            list,
-            ConnectionArguments.paginationOptions(
-                paginationService, dfe, LIBRARY_OPERATIONS_PAGE_SIZE));
-    DataLoader<LibraryOperationHistoryLoaderKey, ListPage<LibraryOperation>> loader =
-        dfe.getDataLoader("libraryOperationHistory");
-    return loader
-        .load(
-            new LibraryOperationHistoryLoaderKey(
-                authorizationService.currentIdentity(), library.getId(), request))
-        .thenApply(
-            page -> relayConnectionAdapter.toConnection(page, list, LibraryOperationDetails::from));
   }
 
   @DgsTypeResolver(name = "Media")

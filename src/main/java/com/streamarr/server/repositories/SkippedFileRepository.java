@@ -11,7 +11,7 @@ public interface SkippedFileRepository {
 
   /**
    * Stores the skip, replacing the one that an earlier scan stored for the same file, while the
-   * skip's library operation is open. The operation cannot end until the save commits.
+   * skip's library operation exists. The operation cannot end until the save commits.
    *
    * @return whether the skip was stored; false when the library operation has ended
    */

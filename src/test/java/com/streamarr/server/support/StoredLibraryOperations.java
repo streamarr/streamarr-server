@@ -39,7 +39,7 @@ public final class StoredLibraryOperations {
     };
   }
 
-  /** Ends the operation as finished, as the System actor. */
+  /** Ends the operation as finished, as the System actor, which deletes its row. */
   public Optional<LibraryOperationConclusion> endAsSystemActor(UUID libraryOperationId) {
     var end =
         LibraryOperationEnd.builder()
@@ -56,11 +56,11 @@ public final class StoredLibraryOperations {
   }
 
   /**
-   * Ends every open operation as finished, as the System actor. Deleting the rows instead would
+   * Ends every stored operation as finished, as the System actor. Deleting the rows instead would
    * leave their libraries busy without the operation that their next start reads.
    */
   public void endEveryOperationAsSystemActor(JdbcOperations jdbc) {
-    jdbc.queryForList("SELECT id FROM library_operation WHERE ended_at IS NULL", UUID.class)
+    jdbc.queryForList("SELECT id FROM library_operation", UUID.class)
         .forEach(this::endAsSystemActor);
   }
 }

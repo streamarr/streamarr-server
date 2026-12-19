@@ -2196,49 +2196,20 @@ class LibraryOperationExecutionTest {
 
     @Test
     @DisplayName(
-        "Should store the end with the operation and publish the end of the scan when the scan"
-            + " finishes")
-    void shouldStoreTheEndWithTheOperationAndPublishTheEndOfTheScanWhenTheScanFinishes()
-        throws IOException {
+        "Should delete the operation and publish the end of the scan when the scan finishes")
+    void shouldDeleteTheOperationAndPublishTheEndOfTheScanWhenTheScanFinishes() throws IOException {
       createRootLibraryDirectory();
 
       var result = operations.scanLibrary(savedLibraryId);
 
       assertThat(result).isEqualTo(new LibraryOperationExecutionResult.Ended());
       assertThat(libraryOperations.libraryOperations()).isEmpty();
-      assertThat(libraryOperations.endedOperationsOf(savedLibraryId))
-          .singleElement()
-          .satisfies(ended ->
-              assertThat(ended.end())
-                  .map(LibraryOperationEnd::conclusion)
-                  .contains(LibraryOperationConclusion.FINISHED));
       assertThat(fakeLibraryRepository.findById(savedLibraryId).orElseThrow().getScanCompletedOn())
           .isNotNull();
       assertThat(capturingEventPublisher.getEventsOfType(ScanEndedEvent.class))
           .containsExactly(new ScanEndedEvent(savedLibraryId));
       assertThat(executions(LibraryOperationKind.SCAN, "ended")).isOne();
       assertThat(durations(LibraryOperationKind.SCAN, LibraryOperationConclusion.FINISHED)).isOne();
-    }
-
-    @Test
-    @DisplayName(
-        "Should run nothing and keep the operation's one end when db-scheduler delivers the ended"
-            + " operation again")
-    void shouldRunNothingAndKeepTheOperationsOneEndWhenDbSchedulerDeliversTheEndedOperationAgain()
-        throws IOException {
-      createRootLibraryDirectory();
-      operations.scanLibrary(savedLibraryId);
-      var ended = libraryOperations.endedOperationsOf(savedLibraryId);
-
-      var result =
-          operations
-              .execution()
-              .execute(operations.scheduling().scheduledExecutions().getLast(), NOT_SHUTTING_DOWN);
-
-      assertThat(result).isEqualTo(new LibraryOperationExecutionResult.Ended());
-      assertThat(libraryOperations.endedOperationsOf(savedLibraryId)).isEqualTo(ended).hasSize(1);
-      assertThat(capturingEventPublisher.getEventsOfType(ScanEndedEvent.class)).hasSize(1);
-      assertThat(executions(LibraryOperationKind.SCAN, "ended")).isOne();
     }
 
     @Test

@@ -5,7 +5,6 @@ package com.streamarr.server.jooq.generated.tables.records;
 
 
 import com.streamarr.server.jooq.generated.enums.ImageRefreshMode;
-import com.streamarr.server.jooq.generated.enums.LibraryOperationConclusion;
 import com.streamarr.server.jooq.generated.enums.LibraryOperationKind;
 import com.streamarr.server.jooq.generated.enums.LibraryStatus;
 import com.streamarr.server.jooq.generated.tables.LibraryOperation;
@@ -165,34 +164,6 @@ public class LibraryOperationRecord extends UpdatableRecordImpl<LibraryOperation
         return (Boolean) get(9);
     }
 
-    /**
-     * Setter for <code>public.library_operation.ended_at</code>.
-     */
-    public void setEndedAt(OffsetDateTime value) {
-        set(10, value);
-    }
-
-    /**
-     * Getter for <code>public.library_operation.ended_at</code>.
-     */
-    public OffsetDateTime getEndedAt() {
-        return (OffsetDateTime) get(10);
-    }
-
-    /**
-     * Setter for <code>public.library_operation.conclusion</code>.
-     */
-    public void setConclusion(LibraryOperationConclusion value) {
-        set(11, value);
-    }
-
-    /**
-     * Getter for <code>public.library_operation.conclusion</code>.
-     */
-    public LibraryOperationConclusion getConclusion() {
-        return (LibraryOperationConclusion) get(11);
-    }
-
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -216,7 +187,7 @@ public class LibraryOperationRecord extends UpdatableRecordImpl<LibraryOperation
     /**
      * Create a detached, initialised LibraryOperationRecord
      */
-    public LibraryOperationRecord(UUID id, UUID libraryId, LibraryOperationKind kind, ImageRefreshMode imageRefreshMode, LibraryStatus statusBeforeOperation, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean stopRequested, OffsetDateTime endedAt, LibraryOperationConclusion conclusion) {
+    public LibraryOperationRecord(UUID id, UUID libraryId, LibraryOperationKind kind, ImageRefreshMode imageRefreshMode, LibraryStatus statusBeforeOperation, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean stopRequested) {
         super(LibraryOperation.LIBRARY_OPERATION);
 
         setId(id);
@@ -229,8 +200,6 @@ public class LibraryOperationRecord extends UpdatableRecordImpl<LibraryOperation
         setLastModifiedOn(lastModifiedOn);
         setLastModifiedBy(lastModifiedBy);
         setStopRequested(stopRequested);
-        setEndedAt(endedAt);
-        setConclusion(conclusion);
         resetTouchedOnNotNull();
     }
 }

@@ -1,11 +1,8 @@
 package com.streamarr.server.repositories;
 
-import static com.streamarr.server.domain.LibraryOperationKind.REFRESH;
 import static com.streamarr.server.domain.LibraryOperationKind.SCAN;
-import static com.streamarr.server.domain.media.ImageRefreshMode.PRESERVE;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitWaitersBehind;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.ExternalAgentStrategy;
@@ -15,18 +12,12 @@ import com.streamarr.server.domain.LibraryOperation;
 import com.streamarr.server.domain.LibraryOperationConclusion;
 import com.streamarr.server.domain.LibraryOperationEnd;
 import com.streamarr.server.domain.LibraryOperationKind;
-import com.streamarr.server.domain.LibraryOperationRejection;
 import com.streamarr.server.domain.LibraryOperationStop;
 import com.streamarr.server.domain.LibraryOperationStopRejection;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.NewLibraryOperation;
+import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.domain.media.MediaType;
-import com.streamarr.server.domain.pagination.ListOrder;
-import com.streamarr.server.domain.pagination.PaginationDirection;
-import com.streamarr.server.domain.pagination.Row;
-import com.streamarr.server.domain.pagination.Seek;
-import com.streamarr.server.domain.pagination.SortDirection;
-import com.streamarr.server.domain.pagination.SortValueKind;
 import com.streamarr.server.repositories.LibraryOperationRepository.StopOutcome;
 import com.streamarr.server.repositories.LibraryOperationRepository.StoreOutcome;
 import com.streamarr.server.services.audit.SystemWork;
@@ -38,9 +29,6 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -53,8 +41,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -116,54 +102,6 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
     assertThat(libraryOperations.findLibraryOperation(operation.id())).isEmpty();
     assertThat(libraryRepository.findById(library.getId()).orElseThrow().getScanCompletedOn())
         .isNotNull();
-    assertThat(historyOf(library)).extracting(LibraryOperation::id).containsExactly(operation.id());
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep the operation with its requester, start, end time and conclusion when the"
-          + " operation ends")
-  void shouldKeepTheOperationWithItsRequesterStartEndTimeAndConclusionWhenTheOperationEnds() {
-    library = createLibrary();
-    var scan = storeScan(library);
-    var end = finishedEnd(scan.id());
-
-    endAsSystemActor(end);
-
-    assertThat(historyOf(library))
-        .singleElement()
-        .isEqualTo(scan.toBuilder().end(Optional.of(end)).build());
-    assertThat(libraryOperations.findCurrentLibraryOperation(library.getId())).isEmpty();
-    Boolean locked =
-        new TransactionTemplate(transactionManager)
-            .execute(_ -> libraryOperations.tryLockLibraryOperation(scan.id()));
-    assertThat(locked).isFalse();
-  }
-
-  @Test
-  @DisplayName(
-      "Should refuse a competing scan and stop the open refresh when an earlier scan has ended")
-  void shouldRefuseACompetingScanAndStopTheOpenRefreshWhenAnEarlierScanHasEnded() {
-    library = createLibrary();
-    var scan = storeScan(library);
-    endAsSystemActor(finishedEnd(scan.id()));
-    var refresh = storeRefresh(library);
-
-    var competing = storeOutcome(NewLibraryOperation.scan(library.getId()));
-    var stop = stopAsSystemActor(new LibraryOperationStop(library.getId(), REFRESH));
-
-    assertThat(competing)
-        .isEqualTo(
-            new StoreOutcome.Rejected(
-                new LibraryOperationRejection.LibraryBusy(LibraryStatus.REFRESHING, REFRESH)));
-    assertThat(stop).isInstanceOf(StopOutcome.Stored.class);
-    assertThat(libraryOperations.findCurrentLibraryOperation(library.getId()))
-        .hasValueSatisfying(current -> {
-          assertThat(current.id()).isEqualTo(refresh.id());
-          assertThat(current.stopRequested()).isTrue();
-          assertThat(current.end()).isEmpty();
-        });
-    assertThat(historyOf(library)).extracting(LibraryOperation::id).containsExactly(scan.id());
   }
 
   @Test
@@ -255,11 +193,6 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
     assertThat(ended).contains(LibraryOperationConclusion.STOPPED);
     assertThat(statusOf(library)).isEqualTo(LibraryStatus.UNHEALTHY);
     assertThat(libraryOperations.findLibraryOperation(scan.id())).isEmpty();
-    assertThat(libraryOperations.hasStoredStop(scan.id())).isFalse();
-    assertThat(historyOf(library))
-        .flatExtracting(stopped -> stopped.end().stream().toList())
-        .extracting(LibraryOperationEnd::conclusion)
-        .containsExactly(LibraryOperationConclusion.STOPPED);
   }
 
   @Test
@@ -269,20 +202,16 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
     var scan = storeScan(library);
     stopAsSystemActor(new LibraryOperationStop(library.getId(), SCAN));
 
-    var end =
-        LibraryOperationEnd.builder()
-            .libraryOperationId(scan.id())
-            .conclusion(LibraryOperationConclusion.FAILED)
-            .endedAt(Instant.now().truncatedTo(ChronoUnit.MICROS))
-            .build();
-
-    var ended = endAsSystemActor(end);
+    var ended =
+        endAsSystemActor(
+            LibraryOperationEnd.builder()
+                .libraryOperationId(scan.id())
+                .conclusion(LibraryOperationConclusion.FAILED)
+                .endedAt(Instant.now())
+                .build());
 
     assertThat(ended).contains(LibraryOperationConclusion.FAILED);
     assertThat(statusOf(library)).isEqualTo(LibraryStatus.UNHEALTHY);
-    assertThat(historyOf(library))
-        .singleElement()
-        .isEqualTo(scan.toBuilder().stopRequested(true).end(Optional.of(end)).build());
   }
 
   @Test
@@ -306,55 +235,6 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
     }
 
     assertThat(statusOf(library)).isEqualTo(LibraryStatus.HEALTHY);
-  }
-
-  @Test
-  @DisplayName(
-      "Should refuse a second open operation and an end time without a conclusion when asked to"
-          + " store either")
-  void shouldRefuseASecondOpenOperationAndAnEndTimeWithoutAConclusionWhenAskedToStoreEither() {
-    library = createLibrary();
-    var scan = storeScan(library);
-
-    var secondOpen =
-        catchThrowable(() ->
-            writeAsSystemActor(
-                "INSERT INTO library_operation (id, library_id, kind, status_before_operation)"
-                    + " VALUES (?, ?, 'SCAN', 'HEALTHY')",
-                UUID.randomUUID(),
-                library.getId()));
-    var endTimeAlone =
-        catchThrowable(() ->
-            writeAsSystemActor(
-                "UPDATE library_operation SET ended_at = now() WHERE id = ?", scan.id()));
-
-    assertThat(secondOpen)
-        .isInstanceOf(DuplicateKeyException.class)
-        .hasMessageContaining("library_operation_open_library_id_key");
-    assertThat(endTimeAlone)
-        .isInstanceOf(DataIntegrityViolationException.class)
-        .hasMessageContaining("library_operation_end_check");
-    assertThat(libraryOperations.findCurrentLibraryOperation(library.getId())).contains(scan);
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep the operation open and the library busy when the end's transaction rolls back")
-  void shouldKeepTheOperationOpenAndTheLibraryBusyWhenTheEndsTransactionRollsBack() {
-    library = createLibrary();
-    var scan = storeScan(library);
-
-    SystemWork.runAsSystemActor(() ->
-        new TransactionTemplate(transactionManager)
-            .executeWithoutResult(transaction -> {
-              assertThat(libraryOperations.tryEndLibraryOperation(finishedEnd(scan.id())))
-                  .contains(LibraryOperationConclusion.FINISHED);
-              transaction.setRollbackOnly();
-            }));
-
-    assertThat(libraryOperations.findCurrentLibraryOperation(library.getId())).contains(scan);
-    assertThat(statusOf(library)).isEqualTo(LibraryStatus.SCANNING);
-    assertThat(historyOf(library)).isEmpty();
   }
 
   @Test
@@ -423,60 +303,38 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
     return outcome.get();
   }
 
-  private void writeAsSystemActor(String sql, Object... arguments) {
-    SystemWork.runAsSystemActor(() ->
-        new TransactionTemplate(transactionManager)
-            .executeWithoutResult(_ -> jdbcTemplate.update(sql, arguments)));
-  }
-
   private LibraryOperation storeRefresh(Library refreshed) {
-    return stored(storeOutcome(NewLibraryOperation.refresh(refreshed.getId(), PRESERVE)));
-  }
-
-  private LibraryOperation storeScan(Library scanned) {
-    return stored(storeOutcome(NewLibraryOperation.scan(scanned.getId())));
-  }
-
-  private StoreOutcome storeOutcome(NewLibraryOperation newLibraryOperation) {
-    return new TransactionTemplate(transactionManager)
-        .execute(_ -> libraryOperations.storeLibraryOperation(newLibraryOperation));
-  }
-
-  private static LibraryOperation stored(StoreOutcome outcome) {
+    var outcome =
+        new TransactionTemplate(transactionManager)
+            .execute(_ ->
+                libraryOperations.storeLibraryOperation(
+                    NewLibraryOperation.refresh(refreshed.getId(), ImageRefreshMode.PRESERVE)));
     return switch (outcome) {
       case StoreOutcome.Stored(var stored, _) -> stored;
       case StoreOutcome.Rejected(var rejection) ->
-          throw new AssertionError("The operation was not stored: " + rejection);
+          throw new AssertionError("The refresh was not stored: " + rejection);
       case null -> throw new AssertionError("The store returned nothing");
     };
   }
 
-  private List<LibraryOperation> historyOf(Library inspected) {
-    var seek =
-        Seek.builder()
-            .order(
-                ListOrder.builder()
-                    .valueKind(SortValueKind.INSTANT)
-                    .direction(SortDirection.DESC)
-                    .build())
-            .position(Optional.empty())
-            .direction(PaginationDirection.FORWARD)
-            .limit(10)
-            .build();
-    return libraryOperations
-        .endedLibraryOperationsBeyond(Map.of(inspected.getId(), seek))
-        .get(inspected.getId())
-        .stream()
-        .map(Row::item)
-        .toList();
+  private LibraryOperation storeScan(Library scanned) {
+    var outcome =
+        new TransactionTemplate(transactionManager)
+            .execute(_ ->
+                libraryOperations.storeLibraryOperation(NewLibraryOperation.scan(scanned.getId())));
+    return switch (outcome) {
+      case StoreOutcome.Stored(var stored, _) -> stored;
+      case StoreOutcome.Rejected(var rejection) ->
+          throw new AssertionError("The scan was not stored: " + rejection);
+      case null -> throw new AssertionError("The store returned nothing");
+    };
   }
 
-  // PostgreSQL stores microseconds.
   private static LibraryOperationEnd finishedEnd(UUID libraryOperationId) {
     return LibraryOperationEnd.builder()
         .libraryOperationId(libraryOperationId)
         .conclusion(LibraryOperationConclusion.FINISHED)
-        .endedAt(Instant.now().truncatedTo(ChronoUnit.MICROS))
+        .endedAt(Instant.now())
         .build();
   }
 
