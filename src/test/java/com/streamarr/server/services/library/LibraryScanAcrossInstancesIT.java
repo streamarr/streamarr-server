@@ -1,5 +1,6 @@
 package com.streamarr.server.services.library;
 
+import static com.streamarr.server.fixtures.ProbeTaskRequestFixture.snapshotOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -11,13 +12,18 @@ import com.streamarr.server.domain.LibraryOperationStop;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.streaming.ProbeError;
+import com.streamarr.server.domain.streaming.ProbeOutcome;
+import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
-import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
+import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.repositories.LibraryOperationRepository.StopOutcome;
 import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.concurrency.ResultWait;
 import com.streamarr.server.services.concurrency.Sleeper;
@@ -36,6 +42,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -50,8 +57,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
 @DisplayName("Library scans across server instances")
-// The context stays connected to the shared NATS server, so it closes with the class. Its clock
-// stands still, so a scan's wait checks all pending probes again only when a test moves the clock.
+// The context stays connected to the class's own NATS server, so it closes with the class. Its
+// clock stands still, so a scan's wait checks all pending probes again only when a test moves it.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Import(ControlledClockConfiguration.class)
 class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest {
@@ -60,11 +67,13 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
   private static final Duration STOP_BOUND = Duration.ofSeconds(2);
   private static final Duration BOUND = Duration.ofSeconds(20);
   private static final Duration FULL_CHECK_INTERVAL = Duration.ofSeconds(30);
+  private static final ProxiedNatsServer NATS = ProxiedNatsServer.start();
 
   @Autowired private LibraryOperationDriver libraryOperationDriver;
   @Autowired private LibraryRepository libraries;
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private LibraryOperationRepository libraryOperations;
+  @Autowired private MediaFileContainerInfoRepository outcomes;
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private ProbeAttemptEnds attemptEnds;
   @Autowired private MeterRegistry meterRegistry;
@@ -76,12 +85,17 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
 
   @DynamicPropertySource
   static void connectToNats(DynamicPropertyRegistry registry) {
-    registry.add("nats.url", () -> NatsServerContainer.shared().url());
+    registry.add("nats.url", NATS::url);
+  }
+
+  @AfterAll
+  static void stopNats() {
+    NATS.close();
   }
 
   @BeforeEach
   void connectAnotherServerInstanceAndSaveAFileToProbe() throws Exception {
-    otherInstance = NatsServerContainer.shared().connect();
+    otherInstance = NATS.server().connect();
     awaitReceivingStatusChanges();
     var root = Files.createDirectories(tempDir.resolve("movies"));
     library =
@@ -138,6 +152,42 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
     }
 
     assertThat(statusOf(library)).isEqualTo(LibraryStatus.HEALTHY);
+  }
+
+  @Test
+  @DisplayName(
+      "Should finish a scan that waits for a probe at the next check of all pending probes when"
+          + " another server instance stores the probe's outcome while NATS is down")
+  void
+      shouldFinishAScanThatWaitsForAProbeAtTheNextCheckOfAllPendingProbesWhenAnotherServerInstanceStoresTheProbesOutcomeWhileNatsIsDown()
+          throws Exception {
+    NATS.cut();
+    try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
+      await().atMost(BOUND).until(() -> probesWaiting() == 1);
+      var fullReadsBefore = fullProbeReads();
+      storeOutcomeOnAnotherServerInstance();
+
+      clock.advance(FULL_CHECK_INTERVAL);
+
+      scan.await(STOP_BOUND);
+      assertThat(fullProbeReads() - fullReadsBefore).isOne();
+    } finally {
+      NATS.restore();
+    }
+
+    assertThat(statusOf(library)).isEqualTo(LibraryStatus.HEALTHY);
+  }
+
+  // As another instance's probe task stores the outcome. Its attempt end would reach this instance
+  // only through NATS.
+  private void storeOutcomeOnAnotherServerInstance() throws IOException {
+    outcomes.publish(
+        ProbePublication.builder()
+            .mediaFileId(mediaFile.getId())
+            .snapshot(snapshotOf(mediaFile))
+            .probeVersion(ProbeVersion.CURRENT)
+            .outcome(new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA))
+            .build());
   }
 
   // As another instance's LibraryOperationService stores a stop. Its bridge would then publish
