@@ -88,7 +88,9 @@ class NatsWorkQueueIT {
       var received = new LinkedBlockingQueue<FileChange>();
       var second = serverInstance(done(received));
       second.start();
+      await().atMost(BOUND).until(() -> nats.clientConnections().open() == 3);
       first.stop();
+      await().atMost(BOUND).until(() -> nats.clientConnections().open() == 2);
 
       watcher.reportChanged(LIBRARY_ID, Path.of("/media/film.mkv"));
 
