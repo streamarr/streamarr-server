@@ -253,13 +253,14 @@ class PlaybackFixtureTests(unittest.TestCase):
         library = "11111111-1111-1111-1111-111111111111"
         played, other = "aaaaaaaa-0000-0000-0000-000000000000", "bbbbbbbb-0000-0000-0000-000000000000"
         self.database.sql(
-            f"insert into media_file values ('{played}', '{library}', 'A (2001).mp4'),"
+            "insert into media_file (id, library_id, filename) values"
+            f" ('{played}', '{library}', 'A (2001).mp4'),"
             f" ('{other}', '{library}', 'B (2001).mp4');"
             + "".join(f" insert into {table} (media_file_id) values ('{played}'), ('{other}');"
                       for table in ("media_file_container_info", "media_file_probe_task_request",
                                     "subtitle_extraction"))
-            + f" insert into session_progress values (gen_random_uuid(), '{played}'),"
-              f" (gen_random_uuid(), '{other}')")
+            + " insert into session_progress (id, media_file_id) values"
+              f" (gen_random_uuid(), '{played}'), (gen_random_uuid(), '{other}')")
 
         program["play_unprobed_file"](None, self.database, library)
 
@@ -274,8 +275,10 @@ class PlaybackFixtureTests(unittest.TestCase):
     def test_should_refuse_the_playback_when_scheduled_work_is_left(self):
         library = "33333333-3333-3333-3333-333333333333"
         self.database.sql(
-            f"insert into media_file values (gen_random_uuid(), '{library}', 'C (2001).mp4');"
-            " insert into subtitle_extraction_scheduled_tasks values ('subtitle-extraction')")
+            "insert into media_file (id, library_id, filename) values"
+            f" (gen_random_uuid(), '{library}', 'C (2001).mp4');"
+            " insert into subtitle_extraction_scheduled_tasks (task_name)"
+            " values ('subtitle-extraction')")
         self.addCleanup(self.database.sql, "delete from subtitle_extraction_scheduled_tasks")
 
         with self.assertRaisesRegex(RuntimeError, "scheduled work"):
@@ -303,11 +306,12 @@ class ScanCheckTests(unittest.TestCase):
     def complete_scan(self):
         self.database.sql(
             "truncate library, media_file, base_collectable, item_result;"
-            f" insert into library values ('{self.LIBRARY}', 'HEALTHY');"
-            + "".join(f" insert into media_file values (gen_random_uuid(), '{self.LIBRARY}',"
-                      f" 'MATCHED'); insert into base_collectable values ('{movie}',"
-                      f" '{self.LIBRARY}'); insert into item_result values ('{movie}', 'ARTWORK',"
-                      f" 'POSTER', 'SUCCEEDED'), ('{movie}', 'ARTWORK', 'BACKDROP', 'SUCCEEDED');"
+            f" insert into library (id, status) values ('{self.LIBRARY}', 'HEALTHY');"
+            + "".join(f" insert into media_file (id, library_id, status) values (gen_random_uuid(),"
+                      f" '{self.LIBRARY}', 'MATCHED'); insert into base_collectable (id, library_id)"
+                      f" values ('{movie}', '{self.LIBRARY}'); insert into item_result (item_id,"
+                      f" step, image_type, outcome) values ('{movie}', 'ARTWORK', 'POSTER',"
+                      f" 'SUCCEEDED'), ('{movie}', 'ARTWORK', 'BACKDROP', 'SUCCEEDED');"
                       for movie in self.MOVIES))
 
     def test_should_refuse_the_scan_when_the_library_is_unhealthy_or_misses_a_file_or_an_image(
@@ -327,14 +331,24 @@ class ScanCheckTests(unittest.TestCase):
                     program["require_complete_scan"](self.database, self.LIBRARY, 2)
 
 
-def results(*scenarios):
+SCENARIOS = ["Both instances idle for 600 s", "Scan of a library of 200 movies",
+             "Playback of a file the server has never probed"]
+
+
+def statement(query, calls, queryid=None):
+    """A statement's counters. Its queryid is its text unless the test names one."""
+    return {"queryid": query if queryid is None else queryid, "calls": calls,
+            "total_exec_time": 1.0, "rows": 0, "query": query}
+
+
+def results(*scan):
+    """A complete results file whose scan sent the given statements in 10 s. The other scenarios sent
+    none."""
     return {"serverImage": "server", "workerImage": "worker", "scenarios": [
-        {"name": "Scan", "windowSeconds": 10.0, "details": {}, "loadBefore": {"loadAverage": []},
-         "loadAfter": {"loadAverage": [], "runningContainers": 0},
-         "statements": [{"queryid": queryid[0] if queryid else query, "calls": calls,
-                         "total_exec_time": 1.0, "rows": 0, "query": query}
-                        for query, calls, *queryid in statements]}
-        for statements in scenarios]}
+        {"name": name, "windowSeconds": 10.0, "details": {"evictedStatements": 0},
+         "loadBefore": {"loadAverage": []}, "loadAfter": {"loadAverage": [], "runningContainers": 0},
+         "statements": list(scan) if name == SCENARIOS[1] else []}
+        for name in SCENARIOS]}
 
 
 DUE_WORK = ("SELECT * FROM primary_artwork_scheduled_tasks WHERE picked = $1 AND execution_time <= $2"
@@ -364,16 +378,18 @@ class ReportTests(unittest.TestCase):
         return result.stdout
 
     def test_should_count_claims_apart_from_due_work_checks_when_grouping_scheduler_statements(self):
-        output = self.report("--render", self.write("run.json", results([(DUE_WORK, 7),
-                                                                         (CLAIM, 3)])))
+        output = self.report("--render", self.write("run.json", results(
+            statement(DUE_WORK, calls=7), statement(CLAIM, calls=3))))
 
         self.assertIn("| Scheduler checks | 1 | 7 | 0.70 |", output)
         self.assertIn("| Scheduler claims | 1 | 3 | 0.30 |", output)
 
     def test_should_list_each_statement_of_either_run_in_full_when_comparing_two_results_files(
             self):
-        before = self.write("before.json", results([("BEGIN", 10), (LONG, 5)]))
-        after = self.write("after.json", results([("BEGIN", 12), (CLAIM, 3)]))
+        before = self.write("before.json", results(
+            statement("BEGIN", calls=10), statement(LONG, calls=5)))
+        after = self.write("after.json", results(
+            statement("BEGIN", calls=12), statement(CLAIM, calls=3)))
 
         output = self.report("--compare", before, after)
 
@@ -385,8 +401,9 @@ class ReportTests(unittest.TestCase):
     def test_should_match_a_statement_by_its_queryid_when_postgresql_kept_its_literals_in_one_run(
             self):
         before = self.write("before.json", results(
-            [("select set_config('streamarr.actor_id', $1, true)", 5, 7)]))
-        after = self.write("after.json", results([("select set_config($2, $1, $3)", 6, 7)]))
+            statement("select set_config('streamarr.actor_id', $1, true)", calls=5, queryid=7)))
+        after = self.write("after.json", results(
+            statement("select set_config($2, $1, $3)", calls=6, queryid=7)))
 
         output = self.report("--compare", before, after)
 
