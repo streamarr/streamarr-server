@@ -118,11 +118,11 @@ public class SchedulerChecks {
   }
 
   /**
-   * Wakes the other server instances at once for an execution that a shutdown released, because
-   * this server instance's task scheduler may already have stopped running delayed wake-ups.
+   * Wakes the other server instances for an execution that a shutdown released, unless a wake-up
+   * for the scheduler went out within the last second. It sets no timer: the peers poll for it.
    */
   public void released(@NonNull ServerScheduler scheduler) {
-    wakeOtherInstances(scheduler);
+    checked.get(scheduler).wakeUps.runIfDue(scheduler);
   }
 
   /**
@@ -295,6 +295,20 @@ public class SchedulerChecks {
       }
 
       run(value);
+    }
+
+    // A run waiting for its second will go out within that second, so it covers this request.
+    private void runIfDue(T value) {
+      synchronized (this) {
+        var now = clock.instant();
+        if (waiting || earliestRun(now).isAfter(now)) {
+          return;
+        }
+
+        lastRun = now;
+      }
+
+      action.accept(value);
     }
 
     // A clock set back waits no longer than one second.

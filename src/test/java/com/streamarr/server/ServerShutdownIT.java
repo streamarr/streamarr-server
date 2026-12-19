@@ -45,6 +45,7 @@ import com.streamarr.server.support.ScheduledExecutionRow;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeFailure;
 import com.streamarr.transcode.v1.ProbeRequest;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.nats.client.Subscription;
 import java.io.IOException;
@@ -292,24 +293,27 @@ class ServerShutdownIT extends AbstractIntegrationTest {
     }
   }
 
-  // The other server instance checks for due probes at its start, when prompted and once an hour,
-  // so only the wake-up that the release sends can start the probe there within the bound.
+  // The other server instance checks for due probes at its start, when prompted and once an hour.
+  // Its worker's capacity prompts a check before the shutdown, so only the wake-up that the release
+  // sends can start the probe there within the bound. The stopping instance sent no earlier one.
   @Test
   @DisplayName(
-      "Should start a probe that a shutdown releases on another server instance before that"
-          + " instance's next periodic check")
-  void shouldStartAProbeThatAShutdownReleasesOnAnotherServerInstanceBeforeItsNextPeriodicCheck()
+      "Should start a probe that a shutdown releases on another server instance when that"
+          + " instance's next periodic check is an hour away")
+  void shouldStartAProbeThatAShutdownReleasesOnAnotherServerInstanceWhenItsNextCheckIsAnHourAway()
       throws Exception {
     var probed = createMediaFile("probed.mkv");
     try (var nats = NatsServerContainer.dedicated()) {
       nats.start();
       var stopping = startServerOn(nats, HOURLY_PROBE_CHECKS);
       var other = startServerOn(nats, HOURLY_PROBE_CHECKS);
+      awaitReceivingWakeUps(nats, stopping);
       awaitReceivingWakeUps(nats, other);
       try (var stoppingWorker = connectedWorker(stopping)) {
-        requestProbe(stopping, probed);
+        requestProbe(other, probed);
         assertStartedProbe(stoppingWorker, probed);
         try (var otherWorker = connectedWorker(other)) {
+          await().atMost(CLAIM_BOUND).until(() -> capacityChecks(other) > 0);
 
           BoundedTask.runWithin(STOP_BOUND, stopping::close);
 
@@ -477,6 +481,17 @@ class ServerShutdownIT extends AbstractIntegrationTest {
           wakeUp.toByteArray(),
           () -> meters.find("streamarr.scheduler.wake_ups_received").counter() != null);
     }
+  }
+
+  private static double capacityChecks(ConfigurableApplicationContext server) {
+    return Optional.ofNullable(
+            server
+                .getBean(MeterRegistry.class)
+                .find("streamarr.scheduler.checks")
+                .tags("scheduler", "probe", "cause", "capacity")
+                .counter())
+        .map(Counter::count)
+        .orElse(0.0);
   }
 
   private static void assertStartedProbe(LoopbackProbeWorker worker, MediaFile file)
