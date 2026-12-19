@@ -554,13 +554,23 @@ A `PodDisruptionBudget` lets a node drain evict only one server pod at a time.
 The budget does not limit rolling updates or node failures.
 
 Each server instance keeps its whole connection pool open, even when idle: `server.connectionPoolSize` connections, 30 by default.
-During a rolling update, the new pod runs beside the `server.replicas` pods.
-The chart therefore refuses to render when `(server.replicas + 1) × server.connectionPoolSize + 8` exceeds `postgresql.maxConnections`.
+The chart checks that PostgreSQL has room for the `server.replicas` pods in normal running plus the one new pod that a rolling update adds, and refuses to render otherwise:
+
+[source#postgresql-connection-budget,text]
+----
+(server.replicas + 1) × server.connectionPoolSize + 8 ≤ postgresql.maxConnections
+----
+
 The 8 cover the 3 connections that PostgreSQL reserves for superusers and 5 for administration and monitoring.
 PostgreSQL's default of 100 fits the default two server instances, which need (2 + 1) × 30 + 8 = 98.
 Three server instances need 128: raise `max_connections` in PostgreSQL and set `postgresql.maxConnections` to match, or lower `server.connectionPoolSize` to 23.
-Kubernetes starts the next new pod while a replaced pod still stops, so for up to 20 s one more pod holds connections than the rule counts.
-Until the replaced pod has closed its pool, the new pod's pool may not fill.
+
+The check does not count pods that are shutting down.
+During a rolling update, Kubernetes starts the next new pod while old pods are still shutting down, and each old pod keeps its connections until it exits.
+Its termination grace period, 20 s in the chart, bounds that wait.
+A new pod can therefore open fewer connections for a few seconds, and its pool fills as the old pods exit.
+Lowering `server.connectionPoolSize` in an upgrade has the same brief overlap, because the old pods keep their larger pools until they exit.
+To avoid the overlap, raise `max_connections` in PostgreSQL before the update so that it holds the old and the new pods' pools together.
 
 Each worker requests two CPUs and sets no CPU limit, so it can use idle cores on its node.
 Keep the request at two CPUs or more. At one CPU, the JVM runs virtual threads on a single carrier thread.

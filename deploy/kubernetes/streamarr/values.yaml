@@ -31,9 +31,9 @@ postgresql:
   url: ""
   # The Secret's username and password entries hold the credentials.
   credentialsSecretName: streamarr-postgresql
-  # PostgreSQL's max_connections. The chart refuses to render when (server.replicas + 1 surge pod)
-  # × server.connectionPoolSize + 8 exceeds it. The 8 cover the 3 connections that PostgreSQL
-  # reserves for superusers and 5 for administration and monitoring.
+  # PostgreSQL's max_connections. Rendering fails when (server.replicas + 1 surge pod) ×
+  # server.connectionPoolSize + 8 exceeds it: 3 for superusers, 5 for administration and monitoring.
+  # Pods still shutting down in a rolling update are not counted and keep their connections until exit.
   maxConnections: 100
 
 gateway:

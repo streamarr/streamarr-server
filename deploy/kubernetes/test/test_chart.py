@@ -396,15 +396,17 @@ class ConnectionBudgetTests(unittest.TestCase):
         for detail in ("128", "server.replicas", "server.connectionPoolSize", "postgresql.maxConnections"):
             self.assertIn(detail, result.stderr)
 
-    def test_connection_budget_counts_a_surge_pod_and_keeps_eight_connections_for_superusers_and_administration(self):
-        # (4 server pods + 1 surge pod) × 10 + 8 = 58
+    def test_chart_accepts_exactly_the_connections_that_the_documented_rule_needs(self):
+        surge, headroom = documented_connection_budget()
+        needed = (4 + surge) * 10 + headroom
         pods = ("--set", "server.replicas=4", "--set", "server.connectionPoolSize=10")
 
-        fits = template(*pods, "--set", "postgresql.maxConnections=58")
-        exceeds = template(*pods, "--set", "postgresql.maxConnections=57")
+        fits = template(*pods, "--set", f"postgresql.maxConnections={needed}")
+        exceeds = template(*pods, "--set", f"postgresql.maxConnections={needed - 1}")
 
+        self.assertEqual(render().get("Deployment", SERVER)["spec"]["strategy"]["rollingUpdate"]["maxSurge"], surge)
         self.assertEqual(fits.returncode, 0, fits.stderr)
-        self.assertNotEqual(exceeds.returncode, 0, "57 connections are one too few")
+        self.assertNotEqual(exceeds.returncode, 0, f"{needed - 1} connections are one too few")
 
 
 class WorkerSessionTests(unittest.TestCase):
@@ -720,7 +722,8 @@ class NightlyValuesTests(unittest.TestCase):
 
     def test_nightly_postgresql_allows_a_surge_pod_beside_the_nightly_server_pods_with_default_pools(self):
         variable, server_default = pool_size_variable()
-        needed = (nightly_server_count() + 1) * int(server_default) + 8
+        surge, headroom = documented_connection_budget()
+        needed = (nightly_server_count() + surge) * int(server_default) + headroom
         limit = postgresql_settings(nightly_fixtures().pod("postgresql")["containers"][0]).get("max_connections")
 
         resources = render(*NIGHTLY_INSTALL, postgresql=())
@@ -741,6 +744,15 @@ class GpuGuideTests(unittest.TestCase):
         self.assertEqual(worker["name"], render().container(WORKER)["name"])
         self.assertEqual(worker["resources"]["limits"]["nvidia.com/gpu"], 1)
         self.assertIn({"name": "NVIDIA_DRIVER_CAPABILITIES", "value": "compute,video,utility"}, worker["env"])
+
+
+def documented_connection_budget():
+    rule = guide_listing("postgresql-connection-budget")
+    match = re.fullmatch(r"\(server\.replicas \+ (\d+)\) × server\.connectionPoolSize \+ (\d+) "
+                         r"≤ postgresql\.maxConnections", rule)
+    if not match:
+        raise AssertionError(f"Unexpected connection budget {rule}")
+    return int(match.group(1)), int(match.group(2))
 
 
 def guide_listing(identifier):
