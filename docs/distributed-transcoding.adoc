@@ -96,7 +96,8 @@ Playback probes are claimed ahead of every other probe.
 The server sends a playback probe to a worker with a free playback probe unit first.
 A probe that waits for capacity stays pending without a failure.
 When a probe finishes, or a worker grants probe capacity, the server that holds the worker's session checks for the next due probe at once, at most once per second.
-Without such a prompt, a server checks every `PROBE_POLLING_INTERVAL`, which defaults to `1s`.
+Without such a prompt, a server checks every `PROBE_POLLING_INTERVAL`, which defaults to `5s`.
+The schedulers that run keyframe packet scans, subtitle extractions, artwork steps and library operations check every `SCHEDULER_POLLING_INTERVAL` without a prompt, which defaults to `30s`.
 One server runs at most `PROBE_SCHEDULER_THREADS` probes at once, 128 by default, and at most `PROBE_KEYFRAME_PACKET_SCAN_SCHEDULER_THREADS` keyframe packet scans, 16 by default.
 Raise `PROBE_SCHEDULER_THREADS` when the connected workers grant more probe units than that.
 For workers sharing one NAS, start with `PROBE_KEYFRAME_PACKET_SCAN_SCHEDULER_THREADS=1` on the server and raise it as storage throughput allows.

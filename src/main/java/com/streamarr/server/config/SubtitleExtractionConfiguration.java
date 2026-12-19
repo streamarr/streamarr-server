@@ -2,6 +2,7 @@ package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
+import com.streamarr.server.properties.SchedulerPollingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
 import com.streamarr.server.services.subtitle.SubtitleExtractionExecution;
@@ -29,6 +30,7 @@ public class SubtitleExtractionConfiguration {
       SubtitleExtractionRepository extractions,
       ProbeSchedulingProperties probeProperties,
       SubtitleExtractionProperties properties,
+      SchedulerPollingProperties pollingProperties,
       Clock clock,
       ApplicationEventPublisher eventPublisher,
       Environment environment) {
@@ -36,6 +38,7 @@ public class SubtitleExtractionConfiguration {
         Binder.get(environment)
             .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
             .orElseGet(DbSchedulerProperties::new);
+    schedulerProperties.setPollingInterval(pollingProperties.pollingInterval());
     return SubtitleExtractionScheduler.builder()
         .schedulerProperties(schedulerProperties)
         .overridesFactory(schedulerOverridesFactory)

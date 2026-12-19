@@ -2,6 +2,7 @@ package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.streamarr.server.properties.ArtworkSchedulingProperties;
+import com.streamarr.server.properties.SchedulerPollingProperties;
 import com.streamarr.server.repositories.media.ArtworkRequestRepository;
 import com.streamarr.server.services.artwork.ArtworkStepsRunner;
 import java.time.Clock;
@@ -33,12 +34,13 @@ public class ArtworkSchedulingConfiguration {
       ArtworkRequestRepository requests,
       Clock clock,
       ArtworkSchedulingProperties properties,
+      SchedulerPollingProperties pollingProperties,
       Environment environment) {
     // Each scheduler gets its own builder and settings, because building one changes its settings.
     Supplier<ArtworkScheduler.ArtworkSchedulerBuilder> newScheduler =
         () ->
             ArtworkScheduler.builder()
-                .schedulerProperties(schedulerProperties(environment))
+                .schedulerProperties(schedulerProperties(environment, pollingProperties))
                 .overridesFactory(schedulerOverridesFactory)
                 .dataSource(dataSource)
                 .transactionManager(transactionManager)
@@ -66,9 +68,13 @@ public class ArtworkSchedulingConfiguration {
   }
 
   // The db-scheduler settings the starter reads, bound even when the starter is off.
-  private static DbSchedulerProperties schedulerProperties(Environment environment) {
-    return Binder.get(environment)
-        .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
-        .orElseGet(DbSchedulerProperties::new);
+  private static DbSchedulerProperties schedulerProperties(
+      Environment environment, SchedulerPollingProperties pollingProperties) {
+    var properties =
+        Binder.get(environment)
+            .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
+            .orElseGet(DbSchedulerProperties::new);
+    properties.setPollingInterval(pollingProperties.pollingInterval());
+    return properties;
   }
 }

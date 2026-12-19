@@ -2,6 +2,7 @@ package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.streamarr.server.properties.LibraryOperationSchedulingProperties;
+import com.streamarr.server.properties.SchedulerPollingProperties;
 import com.streamarr.server.services.library.LibraryOperationExecution;
 import java.time.Clock;
 import javax.sql.DataSource;
@@ -25,6 +26,7 @@ public class LibraryOperationSchedulingConfiguration {
       DataSource dataSource,
       LibraryOperationExecution execution,
       LibraryOperationSchedulingProperties properties,
+      SchedulerPollingProperties pollingProperties,
       Clock clock,
       Environment environment) {
     // The db-scheduler settings the starter reads, bound even when the starter is off.
@@ -32,6 +34,7 @@ public class LibraryOperationSchedulingConfiguration {
         Binder.get(environment)
             .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
             .orElseGet(DbSchedulerProperties::new);
+    schedulerProperties.setPollingInterval(pollingProperties.pollingInterval());
     return LibraryOperationScheduler.builder()
         .schedulerProperties(schedulerProperties)
         .overridesFactory(schedulerOverridesFactory)

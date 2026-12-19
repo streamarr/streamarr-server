@@ -15,6 +15,7 @@ import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
+import com.streamarr.server.properties.SchedulerPollingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -179,12 +180,14 @@ public class ProbeSchedulingConfiguration {
       BitrateScanRepository bitrateScans,
       MeterRegistry meterRegistry,
       ProbeSchedulingProperties properties,
+      SchedulerPollingProperties pollingProperties,
       Clock clock,
       Environment environment) {
     var schedulerProperties =
         Binder.get(environment)
             .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
             .orElseGet(DbSchedulerProperties::new);
+    schedulerProperties.setPollingInterval(pollingProperties.pollingInterval());
     return KeyframePacketScanScheduler.builder()
         .schedulerProperties(schedulerProperties)
         .overridesFactory(schedulerOverridesFactory)
