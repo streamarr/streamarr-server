@@ -353,9 +353,9 @@ class LibraryResolverTest {
 
     @Test
     @DisplayName(
-        "Should return the open operation with its requester and start and no end when a"
-            + " ServerAdmin selects the library's current operation")
-    void shouldReturnTheOpenOperationWithItsRequesterAndStartWhenAServerAdminSelectsIt() {
+        "Should return the open operation with its requester, start and no end when a ServerAdmin"
+            + " selects it")
+    void shouldReturnTheOpenOperationWithItsRequesterStartAndNoEndWhenAServerAdminSelectsIt() {
       var libraryId = savedLibraryOfOperations();
       var requester = UUID.randomUUID();
       FAKE_LIBRARY_OPERATIONS.requestAs(requester);
@@ -404,8 +404,8 @@ class LibraryResolverTest {
 
     @Test
     @DisplayName(
-        "Should page the library's ended operations with their ends and conclusions, most recent"
-            + " end first, when a ServerAdmin selects them")
+        "Should page the library's ended operations most recent end first when a ServerAdmin"
+            + " selects them")
     void shouldPageTheLibrarysEndedOperationsMostRecentEndFirstWhenAServerAdminSelectsThem() {
       var libraryId = savedLibraryOfOperations();
       var earlierEnd = Instant.parse("2026-12-01T10:00:00Z");
@@ -464,7 +464,7 @@ class LibraryResolverTest {
     @Test
     @DisplayName(
         "Should read the history of every listed library in one read when a ServerAdmin lists"
-            + " libraries with their operations")
+            + " libraries")
     void shouldReadTheHistoryOfEveryListedLibraryInOneReadWhenAServerAdminListsLibraries() {
       var firstLibraryId = savedLibraryOfOperations();
       var secondLibraryId = savedLibraryOfOperations();
@@ -505,9 +505,7 @@ class LibraryResolverTest {
             first: 0                 | ''            | true  | false
             last: 0                  | ''            | false | true
             """)
-    @DisplayName(
-        "Should page by the default size only when operations names neither size, and keep a"
-            + " zero size")
+    @DisplayName("Should page by the default size only when operations names neither size")
     void shouldPageByTheDefaultSizeOnlyWhenOperationsNamesNeitherSize(
         String sizes, String expected, boolean hasNextPage, boolean hasPreviousPage) {
       var libraryId = savedLibraryOfOperations();

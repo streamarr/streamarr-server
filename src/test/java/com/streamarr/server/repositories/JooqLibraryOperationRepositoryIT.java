@@ -142,8 +142,7 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should refuse a competing scan naming the open refresh and stop the refresh when an earlier"
-          + " scan has ended")
+      "Should refuse a competing scan and stop the open refresh when an earlier scan has ended")
   void shouldRefuseACompetingScanAndStopTheOpenRefreshWhenAnEarlierScanHasEnded() {
     library = createLibrary();
     var scan = storeScan(library);
@@ -311,8 +310,8 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should refuse a second open operation and an end time without a conclusion when PostgreSQL"
-          + " is asked to store either")
+      "Should refuse a second open operation and an end time without a conclusion when asked to"
+          + " store either")
   void shouldRefuseASecondOpenOperationAndAnEndTimeWithoutAConclusionWhenAskedToStoreEither() {
     library = createLibrary();
     var scan = storeScan(library);

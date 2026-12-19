@@ -109,8 +109,8 @@ class LibraryOperationFinishingStepsRunnerIT extends AbstractIntegrationTest {
   @Test
   @DisplayName(
       "Should remove no media file when another execution ends the scan while the finishing step"
-          + " waits for the operation")
-  void shouldRemoveNoMediaFileWhenAnotherExecutionEndsTheScanWhileTheStepWaitsForTheOperation()
+          + " waits")
+  void shouldRemoveNoMediaFileWhenAnotherExecutionEndsTheScanWhileTheFinishingStepWaits()
       throws Exception {
     Files.createFile(libraryPath.resolve("Kept (2020).mkv"));
     var missing = saveMissingMediaFile();

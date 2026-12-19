@@ -321,8 +321,8 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should keep the ServerAdmin as the scan's requester when the scan runs again after the"
-          + " library-operation scheduler restarts")
+      "Should keep the ServerAdmin as the scan's requester when the scan runs again after a"
+          + " restart")
   void shouldKeepTheServerAdminAsTheScansRequesterWhenTheScanRunsAgainAfterARestart()
       throws Exception {
     var library = createMovieLibrary();
@@ -469,9 +469,7 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
   }
 
   @Test
-  @DisplayName(
-      "Should run the scan again and end HEALTHY when the instance that picked it died without"
-          + " stopping its scheduler")
+  @DisplayName("Should run the scan again and end HEALTHY when the instance that picked it died")
   void shouldRunTheScanAgainAndEndHealthyWhenTheInstanceThatPickedItDied() throws Exception {
     var library = createMovieLibrary();
     createMovieFile("Inception (2010)", "Inception (2010).mkv");

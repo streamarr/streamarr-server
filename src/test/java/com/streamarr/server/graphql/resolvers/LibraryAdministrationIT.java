@@ -258,7 +258,7 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName("Should return the library's administration when a ServerAdmin reads the library")
-  void shouldReturnLibrarysAdministrationWhenServerAdminReadsLibrary() throws Exception {
+  void shouldReturnTheLibrarysAdministrationWhenAServerAdminReadsTheLibrary() throws Exception {
     identity = authTestSupport.createAdminIdentity();
     var library = saveLibraryNamed("Administered", libraryDirectory);
 
@@ -283,9 +283,9 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should show the ServerAdmin's scan as current while it runs and stops, then in the history,"
-          + " and start and stop the library's next scan once it ends")
-  void shouldShowTheServerAdminsScanAsCurrentWhileItRunsAndStopsThenInTheHistory()
+      "Should show each scan as current and then in the history when a ServerAdmin starts and"
+          + " stops two scans")
+  void shouldShowEachScanAsCurrentAndThenInTheHistoryWhenAServerAdminStartsAndStopsTwoScans()
       throws Exception {
     identity = authTestSupport.createAdminIdentity();
     var adminToken = authTestSupport.profileBearer(identity);
@@ -360,8 +360,8 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should name the System actor as the requester of a scan that no user requested")
-  void shouldNameTheSystemActorAsTheRequesterOfAScanThatNoUserRequested() throws Exception {
+  @DisplayName("Should name the System actor as the requester when no user requested the scan")
+  void shouldNameTheSystemActorAsTheRequesterWhenNoUserRequestedTheScan() throws Exception {
     identity = authTestSupport.createAdminIdentity();
     var adminToken = authTestSupport.profileBearer(identity);
     var library = saveLibraryNamed("Rescanned", libraryDirectory);
@@ -450,7 +450,8 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
   @Test
   @DisplayName(
       "Should remove the library and every operation it kept when the Account is a ServerAdmin")
-  void shouldRemoveTheLibraryAndEveryOperationItKeptWhenTheAccountIsServerAdmin() throws Exception {
+  void shouldRemoveTheLibraryAndEveryOperationItKeptWhenTheAccountIsAServerAdmin()
+      throws Exception {
     identity = authTestSupport.createAdminIdentity();
     var library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var storedOperations =
