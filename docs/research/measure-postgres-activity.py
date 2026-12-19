@@ -8,6 +8,7 @@ standard library. See postgres-activity-before-1219.md.
 """
 
 import argparse
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import itertools
 import json
@@ -443,14 +444,34 @@ def markdown(results):
     return "\n".join(lines)
 
 
-def calls_by_statement(scenario, texts):
-    """Each statement's calls by its text, or by the text in texts of its queryid. PostgreSQL keeps
-    the literals of a statement prepared before the reset, so one statement's text can differ."""
-    calls = {}
+def calls_by_queryid(scenario):
+    """Each queryid's text and calls."""
+    statements = {}
     for statement in scenario["statements"]:
-        text = texts.get(statement["queryid"], readable(statement["query"]))
-        calls[text] = calls.get(text, 0) + statement["calls"]
-    return calls
+        text, calls = statements.get(statement["queryid"], (readable(statement["query"]), 0))
+        statements[statement["queryid"]] = text, calls + statement["calls"]
+    return statements
+
+
+def statement_rows(old, new):
+    """The text, queryids and calls before and after of each statement of two runs of a scenario.
+    Pairs statements by queryid, since PostgreSQL keeps the literals of a statement prepared before
+    the reset and gives distinct statements one text, such as `select $1`. Then pairs the rest by a
+    text that only one of them in each run has."""
+    before, after = calls_by_queryid(old), calls_by_queryid(new)
+    rows = []
+    for queryid in before.keys() & after.keys():
+        (text, calls), (_, calls_after) = before.pop(queryid), after.pop(queryid)
+        rows.append((text, [queryid], calls, calls_after))
+    counts = [Counter(text for text, _ in run.values()) for run in (before, after)]
+    queryid_after = {text: queryid for queryid, (text, _) in after.items()}
+    for queryid, (text, calls) in list(before.items()):
+        if counts[0][text] == counts[1][text] == 1:
+            del before[queryid]
+            rows.append((text, [queryid, queryid_after[text]], calls,
+                         after.pop(queryid_after[text])[1]))
+    return (rows + [(text, [queryid], calls, 0) for queryid, (text, calls) in before.items()]
+            + [(text, [queryid], 0, calls) for queryid, (text, calls) in after.items()])
 
 
 def comparison_problems(before, after):
@@ -476,26 +497,25 @@ def comparison(before, after):
     lines = [f"Before: server `{before['serverImage']}`, worker `{before['workerImage']}`.",
              f"After: server `{after['serverImage']}`, worker `{after['workerImage']}`.", ""]
     for old, new in zip(before["scenarios"], after["scenarios"]):
-        texts = {statement["queryid"]: readable(statement["query"])
-                 for statement in old["statements"]}
-        calls = [calls_by_statement(old, texts), calls_by_statement(new, texts)]
+        rows = statement_rows(old, new)
         windows = [old["windowSeconds"], new["windowSeconds"]]
         lines += [f"### {' / '.join(dict.fromkeys([old['name'], new['name']]))}", "",
                   f"Window: {windows[0]:.2f} s before, {windows[1]:.2f} s after.", "",
                   "| Source | Calls before | Calls after | Per second before | Per second after |",
                   "| --- | ---: | ---: | ---: | ---: |"]
         for name in SOURCES + ["**Total**"]:
-            counts = [sum(count for text, count in run.items()
-                          if name == "**Total**" or source(text) == name) for run in calls]
+            group = [row for row in rows if name == "**Total**" or source(row[0]) == name]
+            counts = [sum(row[2] for row in group), sum(row[3] for row in group)]
             lines.append(f"| {name} | {counts[0]} | {counts[1]} | {counts[0] / windows[0]:.2f} |"
                          f" {counts[1] / windows[1]:.2f} |")
         lines += ["", "| Calls before | Calls after | Change | Source | Statement |",
                   "| ---: | ---: | ---: | --- | --- |"]
-        for text in sorted(calls[0].keys() | calls[1].keys(), key=lambda text: (
-                SOURCES.index(source(text)), -max(run.get(text, 0) for run in calls), text)):
-            counts = [run.get(text, 0) for run in calls]
+        shared = Counter(row[0] for row in rows)
+        for text, queryids, *counts in sorted(rows, key=lambda row: (
+                SOURCES.index(source(row[0])), -max(row[2:]), row[0], str(row[1]))):
+            label = f" (queryid {', '.join(map(str, queryids))})" if shared[text] > 1 else ""
             lines.append(f"| {counts[0]} | {counts[1]} | {counts[1] - counts[0]:+d} |"
-                         f" {source(text)} | `{text.replace('|', '¦')}` |")
+                         f" {source(text)} | `{text.replace('|', '¦')}`{label} |")
         lines.append("")
     return "\n".join(lines)
 
