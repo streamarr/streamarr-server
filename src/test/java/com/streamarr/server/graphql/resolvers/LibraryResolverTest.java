@@ -38,6 +38,7 @@ import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.domain.pagination.SortValueKind;
 import com.streamarr.server.domain.streaming.WatchStatus;
+import com.streamarr.server.domain.task.LibraryProbeCounts;
 import com.streamarr.server.exceptions.LibraryOperationNotStartedException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.exceptions.UnsupportedMediaTypeException;
@@ -411,6 +412,47 @@ class LibraryResolverTest {
               JsonPath.<String>read(
                   result.toSpecification(), "$.data.library.administration.currentOperation.id"))
           .isEqualTo(scan.id().toString());
+    }
+
+    @Test
+    @DisplayName(
+        "Should return the operation with null progress when it ends while the server counts its"
+            + " primary artwork")
+    void shouldReturnTheOperationWithNullProgressWhenItEndsWhileTheServerCountsItsPrimaryArtwork() {
+      var libraryId = savedLibraryOfOperations();
+      var scan = storedScan(libraryId);
+      when(libraryProbeCountRepository.countProbes(libraryId))
+          .thenReturn(LibraryProbeCounts.builder().saved(1).build());
+      when(artworkRequestRepository.countPrimaryImagesAwaitingResultForLibraryOperation(scan.id()))
+          .thenAnswer(_ -> {
+            FAKE_LIBRARY_OPERATIONS.tryEndLibraryOperation(
+                LibraryOperationEnd.builder()
+                    .libraryOperationId(scan.id())
+                    .conclusion(LibraryOperationConclusion.FINISHED)
+                    .endedAt(scan.createdOn().plusSeconds(1))
+                    .build());
+            return 2L;
+          });
+
+      var result =
+          dgsQueryExecutor.execute(
+              """
+              query($id: ID!) {
+                library(id: $id) {
+                  administration {
+                    currentOperation { id progress { primaryImagesPending } }
+                  }
+                }
+              }
+              """,
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors()).isEmpty();
+      assertThat(
+              JsonPath.<Map<String, Object>>read(
+                  result.toSpecification(), "$.data.library.administration.currentOperation"))
+          .containsEntry("id", scan.id().toString())
+          .containsEntry("progress", null);
     }
 
     @Test
