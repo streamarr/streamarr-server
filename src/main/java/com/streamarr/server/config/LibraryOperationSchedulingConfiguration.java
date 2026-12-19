@@ -1,13 +1,10 @@
 package com.streamarr.server.config;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.streamarr.server.properties.LibraryOperationSchedulingProperties;
 import com.streamarr.server.properties.SchedulerPollingProperties;
 import com.streamarr.server.services.library.LibraryOperationExecution;
 import java.time.Clock;
 import javax.sql.DataSource;
-import org.springframework.boot.context.properties.bind.Bindable;
-import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -29,12 +26,7 @@ public class LibraryOperationSchedulingConfiguration {
       SchedulerPollingProperties pollingProperties,
       Clock clock,
       Environment environment) {
-    // The db-scheduler settings the starter reads, bound even when the starter is off.
-    var schedulerProperties =
-        Binder.get(environment)
-            .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
-            .orElseGet(DbSchedulerProperties::new);
-    schedulerProperties.setPollingInterval(pollingProperties.pollingInterval());
+    var schedulerProperties = SharedSchedulerSettings.bind(environment, pollingProperties);
     return LibraryOperationScheduler.builder()
         .schedulerProperties(schedulerProperties)
         .overridesFactory(schedulerOverridesFactory)

@@ -203,11 +203,7 @@ public class ProbeSchedulingConfiguration {
       SchedulerPollingProperties pollingProperties,
       Clock clock,
       Environment environment) {
-    var schedulerProperties =
-        Binder.get(environment)
-            .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
-            .orElseGet(DbSchedulerProperties::new);
-    schedulerProperties.setPollingInterval(pollingProperties.pollingInterval());
+    var schedulerProperties = SharedSchedulerSettings.bind(environment, pollingProperties);
     return KeyframePacketScanScheduler.builder()
         .schedulerProperties(schedulerProperties)
         .overridesFactory(schedulerOverridesFactory)
