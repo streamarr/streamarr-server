@@ -308,8 +308,8 @@ db-scheduler:
   priority-enabled: true
   threads: ${PROBE_SCHEDULER_THREADS:128}
   # Stored work, wake-ups from other server instances, timers and freed worker capacity prompt a
-  # check sooner. The server refuses to start when this is more than a third of
-  # streaming.probe-wait-limit, so a playback probe whose wake-up is lost still runs in the wait.
+  # check sooner. Startup refuses more than a third of streaming.probe-wait-limit: after a lost
+  # wake-up, the wait leaves time to run the playback probe after the next poll.
   polling-interval: ${PROBE_POLLING_INTERVAL:5s}
   polling-strategy: lock-and-fetch
   polling-strategy-upper-limit-fraction-of-threads: 1.0
