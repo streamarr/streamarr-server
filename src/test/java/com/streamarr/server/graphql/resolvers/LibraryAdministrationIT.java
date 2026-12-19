@@ -16,6 +16,7 @@ import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.auth.SystemActor;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
@@ -24,6 +25,7 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.library.LibraryOperationService;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.PostgresLockProbe;
+import com.streamarr.server.support.StoredLibraryOperations;
 import com.streamarr.server.support.TestFixtureWork;
 import jakarta.persistence.EntityManager;
 import java.nio.file.Files;
@@ -57,6 +59,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -173,6 +176,10 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
   @Autowired private LibraryOperationScheduler libraryOperationScheduler;
 
   @Autowired private LibraryOperationService libraryOperationService;
+
+  @Autowired private LibraryOperationRepository libraryOperationRepository;
+
+  @Autowired private PlatformTransactionManager transactionManager;
 
   @TempDir Path libraryDirectory;
 
@@ -441,10 +448,15 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should remove library when the Account is a ServerAdmin")
-  void shouldRemoveLibraryWhenAccountIsServerAdmin() throws Exception {
+  @DisplayName(
+      "Should remove the library and every operation it kept when the Account is a ServerAdmin")
+  void shouldRemoveTheLibraryAndEveryOperationItKeptWhenTheAccountIsServerAdmin() throws Exception {
     identity = authTestSupport.createAdminIdentity();
     var library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var storedOperations =
+        new StoredLibraryOperations(libraryOperationRepository, transactionManager);
+    assertThat(storedOperations.endAsSystemActor(storedOperations.storeScan(library.getId())))
+        .isPresent();
 
     postGraphQl(removeLibraryMutation(library.getId()), authTestSupport.profileBearer(identity))
         .andExpect(status().isOk())
@@ -453,6 +465,12 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
             jsonPath("$.data.removeLibrary.removedLibraryId").value(library.getId().toString()));
 
     assertThat(libraryRepository.existsById(library.getId())).isFalse();
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM library_operation WHERE library_id = ?",
+                Integer.class,
+                library.getId()))
+        .isZero();
   }
 
   @Test
@@ -747,6 +765,12 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
             jsonPath("$.data.removeLibrary.removedLibraryId").value(library.getId().toString()));
 
     assertThat(libraryRepository.existsById(library.getId())).isFalse();
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM library_operation WHERE library_id = ?",
+                Integer.class,
+                library.getId()))
+        .isZero();
   }
 
   @Test

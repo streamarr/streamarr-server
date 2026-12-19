@@ -5,6 +5,7 @@ import static com.streamarr.server.domain.LibraryOperationKind.SCAN;
 import static com.streamarr.server.domain.media.ImageRefreshMode.PRESERVE;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitWaitersBehind;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.ExternalAgentStrategy;
@@ -52,6 +53,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -307,6 +310,55 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should refuse a second open operation and an end time without a conclusion when PostgreSQL"
+          + " is asked to store either")
+  void shouldRefuseASecondOpenOperationAndAnEndTimeWithoutAConclusionWhenAskedToStoreEither() {
+    library = createLibrary();
+    var scan = storeScan(library);
+
+    var secondOpen =
+        catchThrowable(() ->
+            writeAsSystemActor(
+                "INSERT INTO library_operation (id, library_id, kind, status_before_operation)"
+                    + " VALUES (?, ?, 'SCAN', 'HEALTHY')",
+                UUID.randomUUID(),
+                library.getId()));
+    var endTimeAlone =
+        catchThrowable(() ->
+            writeAsSystemActor(
+                "UPDATE library_operation SET ended_at = now() WHERE id = ?", scan.id()));
+
+    assertThat(secondOpen)
+        .isInstanceOf(DuplicateKeyException.class)
+        .hasMessageContaining("library_operation_open_library_id_key");
+    assertThat(endTimeAlone)
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("library_operation_end_check");
+    assertThat(libraryOperations.findCurrentLibraryOperation(library.getId())).contains(scan);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the operation open and the library busy when the end's transaction rolls back")
+  void shouldKeepTheOperationOpenAndTheLibraryBusyWhenTheEndsTransactionRollsBack() {
+    library = createLibrary();
+    var scan = storeScan(library);
+
+    SystemWork.runAsSystemActor(() ->
+        new TransactionTemplate(transactionManager)
+            .executeWithoutResult(transaction -> {
+              assertThat(libraryOperations.tryEndLibraryOperation(finishedEnd(scan.id())))
+                  .contains(LibraryOperationConclusion.FINISHED);
+              transaction.setRollbackOnly();
+            }));
+
+    assertThat(libraryOperations.findCurrentLibraryOperation(library.getId())).contains(scan);
+    assertThat(statusOf(library)).isEqualTo(LibraryStatus.SCANNING);
+    assertThat(historyOf(library)).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should return the library with its row's audit columns when a scan is stored")
   void shouldReturnTheLibraryWithItsRowsAuditColumnsWhenAScanIsStored() {
     library = createLibrary();
@@ -370,6 +422,12 @@ class JooqLibraryOperationRepositoryIT extends AbstractIntegrationTest {
             new TransactionTemplate(transactionManager)
                 .execute(_ -> libraryOperations.stopLibraryOperation(stop))));
     return outcome.get();
+  }
+
+  private void writeAsSystemActor(String sql, Object... arguments) {
+    SystemWork.runAsSystemActor(() ->
+        new TransactionTemplate(transactionManager)
+            .executeWithoutResult(_ -> jdbcTemplate.update(sql, arguments)));
   }
 
   private LibraryOperation storeRefresh(Library refreshed) {
