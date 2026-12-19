@@ -1601,7 +1601,8 @@ class ArtworkRequestServiceTest {
     @DisplayName(
         "Should stop an operation's wait for artwork at once with an interrupt when the server"
             + " instance begins to shut down")
-    void shouldStopAnOperationsWaitForArtworkAtOnceWithAnInterruptWhenTheServerBeginsToShutDown() {
+    void
+        shouldStopAnOperationsWaitForArtworkAtOnceWithAnInterruptWhenTheServerInstanceBeginsToShutDown() {
       sleeper.onSleep(_ -> attemptEnds.onContextClosed());
       var run = openOperationRun();
       waiting
@@ -1619,8 +1620,9 @@ class ArtworkRequestServiceTest {
     @DisplayName(
         "Should keep a task's wait reading its artwork at every task check when the server"
             + " instance begins to shut down")
-    void shouldKeepATasksWaitReadingItsArtworkAtEveryTaskCheckWhenTheServerBeginsToShutDown()
-        throws Exception {
+    void
+        shouldKeepATasksWaitReadingItsArtworkAtEveryTaskCheckWhenTheServerInstanceBeginsToShutDown()
+            throws Exception {
       waiting = waitingFixture().eventPublisher(_ -> {}).build();
       waiting.scheduling().holdScheduledSteps();
       sleeper.onSleep(sleeps -> {

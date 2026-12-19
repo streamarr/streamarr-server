@@ -60,9 +60,11 @@ class ResultWaitTest {
 
   @Test
   @DisplayName(
-      "Should read the results that further events name together, one check interval after the"
-          + " last read, when events keep arriving")
-  void shouldReadTheResultsThatFurtherEventsNameTogetherWhenEventsKeepArriving() throws Exception {
+      "Should read the results that further events name together one check interval later when"
+          + " events keep arriving")
+  void
+      shouldReadTheResultsThatFurtherEventsNameTogetherOneCheckIntervalLaterWhenEventsKeepArriving()
+          throws Exception {
     sleeper.onSleep(sleeps -> {
       if (sleeps == 1) {
         storeAndSignal("first");
@@ -194,8 +196,8 @@ class ResultWaitTest {
 
   @Test
   @DisplayName(
-      "Should read all pending results at once and then at every check when the shutdown begins"
-          + " and the wait does not end at the shutdown")
+      "Should read all pending results at once and then at every check when the wait does not end"
+          + " at the shutdown")
   void shouldReadAllPendingResultsAtOnceAndThenAtEveryCheckWhenTheWaitDoesNotEndAtTheShutdown()
       throws Exception {
     sleeper.onSleep(sleeps -> {
@@ -218,7 +220,8 @@ class ResultWaitTest {
   @DisplayName(
       "Should read the end only with all pending results and return the results still pending when"
           + " the end is reached")
-  void shouldReadTheEndOnlyWithAllPendingResultsWhenTheEndIsReached() throws Exception {
+  void shouldReadTheEndOnlyWithAllPendingResultsAndReturnTheResultsStillPendingWhenTheEndIsReached()
+      throws Exception {
     var endReads = new AtomicInteger();
     var reached = new AtomicBoolean();
     sleeper.onSleep(sleeps -> {
@@ -250,8 +253,9 @@ class ResultWaitTest {
   @DisplayName(
       "Should end the wait without sleeping when a result is stored and named after the wait"
           + " listens and during its first read")
-  void shouldEndTheWaitWithoutSleepingWhenAResultIsStoredAndNamedDuringItsFirstRead()
-      throws Exception {
+  void
+      shouldEndTheWaitWithoutSleepingWhenAResultIsStoredAndNamedAfterTheWaitListensAndDuringItsFirstRead()
+          throws Exception {
     duringFirstFullRead = () -> storeAndSignal("first");
 
     waitFor("first").await();

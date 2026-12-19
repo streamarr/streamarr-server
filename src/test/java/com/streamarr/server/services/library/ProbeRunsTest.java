@@ -183,8 +183,9 @@ class ProbeRunsTest {
   @DisplayName(
       "Should report the probes that the scan still waits for until the scan stops waiting when a"
           + " scan waits for its probes")
-  void shouldReportTheProbesThatTheScanStillWaitsForUntilItStopsWaitingWhenAScanWaits()
-      throws Exception {
+  void
+      shouldReportTheProbesThatTheScanStillWaitsForUntilTheScanStopsWaitingWhenAScanWaitsForItsProbes()
+          throws Exception {
     var run = probeRuns.open();
     run.request(mediaFile("first.mkv").getId());
     run.request(mediaFile("second.mkv").getId());
@@ -257,8 +258,9 @@ class ProbeRunsTest {
   @DisplayName(
       "Should stop waiting at once with an interrupt when the server instance begins to shut down"
           + " before its scheduler does")
-  void shouldStopWaitingAtOnceWithAnInterruptWhenTheServerInstanceBeginsToShutDown()
-      throws Exception {
+  void
+      shouldStopWaitingAtOnceWithAnInterruptWhenTheServerInstanceBeginsToShutDownBeforeItsSchedulerDoes()
+          throws Exception {
     var run = probeRuns.open();
     run.request(mediaFile("movie.mkv").getId());
     sleeper.onSleep(_ -> attemptEnds.onContextClosed());

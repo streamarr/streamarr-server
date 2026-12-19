@@ -105,8 +105,9 @@ class LibraryScanStopAcrossInstancesIT extends AbstractProbeSchedulerIntegration
   @DisplayName(
       "Should end a scan that waits for a probe within two seconds when another server instance"
           + " stores a stop for its library")
-  void shouldEndAScanThatWaitsForAProbeWithinTwoSecondsWhenAnotherServerInstanceStoresAStop()
-      throws Exception {
+  void
+      shouldEndAScanThatWaitsForAProbeWithinTwoSecondsWhenAnotherServerInstanceStoresAStopForItsLibrary()
+          throws Exception {
     try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
       await().atMost(BOUND).until(() -> probesWaiting() == 1);
 
@@ -122,7 +123,7 @@ class LibraryScanStopAcrossInstancesIT extends AbstractProbeSchedulerIntegration
   @Test
   @DisplayName(
       "Should end a scan that waits for a probe at the next check of all pending probes when the"
-          + " status change of a stop that another server instance stores is lost")
+          + " status change is lost")
   void shouldEndAScanThatWaitsForAProbeAtTheNextCheckOfAllPendingProbesWhenTheStatusChangeIsLost()
       throws Exception {
     try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
