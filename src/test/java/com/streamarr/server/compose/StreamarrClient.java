@@ -14,6 +14,7 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -139,18 +140,28 @@ final class StreamarrClient implements AutoCloseable {
     return added.at("/library/id").asString();
   }
 
-  void startLibraryScan(String libraryId) {
-    graphql(
-        """
-        mutation ($input: StartLibraryScanInput!) {
-          startLibraryScan(input: $input) { userErrors { __typename } }
-        }
-        """,
-        Map.of("input", Map.of("libraryId", libraryId)));
+  /** Starts a scan of the library, and returns the type names of the errors that refused it. */
+  List<String> startLibraryScan(String libraryId) {
+    return errorTypes(
+        graphql(
+                """
+                mutation ($input: StartLibraryScanInput!) {
+                  startLibraryScan(input: $input) { userErrors { __typename } }
+                }
+                """,
+                Map.of("input", Map.of("libraryId", libraryId)))
+            .path("startLibraryScan"));
   }
 
   /** A library's scan status and the start of its latest scan, which only a ServerAdmin sees. */
-  record LibraryScan(String status, String startedOn) {}
+  record LibraryScan(String status, String startedOn) {
+
+    /** Whether this scan finished, and started after the earlier scan started. */
+    boolean finishedAfter(LibraryScan earlier) {
+      return status.equals("HEALTHY")
+          && Instant.parse(startedOn).isAfter(Instant.parse(earlier.startedOn));
+    }
+  }
 
   LibraryScan libraryScan(String libraryId) {
     var administration =
@@ -234,40 +245,56 @@ final class StreamarrClient implements AutoCloseable {
 
   Playback startPlayback(String mediaFileId) {
     var playbackSessionId = UUID.randomUUID().toString();
-    var session =
-        playbackGraphql(
-                playbackSessionId,
-                """
-                mutation (
-                  $playbackSessionId: ID!
-                  $mediaFileId: ID!
-                  $capabilities: ClientCapabilityDeclarationInput!
-                ) {
-                  createPlaybackSession(
-                    input: {
-                      playbackSessionId: $playbackSessionId
-                      mediaFileId: $mediaFileId
-                      capabilities: $capabilities
-                    }
-                  ) {
-                    playbackSession {
-                      currentFormatAttempt {
-                        ... on ReadyPlaybackFormatAttempt { streamSession { streamUrl } }
-                      }
-                    }
-                    userErrors { __typename }
-                  }
-                }
-                """,
-                Map.of(
-                    "playbackSessionId", playbackSessionId,
-                    "mediaFileId", mediaFileId,
-                    "capabilities", CAPABILITIES))
-            .path("createPlaybackSession");
+    var session = createPlaybackSession(playbackSessionId, mediaFileId);
     assertThat(session.path("userErrors").values()).as("errors starting playback").isEmpty();
     var streamUrl = session.at("/playbackSession/currentFormatAttempt/streamSession/streamUrl");
     assertThat(streamUrl.asString()).as("stream URL of the playback session").isNotEmpty();
     return new Playback(playbackSessionId, streamUrl.asString());
+  }
+
+  /** The type names of the errors that refuse playback of the file, when the server refuses it. */
+  List<String> refusedPlayback(String mediaFileId) {
+    return errorTypes(createPlaybackSession(UUID.randomUUID().toString(), mediaFileId));
+  }
+
+  private JsonNode createPlaybackSession(String playbackSessionId, String mediaFileId) {
+    return playbackGraphql(
+            playbackSessionId,
+            """
+            mutation (
+              $playbackSessionId: ID!
+              $mediaFileId: ID!
+              $capabilities: ClientCapabilityDeclarationInput!
+            ) {
+              createPlaybackSession(
+                input: {
+                  playbackSessionId: $playbackSessionId
+                  mediaFileId: $mediaFileId
+                  capabilities: $capabilities
+                }
+              ) {
+                playbackSession {
+                  currentFormatAttempt {
+                    ... on ReadyPlaybackFormatAttempt { streamSession { streamUrl } }
+                  }
+                }
+                userErrors { __typename }
+              }
+            }
+            """,
+            Map.of(
+                "playbackSessionId", playbackSessionId,
+                "mediaFileId", mediaFileId,
+                "capabilities", CAPABILITIES))
+        .path("createPlaybackSession");
+  }
+
+  private static List<String> errorTypes(JsonNode payload) {
+    return payload
+        .path("userErrors")
+        .valueStream()
+        .map(error -> error.path("__typename").asString())
+        .toList();
   }
 
   void destroyPlayback(String playbackSessionId) {

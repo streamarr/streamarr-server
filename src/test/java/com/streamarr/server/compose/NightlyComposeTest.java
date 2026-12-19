@@ -47,6 +47,7 @@ class NightlyComposeTest {
   private static final String WORKER = "transcode-worker";
   private static final String POSTGRES = "postgres";
   private static final String NATS = "nats";
+  private static final String WATCHER = "library-watcher";
   private static final String OVERFLOW = "error SUBSCRIPTION_OVERFLOW";
 
   private static FakeTmdb tmdb;
@@ -313,22 +314,52 @@ class NightlyComposeTest {
   }
 
   // NATS carries no wake-up, so the scan and the new file's probe run on this server's own checks.
-  // Playback asks for the file as soon as the scan stores it, while its probe may still be pending.
+  // The scan's probe waits while the worker is stopped, so playback requests the file's first
+  // probe.
+  // The watcher stays stopped, so only the scan can add the file.
   private void scanAndPlayTheFileTheScanAdds() throws IOException {
     destroyThePlaybackSessions();
-    Files.copy(FIXTURE, MEDIA.resolve(SCANNED_MOVIE));
+    var scanBefore = client.libraryScan(moviesLibraryId);
+    compose.stop(WATCHER);
+    try {
+      var scannedFileId = scanWithoutAWorker();
+      awaitPlayableDeployment();
+      var player = startPlayback(scannedFileId);
 
-    client.startLibraryScan(moviesLibraryId);
-    var player = startPlayback(client.awaitMediaFile(moviesLibraryId, "Elephants Dream"));
+      player.initializationSegment();
+      assertThat(player.nextSegment())
+          .as("segment of the file that the scan added while NATS is stopped")
+          .isInstanceOf(StreamResponse.Delivered.class);
+      await()
+          .atMost(DEPLOYMENT_BOUND)
+          .pollInterval(Duration.ofSeconds(1))
+          .until(() -> client.libraryScan(moviesLibraryId), scan -> scan.finishedAfter(scanBefore));
+    } finally {
+      compose.start(WATCHER);
+    }
+  }
 
-    player.initializationSegment();
-    assertThat(player.nextSegment())
-        .as("segment of the file that the scan added while NATS is stopped")
-        .isInstanceOf(StreamResponse.Delivered.class);
-    await()
-        .atMost(DEPLOYMENT_BOUND)
-        .pollInterval(Duration.ofSeconds(1))
-        .until(() -> client.libraryScan(moviesLibraryId), scan -> scan.status().equals("HEALTHY"));
+  // Without a worker, playback refuses a file that has no probe outcome, after requesting its
+  // probe.
+  private String scanWithoutAWorker() throws IOException {
+    compose.stop(WORKER);
+    try {
+      await()
+          .atMost(DEPLOYMENT_BOUND)
+          .pollInterval(Duration.ofSeconds(1))
+          .until(() -> !client.canPlay());
+      Files.copy(FIXTURE, MEDIA.resolve(SCANNED_MOVIE));
+
+      assertThat(client.startLibraryScan(moviesLibraryId)).as("errors starting the scan").isEmpty();
+      var scannedFileId = client.awaitMediaFile(moviesLibraryId, "Elephants Dream");
+
+      assertThat(client.refusedPlayback(scannedFileId))
+          .as("errors refusing playback of the scanned file without a worker")
+          .containsExactly("MediaFileProbeNotReadyError");
+      return scannedFileId;
+    } finally {
+      compose.start(WORKER);
+    }
   }
 
   private static void awaitPlayableDeployment() {
