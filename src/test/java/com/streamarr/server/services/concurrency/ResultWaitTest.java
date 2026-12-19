@@ -116,22 +116,6 @@ class ResultWaitTest {
   }
 
   @Test
-  @DisplayName("Should read all pending results at every check when events do not arrive")
-  void shouldReadAllPendingResultsAtEveryCheckWhenEventsDoNotArrive() throws Exception {
-    events.receiveWhile(() -> false);
-    sleeper.onSleep(sleeps -> {
-      if (sleeps == 3) {
-        stored.add("first");
-      }
-    });
-
-    waitFor("first").await();
-
-    assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL, CHECK_INTERVAL, CHECK_INTERVAL);
-    assertThat(reads("full")).isEqualTo(4);
-  }
-
-  @Test
   @DisplayName(
       "Should not read a named result again when the check of all pending results that follows the"
           + " event read it")

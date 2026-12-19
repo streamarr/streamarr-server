@@ -16,7 +16,6 @@ import org.springframework.stereotype.Component;
 /**
  * Publishes each target whose primary artwork results committed here to the other server instances
  * through NATS, and signals the targets they publish to this instance's waits for primary artwork.
- * A waiting library operation reads all of its pending artwork after a reconnect.
  */
 @Component
 @ConditionalOnNats
@@ -35,9 +34,6 @@ public class ArtworkEventBridge {
     this.serverInstance = serverInstance;
     this.attemptEnds = attemptEnds;
     nats.subscribe(NatsSubject.ARTWORK_EVENTS, this::receive);
-    var events = attemptEnds.events();
-    events.receiveWhile(nats::isConnected);
-    nats.whenReconnected(events::wakeAll);
   }
 
   @EventListener

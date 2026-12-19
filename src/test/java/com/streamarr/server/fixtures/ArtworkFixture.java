@@ -74,8 +74,14 @@ public record ArtworkFixture(
     var imageFileSystem =
         Objects.requireNonNullElseGet(fileSystem, () -> Jimfs.newFileSystem(Configuration.unix()));
     var results = Objects.requireNonNullElseGet(itemResults, FakeItemResultRepository::new);
+    var ends =
+        Objects.requireNonNullElseGet(
+            attemptEnds, () -> new ArtworkAttemptEnds(new SimpleMeterRegistry()));
     var resultSleeper = Objects.requireNonNullElse(sleeper, ArtworkFixture::yieldUntilInterrupted);
-    var ends = Objects.requireNonNullElseGet(attemptEnds, ArtworkFixture::attemptEndsWithoutEvents);
+    if (attemptEnds == null) {
+      resultSleeper = readingAllAtEachCheck(resultSleeper, ends);
+    }
+
     var publisher = Objects.requireNonNullElse(eventPublisher, storedResultsTo(ends));
 
     results.stampStoredResultsWith(artworkClock);
@@ -148,12 +154,13 @@ public record ArtworkFixture(
     }
   }
 
-  // Tests also record results without attempts, so waits read all pending artwork at every check,
-  // as while NATS is disconnected, unless a test passes its own attempt ends.
-  private static ArtworkAttemptEnds attemptEndsWithoutEvents() {
-    var attemptEnds = new ArtworkAttemptEnds(new SimpleMeterRegistry());
-    attemptEnds.events().receiveWhile(() -> false);
-    return attemptEnds;
+  // Tests also record results without attempts, so unless a test passes its own attempt ends, each
+  // check wakes the waits to read all pending artwork.
+  private static Sleeper readingAllAtEachCheck(Sleeper sleeper, ArtworkAttemptEnds attemptEnds) {
+    return duration -> {
+      sleeper.sleep(duration);
+      attemptEnds.events().wakeAll();
+    };
   }
 
   // As Spring delivers the event to the waits' listener in the application.

@@ -1,11 +1,9 @@
 package com.streamarr.server.services.artwork;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
-import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.concurrency.ResultWait;
@@ -34,7 +32,6 @@ import org.junit.jupiter.api.Test;
 class ArtworkEventBridgeIT {
 
   private static final Duration BOUND = Duration.ofSeconds(10);
-  private static final Duration CONNECT_BOUND = Duration.ofSeconds(30);
 
   @Test
   @DisplayName(
@@ -73,54 +70,6 @@ class ArtworkEventBridgeIT {
     } finally {
       publishingNats.stop();
       receivingNats.stop();
-    }
-  }
-
-  @Test
-  @DisplayName(
-      "Should read all pending artwork once when the connection to NATS is restored while a wait"
-          + " waits")
-  void shouldReadAllPendingArtworkOnceWhenTheConnectionToNatsIsRestoredWhileAWaitWaits()
-      throws Exception {
-    try (var nats = ProxiedNatsServer.start()) {
-      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
-      var otherNats = new NatsMessaging(new NatsProperties(nats.server().url()));
-      var readCounts = new SimpleMeterRegistry();
-      var attemptEnds = new ArtworkAttemptEnds(readCounts);
-      bridge(messaging, attemptEnds);
-      var otherInstance = bridge(otherNats, new ArtworkAttemptEnds(new SimpleMeterRegistry()));
-      messaging.start();
-      otherNats.start();
-      var restoredTarget = UUID.randomUUID();
-      var laterTarget = UUID.randomUUID();
-      var stored = ConcurrentHashMap.<UUID>newKeySet();
-      var fullReads = new Semaphore(0);
-      await().atMost(CONNECT_BOUND).until(messaging::isConnected);
-
-      try (var wait =
-          waitForArtwork(attemptEnds, Set.of(restoredTarget, laterTarget), stored, fullReads)) {
-        assertThat(fullReads.tryAcquire(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-        nats.cut();
-        await().atMost(CONNECT_BOUND).until(() -> !messaging.isConnected());
-        stored.add(restoredTarget);
-        nats.restore();
-
-        assertThat(fullReads.tryAcquire(CONNECT_BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-        assertThat(wait.isDone()).isFalse();
-        var eventReadsBefore = reads(readCounts, "event");
-        var fullReadsBefore = reads(readCounts, "full");
-        stored.add(laterTarget);
-        NatsTraffic.publishUntil(
-            () -> otherInstance.onResultsStored(new ArtworkResultsStoredEvent(laterTarget)),
-            wait::isDone);
-
-        assertThat(wait.await(BOUND)).isEmpty();
-        assertThat(reads(readCounts, "event") - eventReadsBefore).isOne();
-        assertThat(reads(readCounts, "full") - fullReadsBefore).isZero();
-      } finally {
-        messaging.stop();
-        otherNats.stop();
-      }
     }
   }
 

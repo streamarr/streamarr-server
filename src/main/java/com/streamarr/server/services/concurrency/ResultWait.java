@@ -13,7 +13,7 @@ import lombok.NonNull;
 /**
  * Waits until the stored results show no pending key. It listens for events before its first read,
  * reads the results that events name at most once per check interval, and reads all pending results
- * every 30 s and when woken.
+ * every 30 s, when woken, and at every check once the server instance begins to shut down.
  */
 @Builder
 public final class ResultWait<K> {

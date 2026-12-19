@@ -5,9 +5,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
-import java.util.function.BooleanSupplier;
 import lombok.NonNull;
 
 /**
@@ -21,7 +19,6 @@ public final class ResultEvents<K> {
   private final Set<Listening<K>> listenings = ConcurrentHashMap.newKeySet();
   private final Counter eventReads;
   private final Counter fullReads;
-  private final AtomicReference<BooleanSupplier> receiving = new AtomicReference<>(() -> true);
   private volatile boolean shuttingDown;
 
   /** Counts the reads of stored results by cause, tagged with the {@code waiter} that reads. */
@@ -34,17 +31,9 @@ public final class ResultEvents<K> {
     listenings.forEach(listening -> listening.name(key));
   }
 
-  /** Wakes each wait to read all of its pending results, because it may have missed events. */
+  /** Wakes each wait to read all of its pending results at once. */
   public void wakeAll() {
     listenings.forEach(Listening::wake);
-  }
-
-  /**
-   * Events from other server instances arrive only while {@code connected} reports true. Until it
-   * does, each wait reads all of its pending results at every check.
-   */
-  public void receiveWhile(@NonNull BooleanSupplier connected) {
-    receiving.set(connected);
   }
 
   /**
@@ -61,8 +50,9 @@ public final class ResultEvents<K> {
     return shuttingDown;
   }
 
+  // Events from other server instances stop once NATS closes at shutdown.
   boolean arrive() {
-    return !shuttingDown && receiving.get().getAsBoolean();
+    return !shuttingDown;
   }
 
   Listening<K> listen() {

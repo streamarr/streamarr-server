@@ -52,6 +52,10 @@ public final class FileDiscoveryRunsFixture {
       probeClock = Clock.systemUTC();
     }
 
+    var ends =
+        Objects.requireNonNullElseGet(
+            attemptEnds, () -> new ProbeAttemptEnds(new SimpleMeterRegistry()));
+
     return FileDiscoveryRuns.builder()
         .artworkRequestService(artwork.artworkRequestService())
         .artworkRunWaiter(artwork.artworkRunWaiter())
@@ -66,25 +70,24 @@ public final class FileDiscoveryRunsFixture {
                         .fileSystem(fileSystem)
                         .build())
                 .outcomes(outcomes)
-                .sleeper(probeSleeper)
+                .sleeper(readingAllAtEachCheck(probeSleeper, ends))
                 .clock(probeClock)
                 .properties(new ProbeSchedulingProperties(null, CHECK_INTERVAL, null))
                 .capacitySource(() -> ProbeCapacity.builder().build())
                 .scanProbesWaiting(new ScanProbesWaiting(new SimpleMeterRegistry()))
-                .attemptEnds(withoutEvents(attemptEnds))
+                .attemptEnds(ends)
                 .build())
         .mediaFiles(mediaFiles)
         .build();
   }
 
-  // The fakes store results without ending attempts, so waits read all pending probes at every
-  // check, as while NATS is disconnected.
-  private static ProbeAttemptEnds withoutEvents(ProbeAttemptEnds attemptEnds) {
-    var ends =
-        Objects.requireNonNullElseGet(
-            attemptEnds, () -> new ProbeAttemptEnds(new SimpleMeterRegistry()));
-    ends.forScans().receiveWhile(() -> false);
-    return ends;
+  // The fakes store results without ending attempts, so each check wakes the scans' waits to read
+  // all pending probes.
+  private static Sleeper readingAllAtEachCheck(Sleeper sleeper, ProbeAttemptEnds attemptEnds) {
+    return duration -> {
+      sleeper.sleep(duration);
+      attemptEnds.forScans().wakeAll();
+    };
   }
 
   private static void yieldUntilInterrupted(Duration ignored) throws InterruptedException {
