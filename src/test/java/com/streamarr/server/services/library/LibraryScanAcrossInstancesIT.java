@@ -2,8 +2,11 @@ package com.streamarr.server.services.library;
 
 import static com.streamarr.server.fixtures.ProbeTaskRequestFixture.snapshotOf;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.LibraryOperationConclusion;
+import com.streamarr.server.domain.LibraryOperationKind;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -15,14 +18,17 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
+import com.streamarr.server.graphql.subscriptions.LibraryContentsBroadcasters;
 import com.streamarr.server.graphql.subscriptions.LibraryEventBridge;
 import com.streamarr.server.graphql.subscriptions.LibrarySubscriptionsInstance;
+import com.streamarr.server.graphql.subscriptions.RecordingSubscriber;
 import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.concurrency.ResultWait;
 import com.streamarr.server.services.concurrency.Sleeper;
+import com.streamarr.server.services.events.library.LibraryItemCountChangedEvent;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.MutationTransactions;
@@ -90,6 +96,7 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private MutableClock clock;
   @Autowired private ProbeWaitSleeper sleeper;
+  @Autowired private LibraryContentsBroadcasters libraryContents;
 
   private LibrarySubscriptionsInstance otherInstance;
   private GenericApplicationContext otherInstanceEvents;
@@ -141,19 +148,22 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
           + " stops it")
   void shouldStopAScanThatWaitsForAProbeWithinTwoSecondsWhenAnotherServerInstanceStopsIt()
       throws Exception {
+    var stoppedScansBefore = stoppedScans();
     var firstSleep = sleeper.nextProbeWaitSleeps(1);
     try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
       awaitWithinBound(firstSleep);
       assertThat(probesWaiting()).isOne();
+      var fullReadsBefore = fullProbeReads();
 
       var stopRequested = System.nanoTime();
       stopOnTheOtherServerInstance(otherInstanceEvents);
 
       scan.await(STOP_BOUND);
       assertThat(Duration.ofNanos(System.nanoTime() - stopRequested)).isLessThan(STOP_BOUND);
+      assertThat(fullProbeReads() - fullReadsBefore).isOne();
     }
 
-    assertThat(statusOf(library)).isEqualTo(LibraryStatus.UNHEALTHY);
+    awaitStoppedScans(stoppedScansBefore + 1);
   }
 
   @Test
@@ -163,12 +173,18 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
   void
       shouldStopAScanThatWaitsForAProbeAtTheNextCheckOfAllPendingProbesWhenTheOtherServerInstancesStatusChangeIsLost()
           throws Exception {
+    var stoppedScansBefore = stoppedScans();
     var firstSleep = sleeper.nextProbeWaitSleeps(1);
     try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
       awaitWithinBound(firstSleep);
       assertThat(probesWaiting()).isOne();
       var fullReadsBefore = fullProbeReads();
       stopOnTheOtherServerInstance(withoutStatusChanges(otherInstanceEvents));
+      awaitTheOtherServerInstancesEarlierMessages();
+      // A round that began before the message can still sleep once. A wake makes the next round
+      // read all pending probes before it sleeps.
+      awaitWithinBound(sleeper.nextProbeWaitSleeps(2));
+      assertThat(fullProbeReads() - fullReadsBefore).isZero();
 
       clock.advance(FULL_CHECK_INTERVAL);
 
@@ -176,7 +192,7 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
       assertThat(fullProbeReads() - fullReadsBefore).isOne();
     }
 
-    assertThat(statusOf(library)).isEqualTo(LibraryStatus.UNHEALTHY);
+    awaitStoppedScans(stoppedScansBefore + 1);
   }
 
   @Test
@@ -286,8 +302,44 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
             .build());
   }
 
+  // NATS keeps the order of the other instance's messages, and this instance handles them in turn,
+  // so a status change sent before this one has woken the waits by the time this one arrives.
+  private void awaitTheOtherServerInstancesEarlierMessages() {
+    var sentinel = UUID.randomUUID();
+    var changes = new RecordingSubscriber<UUID>(Long.MAX_VALUE);
+    libraryContents.getItemCountChanges().register(sentinel).subscribe(changes);
+    try {
+      otherInstance
+          .getBridge()
+          .onLibraryItemCountChanged(new LibraryItemCountChangedEvent(sentinel));
+      assertThat(changes.take()).isEqualTo(sentinel);
+    } finally {
+      changes.dispose();
+    }
+  }
+
   private static void awaitWithinBound(CountDownLatch latch) throws InterruptedException {
     assertThat(latch.await(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
+  }
+
+  // The execution times the operation after the end commits, which is after the driver sees the
+  // end, and nothing follows that a test could wait for.
+  private void awaitStoppedScans(long count) {
+    await().atMost(BOUND).until(() -> stoppedScans() == count);
+  }
+
+  private long stoppedScans() {
+    var stopped =
+        meterRegistry
+            .find("streamarr.library.operations.duration")
+            .tag("kind", LibraryOperationKind.SCAN.tagValue())
+            .tag("conclusion", LibraryOperationConclusion.STOPPED.tagValue())
+            .timer();
+    if (stopped == null) {
+      return 0;
+    }
+
+    return stopped.count();
   }
 
   private double probesWaiting() {
