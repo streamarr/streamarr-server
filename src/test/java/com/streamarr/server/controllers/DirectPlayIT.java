@@ -326,6 +326,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
 
   private DocumentContext createPlaybackSession(MediaFile source, VideoQuality quality)
       throws Exception {
+    var playbackSessionId = UUID.randomUUID();
     var mutation =
         """
         mutation {
@@ -343,10 +344,12 @@ class DirectPlayIT extends AbstractIntegrationTest {
           }
         }
         """
-            .formatted(UUID.randomUUID(), source.getId(), quality, CAPABILITIES);
+            .formatted(playbackSessionId, source.getId(), quality, CAPABILITIES);
     var response =
         client.send(
-            HttpRequest.newBuilder(URI.create("http://localhost:%d/graphql".formatted(port)))
+            HttpRequest.newBuilder(
+                    URI.create(
+                        "http://localhost:%d/graphql?ps=%s".formatted(port, playbackSessionId)))
                 .header("Authorization", "Bearer " + authTestSupport.profileBearer(identity))
                 .header("Content-Type", "application/json")
                 .POST(

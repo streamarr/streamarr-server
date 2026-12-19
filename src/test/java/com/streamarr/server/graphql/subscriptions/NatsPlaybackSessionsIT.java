@@ -448,9 +448,11 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   }
 
   private String startPlayback(UUID mediaFileId) {
+    var playbackSessionId = UUID.randomUUID().toString();
     var created =
-        http.execute(
+        http.executeForPlaybackSession(
             auth.profileBearer(viewer),
+            playbackSessionId,
             """
             mutation {
               createPlaybackSession(
@@ -460,7 +462,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
               }
             }
             """
-                .formatted(UUID.randomUUID(), mediaFileId, PlaybackSubscriptionIT.CAPABILITIES));
+                .formatted(playbackSessionId, mediaFileId, PlaybackSubscriptionIT.CAPABILITIES));
     assertThat(created.path("errors").isMissingNode()).as("errors in %s", created).isTrue();
     var playbackId = created.at("/data/createPlaybackSession/playbackSession/id").asString();
     openPlaybacks.add(playbackId);
@@ -468,8 +470,9 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   }
 
   private JsonNode destroyPlayback(String playbackId) {
-    return http.execute(
+    return http.executeForPlaybackSession(
         auth.profileBearer(viewer),
+        playbackId,
         """
         mutation {
           destroyPlaybackSession(input: {playbackSessionId: "%s"}) { playbackSessionId }
@@ -490,8 +493,9 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
 
   private String queriedStreamUrl(String playbackId) {
     var queried =
-        http.execute(
+        http.executeForPlaybackSession(
             auth.profileBearer(viewer),
+            playbackId,
             """
             query { playbackSession(id: "%s") { %s } }
             """

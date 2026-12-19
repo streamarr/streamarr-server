@@ -1,6 +1,7 @@
 package com.streamarr.server.services.watchprogress;
 
 import com.streamarr.server.domain.streaming.PlaybackState;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.properties.WatchProgressProperties;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -77,6 +78,17 @@ public class SessionProgressService {
     }
 
     persistProgress(identity, context);
+  }
+
+  /**
+   * The playback session of the caller's stream session that this server instance holds. Empty for
+   * any other stream session, which a timeline report answers as missing.
+   */
+  public Optional<UUID> playbackSessionOf(AuthenticatedIdentity identity, UUID streamSessionId) {
+    return runtimeRegistry
+        .findById(streamSessionId)
+        .filter(session -> session.isOwnedBy(identity.profileId()))
+        .map(StreamSession::getPlaybackSessionId);
   }
 
   private record PlaybackContext(

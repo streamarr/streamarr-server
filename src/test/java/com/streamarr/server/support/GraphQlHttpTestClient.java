@@ -6,6 +6,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.Map;
+import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -23,8 +24,20 @@ public final class GraphQlHttpTestClient implements AutoCloseable {
 
   /** Executes one document with a bearer token and returns the JSON response body. */
   public JsonNode execute(String bearerToken, String document) {
+    return post(endpoint, bearerToken, document);
+  }
+
+  /** Executes one playback document, which a client sends with its playback session's ID as ps. */
+  public JsonNode executeForPlaybackSession(
+      String bearerToken, String playbackSessionId, String document) {
+    var addressed =
+        UriComponentsBuilder.fromUri(endpoint).queryParam("ps", playbackSessionId).build().toUri();
+    return post(addressed, bearerToken, document);
+  }
+
+  private JsonNode post(URI uri, String bearerToken, String document) {
     var request =
-        HttpRequest.newBuilder(endpoint)
+        HttpRequest.newBuilder(uri)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .header("Authorization", "Bearer " + bearerToken)

@@ -60,6 +60,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -159,9 +160,11 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
         "mutation { markUnwatched(input: {itemId: \"%s\"}) { item { __typename } } }"
             .formatted(marked.getId()));
     graphql(
-        bearer,
-        "mutation { reportStreamSessionTimeline(sessionId: \"%s\", positionSeconds: %d, state: PAUSED) }"
-            .formatted(session.getSessionId(), PAUSED_POSITION_SECONDS));
+        graphqlRequest(
+                bearer,
+                "mutation { reportStreamSessionTimeline(sessionId: \"%s\", positionSeconds: %d, state: PAUSED) }"
+                    .formatted(session.getSessionId(), PAUSED_POSITION_SECONDS))
+            .queryParam("ps", session.getPlaybackSessionId().toString()));
 
     var markChange = memberChangeByServerAdmin().itemIds(Set.of(marked.getId())).build();
     var reportChange = memberChangeByServerAdmin().itemIds(Set.of(reported.getId())).build();
@@ -420,8 +423,12 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
   }
 
   private void graphql(String bearer, String document) throws Exception {
+    graphql(graphqlRequest(bearer, document));
+  }
+
+  private void graphql(MockHttpServletRequestBuilder request) throws Exception {
     mockMvc
-        .perform(graphqlRequest(bearer, document))
+        .perform(request)
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist());
   }

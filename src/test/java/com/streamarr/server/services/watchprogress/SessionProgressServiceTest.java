@@ -152,6 +152,43 @@ class SessionProgressServiceTest {
   }
 
   @Nested
+  @DisplayName("Playback Session Of A Stream Session")
+  class PlaybackSessionOfAStreamSession {
+
+    @Test
+    @DisplayName(
+        "Should name the playback session of the stream session when the caller's Profile owns it")
+    void shouldNameThePlaybackSessionOfTheStreamSessionWhenTheCallersProfileOwnsIt() {
+      var session = addSession();
+
+      var playbackSession = service.playbackSessionOf(IDENTITY, session.getSessionId());
+
+      assertThat(playbackSession).contains(session.getPlaybackSessionId());
+    }
+
+    @Test
+    @DisplayName("Should name no playback session when another Profile owns the stream session")
+    void shouldNameNoPlaybackSessionWhenAnotherProfileOwnsTheStreamSession() {
+      var session = StreamSessionFixture.buildActiveSessionOwnedBy(UUID.randomUUID());
+      runtimeRegistry.save(session);
+
+      var playbackSession = service.playbackSessionOf(IDENTITY, session.getSessionId());
+
+      assertThat(playbackSession).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should name no playback session when this server instance does not hold the stream"
+            + " session")
+    void shouldNameNoPlaybackSessionWhenThisServerInstanceDoesNotHoldTheStreamSession() {
+      var playbackSession = service.playbackSessionOf(IDENTITY, UUID.randomUUID());
+
+      assertThat(playbackSession).isEmpty();
+    }
+  }
+
+  @Nested
   @DisplayName("Timeline Reporting")
   class TimelineReporting {
 
