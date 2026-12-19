@@ -3,8 +3,6 @@ package com.streamarr.server.graphql.subscriptions;
 import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_MOVIE;
 import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_OTHER;
 import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_SERIES;
-import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
-import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.graphql.subscriptions.LibrarySubscriptionsInstance.awaitReceivingFrom;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -18,9 +16,6 @@ import com.streamarr.library.v1.LibraryItemUpdated;
 import com.streamarr.library.v1.LibraryRemoved;
 import com.streamarr.library.v1.LibraryStatusChanged;
 import com.streamarr.server.AbstractIntegrationTest;
-import com.streamarr.server.domain.Library;
-import com.streamarr.server.domain.media.MediaFile;
-import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
@@ -106,10 +101,11 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
   @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private FakeCreatingStreamingService streams;
   private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
-  private final List<UUID> mediaFileIds = new ArrayList<>();
   private final List<UUID> libraryIds = new ArrayList<>();
+  private final List<RecordingSubscriber<?>> subscribers = new ArrayList<>();
   private LibrarySubscriptionsInstance otherInstance;
   private Connection otherProcess;
+  private StoredMediaPlayback playback;
 
   @DynamicPropertySource
   static void connectToNats(DynamicPropertyRegistry registry) {
@@ -123,14 +119,21 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
     otherProcess = natsServer.connect();
     awaitReceivingFrom(otherProcess, contentsBroadcasters);
     awaitReceivingFrom(otherProcess, otherInstance.getContentsBroadcasters());
+    playback =
+        StoredMediaPlayback.builder()
+            .libraries(libraries)
+            .mediaFiles(mediaFiles)
+            .playbackSessions(playbackSessions)
+            .auth(auth)
+            .build();
   }
 
   @AfterEach
   void releaseResources() throws InterruptedException {
+    subscribers.forEach(RecordingSubscriber::dispose);
     otherInstance.close();
     otherProcess.close();
-    playbackSessions.closeMediaFiles(Set.copyOf(mediaFileIds));
-    mediaFileIds.forEach(mediaFiles::deleteById);
+    playback.close();
     libraryIds.forEach(libraries::deleteById);
     identities.forEach(auth::deleteIdentity);
   }
@@ -173,21 +176,21 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
   void shouldEndOnlyTheRemovedLibrarysPlaybackHereWhenAnotherServerInstanceRemovesALibrary() {
     var viewer = auth.createIdentity();
     identities.add(viewer);
-    var removedLibrary = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
-    var keptLibrary = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
-    libraryIds.add(keptLibrary.getId());
-    var removed = startedPlayback(viewer, storedMediaFile(removedLibrary));
-    var kept = startedPlayback(viewer, storedMediaFile(keptLibrary));
-    mediaFileIds.add(kept.mediaFileId());
+    var removedLibrary = playback.library();
+    var removed = playback.startedPlayback(viewer, removedLibrary);
+    var kept = playback.startedPlayback(viewer, playback.library());
     var marker = UUID.randomUUID();
     var markers = recording(contentsBroadcasters.getItemCountChanges().register(marker));
+    playback.deleteRows(removedLibrary);
 
-    removeOnAnotherServerInstance(removedLibrary, removed.mediaFileId());
+    otherInstance
+        .getBridge()
+        .onLibraryRemoved(
+            new LibraryRemovedEvent(removedLibrary.getId(), Set.of(removed.mediaFileId())));
     // NATS delivers the other instance's messages in order, so the removal is handled first.
     otherInstance.getBridge().onLibraryItemCountChanged(new LibraryItemCountChangedEvent(marker));
 
     assertThat(markers.take()).isEqualTo(marker);
-    markers.dispose();
     assertThat(playbackSessions.activity())
         .extracting(PlaybackSessionActivity::playbackSessionId)
         .as("this server instance's open playback sessions after the removal")
@@ -439,49 +442,13 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
         .isInstanceOf(Outcome.Accepted.class);
   }
 
-  private MediaFile storedMediaFile(Library library) {
-    return mediaFiles.saveAndFlush(
-        MediaFile.builder()
-            .libraryId(library.getId())
-            .status(MediaFileStatus.MATCHED)
-            .filename(UUID.randomUUID() + ".mkv")
-            .filepathUri("file:///media/" + UUID.randomUUID() + ".mkv")
-            .build());
+  private <T> RecordingSubscriber<T> recording(SubscriptionBroadcaster<T> broadcaster) {
+    return recording(broadcaster.register());
   }
 
-  private StartedPlayback startedPlayback(AuthTestSupport.TestIdentity viewer, MediaFile file) {
-    var started =
-        acceptedPlayback(
-            playbackSessions.start(
-                startPlaybackBuilder()
-                    .identity(auth.profileIdentityOf(viewer))
-                    .mediaFileId(file.getId())
-                    .build()));
-    return new StartedPlayback(
-        started.playbackSessionId(),
-        started.currentFormatAttempt().streamSessionId(),
-        file.getId());
-  }
-
-  // Another server instance's removal deletes the rows, then its bridge publishes after the commit.
-  private void removeOnAnotherServerInstance(Library library, UUID mediaFileId) {
-    mediaFiles.deleteById(mediaFileId);
-    libraries.deleteById(library.getId());
-    otherInstance
-        .getBridge()
-        .onLibraryRemoved(new LibraryRemovedEvent(library.getId(), Set.of(mediaFileId)));
-  }
-
-  private record StartedPlayback(UUID playbackSessionId, UUID streamSessionId, UUID mediaFileId) {}
-
-  private static <T> RecordingSubscriber<T> recording(SubscriptionBroadcaster<T> broadcaster) {
+  private <T> RecordingSubscriber<T> recording(Flux<T> registration) {
     var subscriber = new RecordingSubscriber<T>(Long.MAX_VALUE);
-    broadcaster.register().subscribe(subscriber);
-    return subscriber;
-  }
-
-  private static <T> RecordingSubscriber<T> recording(Flux<T> registration) {
-    var subscriber = new RecordingSubscriber<T>(Long.MAX_VALUE);
+    subscribers.add(subscriber);
     registration.subscribe(subscriber);
     return subscriber;
   }

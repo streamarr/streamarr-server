@@ -15,7 +15,6 @@ import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.util.ArrayDeque;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -62,6 +61,9 @@ class RemovedMediaFileSessionsTest {
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(oldChildId, UUID.randomUUID(), "default"));
     streams.destroySession(oldChildId);
+    assertThat(
+            playback.access(playbackRequest(initial, removed)).orElseThrow().currentFormatAttempt())
+        .isInstanceOf(PlaybackFormatAttempt.Pending.class);
     assertThat(streams.getAllSessions())
         .extracting(StreamSession::getMediaFileId)
         .doesNotContain(removed.mediaFileId());
@@ -72,6 +74,10 @@ class RemovedMediaFileSessionsTest {
 
     assertThat(playback.access(playbackRequest(initial, removed))).isEmpty();
     assertThat(playback.access(playbackRequest(retained, stored))).contains(retained);
+    assertThat(streams.getAllSessions())
+        .extracting(StreamSession::getSessionId)
+        .as("stream sessions after the pending replacement work ran")
+        .containsExactly(retained.currentFormatAttempt().streamSessionId());
   }
 
   @Test
@@ -90,18 +96,14 @@ class RemovedMediaFileSessionsTest {
       "Should keep sessions and return normally when PostgreSQL cannot tell which media files"
           + " exist")
   void shouldKeepSessionsAndReturnNormallyWhenPostgresqlCannotTellWhichMediaFilesExist() {
-    var unavailable =
-        new FakeMediaFileRepository() {
-          @Override
-          public List<MediaFile> findAllById(Iterable<UUID> ids) {
-            throw new DataAccessResourceFailureException("PostgreSQL is unavailable");
-          }
-        };
     var streams = new FakeStreamingService();
     var session = buildSessionForMediaFile(UUID.randomUUID());
     streams.addSession(session);
     var checking =
-        new RemovedMediaFileSessions(streams, playbackServiceBuilder(streams).build(), unavailable);
+        new RemovedMediaFileSessions(
+            streams, playbackServiceBuilder(streams).build(), storedMediaFiles);
+    storedMediaFiles.failNextFindAllByIdWith(
+        new DataAccessResourceFailureException("PostgreSQL is unavailable"));
 
     assertThatCode(checking::endWhereMediaFilesNoLongerExist).doesNotThrowAnyException();
     assertThat(streams.getAllSessions()).containsExactly(session);
