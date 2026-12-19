@@ -5,6 +5,7 @@ import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_OTHER;
 import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_SERIES;
 import static com.streamarr.server.graphql.subscriptions.LibrarySubscriptionsInstance.awaitReceivingFrom;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.streamarr.library.v1.LibraryAdded;
@@ -49,6 +50,7 @@ import io.nats.client.Subscription;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
@@ -114,11 +116,6 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
 
   @BeforeEach
   void connectAnotherServerInstance() {
-    var natsServer = NatsServerContainer.shared();
-    otherInstance = new LibrarySubscriptionsInstance(natsServer.url(), libraryQueries);
-    otherProcess = natsServer.connect();
-    awaitReceivingFrom(otherProcess, contentsBroadcasters);
-    awaitReceivingFrom(otherProcess, otherInstance.getContentsBroadcasters());
     playback =
         StoredMediaPlayback.builder()
             .libraries(libraries)
@@ -126,16 +123,31 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
             .playbackSessions(playbackSessions)
             .auth(auth)
             .build();
+    var natsServer = NatsServerContainer.shared();
+    otherInstance = new LibrarySubscriptionsInstance(natsServer.url(), libraryQueries);
+    otherProcess = natsServer.connect();
+    awaitReceivingFrom(otherProcess, contentsBroadcasters);
+    awaitReceivingFrom(otherProcess, otherInstance.getContentsBroadcasters());
   }
 
   @AfterEach
-  void releaseResources() throws InterruptedException {
-    subscribers.forEach(RecordingSubscriber::dispose);
-    otherInstance.close();
+  void releaseResources() {
+    assertAll(
+        "releasing what the test created",
+        () -> subscribers.forEach(RecordingSubscriber::dispose),
+        () -> Optional.ofNullable(otherInstance).ifPresent(LibrarySubscriptionsInstance::close),
+        this::disconnectOtherProcess,
+        playback::close,
+        () -> libraryIds.forEach(libraries::deleteById),
+        () -> identities.forEach(auth::deleteIdentity));
+  }
+
+  private void disconnectOtherProcess() throws InterruptedException {
+    if (otherProcess == null) {
+      return;
+    }
+
     otherProcess.close();
-    playback.close();
-    libraryIds.forEach(libraries::deleteById);
-    identities.forEach(auth::deleteIdentity);
   }
 
   @Test

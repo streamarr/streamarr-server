@@ -2,6 +2,7 @@ package com.streamarr.server.graphql.subscriptions;
 
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.MediaFile;
@@ -65,9 +66,11 @@ final class StoredMediaPlayback implements AutoCloseable {
 
   @Override
   public void close() {
-    playbackSessions.closeMediaFiles(Set.copyOf(mediaFileIds));
-    mediaFileIds.forEach(mediaFiles::deleteById);
-    libraryIds.forEach(libraries::deleteById);
+    assertAll(
+        "removing the stored media playback",
+        () -> playbackSessions.closeMediaFiles(Set.copyOf(mediaFileIds)),
+        () -> mediaFileIds.forEach(mediaFiles::deleteById),
+        () -> libraryIds.forEach(libraries::deleteById));
   }
 
   record StartedPlayback(UUID playbackSessionId, UUID streamSessionId, UUID mediaFileId) {}

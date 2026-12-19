@@ -2,6 +2,7 @@ package com.streamarr.server.graphql.subscriptions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -16,6 +17,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +26,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.scheduling.concurrent.SimpleAsyncTaskScheduler;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -47,6 +51,7 @@ class MissedLibraryRemovalIT extends AbstractIntegrationTest {
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private FakeCreatingStreamingService streams;
+  @Autowired private SimpleAsyncTaskScheduler scheduledTasks;
   private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
   private StoredMediaPlayback playback;
 
@@ -57,6 +62,7 @@ class MissedLibraryRemovalIT extends AbstractIntegrationTest {
 
   @BeforeEach
   void preparePlayback() {
+    scheduledTasks.start();
     playback =
         StoredMediaPlayback.builder()
             .libraries(libraries)
@@ -68,8 +74,19 @@ class MissedLibraryRemovalIT extends AbstractIntegrationTest {
 
   @AfterEach
   void releaseResources() {
-    playback.close();
-    identities.forEach(auth::deleteIdentity);
+    assertAll(
+        "releasing what the test created",
+        this::stopScheduledTasks,
+        playback::close,
+        () -> identities.forEach(auth::deleteIdentity));
+  }
+
+  private void stopScheduledTasks() throws InterruptedException {
+    var stopped = new CountDownLatch(1);
+    scheduledTasks.stop(stopped::countDown);
+    assertThat(stopped.await(BOUND.toMillis(), TimeUnit.MILLISECONDS))
+        .as("the running sweep finished")
+        .isTrue();
   }
 
   @Test

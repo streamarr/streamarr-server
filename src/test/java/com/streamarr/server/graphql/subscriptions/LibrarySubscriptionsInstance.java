@@ -77,13 +77,16 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
             .build()
             .toByteArray();
 
-    await()
-        .atMost(CONNECT_BOUND)
-        .until(() -> {
-          publisher.publish("streamarr.library.events", probe);
-          return counts.hasValues();
-        });
-    counts.dispose();
+    try {
+      await()
+          .atMost(CONNECT_BOUND)
+          .until(() -> {
+            publisher.publish("streamarr.library.events", probe);
+            return counts.hasValues();
+          });
+    } finally {
+      counts.dispose();
+    }
   }
 
   @Override
