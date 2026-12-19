@@ -9,6 +9,8 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.KeyframeKnowledge;
+import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.task.LibraryProbeCounts;
@@ -36,6 +38,9 @@ class JooqLibraryProbeCountRepositoryIT extends AbstractIntegrationTest {
       new SourceFileSnapshot(1234, Instant.parse("2026-12-01T12:00:00Z"));
   private static final SourceFileSnapshot CHANGED_SNAPSHOT =
       new SourceFileSnapshot(5678, Instant.parse("2026-12-02T12:00:00Z"));
+  private static final ProbeOutcome SUCCESS =
+      new ProbeOutcome.Success(
+          ProbeContainer.builder().build(), List.of(), new KeyframeKnowledge.NotReported());
 
   @Autowired private LibraryProbeCountRepository probeCounts;
   @Autowired private LibraryRepository libraries;
@@ -57,12 +62,16 @@ class JooqLibraryProbeCountRepositoryIT extends AbstractIntegrationTest {
           + " has files in each state")
   void shouldCountTheLibrarysRequestedProbesAsSavedFailedOrPending() {
     var library = createLibrary();
-    var saved = createMediaFile(library);
-    request(saved, SNAPSHOT);
-    publish(saved, ProbeVersion.CURRENT);
+    var probed = createMediaFile(library);
+    request(probed, SNAPSHOT);
+    publish(probed, ProbeVersion.CURRENT, SUCCESS);
+    var invalid = createMediaFile(library);
+    request(invalid, SNAPSHOT);
+    publish(invalid, ProbeVersion.CURRENT);
     var failed = createMediaFile(library);
     request(failed, SNAPSHOT);
     fail(failed);
+    request(createMediaFile(library), SNAPSHOT);
     request(createMediaFile(library), SNAPSHOT);
     var changed = createMediaFile(library);
     request(changed, SNAPSHOT);
@@ -72,26 +81,37 @@ class JooqLibraryProbeCountRepositoryIT extends AbstractIntegrationTest {
     request(createMediaFile(createLibrary()), SNAPSHOT);
 
     assertThat(probeCounts.countProbes(library.getId()))
-        .isEqualTo(LibraryProbeCounts.builder().saved(1).failed(1).pending(2).build());
+        .isEqualTo(LibraryProbeCounts.builder().saved(2).failed(1).pending(3).build());
   }
 
   @Test
   @DisplayName(
-      "Should count a result from a newer probe version as saved and one from an earlier version"
-          + " as pending")
-  void shouldCountAResultFromANewerProbeVersionAsSavedAndOneFromAnEarlierVersionAsPending() {
+      "Should count a result from a newer probe version as saved when the request names the same"
+          + " source")
+  void shouldCountAResultFromANewerProbeVersionAsSavedWhenTheRequestNamesTheSameSource() {
     var library = createLibrary();
-    var probedByNewerVersion = createMediaFile(library);
-    request(probedByNewerVersion, SNAPSHOT);
-    publish(probedByNewerVersion, ProbeVersion.CURRENT);
-    request(probedByNewerVersion, new ProbeInputs(SNAPSHOT, EARLIER_VERSION));
-    var upgrading = createMediaFile(library);
-    request(upgrading, new ProbeInputs(SNAPSHOT, EARLIER_VERSION));
-    publish(upgrading, EARLIER_VERSION);
-    request(upgrading, SNAPSHOT);
+    var file = createMediaFile(library);
+    request(file, SNAPSHOT);
+    publish(file, ProbeVersion.CURRENT);
+    request(file, new ProbeInputs(SNAPSHOT, EARLIER_VERSION));
 
     assertThat(probeCounts.countProbes(library.getId()))
-        .isEqualTo(LibraryProbeCounts.builder().saved(1).pending(1).build());
+        .isEqualTo(LibraryProbeCounts.builder().saved(1).build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should count a result from an earlier probe version as pending when the request names the"
+          + " same source")
+  void shouldCountAResultFromAnEarlierProbeVersionAsPendingWhenTheRequestNamesTheSameSource() {
+    var library = createLibrary();
+    var file = createMediaFile(library);
+    request(file, new ProbeInputs(SNAPSHOT, EARLIER_VERSION));
+    publish(file, EARLIER_VERSION);
+    request(file, SNAPSHOT);
+
+    assertThat(probeCounts.countProbes(library.getId()))
+        .isEqualTo(LibraryProbeCounts.builder().pending(1).build());
   }
 
   @Test
@@ -110,13 +130,17 @@ class JooqLibraryProbeCountRepositoryIT extends AbstractIntegrationTest {
   }
 
   private void publish(MediaFile file, int probeVersion) {
+    publish(file, probeVersion, new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA));
+  }
+
+  private void publish(MediaFile file, int probeVersion, ProbeOutcome outcome) {
     assertThat(
             outcomes.publish(
                 ProbePublication.builder()
                     .mediaFileId(file.getId())
                     .snapshot(SNAPSHOT)
                     .probeVersion(probeVersion)
-                    .outcome(new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA))
+                    .outcome(outcome)
                     .build()))
         .isTrue();
   }
