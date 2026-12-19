@@ -45,6 +45,7 @@ import com.streamarr.server.fixtures.AmbientArtworkFixture;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.metadata.ImageVariantService;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.awt.Color;
 import java.io.IOException;
@@ -54,7 +55,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -621,12 +624,15 @@ class ImageServiceTest {
             entityId,
             ImageEntityType.MOVIE,
             "/new-poster.jpg");
+    var listenerFailures = new AtomicInteger();
     listeners =
         event -> {
           if (event instanceof ArtworkResultsStoredEvent) {
+            listenerFailures.incrementAndGet();
             throw new IllegalStateException("A listener of stored results failed");
           }
         };
+    var countedBefore = countedAnnouncementFailures();
     TransactionSynchronizationManager.initSynchronization();
 
     try {
@@ -637,8 +643,47 @@ class ImageServiceTest {
 
       assertThat(existingArtwork.absolutePath()).doesNotExist();
       assertThat(replacement.writtenFiles()).allSatisfy(path -> assertThat(path).exists());
-      assertThat(meterRegistry.get(ArtworkResultsAnnouncer.FAILURES_METRIC).counter().count())
-          .isEqualTo(1.0);
+      assertThat(listenerFailures).hasValue(1);
+      assertThat(countedAnnouncementFailures() - countedBefore).isEqualTo(1.0);
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+      imageService.deleteFiles(replacement.writtenFiles());
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should count no announcement failure after commit when a listener of the stored results"
+          + " succeeds")
+  void shouldCountNoAnnouncementFailureAfterCommitWhenAListenerOfTheStoredResultsSucceeds()
+      throws IOException {
+    var entityId = UUID.randomUUID();
+    persistExistingArtwork(entityId);
+    var replacement =
+        imageService.processImage(
+            createSolidPngImage(600, 900, 0x00A0A0),
+            ImageType.POSTER,
+            entityId,
+            ImageEntityType.MOVIE,
+            "/new-poster.jpg");
+    var heard = new AtomicInteger();
+    listeners =
+        event -> {
+          if (event instanceof ArtworkResultsStoredEvent) {
+            heard.incrementAndGet();
+          }
+        };
+    var countedBefore = countedAnnouncementFailures();
+    TransactionSynchronizationManager.initSynchronization();
+
+    try {
+      imageService.replaceImages(replacement, attemptFor(replacement.images()));
+
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(TransactionSynchronization::afterCommit);
+
+      assertThat(heard).hasValue(1);
+      assertThat(countedAnnouncementFailures() - countedBefore).isZero();
     } finally {
       TransactionSynchronizationManager.clearSynchronization();
       imageService.deleteFiles(replacement.writtenFiles());
@@ -898,6 +943,13 @@ class ImageServiceTest {
         .hasMessage("Replacement must contain exactly one of every image variant");
 
     assertThat(replacement.writtenFiles()).allSatisfy(path -> assertThat(path).doesNotExist());
+  }
+
+  private double countedAnnouncementFailures() {
+    return Optional.ofNullable(
+            meterRegistry.find(ArtworkResultsAnnouncer.FAILURES_METRIC).counter())
+        .map(Counter::count)
+        .orElse(0.0);
   }
 
   private ExistingArtwork persistExistingArtwork(UUID entityId) throws IOException {

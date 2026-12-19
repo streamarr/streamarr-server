@@ -43,6 +43,8 @@ import com.streamarr.server.services.metadata.TmdbImageDownloader;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
 import com.streamarr.server.support.TestFixtureWork;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,7 +65,6 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -103,6 +104,7 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
   @Autowired private ApplicationEventPublisher eventPublisher;
   @Autowired private ArtworkAttemptEnds attemptEnds;
   @Autowired private ConfigurableApplicationContext context;
+  @Autowired private MeterRegistry meterRegistry;
 
   private UUID entityId;
   private ArtworkTarget movie;
@@ -254,12 +256,31 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
     stubImage("/poster.jpg");
     var generation = request("/poster.jpg", ImageRefreshMode.PRESERVE);
 
-    var outcome = failTheFirstStoredResultListenerWhile(() -> artworkStepsRunner.runSteps(movie));
+    var run = runStepsWhileTheStoredResultListenerFailsAt(Set.of(1));
 
-    assertThat(outcome).isEqualTo(new ArtworkStepsOutcome.Finished(generation));
+    assertThat(run.outcome()).isEqualTo(new ArtworkStepsOutcome.Finished(generation));
+    assertThat(run.listenerFailures()).isOne();
+    assertThat(run.failuresCounted()).isEqualTo(1.0);
     assertThat(storedPosterKeys()).containsOnly("/poster.jpg");
     assertThat(posterResult().outcome()).isEqualTo(new ItemOutcome.Succeeded());
     assertThat(storedArtworkFiles()).isNotEmpty().hasSameElementsAs(filesOfStoredImages());
+  }
+
+  @Test
+  @DisplayName(
+      "Should count no announcement failure when the listener of the stored results succeeds at"
+          + " each announcement")
+  void
+      shouldCountNoAnnouncementFailureWhenTheListenerOfTheStoredResultsSucceedsAtEachAnnouncement() {
+    stubImage("/poster.jpg");
+    var generation = request("/poster.jpg", ImageRefreshMode.PRESERVE);
+
+    var run = runStepsWhileTheStoredResultListenerFailsAt(Set.of());
+
+    assertThat(run.outcome()).isEqualTo(new ArtworkStepsOutcome.Finished(generation));
+    assertThat(run.announcements()).isEqualTo(2);
+    assertThat(run.listenerFailures()).isZero();
+    assertThat(run.failuresCounted()).isZero();
   }
 
   @Test
@@ -278,9 +299,11 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
     var replacedFiles = storedArtworkFiles();
     var generation = request("/new-poster.jpg", ImageRefreshMode.FORCE_REFRESH);
 
-    var outcome = failTheFirstStoredResultListenerWhile(() -> artworkStepsRunner.runSteps(movie));
+    var run = runStepsWhileTheStoredResultListenerFailsAt(Set.of(1));
 
-    assertThat(outcome).isEqualTo(new ArtworkStepsOutcome.Finished(generation));
+    assertThat(run.outcome()).isEqualTo(new ArtworkStepsOutcome.Finished(generation));
+    assertThat(run.listenerFailures()).isOne();
+    assertThat(run.failuresCounted()).isEqualTo(1.0);
     assertThat(storedPosterKeys()).containsOnly("/new-poster.jpg");
     assertThat(replacedFiles).isNotEmpty();
     assertThat(storedArtworkFiles())
@@ -605,15 +628,39 @@ class ArtworkStepsRunnerIT extends AbstractWireMockIntegrationTest {
         .toList();
   }
 
-  private <T> T failTheFirstStoredResultListenerWhile(Supplier<T> action) {
-    var failed = new AtomicBoolean();
-    return onEachStoredResultAnnouncementWhile(
-        () -> {
-          if (failed.compareAndSet(false, true)) {
-            throw new IllegalStateException("A listener of stored results failed");
-          }
-        },
-        action);
+  // The listener hears each announcement of the target's stored results and throws at the given
+  // ones; the run keeps how often it threw and how many failures the announcements counted.
+  private ListenedRun runStepsWhileTheStoredResultListenerFailsAt(Set<Integer> failing) {
+    var announcements = new AtomicInteger();
+    var listenerFailures = new AtomicInteger();
+    var countedBefore = countedAnnouncementFailures();
+    var outcome =
+        onEachStoredResultAnnouncementWhile(
+            () -> {
+              if (failing.contains(announcements.incrementAndGet())) {
+                listenerFailures.incrementAndGet();
+                throw new IllegalStateException("A listener of stored results failed");
+              }
+            },
+            () -> artworkStepsRunner.runSteps(movie));
+    return new ListenedRun(
+        outcome,
+        announcements.get(),
+        listenerFailures.get(),
+        countedAnnouncementFailures() - countedBefore);
+  }
+
+  private record ListenedRun(
+      ArtworkStepsOutcome outcome,
+      int announcements,
+      int listenerFailures,
+      double failuresCounted) {}
+
+  private double countedAnnouncementFailures() {
+    return Optional.ofNullable(
+            meterRegistry.find(ArtworkResultsAnnouncer.FAILURES_METRIC).counter())
+        .map(Counter::count)
+        .orElse(0.0);
   }
 
   private <T> T onEachStoredResultAnnouncementWhile(Runnable listener, Supplier<T> action) {
