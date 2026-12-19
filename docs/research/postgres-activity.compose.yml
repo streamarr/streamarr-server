@@ -1,0 +1,46 @@
+# measure-postgres-activity.py runs docker-compose.yml with this file: two server instances, each
+# with its own worker, PostgreSQL with pg_stat_statements, and the script's fake TMDB on the host.
+# Host ports stay off the shipped defaults, so a local Compose project can run beside it.
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.max=10000
+    ports: !reset []
+
+  streamarr-server:
+    ports: !override
+      - "127.0.0.1:${STREAMARR_MEASURE_PORT:?Set the first server instance's host port}:8080"
+    environment: &fake-tmdb
+      TMDB_API_BASE_URL: http://host.docker.internal:${STREAMARR_FAKE_TMDB_PORT:?Set the fake TMDB port}
+      TMDB_IMAGE_BASE_URL: http://host.docker.internal:${STREAMARR_FAKE_TMDB_PORT}/images
+      TMDB_API_TOKEN: measure-postgres-activity
+    extra_hosts:
+      - host.docker.internal:host-gateway
+
+  # Compose resolves each extends file from the project directory, the repository root.
+  streamarr-server-2:
+    extends:
+      file: docker-compose.yml
+      service: streamarr-server
+    ports: !override
+      - "127.0.0.1:${STREAMARR_MEASURE_PORT_2:?Set the second server instance's host port}:8080"
+    environment: *fake-tmdb
+    extra_hosts:
+      - host.docker.internal:host-gateway
+
+  transcode-worker-2:
+    extends:
+      file: docker-compose.yml
+      service: transcode-worker
+    network_mode: service:streamarr-server-2
+    depends_on: !override
+      - streamarr-server-2
+    environment:
+      TRANSCODE_WORKER_ID: bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb
+
+  prometheus:
+    ports: !reset []
