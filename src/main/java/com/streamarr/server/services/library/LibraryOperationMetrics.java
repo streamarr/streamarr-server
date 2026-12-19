@@ -55,7 +55,7 @@ public class LibraryOperationMetrics {
   }
 
   // The start comes from PostgreSQL's clock and the end from this server instance's, so clock skew
-  // can make the duration negative. A timer drops a negative sample, so it counts as zero.
+  // can make the duration negative. Micrometer drops a negative sample, so Streamarr records zero.
   void timeOperation(
       LibraryOperationKind kind, LibraryOperationConclusion conclusion, Duration duration) {
     Timer.builder(DURATION)
