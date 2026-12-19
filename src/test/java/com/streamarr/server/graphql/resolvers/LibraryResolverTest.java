@@ -575,20 +575,69 @@ class LibraryResolverTest {
               error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_CURSOR"));
     }
 
-    @ParameterizedTest
-    @CsvSource({"library-operations, false", "library-skipped-files, true"})
-    @DisplayName(
-        "Should reject an operations cursor when it continues another library's history or another"
-            + " list")
-    void shouldRejectAnOperationsCursorWhenItContinuesAnotherLibrarysHistoryOrAnotherList(
-        String list, boolean issuedForTheQueriedLibrary) {
+    @Test
+    @DisplayName("Should reject an operations cursor when it continues another library's history")
+    void shouldRejectAnOperationsCursorWhenItContinuesAnotherLibrarysHistory() {
       var libraryId = savedLibraryOfOperations();
-      var scope = issuedForTheQueriedLibrary ? libraryId : UUID.randomUUID();
+      var otherLibraryId = savedLibraryOfOperations();
+      endedScan(
+          libraryId, LibraryOperationConclusion.FINISHED, Instant.parse("2026-12-01T11:00:00Z"));
+      var earlier =
+          endedScan(
+              libraryId,
+              LibraryOperationConclusion.FINISHED,
+              Instant.parse("2026-12-01T10:00:00Z"));
+      endedScan(
+          otherLibraryId,
+          LibraryOperationConclusion.FINISHED,
+          Instant.parse("2026-12-01T09:00:00Z"));
+      var query =
+          """
+          query($id: ID!, $after: String) {
+            library(id: $id) {
+              administration {
+                operations(first: 1, after: $after) {
+                  edges { node { id } }
+                  pageInfo { endCursor }
+                }
+              }
+            }
+          }
+          """;
+      var operations = "$.data.library.administration.operations";
+      var endCursor =
+          dgsQueryExecutor
+              .executeAndGetDocumentContext(query, Map.of("id", libraryId.toString()))
+              .<String>read(operations + ".pageInfo.endCursor");
+
+      var sameLibrary =
+          dgsQueryExecutor.executeAndGetDocumentContext(
+              query, Map.of("id", libraryId.toString(), "after", endCursor));
+      var otherLibrary =
+          dgsQueryExecutor.execute(
+              query, Map.of("id", otherLibraryId.toString(), "after", endCursor));
+
+      assertThat(sameLibrary.<List<String>>read(operations + ".edges[*].node.id"))
+          .containsExactly(earlier.toString());
+      assertThat(otherLibrary.getErrors())
+          .singleElement()
+          .satisfies(
+              error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_CURSOR"));
+    }
+
+    @Test
+    @DisplayName("Should reject an operations cursor when it continues the library's skipped files")
+    void shouldRejectAnOperationsCursorWhenItContinuesTheLibrarysSkippedFiles() {
+      var libraryId = savedLibraryOfOperations();
+      endedScan(
+          libraryId, LibraryOperationConclusion.FINISHED, Instant.parse("2026-12-01T11:00:00Z"));
       var cursor =
           positionCursors
               .encode(
-                  new ListIdentity(list, scope),
-                  new Position(new SortValue.OfInstant(Instant.now()), UUID.randomUUID()))
+                  new ListIdentity("library-skipped-files", libraryId),
+                  new Position(
+                      new SortValue.OfInstant(Instant.parse("2026-12-01T12:00:00Z")),
+                      UUID.randomUUID()))
               .getValue();
 
       assertThat(operationsFrom(libraryId, "after", cursor))
