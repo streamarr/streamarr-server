@@ -54,12 +54,13 @@ class PlaybackSessionEventBridgeTest {
         unconnectedBridgeBuilder(
                 playbackServiceBuilder(streams).build(), new FakeMediaFileRepository())
             .build();
+    var playbackSessionId = UUID.randomUUID();
 
     assertThatThrownBy(() -> bridge.publishFinishedSubtitleExtraction(null))
         .isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> bridge.listenForFinishedSubtitleExtractions(null, _ -> {}))
         .isInstanceOf(NullPointerException.class);
-    assertThatThrownBy(() -> bridge.listenForFinishedSubtitleExtractions(UUID.randomUUID(), null))
+    assertThatThrownBy(() -> bridge.listenForFinishedSubtitleExtractions(playbackSessionId, null))
         .isInstanceOf(NullPointerException.class);
   }
 }

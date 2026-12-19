@@ -130,17 +130,17 @@ class PlaybackSubtitleEventListenerTest {
   @DisplayName("Should refuse a registration or a finished extraction when a part of it is missing")
   void shouldRefuseARegistrationOrAFinishedExtractionWhenAPartOfItIsMissing() {
     var owner = startPlaybackBuilder().build().identity().playbackAuthority();
+    var playbackSessionId = UUID.randomUUID();
+    var finished = new FinishedSubtitleExtractions.Notice.FinishedHere(UUID.randomUUID());
 
     assertThatThrownBy(() -> extractions.owned(null, owner))
         .isInstanceOf(NullPointerException.class);
-    assertThatThrownBy(() -> extractions.owned(UUID.randomUUID(), null))
+    assertThatThrownBy(() -> extractions.owned(playbackSessionId, null))
         .isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> extractions.finishedHere(null))
         .isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> extractions.published(null)).isInstanceOf(NullPointerException.class);
-    assertThatThrownBy(() ->
-            new FinishedSubtitleExtractions.Notice.FinishedHere(UUID.randomUUID()).playedBy(null))
-        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> finished.playedBy(null)).isInstanceOf(NullPointerException.class);
   }
 
   // The notice that the announcer publishes for the current stream session of the playback session.

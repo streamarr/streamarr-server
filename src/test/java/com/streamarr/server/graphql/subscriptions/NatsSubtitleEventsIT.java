@@ -389,7 +389,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
     var moved = first.play(startOf(playbackSessionId, mediaFileId));
     var socket = subscribeHereTo(playbackSessionId);
     first.finishExtractionOf(mediaFileId);
-    var told = playbackIn(socket.nextMessageFor(FIELD));
+    var delivered = playbackIn(socket.nextMessageFor(FIELD));
     var second = anotherHolder(holders, noLanguagePreferences());
     var third = anotherHolder(holders, noLanguagePreferences());
 
@@ -398,7 +398,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
     var next = third.play(startOf(playbackSessionId, mediaFileId));
     third.finishExtractionOf(mediaFileId);
 
-    assertThat(told.at("/currentFormatAttempt/streamSession/id").asString())
+    assertThat(delivered.at("/currentFormatAttempt/streamSession/id").asString())
         .isEqualTo(moved.getSessionId().toString());
     assertThat(
             playbackIn(socket.nextMessageFor(FIELD))
