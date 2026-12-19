@@ -131,7 +131,8 @@ class Compose:
         result = subprocess.run(command, cwd=ROOT, env=self.environment, capture_output=True,
                                 text=True)
         if check and result.returncode != 0:
-            raise RuntimeError(f"{' '.join(arguments[:2])} failed: {result.stderr[-2000:]}")
+            raise RuntimeError(f"{' '.join(arguments[:2])} failed in Compose project"
+                               f" {self.project}: {result.stderr[-2000:]}")
         return result.stdout
 
     def psql(self, statement, role=READER):
@@ -608,10 +609,12 @@ def main():
                        play_unprobed_file(clients[0], compose, scanned["details"]["library"])))
         print(f"Wrote {arguments.output / 'results.md'} and results.json")
     finally:
-        (arguments.output / "compose.log").write_text(
-            compose.run("logs", "--no-color", "--timestamps", check=False))
-        compose.run("down", "--volumes", "--remove-orphans", check=False)
-        tmdb.shutdown()
+        try:
+            (arguments.output / "compose.log").write_text(
+                compose.run("logs", "--no-color", "--timestamps", check=False))
+        finally:
+            tmdb.shutdown()
+            compose.run("down", "--volumes", "--remove-orphans")
 
 
 if __name__ == "__main__":

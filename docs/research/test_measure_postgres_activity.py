@@ -7,6 +7,9 @@ repository root:
 python3 -m unittest discover -s docs/research -p 'test_*.py'
 """
 
+import contextlib
+import errno
+import io
 import json
 import os
 from pathlib import Path
@@ -25,10 +28,12 @@ program = runpy.run_path(str(SCRIPT))
 WORKER_PIN = dict(line.split("=", 1) for line in (ROOT / "worker-image.env").read_text().split())[
     "STREAMARR_WORKER_IMAGE"]
 FAKE_DOCKER = """
-import json, subprocess, sys
+import json, os, subprocess, sys
 arguments = sys.argv[1:]
 with open(LOG, "a") as log:
     log.write(json.dumps(arguments) + "\\n")
+if "down" in arguments and os.environ.get("FAKE_DOCKER_DOWN_FAILS"):
+    sys.exit("Cannot connect to the Docker daemon")
 if "up" in arguments:
     up = arguments.index("up")
     resolved = subprocess.run([DOCKER, *arguments[:up], "config", "--format", "json"],
@@ -63,6 +68,11 @@ class FakeDocker:
         if not self.log.exists():
             return []
         return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def lifecycle(self):
+        """Each `compose up` and `compose down` with its project, in order."""
+        return [(subcommand_of(call), project_of(call)) for call in self.calls()
+                if call[0] == "compose" and subcommand_of(call) in ("up", "down")]
 
     def run_script(self, *arguments, **environment):
         return subprocess.run([sys.executable, str(SCRIPT), *arguments], cwd=ROOT,
@@ -143,18 +153,37 @@ class ComposeEnvironmentTests(unittest.TestCase):
         services = json.loads(self.docker.config.read_text())
         self.assertEqual(services["streamarr-server-2"]["image"], "example/server:measured")
 
+    def assert_each_run_removed_the_project_it_started(self, runs):
+        lifecycle = self.docker.lifecycle()
+        started = [project for subcommand, project in lifecycle if subcommand == "up"]
+        self.assertEqual(len(set(started)), runs, lifecycle)
+        self.assertEqual(lifecycle, [(subcommand, project) for project in started
+                                     for subcommand in ("up", "down")])
+
     def test_should_remove_only_the_project_it_started_when_two_runs_fail(self):
         for run in ("first", "second"):
             self.docker.run_script("--output", str(self.folder / run), "--movies", "1")
 
-        calls = [call for call in self.docker.calls() if call[0] == "compose"]
-        started = []
-        for call in calls:
-            if subcommand_of(call) == "up":
-                started.append(project_of(call))
-            if subcommand_of(call) == "down":
-                self.assertEqual(project_of(call), started[-1] if started else None, call)
-        self.assertEqual(len(set(started)), 2, started)
+        self.assert_each_run_removed_the_project_it_started(runs=2)
+
+    def test_should_remove_the_project_it_started_when_saving_the_logs_fails(self):
+        full_disk = OSError(errno.ENOSPC, "No space left on device")
+        arguments = ["measure", "--output", str(self.folder / "run"), "--movies", "1"]
+
+        with (patch.dict(os.environ, PATH=self.docker.path), patch.object(sys, "argv", arguments),
+              patch.object(Path, "write_text", side_effect=full_disk),
+              contextlib.redirect_stdout(io.StringIO()), self.assertRaises(OSError)):
+            program["main"]()
+
+        self.assert_each_run_removed_the_project_it_started(runs=1)
+
+    def test_should_name_the_project_left_behind_when_its_removal_fails(self):
+        result = self.docker.run_script("--output", str(self.folder / "run"), "--movies", "1",
+                                        FAKE_DOCKER_DOWN_FAILS="1")
+
+        (_, project), _ = self.docker.lifecycle()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"down --volumes failed in Compose project {project}", result.stderr)
 
 
 class Clock(program["Compose"]):
