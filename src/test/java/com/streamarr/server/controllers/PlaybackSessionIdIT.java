@@ -67,7 +67,6 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * The playback session ID that the client chooses, over real HTTP (ADR 0119): the server takes it
@@ -79,10 +78,14 @@ import tools.jackson.databind.ObjectMapper;
 @TestPropertySource(properties = "streaming.remote.source-root=${java.io.tmpdir}")
 class PlaybackSessionIdIT extends AbstractIntegrationTest {
 
-  private static final ObjectMapper JSON = new ObjectMapper();
   private static final Pattern URI_ATTRIBUTE = Pattern.compile("URI=\"([^\"]+)\"");
   private static final String CREATED = "/data/createPlaybackSession";
   private static final int REPORTED_POSITION_SECONDS = 42;
+  // A stream session ID with letters, which uppercase changes.
+  private static final UUID HELD_STREAM_SESSION_ID =
+      UUID.fromString("abcdef00-5e47-4efa-9716-b97fb2f04e12");
+  private static final String HELD_STREAM_SESSION_IN_UPPERCASE =
+      "ABCDEF00-5E47-4EFA-9716-B97FB2F04E12";
   private static final String CAPABILITIES =
       """
       {
@@ -130,6 +133,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   // Closing a playback session ends its stream sessions, so no test's ID stays in use.
   @AfterEach
   void tearDown() {
+    runtimeRegistry.removeById(HELD_STREAM_SESSION_ID);
     playbackSessions.closeMediaFiles(Set.of(mediaFile.getId()));
     clients.forEach(GraphQlHttpTestClient::close);
     http.close();
@@ -288,16 +292,13 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
         }
         """
             .formatted(mediaFile.getId(), CAPABILITIES);
-    var body = Map.of("query", document, "variables", Map.of("playbackSessionId", chosen));
-    var request =
-        HttpRequest.newBuilder(
-                URI.create("http://localhost:%d/graphql?ps=%s".formatted(port, chosen)))
-            .header("Content-Type", "application/json")
-            .header("Authorization", "Bearer " + authTestSupport.profileBearer(identity))
-            .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)))
-            .build();
 
-    var created = JSON.readTree(graphQl().send(request).body());
+    var created =
+        graphQlWithPs(chosen)
+            .execute(
+                authTestSupport.profileBearer(identity),
+                document,
+                Map.of("playbackSessionId", chosen));
 
     assertThat(firstErrorCode(created)).as("%s", created).isEmpty();
     assertThat(created.at(CREATED + "/playbackSession/id").asString()).isEqualTo(chosen);
@@ -329,32 +330,47 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   void shouldRefuseATimelineReportWithPsMismatchWhenItNamesItsStreamSessionInUppercaseAndPsDiffers(
       UnaryOperator<Optional<String>> differing) {
     var chosen = aPlaybackSessionIdWithLetters();
-    var streamSessionId = UUID.fromString(streamSessionIdOf(create(graphQlWithPs(chosen), chosen)));
-    var uppercase = streamSessionId.toString().toUpperCase(Locale.ROOT);
-    assertThat(uppercase).isNotEqualTo(streamSessionId.toString());
-    var before = playbackSnapshotOf(streamSessionId);
+    holdStreamSessionOf(chosen);
+    var before = playbackSnapshotOf(HELD_STREAM_SESSION_ID);
 
-    var reported = report(graphQlWith(differing.apply(Optional.of(chosen))), uppercase);
+    var reported =
+        report(graphQlWith(differing.apply(Optional.of(chosen))), HELD_STREAM_SESSION_IN_UPPERCASE);
 
     assertThat(firstErrorCode(reported)).as("%s", reported).isEqualTo("PS_MISMATCH");
-    assertThat(playbackSnapshotOf(streamSessionId)).isEqualTo(before);
+    assertThat(playbackSnapshotOf(HELD_STREAM_SESSION_ID)).isEqualTo(before);
   }
 
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("streamSessionIdSpellings")
+  @Test
   @DisplayName(
       "Should record a timeline report when ps names the playback session of its stream session")
-  void shouldRecordATimelineReportWhenPsNamesThePlaybackSessionOfItsStreamSession(
-      UnaryOperator<String> spelling) {
+  void shouldRecordATimelineReportWhenPsNamesThePlaybackSessionOfItsStreamSession() {
     var chosen = UUID.randomUUID().toString();
     var streamSessionId = UUID.fromString(streamSessionIdOf(create(graphQlWithPs(chosen), chosen)));
 
-    var reported = report(graphQlWithPs(chosen), spelling.apply(streamSessionId.toString()));
+    var reported = report(graphQlWithPs(chosen), streamSessionId.toString());
 
     assertThat(reported.at("/data/reportStreamSessionTimeline").asBoolean())
         .as("%s", reported)
         .isTrue();
     assertThat(playbackSnapshotOf(streamSessionId))
+        .extracting(PlaybackSnapshot::positionSeconds, PlaybackSnapshot::state)
+        .containsExactly(REPORTED_POSITION_SECONDS, PlaybackState.PAUSED);
+  }
+
+  @Test
+  @DisplayName(
+      "Should record a timeline report when it names its stream session in uppercase and ps names"
+          + " the playback session of that stream session")
+  void shouldRecordATimelineReportWhenItNamesItsStreamSessionInUppercaseAndPsNamesItsPlayback() {
+    var chosen = aPlaybackSessionIdWithLetters();
+    holdStreamSessionOf(chosen);
+
+    var reported = report(graphQlWithPs(chosen), HELD_STREAM_SESSION_IN_UPPERCASE);
+
+    assertThat(reported.at("/data/reportStreamSessionTimeline").asBoolean())
+        .as("%s", reported)
+        .isTrue();
+    assertThat(playbackSnapshotOf(HELD_STREAM_SESSION_ID))
         .extracting(PlaybackSnapshot::positionSeconds, PlaybackSnapshot::state)
         .containsExactly(REPORTED_POSITION_SECONDS, PlaybackState.PAUSED);
   }
@@ -689,12 +705,6 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
         named("no ps", _ -> Optional.empty()));
   }
 
-  static Stream<Named<UnaryOperator<String>>> streamSessionIdSpellings() {
-    return Stream.of(
-        named("as the server wrote it", UnaryOperator.identity()),
-        named("in uppercase", id -> id.toUpperCase(Locale.ROOT)));
-  }
-
   // Every URI in the multivariant playlist, and in each playlist that it names.
   private List<URI> everyPlaylistUriFrom(URI streamUrl) throws Exception {
     var multivariant = urisIn(streamUrl);
@@ -780,6 +790,17 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
         }
         """
             .formatted(streamSessionId, REPORTED_POSITION_SECONDS));
+  }
+
+  // The caller's stream session of the playback session, held here under a fixed ID.
+  private void holdStreamSessionOf(String playbackSessionId) {
+    runtimeRegistry.save(
+        StreamSessionFixture.defaultSessionBuilder()
+            .sessionId(HELD_STREAM_SESSION_ID)
+            .playbackSessionId(UUID.fromString(playbackSessionId))
+            .mediaFileId(mediaFile.getId())
+            .authority(StreamSessionFixture.playbackAuthorityFor(identity.profile().getId()))
+            .build());
   }
 
   private PlaybackSnapshot playbackSnapshotOf(UUID streamSessionId) {
