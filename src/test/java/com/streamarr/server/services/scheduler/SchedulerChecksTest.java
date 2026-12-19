@@ -216,6 +216,36 @@ class SchedulerChecksTest {
         .isEqualTo(1);
   }
 
+  @Test
+  @DisplayName(
+      "Should count the next query as a poll when the scheduler was stopped at the prompt before")
+  void shouldCountTheNextQueryAsAPollWhenTheSchedulerWasStoppedAtThePromptBefore() {
+    checks.register(ServerScheduler.PROBE, () -> false);
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+
+    checks.countCheck(ServerScheduler.PROBE);
+
+    assertThat(checksBy(ServerScheduler.PROBE, "local")).isZero();
+    assertThat(checksBy(ServerScheduler.PROBE, "poll")).isEqualTo(1);
+  }
+
+  // db-scheduler skips the query while every thread is busy, so it can query again only after an
+  // execution ends.
+  @Test
+  @DisplayName(
+      "Should count the next query as a poll when an execution ends after a prompt found every"
+          + " thread busy")
+  void shouldCountTheNextQueryAsAPollWhenAnExecutionEndsAfterAPromptFoundEveryThreadBusy() {
+    checks.register(ServerScheduler.ARTWORK_BACKGROUND, () -> true);
+    checks.scheduled(ServerScheduler.ARTWORK_BACKGROUND, clock.instant());
+
+    checks.executionEnded(ServerScheduler.ARTWORK_BACKGROUND);
+    checks.countCheck(ServerScheduler.ARTWORK_BACKGROUND);
+
+    assertThat(checksBy(ServerScheduler.ARTWORK_BACKGROUND, "local")).isZero();
+    assertThat(checksBy(ServerScheduler.ARTWORK_BACKGROUND, "poll")).isEqualTo(1);
+  }
+
   // The scheduler's due thread was busy with a query, so both prompts lead to one more query.
   @Test
   @DisplayName(

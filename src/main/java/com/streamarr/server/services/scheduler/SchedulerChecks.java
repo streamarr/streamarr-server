@@ -103,8 +103,12 @@ public class SchedulerChecks {
    * its thread no longer counts as running.
    */
   public void executionEnded(@NonNull ServerScheduler scheduler) {
+    var state = checked.get(scheduler);
+    // A prompt that found every thread busy led to no query. The scheduler queries again only after
+    // an execution ends, and that query is not the prompt's.
+    state.unanswered.set(null);
     if (scheduler.usesWorkerCapacity()) {
-      checked.get(scheduler).checks.request(Cause.CAPACITY);
+      state.checks.request(Cause.CAPACITY);
     }
   }
 
@@ -258,7 +262,9 @@ public class SchedulerChecks {
 
     private void check(Cause cause) {
       unanswered.set(cause);
-      check.getAsBoolean();
+      if (!check.getAsBoolean()) {
+        unanswered.compareAndSet(cause, null);
+      }
     }
   }
 
