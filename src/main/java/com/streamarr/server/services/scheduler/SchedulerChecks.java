@@ -132,6 +132,19 @@ public class SchedulerChecks {
   }
 
   /**
+   * Like {@link #checkAfterCommit}, unless work stored for the execution time is due by the commit:
+   * the scheduler's listener checks for that work then.
+   */
+  public void checkAfterCommitUnlessDue(
+      @NonNull ServerScheduler scheduler, @NonNull Instant executionTime) {
+    afterCommit(() -> {
+      if (executionTime.isAfter(clock.instant())) {
+        checked.get(scheduler).checks.request(Cause.LOCAL);
+      }
+    });
+  }
+
+  /**
    * Wakes the other server instances for an execution that a shutdown released, unless a wake-up
    * for the scheduler went out within the last second. It sets no timer: the peers poll for it.
    */

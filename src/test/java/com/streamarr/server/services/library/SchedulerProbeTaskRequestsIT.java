@@ -566,6 +566,27 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     assertThat(wakeUps()).isEqualTo(1);
   }
 
+  // The retry comes due while the request's transaction commits, so the listener checks for it.
+  @Test
+  @DisplayName(
+      "Should check once and wake the other server instances once when a retry whose inputs"
+          + " playback replaces comes due before the commit")
+  void shouldCheckOnceAndWakeOnceWhenAReplacedRetryComesDueBeforeTheCommit() throws Exception {
+    var stale = requestFor(createMediaFile());
+    queue(stale, Priority.LOW, checkClock.instant().plusMillis(1));
+    var playbackRequests = playbackRequests();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(_ -> {
+          playbackRequests.requestAheadOfQueuedProbes(withNewInputs(stale));
+          checkClock.advance(Duration.ofMillis(1));
+        });
+
+    assertThat(localChecks()).isEqualTo(1);
+    assertThat(wakeUps()).isEqualTo(1);
+    assertThat(timers.pendingTaskCount()).as("Checks that wait for the next second").isZero();
+  }
+
   @Test
   @DisplayName(
       "Should run the probe that playback requests during its running attempt before queued probes"
