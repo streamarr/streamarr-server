@@ -120,6 +120,7 @@ class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest
     otherInstanceEvents = springEventsOf(otherInstance);
     admin = authTestSupport.createAdminIdentity();
     awaitReceivingStatusChanges();
+    awaitTheOtherServerInstancesEarlierMessages();
     var root = Files.createDirectories(tempDir.resolve("movies"));
     library =
         libraries.saveAndFlush(
