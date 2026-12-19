@@ -2,7 +2,6 @@ package com.streamarr.server.services.library;
 
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.github.kagkarlsson.scheduler.CurrentlyExecuting;
 import com.github.kagkarlsson.scheduler.Scheduler;
@@ -45,9 +44,11 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -88,6 +89,9 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   private static final String PROBE = ServerScheduler.PROBE.schedulerName();
   // Checks one second apart, measured on another clock than the one that spaces them.
   private static final Duration ALMOST_A_SECOND = Duration.ofMillis(950);
+  // A poll after the interval also claims and starts the work, which takes far less than this.
+  private static final Duration POLL_SLACK = Duration.ofMillis(500);
+  private static final Duration QUIET = Duration.ofSeconds(2);
 
   @Autowired private ProbeTaskRequests probeTaskRequests;
   @Autowired private PlaybackProbeService playbackProbes;
@@ -174,14 +178,16 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   void shouldStartWorkOnAnotherServerInstanceAtItsPeriodicCheckWhenTheWakeUpDoesNotReachIt()
       throws Exception {
     var periodicInterval = Duration.ofSeconds(2);
-    var pollsAtStart = new CompletableFuture<Double>();
+    var startedAt = new CompletableFuture<Long>();
     var probed = new CountDownLatch(1);
+    var requests = createUnchangedFiles(1);
+    NATS.holdServerReplies();
     startOtherScheduler(
         periodicInterval,
         new AbstractSchedulerListener() {
           @Override
           public void onExecutionStart(CurrentlyExecuting execution) {
-            pollsAtStart.complete(checks(otherMeters, "poll"));
+            startedAt.complete(System.nanoTime());
           }
 
           @Override
@@ -189,14 +195,13 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
             probed.countDown();
           }
         });
-    NATS.holdServerReplies();
 
-    var requests = requestUnchangedFiles(1);
-    var pollsAtRequest = checks(otherMeters, "poll");
+    var requestedAt = System.nanoTime();
+    requests.forEach(probeTaskRequests::request);
 
-    assertThat(pollsAtStart.get(periodicInterval.multipliedBy(2).toSeconds(), TimeUnit.SECONDS))
-        .as("The first poll that starts after the request finds the work")
-        .isLessThanOrEqualTo(pollsAtRequest + 1);
+    assertThat(Duration.ofNanos(startedAt.get(BOUND.toSeconds(), TimeUnit.SECONDS) - requestedAt))
+        .as("The first poll after the request, one interval after the poll before it, finds it")
+        .isLessThan(periodicInterval.plus(POLL_SLACK));
     assertThat(probed.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
     assertPublished(requests);
     assertThat(count(otherMeters, "streamarr.scheduler.wake_ups_received")).isZero();
@@ -227,27 +232,24 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   void shouldCheckTheProbeSchedulerAtMostAboutOncePerSecondWhen1600ProbesAreScheduled()
       throws Exception {
     var requests = createUnchangedFiles(1_600);
-    var localChecks = new ConcurrentLinkedQueue<Long>();
-    var otherInstanceChecks = new ConcurrentLinkedQueue<Long>();
-    var twoLocalChecks = new CountDownLatch(2);
-    var twoOtherChecks = new CountDownLatch(2);
-    overridesFactory
-        .getChecks()
-        .register(ServerScheduler.PROBE, recording(localChecks, twoLocalChecks));
-    otherChecks.register(ServerScheduler.PROBE, recording(otherInstanceChecks, twoOtherChecks));
-    var sentBefore = count(meterRegistry, "streamarr.scheduler.wake_up_send_attempts");
-    var started = System.nanoTime();
+    var localChecks = new LinkedBlockingQueue<Long>();
+    var otherInstanceChecks = new LinkedBlockingQueue<Long>();
+    var probeWakeUps = new LinkedBlockingQueue<Long>();
+    overridesFactory.getChecks().register(ServerScheduler.PROBE, recording(localChecks));
+    otherChecks.register(ServerScheduler.PROBE, recording(otherInstanceChecks));
+    // Only this test's server instance stores probes, so it sends every probe wake-up.
+    otherProcess
+        .createDispatcher(_ -> probeWakeUps.add(System.nanoTime()))
+        .subscribe("streamarr.scheduler.wake." + PROBE);
+    otherProcess.flush(BOUND);
 
     requests.forEach(probeTaskRequests::request);
 
-    assertThat(twoLocalChecks.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-    assertThat(twoOtherChecks.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-    var seconds = (long) Math.ceil((System.nanoTime() - started) / 1e9);
-    assertThat(gaps(localChecks)).allSatisfy(gap -> assertThat(gap).isGreaterThan(ALMOST_A_SECOND));
-    assertThat(gaps(otherInstanceChecks))
-        .allSatisfy(gap -> assertThat(gap).isGreaterThan(ALMOST_A_SECOND));
-    assertThat(count(meterRegistry, "streamarr.scheduler.wake_up_send_attempts") - sentBefore)
-        .isBetween(1.0, seconds + 1.0);
+    for (var times : List.of(localChecks, otherInstanceChecks, probeWakeUps)) {
+      var recorded = untilQuiet(times);
+      assertThat(recorded).hasSizeGreaterThan(1);
+      assertThat(gaps(recorded)).allSatisfy(gap -> assertThat(gap).isGreaterThan(ALMOST_A_SECOND));
+    }
   }
 
   @Test
@@ -364,25 +366,47 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   // The other instance's scheduler checks once at its start, then at its periodic interval or when
-  // prompted. The test goes on once that first check found nothing to run.
-  private void startOtherScheduler(Duration pollingInterval, AbstractSchedulerListener listener) {
-    startScheduler(
+  // prompted. Each check reads the probe capacity first, and one thread runs them, so a check that
+  // starts after the first shows that the first ended. Its periodic interval counts from then.
+  private void startOtherScheduler(Duration pollingInterval, AbstractSchedulerListener listener)
+      throws InterruptedException {
+    var checksStarted = new Semaphore(0);
+    var started =
         probeSchedulerStarter().toBuilder()
             .overridesFactory(overridesFactoryWith(otherChecks))
+            .probeCapacity(() -> {
+              checksStarted.release();
+              return ProbeSchedulerStarter.FAKE_WORKERS.probeCapacity();
+            })
             .applicationListeners(List.of())
             .pollingInterval(pollingInterval)
-            .build(),
-        new FakeFfprobeService(),
-        listener);
-    await().atMost(BOUND).until(() -> checks(otherMeters, "poll") > 0);
+            .build()
+            .start(
+                probeExecution.toBuilder().producer(new FakeFfprobeService()).build(),
+                listener,
+                Clock.systemUTC())
+            .scheduler();
+    startedSchedulers.add(started);
+    assertThat(checksStarted.tryAcquire(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    started.triggerCheckForDueExecutions();
+    assertThat(checksStarted.tryAcquire(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
   }
 
-  private static BooleanSupplier recording(Collection<Long> nanoTimes, CountDownLatch checks) {
-    return () -> {
-      nanoTimes.add(System.nanoTime());
-      checks.countDown();
-      return true;
-    };
+  private static BooleanSupplier recording(Collection<Long> nanoTimes) {
+    return () -> nanoTimes.add(System.nanoTime());
+  }
+
+  // Every check and wake-up goes out within a second of the last request, so a quiet spell of two
+  // seconds shows that all of them went out.
+  private static List<Long> untilQuiet(BlockingQueue<Long> nanoTimes) throws InterruptedException {
+    var recorded = new ArrayList<Long>();
+    var next = nanoTimes.poll(QUIET.toMillis(), TimeUnit.MILLISECONDS);
+    while (next != null) {
+      recorded.add(next);
+      next = nanoTimes.poll(QUIET.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    return recorded;
   }
 
   // The starter claims through a customization of its own, which counts its claims as these checks.
