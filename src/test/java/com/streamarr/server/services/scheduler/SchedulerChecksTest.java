@@ -1,0 +1,256 @@
+package com.streamarr.server.services.scheduler;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.github.kagkarlsson.scheduler.task.Execution;
+import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
+import com.github.kagkarlsson.scheduler.task.TaskInstance;
+import com.streamarr.server.fakes.FakeTaskScheduler;
+import com.streamarr.server.fakes.FakeTransactionManager;
+import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.properties.NatsProperties;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
+import com.streamarr.server.services.nats.NatsMessaging;
+import com.streamarr.server.services.nats.ServerInstance;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Tag("UnitTest")
+@DisplayName("Scheduler Checks Tests")
+class SchedulerChecksTest {
+
+  private static final Duration ONE_SECOND = Duration.ofSeconds(1);
+
+  private final MutableClock clock = new MutableClock();
+  private final FakeTaskScheduler taskScheduler = new FakeTaskScheduler();
+  private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+  private final Map<ServerScheduler, AtomicInteger> triggers = new EnumMap<>(ServerScheduler.class);
+  private SchedulerChecks checks;
+
+  @BeforeEach
+  void registerEveryScheduler() {
+    checks =
+        SchedulerChecks.builder()
+            .clock(clock)
+            .taskScheduler(taskScheduler)
+            .meterRegistry(meterRegistry)
+            .serverInstance(new ServerInstance())
+            .nats(Optional.empty())
+            .build();
+    for (var scheduler : ServerScheduler.values()) {
+      var count = new AtomicInteger();
+      triggers.put(scheduler, count);
+      checks.register(scheduler, count::incrementAndGet);
+    }
+  }
+
+  @Test
+  @DisplayName("Should check the scheduler at once when work it stores is due now")
+  void shouldCheckTheSchedulerAtOnceWhenWorkItStoresIsDueNow() {
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+
+    assertThat(triggers.get(ServerScheduler.PROBE)).hasValue(1);
+    assertThat(checksBy(ServerScheduler.PROBE, "local")).isEqualTo(1);
+    assertThat(triggers.get(ServerScheduler.LIBRARY_OPERATION)).hasValue(0);
+  }
+
+  @Test
+  @DisplayName("Should check a scheduler at most once per second when work keeps arriving")
+  void shouldCheckASchedulerAtMostOncePerSecondWhenWorkKeepsArriving() {
+    for (var index = 0; index < 1_600; index++) {
+      checks.scheduled(ServerScheduler.PROBE, clock.instant());
+    }
+
+    assertThat(triggers.get(ServerScheduler.PROBE))
+        .as("The first request checks at once")
+        .hasValue(1);
+
+    taskScheduler.runTasksDueAt(clock.instant().plus(ONE_SECOND).minusNanos(1));
+    assertThat(triggers.get(ServerScheduler.PROBE)).hasValue(1);
+
+    clock.advance(ONE_SECOND);
+    taskScheduler.runTasksDueAt(clock.instant());
+    assertThat(triggers.get(ServerScheduler.PROBE))
+        .as("The requests after the first prompt one more check a second later")
+        .hasValue(2);
+    assertThat(taskScheduler.pendingTaskCount()).isZero();
+    assertThat(checksBy(ServerScheduler.PROBE, "local")).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName("Should check each scheduler by its own rule when work for two schedulers arrives")
+  void shouldCheckEachSchedulerByItsOwnRuleWhenWorkForTwoSchedulersArrives() {
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+    checks.scheduled(ServerScheduler.SUBTITLE_EXTRACTION, clock.instant());
+
+    assertThat(triggers.get(ServerScheduler.PROBE)).hasValue(1);
+    assertThat(triggers.get(ServerScheduler.SUBTITLE_EXTRACTION)).hasValue(1);
+  }
+
+  @Test
+  @DisplayName("Should check again at once when the second request comes a second after the first")
+  void shouldCheckAgainAtOnceWhenTheSecondRequestComesASecondAfterTheFirst() {
+    checks.scheduled(ServerScheduler.LIBRARY_OPERATION, clock.instant());
+    clock.advance(ONE_SECOND);
+
+    checks.scheduled(ServerScheduler.LIBRARY_OPERATION, clock.instant());
+
+    assertThat(triggers.get(ServerScheduler.LIBRARY_OPERATION)).hasValue(2);
+    assertThat(taskScheduler.pendingTaskCount()).isZero();
+  }
+
+  @Test
+  @DisplayName("Should check the scheduler when work stored for later comes due")
+  void shouldCheckTheSchedulerWhenWorkStoredForLaterComesDue() {
+    var due = clock.instant().plusSeconds(30);
+
+    checks.scheduled(ServerScheduler.ARTWORK_PRIMARY, due);
+
+    assertThat(triggers.get(ServerScheduler.ARTWORK_PRIMARY)).hasValue(0);
+    assertThat(taskScheduler.pendingStartTimes()).containsExactly(due);
+
+    clock.advance(Duration.ofSeconds(30));
+    taskScheduler.runTasksDueAt(clock.instant());
+
+    assertThat(triggers.get(ServerScheduler.ARTWORK_PRIMARY)).hasValue(1);
+    assertThat(checksBy(ServerScheduler.ARTWORK_PRIMARY, "timer")).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Should check the scheduler only after the transaction that stores its work commits")
+  void shouldCheckTheSchedulerOnlyAfterTheTransactionThatStoresItsWorkCommits() {
+    var triggersInsideTransaction = new AtomicInteger(-1);
+
+    new TransactionTemplate(new FakeTransactionManager())
+        .executeWithoutResult(_ -> {
+          checks.scheduled(ServerScheduler.PROBE, clock.instant());
+          triggersInsideTransaction.set(triggers.get(ServerScheduler.PROBE).get());
+        });
+
+    assertThat(triggersInsideTransaction).hasValue(0);
+    assertThat(triggers.get(ServerScheduler.PROBE)).hasValue(1);
+  }
+
+  @Test
+  @DisplayName("Should check the scheduler when its listener hears of stored work")
+  void shouldCheckTheSchedulerWhenItsListenerHearsOfStoredWork() {
+    var listener = checks.listener(ServerScheduler.KEYFRAME_AND_BITRATE_SCAN);
+
+    listener.onExecutionScheduled(instance("keyframe-packet-scan"), clock.instant());
+
+    assertThat(triggers.get(ServerScheduler.KEYFRAME_AND_BITRATE_SCAN)).hasValue(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should check the scheduler for worker capacity when one of its executions ends on this"
+          + " server instance")
+  void shouldCheckTheSchedulerForWorkerCapacityWhenOneOfItsExecutionsEnds() {
+    checks.listener(ServerScheduler.PROBE).onExecutionComplete(completed("media-probe"));
+    checks
+        .listener(ServerScheduler.ARTWORK_BACKGROUND)
+        .onExecutionComplete(completed("background-artwork-steps"));
+
+    assertThat(checksBy(ServerScheduler.PROBE, "capacity")).isEqualTo(1);
+    assertThat(triggers.get(ServerScheduler.ARTWORK_BACKGROUND))
+        .as("Artwork uses no worker capacity")
+        .hasValue(0);
+  }
+
+  @Test
+  @DisplayName(
+      "Should check each scheduler that uses worker capacity when a worker grants capacity")
+  void shouldCheckEachSchedulerThatUsesWorkerCapacityWhenAWorkerGrantsCapacity() {
+    checks.onWorkerCapacityGranted(new WorkerCapacityGrantedEvent());
+
+    assertThat(checksBy(ServerScheduler.PROBE, "capacity")).isEqualTo(1);
+    assertThat(checksBy(ServerScheduler.KEYFRAME_AND_BITRATE_SCAN, "capacity")).isEqualTo(1);
+    assertThat(checksBy(ServerScheduler.SUBTITLE_EXTRACTION, "capacity")).isEqualTo(1);
+    assertThat(triggers.get(ServerScheduler.LIBRARY_OPERATION)).hasValue(0);
+    assertThat(triggers.get(ServerScheduler.ARTWORK_PRIMARY)).hasValue(0);
+  }
+
+  @Test
+  @DisplayName("Should count a check as a poll when no request prompted it")
+  void shouldCountACheckAsAPollWhenNoRequestPromptedIt() {
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+
+    checks.countCheck(ServerScheduler.PROBE);
+    checks.countCheck(ServerScheduler.PROBE);
+
+    assertThat(checksBy(ServerScheduler.PROBE, "local")).isEqualTo(1);
+    assertThat(checksBy(ServerScheduler.PROBE, "poll"))
+        .as("The first check answered the request; the second came from polling")
+        .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Should check at once when the timer for a later check can no longer start")
+  void shouldCheckAtOnceWhenTheTimerForALaterCheckCanNoLongerStart() {
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+    taskScheduler.stop();
+
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+
+    assertThat(triggers.get(ServerScheduler.PROBE)).hasValue(2);
+  }
+
+  @Test
+  @DisplayName("Should check every scheduler each time when NATS is disconnected")
+  void shouldCheckEverySchedulerEachTimeWhenNatsIsDisconnected() {
+    var disconnected =
+        SchedulerChecks.builder()
+            .clock(clock)
+            .taskScheduler(taskScheduler)
+            .meterRegistry(meterRegistry)
+            .serverInstance(new ServerInstance())
+            .nats(Optional.of(new NatsMessaging(new NatsProperties("nats://localhost:4222"))))
+            .build();
+    triggers.forEach(
+        (scheduler, count) -> disconnected.register(scheduler, count::incrementAndGet));
+
+    disconnected.checkEverySchedulerWhileNatsIsDisconnected();
+
+    for (var scheduler : ServerScheduler.values()) {
+      assertThat(triggers.get(scheduler)).as(scheduler.schedulerName()).hasValue(1);
+      assertThat(checksBy(scheduler, "outage")).isEqualTo(1);
+    }
+  }
+
+  @Test
+  @DisplayName("Should check no scheduler for an outage when the server instance runs without NATS")
+  void shouldCheckNoSchedulerForAnOutageWhenTheServerInstanceRunsWithoutNats() {
+    checks.checkEverySchedulerWhileNatsIsDisconnected();
+
+    assertThat(triggers.values()).allSatisfy(count -> assertThat(count).hasValue(0));
+  }
+
+  private double checksBy(ServerScheduler scheduler, String cause) {
+    var counter =
+        meterRegistry
+            .find("streamarr.scheduler.checks")
+            .tag("scheduler", scheduler.schedulerName())
+            .tag("cause", cause)
+            .counter();
+    return counter == null ? 0 : counter.count();
+  }
+
+  private static TaskInstance<Void> instance(String taskName) {
+    return new TaskInstance<>(taskName, "1", (Void) null);
+  }
+
+  private static ExecutionComplete completed(String taskName) {
+    var execution = new Execution(Instant.EPOCH, instance(taskName));
+    return ExecutionComplete.success(execution, Instant.EPOCH, Instant.EPOCH);
+  }
+}
