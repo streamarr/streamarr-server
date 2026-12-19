@@ -2,6 +2,7 @@ package com.streamarr.server.services.nats;
 
 import com.google.protobuf.Message;
 import com.google.protobuf.Parser;
+import com.streamarr.artwork.v1.ArtworkEvent;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto.ActiveStreamsSnapshot;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.librarywatcher.v1.FileChange;
@@ -20,6 +21,8 @@ import lombok.NonNull;
  */
 public final class NatsSubject<T extends Message> {
 
+  public static final NatsSubject<ArtworkEvent> ARTWORK_EVENTS =
+      new NatsSubject<>("streamarr.artwork.events", ArtworkEvent.parser());
   public static final NatsSubject<LibraryEvent> LIBRARY_EVENTS =
       new NatsSubject<>("streamarr.library.events", LibraryEvent.parser());
   public static final NatsSubject<ProbeEvent> PROBE_EVENTS =

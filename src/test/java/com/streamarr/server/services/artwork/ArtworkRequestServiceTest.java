@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Named.named;
 
+import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
 import com.streamarr.server.domain.media.ArtworkPriority;
 import com.streamarr.server.domain.media.ArtworkSources;
 import com.streamarr.server.domain.media.ArtworkTarget;
@@ -39,6 +40,7 @@ import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
 import com.streamarr.server.support.BoundedTask;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -1371,6 +1373,143 @@ class ArtworkRequestServiceTest {
           .attemptedAt(clock.instant())
           .artworkGeneration(generation)
           .build();
+    }
+  }
+
+  @Nested
+  @DisplayName("Waits that ended attempts wake")
+  class WaitsThatEndedAttemptsWake {
+
+    private static final Duration CHECK_INTERVAL = Duration.ofMillis(10);
+    private static final Duration TASK_CHECK_INTERVAL = Duration.ofMillis(100);
+
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+    private final ArtworkAttemptEnds attemptEnds = new ArtworkAttemptEnds(meterRegistry);
+    private final CountingSleeper sleeper = new CountingSleeper(clock);
+    private ArtworkFixture waiting;
+
+    @BeforeEach
+    void holdSteps() {
+      waiting =
+          ArtworkFixture.builder()
+              .imageRepository(imageRepository)
+              .imageDownloader(imageDownloader)
+              .itemResults(itemResults)
+              .clock(clock)
+              .sleeper(sleeper)
+              .attemptEnds(attemptEnds)
+              .build();
+      waiting.scheduling().holdScheduledSteps();
+    }
+
+    @Test
+    @DisplayName(
+        "Should read the targets of attempts that end together once when an operation waits for"
+            + " their artwork")
+    void shouldReadTheTargetsOfAttemptsThatEndTogetherOnceWhenAnOperationWaitsForTheirArtwork() {
+      sleeper.onSleep(_ -> waiting.scheduling().runPendingSteps());
+      var run = openOperationRun();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+
+      var summary = waiting.closeAndAwait(run);
+
+      assertThat(summary.counts().saved()).isEqualTo(2);
+      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
+      assertThat(reads("event")).isOne();
+      assertThat(reads("full")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep a task run waiting when an ended attempt left only a result of an outdated"
+            + " generation")
+    void shouldKeepATaskRunWaitingWhenAnEndedAttemptLeftOnlyAResultOfAnOutdatedGeneration()
+        throws Exception {
+      var movieId = UUID.randomUUID();
+      var operation = UUID.randomUUID();
+      var task =
+          waiting
+              .artworkRequestService()
+              .openLibraryOperationRun("scan", ImageRefreshMode.PRESERVE, operation)
+              .openTaskRun();
+      waiting.artworkRequestService().requestPrimaryArtwork(task, movieArtwork(movieId, POSTER));
+      var olderGeneration =
+          waiting
+              .requests()
+              .findRequest(new ArtworkTarget(movieId, ImageEntityType.MOVIE))
+              .orElseThrow()
+              .generation();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(task, movieArtwork(movieId, POSTER, BACKDROP));
+      task.close();
+      sleeper.onSleep(sleeps -> {
+        if (sleeps == 1) {
+          Stream.of(ImageType.POSTER, ImageType.BACKDROP)
+              .forEach(type ->
+                  itemResults.overwrite(
+                      succeeded(movieId, type, olderGeneration).toBuilder()
+                          .libraryOperationId(Optional.of(operation))
+                          .build()));
+          attemptEnds.events().signal(movieId);
+        }
+
+        if (sleeps == 2) {
+          waiting.scheduling().runPendingSteps();
+        }
+      });
+
+      BoundedTask.runWithin(BOUND, () -> waiting.artworkRunWaiter().tryAwaitTaskResults(task));
+
+      assertThat(sleeper.sleeps()).containsExactly(TASK_CHECK_INTERVAL, TASK_CHECK_INTERVAL);
+      assertThat(reads("event")).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName(
+        "Should check all pending artwork at once and at every check when the server instance"
+            + " begins to shut down")
+    void shouldCheckAllPendingArtworkAtOnceAndAtEveryCheckWhenTheServerInstanceBeginsToShutDown() {
+      waiting.scheduling().tellAttemptEndsTo(SchedulerListeners.NOOP);
+      sleeper.onSleep(sleeps -> {
+        if (sleeps == 1) {
+          attemptEnds.onContextClosed();
+        }
+
+        if (sleeps == 2) {
+          waiting.scheduling().runPendingSteps();
+        }
+      });
+      var run = openOperationRun();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+
+      var summary = waiting.closeAndAwait(run);
+
+      assertThat(summary.counts().saved()).isOne();
+      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL, CHECK_INTERVAL);
+      assertThat(reads("full")).isEqualTo(3);
+    }
+
+    private ArtworkRun openOperationRun() {
+      return waiting
+          .artworkRequestService()
+          .openLibraryOperationRun("scan", ImageRefreshMode.PRESERVE, UUID.randomUUID());
+    }
+
+    private double reads(String cause) {
+      return meterRegistry
+          .get("streamarr.library.operations.result_reads")
+          .tag("waiter", "primary_artwork")
+          .tag("cause", cause)
+          .counter()
+          .count();
     }
   }
 

@@ -62,6 +62,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -570,8 +571,15 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
     }
 
     @Override
-    public long countPrimaryImagesAwaitingResultForLibraryOperation(UUID libraryOperationId) {
-      return delegate.countPrimaryImagesAwaitingResultForLibraryOperation(libraryOperationId);
+    public Set<UUID> findPrimaryTargetsAwaitingResultForLibraryOperation(UUID libraryOperationId) {
+      return delegate.findPrimaryTargetsAwaitingResultForLibraryOperation(libraryOperationId);
+    }
+
+    @Override
+    public Set<UUID> findPrimaryTargetsAwaitingResultForLibraryOperation(
+        UUID libraryOperationId, Collection<UUID> targetIds) {
+      return delegate.findPrimaryTargetsAwaitingResultForLibraryOperation(
+          libraryOperationId, targetIds);
     }
 
     @Override

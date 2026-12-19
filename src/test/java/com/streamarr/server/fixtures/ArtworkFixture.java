@@ -9,6 +9,7 @@ import com.streamarr.server.fakes.FakeItemResultRepository;
 import com.streamarr.server.fakes.FakeTmdbHttpService;
 import com.streamarr.server.properties.ArtworkRunProperties;
 import com.streamarr.server.properties.ImageProperties;
+import com.streamarr.server.services.artwork.ArtworkAttemptEnds;
 import com.streamarr.server.services.artwork.ArtworkProgressReporter;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.artwork.ArtworkRun;
@@ -20,6 +21,7 @@ import com.streamarr.server.services.concurrency.CpuPermits;
 import com.streamarr.server.services.concurrency.Sleeper;
 import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.FileSystem;
 import java.time.Clock;
 import java.time.Duration;
@@ -60,7 +62,8 @@ public record ArtworkFixture(
       Clock clock,
       FileSystem fileSystem,
       FakeItemResultRepository itemResults,
-      Sleeper sleeper) {
+      Sleeper sleeper,
+      ArtworkAttemptEnds attemptEnds) {
     var images = Objects.requireNonNullElseGet(imageRepository, FakeImageRepository::new);
     var downloader = Objects.requireNonNullElseGet(imageDownloader, FakeTmdbHttpService::new);
     var artworkClock = Objects.requireNonNullElseGet(clock, Clock::systemUTC);
@@ -68,6 +71,7 @@ public record ArtworkFixture(
         Objects.requireNonNullElseGet(fileSystem, () -> Jimfs.newFileSystem(Configuration.unix()));
     var results = Objects.requireNonNullElseGet(itemResults, FakeItemResultRepository::new);
     var resultSleeper = Objects.requireNonNullElse(sleeper, ArtworkFixture::yieldUntilInterrupted);
+    var ends = Objects.requireNonNullElseGet(attemptEnds, ArtworkFixture::attemptEndsWithoutEvents);
 
     results.stampStoredResultsWith(artworkClock);
     var requests = new FakeArtworkRequestRepository(results);
@@ -91,6 +95,7 @@ public record ArtworkFixture(
             .build();
     var scheduling = new FakeArtworkScheduling();
     scheduling.runStepsWith(stepsRunner, requests, artworkClock);
+    scheduling.tellAttemptEndsTo(ends);
     return new ArtworkFixture(
         new ArtworkRequestService(requests, scheduling, imageService, artworkClock),
         ArtworkRunWaiter.builder()
@@ -99,6 +104,7 @@ public record ArtworkFixture(
             .sleeper(resultSleeper)
             .clock(artworkClock)
             .properties(ArtworkRunProperties.builder().resultCheckInterval(CHECK_INTERVAL).build())
+            .attemptEnds(ends)
             .build(),
         stepsRunner,
         new ArtworkProgressReporter(requests, results, artworkClock),
@@ -135,6 +141,14 @@ public record ArtworkFixture(
       wait.cancel(true);
       throw new IllegalStateException("Artwork run did not finish: " + run.description(), e);
     }
+  }
+
+  // Tests also record results without attempts, so waits read all pending artwork at every check,
+  // as while NATS is disconnected, unless a test passes its own attempt ends.
+  private static ArtworkAttemptEnds attemptEndsWithoutEvents() {
+    var attemptEnds = new ArtworkAttemptEnds(new SimpleMeterRegistry());
+    attemptEnds.events().receiveWhile(() -> false);
+    return attemptEnds;
   }
 
   private static void yieldUntilInterrupted(Duration ignored) throws InterruptedException {

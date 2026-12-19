@@ -5,6 +5,7 @@ import com.streamarr.server.config.ArtworkScheduler;
 import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.domain.media.ArtworkPriority;
 import com.streamarr.server.repositories.media.ArtworkRequestRepository;
+import com.streamarr.server.services.artwork.ArtworkAttemptEnds;
 import com.streamarr.server.services.artwork.ArtworkStepsRunner;
 import java.time.Clock;
 import java.time.Duration;
@@ -27,6 +28,7 @@ public record ArtworkSchedulerStarter(
     PlatformTransactionManager transactionManager,
     ArtworkStepsRunner stepsRunner,
     ArtworkRequestRepository requests,
+    ArtworkAttemptEnds attemptEnds,
     Environment environment,
     Clock clock) {
 
@@ -40,6 +42,7 @@ public record ArtworkSchedulerStarter(
         .transactionManager(context.getBean(PlatformTransactionManager.class))
         .stepsRunner(context.getBean(ArtworkStepsRunner.class))
         .requests(context.getBean(ArtworkRequestRepository.class))
+        .attemptEnds(context.getBean(ArtworkAttemptEnds.class))
         .environment(context.getEnvironment())
         .clock(Clock.systemUTC())
         .build();
@@ -61,10 +64,19 @@ public record ArtworkSchedulerStarter(
             .taskName(priority.name().toLowerCase() + "-artwork-steps")
             .threads(2)
             .clock(clock)
-            .listeners(List.of(listener))
+            .listeners(listenersOf(priority, listener))
             .build();
     scheduler.start();
     return scheduler;
+  }
+
+  // As in the application, the waits for primary artwork learn when a primary attempt ends.
+  private List<SchedulerListener> listenersOf(
+      ArtworkPriority priority, SchedulerListener listener) {
+    return switch (priority) {
+      case PRIMARY -> List.of(listener, attemptEnds);
+      case BACKGROUND -> List.of(listener);
+    };
   }
 
   public static String tableOf(ArtworkPriority priority) {

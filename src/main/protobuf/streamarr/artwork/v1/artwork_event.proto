@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package streamarr.artwork.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "ArtworkEventProto";
+option java_package = "com.streamarr.artwork.v1";
+
+message ArtworkEvent {
+  string server_instance_id = 1;
+  oneof event {
+    ArtworkAttemptEnded artwork_attempt_ended = 2;
+  }
+}
+
+message ArtworkAttemptEnded {
+  string target_id = 1;
+}
