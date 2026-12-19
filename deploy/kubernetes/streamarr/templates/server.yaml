@@ -1,8 +1,8 @@
 {{- $maxSurge := 1 }}
 {{- $headroom := 8 }}
-{{- $replicas := int64 .Values.server.replicas }}
-{{- $poolSize := int64 .Values.server.connectionPoolSize }}
-{{- $maxConnections := int64 .Values.postgresql.maxConnections }}
+{{- $replicas := include "streamarr.positiveInteger" (dict "key" "server.replicas" "value" .Values.server.replicas) | atoi }}
+{{- $poolSize := include "streamarr.positiveInteger" (dict "key" "server.connectionPoolSize" "value" .Values.server.connectionPoolSize) | atoi }}
+{{- $maxConnections := include "streamarr.positiveInteger" (dict "key" "postgresql.maxConnections" "value" .Values.postgresql.maxConnections) | atoi }}
 {{- $needed := add (mul (add $replicas $maxSurge) $poolSize) $headroom }}
 {{- if gt $needed $maxConnections }}
 {{- fail (printf "%d server pods (server.replicas) and %d surge pod with %d connections each (server.connectionPoolSize), plus %d for superusers and administration, need %d PostgreSQL connections, but postgresql.maxConnections is %d. Lower server.replicas or server.connectionPoolSize, or raise max_connections in PostgreSQL and postgresql.maxConnections to match." $replicas $maxSurge $poolSize $headroom $needed $maxConnections) }}
@@ -16,7 +16,7 @@ metadata:
     app.kubernetes.io/name: streamarr-server
     app.kubernetes.io/component: control-plane
 spec:
-  replicas: {{ .Values.server.replicas }}
+  replicas: {{ $replicas }}
   # A new pod whose Flyway migration fails never becomes ready, so the old pods keep serving.
   strategy:
     type: RollingUpdate

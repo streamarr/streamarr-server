@@ -363,6 +363,18 @@ class ServerTests(unittest.TestCase):
 
 
 class ConnectionBudgetTests(unittest.TestCase):
+    def test_chart_names_each_count_that_is_not_a_positive_integer(self):
+        # Helm or Kubernetes reads a number from several of these, and not always the same one.
+        malformed = (("--set", "0"), ("--set", "-1"), ("--set", "null"), ("--set", "nope"), ("--set", "3e0"),
+                     ("--set", "08"), ("--set-string", " 3 "), ("--set-json", "3.5"), ("--set", "9223372036854775807"))
+        for key in ("server.replicas", "server.connectionPoolSize", "postgresql.maxConnections"):
+            for flag, value in malformed:
+                with self.subTest(key=key, value=value):
+                    result = template(flag, f"{key}={value}")
+
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f"{key} must be a positive integer", result.stderr)
+
     def test_server_pool_size_from_values_reaches_the_variable_that_the_server_reads(self):
         variable, server_default = pool_size_variable()
         for settings, size in (((), server_default), (("--set", "server.connectionPoolSize=20"), "20")):
