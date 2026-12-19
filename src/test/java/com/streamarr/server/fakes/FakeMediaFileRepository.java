@@ -18,9 +18,31 @@ public class FakeMediaFileRepository extends FakeJpaRepository<MediaFile>
     implements MediaFileRepository {
 
   private RuntimeException nextMatchingFailureWriteFailure;
+  private RuntimeException nextFindAllByIdFailure;
+  private int findAllByIdReads;
 
   public void failNextMatchingFailureWriteWith(RuntimeException failure) {
     this.nextMatchingFailureWriteFailure = failure;
+  }
+
+  public void failNextFindAllByIdWith(RuntimeException failure) {
+    this.nextFindAllByIdFailure = failure;
+  }
+
+  public int findAllByIdReads() {
+    return findAllByIdReads;
+  }
+
+  @Override
+  public List<MediaFile> findAllById(Iterable<UUID> ids) {
+    findAllByIdReads++;
+    if (nextFindAllByIdFailure != null) {
+      var readFailure = nextFindAllByIdFailure;
+      nextFindAllByIdFailure = null;
+      throw readFailure;
+    }
+
+    return super.findAllById(ids);
   }
 
   @Override

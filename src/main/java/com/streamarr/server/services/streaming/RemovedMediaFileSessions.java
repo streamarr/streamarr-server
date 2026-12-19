@@ -37,8 +37,8 @@ public class RemovedMediaFileSessions {
   }
 
   /**
-   * Ends this server instance's sessions whose media files no longer exist, after another server
-   * instance removed a library or after a reconnect to NATS that may have missed such a removal.
+   * Ends this server instance's sessions whose media files no longer exist. It reads nothing when
+   * this instance holds no session. A failed read ends no session; the next call reads again.
    */
   public void endWhereMediaFilesNoLongerExist() {
     // Returns normally, so a failure never skips the NATS reconnect actions that run after it.
@@ -57,6 +57,10 @@ public class RemovedMediaFileSessions {
     streamingService.getAllSessions().stream()
         .map(StreamSession::getMediaFileId)
         .forEach(playing::add);
+    if (playing.isEmpty()) {
+      return playing;
+    }
+
     mediaFileRepository.findAllById(playing).stream()
         .map(MediaFile::getId)
         .forEach(playing::remove);

@@ -75,6 +75,17 @@ class RemovedMediaFileSessionsTest {
   }
 
   @Test
+  @DisplayName("Should read no media files when this server instance holds no sessions")
+  void shouldReadNoMediaFilesWhenThisServerInstanceHoldsNoSessions() {
+    var streams = new FakeStreamingService();
+
+    new RemovedMediaFileSessions(streams, playbackServiceBuilder(streams).build(), storedMediaFiles)
+        .endWhereMediaFilesNoLongerExist();
+
+    assertThat(storedMediaFiles.findAllByIdReads()).isZero();
+  }
+
+  @Test
   @DisplayName(
       "Should keep sessions and return normally when PostgreSQL cannot tell which media files"
           + " exist")
