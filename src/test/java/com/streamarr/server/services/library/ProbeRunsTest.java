@@ -21,6 +21,7 @@ import com.streamarr.server.fakes.FakeProbeTaskRequests;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
+import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.ProbeAttemptEnds;
@@ -102,6 +103,28 @@ class ProbeRunsTest {
     var run = probeRuns.open();
     run.request(mediaFile("movie.mkv").getId());
     sleeper.onSleep(_ -> succeedAndEnd(onlyRequest()));
+
+    var summary = probeRuns.awaitResults(run, RUN_DESCRIPTION, neverReached());
+
+    assertThat(summary.count(RequestedProbeResult.READY)).isOne();
+    assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
+    assertThat(reads("event")).isOne();
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop waiting at the next check when the probe's outcome commits before its attempt"
+          + " ends")
+  void shouldStopWaitingAtTheNextCheckWhenTheProbesOutcomeCommitsBeforeItsAttemptEnds()
+      throws Exception {
+    var run = probeRuns.open();
+    var mediaFile = mediaFile("movie.mkv");
+    run.request(mediaFile.getId());
+    sleeper.onSleep(_ -> {
+      requests.succeed(onlyRequest());
+      attemptEnds.onProbeOutcomeStored(
+          new ProbeOutcomeStoredEvent(mediaFile.getId(), mediaFile.getFilepathUri()));
+    });
 
     var summary = probeRuns.awaitResults(run, RUN_DESCRIPTION, neverReached());
 

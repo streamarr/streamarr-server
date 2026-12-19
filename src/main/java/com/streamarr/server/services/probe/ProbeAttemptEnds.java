@@ -1,6 +1,7 @@
 package com.streamarr.server.services.probe;
 
 import com.streamarr.server.services.concurrency.ResultEvents;
+import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -13,11 +14,12 @@ import lombok.NonNull;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Wakes the playback requests that wait for a media file's probe, and the scans that wait for
- * probes, when an attempt at a probe ends, on this server instance or, through NATS, on another.
- * Each wait then reads the stored result.
+ * Wakes the playback requests and scans that wait for a media file's probe when an attempt at the
+ * probe ends, here or, through NATS, on another server instance. Each wait then reads the result.
  */
 @Component
 public class ProbeAttemptEnds {
@@ -56,6 +58,12 @@ public class ProbeAttemptEnds {
     }
 
     scanEvents.signal(mediaFileId);
+  }
+
+  /** Wakes the scans on this server instance once a probe's stored outcome commits. */
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  public void onProbeOutcomeStored(ProbeOutcomeStoredEvent event) {
+    scanEvents.signal(event.mediaFileId());
   }
 
   @EventListener(ContextClosedEvent.class)
