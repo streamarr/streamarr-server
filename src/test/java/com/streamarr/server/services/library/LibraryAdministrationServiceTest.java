@@ -348,6 +348,21 @@ class LibraryAdministrationServiceTest {
 
   @Test
   @DisplayName(
+      "Should return no progress when the operation ends while the server counts its probes")
+  void shouldReturnNoProgressWhenTheOperationEndsWhileTheServerCountsItsProbes() {
+    var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    libraryAdministrationService.startLibraryScan(identity, libraryId);
+    libraryAdministrationService.stopLibraryScan(identity, libraryId);
+    var scan =
+        libraryAdministrationService.currentLibraryOperation(identity, libraryId).orElseThrow();
+    whileCountingProbes = () -> endStoppedScan(scan);
+    probeCountsByLibrary.put(libraryId, LibraryProbeCounts.builder().saved(1).build());
+
+    assertThat(libraryAdministrationService.libraryOperationProgress(identity, scan)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
       "Should return no progress when the operation ends and another starts while the server"
           + " counts its probes")
   void shouldReturnNoProgressWhenTheOperationEndsAndAnotherStartsWhileTheServerCountsItsProbes() {
@@ -358,12 +373,7 @@ class LibraryAdministrationServiceTest {
         libraryAdministrationService.currentLibraryOperation(identity, libraryId).orElseThrow();
     whileCountingProbes =
         () -> {
-          libraryOperations.tryEndLibraryOperation(
-              LibraryOperationEnd.builder()
-                  .libraryOperationId(scan.id())
-                  .conclusion(LibraryOperationConclusion.STOPPED)
-                  .endedAt(scan.createdOn().plusSeconds(1))
-                  .build());
+          endStoppedScan(scan);
           libraryAdministrationService.startLibraryScan(identity, libraryId);
         };
     probeCountsByLibrary.put(libraryId, LibraryProbeCounts.builder().saved(1).build());
@@ -402,6 +412,15 @@ class LibraryAdministrationServiceTest {
             .refreshMode(ImageRefreshMode.PRESERVE)
             .requestedAt(Instant.parse("2026-12-01T10:00:00Z"))
             .libraryOperationId(Optional.of(libraryOperationId))
+            .build());
+  }
+
+  private void endStoppedScan(LibraryOperation scan) {
+    libraryOperations.tryEndLibraryOperation(
+        LibraryOperationEnd.builder()
+            .libraryOperationId(scan.id())
+            .conclusion(LibraryOperationConclusion.STOPPED)
+            .endedAt(scan.createdOn().plusSeconds(1))
             .build());
   }
 
