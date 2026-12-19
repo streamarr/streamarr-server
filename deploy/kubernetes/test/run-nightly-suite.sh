@@ -128,13 +128,14 @@ server_pod_at() {
 
 # Prints one line per FFmpeg process on the workers: the worker pod and the job attempt it runs.
 job_attempts() {
-  local pod
-  for pod in $(kubectl -n streamarr get pods -l app.kubernetes.io/name=streamarr-transcode-worker -o name); do
+  local pods pod
+  pods=$(kubectl -n streamarr get pods -l app.kubernetes.io/name=streamarr-transcode-worker -o name) || return
+  for pod in $pods; do
     kubectl -n streamarr exec "$pod" -c worker -- sh -c 'for process in /proc/[0-9]*; do
         case "$(tr "\0" " " < "$process/cmdline" 2> /dev/null)" in ffmpeg*)
           tr "\0" "\n" < "$process/environ" | sed -n "s/^STREAMARR_JOB_ATTEMPT_ID=//p" ;;
         esac
-      done' | sed "s|^|${pod#pod/} |"
+      done' | sed "s|^|${pod#pod/} |" || return
   done
 }
 
@@ -154,7 +155,7 @@ wait_for_one_encode_per_viewer() {
 
 one_encode_per_viewer() {
   local processes
-  processes=$(job_attempts | tee "$runtime/job-attempts.txt" | wc -l)
+  processes=$(job_attempts | tee "$runtime/job-attempts.txt" | wc -l) || return
   nightly one-worker-each --gateway "$gateway" --state "$client/state.json" --folder "$client/viewers" "$@" \
     > "$runtime/active-streams.txt" 2>&1 && ((processes == $#))
 }
@@ -316,7 +317,7 @@ scenario_server_instance_fails() {
 
 # Starts a viewer on each of the 3 server instances. With 2 workers, one worker encodes for two of them.
 place_viewers_for_failure() {
-  local count=0 key before address
+  local count=0 key before after address
   mkdir -p "$runtime/failure"
   : > "$runtime/failure/placements"
   nightly probe-routes --gateway "$gateway" --count 30 > "$client/keys"
@@ -327,8 +328,8 @@ place_viewers_for_failure() {
     before=$(job_attempts)
     start_viewer "failure-$count" --ps "$key"
     address=$(holder "failure-$count")
-    echo "failure-$count $address $(job_attempts | grep -vxF -- "$before" || true)" \
-      | tee -a "$runtime/failure/placements"
+    after=$(job_attempts)
+    echo "failure-$count $address $(grep -vxF -- "$before" <<< "$after" || true)" | tee -a "$runtime/failure/placements"
   done 3< "$client/failure-keys"
   nightly choose-failure --placements "$runtime/failure/placements" --folder "$runtime/failure"
   if [[ ! -f "$runtime/failure/holder" ]]; then
