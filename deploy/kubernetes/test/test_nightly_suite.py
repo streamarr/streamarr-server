@@ -180,6 +180,23 @@ class EncodeTests(unittest.TestCase):
         self.assertEqual(problems, {"rolling-1": ["worker-a", "worker-b"], "rolling-2": [], "rolling-3": []})
 
 
+class ControlTests(unittest.TestCase):
+    def test_reads_the_current_stream_session_of_a_ready_format_attempt(self):
+        sessions = [{"currentFormatAttempt": {"streamSession": {"id": "stream-1"}}}, {}, {"currentFormatAttempt": {}}]
+
+        current = [nightly_suite.current_stream_session(session) for session in sessions]
+
+        self.assertEqual(current, ["stream-1", None, None])
+
+    def test_the_active_stream_shows_the_timeline_only_at_the_reported_position_and_state(self):
+        stream = {"positionSeconds": 60, "state": "PAUSED"}
+        readings = [(stream, 60, "PAUSED"), (stream, 66, "PAUSED"), (stream, 60, "PLAYING"), (None, 60, "PAUSED")]
+
+        shown = [nightly_suite.shows_timeline(*reading) for reading in readings]
+
+        self.assertEqual(shown, [True, False, False, False])
+
+
 class FailurePlacementTests(unittest.TestCase):
     def test_chooses_nothing_until_one_worker_encodes_for_two_server_instances(self):
         placements = [["a", "10.0.0.2", "worker-1", "attempt-a"], ["b", "10.0.0.2", "worker-1", "attempt-b"],

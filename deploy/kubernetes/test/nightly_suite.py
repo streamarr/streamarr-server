@@ -290,16 +290,24 @@ class Viewer:
             self.follow_audio_switches(gateway, token, subscription, position)
         switched = graphql(gateway, token, """mutation { switchPlaybackSubtitleTrack(input: {
             playbackSessionId: "%s", streamSessionId: "%s", subtitleTrackPosition: %d, positionSeconds: %d}) {
-            playbackSession { id } userErrors { __typename ... on MutationError { message } } } }"""
+            playbackSession { currentFormatAttempt { ... on ReadyPlaybackFormatAttempt { streamSession { id } } } }
+            userErrors { __typename ... on MutationError { message } } } }"""
                            % (ps, stream_session, details["subtitles"][0], position), ps=ps)
-        expect_switched("switchPlaybackSubtitleTrack", switched["switchPlaybackSubtitleTrack"], lambda _: True)
+        # The stream session already serves the text track, so the switch keeps it.
+        expect_switched("switchPlaybackSubtitleTrack", switched["switchPlaybackSubtitleTrack"],
+                        lambda session: current_stream_session(session) == stream_session)
         for state in ("PLAYING", "PAUSED"):
             reported = graphql(gateway, token, 'mutation { reportStreamSessionTimeline(sessionId: "%s", '
                                                'positionSeconds: %d, state: %s) }' % (stream_session, position, state),
                                ps=ps)
             if reported["reportStreamSessionTimeline"] is not True:
                 raise Failure(f"reportStreamSessionTimeline answered {reported}")
+        wait_for(f"activeStreams to show the playback session paused at {position} s",
+                 lambda: True if shows_timeline(active_stream(gateway, token, ps), position, "PAUSED") else None, 30)
         self.stop(gateway, token)
+        remaining = graphql(gateway, token, '{ playbackSession(id: "%s") { id } }' % ps, ps=ps)["playbackSession"]
+        if remaining is not None:
+            raise Failure(f"playbackSession still returns the session after destroyPlaybackSession: {remaining}")
 
     def follow_audio_switches(self, gateway, token, subscription, position):
         """Switch between the audio renditions until the subscription delivers the latest switch.
@@ -323,6 +331,17 @@ class Viewer:
             if time.monotonic() > deadline:
                 raise Failure("The playback subscription on another server instance delivered no audio switch "
                               "within 60 s. That delivery needs the playback subject of #1258.")
+
+
+def current_stream_session(playback_session):
+    """Return the ID of the stream session that the playback session's ready format attempt plays, or None."""
+    attempt = playback_session.get("currentFormatAttempt") or {}
+    return (attempt.get("streamSession") or {}).get("id")
+
+
+def shows_timeline(stream, position, state):
+    """Tell whether the active stream shows the reported position and state."""
+    return stream is not None and stream["positionSeconds"] == position and stream["state"] == state
 
 
 def expect_switched(mutation, payload, check):
