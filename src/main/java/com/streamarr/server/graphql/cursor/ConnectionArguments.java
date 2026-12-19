@@ -1,6 +1,7 @@
 package com.streamarr.server.graphql.cursor;
 
 import com.streamarr.server.domain.pagination.PaginationDirection;
+import com.streamarr.server.exceptions.InvalidPaginationArgumentException;
 import com.streamarr.server.services.pagination.PaginationOptions;
 import com.streamarr.server.services.pagination.PaginationService;
 import graphql.schema.DataFetchingEnvironment;
@@ -21,6 +22,11 @@ public final class ConnectionArguments {
     var after = cursorArgument(dfe, "after");
     Integer last = dfe.getArgument("last");
     var before = cursorArgument(dfe, "before");
+    if (onlyTheOtherSize(after, first, last) || onlyTheOtherSize(before, last, first)) {
+      throw new InvalidPaginationArgumentException(
+          "Page after a cursor with first and before a cursor with last.");
+    }
+
     if (first == null && last == null && before != null) {
       return paginationService.getPaginationOptions(0, after, defaultPageSize, before);
     }
@@ -41,6 +47,11 @@ public final class ConnectionArguments {
     }
 
     return options;
+  }
+
+  // The pager reads one way from a cursor, so it cannot take the far end of the rows beyond it.
+  private static boolean onlyTheOtherSize(String cursor, Integer cursorsSize, Integer otherSize) {
+    return cursor != null && cursorsSize == null && otherSize != null;
   }
 
   // The pagination service treats a blank cursor as none, which would restart the list.

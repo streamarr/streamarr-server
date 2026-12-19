@@ -1393,6 +1393,46 @@ class LibraryResolverTest {
               error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_INPUT"));
     }
 
+    @ParameterizedTest(name = "Should report INVALID_INPUT when items takes ({0}: $cursor, {1})")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            after  | last: 1
+            after  | first: null, last: 1
+            before | first: 1
+            before | first: 1, last: null
+            """)
+    @DisplayName("Should report INVALID_INPUT when an items cursor comes with only the other size")
+    void shouldReportInvalidInputWhenAnItemsCursorComesWithOnlyTheOtherSize(
+        String cursorArgument, String sizes) {
+      var libraryId = UUID.randomUUID();
+      stubMovieLibraryHolding(libraryId, List.of("Alien", "Brazil"));
+      List<String> cursors =
+          dgsQueryExecutor.executeAndExtractJsonPath(
+              "query($id: ID!) { library(id: $id) { items { edges { cursor } } } }",
+              "data.library.items.edges[*].cursor",
+              Map.of("id", libraryId.toString()));
+      var cursor = cursorArgument.equals("after") ? cursors.getFirst() : cursors.getLast();
+
+      var result =
+          dgsQueryExecutor.execute(
+              """
+              query($id: ID!, $cursor: String) {
+                library(id: $id) {
+                  items(%s: $cursor, %s) { edges { node { ... on Movie { title } } } }
+                }
+              }
+              """
+                  .formatted(cursorArgument, sizes),
+              Map.of("id", libraryId.toString(), "cursor", cursor));
+
+      assertThat(result.getErrors())
+          .singleElement()
+          .satisfies(
+              error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_INPUT"));
+    }
+
     @ParameterizedTest(name = "Should reject an items cursor when {0} is \"{1}\"")
     @CsvSource({
       "after, not-a-cursor",
