@@ -129,8 +129,9 @@ class SchedulerChecksTest {
   }
 
   @Test
-  @DisplayName("Should check the scheduler only after the transaction that stores its work commits")
-  void shouldCheckTheSchedulerOnlyAfterTheTransactionThatStoresItsWorkCommits() {
+  @DisplayName(
+      "Should check the scheduler only after the commit when a transaction stores its work")
+  void shouldCheckTheSchedulerOnlyAfterTheCommitWhenATransactionStoresItsWork() {
     var triggersInsideTransaction = new AtomicInteger(-1);
 
     new TransactionTemplate(new FakeTransactionManager())

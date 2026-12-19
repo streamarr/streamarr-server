@@ -104,9 +104,9 @@ class SchedulerChecksIT {
 
   @Test
   @DisplayName(
-      "Should wake the other server instances after the transaction that stores work due now"
-          + " commits")
-  void shouldWakeTheOtherServerInstancesAfterTheTransactionThatStoresWorkDueNowCommits()
+      "Should wake the other server instances after the commit when a transaction stores work due"
+          + " now")
+  void shouldWakeTheOtherServerInstancesAfterTheCommitWhenATransactionStoresWorkDueNow()
       throws Exception {
     var listener = checks.listener(ServerScheduler.PROBE);
 
