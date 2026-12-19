@@ -12,12 +12,16 @@ import static com.streamarr.server.support.StoppedInstanceExecution.MORE_THAN_FO
 import static com.streamarr.server.support.StoppedInstanceExecution.completingWhenStoppedInstancesAreChecked;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.github.kagkarlsson.scheduler.CurrentlyExecuting;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
+import com.jayway.jsonpath.JsonPath;
 import com.streamarr.server.config.ArtworkPrioritySchedulers;
 import com.streamarr.server.config.LibraryOperationScheduler;
 import com.streamarr.server.domain.ExternalAgentStrategy;
@@ -81,6 +85,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 
 @Tag("IntegrationTest")
@@ -107,6 +112,7 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
   @Autowired private ArtworkPrioritySchedulers artworkPrioritySchedulers;
   @Autowired private LibraryCountsService libraryCounts;
   @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private MockMvc mockMvc;
 
   @TempDir Path tempDir;
 
@@ -331,18 +337,21 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
                 libraryOperationService.startLibraryScan(
                     authTestSupport.identityOf(admin), library.getId()));
     heldResponses.awaitHeldResponses(1, BOUND);
+    var currentWhileHeld = currentOperationOf(library);
     beforeRestart.stop();
     var requested =
         libraryOperations.findLibraryOperation(storedLibraryOperationId()).orElseThrow();
 
     heldResponses.release();
     var readWhenRunAgain = new CompletableFuture<Optional<LibraryOperation>>();
+    var runAgain = new CompletableFuture<Void>();
     var completed = new CompletableFuture<ExecutionComplete>();
     startScheduler(
         new AbstractSchedulerListener() {
           @Override
           public void onExecutionStart(CurrentlyExecuting execution) {
             readWhenRunAgain.complete(libraryOperations.findLibraryOperation(requested.id()));
+            runAgain.orTimeout(BOUND.toSeconds(), TimeUnit.SECONDS).join();
           }
 
           @Override
@@ -350,11 +359,26 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
             completed.complete(complete);
           }
         });
+    readWhenRunAgain.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+    Map<String, Object> currentWhenRunAgain;
+    try {
+      currentWhenRunAgain = currentOperationOf(library);
+    } finally {
+      runAgain.complete(null);
+    }
     completed.get(BOUND.toSeconds(), TimeUnit.SECONDS);
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(requested.createdBy()).isEqualTo(admin.account().getId());
     assertThat(readWhenRunAgain.get(BOUND.toSeconds(), TimeUnit.SECONDS)).contains(requested);
+    var stored =
+        Map.of(
+            "id", requested.id().toString(),
+            "kind", "SCAN",
+            "requestedBy", admin.account().getId().toString(),
+            "startedOn", requested.createdOn().toString());
+    assertThat(currentWhileHeld).isEqualTo(stored);
+    assertThat(currentWhenRunAgain).isEqualTo(stored);
     assertThat(libraryStatus(library)).isEqualTo(LibraryStatus.HEALTHY);
     assertThat(storedLibraryOperations()).isZero();
   }
@@ -632,6 +656,25 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
         JOIN library_operation ON library_operation.id = artwork_request.library_operation_id
         """,
         Integer.class);
+  }
+
+  private Map<String, Object> currentOperationOf(Library library) throws Exception {
+    var response =
+        mockMvc
+            .perform(
+                post("/graphql")
+                    .contentType("application/json")
+                    .content(
+                        ("{\"query\": \"query { library(id: \\\"%s\\\") { administration {"
+                                + " currentOperation { id kind requestedBy startedOn } } } }\"}")
+                            .formatted(library.getId()))
+                    .with(AuthTestSupport.bearer(authTestSupport.profileBearer(admin))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.errors").doesNotExist())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    return JsonPath.read(response, "$.data.library.administration.currentOperation");
   }
 
   private UUID storedLibraryOperationId() {
