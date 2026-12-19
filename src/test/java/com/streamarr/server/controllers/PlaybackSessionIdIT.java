@@ -39,6 +39,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -319,14 +320,35 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     assertThat(playbackSnapshotOf(streamSessionId)).isEqualTo(before);
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("differingPs")
+  @DisplayName(
+      "Should refuse a timeline report with PS_MISMATCH and record nothing when it names its stream"
+          + " session in uppercase and ps does not name the playback session of that stream session")
+  void shouldRefuseATimelineReportWithPsMismatchWhenItNamesItsStreamSessionInUppercaseAndPsDiffers(
+      UnaryOperator<Optional<String>> differing) {
+    var chosen = aPlaybackSessionIdWithLetters();
+    var streamSessionId = UUID.fromString(streamSessionIdOf(create(graphQlWithPs(chosen), chosen)));
+    var uppercase = streamSessionId.toString().toUpperCase(Locale.ROOT);
+    assertThat(uppercase).isNotEqualTo(streamSessionId.toString());
+    var before = playbackSnapshotOf(streamSessionId);
+
+    var reported = report(graphQlWith(differing.apply(Optional.of(chosen))), uppercase);
+
+    assertThat(firstErrorCode(reported)).as("%s", reported).isEqualTo("PS_MISMATCH");
+    assertThat(playbackSnapshotOf(streamSessionId)).isEqualTo(before);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("streamSessionIdSpellings")
   @DisplayName(
       "Should record a timeline report when ps names the playback session of its stream session")
-  void shouldRecordATimelineReportWhenPsNamesThePlaybackSessionOfItsStreamSession() {
+  void shouldRecordATimelineReportWhenPsNamesThePlaybackSessionOfItsStreamSession(
+      UnaryOperator<String> spelling) {
     var chosen = UUID.randomUUID().toString();
     var streamSessionId = UUID.fromString(streamSessionIdOf(create(graphQlWithPs(chosen), chosen)));
 
-    var reported = report(graphQlWithPs(chosen), streamSessionId.toString());
+    var reported = report(graphQlWithPs(chosen), spelling.apply(streamSessionId.toString()));
 
     assertThat(reported.at("/data/reportStreamSessionTimeline").asBoolean())
         .as("%s", reported)
@@ -495,6 +517,12 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
         named("another playback session", _ -> Optional.of(UUID.randomUUID().toString())),
         named("the same ID in uppercase", ps -> ps.map(String::toUpperCase)),
         named("no ps", _ -> Optional.empty()));
+  }
+
+  static Stream<Named<UnaryOperator<String>>> streamSessionIdSpellings() {
+    return Stream.of(
+        named("as the server wrote it", UnaryOperator.identity()),
+        named("in uppercase", id -> id.toUpperCase(Locale.ROOT)));
   }
 
   // Every URI in the multivariant playlist, and in each playlist that it names.

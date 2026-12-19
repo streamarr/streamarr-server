@@ -1,5 +1,6 @@
 package com.streamarr.server.graphql.transport;
 
+import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.graphql.Ids;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
@@ -105,10 +106,19 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
   // A stream session that this server instance lacks, or that another Profile owns, keeps the
   // missing-session answer of the timeline report.
   private Optional<String> playbackSessionOfStreamSession(String streamSessionId) {
-    return Ids.canonicalUuid(streamSessionId)
+    return uuidOf(streamSessionId)
         .flatMap(id ->
             sessionProgressService.playbackSessionOf(authorizationService.currentIdentity(), id))
         .map(UUID::toString);
+  }
+
+  // Parses as execution does, so only an ID that execution refuses as malformed goes unchecked.
+  private static Optional<UUID> uuidOf(String id) {
+    try {
+      return Optional.of(Ids.parseUuid(id));
+    } catch (InvalidIdException _) {
+      return Optional.empty();
+    }
   }
 
   // The schema declares each of these arguments ID!, which graphql-java coerces to a String.
