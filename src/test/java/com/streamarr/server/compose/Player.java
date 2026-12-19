@@ -51,11 +51,16 @@ final class Player {
     return new Player(client, initialization, segments);
   }
 
-  // URISyntaxException repeats the whole URL, playback token included, so the failure names only
-  // the resource.
+  // A URL that does not parse or names no host fails with the whole URL, playback token included,
+  // so the failure names only the resource.
   private static URI resolve(URI base, String reference, String resource) {
     try {
-      return base.resolve(new URI(reference));
+      var resolved = base.resolve(new URI(reference));
+      if (resolved.getHost() == null) {
+        return fail("The URL of the %s names no host", resource);
+      }
+
+      return resolved;
     } catch (URISyntaxException _) {
       return fail("The URL of the %s does not parse", resource);
     }

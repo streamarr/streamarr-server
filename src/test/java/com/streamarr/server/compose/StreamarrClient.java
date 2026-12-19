@@ -262,8 +262,7 @@ final class StreamarrClient implements AutoCloseable {
   byte[] content(URI uri) {
     try {
       var response = send(HttpRequest.newBuilder(uri));
-      var file = uri.getPath().substring(uri.getPath().lastIndexOf('/') + 1);
-      assertThat(response.statusCode()).as("HTTP status of %s", file).isEqualTo(200);
+      assertThat(response.statusCode()).as("HTTP status of the stream request").isEqualTo(200);
       return response.body();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
