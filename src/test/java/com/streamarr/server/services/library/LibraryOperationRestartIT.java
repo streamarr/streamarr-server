@@ -403,7 +403,7 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
                 .filepathUri("file:///library/" + UUID.randomUUID())
                 .build());
 
-    // No scheduler runs in this test, so the refresh stays open.
+    // The library-operation scheduler stays stopped, so the refresh stays open.
     var outcome =
         libraryOperationService.startLibraryRefresh(
             authTestSupport.identityOf(admin), refreshed.getId(), ImageRefreshMode.PRESERVE);
