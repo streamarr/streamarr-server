@@ -52,6 +52,7 @@ import com.streamarr.server.fakes.FakeSeriesRepository;
 import com.streamarr.server.fakes.FakeSkippedFileRepository;
 import com.streamarr.server.fakes.FakeTmdbHttpService;
 import com.streamarr.server.fakes.FakeTransactionManager;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.RecordingMetadataProvider;
 import com.streamarr.server.fakes.RecordingSeriesMetadataProvider;
 import com.streamarr.server.fakes.SecurityExceptionFileSystem;
@@ -81,11 +82,18 @@ import com.streamarr.server.services.metadata.MetadataProvider;
 import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
 import com.streamarr.server.services.metadata.RemoteSearchResult;
+import com.streamarr.server.services.metadata.TmdbSearchDelegate;
 import com.streamarr.server.services.metadata.movie.MovieMetadataProviderResolver;
 import com.streamarr.server.services.metadata.movie.TMDBMovieProvider;
 import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProvider;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProviderResolver;
+import com.streamarr.server.services.metadata.series.TMDBSeriesProvider;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResult;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResults;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvSeason;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvSeasonSummary;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvSeries;
 import com.streamarr.server.services.mutation.ConstraintViolationTranslator;
 import com.streamarr.server.services.mutation.MutationTransactions;
 import com.streamarr.server.services.mutation.Outcome;
@@ -112,6 +120,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.spi.FileSystemProvider;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -712,6 +721,49 @@ class LibraryManagementServiceTest {
               .extracting(MediaFile::getId)
               .containsExactlyInAnyOrderElementsOf(files.stream().map(MediaFile::getId).toList());
         });
+  }
+
+  @Test
+  @DisplayName("Should match a later episode when TMDB failed its season a minute earlier")
+  void shouldMatchALaterEpisodeWhenTmdbFailedItsSeasonAMinuteEarlier() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var folder = Files.createDirectories(fileSystem.getPath("/library/Harbor Relay/Season 01"));
+    var first = Files.createFile(folder.resolve("Harbor.Relay.S01E01.mkv"));
+    var later = Files.createFile(folder.resolve("Harbor.Relay.S01E02.mkv"));
+    var tmdb = new FakeTmdbHttpService();
+    listHarborRelaySeasonsOnTmdb(tmdb, 1);
+    tmdb.setTvSeasonDetailsFailure("2001", 1, new IOException("Connection reset"));
+    var clock = new MutableClock();
+    var service = serviceMatchingSeriesOn(tmdb, clock);
+    service.processDiscoveredFile(library.getId(), first);
+    tmdb.clearTvSeasonDetailsFailure("2001", 1);
+
+    clock.advance(Duration.ofMinutes(1));
+    service.processDiscoveredFile(library.getId(), later);
+
+    assertMatchedEpisode(later, "Harbor Relay");
+  }
+
+  @Test
+  @DisplayName(
+      "Should match an episode of a newly aired season when the season list is an hour old")
+  void shouldMatchAnEpisodeOfANewlyAiredSeasonWhenTheSeasonListIsAnHourOld() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var seasonOne = Files.createDirectories(fileSystem.getPath("/library/Harbor Relay/Season 01"));
+    var seasonTwo = Files.createDirectories(fileSystem.getPath("/library/Harbor Relay/Season 02"));
+    var aired = Files.createFile(seasonOne.resolve("Harbor.Relay.S01E01.mkv"));
+    var newlyAired = Files.createFile(seasonTwo.resolve("Harbor.Relay.S02E01.mkv"));
+    var tmdb = new FakeTmdbHttpService();
+    listHarborRelaySeasonsOnTmdb(tmdb, 1);
+    var clock = new MutableClock();
+    var service = serviceMatchingSeriesOn(tmdb, clock);
+    service.processDiscoveredFile(library.getId(), aired);
+    listHarborRelaySeasonsOnTmdb(tmdb, 1, 2);
+
+    clock.advance(Duration.ofHours(1));
+    service.processDiscoveredFile(library.getId(), newlyAired);
+
+    assertMatchedEpisode(newlyAired, "Harbor Relay");
   }
 
   @Test
@@ -1814,6 +1866,42 @@ class LibraryManagementServiceTest {
                 .build());
     provider.willReturnSeasonDetailsFor(searchResult.externalId(), season);
     return provider;
+  }
+
+  private LibraryManagementService serviceMatchingSeriesOn(
+      FakeTmdbHttpService tmdb, MutableClock clock) {
+    var provider = new TMDBSeriesProvider(tmdb, new TmdbSearchDelegate(tmdb), clock);
+    return libraryManagementServiceWith(movieFileProcessor, seriesFileProcessorWith(provider));
+  }
+
+  private static void listHarborRelaySeasonsOnTmdb(FakeTmdbHttpService tmdb, int... seasonNumbers) {
+    tmdb.setTvSearchResponse(
+        null,
+        TmdbTvSearchResults.builder()
+            .results(
+                List.of(
+                    TmdbTvSearchResult.builder()
+                        .id(2001)
+                        .name("Harbor Relay")
+                        .popularity(1.0)
+                        .build()))
+            .build());
+    tmdb.setTvSeriesMetadata(
+        "2001",
+        TmdbTvSeries.builder()
+            .id(2001)
+            .name("Harbor Relay")
+            .seasons(
+                Arrays.stream(seasonNumbers)
+                    .mapToObj(number -> TmdbTvSeasonSummary.builder().seasonNumber(number).build())
+                    .toList())
+            .build());
+    for (var number : seasonNumbers) {
+      tmdb.setTvSeasonDetails(
+          "2001",
+          number,
+          TmdbTvSeason.builder().name("Season " + number).seasonNumber(number).build());
+    }
   }
 
   private static SeasonDetails.SeasonDetailsBuilder seasonDetailsBuilder() {

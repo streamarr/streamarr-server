@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.fakes.FakeTmdbHttpService;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.events.library.RefreshEndedEvent;
 import com.streamarr.server.services.events.library.ScanEndedEvent;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
@@ -19,6 +20,8 @@ import com.streamarr.server.services.metadata.tmdb.TmdbTvSeasonSummary;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeries;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
 import java.io.IOException;
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -32,13 +35,15 @@ import org.junit.jupiter.api.Test;
 class TMDBSeriesProviderTest {
 
   private FakeTmdbHttpService fakeTmdbHttpService;
+  private MutableClock clock;
   private TMDBSeriesProvider provider;
 
   @BeforeEach
   void setUp() {
     fakeTmdbHttpService = new FakeTmdbHttpService();
+    clock = new MutableClock();
     var searchDelegate = new TmdbSearchDelegate(fakeTmdbHttpService);
-    provider = new TMDBSeriesProvider(fakeTmdbHttpService, searchDelegate);
+    provider = new TMDBSeriesProvider(fakeTmdbHttpService, searchDelegate, clock);
   }
 
   @Test
@@ -335,5 +340,89 @@ class TMDBSeriesProviderTest {
     assertThat(afterClearResult)
         .as("After cache clear, should fetch fresh data from TMDB")
         .isInstanceOf(MetadataFetchOutcome.Found.class);
+  }
+
+  @Test
+  @DisplayName("Should fetch season details again when the cached failure is a minute old")
+  void shouldFetchSeasonDetailsAgainWhenTheCachedFailureIsAMinuteOld() {
+    var libraryId = UUID.randomUUID();
+    failSeasonFiveOnceWithoutAScanEnding(libraryId);
+
+    clock.advance(Duration.ofMinutes(1));
+    var result = provider.getSeasonDetails(libraryId, "1396", 5);
+
+    assertThat(found(result).name()).isEqualTo("Season 5");
+  }
+
+  @Test
+  @DisplayName(
+      "Should repeat the cached failure without calling TMDB when the failure is under a minute"
+          + " old")
+  void shouldRepeatTheCachedFailureWithoutCallingTmdbWhenTheFailureIsUnderAMinuteOld() {
+    var libraryId = UUID.randomUUID();
+    failSeasonFiveOnceWithoutAScanEnding(libraryId);
+
+    clock.advance(Duration.ofSeconds(59));
+    var result = provider.getSeasonDetails(libraryId, "1396", 5);
+
+    assertThat(result)
+        .as("TMDB answers again, so only the cached failure can fail this lookup")
+        .isInstanceOfSatisfying(
+            MetadataFetchOutcome.Failed.class,
+            failure -> assertThat(failure.reason()).isEqualTo(ItemFailureReason.TEMPORARY));
+  }
+
+  @Test
+  @DisplayName("Should find a newly aired season when the cached season list is an hour old")
+  void shouldFindANewlyAiredSeasonWhenTheCachedSeasonListIsAnHourOld() {
+    var libraryId = UUID.randomUUID();
+    fakeTmdbHttpService.setTvSeriesMetadata("1396", seriesWithSeasons(1));
+    provider.getAvailableSeasonNumbers(libraryId, "1396");
+    fakeTmdbHttpService.setTvSeriesMetadata("1396", seriesWithSeasons(1, 2));
+    fakeTmdbHttpService.setTvSeasonDetails(
+        "1396", 2, TmdbTvSeason.builder().name("Season 2").seasonNumber(2).build());
+
+    clock.advance(Duration.ofHours(1));
+    var result = provider.getSeasonDetails(libraryId, "1396", 2);
+
+    assertThat(found(result).name()).isEqualTo("Season 2");
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer from the cached season list without calling TMDB when the list is under an"
+          + " hour old")
+  void shouldAnswerFromTheCachedSeasonListWithoutCallingTmdbWhenTheListIsUnderAnHourOld() {
+    var libraryId = UUID.randomUUID();
+    fakeTmdbHttpService.setTvSeriesMetadata("1396", seriesWithSeasons(1));
+    provider.getAvailableSeasonNumbers(libraryId, "1396");
+    fakeTmdbHttpService.setTvSeriesMetadata("1396", seriesWithSeasons(1, 2));
+
+    clock.advance(Duration.ofMinutes(59));
+    var result = provider.getAvailableSeasonNumbers(libraryId, "1396");
+
+    assertThat(found(result))
+        .as("TMDB lists season 2 now, so only the cached list can leave it out")
+        .containsExactly(1);
+  }
+
+  private void failSeasonFiveOnceWithoutAScanEnding(UUID libraryId) {
+    fakeTmdbHttpService.setTvSeriesMetadata("1396", TmdbTvSeries.builder().build());
+    fakeTmdbHttpService.setTvSeasonDetails(
+        "1396", 5, TmdbTvSeason.builder().name("Season 5").seasonNumber(5).build());
+    fakeTmdbHttpService.setTvSeasonDetailsFailure("1396", 5, new IOException("Connection reset"));
+    assertThat(provider.getSeasonDetails(libraryId, "1396", 5))
+        .as("TMDB fails the first lookup of season 5")
+        .isInstanceOf(MetadataFetchOutcome.Failed.class);
+    fakeTmdbHttpService.clearTvSeasonDetailsFailure("1396", 5);
+  }
+
+  private static TmdbTvSeries seriesWithSeasons(int... seasonNumbers) {
+    return TmdbTvSeries.builder()
+        .seasons(
+            Arrays.stream(seasonNumbers)
+                .mapToObj(number -> TmdbTvSeasonSummary.builder().seasonNumber(number).build())
+                .toList())
+        .build();
   }
 }

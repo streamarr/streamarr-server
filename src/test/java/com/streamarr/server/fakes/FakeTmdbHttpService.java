@@ -48,6 +48,9 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
   // --- Season details keys that throw TmdbApiException(404) on first call ---
   private final Set<String> seasonDetailsFirstCallFailures = new HashSet<>();
 
+  // --- TV season details failures: "seriesId:season" → failure ---
+  private final Map<String, IOException> tvSeasonDetailsFailures = new HashMap<>();
+
   public FakeTmdbHttpService() {
     super("", "", "", null, null, null, Clock.systemUTC());
   }
@@ -114,6 +117,14 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
     seasonDetailsFirstCallFailures.add(seasonDetailKey(seriesId, seasonNumber));
   }
 
+  public void setTvSeasonDetailsFailure(String seriesId, int seasonNumber, IOException failure) {
+    tvSeasonDetailsFailures.put(seasonDetailKey(seriesId, seasonNumber), failure);
+  }
+
+  public void clearTvSeasonDetailsFailure(String seriesId, int seasonNumber) {
+    tvSeasonDetailsFailures.remove(seasonDetailKey(seriesId, seasonNumber));
+  }
+
   // --- Overrides ---
 
   @Override
@@ -165,6 +176,11 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
 
     if (seasonDetailsFirstCallFailures.remove(key)) {
       throw new TmdbApiException(404, "The resource you requested could not be found.");
+    }
+
+    var failure = tvSeasonDetailsFailures.get(key);
+    if (failure != null) {
+      throw failure;
     }
 
     return tvSeasonDetails.get(key);
