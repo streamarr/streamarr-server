@@ -131,6 +131,14 @@ public class NatsMessaging implements SmartLifecycle, ApplicationListener<Contex
     }
   }
 
+  /** Whether this server instance is connected to NATS now. */
+  public boolean isConnected() {
+    return Optional.ofNullable(current.get())
+        .map(Attempt::connection)
+        .filter(connection -> connection.getStatus() == Connection.Status.CONNECTED)
+        .isPresent();
+  }
+
   /**
    * Runs the action after each reconnect, once the receivers subscribe again, because this instance
    * may have missed messages meanwhile. A first connection after a failed attempt is a reconnect.

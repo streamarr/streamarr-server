@@ -169,6 +169,31 @@ class NatsMessagingIT {
   }
 
   @Test
+  @DisplayName(
+      "Should report the connection only while NATS is reachable when NATS is cut off and restored")
+  void shouldReportTheConnectionOnlyWhileNatsIsReachableWhenNatsIsCutOffAndRestored() {
+    try (var nats = ProxiedNatsServer.start()) {
+      var messaging = new NatsMessaging(new NatsProperties(nats.url()));
+      var beforeStart = messaging.isConnected();
+      messaging.start();
+      try {
+        await().atMost(CONNECT_BOUND).until(messaging::isConnected);
+
+        nats.cut();
+        await().atMost(CONNECT_BOUND).until(() -> !messaging.isConnected());
+        nats.restore();
+
+        await().atMost(CONNECT_BOUND).until(messaging::isConnected);
+        assertThat(beforeStart).isFalse();
+      } finally {
+        messaging.stop();
+      }
+
+      assertThat(messaging.isConnected()).isFalse();
+    }
+  }
+
+  @Test
   @DisplayName("Should run no reconnect action when the first connection to NATS succeeds")
   void shouldRunNoReconnectActionWhenTheFirstConnectionToNatsSucceeds()
       throws InterruptedException {
