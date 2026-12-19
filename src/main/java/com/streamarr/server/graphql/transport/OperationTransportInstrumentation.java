@@ -162,26 +162,20 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
     return argument(field, "input").flatMap(input -> playbackSessionIdIn(input, variables));
   }
 
-  // The input is an object literal, or a variable whose value maps the input's fields.
+  // The input argument is non-null, so validation admits only a variable or an object literal.
+  // Variable coercion turns an input object into a map of its fields, and an ID into a String.
   private static Optional<String> playbackSessionIdIn(Value<?> input, CoercedVariables variables) {
-    return switch (input) {
-      case ObjectValue literal ->
-          literal.getObjectFields().stream()
-              .filter(inputField -> PLAYBACK_SESSION_ID.equals(inputField.getName()))
-              .findFirst()
-              .flatMap(inputField -> idOf(inputField.getValue(), variables));
-      case VariableReference variable ->
-          valueOf(variable, variables)
-              .flatMap(OperationTransportInstrumentation::playbackSessionIdOfInput);
-      default -> Optional.empty();
-    };
-  }
+    if (input instanceof VariableReference variable) {
+      return valueOf(variable, variables)
+          .map(fields -> ((Map<?, ?>) fields).get(PLAYBACK_SESSION_ID))
+          .map(Object::toString);
+    }
 
-  // A variable's value for an input object is a map of the input's fields.
-  private static Optional<String> playbackSessionIdOfInput(Object input) {
-    return input instanceof Map<?, ?> fields
-        ? stringOf(fields.get(PLAYBACK_SESSION_ID))
-        : Optional.empty();
+    var literal = (ObjectValue) input;
+    return literal.getObjectFields().stream()
+        .filter(inputField -> PLAYBACK_SESSION_ID.equals(inputField.getName()))
+        .findFirst()
+        .flatMap(inputField -> idOf(inputField.getValue(), variables));
   }
 
   private static Optional<Value<?>> argument(Field field, String name) {
@@ -191,11 +185,12 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
         .findFirst();
   }
 
+  // Variable coercion turns an ID into a String. An ID literal that is not a string, such as an
+  // integer, fails to parse as a UUID in execution, so it names no playback session here.
   private static Optional<String> idOf(Value<?> value, CoercedVariables variables) {
     return switch (value) {
       case StringValue literal -> Optional.of(literal.getValue());
-      case VariableReference variable ->
-          valueOf(variable, variables).flatMap(OperationTransportInstrumentation::stringOf);
+      case VariableReference variable -> valueOf(variable, variables).map(Object::toString);
       default -> Optional.empty();
     };
   }
@@ -203,9 +198,5 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
   // Empty when the client sent null for the variable.
   private static Optional<Object> valueOf(VariableReference variable, CoercedVariables variables) {
     return Optional.ofNullable(variable.getName()).map(variables::get);
-  }
-
-  private static Optional<String> stringOf(Object value) {
-    return value instanceof String id ? Optional.of(id) : Optional.empty();
   }
 }
