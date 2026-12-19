@@ -15,6 +15,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.RemovedMediaFileSessions;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Instant;
@@ -35,7 +36,8 @@ class StreamingSessionCleanupListenerTest {
   private final FakeStreamingService fakeStreamingService = new FakeStreamingService();
   private final StreamingSessionCleanupListener listener =
       new StreamingSessionCleanupListener(
-          fakeStreamingService, playbackServiceBuilder(fakeStreamingService).build());
+          new RemovedMediaFileSessions(
+              fakeStreamingService, playbackServiceBuilder(fakeStreamingService).build()));
 
   @Test
   @DisplayName("Should finish media cleanup when closing logical playback throws")
@@ -47,7 +49,7 @@ class StreamingSessionCleanupListenerTest {
     streams.addSession(buildSessionForMediaFile(command.mediaFileId()));
     streams.failNextDestroy(initial.currentFormatAttempt().streamSessionId());
 
-    new StreamingSessionCleanupListener(streams, playback)
+    new StreamingSessionCleanupListener(new RemovedMediaFileSessions(streams, playback))
         .onLibraryRemoved(
             new LibraryRemovedEvent(UUID.randomUUID(), Set.of(command.mediaFileId())));
 
@@ -75,7 +77,7 @@ class StreamingSessionCleanupListenerTest {
             playback.access(playbackRequest(initial, removed)).orElseThrow().currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Pending.class);
 
-    new StreamingSessionCleanupListener(streams, playback)
+    new StreamingSessionCleanupListener(new RemovedMediaFileSessions(streams, playback))
         .onLibraryRemoved(
             new LibraryRemovedEvent(UUID.randomUUID(), Set.of(removed.mediaFileId())));
     work.forEach(Runnable::run);
