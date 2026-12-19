@@ -322,9 +322,9 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should keep the ServerAdmin as the scan's requester when the scan runs again after the"
-          + " library-operation scheduler restarts")
-  void shouldKeepTheServerAdminAsTheScansRequesterWhenTheScanRunsAgainAfterARestart()
+      "Should keep the scan's ID, requester and start time when a new library-operation"
+          + " scheduler runs it again")
+  void shouldKeepTheScansIdRequesterAndStartTimeWhenANewLibraryOperationSchedulerRunsItAgain()
       throws Exception {
     var library = createMovieLibrary();
     createMovieFile("Inception (2010)", "Inception (2010).mkv");

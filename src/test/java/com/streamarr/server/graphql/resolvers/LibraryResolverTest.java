@@ -1444,11 +1444,8 @@ class LibraryResolverTest {
             {"after": "", "before": "Brazil"}
             {"after": "", "first": 1, "last": 1}
             """)
-    @DisplayName(
-        "Should report INVALID_INPUT when items takes anything but first with after or last with"
-            + " before")
-    void shouldReportInvalidInputWhenItemsTakesAnythingButFirstWithAfterOrLastWithBefore(
-        String variables) {
+    @DisplayName("Should report INVALID_INPUT when items mixes first or after with last or before")
+    void shouldReportInvalidInputWhenItemsMixesFirstOrAfterWithLastOrBefore(String variables) {
       var libraryId = UUID.randomUUID();
       stubMovieLibraryHolding(libraryId, List.of("Alien", "Brazil"));
 
