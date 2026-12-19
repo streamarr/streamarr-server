@@ -13,6 +13,7 @@ import json
 import os
 import re
 from pathlib import Path
+import select
 import socket
 import sys
 import time
@@ -333,21 +334,23 @@ class WebSocket:
 
     def __init__(self, url, token, timeout=30):
         parts = urlsplit(url)
-        self.timeout = timeout
+        self.buffer = bytearray()
         self.connection = socket.create_connection((parts.hostname, parts.port), timeout=timeout)
-        self.reader = self.connection.makefile("rb")
         key = base64.b64encode(os.urandom(16)).decode()
         self.connection.sendall((f"GET {parts.path} HTTP/1.1\r\nHost: {parts.netloc}\r\nUpgrade: websocket\r\n"
                                  f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
                                  f"Sec-WebSocket-Protocol: graphql-transport-ws\r\n"
                                  f"Authorization: Bearer {token}\r\n\r\n").encode())
-        status = self.reader.readline()
-        if b" 101 " not in status:
-            raise Failure(f"The WebSocket handshake answered {status!r}")
-        while self.reader.readline() not in (b"\r\n", b""):
-            pass
+        deadline = time.monotonic() + timeout
+        while b"\r\n\r\n" not in self.buffer:
+            if not self.fill(deadline):
+                raise Failure(f"The WebSocket handshake got no answer within {timeout} s")
+        head, _, rest = bytes(self.buffer).partition(b"\r\n\r\n")
+        self.buffer = bytearray(rest)
+        if b" 101 " not in head.split(b"\r\n", 1)[0]:
+            raise Failure(f"The WebSocket handshake answered {head[:200]!r}")
         self.send({"type": "connection_init"})
-        if (self.receive(time.monotonic() + timeout) or {}).get("type") != "connection_ack":
+        if (self.receive(deadline) or {}).get("type") != "connection_ack":
             raise Failure("The server did not acknowledge connection_init")
 
     def __enter__(self):
@@ -366,19 +369,41 @@ class WebSocket:
             header += bytes([0x80 | 127]) + len(payload).to_bytes(8, "big")
         self.connection.sendall(header + mask + bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload)))
 
+    def fill(self, deadline):
+        """Add the bytes that arrive before the deadline to the buffer. Return False when none arrived."""
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([self.connection], [], [], remaining)[0]:
+            return False
+        received = self.connection.recv(65536)
+        if not received:
+            raise Failure("The server closed the WebSocket connection")
+        self.buffer += received
+        return True
+
+    def frame(self):
+        """Take the first whole frame from the buffer and return its first byte and payload, or None."""
+        if len(self.buffer) < 2:
+            return None
+        length, start = self.buffer[1] & 0x7F, 2
+        if length >= 126:
+            start += 2 if length == 126 else 8
+            if len(self.buffer) < start:
+                return None
+            length = int.from_bytes(self.buffer[2:start], "big")
+        if len(self.buffer) < start + length:
+            return None
+        first, payload = self.buffer[0], bytes(self.buffer[start:start + length])
+        del self.buffer[:start + length]
+        return first, payload
+
     def receive(self, deadline):
         """Return the next protocol message, or None at the deadline. Answer pings on the way."""
         message = b""
         while True:
-            self.connection.settimeout(max(0.1, deadline - time.monotonic()))
-            try:
-                first, second = self.reader.read(2)
-                length = second & 0x7F
-                if length >= 126:
-                    length = int.from_bytes(self.reader.read(2 if length == 126 else 8), "big")
-                payload = self.reader.read(length)
-            except TimeoutError:
-                return None
+            while (frame := self.frame()) is None:
+                if not self.fill(deadline):
+                    return None
+            first, payload = frame
             opcode = first & 0x0F
             if opcode == 0x8:
                 raise Failure(f"The server closed the WebSocket: {payload!r}")

@@ -3,9 +3,11 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import queue
 import socket
 import tempfile
 import threading
+import time
 import unittest
 
 import nightly_suite
@@ -206,6 +208,16 @@ def played_viewer(folder, url, outcomes):
     return viewer
 
 
+class SubscriptionTests(unittest.TestCase):
+    def test_a_change_after_a_quiet_interval_arrives(self):
+        change = {"audioSelection": {"renditionName": "fra"}}
+        with FakeWebSocketServer() as server, nightly_suite.WebSocket(server.url, "token") as subscription:
+            quiet = subscription.changes(time.monotonic() + 0.3)
+            server.send({"id": "1", "type": "next", "payload": {"data": {"playbackSessionChanged": change}}})
+
+            self.assertEqual((quiet, subscription.changes(time.monotonic() + 1)), ([], [change]))
+
+
 class SegmentServer:
     def __init__(self, segments):
         class Handler(BaseHTTPRequestHandler):
@@ -254,3 +266,42 @@ class FakeNats:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeWebSocketServer:
+    """Accepts one graphql-transport-ws client, acknowledges it, then sends each given message as a text frame."""
+
+    def __init__(self):
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.url = f"http://127.0.0.1:{self.listener.getsockname()[1]}/graphql"
+        self.messages = queue.Queue()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.messages.put(None)
+        self.thread.join(5)
+        self.listener.close()
+
+    def send(self, message):
+        self.messages.put(message)
+
+    def serve(self):
+        connection, _ = self.listener.accept()
+        with connection, connection.makefile("rb") as requests:
+            while requests.readline() not in (b"\r\n", b""):
+                pass
+            connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+            length = requests.read(2)[1] & 0x7F
+            requests.read(4 + length)
+            connection.sendall(text_frame({"type": "connection_ack"}))
+            while (message := self.messages.get()) is not None:
+                connection.sendall(text_frame(message))
+
+
+def text_frame(message):
+    payload = json.dumps(message).encode()
+    return bytes([0x81, len(payload)]) + payload
