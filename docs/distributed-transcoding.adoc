@@ -564,8 +564,11 @@ The chart checks that PostgreSQL has room for the `server.replicas` pods in norm
 The 8 cover the 3 connections that PostgreSQL reserves for superusers and 5 for administration and monitoring.
 PostgreSQL's default of 100 fits the default two server instances, which need (2 + 1) × 30 + 8 = 98.
 Three server instances need 128: raise `max_connections` in PostgreSQL and set `postgresql.maxConnections` to match, or lower `server.connectionPoolSize` to 23.
-`server.replicas`, `server.connectionPoolSize` and `postgresql.maxConnections` each take a decimal integer from 1 through 999999 without leading zeros, and the chart refuses anything else.
-Helm reads an unquoted number with a leading zero in a values file as octal before the chart sees it, so `connectionPoolSize: 030` becomes 24.
+Use decimal integers from 1 through 999999 for `server.replicas`, `server.connectionPoolSize` and `postgresql.maxConnections`.
+Omit leading zeros.
+Helm can read an unquoted value as octal before the chart sees it.
+For example, `connectionPoolSize: 030` becomes 24.
+The chart rejects the quoted value `"030"`.
 
 The check does not count pods that are shutting down.
 During a rolling update, Kubernetes starts the next new pod while old pods are still shutting down, and each old pod keeps its connections until it exits.

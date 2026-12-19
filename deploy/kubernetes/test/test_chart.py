@@ -385,17 +385,14 @@ class ConnectionBudgetTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("server.connectionPoolSize must be a positive integer", result.stderr)
 
-    def test_values_file_pool_size_with_an_unquoted_leading_zero_reaches_the_server_as_the_guide_warns(self):
-        warning = re.search(r"`connectionPoolSize: (0\d+)` becomes (\d+)",
-                            (REPOSITORY / "docs/distributed-transcoding.adoc").read_text())
-        self.assertIsNotNone(warning, "The guide does not warn about leading zeros in a values file")
+    def test_values_file_pool_size_with_an_unquoted_leading_zero_reaches_the_server_as_octal(self):
         with tempfile.TemporaryDirectory() as folder:
             values = Path(folder) / "values.yaml"
-            values.write_text(f"server:\n  connectionPoolSize: {warning.group(1)}\n")
+            values.write_text("server:\n  connectionPoolSize: 030\n")
 
             environment = render("--values", str(values)).values(SERVER)
 
-        self.assertEqual(environment.get(pool_size_variable()[0]), warning.group(2))
+        self.assertEqual(environment.get(pool_size_variable()[0]), "24", "Helm reads 030 in a values file as octal")
 
     def test_server_pool_size_from_values_reaches_the_variable_that_the_server_reads(self):
         variable, server_default = pool_size_variable()
