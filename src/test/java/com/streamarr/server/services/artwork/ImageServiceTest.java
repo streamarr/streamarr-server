@@ -65,6 +65,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -88,14 +89,15 @@ class ImageServiceTest {
     var imageVariantService = new ImageVariantService();
     listeners = _ -> {};
     meterRegistry = new SimpleMeterRegistry();
+    ApplicationEventPublisher publisher = event -> listeners.accept(event);
     imageService =
         imageServiceBuilder()
             .imageRepository(imageRepository)
             .imageVariantService(imageVariantService)
             .imageProperties(imageProperties)
             .fileSystem(fileSystem)
-            .events(event -> listeners.accept(event))
-            .meterRegistry(meterRegistry)
+            .events(publisher)
+            .announcer(new ArtworkResultsAnnouncer(publisher, meterRegistry))
             .build();
   }
 
@@ -635,7 +637,7 @@ class ImageServiceTest {
 
       assertThat(existingArtwork.absolutePath()).doesNotExist();
       assertThat(replacement.writtenFiles()).allSatisfy(path -> assertThat(path).exists());
-      assertThat(meterRegistry.get(ImageService.ANNOUNCEMENT_FAILURES_METRIC).counter().count())
+      assertThat(meterRegistry.get(ArtworkResultsAnnouncer.FAILURES_METRIC).counter().count())
           .isEqualTo(1.0);
     } finally {
       TransactionSynchronizationManager.clearSynchronization();

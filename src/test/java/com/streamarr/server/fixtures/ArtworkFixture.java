@@ -11,6 +11,7 @@ import com.streamarr.server.properties.ArtworkRunProperties;
 import com.streamarr.server.services.artwork.ArtworkAttemptEnds;
 import com.streamarr.server.services.artwork.ArtworkProgressReporter;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
+import com.streamarr.server.services.artwork.ArtworkResultsAnnouncer;
 import com.streamarr.server.services.artwork.ArtworkRun;
 import com.streamarr.server.services.artwork.ArtworkRunSummary;
 import com.streamarr.server.services.artwork.ArtworkRunWaiter;
@@ -90,6 +91,7 @@ public record ArtworkFixture(
             .fileSystem(imageFileSystem)
             .itemResults(results)
             .events(publisher)
+            .announcer(new ArtworkResultsAnnouncer(publisher, new SimpleMeterRegistry()))
             .build();
     var stepsRunner =
         ArtworkStepsRunner.builder()
