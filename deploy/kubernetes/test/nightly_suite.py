@@ -536,6 +536,11 @@ def routes(entries, keys):
     return found
 
 
+def read_routes(path):
+    """Read the keys and addresses that the routes command printed."""
+    return dict(line.split() for line in Path(path).read_text().splitlines() if line)
+
+
 def keys_per_server(found, servers):
     """Choose one key for each of the given number of server instances."""
     by_address = {}
@@ -693,8 +698,7 @@ def run(options):
         found = routes(access_log_entries(Path(options.log).read_text().splitlines()), keys)
         print("".join(f"{key} {address}\n" for key, address in found.items()), end="")
     elif command == "keys-per-server":
-        found = dict(line.split() for line in Path(options.routes).read_text().splitlines() if line)
-        print("\n".join(keys_per_server(found, options.servers)))
+        print("\n".join(keys_per_server(read_routes(options.routes), options.servers)))
     elif command == "redact":
         for line in sys.stdin:
             sys.stdout.write(redact(line))
