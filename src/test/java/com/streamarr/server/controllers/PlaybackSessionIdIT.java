@@ -38,6 +38,7 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -380,6 +381,22 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"\"not-a-playback-session\"", "5"})
+  @DisplayName(
+      "Should answer INVALID_INPUT when a playbackSession query without ps names its playback"
+          + " session by an ID that is not a UUID")
+  void shouldAnswerInvalidInputWhenAPlaybackSessionQueryWithoutPsNamesAnIdThatIsNotAUuid(
+      String idLiteral) {
+    var read =
+        graphQl()
+            .execute(
+                authTestSupport.profileBearer(identity),
+                "query { playbackSession(id: %s) { id } }".formatted(idLiteral));
+
+    assertThat(firstErrorCode(read)).as("%s", read).isEqualTo("INVALID_INPUT");
+  }
+
+  @ParameterizedTest(name = "{0}")
   @MethodSource("playbackOperations")
   @DisplayName("Should refuse each playback query and mutation with PS_MISMATCH when it has no ps")
   void shouldRefuseEachPlaybackQueryAndMutationWithPsMismatchWhenItHasNoPs(String operation) {
@@ -504,6 +521,133 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     return Stream.of(
         named("no ps", Optional.empty()),
         named("a ps of no playback session", Optional.of(UUID.randomUUID().toString())));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"movie", "playbackSession"})
+  @DisplayName(
+      "Should answer the other root fields and fail only the field when a null variable overrides"
+          + " the default of its required ID")
+  void shouldAnswerTheOtherRootFieldsWhenANullVariableOverridesTheDefaultOfAFieldsRequiredId(
+      String field) {
+    var document =
+        """
+        query Read($id: ID = "%s") {
+          %s(id: $id) { id }
+          libraries { id }
+        }
+        """
+            .formatted(UUID.randomUUID(), field);
+
+    var answered =
+        graphQl()
+            .execute(
+                authTestSupport.profileBearer(identity),
+                document,
+                Collections.singletonMap("id", null));
+
+    assertThat(answered.at("/data/libraries").isArray()).as("%s", answered).isTrue();
+    assertThat(answered.at("/errors/0/path/0").asString()).as("%s", answered).isEqualTo(field);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer INVALID_INPUT when an audio track switch whose ps names its playback session"
+          + " selects a null position")
+  void shouldAnswerInvalidInputWhenAnAudioTrackSwitchWhosePsNamesItsPlaybackSessionSelectsNull() {
+    var playbackSessionId = UUID.randomUUID().toString();
+    var document =
+        """
+        mutation {
+          switchPlaybackAudioTrack(input: {
+            playbackSessionId: "%s", streamSessionId: "%s", selection: {position: null}
+            positionSeconds: 0
+          }) { userErrors { __typename } }
+        }
+        """
+            .formatted(playbackSessionId, UUID.randomUUID());
+
+    var answered =
+        graphQlWithPs(playbackSessionId).execute(authTestSupport.profileBearer(identity), document);
+
+    assertThat(firstErrorCode(answered)).as("%s", answered).isEqualTo("INVALID_INPUT");
+    assertThat(answered.at("/errors/0/path/0").asString())
+        .as("%s", answered)
+        .isEqualTo("switchPlaybackAudioTrack");
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a mutation with PS_MISMATCH and run none of its fields when an aliased field in"
+          + " a fragment names another playback session")
+  void shouldRefuseAMutationWithPsMismatchWhenAnAliasedFieldInAFragmentNamesAnotherPlayback() {
+    var chosen = UUID.randomUUID().toString();
+    create(graphQlWithPs(chosen), chosen);
+    var document =
+        """
+        mutation {
+          first: destroyPlaybackSession(input: {playbackSessionId: "%s"}) { playbackSessionId }
+          ...Another
+        }
+        fragment Another on Mutation {
+          second: destroyPlaybackSession(input: {playbackSessionId: "%s"}) { playbackSessionId }
+        }
+        """
+            .formatted(chosen, UUID.randomUUID());
+
+    var answered = graphQlWithPs(chosen).execute(authTestSupport.profileBearer(identity), document);
+
+    assertThat(firstErrorCode(answered)).as("%s", answered).isEqualTo("PS_MISMATCH");
+    assertThat(playbackSessions.holds(UUID.fromString(chosen))).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer a query without ps when @include leaves out its playbackSession field")
+  void shouldAnswerAQueryWithoutPsWhenIncludeLeavesOutItsPlaybackSessionField() {
+    var document =
+        """
+        query Read($withPlayback: Boolean!) {
+          libraries { id }
+          playbackSession(id: "%s") @include(if: $withPlayback) { id }
+        }
+        """
+            .formatted(UUID.randomUUID());
+
+    var answered =
+        graphQl()
+            .execute(
+                authTestSupport.profileBearer(identity), document, Map.of("withPlayback", false));
+
+    assertThat(answered.path("errors").isMissingNode()).as("%s", answered).isTrue();
+    assertThat(answered.at("/data/libraries").isArray()).as("%s", answered).isTrue();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("differingPs")
+  @DisplayName(
+      "Should refuse destroyPlaybackSession with PS_MISMATCH and keep the playback session when a"
+          + " variable carries its whole input and ps does not name the playback session")
+  void shouldRefuseDestroyPlaybackSessionWithPsMismatchWhenAVariableCarriesItsInputAndPsDiffers(
+      UnaryOperator<Optional<String>> differing) {
+    var chosen = aPlaybackSessionIdWithLetters();
+    create(graphQlWithPs(chosen), chosen);
+    var document =
+        """
+        mutation Destroy($input: DestroyPlaybackSessionInput!) {
+          destroyPlaybackSession(input: $input) { playbackSessionId }
+        }
+        """;
+
+    var destroyed =
+        graphQlWith(differing.apply(Optional.of(chosen)))
+            .execute(
+                authTestSupport.profileBearer(identity),
+                document,
+                Map.of("input", Map.of("playbackSessionId", chosen)));
+
+    assertThat(firstErrorCode(destroyed)).as("%s", destroyed).isEqualTo("PS_MISMATCH");
+    assertThat(playbackSessions.holds(UUID.fromString(chosen))).isTrue();
   }
 
   @ParameterizedTest(name = "{0}")

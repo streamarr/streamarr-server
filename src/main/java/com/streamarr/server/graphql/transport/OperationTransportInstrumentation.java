@@ -7,13 +7,22 @@ import com.streamarr.server.services.watchprogress.SessionProgressService;
 import graphql.ExecutionResult;
 import graphql.GraphQLError;
 import graphql.execution.AbortExecutionException;
+import graphql.execution.CoercedVariables;
 import graphql.execution.ExecutionContext;
+import graphql.execution.FieldCollector;
+import graphql.execution.FieldCollectorParameters;
+import graphql.execution.MergedField;
 import graphql.execution.instrumentation.InstrumentationContext;
 import graphql.execution.instrumentation.InstrumentationState;
 import graphql.execution.instrumentation.SimplePerformantInstrumentation;
 import graphql.execution.instrumentation.parameters.InstrumentationExecuteOperationParameters;
+import graphql.language.Argument;
+import graphql.language.Field;
+import graphql.language.ObjectValue;
 import graphql.language.OperationDefinition.Operation;
-import graphql.normalized.ExecutableNormalizedField;
+import graphql.language.StringValue;
+import graphql.language.Value;
+import graphql.language.VariableReference;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,6 +38,8 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 class OperationTransportInstrumentation extends SimplePerformantInstrumentation {
+
+  private static final String PLAYBACK_SESSION_ID = "playbackSessionId";
 
   private final AuthorizationService authorizationService;
   private final SessionProgressService sessionProgressService;
@@ -75,9 +86,10 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
             .getGraphQLContext()
             .<PlaybackSessionParameter>getOrEmpty(PlaybackSessionParameter.class)
             .map(PlaybackSessionParameter::value);
+    var variables = executionContext.getCoercedVariables();
     var misrouted =
-        executionContext.getNormalizedQueryTree().get().getTopLevelFields().stream()
-            .map(this::playbackSessionNamedBy)
+        rootFields(executionContext).stream()
+            .map(field -> playbackSessionNamedBy(field, variables))
             .flatMap(Optional::stream)
             .anyMatch(named -> !ps.equals(Optional.of(named.toString())));
     if (misrouted) {
@@ -87,21 +99,41 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
     return Optional.empty();
   }
 
+  // The root fields that execution runs, collected as graphql-java collects them: fragments
+  // spread, and @skip and @include applied. Their arguments stay for execution to coerce.
+  private static List<Field> rootFields(ExecutionContext executionContext) {
+    var schema = executionContext.getGraphQLSchema();
+    var operation = executionContext.getOperationDefinition();
+    var rootType =
+        operation.getOperation() == Operation.MUTATION
+            ? schema.getMutationType()
+            : schema.getQueryType();
+    var parameters =
+        FieldCollectorParameters.newParameters()
+            .schema(schema)
+            .objectType(rootType)
+            .fragments(executionContext.getFragmentsByName())
+            .variables(executionContext.getCoercedVariables().toMap())
+            .graphQLContext(executionContext.getGraphQLContext())
+            .build();
+    var collected = new FieldCollector().collectFields(parameters, operation.getSelectionSet());
+    return collected.getSubFieldsList().stream().map(MergedField::getSingleField).toList();
+  }
+
   // Create refuses an ID in any spelling but the canonical one with InvalidIdError, before it
   // starts anything, so only a canonical ID needs a matching ps.
-  private Optional<UUID> playbackSessionNamedBy(ExecutableNormalizedField field) {
-    var arguments = field.getResolvedArguments();
+  private Optional<UUID> playbackSessionNamedBy(Field field, CoercedVariables variables) {
     return switch (field.getName()) {
-      case "playbackSession" -> uuidOf(idArgument(arguments, "id"));
-      case "createPlaybackSession" ->
-          Ids.canonicalUuid(idArgument(inputArgument(arguments), "playbackSessionId"));
+      case "playbackSession" ->
+          argumentId(field, "id", variables).flatMap(OperationTransportInstrumentation::uuidOf);
+      case "createPlaybackSession" -> inputId(field, variables).flatMap(Ids::canonicalUuid);
       case "reportPlaybackFormatFailure",
           "switchPlaybackAudioTrack",
           "switchPlaybackSubtitleTrack",
           "destroyPlaybackSession" ->
-          uuidOf(idArgument(inputArgument(arguments), "playbackSessionId"));
+          inputId(field, variables).flatMap(OperationTransportInstrumentation::uuidOf);
       case "reportStreamSessionTimeline" ->
-          playbackSessionOfStreamSession(idArgument(arguments, "sessionId"));
+          argumentId(field, "sessionId", variables).flatMap(this::playbackSessionOfStreamSession);
       default -> Optional.empty();
     };
   }
@@ -123,14 +155,47 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
     }
   }
 
-  // The schema declares each of these arguments ID!, which graphql-java coerces to a String.
-  private static String idArgument(Map<String, ?> arguments, String name) {
-    return (String) arguments.get(name);
+  // Reads an ID as the client wrote it, a string literal or a variable's value, so that execution
+  // alone coerces arguments and reports their errors. Any other value names no playback session.
+  private static Optional<String> argumentId(Field field, String name, CoercedVariables variables) {
+    return argument(field, name).flatMap(value -> idOf(value, variables));
   }
 
-  // An input object argument coerces to a map of its fields.
-  @SuppressWarnings("unchecked")
-  private static Map<String, ?> inputArgument(Map<String, ?> arguments) {
-    return (Map<String, ?>) arguments.get("input");
+  private static Optional<String> inputId(Field field, CoercedVariables variables) {
+    return argument(field, "input").flatMap(input -> playbackSessionIdIn(input, variables));
+  }
+
+  // The input is an object literal, or a variable whose value maps the input's fields.
+  private static Optional<String> playbackSessionIdIn(Value<?> input, CoercedVariables variables) {
+    return switch (input) {
+      case ObjectValue literal ->
+          literal.getObjectFields().stream()
+              .filter(inputField -> inputField.getName().equals(PLAYBACK_SESSION_ID))
+              .findFirst()
+              .flatMap(inputField -> idOf(inputField.getValue(), variables));
+      case VariableReference variable
+          when variables.get(variable.getName()) instanceof Map<?, ?> fields ->
+          stringOf(fields.get(PLAYBACK_SESSION_ID));
+      default -> Optional.empty();
+    };
+  }
+
+  private static Optional<Value<?>> argument(Field field, String name) {
+    return field.getArguments().stream()
+        .filter(argument -> argument.getName().equals(name))
+        .<Value<?>>map(Argument::getValue)
+        .findFirst();
+  }
+
+  private static Optional<String> idOf(Value<?> value, CoercedVariables variables) {
+    return switch (value) {
+      case StringValue literal -> Optional.of(literal.getValue());
+      case VariableReference variable -> stringOf(variables.get(variable.getName()));
+      default -> Optional.empty();
+    };
+  }
+
+  private static Optional<String> stringOf(Object value) {
+    return value instanceof String id ? Optional.of(id) : Optional.empty();
   }
 }
