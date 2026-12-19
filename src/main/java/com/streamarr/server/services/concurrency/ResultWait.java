@@ -33,9 +33,6 @@ public final class ResultWait<K> {
   // Read only with all pending results, so a missed event delays the end by one full check.
   @Builder.Default private final BooleanSupplier ended = () -> false;
 
-  // The pending key whose read a named key prompts, as when a wait holds one key for many results.
-  @Builder.Default private final UnaryOperator<K> pendingKeyOf = UnaryOperator.identity();
-
   /** Waits until no key is pending or the end is reached, and returns the keys still pending. */
   public Set<K> await() throws InterruptedException {
     try (var listening = events.listen()) {
@@ -73,7 +70,7 @@ public final class ResultWait<K> {
         return;
       }
 
-      listening.takeNamed().forEach(key -> named.add(pendingKeyOf.apply(key)));
+      named.addAll(listening.takeNamed());
       named.retainAll(stillPending);
       var nextEventReadAt = eventReadAt.plus(checkInterval);
       if (!named.isEmpty() && !now.isBefore(nextEventReadAt)) {

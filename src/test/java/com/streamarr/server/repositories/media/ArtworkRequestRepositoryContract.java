@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
@@ -500,6 +501,44 @@ public interface ArtworkRequestRepositoryContract {
     save(createMovie(), ImageRefreshMode.PRESERVE, POSTER);
 
     assertThat(repository().countPrimaryImagesAwaitingResultForLibraryOperation(operation)).isOne();
+  }
+
+  @Test
+  @DisplayName(
+      "Should find the targets of an operation's primary requests that have an image without a"
+          + " result for the operation")
+  default void shouldFindTheTargetsOfAnOperationsPrimaryRequestsThatHaveAnImageWithoutAResult() {
+    var operation = UUID.randomUUID();
+    var movie = createMovie();
+    var saved = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER, BACKDROP);
+    saveResult(savedPoster(movie, saved.generation()));
+    var finished = createMovie();
+    var finishedRequest = saveFor(finished, operation, ImageRefreshMode.PRESERVE, POSTER, BACKDROP);
+    saveResult(savedPoster(finished, finishedRequest.generation()));
+    saveResult(
+        savedPoster(finished, finishedRequest.generation()).toBuilder()
+            .imageType(ImageType.BACKDROP)
+            .build());
+    saveFor(createMovie(), UUID.randomUUID(), ImageRefreshMode.PRESERVE, POSTER);
+    save(createMovie(), ImageRefreshMode.PRESERVE, POSTER);
+
+    assertThat(repository().findPrimaryTargetsAwaitingResultForLibraryOperation(operation))
+        .containsExactly(movie.targetId());
+  }
+
+  @Test
+  @DisplayName("Should find only the named targets that still need a result when targets are named")
+  default void shouldFindOnlyTheNamedTargetsThatStillNeedAResultWhenTargetsAreNamed() {
+    var operation = UUID.randomUUID();
+    var named = createMovie();
+    saveFor(named, operation, ImageRefreshMode.PRESERVE, POSTER);
+    saveFor(createMovie(), operation, ImageRefreshMode.PRESERVE, POSTER);
+
+    assertThat(
+            repository()
+                .findPrimaryTargetsAwaitingResultForLibraryOperation(
+                    operation, Set.of(named.targetId(), UUID.randomUUID())))
+        .containsExactly(named.targetId());
   }
 
   @Test

@@ -1404,9 +1404,9 @@ class ArtworkRequestServiceTest {
 
     @Test
     @DisplayName(
-        "Should count the operation's awaited images once when the attempts that it waits for end"
-            + " together")
-    void shouldCountTheOperationsAwaitedImagesOnceWhenTheAttemptsThatItWaitsForEndTogether() {
+        "Should read the targets of attempts that end together once when an operation waits for"
+            + " their artwork")
+    void shouldReadTheTargetsOfAttemptsThatEndTogetherOnceWhenAnOperationWaitsForTheirArtwork() {
       sleeper.onSleep(_ -> waiting.scheduling().runPendingSteps());
       var run = openOperationRun();
       waiting
@@ -1422,6 +1422,36 @@ class ArtworkRequestServiceTest {
       assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
       assertThat(reads("event")).isOne();
       assertThat(reads("full")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should read no artwork when an event names a target of another operation while an"
+            + " operation waits")
+    void shouldReadNoArtworkWhenAnEventNamesATargetOfAnotherOperationWhileAnOperationWaits() {
+      var otherMovieId = UUID.randomUUID();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(openOperationRun(), movieArtwork(otherMovieId, POSTER));
+      sleeper.onSleep(sleeps -> {
+        if (sleeps == 1) {
+          attemptEnds.events().signal(otherMovieId);
+        }
+
+        if (sleeps == 2) {
+          waiting.scheduling().runPendingSteps();
+        }
+      });
+      var run = openOperationRun();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+
+      var summary = waiting.closeAndAwait(run);
+
+      assertThat(summary.counts().saved()).isOne();
+      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL, CHECK_INTERVAL);
+      assertThat(reads("event")).isOne();
     }
 
     @Test
