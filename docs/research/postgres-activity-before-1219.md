@@ -9,7 +9,7 @@ both images.
 
 ## What the measurement shows
 
-- **Idle.** In 600 s the two instances sent 14,814 statements, 24.68 per second.
+- **Idle.** In the window of 600.22 s the two instances sent 14,814 statements, 24.68 per second.
   - Scheduler checks, db-scheduler's selects of due executions, made 7,104 of them: 11.84 per
     second. The settings give 12: six schedulers on each instance, each checking once per second.
   - Transaction control made 7,226: 7,106 plain `BEGIN` (11.84 per second) and 120
@@ -162,8 +162,8 @@ python3 docs/research/measure-postgres-activity.py --compare \
   every statement of either run in full with its calls before and after and the change. It matches
   a statement by `queryid` first and then by text, so a statement whose stored text differs still
   shows as one row. A statement whose SQL changed shows as one row that falls to 0 and one new row.
-- Compare each scenario's calls first. The idle windows are both about 600 s, so their rates per
-  second compare too. Note the host load line of each scenario in both runs.
+- Compare each scenario's calls first. The idle window lasts about 600 s in both runs, so its rates
+  per second compare too. Report the host load of both runs beside the results.
 - An earlier run of the same image, with the script before the review fixes, counted 14,878 idle
   and 31,714 scan statements, against 14,814 and 33,173 here. Treat a change of a few percent as
   noise.
