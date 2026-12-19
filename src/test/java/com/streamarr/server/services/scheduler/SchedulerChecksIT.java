@@ -63,7 +63,8 @@ class SchedulerChecksIT {
             .nats(Optional.of(nats))
             .build();
     nats.start();
-    await().atMost(BOUND).until(nats::isConnected);
+    // NATS messaging subscribes to wake-ups once it has connected.
+    await().atMost(BOUND).until(() -> server.subscriptionsOn(WAKE_UPS) > subscriptionsBefore);
     otherProcess = server.connect();
     wakeUps = otherProcess.subscribe("streamarr.scheduler.wake.>");
     otherProcess.flush(BOUND);
@@ -236,7 +237,6 @@ class SchedulerChecksIT {
       checks.register(scheduler, () -> prompted.add(scheduler));
     }
 
-    await().atMost(BOUND).until(() -> server.subscriptionsOn(WAKE_UPS) > subscriptionsBefore);
     return prompted;
   }
 

@@ -42,13 +42,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -201,41 +199,6 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(probed.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
     assertPublished(requests);
     assertThat(count(otherMeters, "streamarr.scheduler.wake_ups_received")).isZero();
-  }
-
-  // The other instance's NATS client reconnects through the proxy; this server instance's never
-  // left, so it sends its wake-up into the outage.
-  @Test
-  @DisplayName(
-      "Should check every scheduler once and start work stored during an outage when NATS"
-          + " reconnects, although the instance checks only once an hour")
-  void shouldCheckEverySchedulerOnceAndStartWorkStoredDuringAnOutageWhenNatsReconnects()
-      throws Exception {
-    var probed = new CountDownLatch(1);
-    startOtherScheduler(HOURLY, countingOk(probed));
-    NATS.cut();
-    await().atMost(BOUND).until(() -> !otherNats.isConnected());
-    // The setup's wake-ups can still prompt a library-operation check during the outage.
-    var others = EnumSet.complementOf(EnumSet.of(ServerScheduler.PROBE));
-    var prompted = new CopyOnWriteArrayList<ServerScheduler>();
-    others.forEach(scheduler ->
-        otherChecks.register(
-            scheduler,
-            () -> {
-              if (otherNats.isConnected()) {
-                prompted.add(scheduler);
-              }
-            }));
-
-    var requests = requestUnchangedFiles(1);
-    NATS.restore();
-
-    assertThat(probed.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-    assertPublished(requests);
-    assertThat(checks(otherMeters, "outage")).isEqualTo(1.0);
-    assertThat(count(otherMeters, "streamarr.scheduler.wake_ups_received")).isZero();
-    await().atMost(BOUND).until(() -> prompted.size() >= others.size());
-    assertThat(prompted).containsExactlyInAnyOrderElementsOf(others);
   }
 
   @Test

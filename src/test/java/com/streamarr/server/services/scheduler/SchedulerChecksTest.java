@@ -246,42 +246,22 @@ class SchedulerChecksTest {
   }
 
   @Test
-  @DisplayName("Should check every scheduler at each tick a second apart when NATS is disconnected")
-  void shouldCheckEverySchedulerAtEachTickASecondApartWhenNatsIsDisconnected() {
-    var disconnected = checksWithNatsDisconnected();
-
-    disconnected.checkEverySchedulerWhileNatsIsDisconnected();
-    clock.advance(ONE_SECOND);
-    disconnected.checkEverySchedulerWhileNatsIsDisconnected();
-
-    for (var scheduler : ServerScheduler.values()) {
-      assertThat(triggers.get(scheduler)).as(scheduler.schedulerName()).hasValue(2);
-      assertThat(checksBy(scheduler, "outage")).isEqualTo(2);
-    }
-    assertThat(taskScheduler.pendingTaskCount()).isZero();
-  }
-
-  @Test
   @DisplayName(
-      "Should check a scheduler once more a second later when capacity, stored work, a timer and"
-          + " an outage prompt it within one second")
-  void shouldCheckASchedulerOnceMoreASecondLaterWhenFourCausesPromptItWithinOneSecond() {
-    var disconnected = checksWithNatsDisconnected();
-    var start = clock.instant();
-    disconnected.scheduled(ServerScheduler.PROBE, start.plusMillis(600));
+      "Should check a scheduler once more a second later when capacity, stored work and a timer"
+          + " prompt it within one second")
+  void shouldCheckASchedulerOnceMoreASecondLaterWhenThreeCausesPromptItWithinOneSecond() {
+    checks.scheduled(ServerScheduler.PROBE, clock.instant().plusMillis(400));
 
-    disconnected.onWorkerCapacityGranted(
+    checks.onWorkerCapacityGranted(
         new WorkerCapacityGrantedEvent(Set.of(WorkerCapacityGrantedEvent.Kind.PROBE)));
     clock.advance(Duration.ofMillis(200));
-    disconnected.scheduled(ServerScheduler.PROBE, clock.instant());
-    clock.advance(Duration.ofMillis(200));
-    disconnected.checkEverySchedulerWhileNatsIsDisconnected();
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
     clock.advance(Duration.ofMillis(200));
     taskScheduler.runTasksDueAt(clock.instant());
 
     assertThat(triggers.get(ServerScheduler.PROBE)).as("The capacity check").hasValue(1);
 
-    clock.advance(Duration.ofMillis(400));
+    clock.advance(Duration.ofMillis(600));
     taskScheduler.runTasksDueAt(clock.instant());
     assertThat(triggers.get(ServerScheduler.PROBE))
         .as("One check for the three causes")
@@ -292,17 +272,13 @@ class SchedulerChecksTest {
     assertThat(triggers.get(ServerScheduler.PROBE)).hasValue(2);
   }
 
+  // The NATS client has no connection to take the wake-up, as before its first connection.
   @Test
-  @DisplayName("Should check no scheduler for an outage when the server instance runs without NATS")
-  void shouldCheckNoSchedulerForAnOutageWhenTheServerInstanceRunsWithoutNats() {
-    checks.checkEverySchedulerWhileNatsIsDisconnected();
-
-    assertThat(triggers.values()).allSatisfy(count -> assertThat(count).hasValue(0));
-  }
-
-  // NATS messaging that never started counts as disconnected.
-  private SchedulerChecks checksWithNatsDisconnected() {
-    var disconnected =
+  @DisplayName(
+      "Should check the scheduler and count no wake-up as sent when NATS messaging has not"
+          + " connected")
+  void shouldCheckTheSchedulerAndCountNoWakeUpAsSentWhenNatsMessagingHasNotConnected() {
+    var unconnected =
         SchedulerChecks.builder()
             .clock(clock)
             .taskScheduler(taskScheduler)
@@ -310,9 +286,14 @@ class SchedulerChecksTest {
             .serverInstance(new ServerInstance())
             .nats(Optional.of(new NatsMessaging(new NatsProperties("nats://localhost:4222"))))
             .build();
-    triggers.forEach((scheduler, count) ->
-        disconnected.register(scheduler, queryingCheck(disconnected, scheduler, count)));
-    return disconnected;
+    var probeChecks = triggers.get(ServerScheduler.PROBE);
+    unconnected.register(
+        ServerScheduler.PROBE, queryingCheck(unconnected, ServerScheduler.PROBE, probeChecks));
+
+    unconnected.scheduled(ServerScheduler.PROBE, clock.instant());
+
+    assertThat(probeChecks).hasValue(1);
+    assertThat(meterRegistry.find("streamarr.scheduler.wake_ups_sent").counter()).isNull();
   }
 
   private static Runnable queryingCheck(

@@ -16,7 +16,6 @@ import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import lombok.Builder;
@@ -24,7 +23,6 @@ import lombok.NonNull;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.TaskScheduler;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -66,10 +64,7 @@ public class SchedulerChecks {
       checked.put(scheduler, new Checked());
     }
 
-    nats.ifPresent(messaging -> {
-      messaging.subscribe(NatsSubject.SCHEDULER_WAKE_UPS, this::receive);
-      messaging.whenReconnected(() -> checkEveryScheduler(Cause.OUTAGE));
-    });
+    nats.ifPresent(messaging -> messaging.subscribe(NatsSubject.SCHEDULER_WAKE_UPS, this::receive));
   }
 
   /** Lets this server instance check the scheduler, in place of the check registered before. */
@@ -141,16 +136,6 @@ public class SchedulerChecks {
         .forEach(scheduler -> checked.get(scheduler).checks.request(Cause.CAPACITY));
   }
 
-  // A server instance without NATS receives no wake-ups at any time, so it checks only as usual.
-  @Scheduled(fixedRate = 1, timeUnit = TimeUnit.SECONDS)
-  public void checkEverySchedulerWhileNatsIsDisconnected() {
-    if (nats.map(NatsMessaging::isConnected).orElse(true)) {
-      return;
-    }
-
-    checkEveryScheduler(Cause.OUTAGE);
-  }
-
   private static ServerScheduler claimingBy(WorkerCapacityGrantedEvent.Kind kind) {
     return switch (kind) {
       case PROBE -> ServerScheduler.PROBE;
@@ -174,10 +159,6 @@ public class SchedulerChecks {
     state.wakeUps.request(scheduler);
   }
 
-  private void checkEveryScheduler(Cause cause) {
-    checked.values().forEach(state -> state.checks.request(cause));
-  }
-
   private void receive(SchedulerWakeUp wakeUp) {
     if (serverInstance.isSelf(wakeUp.getServerInstanceId())) {
       return;
@@ -192,21 +173,17 @@ public class SchedulerChecks {
         });
   }
 
+  // During a NATS outage the client drops the message once its queue is full, without waiting.
   private void wakeOtherInstances(ServerScheduler scheduler) {
-    var connected = nats.filter(NatsMessaging::isConnected);
-    if (connected.isEmpty()) {
-      return;
-    }
-
     var published =
-        connected
-            .get()
-            .publish(
-                NatsSubject.schedulerWakeUps(scheduler.schedulerName()),
-                SchedulerWakeUp.newBuilder()
-                    .setServerInstanceId(serverInstance.id().toString())
-                    .setScheduler(scheduler.schedulerName())
-                    .build());
+        nats.map(messaging ->
+                messaging.publish(
+                    NatsSubject.schedulerWakeUps(scheduler.schedulerName()),
+                    SchedulerWakeUp.newBuilder()
+                        .setServerInstanceId(serverInstance.id().toString())
+                        .setScheduler(scheduler.schedulerName())
+                        .build()))
+            .orElse(false);
     if (!published) {
       return;
     }
@@ -238,8 +215,7 @@ public class SchedulerChecks {
     WAKE,
     TIMER,
     CAPACITY,
-    LOCAL,
-    OUTAGE;
+    LOCAL;
 
     private String tag() {
       return name().toLowerCase(Locale.ROOT);
