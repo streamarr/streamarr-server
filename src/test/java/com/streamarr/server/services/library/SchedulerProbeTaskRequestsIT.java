@@ -27,6 +27,7 @@ import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
 import com.streamarr.server.fakes.FakeFfprobeService;
+import com.streamarr.server.fakes.FakeTaskScheduler;
 import com.streamarr.server.fixtures.BitrateScanRequesters;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.SchedulerChecksFixture;
@@ -329,13 +330,16 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should start the probe that playback requests without waiting for the scheduler's next poll")
-  void shouldStartTheProbeThatPlaybackRequestsWithoutWaitingForTheSchedulersNextPoll()
+      "Should start the probe that playback requests through a single check when the scheduler"
+          + " polls only once an hour")
+  void shouldStartTheProbeThatPlaybackRequestsThroughASingleCheckWhenTheSchedulerPollsHourly()
       throws Exception {
     var earlier = requestFor(createMediaFile());
     var requested = requestFor(createMediaFile());
     scheduling.request(earlier);
     var completed = new LinkedBlockingQueue<String>();
+    var delayedChecks = new FakeTaskScheduler();
+    var checks = SchedulerChecksFixture.defaultChecksBuilder().taskScheduler(delayedChecks).build();
     // The scheduler polls when it starts and then once an hour, and it does not poll when a
     // request is stored. With a free thread left after the earlier probe, it polls no further,
     // so only a trigger from the request runs the requested probe within the bound.
@@ -354,11 +358,11 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
                     completed.add(executionComplete.getExecution().taskInstance.getId());
                   }
                 })
+            .addSchedulerListener(checks.listener(ServerScheduler.PROBE))
             .schedulerName(new SchedulerName.Fixed("media-probe-dispatch-it"))
             .build();
     scheduler.start();
     assertThat(completed.poll(15, TimeUnit.SECONDS)).isEqualTo(earlier.mediaFileId().toString());
-    var checks = SchedulerChecksFixture.defaultChecksBuilder().build();
     checks.register(ServerScheduler.PROBE, scheduler::triggerCheckForDueExecutions);
     var playbackRequests =
         SchedulerProbeTaskRequests.builder()
@@ -374,6 +378,9 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
         .executeWithoutResult(_ -> playbackRequests.requestAheadOfQueuedProbes(requested));
 
     assertThat(completed.poll(15, TimeUnit.SECONDS)).isEqualTo(requested.mediaFileId().toString());
+    assertThat(delayedChecks.pendingTaskCount())
+        .as("No second check or wake-up waits for the next second")
+        .isZero();
   }
 
   @Test

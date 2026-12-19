@@ -75,10 +75,11 @@ public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
       return;
     }
 
-    priorities.tryRaisePendingPriority(instance, Priority.HIGH);
-    // A probe that was already pending may wait for background capacity, which its raised priority
-    // no longer needs.
-    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+    // The scheduler's listener prompts a check for a stored or rescheduled probe. A probe that was
+    // already pending may wait for background capacity, which its raised priority no longer needs.
+    if (priorities.tryRaisePendingPriority(instance, Priority.HIGH)) {
+      checks.scheduled(ServerScheduler.PROBE, clock.instant());
+    }
   }
 
   private boolean hasSavedFailure(UUID mediaFileId) {
