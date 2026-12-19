@@ -416,22 +416,33 @@ class TMDBSeriesProviderTest {
       awaitWithinBound(releaseSlowAnswer);
     });
 
+    MetadataFetchOutcome<List<Integer>> fasterAnswer;
+    MetadataFetchOutcome<List<Integer>> slowerAnswer;
     try (var lookups = Executors.newVirtualThreadPerTaskExecutor()) {
       var slowLookup = lookups.submit(() -> provider.getAvailableSeasonNumbers(libraryId, "1396"));
       try {
         awaitWithinBound(slowAnswerChosen);
         fakeTmdbHttpService.setTvSeriesMetadata("1396", seriesWithSeasons(1, 2));
-        lookups
-            .submit(() -> provider.getAvailableSeasonNumbers(libraryId, "1396"))
-            .get(5, TimeUnit.SECONDS);
+        fakeTmdbHttpService.answerOnlyTheNextRequest();
+        fasterAnswer =
+            lookups
+                .submit(() -> provider.getAvailableSeasonNumbers(libraryId, "1396"))
+                .get(5, TimeUnit.SECONDS);
       } finally {
         releaseSlowAnswer.countDown();
       }
 
-      slowLookup.get(5, TimeUnit.SECONDS);
+      slowerAnswer = slowLookup.get(5, TimeUnit.SECONDS);
     }
+    var laterAnswer = provider.getAvailableSeasonNumbers(libraryId, "1396");
 
-    assertThat(found(provider.getAvailableSeasonNumbers(libraryId, "1396")))
+    assertThat(found(fasterAnswer))
+        .as("the faster lookup returns TMDB's newer list")
+        .containsExactly(1, 2);
+    assertThat(found(slowerAnswer))
+        .as("the slower lookup returns the newer list it kept, not its own older answer")
+        .containsExactly(1, 2);
+    assertThat(found(laterAnswer))
         .as("the slower lookup's older list must not replace the newer list, which is still fresh")
         .containsExactly(1, 2);
   }
