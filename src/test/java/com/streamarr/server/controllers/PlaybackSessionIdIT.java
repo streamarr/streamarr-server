@@ -508,8 +508,8 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("psOfNoPlayback")
-  @DisplayName("Should answer a query that names no playback session whatever ps it carries")
-  void shouldAnswerAQueryThatNamesNoPlaybackSessionWhateverPsItCarries(Optional<String> ps) {
+  @DisplayName("Should answer with or without ps when the query names no playback session")
+  void shouldAnswerWithOrWithoutPsWhenTheQueryNamesNoPlaybackSession(Optional<String> ps) {
     var answered =
         graphQlWith(ps).execute(authTestSupport.profileBearer(identity), "{ libraries { id } }");
 
