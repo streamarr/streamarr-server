@@ -9,6 +9,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.ChapterKnowledge;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.ProbeContainer;
@@ -44,13 +45,17 @@ class JooqLibraryProbeCountRepositoryIT extends AbstractIntegrationTest {
       new SourceFileSnapshot(5678, Instant.parse("2026-12-02T12:00:00Z"));
   private static final ProbeOutcome SUCCESS =
       ProbeOutcome.Success.builder()
-          .container(ProbeContainer.builder().build())
+          .container(
+              ProbeContainer.builder().chapters(new ChapterKnowledge.Known(List.of())).build())
           .streams(
               List.of(
                   StreamInfo.builder()
                       .index(0)
                       .codecType("video")
                       .codec(Optional.of("h264"))
+                      .videoProperties(
+                          Optional.of(
+                              VideoPlaybackFactsFixture.h264HighPropertiesBuilder().build()))
                       .build()))
           .keyframes(new KeyframeKnowledge.NotReported())
           .chosenVideoStream(
@@ -59,6 +64,7 @@ class JooqLibraryProbeCountRepositoryIT extends AbstractIntegrationTest {
                       0,
                       VideoPlaybackFactsFixture.declaredRateRule(
                           VideoPlaybackFactsFixture.FILM_RATE))))
+          .streamTitlesOmitted(Optional.of(false))
           .build();
 
   @Autowired private LibraryProbeCountRepository probeCounts;
