@@ -24,6 +24,7 @@ import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.streaming.PlaybackSessionChange;
 import com.streamarr.server.services.streaming.PlaybackSessionDetails;
 import com.streamarr.server.services.streaming.PlaybackSessionMessages;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.support.ActiveSubscriptions;
@@ -89,6 +90,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   @Autowired private LibraryRepository libraries;
   @Autowired private MovieRepository movies;
   @Autowired private ServerInstance serverInstance;
+  @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private ApplicationEventPublisher events;
   @Autowired private TransactionTemplate transactions;
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
@@ -210,7 +212,10 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     var playbackId = startPlayback(savedMovieFile());
     var playbackSessionId = UUID.fromString(playbackId);
     var socket = follow(playbackSessionId, CHANGED);
-    destroyPlayback(playbackId);
+    var destroyed = destroyPlayback(playbackId);
+    openPlaybacks.remove(playbackId);
+    assertThat(destroyed.path("errors").isMissingNode()).as("errors in %s", destroyed).isTrue();
+    assertThat(playbackSessions.held(playbackSessionId)).isEmpty();
 
     publishUntilDelivered(socket, CHANGED, messageOf(attempt(playbackSessionId, 7), owner));
 
@@ -463,8 +468,8 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     return playbackId;
   }
 
-  private void destroyPlayback(String playbackId) {
-    http.execute(
+  private JsonNode destroyPlayback(String playbackId) {
+    return http.execute(
         auth.profileBearer(viewer),
         """
         mutation {
