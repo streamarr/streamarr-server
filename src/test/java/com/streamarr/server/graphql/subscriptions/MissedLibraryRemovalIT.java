@@ -87,23 +87,29 @@ class MissedLibraryRemovalIT extends AbstractIntegrationTest {
 
     await()
         .atMost(BOUND)
-        .untilAsserted(() ->
-            assertThat(openPlaybackSessionIds())
-                .as("this server instance's open playback sessions")
-                .doesNotContain(removed.playbackSessionId()));
+        .untilAsserted(() -> {
+          assertThat(openPlaybackSessionIds())
+              .as("this server instance's open playback sessions")
+              .doesNotContain(removed.playbackSessionId());
+          assertThat(streamSessionIds())
+              .as("this server instance's stream sessions")
+              .doesNotContain(removed.streamSessionId());
+        });
     assertThat(openPlaybackSessionIds())
         .as("this server instance's open playback sessions")
         .contains(kept.playbackSessionId());
-    assertThat(streams.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+    assertThat(streamSessionIds())
         .as("this server instance's stream sessions")
-        .contains(kept.streamSessionId())
-        .doesNotContain(removed.streamSessionId());
+        .contains(kept.streamSessionId());
   }
 
   private List<UUID> openPlaybackSessionIds() {
     return playbackSessions.activity().stream()
         .map(PlaybackSessionActivity::playbackSessionId)
         .toList();
+  }
+
+  private List<UUID> streamSessionIds() {
+    return streams.getAllSessions().stream().map(StreamSession::getSessionId).toList();
   }
 }
