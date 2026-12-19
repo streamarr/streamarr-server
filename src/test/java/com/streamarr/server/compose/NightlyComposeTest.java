@@ -3,6 +3,8 @@ package com.streamarr.server.compose;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.github.kagkarlsson.scheduler.task.Priority;
+import com.streamarr.server.services.library.MediaProbeTask;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -12,6 +14,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
@@ -338,8 +341,8 @@ class NightlyComposeTest {
     }
   }
 
-  // Without a worker, playback refuses a file that has no probe outcome, after requesting its
-  // probe.
+  // Without a worker, playback refuses a file that has no probe outcome. It first raises the probe
+  // that the scan stored to playback priority, which the worker sees once it returns.
   private String scanWithoutAWorker() throws IOException {
     compose.stop(WORKER);
     try {
@@ -355,10 +358,30 @@ class NightlyComposeTest {
       assertThat(client.refusedPlayback(scannedFileId))
           .as("errors refusing playback of the scanned file without a worker")
           .containsExactly("MediaFileProbeNotReadyError");
+      assertThat(pendingProbePriority(scannedFileId))
+          .as("priority of the scanned file's pending probe before the worker returns")
+          .isGreaterThanOrEqualTo(Priority.HIGH);
       return scannedFileId;
     } finally {
       compose.start(WORKER);
     }
+  }
+
+  private static int pendingProbePriority(String mediaFileId) {
+    var priority =
+        compose.exec(
+            POSTGRES,
+            "psql",
+            "--username=streamarr",
+            "--dbname=streamarr",
+            "--tuples-only",
+            "--no-align",
+            "--command=SELECT priority FROM scheduled_tasks WHERE task_name = '"
+                + MediaProbeTask.NAME
+                + "' AND task_instance = '"
+                + UUID.fromString(mediaFileId)
+                + "'");
+    return Integer.parseInt(priority.strip());
   }
 
   private static void awaitPlayableDeployment() {
