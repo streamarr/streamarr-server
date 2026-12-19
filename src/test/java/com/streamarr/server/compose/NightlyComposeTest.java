@@ -236,14 +236,27 @@ class NightlyComposeTest {
       socket.subscribe("added", "subscription { libraryAdded { id } }");
       socket.subscribe("status", "subscription { libraryStatusChanged { id } }");
 
-      var outage = stopNatsDuringPlayback(player, socket);
+      try {
+        compose.stop(NATS);
+        var natsReturns = Instant.now().plus(OUTAGE);
+        await()
+            .atMost(OUTAGE.plus(DEPLOYMENT_BOUND))
+            .pollDelay(Duration.ZERO)
+            .pollInterval(SEGMENT_DURATION)
+            .until(
+                () -> {
+                  assertThat(player.nextSegment())
+                      .as("segment response while NATS is stopped")
+                      .isInstanceOf(StreamResponse.Delivered.class);
+                  return !Instant.now().isBefore(natsReturns);
+                });
+        assertThat(endedOperations(socket))
+            .as("subscriptions that ended before NATS returned")
+            .isEmpty();
+      } finally {
+        compose.start(NATS);
+      }
 
-      assertThat(outage.responses())
-          .as("segment responses while NATS was stopped")
-          .allMatch(StreamResponse.Delivered.class::isInstance);
-      assertThat(outage.endedOperations())
-          .as("subscriptions that ended before NATS returned")
-          .isEmpty();
       assertThat(ending(socket, "added")).as("end of libraryAdded").isEqualTo(OVERFLOW);
       assertThat(ending(socket, "status")).as("end of libraryStatusChanged").isEqualTo(OVERFLOW);
 
@@ -316,31 +329,6 @@ class NightlyComposeTest {
         .filter(process -> process.split("\\s+")[1].equals("ffmpeg"))
         .filter(process -> process.contains(" -f mp4 "))
         .toList();
-  }
-
-  private record NatsOutage(List<StreamResponse> responses, List<String> endedOperations) {}
-
-  // The player requests a segment every SEGMENT_DURATION while NATS is stopped. The ended
-  // operations are read just before NATS starts again.
-  private static NatsOutage stopNatsDuringPlayback(
-      Player player, GraphQlTransportWsTestClient socket) {
-    var responses = new ArrayList<StreamResponse>();
-    try {
-      compose.stop(NATS);
-      var natsReturns = Instant.now().plus(OUTAGE);
-      await()
-          .atMost(OUTAGE.plus(DEPLOYMENT_BOUND))
-          .pollDelay(Duration.ZERO)
-          .pollInterval(SEGMENT_DURATION)
-          .until(
-              () -> {
-                responses.add(player.nextSegment());
-                return !Instant.now().isBefore(natsReturns);
-              });
-      return new NatsOutage(responses, endedOperations(socket));
-    } finally {
-      compose.start(NATS);
-    }
   }
 
   private static List<String> endedOperations(GraphQlTransportWsTestClient socket) {
