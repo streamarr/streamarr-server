@@ -198,8 +198,8 @@ streaming:
   producer-stall-threshold: ${STREAMING_PRODUCER_STALL_THRESHOLD:10s}
   segment-base-path: ${STREAMING_SEGMENT_BASE_PATH:}
   # How long createStreamSession waits for an unprobed file's probe before it returns
-  # MediaFileProbeNotReadyError. Keep it at most half of spring.mvc.async.request-timeout, and at
-  # least three times db-scheduler.polling-interval, or the server refuses to start.
+  # MediaFileProbeNotReadyError and leaves the probe running. Keep it at most half of
+  # spring.mvc.async.request-timeout, and at least three times db-scheduler.polling-interval.
   probe-wait-limit: ${STREAMING_PROBE_WAIT_LIMIT:15s}
   worker-session:
     address: ${STREAMING_WORKER_SESSION_ADDRESS:127.0.0.1}
