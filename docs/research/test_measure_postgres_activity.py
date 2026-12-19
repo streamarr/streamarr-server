@@ -34,6 +34,8 @@ with open(LOG, "a") as log:
     log.write(json.dumps(arguments) + "\\n")
 if "down" in arguments and os.environ.get("FAKE_DOCKER_DOWN_FAILS"):
     sys.exit("Cannot connect to the Docker daemon")
+if arguments[0] == "inspect":
+    sys.exit(f"Error: No such object: {arguments[-1]}")
 if "up" in arguments:
     up = arguments.index("up")
     resolved = subprocess.run([DOCKER, *arguments[:up], "config", "--format", "json"],
@@ -176,6 +178,13 @@ class ComposeEnvironmentTests(unittest.TestCase):
             program["main"]()
 
         self.assert_each_run_removed_the_project_it_started(runs=1)
+
+    def test_should_stop_when_docker_cannot_inspect_the_image_of_a_service(self):
+        compose = program["Compose"]("streamarr-pg-activity-test", {"PATH": self.docker.path})
+
+        with (patch.dict(os.environ, PATH=self.docker.path),
+              self.assertRaisesRegex(RuntimeError, "transcode-worker.*No such object")):
+            program["image_of"](compose, "transcode-worker")
 
     def test_should_name_the_project_left_behind_when_its_removal_fails(self):
         result = self.docker.run_script("--output", str(self.folder / "run"), "--movies", "1",

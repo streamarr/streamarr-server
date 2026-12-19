@@ -272,8 +272,12 @@ def sign_in(client, password):
 def image_of(compose, service):
     """The image that a service runs: its name and its ID."""
     container = compose.run("ps", "-q", service).strip()
-    return subprocess.run(["docker", "inspect", "--format", "{{.Config.Image}} {{.Image}}",
-                           container], capture_output=True, text=True).stdout.strip()
+    inspected = subprocess.run(["docker", "inspect", "--format", "{{.Config.Image}} {{.Image}}",
+                                container], capture_output=True, text=True)
+    if not container or inspected.returncode != 0 or not inspected.stdout.strip():
+        raise RuntimeError(f"Cannot read the image of {service}'s container '{container}':"
+                           f" {inspected.stderr.strip()}")
+    return inspected.stdout.strip()
 
 
 def host_load():
