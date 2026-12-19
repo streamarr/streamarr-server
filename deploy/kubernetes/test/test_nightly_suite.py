@@ -91,6 +91,32 @@ class RouteTests(unittest.TestCase):
             nightly_suite.keys_per_server({"a": "10.0.0.2", "b": "10.0.0.3"}, 3)
 
 
+    def test_key_apart_chooses_a_key_on_another_server_instance(self):
+        found = {PS: "10.0.0.2", "same": "10.0.0.2", "apart": "10.0.0.3"}
+
+        self.assertEqual(nightly_suite.key_apart(found, PS), "apart")
+
+    def test_the_subscription_reached_another_server_instance_than_the_playback_session(self):
+        lines = [entry(f"/graphql?ps={PS}", "10.0.0.4:8080"), entry("/api/auth/status?ps=apart", "10.0.0.3:8080"),
+                 entry(f"/graphql?ps={PS}", "10.0.0.2:8080"), entry("/graphql?ps=apart", "10.0.0.3:8080", 101)]
+
+        subscribed = nightly_suite.subscription_apart(nightly_suite.access_log_entries(lines), "apart", PS)
+
+        self.assertEqual(subscribed, "10.0.0.3")
+
+    def test_the_subscription_fails_on_the_playback_sessions_server_instance_or_before_it_is_logged(self):
+        logs = {"one server instance": [entry("/api/auth/status?ps=apart", "10.0.0.2:8080"),
+                                        entry(f"/graphql?ps={PS}", "10.0.0.2:8080"),
+                                        entry("/graphql?ps=apart", "10.0.0.2:8080", 101)],
+                "not logged yet": [entry("/api/auth/status?ps=apart", "10.0.0.3:8080"),
+                                   entry(f"/graphql?ps={PS}", "10.0.0.2:8080")]}
+        for case, lines in logs.items():
+            with self.subTest(case), self.assertRaises(Failure):
+                nightly_suite.subscription_apart(nightly_suite.access_log_entries(lines), "apart", PS)
+        with self.assertRaisesRegex(Failure, "no WebSocket"):
+            nightly_suite.upgraded(nightly_suite.access_log_entries(logs["not logged yet"]), "apart")
+
+
 class PlayerTests(unittest.TestCase):
     def test_only_connection_errors_and_empty_503s_are_allowed(self):
         self.assertEqual(nightly_suite.classify(Response(200, b"segment")), "ok")
@@ -217,6 +243,10 @@ class SubscriptionTests(unittest.TestCase):
 
             self.assertEqual((quiet, subscription.changes(time.monotonic() + 1)), ([], [change]))
 
+    def test_the_handshake_carries_the_routing_key(self):
+        with FakeWebSocketServer() as server, nightly_suite.WebSocket(f"{server.url}?ps={PS}", "token"):
+            self.assertEqual(server.request_line, f"GET /graphql?ps={PS} HTTP/1.1\r\n".encode())
+
 
 class SegmentServer:
     def __init__(self, segments):
@@ -275,6 +305,7 @@ class FakeWebSocketServer:
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.url = f"http://127.0.0.1:{self.listener.getsockname()[1]}/graphql"
         self.messages = queue.Queue()
+        self.request_line = None
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
 
@@ -292,6 +323,7 @@ class FakeWebSocketServer:
     def serve(self):
         connection, _ = self.listener.accept()
         with connection, connection.makefile("rb") as requests:
+            self.request_line = requests.readline()
             while requests.readline() not in (b"\r\n", b""):
                 pass
             connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")

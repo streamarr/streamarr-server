@@ -110,7 +110,8 @@ The suite checks these scenarios one after another on one cluster:
 4. A meshed client with the server ServiceAccount gets a NATS session. A client with the worker
    ServiceAccount gets the NATS greeting but no answer to its first command.
 5. The viewer that moved switches audio and subtitle tracks, reports its timeline and stops playback.
-   Its playback subscription delivers the audio switch.
+   Its playback subscription goes through another server instance than its playback session, and the
+   gateway access log proves it. The subscription delivers the audio switch.
 6. In the same failure, the job attempts that the worker runs for the other server instances continue.
 7. A file changes three times. The library shows the chapter of the last version.
 

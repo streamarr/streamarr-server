@@ -336,13 +336,23 @@ place_viewers_for_failure() {
 
 scenario_controls_after_move() {
   step "Scenario 5: the controls of a playback session that moved work"
-  local viewer
+  local viewer ps key subscribed
   while read -r viewer; do
     touch "$client/viewers/$viewer/stop"
   done < "$runtime/failure/moved"
   viewer=$(head -n 1 "$runtime/failure/moved")
-  nightly control-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$client/viewers/$viewer"
-  passed "scenario 5: the track switches, timeline reports and playback subscription worked, and playback stopped"
+  ps=$(cat "$client/viewers/$viewer/ps")
+  # A replacement Pod joins the ring hash once it's ready, and can take keys from the other Pods.
+  kubectl -n streamarr rollout status deployment/streamarr-server --timeout=600s
+  nightly probe-routes --gateway "$gateway" --count 30 --key "$ps" > "$client/keys"
+  read_gateway_log routes --keys "$client/keys" > "$client/routes"
+  key=$(nightly key-apart --routes "$client/routes" --from "$ps")
+  nightly control-viewer --gateway "$gateway" --state "$client/state.json" --viewer "$client/viewers/$viewer" \
+    --subscription-ps "$key"
+  read_gateway_log upgraded --ps "$key"
+  subscribed=$(nightly subscription-apart --log "$client/gateway.log" --subscription-ps "$key" --ps "$ps")
+  passed "scenario 5: the track switches and timeline reports worked, the subscription on" \
+    "$(server_pod_at "$subscribed") got the audio switch, and playback stopped"
 }
 
 write_changing_film() {

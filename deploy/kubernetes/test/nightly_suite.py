@@ -279,12 +279,12 @@ class Viewer:
         if stopped["destroyPlaybackSession"]["playbackSessionId"] != ps:
             raise Failure(f"destroyPlaybackSession did not end {ps}: {stopped}")
 
-    def control(self, gateway, token):
-        """Switch tracks, report the timeline and follow the changes on the playback subscription."""
+    def control(self, gateway, token, subscription_ps):
+        """Switch tracks, report the timeline and follow the changes on a subscription routed by subscription_ps."""
         details = self.details
         ps, stream_session = details["ps"], details["streamSession"]
         position = (self.played() + 1) * 6
-        with WebSocket(f"{gateway}/graphql", token) as subscription:
+        with WebSocket(f"{gateway}/graphql?ps={subscription_ps}", token) as subscription:
             subscription.subscribe("""subscription { playbackSessionChanged(playbackSessionId: "%s") {
                 audioSelection { renditionName } } }""" % ps)
             self.follow_audio_switches(gateway, token, subscription, position)
@@ -321,7 +321,8 @@ class Viewer:
             if any(change["audioSelection"]["renditionName"] == rendition for change in changes):
                 return
             if time.monotonic() > deadline:
-                raise Failure("The playback subscription delivered no audio switch within 60 s")
+                raise Failure("The playback subscription on another server instance delivered no audio switch "
+                              "within 60 s. That delivery needs the playback subject of #1258.")
 
 
 def expect_switched(mutation, payload, check):
@@ -337,7 +338,8 @@ class WebSocket:
         self.buffer = bytearray()
         self.connection = socket.create_connection((parts.hostname, parts.port), timeout=timeout)
         key = base64.b64encode(os.urandom(16)).decode()
-        self.connection.sendall((f"GET {parts.path} HTTP/1.1\r\nHost: {parts.netloc}\r\nUpgrade: websocket\r\n"
+        target = parts.path + (f"?{parts.query}" if parts.query else "")
+        self.connection.sendall((f"GET {target} HTTP/1.1\r\nHost: {parts.netloc}\r\nUpgrade: websocket\r\n"
                                  f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
                                  f"Sec-WebSocket-Protocol: graphql-transport-ws\r\n"
                                  f"Authorization: Bearer {token}\r\n\r\n").encode())
@@ -551,6 +553,39 @@ def keys_per_server(found, servers):
     return list(by_address.values())[:servers]
 
 
+def key_apart(found, key):
+    """Choose a key that reached another server instance than key did."""
+    other = next((candidate for candidate, address in found.items() if address != found[key]), None)
+    if other is None:
+        raise Failure(f"Every probed key reached {found[key]}, the server instance that ps={key} reached")
+    return other
+
+
+def upgraded(entries, ps):
+    """Fail unless the access log shows a WebSocket with ps. The gateway logs it once it closes."""
+    if not any(ps_of(entry["path"]) == ps and entry["response_code"] == 101 for entry in entries):
+        raise Failure(f"The access log shows no WebSocket with ps={ps}")
+
+
+def subscription_apart(entries, subscription_ps, ps):
+    """Return the subscription's server instance once it differs from each that served ps's GraphQL requests.
+
+    Only requests from subscription_ps's route probe on count.
+    """
+    start = next((number for number, entry in enumerate(entries) if ps_of(entry["path"]) == subscription_ps), None)
+    if start is None:
+        raise Failure(f"The access log shows no request with ps={subscription_ps}")
+    reached = {}
+    for entry in entries[start:]:
+        if kind_of(entry["path"]) == "graphql" and ps_of(entry["path"]) in (subscription_ps, ps):
+            reached.setdefault(ps_of(entry["path"]), set()).add(entry["upstream_host"].rsplit(":", 1)[0])
+    subscription, served = reached.get(subscription_ps, set()), reached.get(ps, set())
+    if len(subscription) != 1 or not served or subscription & served:
+        raise Failure(f"Expected the subscription on one server instance that served no GraphQL request of the "
+                      f"playback session. Subscription: {sorted(subscription)}, playback session: {sorted(served)}")
+    return subscription.pop()
+
+
 def holder(entries, ps):
     """Return the address of the pod that served the latest successful stream request of ps."""
     served = [entry for entry in entries
@@ -615,6 +650,8 @@ def parse(arguments):
             command.add_argument("--viewer", required=True)
         if name == "start-viewer":
             command.add_argument("--ps", help="the playback session's routing key; a new one by default")
+        if name == "control-viewer":
+            command.add_argument("--subscription-ps", required=True, help="the ps key that routes the subscription")
     command = commands.add_parser("play")
     command.add_argument("--viewer", required=True)
     command.add_argument("--pace", type=float, default=6)
@@ -651,6 +688,16 @@ def parse(arguments):
     command = commands.add_parser("keys-per-server")
     command.add_argument("--routes", required=True)
     command.add_argument("--servers", type=int, required=True)
+    command = commands.add_parser("key-apart", help="print a key that reached another server instance")
+    command.add_argument("--routes", required=True)
+    command.add_argument("--from", dest="key", required=True)
+    command = commands.add_parser("upgraded", help="fail unless the access log shows a WebSocket with ps")
+    command.add_argument("--log", required=True)
+    command.add_argument("--ps", required=True)
+    command = commands.add_parser("subscription-apart")
+    command.add_argument("--log", required=True)
+    command.add_argument("--subscription-ps", required=True)
+    command.add_argument("--ps", required=True)
     commands.add_parser("redact", help="copy standard input to standard output without playback tokens")
     command = commands.add_parser("nats-session")
     command.add_argument("host")
@@ -671,7 +718,7 @@ def run(options):
         elif command == "stop-viewer":
             viewer.stop(options.gateway, token)
         else:
-            viewer.control(options.gateway, token)
+            viewer.control(options.gateway, token, options.subscription_ps)
     elif command == "play":
         Viewer(options.viewer).play(options.pace)
     elif command == "check-viewer":
@@ -699,6 +746,14 @@ def run(options):
         print("".join(f"{key} {address}\n" for key, address in found.items()), end="")
     elif command == "keys-per-server":
         print("\n".join(keys_per_server(read_routes(options.routes), options.servers)))
+    elif command == "key-apart":
+        print(key_apart(read_routes(options.routes), options.key))
+    elif command in ("upgraded", "subscription-apart"):
+        entries = access_log_entries(Path(options.log).read_text().splitlines())
+        if command == "upgraded":
+            upgraded(entries, options.ps)
+        else:
+            print(subscription_apart(entries, options.subscription_ps, options.ps))
     elif command == "redact":
         for line in sys.stdin:
             sys.stdout.write(redact(line))
