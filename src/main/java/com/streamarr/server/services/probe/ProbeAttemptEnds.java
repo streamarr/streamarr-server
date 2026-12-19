@@ -1,5 +1,6 @@
 package com.streamarr.server.services.probe;
 
+import com.streamarr.server.services.concurrency.ResultEvents;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -9,11 +10,14 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.NonNull;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Wakes the playback requests that wait for a media file's probe when an attempt at the probe ends,
- * on this server instance or, through NATS, on another. Each request then reads the stored result.
+ * Wakes the playback requests that wait for a media file's probe, and the scans that wait for
+ * probes, when an attempt at a probe ends, on this server instance or, through NATS, on another.
+ * Each wait then reads the stored result.
  */
 @Component
 public class ProbeAttemptEnds {
@@ -21,11 +25,18 @@ public class ProbeAttemptEnds {
   private static final String WAITS_METRIC = "streamarr.playback.probe_waits";
 
   private final ConcurrentHashMap<UUID, AttemptEnd> nextEnds = new ConcurrentHashMap<>();
+  private final ResultEvents<UUID> scanEvents;
 
   public ProbeAttemptEnds(@NonNull MeterRegistry meterRegistry) {
     Gauge.builder(WAITS_METRIC, this, ProbeAttemptEnds::waitingRequestCount)
         .description("Playback requests that wait for a media file's probe")
         .register(meterRegistry);
+    scanEvents = new ResultEvents<>(meterRegistry, "probes");
+  }
+
+  /** The attempt ends that the scans that wait for probes receive, keyed by media file. */
+  public ResultEvents<UUID> forScans() {
+    return scanEvents;
   }
 
   /**
@@ -43,6 +54,13 @@ public class ProbeAttemptEnds {
     if (ended != null) {
       ended.ended.countDown();
     }
+
+    scanEvents.signal(mediaFileId);
+  }
+
+  @EventListener(ContextClosedEvent.class)
+  public void onContextClosed() {
+    scanEvents.beginShutdown();
   }
 
   private static AttemptEnd withOneMoreWaiter(AttemptEnd current) {

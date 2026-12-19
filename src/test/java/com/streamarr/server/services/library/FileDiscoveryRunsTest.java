@@ -174,7 +174,7 @@ class FileDiscoveryRunsTest {
             .build();
     timedArtwork.scheduling().holdScheduledSteps();
     var probeWaitThread = new CompletableFuture<Thread>();
-    var sleeper = new CountingSleeper();
+    var sleeper = new CountingSleeper(clock);
     probeTaskRequests.dispatchWith(_ -> {});
     sleeper.onSleep(_ -> {
       probeTaskRequests.succeed(probeTaskRequests.requests().getFirst());
@@ -198,8 +198,9 @@ class FileDiscoveryRunsTest {
       timedArtwork.scheduling().runPendingSteps();
 
       var finished = results.await(RESULTS_BOUND);
-      assertThat(finished.probes().elapsed()).isZero();
-      assertThat(finished.artwork().elapsed()).isEqualTo(Duration.ofSeconds(60));
+      var probesWaited = sleeper.sleeps().stream().reduce(Duration.ZERO, Duration::plus);
+      assertThat(finished.probes().elapsed()).isEqualTo(probesWaited);
+      assertThat(finished.artwork().elapsed()).isEqualTo(probesWaited.plus(Duration.ofSeconds(60)));
     }
   }
 

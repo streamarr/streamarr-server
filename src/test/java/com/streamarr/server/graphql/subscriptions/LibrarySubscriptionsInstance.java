@@ -9,8 +9,10 @@ import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.library.LibraryQueryService;
+import com.streamarr.server.services.library.ScanStopListener;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
+import com.streamarr.server.services.probe.ProbeAttemptEnds;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.nats.client.Connection;
 import java.time.Duration;
@@ -57,6 +59,7 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
             .libraries(new LibraryEventListener(libraryQueries, broadcasters, meterRegistry))
             .libraryContents(new LibraryContentsEventListener(contentsBroadcasters))
             .sessions(removedMediaFileSessionsBuilder(new FakeStreamingService()).build())
+            .scanStops(new ScanStopListener(new ProbeAttemptEnds(meterRegistry)))
             .build();
     nats.start();
   }

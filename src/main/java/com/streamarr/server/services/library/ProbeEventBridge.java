@@ -16,7 +16,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Publishes the end of each probe attempt on this server instance to the other instances through
- * NATS, and signals the ends that they publish to this instance's waiting playback requests.
+ * NATS, and signals the ends that they publish to this instance's waiting playback requests and
+ * scans. A waiting scan reads all of its pending probes after a reconnect.
  */
 @Component
 @ConditionalOnNats
@@ -35,6 +36,9 @@ public class ProbeEventBridge extends AbstractSchedulerListener {
     this.serverInstance = serverInstance;
     this.attemptEnds = attemptEnds;
     nats.subscribe(NatsSubject.PROBE_EVENTS, this::receive);
+    var scanEvents = attemptEnds.forScans();
+    scanEvents.receiveWhile(nats::isConnected);
+    nats.whenReconnected(scanEvents::wakeAll);
   }
 
   @Override

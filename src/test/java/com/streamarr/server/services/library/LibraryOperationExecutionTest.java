@@ -54,6 +54,7 @@ import com.streamarr.server.fakes.FakeTmdbHttpService;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fakes.FixedLimitAdmissions;
 import com.streamarr.server.fakes.GatedImageDownloader;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
 import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.CreditServiceFixture;
@@ -251,7 +252,8 @@ class LibraryOperationExecutionTest {
   private final FakeMediaFileContainerInfoRepository probeOutcomes =
       new FakeMediaFileContainerInfoRepository();
   private final FakeProbeTaskRequests probeTaskRequests = succeedingProbeRequests(probeOutcomes);
-  private final CountingSleeper probeCheckSleeper = new CountingSleeper();
+  private final MutableClock probeClock = new MutableClock();
+  private final CountingSleeper probeCheckSleeper = new CountingSleeper(probeClock);
   private final FileDiscoveryRuns fileDiscoveryRuns = fileDiscoveryRunsWith(artwork);
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
@@ -822,7 +824,8 @@ class LibraryOperationExecutionTest {
           }
         };
     probeTaskRequests.dispatchWith(request ->
-        probeTaskRequests.fail(request, ItemFailureReason.SOURCE_INACCESSIBLE, Instant.now()));
+        probeTaskRequests.fail(
+            request, ItemFailureReason.SOURCE_INACCESSIBLE, probeClock.instant()));
 
     operations.scanLibrary(savedLibraryId);
 
@@ -865,7 +868,7 @@ class LibraryOperationExecutionTest {
         probeTaskRequests.fail(
             probeTaskRequests.requests().getFirst(),
             ItemFailureReason.SOURCE_INACCESSIBLE,
-            Instant.now());
+            probeClock.instant());
       });
 
       scan(operations);
@@ -2755,6 +2758,7 @@ class LibraryOperationExecutionTest {
         .probeTaskRequests(probeTaskRequests)
         .fileSystem(libraryFileSystem)
         .sleeper(probeCheckSleeper)
+        .clock(probeClock)
         .build();
   }
 

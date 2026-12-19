@@ -11,6 +11,7 @@ import com.streamarr.server.services.library.MediaFileProbeTaskScheduler;
 import com.streamarr.server.services.library.ProbeRuns;
 import com.streamarr.server.services.library.ScanProbesWaiting;
 import com.streamarr.server.services.probe.PersistedProbeReader;
+import com.streamarr.server.services.probe.ProbeAttemptEnds;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.FileSystem;
@@ -68,9 +69,18 @@ public final class FileDiscoveryRunsFixture {
                 .properties(new ProbeSchedulingProperties(null, CHECK_INTERVAL, null))
                 .capacitySource(() -> ProbeCapacity.builder().build())
                 .scanProbesWaiting(new ScanProbesWaiting(new SimpleMeterRegistry()))
+                .attemptEnds(attemptEndsWithoutEvents())
                 .build())
         .mediaFiles(mediaFiles)
         .build();
+  }
+
+  // The fakes store results without ending attempts, so waits read all pending probes at every
+  // check, as while NATS is disconnected.
+  private static ProbeAttemptEnds attemptEndsWithoutEvents() {
+    var attemptEnds = new ProbeAttemptEnds(new SimpleMeterRegistry());
+    attemptEnds.forScans().receiveWhile(() -> false);
+    return attemptEnds;
   }
 
   private static void yieldUntilInterrupted(Duration ignored) throws InterruptedException {
