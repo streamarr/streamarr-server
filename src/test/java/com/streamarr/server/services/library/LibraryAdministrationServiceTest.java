@@ -79,6 +79,7 @@ class LibraryAdministrationServiceTest {
           .build();
   private final FakeSkippedFileRepository skippedFiles = new FakeSkippedFileRepository();
   private final Map<UUID, LibraryProbeCounts> probeCountsByLibrary = new HashMap<>();
+  private Runnable whileCountingProbes = () -> {};
   private final FakeArtworkRequestRepository artworkRequests =
       new FakeArtworkRequestRepository(new FakeItemResultRepository());
   private final LibraryAdministrationService libraryAdministrationService =
@@ -88,8 +89,11 @@ class LibraryAdministrationServiceTest {
           libraryOperationService,
           new LibrarySkippedFilesList(skippedFiles),
           libraryOperations,
-          libraryId ->
-              probeCountsByLibrary.getOrDefault(libraryId, LibraryProbeCounts.builder().build()),
+          libraryId -> {
+            whileCountingProbes.run();
+            return probeCountsByLibrary.getOrDefault(
+                libraryId, LibraryProbeCounts.builder().build());
+          },
           artworkRequests);
 
   @Test
@@ -340,6 +344,28 @@ class LibraryAdministrationServiceTest {
             LibraryOperationProgress.builder().probes(probes).primaryImagesPending(2).build());
     assertThat(authorizationService.recordedIntents())
         .endsWith(new Intent.ViewLibraryAdministration());
+  }
+
+  @Test
+  @DisplayName(
+      "Should return no progress when the operation ends while the server counts its probes")
+  void shouldReturnNoProgressWhenTheOperationEndsWhileTheServerCountsItsProbes() {
+    var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    libraryAdministrationService.startLibraryScan(identity, libraryId);
+    libraryAdministrationService.stopLibraryScan(identity, libraryId);
+    var scan =
+        libraryAdministrationService.currentLibraryOperation(identity, libraryId).orElseThrow();
+    whileCountingProbes =
+        () ->
+            libraryOperations.tryEndLibraryOperation(
+                LibraryOperationEnd.builder()
+                    .libraryOperationId(scan.id())
+                    .conclusion(LibraryOperationConclusion.STOPPED)
+                    .endedAt(scan.createdOn().plusSeconds(1))
+                    .build());
+    probeCountsByLibrary.put(libraryId, LibraryProbeCounts.builder().saved(1).build());
+
+    assertThat(libraryAdministrationService.libraryOperationProgress(identity, scan)).isEmpty();
   }
 
   @Test

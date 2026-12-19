@@ -77,17 +77,18 @@ public class LibraryAdministrationService {
 
   /**
    * What PostgreSQL holds for the open operation's progress, read for an identity that may view
-   * library administration.
+   * library administration. Empty once the operation has ended.
    */
   public Optional<LibraryOperationProgress> libraryOperationProgress(
       AuthenticatedIdentity identity, LibraryOperation operation) {
     authorizationService.requireAllowed(identity, new Intent.ViewLibraryAdministration());
-    return Optional.of(
+    var progress =
         LibraryOperationProgress.builder()
             .probes(libraryProbeCounts.countProbes(operation.libraryId()))
             .primaryImagesPending(
                 artworkRequests.countPrimaryImagesAwaitingResultForLibraryOperation(operation.id()))
-            .build());
+            .build();
+    return libraryOperations.findLibraryOperation(operation.id()).map(_ -> progress);
   }
 
   public Outcome<Library, LibraryOperationRejection> startLibraryScan(
