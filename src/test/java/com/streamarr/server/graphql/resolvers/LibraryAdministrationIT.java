@@ -15,9 +15,32 @@ import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.auth.SystemActor;
 import com.streamarr.server.domain.auth.UserAccount;
+import com.streamarr.server.domain.media.ArtworkSources;
+import com.streamarr.server.domain.media.ArtworkTarget;
+import com.streamarr.server.domain.media.ImageEntityType;
+import com.streamarr.server.domain.media.ImageRefreshMode;
+import com.streamarr.server.domain.media.ImageSource.TmdbImageSource;
+import com.streamarr.server.domain.media.ImageType;
+import com.streamarr.server.domain.media.ItemFailureReason;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.domain.media.NewArtworkRequest;
+import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.ProbeError;
+import com.streamarr.server.domain.streaming.ProbeOutcome;
+import com.streamarr.server.domain.task.ProbeAttemptFailure;
+import com.streamarr.server.domain.task.ProbeInputs;
+import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
+import com.streamarr.server.repositories.media.ArtworkRequestRepository;
+import com.streamarr.server.repositories.media.ArtworkRequestRepository.SavedArtworkRequest;
+import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
+import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.ScanEndedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -32,6 +55,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -73,6 +97,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 class LibraryAdministrationIT extends AbstractIntegrationTest {
 
   private static final long BOUND_SECONDS = 10;
+
+  private static final ProbeInputs PROBE_INPUTS =
+      new ProbeInputs(
+          new SourceFileSnapshot(1234, Instant.parse("2026-12-01T12:00:00Z")),
+          ProbeVersion.CURRENT);
 
   @TestConfiguration(proxyBeanMethods = false)
   static class LibraryEventListenerConfig {
@@ -166,6 +195,14 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
   @Autowired private LibraryOperationScheduler libraryOperationScheduler;
 
   @Autowired private LibraryOperationService libraryOperationService;
+
+  @Autowired private MovieRepository movieRepository;
+
+  @Autowired private MediaFileRepository mediaFileRepository;
+
+  @Autowired private MediaFileContainerInfoRepository probeOutcomes;
+
+  @Autowired private ArtworkRequestRepository artworkRequests;
 
   @TempDir Path libraryDirectory;
 
@@ -322,6 +359,129 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
       libraryOperationScheduler.start();
       postGraphQl(removeLibraryMutation(library.getId()), adminToken).andExpect(status().isOk());
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should show the library's probes and the scan's pending primary artwork while the scan runs"
+          + " and stops, and no progress once the library is idle")
+  void shouldShowTheProgressOfTheScanWhileItRunsAndStopsAndNoneOnceTheLibraryIsIdle()
+      throws Exception {
+    identity = authTestSupport.createAdminIdentity();
+    var adminToken = authTestSupport.profileBearer(identity);
+    var library = saveLibraryNamed("Progress", libraryDirectory);
+    var movie =
+        movieRepository.saveAndFlush(Movie.builder().title("Progress").library(library).build());
+    var saved = mediaFileWithRequestedProbe(library);
+    assertThat(
+            probeOutcomes.publish(
+                ProbePublication.builder()
+                    .mediaFileId(saved.getId())
+                    .snapshot(PROBE_INPUTS.snapshot())
+                    .probeVersion(PROBE_INPUTS.probeVersion())
+                    .outcome(new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA))
+                    .build()))
+        .isTrue();
+    var failed = mediaFileWithRequestedProbe(library);
+    assertThat(
+            probeOutcomes.trySaveProbeFailure(
+                failed.getId(),
+                PROBE_INPUTS,
+                ProbeAttemptFailure.builder()
+                    .reason(ItemFailureReason.SOURCE_INACCESSIBLE)
+                    .detail("Worker could not read the source")
+                    .failedAt(Instant.parse("2026-12-01T13:00:00Z"))
+                    .build()))
+        .isTrue();
+    mediaFileWithRequestedProbe(library);
+    var administration = "$.data.library.administration";
+    var scanEnded = scanEndedListener.scanEnded(library.getId());
+
+    try {
+      // The stopped scheduler keeps the scan open until the test starts the scheduler.
+      libraryOperationScheduler.stop();
+      postGraphQl(startLibraryScanMutation(library.getId()), adminToken);
+      var scanId =
+          UUID.fromString(
+              JsonPath.read(
+                  libraryOperationProgress(library.getId(), adminToken),
+                  administration + ".currentOperation.id"));
+      var artworkGeneration = requestPosterAndBackdrop(movie, scanId);
+      var running = libraryOperationProgress(library.getId(), adminToken);
+      postGraphQl(stopLibraryMutation("stopLibraryScan", library.getId()), adminToken);
+      var stopping = libraryOperationProgress(library.getId(), adminToken);
+      // A stopped scan still waits for its primary artwork, which nothing fetches in this test.
+      transactionTemplate.executeWithoutResult(_ ->
+          artworkRequests.tryCompleteGeneration(
+              new ArtworkTarget(movie.getId(), ImageEntityType.MOVIE), artworkGeneration));
+      libraryOperationScheduler.start();
+      scanEnded.get(BOUND_SECONDS, TimeUnit.SECONDS);
+      var idle = libraryOperationProgress(library.getId(), adminToken);
+
+      var progress =
+          Map.of(
+              "probes", Map.of("saved", 1, "failed", 1, "pending", 1), "primaryImagesPending", 2);
+      assertThat(JsonPath.<Object>read(running, administration + ".currentOperation.progress"))
+          .isEqualTo(progress);
+      assertThat(JsonPath.<String>read(stopping, administration + ".status")).isEqualTo("STOPPING");
+      assertThat(JsonPath.<Object>read(stopping, administration + ".currentOperation.progress"))
+          .isEqualTo(progress);
+      assertThat(JsonPath.<Object>read(idle, administration + ".currentOperation")).isNull();
+    } finally {
+      libraryOperationScheduler.start();
+      postGraphQl(removeLibraryMutation(library.getId()), adminToken).andExpect(status().isOk());
+    }
+  }
+
+  private MediaFile mediaFileWithRequestedProbe(Library library) {
+    var file =
+        mediaFileRepository.saveAndFlush(
+            MediaFile.builder()
+                .libraryId(library.getId())
+                .status(MediaFileStatus.MATCHED)
+                .filename("progress.mkv")
+                .filepathUri(
+                    FilepathCodec.encode(libraryDirectory.resolve(UUID.randomUUID() + ".mkv")))
+                .size(PROBE_INPUTS.snapshot().size())
+                .build());
+    assertThat(probeOutcomes.trySaveProbeRequest(file.getId(), PROBE_INPUTS)).isTrue();
+    return file;
+  }
+
+  private long requestPosterAndBackdrop(Movie movie, UUID libraryOperationId) {
+    var artwork =
+        ArtworkSources.builder()
+            .targetId(movie.getId())
+            .targetType(ImageEntityType.MOVIE)
+            .sources(
+                List.of(
+                    new TmdbImageSource(ImageType.POSTER, "/poster.jpg"),
+                    new TmdbImageSource(ImageType.BACKDROP, "/backdrop.jpg")))
+            .build();
+    SavedArtworkRequest saved =
+        transactionTemplate.execute(_ ->
+            artworkRequests.saveRequest(
+                NewArtworkRequest.builder()
+                    .artwork(artwork)
+                    .refreshMode(ImageRefreshMode.PRESERVE)
+                    .requestedAt(Instant.now())
+                    .libraryOperationId(Optional.of(libraryOperationId))
+                    .build()));
+    assertThat(saved).isNotNull();
+    return saved.generation();
+  }
+
+  private String libraryOperationProgress(UUID libraryId, String token) throws Exception {
+    var progress = "progress { probes { saved failed pending } primaryImagesPending }";
+    var query =
+        ("query { library(id: \\\"%s\\\") { administration { status currentOperation { id %s } } } }")
+            .formatted(libraryId, progress);
+    return postGraphQl(query, token)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist())
+        .andReturn()
+        .getResponse()
+        .getContentAsString();
   }
 
   private String libraryAdministration(UUID libraryId, String token) throws Exception {
