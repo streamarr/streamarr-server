@@ -374,6 +374,7 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
     } finally {
       runAgain.complete(null);
     }
+
     completed.get(BOUND.toSeconds(), TimeUnit.SECONDS);
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
