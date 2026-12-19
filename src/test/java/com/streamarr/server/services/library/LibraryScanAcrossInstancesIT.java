@@ -49,12 +49,12 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
-@DisplayName("Library scan stops across server instances")
+@DisplayName("Library scans across server instances")
 // The context stays connected to the shared NATS server, so it closes with the class. Its clock
 // stands still, so a scan's wait checks all pending probes again only when a test moves the clock.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Import(ControlledClockConfiguration.class)
-class LibraryScanStopAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest {
+class LibraryScanAcrossInstancesIT extends AbstractProbeSchedulerIntegrationTest {
 
   private static final String LIBRARY_EVENTS = "streamarr.library.events";
   private static final Duration STOP_BOUND = Duration.ofSeconds(2);
