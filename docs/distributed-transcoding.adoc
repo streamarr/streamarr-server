@@ -564,13 +564,15 @@ The chart checks that PostgreSQL has room for the `server.replicas` pods in norm
 The 8 cover the 3 connections that PostgreSQL reserves for superusers and 5 for administration and monitoring.
 PostgreSQL's default of 100 fits the default two server instances, which need (2 + 1) × 30 + 8 = 98.
 Three server instances need 128: raise `max_connections` in PostgreSQL and set `postgresql.maxConnections` to match, or lower `server.connectionPoolSize` to 23.
+`server.replicas`, `server.connectionPoolSize` and `postgresql.maxConnections` each take a decimal integer from 1 through 999999 without leading zeros, and the chart refuses anything else.
+Helm reads an unquoted number with a leading zero in a values file as octal before the chart sees it, so `connectionPoolSize: 030` becomes 24.
 
 The check does not count pods that are shutting down.
 During a rolling update, Kubernetes starts the next new pod while old pods are still shutting down, and each old pod keeps its connections until it exits.
-Its termination grace period, 20 s in the chart, bounds that wait.
+The chart gives each old pod 20 seconds to shut down.
 A new pod can therefore open fewer connections for a few seconds, and its pool fills as the old pods exit.
 Lowering `server.connectionPoolSize` in an upgrade has the same brief overlap, because the old pods keep their larger pools until they exit.
-To avoid the overlap, raise `max_connections` in PostgreSQL before the update so that it holds the old and the new pods' pools together.
+To keep the new pools full while old pods exit, raise PostgreSQL's `max_connections` before the update to cover both sets of pools and the eight spare connections.
 
 Each worker requests two CPUs and sets no CPU limit, so it can use idle cores on its node.
 Keep the request at two CPUs or more. At one CPU, the JVM runs virtual threads on a single carrier thread.
