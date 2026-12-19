@@ -406,6 +406,18 @@ class WebSocket:
         return changes
 
 
+def active_stream(gateway, token, ps):
+    """Return the playback session's active stream as the server instance that ps reaches lists it, or None."""
+    streams = graphql(gateway, token, "{ activeStreams { playbackSessionId positionSeconds state workers } }", ps=ps)
+    return next((stream for stream in streams["activeStreams"] if stream["playbackSessionId"] == ps), None)
+
+
+def viewers_without_one_worker(streams):
+    """Return each viewer whose active stream doesn't show exactly one running worker, with its workers."""
+    workers = {viewer: (stream or {}).get("workers", []) for viewer, stream in streams.items()}
+    return {viewer: running for viewer, running in workers.items() if len(running) != 1}
+
+
 def classify(response):
     if response.status == 200 and response.body:
         return "ok"
@@ -577,6 +589,11 @@ def parse(arguments):
     command.add_argument("--viewer", required=True)
     command.add_argument("--pace", type=float, default=6)
     commands.add_parser("check-viewer").add_argument("--viewer", required=True)
+    command = commands.add_parser("one-worker-each", help="fail unless each viewer's stream shows one worker")
+    command.add_argument("--gateway", required=True)
+    command.add_argument("--state", required=True)
+    command.add_argument("--folder", required=True, help="the folder that holds the viewers' folders")
+    command.add_argument("viewers", nargs="+")
     command = commands.add_parser("wait-played")
     command.add_argument("--viewer", required=True)
     command.add_argument("--segments", type=int, required=True)
@@ -629,6 +646,14 @@ def run(options):
         Viewer(options.viewer).play(options.pace)
     elif command == "check-viewer":
         print(json.dumps(Viewer(options.viewer).check()))
+    elif command == "one-worker-each":
+        token, _ = profile_token(options.gateway, options.state)
+        streams = {viewer: active_stream(options.gateway, token, Viewer(Path(options.folder) / viewer).details["ps"])
+                   for viewer in options.viewers}
+        print(json.dumps({viewer: (stream or {}).get("workers") for viewer, stream in streams.items()}))
+        problems = viewers_without_one_worker(streams)
+        if problems:
+            raise Failure(f"These viewers' active streams lack exactly one running worker: {problems}")
     elif command == "wait-played":
         viewer = Viewer(options.viewer)
         target = viewer.played() + options.segments

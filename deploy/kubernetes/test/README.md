@@ -103,6 +103,7 @@ The suite checks these scenarios one after another on one cluster:
 2. Two viewers play through a rolling update with the same server image. They see only connection errors
    and empty HTTP 503 responses. After the update, each initialization segment matches the original byte
    for byte, no job attempt from before the update runs, and the workers run one FFmpeg process per viewer.
+   Each viewer's active stream shows one running worker.
 3. One viewer plays on each of the 3 server instances, so one of the 2 workers encodes for two of them.
    The suite deletes the Pod of one of those with no grace period. Its viewer keeps playing from another
    server instance.

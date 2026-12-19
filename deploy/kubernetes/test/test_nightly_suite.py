@@ -142,6 +142,16 @@ class PlayerTests(unittest.TestCase):
                 viewer.check()
 
 
+class EncodeTests(unittest.TestCase):
+    def test_two_workers_for_one_viewer_and_none_for_another_are_not_one_encode_each(self):
+        streams = {"rolling-1": {"workers": ["worker-a", "worker-b"]}, "rolling-2": {"workers": []},
+                   "rolling-3": None, "rolling-4": {"workers": ["worker-a"]}}
+
+        problems = nightly_suite.viewers_without_one_worker(streams)
+
+        self.assertEqual(problems, {"rolling-1": ["worker-a", "worker-b"], "rolling-2": [], "rolling-3": []})
+
+
 class FailurePlacementTests(unittest.TestCase):
     def test_chooses_nothing_until_one_worker_encodes_for_two_server_instances(self):
         placements = [["a", "10.0.0.2", "worker-1", "attempt-a"], ["b", "10.0.0.2", "worker-1", "attempt-b"],

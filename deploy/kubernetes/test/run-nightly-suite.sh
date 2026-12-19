@@ -136,16 +136,25 @@ job_attempts() {
   done
 }
 
+# Waits until the workers run one FFmpeg process per viewer and each viewer's stream shows one running worker.
 wait_for_one_encode_per_viewer() {
-  local viewers=$1 deadline=$((SECONDS + 180))
-  while [[ $(job_attempts | tee "$runtime/job-attempts.txt" | wc -l) -ne $viewers ]]; do
+  local deadline=$((SECONDS + 180))
+  until one_encode_per_viewer "$@"; do
     if ((SECONDS > deadline)); then
-      echo "FAILED: $viewers viewers have these encodes after 180 s:" && cat "$runtime/job-attempts.txt"
+      echo "FAILED: after 180 s, the viewers $* have these encodes and running workers:"
+      cat "$runtime/job-attempts.txt" "$runtime/active-streams.txt"
       return 1
     fi
     sleep 5
   done
-  echo "Each of the $viewers viewers has one encode:" && cat "$runtime/job-attempts.txt"
+  echo "Each of the viewers $* has one encode:" && cat "$runtime/job-attempts.txt" "$runtime/active-streams.txt"
+}
+
+one_encode_per_viewer() {
+  local processes
+  processes=$(job_attempts | tee "$runtime/job-attempts.txt" | wc -l)
+  nightly one-worker-each --gateway "$gateway" --state "$client/state.json" --folder "$client/viewers" "$@" \
+    > "$runtime/active-streams.txt" 2>&1 && ((processes == $#))
 }
 
 nats_client() {
@@ -267,7 +276,7 @@ scenario_rolling_update() {
   for viewer in rolling-1 rolling-2; do
     check_viewer "$viewer"
   done
-  wait_for_one_encode_per_viewer 2
+  wait_for_one_encode_per_viewer rolling-1 rolling-2
   if grep -qxF -f "$runtime/job-attempts-before-update.txt" "$runtime/job-attempts.txt"; then
     echo "FAILED: a job attempt from before the update still runs" && return 1
   fi
