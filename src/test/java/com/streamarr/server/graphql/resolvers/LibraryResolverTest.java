@@ -198,6 +198,8 @@ class LibraryResolverTest {
   void resetLibraryServices() {
     FAKE_LIBRARY_MANAGEMENT_SERVICE.reset();
     FAKE_LIBRARY_OPERATION_SERVICE.reset();
+    FAKE_OPERATION_LIBRARIES.deleteAll();
+    FAKE_LIBRARY_OPERATIONS.reset();
   }
 
   @Nested
