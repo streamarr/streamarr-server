@@ -194,8 +194,7 @@ public class SchedulerChecks {
   }
 
   // A closed task scheduler rejects the task, which then runs at once instead of failing the
-  // caller,
-  // such as an execution's completion.
+  // caller, such as an execution's completion.
   private void runAt(Runnable task, Instant at) {
     try {
       taskScheduler.schedule(task, at);
