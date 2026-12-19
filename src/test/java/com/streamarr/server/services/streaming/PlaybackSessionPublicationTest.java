@@ -124,9 +124,10 @@ class PlaybackSessionPublicationTest {
   void shouldRefuseTheOwnerWhenLiveAuthorityNoLongerLetsTheOwnerPlay() {
     var owner = ownerAuthority();
     var change = publishedChangeOwnedBy(owner);
+    var request = requestBy(owner, change);
     authority.deny();
 
-    assertThatThrownBy(() -> service.observePublished(requestBy(owner, change), change))
+    assertThatThrownBy(() -> service.observePublished(request, change))
         .isInstanceOf(AuthenticationRequiredException.class);
   }
 
