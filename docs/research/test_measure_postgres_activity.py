@@ -119,6 +119,13 @@ class ComposeEnvironmentTests(unittest.TestCase):
                          "1")
         self.assertNotIn("otel-collector", services)
 
+    def test_should_run_the_shell_s_server_image_when_streamarr_server_image_is_set(self):
+        self.docker.run_script("--output", str(self.folder / "run"), "--movies", "1",
+                               STREAMARR_SERVER_IMAGE="example/server:measured")
+
+        services = json.loads(self.docker.config.read_text())["services"]
+        self.assertEqual(services["streamarr-server-2"]["image"], "example/server:measured")
+
     def test_should_remove_only_the_project_it_started_when_two_runs_fail(self):
         for run in ("first", "second"):
             self.docker.run_script("--output", str(self.folder / run), "--movies", "1")
@@ -246,6 +253,16 @@ class PlaybackFixtureTests(unittest.TestCase):
             " union all select media_file_id from session_progress) r group by 1 order by 1")
         self.assertEqual(rows, [[other, "4"]])
         self.assertEqual(self.database.value("select count(*) from media_file"), "2")
+
+    def test_should_refuse_the_playback_when_scheduled_work_is_left(self):
+        library = "33333333-3333-3333-3333-333333333333"
+        self.database.sql(
+            f"insert into media_file values (gen_random_uuid(), '{library}', 'C (2001).mp4');"
+            " insert into subtitle_extraction_scheduled_tasks values ('subtitle-extraction')")
+        self.addCleanup(self.database.sql, "delete from subtitle_extraction_scheduled_tasks")
+
+        with self.assertRaisesRegex(RuntimeError, "scheduled work"):
+            program["play_unprobed_file"](None, self.database, library)
 
 
 class ScanCheckTests(unittest.TestCase):
