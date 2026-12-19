@@ -36,7 +36,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Walks a library's files during a scan and matches each media file, and matches a single file that
- * the file watcher discovered.
+ * the library watcher reported.
  */
 @Slf4j
 @Service
@@ -114,7 +114,7 @@ public class LibraryFileWalk {
   }
 
   /**
-   * Matches a file the file watcher discovered, and waits for nothing. Soft links, unreadable or
+   * Matches a file the library watcher reported, and waits for nothing. Soft links, unreadable or
    * unsupported paths, other libraries' files and matched files are left as they are.
    */
   public void processDiscoveredFile(Library library, Path path) {

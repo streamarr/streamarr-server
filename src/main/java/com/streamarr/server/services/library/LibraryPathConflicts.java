@@ -10,7 +10,7 @@ import java.util.Optional;
 /**
  * Finds the libraries whose path conflicts with the path given to addLibrary. Paths compare
  * lexically, after normalization, as {@link Path} compares them, like the unique index on the
- * library path and the file watcher. No file is read while addLibrary holds its lock.
+ * library path and {@link ReportedFileChanges}. No file is read while addLibrary holds its lock.
  */
 final class LibraryPathConflicts {
 

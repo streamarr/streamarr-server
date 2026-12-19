@@ -112,6 +112,7 @@ import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.MappedSuperclass;
 import java.nio.file.Path;
+import java.nio.file.WatchService;
 import java.time.ZonedDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -596,6 +597,30 @@ class ArchitectureTest {
 
   private record NatsClientDependency(Connection connection) {}
 
+  // Server instances never watch folders. The library watcher reports file changes (ADR 0121).
+  @ArchTest
+  static final ArchRule serverInstancesMustNotWatchFolders =
+      noClasses()
+          .should()
+          .dependOnClassesThat()
+          .belongToAnyOf(WatchService.class)
+          .orShould()
+          .dependOnClassesThat()
+          .resideInAPackage("io.methvin.watcher..")
+          .as("Server instances never watch folders; the library watcher reports file changes");
+
+  @Test
+  @DisplayName("Should reject folder watching when server code opens a watch service")
+  void shouldRejectFolderWatchingWhenServerCodeOpensAWatchService() {
+    var folderWatching = new ClassFileImporter().importClasses(FolderWatching.class);
+
+    assertThatThrownBy(() -> serverInstancesMustNotWatchFolders.check(folderWatching))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining(WatchService.class.getName());
+  }
+
+  private record FolderWatching(WatchService watchService) {}
+
   // Read models are named *Details (AccountInvitationDetails, SeasonDetails): they describe the
   // data a client shapes, not a rendered screen.
   @ArchTest
@@ -1022,7 +1047,7 @@ class ArchitectureTest {
         .should()
         .accessTargetWhere(new StartsThreadOutsideSystemWork())
         .as(
-            "Scans, refreshes, their admission, the file watcher, artwork and scheduled tasks start"
+            "Scans, refreshes, their admission, artwork and scheduled tasks start"
                 + " threads through SystemWork, so system work keeps the System actor on every"
                 + " thread it starts");
   }

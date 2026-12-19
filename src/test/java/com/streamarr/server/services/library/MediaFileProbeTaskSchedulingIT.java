@@ -32,7 +32,6 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
-import com.streamarr.server.services.validation.IgnoredFileValidator;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.LibraryOperationDriver;
 import java.nio.file.Files;
@@ -40,7 +39,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,7 +74,6 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
   @Autowired private PersistedProbeReader reader;
   @Autowired private MediaFileContainerInfoRepository outcomes;
   @Autowired private ProbeTaskRequests probeTaskRequests;
-  @Autowired private IgnoredFileValidator ignoredFileValidator;
   @Autowired private SchedulerClient client;
 
   private Library library;
@@ -144,60 +141,6 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
 
   private RefusedInserts rejectProbeTaskRequests() {
     return RefusedInserts.into(jdbc, "scheduled_tasks");
-  }
-
-  @Test
-  @DisplayName(
-      "Should recover watcher scheduling when the database recovers without another file event")
-  void shouldRecoverWatcherSchedulingWhenTheDatabaseRecoversWithoutAnotherFileEvent()
-      throws Exception {
-    var backingOffWorker = new CompletableFuture<Thread>();
-    var rejectionEnded = new CountDownLatch(1);
-    var watcher =
-        DirectoryWatchingService.builder()
-            .libraryRepository(libraries)
-            .fileStabilityChecker(_ -> true)
-            .libraryManagementService(libraryManagementService)
-            .ignoredFileValidator(ignoredFileValidator)
-            .sleeper(
-                _ -> {
-                  if (backingOffWorker.complete(Thread.currentThread())) {
-                    rejectionEnded.await();
-                    return;
-                  }
-
-                  // A second back-off means the retry failed too. It parks until stopWatching
-                  // interrupts it, so the failing retry does not run again without a pause.
-                  new CountDownLatch(1).await();
-                })
-            .build();
-    try {
-      watcher.addDirectory(directory);
-      try (var refused = rejectProbeTaskRequests()) {
-        Files.writeString(path, "replacement media");
-        assertThat(backingOffWorker)
-            .as("the watcher backs off after the rejected request")
-            .succeedsWithin(REQUEST_BOUND);
-        assertThat(refused.wereAttempted()).isTrue();
-        assertThat(scheduledRequest()).isEmpty();
-      }
-
-      rejectionEnded.countDown();
-
-      // Each stability check runs on its own thread, which ends once the retry has returned.
-      assertThat(backingOffWorker.resultNow().join(REQUEST_BOUND))
-          .as("the worker that backed off ends after one retry")
-          .isTrue();
-      var replacementSize = Files.size(path);
-      assertThat(scheduledRequest())
-          .hasValueSatisfying(
-              request -> {
-                assertThat(request.mediaFileId()).isEqualTo(mediaFile.getId());
-                assertThat(request.snapshot().size()).isEqualTo(replacementSize);
-              });
-    } finally {
-      watcher.stopWatching();
-    }
   }
 
   @Test

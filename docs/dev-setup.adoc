@@ -58,6 +58,9 @@ Source only your own trusted `.env`: the `.` command executes shell code, and Co
 Keep real tokens in the Git-ignored `.env`, not in commands or tracked files.
 
 The server starts on `http://localhost:8080` with the `dev` profile active.
+A server on the host runs without `NATS_URL`, so no library watcher reports file changes to it.
+Run a scan to pick up media files that you add, change or remove in a library folder.
+A scan skips subtitle files. Playing a media file rechecks the subtitle files beside it.
 
 Playback and media probing also require a connected transcode worker.
 The worker listener defaults to loopback in every profile.

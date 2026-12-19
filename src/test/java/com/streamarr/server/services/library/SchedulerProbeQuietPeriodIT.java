@@ -11,7 +11,6 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fakes.MutableClock;
-import com.streamarr.server.fakes.VirtualTimeSleeper;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.ReportingLibraryWatcher;
 import com.streamarr.server.properties.LibraryWatcherProperties;
@@ -20,7 +19,6 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.services.streaming.FfprobeService;
 import com.streamarr.server.support.ControlledClockConfiguration;
-import com.streamarr.server.support.ControlledQuietPeriodConfiguration;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -45,14 +43,12 @@ import org.springframework.test.context.DynamicPropertySource;
 
 @Tag("IntegrationTest")
 @DisplayName("Probe quiet periods under controlled time")
-@Import({ControlledClockConfiguration.class, ControlledQuietPeriodConfiguration.class})
+@Import(ControlledClockConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest {
 
   private static final NatsServerContainer NATS = NatsServerContainer.dedicated();
 
-  @Autowired private VirtualTimeSleeper quietPeriodSleeper;
-  @Autowired private FileStabilityChecker fileStabilityChecker;
   @Autowired private LibraryWatcherProperties watcherProperties;
   @Autowired private MutableClock clock;
   @Autowired private ProbeTaskRequests probeTaskRequests;
@@ -70,7 +66,6 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
   void shouldSpendNoQuietPeriodWhenABatchOfUnchangedFilesIsProbed() throws Exception {
     var requests = requestUnchangedFiles(6);
     var allExecutionsFinished = new CountDownLatch(requests.size());
-    var waitedBefore = quietPeriodSleeper.totalSlept();
 
     startScheduler(
         probeExecution.toBuilder().producer(new FakeFfprobeService()).build(),
@@ -79,9 +74,6 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
 
     assertThat(allExecutionsFinished.await(15, TimeUnit.SECONDS)).isTrue();
     assertPublished(requests);
-    assertThat(quietPeriodSleeper.totalSlept().minus(waitedBefore))
-        .as("Virtual quiet-period time spent probing %d unchanged files", requests.size())
-        .isZero();
   }
 
   @Test
@@ -259,25 +251,12 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
   }
 
   @Test
-  @DisplayName("Should spend one quiet period when the watcher waits for an unchanged file")
-  void shouldSpendOneQuietPeriodWhenTheWatcherWaitsForAnUnchangedFile() throws Exception {
-    var source = FilepathCodec.decode(requestUnchangedFiles(1).getFirst().filepathUri());
-    var waitedBefore = quietPeriodSleeper.totalSlept();
-
-    assertThat(fileStabilityChecker.waitForStability(source)).isTrue();
-
-    assertThat(quietPeriodSleeper.totalSlept().minus(waitedBefore))
-        .isEqualTo(Duration.ofSeconds(watcherProperties.stabilizationPeriodSeconds()));
-  }
-
-  @Test
   @DisplayName(
       "Should record the probe request without a quiet period when the library watcher reports an"
           + " unchanged file")
   void shouldRecordTheProbeRequestWithoutAQuietPeriodWhenTheLibraryWatcherReportsAnUnchangedFile()
       throws Exception {
     var request = createUnchangedFiles(1).getFirst();
-    var waitedBefore = quietPeriodSleeper.totalSlept();
 
     try (var watcher = ReportingLibraryWatcher.connect(NATS)) {
       watcher.reportChanged(libraryId(), FilepathCodec.decode(request.filepathUri()));
@@ -285,8 +264,13 @@ class SchedulerProbeQuietPeriodIT extends AbstractProbeSchedulerIntegrationTest 
     }
 
     assertThat(schedulerClient.getScheduledExecution(instanceOf(request)))
-        .hasValueSatisfying(execution -> assertThat(execution.getData()).isEqualTo(request));
-    assertThat(quietPeriodSleeper.totalSlept().minus(waitedBefore)).isZero();
+        .hasValueSatisfying(
+            execution -> {
+              assertThat(execution.getData()).isEqualTo(request);
+              assertThat(execution.getExecutionTime())
+                  .as("PostgreSQL stores microseconds; a quiet period would move the request later")
+                  .isCloseTo(clock.instant(), within(1, ChronoUnit.MICROS));
+            });
   }
 
   private static AbstractSchedulerListener recordingCompletions(Set<String> completed) {

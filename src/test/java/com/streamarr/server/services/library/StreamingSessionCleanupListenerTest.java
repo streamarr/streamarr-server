@@ -49,8 +49,7 @@ class StreamingSessionCleanupListenerTest {
 
     new StreamingSessionCleanupListener(streams, playback)
         .onLibraryRemoved(
-            new LibraryRemovedEvent(
-                UUID.randomUUID(), "/library/path", Set.of(command.mediaFileId())));
+            new LibraryRemovedEvent(UUID.randomUUID(), Set.of(command.mediaFileId())));
 
     assertThat(playback.access(playbackRequest(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
@@ -58,8 +57,9 @@ class StreamingSessionCleanupListenerTest {
 
   @Test
   @DisplayName(
-      "Should close pending playback for removed media while preserving unrelated playback")
-  void shouldClosePendingPlaybackForRemovedMediaWhilePreservingUnrelatedPlayback() {
+      "Should close pending playback for removed media and keep unrelated playback when its library"
+          + " is removed")
+  void shouldClosePendingPlaybackForRemovedMediaAndKeepUnrelatedPlaybackWhenItsLibraryIsRemoved() {
     var streams = new FakeCreatingStreamingService();
     var work = new ArrayDeque<Runnable>();
     var playback = playbackServiceBuilder(streams).executor(work::add).build();
@@ -77,8 +77,7 @@ class StreamingSessionCleanupListenerTest {
 
     new StreamingSessionCleanupListener(streams, playback)
         .onLibraryRemoved(
-            new LibraryRemovedEvent(
-                UUID.randomUUID(), "/library/path", Set.of(removed.mediaFileId())));
+            new LibraryRemovedEvent(UUID.randomUUID(), Set.of(removed.mediaFileId())));
     work.forEach(Runnable::run);
 
     assertThat(playback.access(playbackRequest(initial, removed))).isEmpty();
@@ -96,7 +95,7 @@ class StreamingSessionCleanupListenerTest {
     var session = buildSessionForMediaFile(mediaFileId);
     fakeStreamingService.addSession(session);
 
-    var event = new LibraryRemovedEvent(UUID.randomUUID(), "/library/path", Set.of(mediaFileId));
+    var event = new LibraryRemovedEvent(UUID.randomUUID(), Set.of(mediaFileId));
     listener.onLibraryRemoved(event);
 
     assertThat(fakeStreamingService.getAllSessions()).isEmpty();
@@ -111,8 +110,7 @@ class StreamingSessionCleanupListenerTest {
     fakeStreamingService.addSession(unrelatedSession);
 
     var removedMediaFileId = UUID.randomUUID();
-    var event =
-        new LibraryRemovedEvent(UUID.randomUUID(), "/library/path", Set.of(removedMediaFileId));
+    var event = new LibraryRemovedEvent(UUID.randomUUID(), Set.of(removedMediaFileId));
     listener.onLibraryRemoved(event);
 
     assertThat(fakeStreamingService.getAllSessions()).hasSize(1);
@@ -121,12 +119,12 @@ class StreamingSessionCleanupListenerTest {
   }
 
   @Test
-  @DisplayName("Should handle empty media file IDs gracefully without terminating any sessions")
-  void shouldHandleEmptyMediaFileIdsGracefully() {
+  @DisplayName("Should terminate no session when a removed library has no media files")
+  void shouldTerminateNoSessionWhenARemovedLibraryHasNoMediaFiles() {
     var session = buildSessionForMediaFile(UUID.randomUUID());
     fakeStreamingService.addSession(session);
 
-    var event = new LibraryRemovedEvent(UUID.randomUUID(), "/library/path", Set.of());
+    var event = new LibraryRemovedEvent(UUID.randomUUID(), Set.of());
     listener.onLibraryRemoved(event);
 
     assertThat(fakeStreamingService.getAllSessions()).hasSize(1);

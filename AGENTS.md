@@ -136,7 +136,7 @@ Choose the simplest mechanism that fits the operation:
   express the required atomic operation through repository contracts. See [ADR 0031](https://github.com/streamarr/streamarr-adr/blob/main/adr/0031-transaction-scoped-artwork-replacement-locking.adoc).
 - **Outbound HTTP throttling/retry**: use the client's native interceptors (Methanol `RetryInterceptor` + `RateLimitingInterceptor`) — never a hand-rolled `Semaphore` + sleep loop. Never hold a permit, lock, or database connection across a retry backoff sleep; that pattern caused cascading Hikari pool exhaustion (four fix PRs in ten days).
 - **Virtual threads are the async model**: virtual-thread executors in try-with-resources, plus `spring.threads.virtual.enabled: true`. System work takes them from `SystemWork` (next rule); request code uses `Executors.newVirtualThreadPerTaskExecutor()`. No `@Async`, no reactive/actor frameworks.
-- **System work runs as the System actor**: scans, refreshes, the file watcher, artwork and scheduled tasks record the System actor in audit columns. A thread does not inherit that binding, so the root `services` package, `services.artwork`, `services.library` and `config`, where system work runs, take every thread from `SystemWork` (`newExecutorRunningAsSystemActor`, `newThreadFactoryRunningAsSystemActor`, `startThreadRunningAsSystemActor`) (`ArchitectureTest`). Request code in other packages starts ordinary threads. Every db-scheduler built from the overrides of `SchedulerOverridesFactory` already runs as the System actor. Start system work outside any transaction, after-commit callbacks included: `runAsSystemActor` throws `SystemWorkInsideTransactionException` inside one.
+- **System work runs as the System actor**: scans, refreshes, the file changes that the library watcher reports, artwork and scheduled tasks record the System actor in audit columns. A thread does not inherit that binding, so the root `services` package, `services.artwork`, `services.library` and `config`, where system work runs, take every thread from `SystemWork` (`newExecutorRunningAsSystemActor`, `newThreadFactoryRunningAsSystemActor`, `startThreadRunningAsSystemActor`) (`ArchitectureTest`). Request code in other packages starts ordinary threads. Every db-scheduler built from the overrides of `SchedulerOverridesFactory` already runs as the System actor. Start system work outside any transaction, after-commit callbacks included: `runAsSystemActor` throws `SystemWorkInsideTransactionException` inside one.
 - **Async boundary policy**: library-mutating GraphQL mutations (scan/refresh) are async and return immediately. Apply this uniformly — don't flip individual mutations between sync and async.
 
 **Anti-pattern:** reading a row, checking a condition in Java, then writing back is a
@@ -148,7 +148,7 @@ Use Spring's `ApplicationEventPublisher` to decouple side effects from core oper
 
 **When to use events:**
 - Breaking circular dependencies between services
-- Decoupling fire-and-forget side effects (watcher registration, session cleanup, orphaned file removal) from the operation that triggers them
+- Decoupling fire-and-forget side effects (publishing to NATS, session cleanup, orphaned file removal) from the operation that triggers them
 - When adding a new reaction to an operation should not require modifying the publishing service
 
 **When NOT to use events:**
@@ -221,7 +221,7 @@ Use Spring's `ApplicationEventPublisher` to decouple side effects from core oper
   the smallest private boundary and document the invariant
 - Prefer `Optional` over nullable returns — never return null from a public method
 - Use `switch` expressions (not statements) with exhaustive pattern matching
-- Use record deconstruction patterns when switching over sealed types (see `PollingFileStabilityChecker.PollResult`)
+- Use record deconstruction patterns when switching over sealed types (see `ProbeTaskCompletion`'s switch over `ProbeExecutionResult`)
 - Use `_` (unnamed variable) for unused caught exceptions and lambda parameters — `catch (IOException _)`
 - Prefer `Stream.toList()` over `Collectors.toList()` when an unmodifiable list is acceptable
 - Use text blocks (`"""`) for multi-line strings in tests (GraphQL queries, JSON fixtures); production code has no string SQL (jOOQ DSL) or inline GraphQL (schema-first)

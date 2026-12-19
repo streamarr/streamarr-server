@@ -1629,9 +1629,7 @@ class LibraryManagementServiceTest {
     }
 
     @Test
-    @DisplayName(
-        "Should publish LibraryAddedEvent with the persisted ID and encoded path when library is"
-            + " added")
+    @DisplayName("Should publish LibraryAddedEvent with the persisted ID when library is added")
     void shouldPublishLibraryAddedEventWhenLibraryIsAdded() throws IOException {
       var newLibraryPath = fileSystem.getPath("/media/event-library");
       Files.createDirectories(newLibraryPath);
@@ -1647,7 +1645,6 @@ class LibraryManagementServiceTest {
       var events = capturingEventPublisher.getEventsOfType(LibraryAddedEvent.class);
       assertThat(events).hasSize(1);
       assertThat(events.getFirst().libraryId()).isEqualTo(savedLibrary.getId()).isNotNull();
-      assertThat(events.getFirst().filepathUri()).isEqualTo(FilepathCodec.encode(newLibraryPath));
     }
 
     @Test
@@ -1705,12 +1702,9 @@ class LibraryManagementServiceTest {
 
     @Test
     @DisplayName(
-        "Should publish LibraryRemovedEvent with correct filepath and media file IDs when library"
-            + " is removed")
+        "Should publish LibraryRemovedEvent with the library ID and media file IDs when library is"
+            + " removed")
     void shouldPublishLibraryRemovedEventWhenLibraryIsRemoved() {
-      var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
-      var expectedFilepath = library.getFilepathUri();
-
       var mediaFile =
           fakeMediaFileRepository.save(
               MediaFile.builder()
@@ -1727,7 +1721,6 @@ class LibraryManagementServiceTest {
       var events = capturingEventPublisher.getEventsOfType(LibraryRemovedEvent.class);
       assertThat(events).hasSize(1);
       assertThat(events.getFirst().libraryId()).isEqualTo(savedLibraryId);
-      assertThat(events.getFirst().filepathUri()).isEqualTo(expectedFilepath);
       assertThat(events.getFirst().mediaFileIds()).containsExactly(mediaFile.getId());
     }
 

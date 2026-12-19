@@ -11,10 +11,7 @@ import com.streamarr.server.services.probe.ProbeTaskRequests;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
@@ -27,7 +24,6 @@ public class FakeProbeTaskRequests implements ProbeTaskRequests {
   private final FakeMediaFileContainerInfoRepository outcomes;
   private final List<ProbeTaskRequest> requests = new CopyOnWriteArrayList<>();
   private final List<ProbeTaskRequest> requestsAheadOfQueuedProbes = new CopyOnWriteArrayList<>();
-  private final BlockingQueue<ProbeTaskRequest> unawaited = new LinkedBlockingQueue<>();
   private volatile Consumer<ProbeTaskRequest> dispatcher = _ -> {};
 
   public FakeProbeTaskRequests(FakeMediaFileContainerInfoRepository outcomes) {
@@ -46,7 +42,6 @@ public class FakeProbeTaskRequests implements ProbeTaskRequests {
 
     dispatcher.accept(request);
     requests.add(request);
-    unawaited.add(request);
   }
 
   @Override
@@ -72,19 +67,6 @@ public class FakeProbeTaskRequests implements ProbeTaskRequests {
   /** Dispatches every later request to a probe that succeeds at once. */
   public void succeedEachRequest() {
     dispatchWith(this::succeed);
-  }
-
-  /**
-   * Returns the oldest dispatched request that no earlier call returned, waiting up to {@code
-   * bound} for one to arrive.
-   */
-  public ProbeTaskRequest awaitRequest(Duration bound) throws InterruptedException {
-    var request = unawaited.poll(bound.toNanos(), TimeUnit.NANOSECONDS);
-    if (request == null) {
-      throw new AssertionError("No probe request arrived within " + bound);
-    }
-
-    return request;
   }
 
   public List<ProbeTaskRequest> requests() {

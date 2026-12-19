@@ -13,12 +13,12 @@ sort titles from their display titles before rebuilding the buckets again. V105 
 buckets once more and installs the triggers that keep them current.
 
 Database triggers change the letter index in the transaction that adds, removes or
-renames a top-level item, whichever path writes it: a scan, a refresh, the file watcher,
-a missing-file removal or a cascade. The counts therefore grow while a scan runs, and a
-stopped or failed operation leaves them correct without a recount. No library operation
-recalculates them. Counts are not scan progress. The trigger's letter rule matches the
-start-letter seek in `JooqQueryHelper.alphabetLetterField`; `LibraryAlphabetIT` holds both
-to the same titles.
+renames a top-level item, whichever path writes it: a scan, a refresh, a file change that
+the library watcher reports, a missing-file removal or a cascade. The counts therefore grow
+while a scan runs, and a stopped or failed operation leaves them correct without a recount.
+No library operation recalculates them. Counts are not scan progress. The trigger's letter
+rule matches the start-letter seek in `JooqQueryHelper.alphabetLetterField`;
+`LibraryAlphabetIT` holds both to the same titles.
 
 Both `library(id: ...)` and `libraries` expose the total. Total reads for multiple
 libraries are batched. Authorization is the same as the corresponding queries:

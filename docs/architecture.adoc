@@ -224,7 +224,7 @@ Services coordinate library lifecycle events using Spring Application Events rat
 ----
 addLibrary()
     → LibraryAddedEvent
-        → DirectoryWatchingService (register watcher)
+        → LibraryEventBridge (publish to NATS, where the library watcher starts watching the folder)
 
 startLibraryScan()
     → stored library operation, run by its scheduled task
@@ -233,7 +233,7 @@ startLibraryScan()
 
 removeLibrary()
     → LibraryRemovedEvent
-        → DirectoryWatchingService (unregister watcher)
+        → LibraryEventBridge (publish to NATS, where the library watcher stops watching the folder)
         → StreamingSessionCleanupListener (terminate sessions)
 ----
 
@@ -255,6 +255,8 @@ A server instance that reconnects to NATS may have missed other instances' messa
 `playbackSessionChanged` and `activeStreamsChanged` receive only local events, so they keep running.
 Only `services.nats` uses the NATS client, and it accepts and returns only protobuf messages (`ArchitectureTest`).
 Without `NATS_URL`, the server instance runs alone and exchanges no events.
+It then receives no file changes from the library watcher, so only a scan picks up a media file that was added, changed or removed.
+A scan skips subtitle files. A playback request rechecks the subtitle files beside its media file.
 See https://github.com/streamarr/streamarr-adr/blob/main/adr/0120-streamarr-processes-exchange-protobuf-messages-through-nats-and-playback-never-depends-on-nats.adoc[ADR 0120].
 
 With NATS, each server instance also publishes a snapshot of its active streams to `streamarr.instances.snapshots` every 5 seconds and after each playback session change (`ActiveStreamSnapshotBridge`).
@@ -268,6 +270,7 @@ See https://github.com/streamarr/streamarr-adr/blob/main/adr/0010-spring-applica
 === Library Watcher Messages
 
 The library watcher exchanges two kinds of messages with server instances through NATS (https://github.com/streamarr/streamarr-adr/blob/main/adr/0121-a-separate-rust-library-watcher-reports-changed-and-deleted-paths-and-the-server-decides-which-changes-matter.adoc[ADR 0121]).
+Server instances never watch folders themselves (`ArchitectureTest`).
 The `streamarr.library_watcher.v1` package of the `contracts` Buf module defines the messages.
 Each subject carries one message type.
 
@@ -303,7 +306,7 @@ When a database failure reaches the instance, the instance leaves the message un
 Matching handles one database failure itself: when the database rolls back a match, matching records a temporary failure and returns, so the instance acknowledges the message, and the next scan retries the file.
 The instance terminates a message that it cannot read, that names no library, or whose path lies outside that library's folder.
 It normalizes the path and compares whole path names.
-Applying a change twice leaves the state that applying it once leaves, so a message delivered twice does no harm, and neither does a change that the server's Java watcher also handles.
+Applying a change twice leaves the state that applying it once leaves, so a message delivered twice does no harm, and neither does a change that a scan also handles.
 
 == Streaming Pipeline
 

@@ -46,9 +46,9 @@ import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
+import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
-import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
@@ -79,6 +79,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
@@ -130,6 +131,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private LibraryRepository libraries;
   @Autowired private ApplicationEventPublisher events;
+  @Autowired private SubtitleExtractionQueue queue;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private SubtitleDocumentStore documents;
   @Autowired private PersistedProbeReader probes;
@@ -705,8 +707,8 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
                 await()
                     .atMost(COMPLETION_WAIT)
                     .until(() -> waitersBehind(observer, holder, "%media_file%") == 1);
-                deleteAndAnnounce(subtitleFile);
-                awaitRequestsCounted("watcher", "requested", watcherRequests + 1);
+                deleteAndReport(requests, subtitleFile);
+                assertThat(requestsCounted("watcher", "requested")).isEqualTo(watcherRequests + 1);
               });
     }
 
@@ -864,14 +866,20 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     }
   }
 
-  private void deleteAndAnnounce(Path subtitleFile) {
+  // The library watcher's report is applied outside the test's transaction (ReportedFileChanges).
+  private void deleteAndReport(ExecutorService reporter, Path subtitleFile) {
     try {
       Files.delete(subtitleFile);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
 
-    events.publishEvent(new SubtitleFileChangedEvent(FilepathCodec.encode(subtitleFile)));
+    var subtitleFileUri = FilepathCodec.encode(subtitleFile);
+    var report =
+        reporter.submit(
+            () ->
+                SystemWork.runAsSystemActor(() -> queue.requestExtractionsBeside(subtitleFileUri)));
+    assertThat(report).succeedsWithin(COMPLETION_WAIT);
   }
 
   private static Path subtitleFileBeside(SubtitleExtractionTaskRequest file) {
