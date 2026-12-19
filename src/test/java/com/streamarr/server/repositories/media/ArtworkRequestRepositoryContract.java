@@ -230,9 +230,9 @@ public interface ArtworkRequestRepositoryContract {
       "Should read the library operation of a pending request when another operation took it over")
   default void shouldReadTheLibraryOperationOfAPendingRequestWhenAnotherOperationTookItOver() {
     var movie = createMovie();
-    var saved = saveFor(movie, UUID.randomUUID(), ImageRefreshMode.PRESERVE, POSTER);
+    var saved = saveFor(UUID.randomUUID(), artwork(movie, POSTER));
     var operation = UUID.randomUUID();
-    saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER);
+    saveFor(operation, artwork(movie, POSTER));
 
     var evidence = repository().findCompletionEvidence(List.of(movie));
 
@@ -314,7 +314,7 @@ public interface ArtworkRequestRepositoryContract {
     var movie = createMovie();
     var operation = UUID.randomUUID();
 
-    var saved = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER);
+    var saved = saveFor(operation, artwork(movie, POSTER));
 
     assertThat(saved).isInstanceOf(NewGeneration.class);
     assertThat(repository().findRequest(movie))
@@ -331,7 +331,7 @@ public interface ArtworkRequestRepositoryContract {
   default void shouldKeepThePendingLibraryOperationIdWhenARequestFromOutsideChangesTheSources() {
     var movie = createMovie();
     var operation = UUID.randomUUID();
-    var first = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER);
+    var first = saveFor(operation, artwork(movie, POSTER));
 
     var second = save(movie, ImageRefreshMode.PRESERVE, OTHER_POSTER);
 
@@ -348,7 +348,7 @@ public interface ArtworkRequestRepositoryContract {
   default void shouldKeepTheRequestUnchangedWhenARequestFromOutsideMatchesAnOperationsRequest() {
     var movie = createMovie();
     var operation = UUID.randomUUID();
-    var first = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER);
+    var first = saveFor(operation, artwork(movie, POSTER));
 
     var second = save(movie, ImageRefreshMode.PRESERVE, POSTER);
 
@@ -367,7 +367,7 @@ public interface ArtworkRequestRepositoryContract {
     var watcherRequest = save(movie, ImageRefreshMode.FORCE_REFRESH, POSTER);
     var operation = UUID.randomUUID();
 
-    var saved = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER);
+    var saved = saveFor(operation, artwork(movie, POSTER));
 
     assertThat(saved).isEqualTo(new TakenOver(watcherRequest.generation()));
     assertThat(repository().findRequest(movie))
@@ -381,10 +381,10 @@ public interface ArtworkRequestRepositoryContract {
           + " operation requested")
   default void shouldTakeOverThePendingGenerationWhenAnOperationRequestsAnEndedOperationsArtwork() {
     var movie = createMovie();
-    var endedOperation = saveFor(movie, UUID.randomUUID(), ImageRefreshMode.PRESERVE, POSTER);
+    var endedOperation = saveFor(UUID.randomUUID(), artwork(movie, POSTER));
     var operation = UUID.randomUUID();
 
-    var saved = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER);
+    var saved = saveFor(operation, artwork(movie, POSTER));
 
     assertThat(saved).isEqualTo(new TakenOver(endedOperation.generation()));
     assertThat(repository().findRequest(movie))
@@ -397,9 +397,9 @@ public interface ArtworkRequestRepositoryContract {
   default void shouldKeepTheRequestUnchangedWhenTheSameOperationRequestsItAgain() {
     var movie = createMovie();
     var operation = UUID.randomUUID();
-    var first = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER);
+    var first = saveFor(operation, artwork(movie, POSTER));
 
-    var second = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER);
+    var second = saveFor(operation, artwork(movie, POSTER));
 
     assertThat(second).isEqualTo(new Unchanged(first.generation()));
   }
@@ -411,7 +411,7 @@ public interface ArtworkRequestRepositoryContract {
   default void shouldGiveTheTakingOverOperationsIdToAFinalResultAndLeaveAResultThatWaitsToRetry() {
     var movie = createMovie();
     var endedOperation = UUID.randomUUID();
-    var pending = saveFor(movie, endedOperation, ImageRefreshMode.PRESERVE, POSTER, BACKDROP);
+    var pending = saveFor(endedOperation, artwork(movie, POSTER, BACKDROP));
     saveResult(savedPoster(movie, pending.generation()));
     saveResult(
         savedPoster(movie, pending.generation()).toBuilder()
@@ -420,7 +420,7 @@ public interface ArtworkRequestRepositoryContract {
             .build());
     var operation = UUID.randomUUID();
 
-    saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER, BACKDROP);
+    saveFor(operation, artwork(movie, POSTER, BACKDROP));
 
     assertThat(artworkResultsOf(movie))
         .extracting(ItemResult::imageType, ItemResult::libraryOperationId)
@@ -436,7 +436,7 @@ public interface ArtworkRequestRepositoryContract {
   default void shouldLeaveAFinalResultOfAnOlderGenerationWithItsIdWhenAnOperationTakesOver() {
     var movie = createMovie();
     var endedOperation = UUID.randomUUID();
-    var older = saveFor(movie, endedOperation, ImageRefreshMode.PRESERVE, POSTER);
+    var older = saveFor(endedOperation, artwork(movie, POSTER));
     saveResult(
         savedPoster(movie, older.generation()).toBuilder()
             .imageType(ImageType.BACKDROP)
@@ -447,7 +447,7 @@ public interface ArtworkRequestRepositoryContract {
     saveResult(savedPoster(movie, pending.generation()));
     var operation = UUID.randomUUID();
 
-    saveFor(movie, operation, ImageRefreshMode.PRESERVE, OTHER_POSTER);
+    saveFor(operation, artwork(movie, OTHER_POSTER));
 
     assertThat(artworkResultsOf(movie))
         .extracting(ItemResult::imageType, ItemResult::libraryOperationId)
@@ -462,7 +462,7 @@ public interface ArtworkRequestRepositoryContract {
   default void shouldSaveAnArtworkResultWithTheLibraryOperationIdThatItsRequestCarries() {
     var movie = createMovie();
     var operation = UUID.randomUUID();
-    var saved = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER);
+    var saved = saveFor(operation, artwork(movie, POSTER));
 
     saveResult(savedPoster(movie, saved.generation()));
 
@@ -495,9 +495,9 @@ public interface ArtworkRequestRepositoryContract {
   default void shouldCountTheImagesOfAnOperationsPrimaryRequestsThatHaveNoResultForTheOperation() {
     var operation = UUID.randomUUID();
     var movie = createMovie();
-    var saved = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER, BACKDROP);
+    var saved = saveFor(operation, artwork(movie, POSTER, BACKDROP));
     saveResult(savedPoster(movie, saved.generation()));
-    saveFor(createMovie(), UUID.randomUUID(), ImageRefreshMode.PRESERVE, POSTER);
+    saveFor(UUID.randomUUID(), artwork(createMovie(), POSTER));
     save(createMovie(), ImageRefreshMode.PRESERVE, POSTER);
 
     assertThat(repository().countPrimaryImagesAwaitingResultForLibraryOperation(operation)).isOne();
@@ -508,16 +508,16 @@ public interface ArtworkRequestRepositoryContract {
   default void shouldReturnOnlyUnfinishedPrimaryTargetsWhenAnOperationHasMixedResults() {
     var operation = UUID.randomUUID();
     var movie = createMovie();
-    var saved = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER, BACKDROP);
+    var saved = saveFor(operation, artwork(movie, POSTER, BACKDROP));
     saveResult(savedPoster(movie, saved.generation()));
     var finished = createMovie();
-    var finishedRequest = saveFor(finished, operation, ImageRefreshMode.PRESERVE, POSTER, BACKDROP);
+    var finishedRequest = saveFor(operation, artwork(finished, POSTER, BACKDROP));
     saveResult(savedPoster(finished, finishedRequest.generation()));
     saveResult(
         savedPoster(finished, finishedRequest.generation()).toBuilder()
             .imageType(ImageType.BACKDROP)
             .build());
-    saveFor(createMovie(), UUID.randomUUID(), ImageRefreshMode.PRESERVE, POSTER);
+    saveFor(UUID.randomUUID(), artwork(createMovie(), POSTER));
     save(createMovie(), ImageRefreshMode.PRESERVE, POSTER);
 
     assertThat(repository().findPrimaryTargetsAwaitingResultForLibraryOperation(operation))
@@ -529,8 +529,8 @@ public interface ArtworkRequestRepositoryContract {
   default void shouldFindOnlyTheNamedTargetsThatStillNeedAResultWhenTargetsAreNamed() {
     var operation = UUID.randomUUID();
     var named = createMovie();
-    saveFor(named, operation, ImageRefreshMode.PRESERVE, POSTER);
-    saveFor(createMovie(), operation, ImageRefreshMode.PRESERVE, POSTER);
+    saveFor(operation, artwork(named, POSTER));
+    saveFor(operation, artwork(createMovie(), POSTER));
 
     assertThat(
             repository()
@@ -546,7 +546,7 @@ public interface ArtworkRequestRepositoryContract {
   default void shouldCountAResultThatWaitsToRetryAsAResultForTheOperation() {
     var operation = UUID.randomUUID();
     var movie = createMovie();
-    var saved = saveFor(movie, operation, ImageRefreshMode.PRESERVE, POSTER);
+    var saved = saveFor(operation, artwork(movie, POSTER));
     saveResult(
         savedPoster(movie, saved.generation()).toBuilder()
             .outcome(new ItemOutcome.Failed(ItemFailureReason.TEMPORARY, "timeout"))
@@ -568,7 +568,7 @@ public interface ArtworkRequestRepositoryContract {
   default void shouldCountAnImageWhoseOnlyResultBelongsToAnOlderGenerationOrAnotherOperation() {
     var endedOperation = UUID.randomUUID();
     var movie = createMovie();
-    var older = saveFor(movie, endedOperation, ImageRefreshMode.PRESERVE, POSTER);
+    var older = saveFor(endedOperation, artwork(movie, POSTER));
     saveResult(
         savedPoster(movie, older.generation()).toBuilder()
             .imageType(ImageType.BACKDROP)
@@ -576,7 +576,10 @@ public interface ArtworkRequestRepositoryContract {
             .sourceKey(null)
             .build());
     var operation = UUID.randomUUID();
-    saveFor(movie, operation, ImageRefreshMode.FORCE_REFRESH, POSTER);
+    saveRequest(
+        operationRequest(operation)
+            .artwork(artwork(movie, POSTER))
+            .refreshMode(ImageRefreshMode.FORCE_REFRESH));
 
     assertThat(repository().countPrimaryImagesAwaitingResultForLibraryOperation(operation))
         .isEqualTo(2);
@@ -587,19 +590,22 @@ public interface ArtworkRequestRepositoryContract {
   }
 
   private ArtworkRequestRepository.SavedArtworkRequest saveFor(
-      ArtworkTarget target,
-      UUID libraryOperationId,
-      ImageRefreshMode refreshMode,
-      ImageSource... sources) {
-    return inTransaction(() ->
-        repository()
-            .saveRequest(
-                NewArtworkRequest.builder()
-                    .artwork(artwork(target, sources))
-                    .refreshMode(refreshMode)
-                    .requestedAt(REQUESTED_AT)
-                    .libraryOperationId(Optional.of(libraryOperationId))
-                    .build()));
+      UUID libraryOperationId, ArtworkSources artwork) {
+    return saveRequest(operationRequest(libraryOperationId).artwork(artwork));
+  }
+
+  private ArtworkRequestRepository.SavedArtworkRequest saveRequest(
+      NewArtworkRequest.NewArtworkRequestBuilder request) {
+    return inTransaction(() -> repository().saveRequest(request.build()));
+  }
+
+  // A PRESERVE request of the operation at REQUESTED_AT; a test sets its artwork.
+  private static NewArtworkRequest.NewArtworkRequestBuilder operationRequest(
+      UUID libraryOperationId) {
+    return NewArtworkRequest.builder()
+        .refreshMode(ImageRefreshMode.PRESERVE)
+        .requestedAt(REQUESTED_AT)
+        .libraryOperationId(Optional.of(libraryOperationId));
   }
 
   private ArtworkRequestRepository.SavedArtworkRequest saveAt(

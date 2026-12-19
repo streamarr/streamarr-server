@@ -53,17 +53,15 @@ class ArtworkEventBridgeIT {
     try {
       awaitReceiving(publishing, receivingEnds);
       var target = UUID.randomUUID();
-      var stored = ConcurrentHashMap.<UUID>newKeySet();
-      var fullReads = new Semaphore(0);
-      try (var wait = waitForArtwork(receivingEnds, Set.of(target), stored, fullReads)) {
-        assertThat(fullReads.tryAcquire(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+      try (var wait = waitForArtwork(receivingEnds, target)) {
+        wait.awaitFirstFullRead();
         var eventReadsBefore = reads(receivingReads, "event");
         var fullReadsBefore = reads(receivingReads, "full");
-        stored.add(target);
+        wait.store(target);
 
         publishing.onResultsStored(new ArtworkResultsStoredEvent(target));
 
-        assertThat(wait.await(BOUND)).isEmpty();
+        assertThat(wait.task().await(BOUND)).isEmpty();
         assertThat(reads(receivingReads, "event") - eventReadsBefore).isOne();
         assertThat(reads(receivingReads, "full") - fullReadsBefore).isZero();
       }
@@ -86,27 +84,27 @@ class ArtworkEventBridgeIT {
   private static void awaitReceiving(ArtworkEventBridge publishing, ArtworkAttemptEnds receiving)
       throws Exception {
     var probe = UUID.randomUUID();
-    var stored = ConcurrentHashMap.<UUID>newKeySet();
-    var fullReads = new Semaphore(0);
-    try (var wait = waitForArtwork(receiving, Set.of(probe), stored, fullReads)) {
-      assertThat(fullReads.tryAcquire(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-      stored.add(probe);
+    try (var wait = waitForArtwork(receiving, probe)) {
+      wait.awaitFirstFullRead();
+      wait.store(probe);
       NatsTraffic.publishUntil(
-          () -> publishing.onResultsStored(new ArtworkResultsStoredEvent(probe)), wait::isDone);
-      wait.await(BOUND);
+          () -> publishing.onResultsStored(new ArtworkResultsStoredEvent(probe)),
+          wait.task()::isDone);
+      wait.task().await(BOUND);
     }
   }
 
   // The wait's clock stands still, so after its first read only an event or a wake prompts a read.
-  private static BoundedTask<Set<UUID>> waitForArtwork(
-      ArtworkAttemptEnds attemptEnds, Set<UUID> targetIds, Set<UUID> stored, Semaphore fullReads) {
+  private static ArtworkWait waitForArtwork(ArtworkAttemptEnds attemptEnds, UUID targetId) {
+    var stored = ConcurrentHashMap.<UUID>newKeySet();
+    var fullReads = new Semaphore(0);
     var wait =
         ResultWait.<UUID>builder()
             .events(attemptEnds.events())
             .clock(Clock.fixed(Instant.now(), ZoneOffset.UTC))
             .sleeper(Sleeper.parking())
             .checkInterval(Duration.ofHours(1))
-            .pending(targetIds)
+            .pending(Set.of(targetId))
             .readAll(pending -> {
               var stillPending = withoutStored(pending, stored);
               fullReads.release();
@@ -114,7 +112,25 @@ class ArtworkEventBridgeIT {
             })
             .readNamed(named -> withoutStored(named, stored))
             .build();
-    return BoundedTask.start(wait::await);
+    return new ArtworkWait(stored, fullReads, BoundedTask.start(wait::await));
+  }
+
+  /** A running wait for one target, which reads as stored the targets that the test stores. */
+  private record ArtworkWait(Set<UUID> stored, Semaphore fullReads, BoundedTask<Set<UUID>> task)
+      implements AutoCloseable {
+
+    void awaitFirstFullRead() throws InterruptedException {
+      assertThat(fullReads.tryAcquire(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    }
+
+    void store(UUID targetId) {
+      stored.add(targetId);
+    }
+
+    @Override
+    public void close() {
+      task.close();
+    }
   }
 
   private static Set<UUID> withoutStored(Set<UUID> targetIds, Set<UUID> stored) {
