@@ -186,13 +186,13 @@ class SchedulerChecksIT {
     var listener = checks.listener(ServerScheduler.PROBE);
     var transactions = new FakeTransactionManager();
     transactions.failNextCommitWith(new TransactionSystemException("The database refused"));
+    var transaction = new TransactionTemplate(transactions);
 
     assertThatThrownBy(() ->
-            new TransactionTemplate(transactions)
-                .executeWithoutResult(_ -> {
-                  listener.onExecutionScheduled(STORED_PROBE, clock.instant());
-                  checks.scheduled(ServerScheduler.LIBRARY_OPERATION, clock.instant());
-                }))
+            transaction.executeWithoutResult(_ -> {
+              listener.onExecutionScheduled(STORED_PROBE, clock.instant());
+              checks.scheduled(ServerScheduler.LIBRARY_OPERATION, clock.instant());
+            }))
         .isInstanceOf(TransactionSystemException.class);
 
     assertThat(wakeUpsBefore(ServerScheduler.ARTWORK_BACKGROUND)).isEmpty();

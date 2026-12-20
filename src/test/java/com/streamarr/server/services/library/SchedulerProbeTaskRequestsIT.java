@@ -806,7 +806,7 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
         .build();
   }
 
-  private void requestForPlayback(ProbeTaskRequest request) throws InterruptedException {
+  private void requestForPlayback(ProbeTaskRequest request) {
     var playbackRequests = playbackRequests();
 
     new TransactionTemplate(transactionManager)
@@ -815,7 +815,7 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
 
   // The scheduler is never started: its listener hears of stored probes, and each check this
   // server instance runs counts as a query by its cause. It writes as the application's does.
-  private SchedulerProbeTaskRequests playbackRequests() throws InterruptedException {
+  private SchedulerProbeTaskRequests playbackRequests() {
     nats = new NatsMessaging(new NatsProperties(NATS.url()));
     var checks =
         SchedulerChecks.builder()

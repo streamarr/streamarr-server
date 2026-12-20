@@ -224,7 +224,7 @@ public class SchedulerChecks {
 
   // During a NATS outage the client drops the message once its queue is full, without waiting.
   private void wakeOtherInstances(ServerScheduler scheduler) {
-    var handedToClient =
+    boolean handedToClient =
         nats.map(messaging ->
                 messaging.publish(
                     NatsSubject.schedulerWakeUps(scheduler.schedulerName()),
