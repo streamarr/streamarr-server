@@ -17,7 +17,10 @@ import lombok.NonNull;
  * probes of those files.
  */
 public record FileDiscovery(
-    @NonNull Library library, @NonNull ArtworkRun artworkRun, @NonNull ProbeRun probeRun)
+    @NonNull Library library,
+    @NonNull ArtworkRun artworkRun,
+    @NonNull ProbeRun probeRun,
+    @NonNull SeriesFolderEvidence seriesFolders)
     implements AutoCloseable {
 
   private static final Set<String> SUPPLEMENTAL_FOLDERS =

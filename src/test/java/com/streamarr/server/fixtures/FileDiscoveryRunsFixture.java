@@ -3,6 +3,7 @@ package com.streamarr.server.fixtures;
 import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeProbeTaskRequests;
+import com.streamarr.server.properties.LibraryScanProperties;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.concurrency.Sleeper;
@@ -13,6 +14,8 @@ import com.streamarr.server.services.library.ScanProbesWaiting;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.ProbeAttemptEnds;
 import com.streamarr.server.services.streaming.probe.ProbeCapacity;
+import com.streamarr.server.services.validation.IgnoredFileValidator;
+import com.streamarr.server.services.validation.VideoExtensionValidator;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.FileSystem;
 import java.time.Clock;
@@ -57,6 +60,8 @@ public final class FileDiscoveryRunsFixture {
             attemptEnds, () -> new ProbeAttemptEnds(new SimpleMeterRegistry()));
 
     return FileDiscoveryRuns.builder()
+        .ignoredFiles(new IgnoredFileValidator(new LibraryScanProperties(null, null, null)))
+        .videoExtensions(new VideoExtensionValidator())
         .artworkRequestService(artwork.artworkRequestService())
         .artworkRunWaiter(artwork.artworkRunWaiter())
         .probeRuns(

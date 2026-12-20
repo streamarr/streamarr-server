@@ -171,6 +171,29 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     assertThat(fileOf(unmatchedFile).getLibraryId()).isEqualTo(innerLibrary.getId());
   }
 
+  @ParameterizedTest
+  @CsvSource({"B/Breaking Bad", "B/Breaking Bad (2008)"})
+  @DisplayName("Should keep a grouped series together when a scan and watcher find untitled files")
+  void shouldKeepGroupedSeriesTogetherWhenScanAndWatcherFindUntitledFiles(String show)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var numbered = createSeriesFile(show, "Season 01", "S01E02.mkv");
+    var named = createSeriesFile(show, "Season 01", "Breaking.Bad.S01E01.mkv");
+    stubTmdbSearch("Breaking Bad", "1396", "Breaking Bad");
+    stubTmdbSeriesMetadata("1396", "Breaking Bad");
+    stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
+    stubTmdbSearchEmpty("B");
+
+    scanEachToEnd(library);
+    var later = createSeriesFile(show, "Season 01", "S01E03.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), later);
+
+    var series = onlySeriesIn(library);
+    assertThat(fileOf(named).getMediaId()).isEqualTo(episodeIdOf(series, 1, 1));
+    assertThat(fileOf(numbered).getMediaId()).isEqualTo(episodeIdOf(series, 1, 2));
+    assertThat(fileOf(later).getMediaId()).isEqualTo(episodeIdOf(series, 1, 3));
+  }
+
   @Test
   @DisplayName("Should create series, season, and all episodes when processing new file")
   void shouldCreateSeriesSeasonAndAllEpisodesWhenProcessingNewFile() throws IOException {

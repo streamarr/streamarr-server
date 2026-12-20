@@ -237,7 +237,10 @@ public class LibraryFileWalk {
       throws InterruptedException {
     var taskDiscovery =
         new FileDiscovery(
-            discovery.library(), discovery.artworkRun().openTaskRun(), discovery.probeRun());
+            discovery.library(),
+            discovery.artworkRun().openTaskRun(),
+            discovery.probeRun(),
+            discovery.seriesFolders());
     MatchingOutcome outcome;
     try (taskDiscovery) {
       outcome = processListedFile(taskDiscovery, listed);
