@@ -68,6 +68,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import lombok.Builder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -217,7 +218,12 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
       "Should store a temporary failure and save the image later when the host answers too many requests")
   void shouldStoreATemporaryFailureAndSaveTheImageLaterWhenTheHostAnswersTooManyRequests()
       throws Exception {
-    stubTooManyRequestsThenImage("/poster.jpg", 6, Duration.ZERO);
+    stubTooManyRequestsThenImage(
+        RateLimitedImage.builder()
+            .path("/poster.jpg")
+            .tooManyRequests(6)
+            .lastWait(Duration.ZERO)
+            .build());
     stubImage("/backdrop.jpg");
     var failed = new CompletableFuture<ExecutionComplete>();
     var saved = new CompletableFuture<ExecutionComplete>();
@@ -267,7 +273,12 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
           + " too many requests")
   void shouldSaveTheImageAtTheHostsRetryAfterWithoutAnotherPollWhenTheHostAnswersTooManyRequests()
       throws Exception {
-    stubTooManyRequestsThenImage("/poster.jpg", 6, LONGER_THAN_THE_FIRST_RETRY_DELAY);
+    stubTooManyRequestsThenImage(
+        RateLimitedImage.builder()
+            .path("/poster.jpg")
+            .tooManyRequests(6)
+            .lastWait(LONGER_THAN_THE_FIRST_RETRY_DELAY)
+            .build());
     var failed = new CompletableFuture<ExecutionComplete>();
     var saved = new CompletableFuture<ExecutionComplete>();
     startPrimaryScheduler(
@@ -302,7 +313,12 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
       "Should save the image after two exponential retry delays without another poll when the"
           + " host answers too many requests to two attempts")
   void shouldSaveTheImageAfterTwoExponentialRetryDelaysWithoutAnotherPoll() throws Exception {
-    stubTooManyRequestsThenImage("/poster.jpg", 12, Duration.ZERO);
+    stubTooManyRequestsThenImage(
+        RateLimitedImage.builder()
+            .path("/poster.jpg")
+            .tooManyRequests(12)
+            .lastWait(Duration.ZERO)
+            .build());
     var attempts = new LinkedBlockingQueue<ExecutionComplete>();
     startPrimaryScheduler(
         primaryScheduler().pollingInterval(Duration.ofHours(1)).build(),
@@ -695,11 +711,12 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
 
   // The HTTP client retries a 429 five times, so the first attempt ends with the sixth answer. Only
   // that answer asks the artwork steps to wait: the client waits for the others' Retry-After.
-  private void stubTooManyRequestsThenImage(String path, int tooManyRequests, Duration lastWait) {
+  private void stubTooManyRequestsThenImage(RateLimitedImage image) {
+    var path = image.path();
     var state = STARTED;
-    for (var answer = 1; answer <= tooManyRequests; answer++) {
+    for (var answer = 1; answer <= image.tooManyRequests(); answer++) {
       var next = "answer-" + answer;
-      var wait = answer == tooManyRequests ? lastWait : Duration.ZERO;
+      var wait = answer == image.tooManyRequests() ? image.lastWait() : Duration.ZERO;
       wireMock.stubFor(
           get(urlPathEqualTo(path))
               .inScenario("rate limited " + path)
@@ -722,4 +739,7 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "image/jpeg")
                     .withBody(createTestImage(600, 900))));
   }
+
+  @Builder
+  private record RateLimitedImage(String path, int tooManyRequests, Duration lastWait) {}
 }

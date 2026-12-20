@@ -74,6 +74,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
+import lombok.Builder;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
@@ -466,7 +467,12 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
   void shouldKeepAQueuedProbeAndWakeNoInstanceWhenThePlaybackReplacementRollsBack()
       throws Exception {
     var stale = requestFor(createMediaFile());
-    queue(stale, Priority.LOW, checkClock.instant());
+    queue(
+        QueuedProbe.builder()
+            .request(stale)
+            .priority(Priority.LOW)
+            .executionTime(checkClock.instant())
+            .build());
     var playbackRequests = playbackRequests();
     var otherServerInstance = otherServerInstance();
 
@@ -505,7 +511,12 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
   void shouldCheckOnceAndWakeTheOtherServerInstancesOnceWhenPlaybackReplacesAQueuedProbe()
       throws Exception {
     var stale = requestFor(createMediaFile());
-    queue(stale, Priority.LOW, checkClock.instant());
+    queue(
+        QueuedProbe.builder()
+            .request(stale)
+            .priority(Priority.LOW)
+            .executionTime(checkClock.instant())
+            .build());
 
     requestForPlayback(withNewInputs(stale));
 
@@ -521,7 +532,12 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
   void shouldCheckOnceAndWakeNoOtherServerInstanceWhenPlaybackRequestsAProbeQueuedAtHighPriority()
       throws Exception {
     var request = requestFor(createMediaFile());
-    queue(request, Priority.HIGH, checkClock.instant());
+    queue(
+        QueuedProbe.builder()
+            .request(request)
+            .priority(Priority.HIGH)
+            .executionTime(checkClock.instant())
+            .build());
 
     requestForPlayback(request);
 
@@ -537,7 +553,12 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
   void shouldCheckOnceAndWakeTheOtherServerInstancesOnceWhenPlaybackRaisesADueBackgroundProbe()
       throws Exception {
     var request = requestFor(createMediaFile());
-    queue(request, Priority.LOW, checkClock.instant());
+    queue(
+        QueuedProbe.builder()
+            .request(request)
+            .priority(Priority.LOW)
+            .executionTime(checkClock.instant())
+            .build());
 
     requestForPlayback(request);
 
@@ -554,7 +575,8 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
       throws Exception {
     var stale = requestFor(createMediaFile());
     var retryAt = checkClock.instant().plus(Duration.ofMinutes(5));
-    queue(stale, Priority.LOW, retryAt);
+    queue(
+        QueuedProbe.builder().request(stale).priority(Priority.LOW).executionTime(retryAt).build());
 
     requestForPlayback(withNewInputs(stale));
 
@@ -573,7 +595,12 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
           + " playback replaces comes due before the commit")
   void shouldCheckOnceAndWakeOnceWhenAReplacedRetryComesDueBeforeTheCommit() throws Exception {
     var stale = requestFor(createMediaFile());
-    queue(stale, Priority.LOW, checkClock.instant().plusMillis(1));
+    queue(
+        QueuedProbe.builder()
+            .request(stale)
+            .priority(Priority.LOW)
+            .executionTime(checkClock.instant().plusMillis(1))
+            .build());
     var playbackRequests = playbackRequests();
 
     new TransactionTemplate(transactionManager)
@@ -739,11 +766,12 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
   }
 
   // Another client stores the probe, so this server instance's listener does not hear of it.
-  private void queue(ProbeTaskRequest request, int priority, Instant executionTime) {
+  private void queue(QueuedProbe queued) {
+    var request = queued.request();
     var instance =
         task.instanceBuilder(request.mediaFileId().toString())
             .data(request)
-            .priority(priority)
+            .priority(queued.priority())
             .build();
     assertThat(outcomes.trySaveProbeRequest(request.mediaFileId(), request.inputs())).isTrue();
     assertThat(
@@ -751,9 +779,12 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
                 .serializer(probeTaskSerializer)
                 .enablePriority()
                 .build()
-                .scheduleIfNotExists(instance, executionTime))
+                .scheduleIfNotExists(instance, queued.executionTime()))
         .isTrue();
   }
+
+  @Builder
+  private record QueuedProbe(ProbeTaskRequest request, int priority, Instant executionTime) {}
 
   private static ProbeTaskRequest withNewInputs(ProbeTaskRequest request) {
     return request.toBuilder()
