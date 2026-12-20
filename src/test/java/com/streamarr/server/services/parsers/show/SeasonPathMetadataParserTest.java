@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
@@ -39,6 +40,23 @@ class SeasonPathMetadataParserTest {
   }
 
   @ParameterizedTest
+  @CsvSource({
+    "Season 01 - The Beginning, 1",
+    "Season 1 - Title, 1",
+    "Season 2 (2019), 2",
+    "Season 7 (2016), 7",
+    "Staffel 7 (2016), 7",
+    "Stagione 7 (2016), 7"
+  })
+  @DisplayName("Should recognize the season when a title or year follows its number")
+  void shouldRecognizeSeasonWhenTitleOrYearFollowsItsNumber(String folder, int season) {
+    var result = seasonPathMetadataParser.parse(folder).orElseThrow();
+
+    assertThat(result.isSeasonFolder()).isTrue();
+    assertThat(result.seasonNumber()).hasValue(season);
+  }
+
+  @ParameterizedTest
   @ValueSource(
       strings = {
         "Season 01E03",
@@ -47,6 +65,8 @@ class SeasonPathMetadataParserTest {
         "Season 2 (extended)",
         "Season 2 (2019) extras",
         "Preseason 1 - Trailer",
+        "Show.Complete.S01-S03.1080p",
+        "S01.S02",
         "Show.S01E02.1080p.WEB-DL-GRP"
       })
   @DisplayName("Should ignore episode releases and unrelated suffixes when identifying seasons")
@@ -86,33 +106,8 @@ class SeasonPathMetadataParserTest {
                   .isSeasonDirectory(true)
                   .build(),
               testCase()
-                  .folderName("Season 01 - The Beginning")
-                  .seasonNumber(1)
-                  .isSeasonDirectory(true)
-                  .build(),
-              testCase()
-                  .folderName("Season 1 - Title")
-                  .seasonNumber(1)
-                  .isSeasonDirectory(true)
-                  .build(),
-              testCase()
-                  .folderName("Season 2 (2019)")
+                  .folderName("Show.S02.S2.1080p")
                   .seasonNumber(2)
-                  .isSeasonDirectory(true)
-                  .build(),
-              testCase()
-                  .folderName("Season 7 (2016)")
-                  .seasonNumber(7)
-                  .isSeasonDirectory(true)
-                  .build(),
-              testCase()
-                  .folderName("Staffel 7 (2016)")
-                  .seasonNumber(7)
-                  .isSeasonDirectory(true)
-                  .build(),
-              testCase()
-                  .folderName("Stagione 7 (2016)")
-                  .seasonNumber(7)
                   .isSeasonDirectory(true)
                   .build(),
               testCase().folderName("3.Staffel").seasonNumber(3).isSeasonDirectory(false).build(),

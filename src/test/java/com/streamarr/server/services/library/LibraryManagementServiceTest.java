@@ -148,6 +148,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -475,6 +476,54 @@ class LibraryManagementServiceTest {
     }
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "Movie (2001)/Trailers/Trailer.mkv, Trailer.mkv",
+    "Movie (2001)/Featurettes/Behind the Scenes.mkv, Behind the Scenes.mkv",
+    "Movie (2001)/Extras/Featurette.mkv, Featurette.mkv",
+    "Movie (2001)/Movie.2001.1080p/Sample/movie-sample.mkv, movie-sample.mkv",
+    "Movie (2001)/BDMV/STREAM/00001.m2ts, 00001.m2ts",
+    "Movie (2001)/samples/Release/clip.mkv, clip.mkv"
+  })
+  @DisplayName("Should avoid inheriting the movie when discovering supplemental files")
+  void shouldAvoidInheritingMovieWhenDiscoveringSupplementalFiles(String path, String title)
+      throws IOException {
+    assertThat(movieSearchesFor(path))
+        .containsExactly(VideoFileParserResult.builder().title(title).build());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "Oscars 2020/Parasite/Parasite.mkv, Parasite.mkv,",
+    "Movie (2001)/Release/Release.mkv, Movie, 2001",
+    "Movie 2001/Movie/Movie.mkv, Movie, 2001",
+    "Movie (2001)/Extras/Featurette (2002).mkv, Featurette, 2002",
+    "Movie (2001)/Extras/Featurette (2002)/clip.mkv, Featurette, 2002",
+    "Movie (2001)/Sample Release/movie.mkv, Movie, 2001",
+    "Extras (2001)/Release/movie.mkv, Extras, 2001",
+    "Movie (2001)/STREAM/movie.mkv, Movie, 2001",
+    "Oscars 2020/Parasite/other.mkv, Oscars, 2020"
+  })
+  @DisplayName("Should preserve the movie identity unless the filename confirms a grouped title")
+  void shouldPreserveMovieIdentityUnlessFilenameConfirmsGroupedTitle(
+      String path, String title, String year) throws IOException {
+    assertThat(movieSearchesFor(path))
+        .containsExactly(VideoFileParserResult.builder().title(title).year(year).build());
+  }
+
+  private List<VideoFileParserResult> movieSearchesFor(String path) throws IOException {
+    var file = createRootLibraryDirectory().resolve(path);
+    Files.createDirectories(file.getParent());
+    Files.createFile(file);
+    var provider = new RecordingMetadataProvider<Movie>();
+    var service =
+        libraryManagementServiceWith(movieFileProcessorWith(provider), seriesFileProcessor);
+
+    service.processDiscoveredFile(savedLibraryId, file);
+
+    return provider.searchRequests();
+  }
+
   @Test
   @DisplayName("Should search with external ID from filepath URI when stored filename is mangled")
   void shouldSearchWithExternalIdFromFilepathUriWhenStoredFilenameIsMangled() throws IOException {
@@ -569,6 +618,9 @@ class LibraryManagementServiceTest {
     "Season 03/05 The Crossing.mkv, 3",
     "Season 03 - The Beginning/05 The Crossing.mkv, 3",
     "Season 03/Relay.S01E05.mkv, 3",
+    "Season 03/Relay.Complete.S01-S03.1080p/Relay.S02E05.mkv, 3",
+    "Extras/Relay.S01E05.mkv, 0",
+    "Specials/Relay.S01E05.mkv, 0",
     "Relay.S01E05.1080p/Relay.S02E05.mkv, 2",
     "Relay.S02E05.mkv, 2"
   })
@@ -578,8 +630,6 @@ class LibraryManagementServiceTest {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var root = FilepathCodec.decode(fileSystem, library.getFilepathUri());
     var file = root.resolve("Harbor Relay (2010) [tvdb-1234]").resolve(path);
-    Files.createDirectories(file.getParent());
-    Files.createFile(file);
     var expectedSearch =
         VideoFileParserResult.builder()
             .title("Harbor Relay")
@@ -587,9 +637,19 @@ class LibraryManagementServiceTest {
             .externalSource(ExternalSourceType.TVDB)
             .externalId("1234")
             .build();
+
+    assertDiscoveredEpisode(library, file, new ExpectedEpisode(expectedSearch, season, 5));
+  }
+
+  private record ExpectedEpisode(VideoFileParserResult search, int season, int episode) {}
+
+  private void assertDiscoveredEpisode(Library library, Path file, ExpectedEpisode expected)
+      throws IOException {
+    Files.createDirectories(file.getParent());
+    Files.createFile(file);
     var result =
         RemoteSearchResult.builder()
-            .title("Harbor Relay")
+            .title(expected.search().title())
             .externalId("2001")
             .externalSourceType(ExternalSourceType.TMDB)
             .build();
@@ -598,21 +658,24 @@ class LibraryManagementServiceTest {
             library,
             result,
             seasonDetailsBuilder()
-                .seasonNumber(season)
-                .episodes(List.of(episodeDetailsBuilder().episodeNumber(5).build()))
+                .seasonNumber(expected.season())
+                .episodes(
+                    List.of(episodeDetailsBuilder().episodeNumber(expected.episode()).build()))
                 .build());
-    provider.willReturnSearchResultFor(expectedSearch, result);
+    provider.willReturnSearchResultFor(expected.search(), result);
     var service =
         libraryManagementServiceWith(movieFileProcessor, seriesFileProcessorWith(provider));
 
     service.processDiscoveredFile(library.getId(), file);
 
-    assertThat(provider.searchRequests()).containsExactly(expectedSearch);
-    assertMatchedEpisode(file, "Harbor Relay");
+    assertThat(provider.searchRequests()).containsExactly(expected.search());
+    assertMatchedEpisode(file, expected.search().title());
     assertThat(matchedSeasons.findAll())
         .extracting(Season::getSeasonNumber)
-        .containsExactly(season);
-    assertThat(matchedEpisodes.findAll()).extracting(Episode::getEpisodeNumber).containsExactly(5);
+        .containsExactly(expected.season());
+    assertThat(matchedEpisodes.findAll())
+        .extracting(Episode::getEpisodeNumber)
+        .containsExactly(expected.episode());
   }
 
   @Test
@@ -652,6 +715,145 @@ class LibraryManagementServiceTest {
         .singleElement()
         .extracting(season -> season.getSeasonNumber())
         .isEqualTo(25);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "Harbor Relay/Season 03/05 - The Crossing.mkv, 3, 5",
+    "Harbor Relay/Season 03/05 The Crossing.mkv, 3, 5",
+    "TV/Season 25/Harbor Relay.S25E09.mkv, 25, 9",
+    "TV/Specials/Harbor Relay.S01E05.mkv, 0, 5",
+    "TV/Extras/Harbor Relay.S01E05.mkv, 0, 5",
+    "TV/Harbor.Relay.S02.1080p.WEB-DL-GRP/Harbor.Relay.S01E05.mkv, 2, 5"
+  })
+  @DisplayName("Should match the episode when a season sits directly under the library root")
+  void shouldMatchEpisodeWhenSeasonSitsDirectlyUnderLibraryRoot(
+      String path, int season, int episode) throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var media = fileSystem.getPath("/media");
+    var relative = fileSystem.getPath(path);
+    library.setFilepathUri(FilepathCodec.encode(media.resolve(relative.getName(0))));
+    var search = VideoFileParserResult.builder().title("Harbor Relay").build();
+
+    assertDiscoveredEpisode(
+        library, media.resolve(relative), new ExpectedEpisode(search, season, episode));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"24", "1899", "Extras"})
+  @DisplayName("Should use the file season when its series name also looks like a season")
+  void shouldUseFileSeasonWhenItsSeriesNameAlsoLooksLikeSeason(String title) throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var root = FilepathCodec.decode(fileSystem, library.getFilepathUri());
+    var file = root.resolve(title).resolve(title + ".S01E01.mkv");
+    var search = VideoFileParserResult.builder().title(title).build();
+
+    assertDiscoveredEpisode(library, file, new ExpectedEpisode(search, 1, 1));
+  }
+
+  @Test
+  @DisplayName("Should omit a series search when a number-led file has no named library folder")
+  void shouldOmitSeriesSearchWhenNumberLedFileHasNoNamedLibraryFolder() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    library.setFilepathUri(FilepathCodec.encode(fileSystem.getPath("/")));
+    var season = Files.createDirectory(fileSystem.getPath("/Season 03"));
+    var file = Files.createFile(season.resolve("05 The Crossing.mkv"));
+    var provider = new RecordingSeriesMetadataProvider();
+    var service =
+        libraryManagementServiceWith(movieFileProcessor, seriesFileProcessorWith(provider));
+
+    service.processDiscoveredFile(library.getId(), file);
+
+    assertThat(provider.searchRequests()).isEmpty();
+    assertThat(fakeMediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(file)))
+        .get()
+        .extracting(MediaFile::getStatus)
+        .isEqualTo(MediaFileStatus.METADATA_PARSING_FAILED);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"24", "1899", "Extras", "Sample"})
+  @DisplayName("Should keep a series title resembling a season or sample above a season folder")
+  void shouldKeepSeriesTitleWhenItResemblesASeasonOrSample(String title) throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var root = FilepathCodec.decode(fileSystem, library.getFilepathUri());
+    var file = root.resolve(title).resolve("Season 1/Other.S02E01.mkv");
+    var search = VideoFileParserResult.builder().title(title).build();
+
+    assertDiscoveredEpisode(library, file, new ExpectedEpisode(search, 1, 1));
+  }
+
+  @Test
+  @DisplayName("Should use the episode season when its release is inside a multi-season pack")
+  void shouldUseEpisodeSeasonWhenReleaseIsInsideMultiSeasonPack() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var file =
+        FilepathCodec.decode(fileSystem, library.getFilepathUri())
+            .resolve("Show (2010)/Show.Complete.S01-S03.1080p/Show.S02E01.1080p/Show.S02E01.mkv");
+    var search = VideoFileParserResult.builder().title("Show").year("2010").build();
+
+    assertDiscoveredEpisode(library, file, new ExpectedEpisode(search, 2, 1));
+  }
+
+  @Test
+  @DisplayName("Should leave a sample unmatched when its filename identifies an episode")
+  void shouldLeaveSampleUnmatchedWhenFilenameIdentifiesEpisode() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var folder =
+        Files.createDirectories(
+            harborRelayFolderIn(library).resolve("Season 01/Relay.S01E01.1080p/Sample"));
+    var file = Files.createFile(folder.resolve("Harbor Relay.S01E01.1080p-sample.mkv"));
+    var provider = new RecordingSeriesMetadataProvider();
+    var service =
+        libraryManagementServiceWith(movieFileProcessor, seriesFileProcessorWith(provider));
+
+    service.processDiscoveredFile(library.getId(), file);
+
+    assertThat(provider.searchRequests()).isEmpty();
+    var saved =
+        fakeMediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(file)).orElseThrow();
+    assertThat(saved.getMediaId()).isNull();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "Kids/Bluey (2018)/Season 1/Bluey.S01E01.mkv, Bluey, 2018",
+    "A/Archer (2009)/Season 1/Archer.S01E01.mkv, Archer, 2009",
+    "Kids/Bluey (2018)/Season 1/Other.S01E01.mkv, Kids,",
+    "Kids/Bluey/Season 1/Bluey.S01E01.mkv, Kids,",
+    "Show (2010)/Archer (2009)/Season 1/Archer.S01E01.mkv, Show, 2010",
+    "Show/Season 1 (2019)/Season 1.S01E01.mkv, Show,",
+    "Show/Bluey (2018).S01E01.1080p/Bluey.S01E01.mkv, Show,",
+    "Show/Season 1/Show.S01E01.1080p/Other.S01E01.mkv, Show,"
+  })
+  @DisplayName("Should preserve the series identity unless the filename confirms a grouped title")
+  void shouldPreserveSeriesIdentityUnlessFilenameConfirmsGroupedTitle(
+      String path, String title, String year) throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var file = FilepathCodec.decode(fileSystem, library.getFilepathUri()).resolve(path);
+    var search = VideoFileParserResult.builder().title(title).year(year).build();
+
+    assertDiscoveredEpisode(library, file, new ExpectedEpisode(search, 1, 1));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Harbor Relay [tvdb-1234]/Relay (2010)/Season 1/Relay.S01E01.mkv",
+        "TV/Harbor Relay [tvdb-1234]/Season 1/Harbor.Relay.S01E01.mkv"
+      })
+  @DisplayName("Should keep the series provider id when resolving a grouped title")
+  void shouldKeepSeriesProviderIdWhenResolvingGroupedTitle(String path) throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var file = FilepathCodec.decode(fileSystem, library.getFilepathUri()).resolve(path);
+    var search =
+        VideoFileParserResult.builder()
+            .title("Harbor Relay")
+            .externalSource(ExternalSourceType.TVDB)
+            .externalId("1234")
+            .build();
+
+    assertDiscoveredEpisode(library, file, new ExpectedEpisode(search, 1, 1));
   }
 
   @Test

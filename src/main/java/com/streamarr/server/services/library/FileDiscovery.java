@@ -2,9 +2,14 @@ package com.streamarr.server.services.library;
 
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.services.artwork.ArtworkRun;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
 import lombok.NonNull;
 
 /**
@@ -14,6 +19,16 @@ import lombok.NonNull;
 public record FileDiscovery(
     @NonNull Library library, @NonNull ArtworkRun artworkRun, @NonNull ProbeRun probeRun)
     implements AutoCloseable {
+
+  private static final Set<String> SUPPLEMENTAL_FOLDERS =
+      Set.of("sample", "samples", "trailers", "featurettes");
+
+  Optional<String> libraryFolderName() {
+    var uri = library.getFilepathUri();
+    return FilepathCodec.decode(uri).getNameCount() == 0
+        ? Optional.empty()
+        : Optional.of(FilepathCodec.filenameOf(uri));
+  }
 
   /** Folder names from the first folder inside this library to the file's parent. */
   List<String> foldersOf(MediaFile mediaFile) {
@@ -27,6 +42,13 @@ public record FileDiscovery(
     // Let the file system compare roots, but read names from the URI to preserve UTF-8.
     var names = List.of(FilepathCodec.pathOf(mediaFile.getFilepathUri()).split("/+"));
     return names.subList(names.size() - depth, names.size() - 1);
+  }
+
+  boolean hasSupplementalFolder(List<String> folders) {
+    var nested = folders.stream().skip(1).map(name -> name.toLowerCase(Locale.ROOT)).toList();
+    return nested.stream().anyMatch(SUPPLEMENTAL_FOLDERS::contains)
+        || (library.getType() == MediaType.MOVIE && nested.contains("extras"))
+        || Collections.indexOfSubList(nested, List.of("bdmv", "stream")) >= 0;
   }
 
   /** Declares that the discovery requests no more primary artwork. */

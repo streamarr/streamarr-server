@@ -18,7 +18,6 @@ import com.streamarr.server.services.parsers.video.ExternalIdVideoFileMetadataPa
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -119,7 +118,7 @@ public class MovieFileProcessor {
 
     var result = parsed.get();
     if (result.year() == null) {
-      result = parseFolderName(discovery.foldersOf(mediaFile)).orElse(result);
+      result = parseFolderName(discovery, mediaFile, filename).orElse(result);
     }
 
     var externalIdResult = externalIdVideoFileMetadataParser.parse(filename);
@@ -136,17 +135,33 @@ public class MovieFileProcessor {
             .build());
   }
 
-  private Optional<VideoFileParserResult> parseFolderName(List<String> folders) {
+  private Optional<VideoFileParserResult> parseFolderName(
+      FileDiscovery discovery, MediaFile mediaFile, String filename) {
+    var folders = discovery.foldersOf(mediaFile);
     if (folders.isEmpty()) {
       return Optional.empty();
     }
 
-    return Stream.of(folders.getLast(), folders.getFirst())
-        .distinct()
-        .map(defaultVideoFileMetadataParser::parse)
-        .flatMap(Optional::stream)
+    var parent =
+        defaultVideoFileMetadataParser
+            .parse(folders.getLast())
+            .filter(result -> result.year() != null);
+    if (parent.isPresent() || folders.size() == 1 || discovery.hasSupplementalFolder(folders)) {
+      return parent;
+    }
+
+    return defaultVideoFileMetadataParser
+        .parse(folders.getFirst())
         .filter(result -> result.year() != null)
-        .findFirst();
+        .filter(result -> !isGroupedMovie(folders, filename, result));
+  }
+
+  private boolean isGroupedMovie(
+      List<String> folders, String filename, VideoFileParserResult movie) {
+    var parent = folders.getLast();
+    return folders.getFirst().endsWith(" " + movie.year())
+        && !parent.equalsIgnoreCase(movie.title())
+        && parent.equalsIgnoreCase(StringUtils.substringBeforeLast(filename, "."));
   }
 
   private MatchingOutcome enrichMovieMetadata(

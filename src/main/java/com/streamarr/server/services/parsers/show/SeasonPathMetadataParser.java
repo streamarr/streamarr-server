@@ -1,6 +1,7 @@
 package com.streamarr.server.services.parsers.show;
 
 import com.streamarr.server.services.parsers.MetadataParser;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -179,17 +180,18 @@ public class SeasonPathMetadataParser implements MetadataParser<SeasonPathMetada
   }
 
   private Optional<Result> evaluatePathUsingParts(String[] parts) {
-    for (var part : parts) {
-      var seasonNumber = tryGetSeasonNumberFromPart(part);
-
-      if (seasonNumber.isEmpty()) {
-        continue;
-      }
-
-      return Optional.of(Result.builder().seasonNumber(seasonNumber).isSeasonFolder(true).build());
+    var seasons =
+        Arrays.stream(parts)
+            .map(this::tryGetSeasonNumberFromPart)
+            .flatMapToInt(OptionalInt::stream)
+            .distinct()
+            .limit(2)
+            .toArray();
+    if (seasons.length != 1) {
+      return Optional.empty();
     }
 
-    return Optional.empty();
+    return Optional.of(new Result(OptionalInt.of(seasons[0]), true));
   }
 
   private OptionalInt tryGetSeasonNumberFromPart(String part) {
