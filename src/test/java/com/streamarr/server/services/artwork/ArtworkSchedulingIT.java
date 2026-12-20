@@ -305,14 +305,14 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
     assertThat(posterResult().outcome()).isEqualTo(new ItemOutcome.Succeeded());
   }
 
-  // Polls an hour apart leave each retry to the timer that its reschedule sets. The host asks for
-  // no
-  // wait, so each retry waits the exponential backoff.
+  // Polls an hour apart leave each retry to the timer that its reschedule sets. The host asks
+  // for no wait, so each retry waits the exponential backoff.
   @Test
   @DisplayName(
       "Should save the image after two exponential retry delays without another poll when the"
           + " host answers too many requests to two attempts")
-  void shouldSaveTheImageAfterTwoExponentialRetryDelaysWithoutAnotherPoll() throws Exception {
+  void shouldSaveTheImageAfterTwoExponentialRetryDelaysWhenTheHostAnswersTooManyRequestsTwice()
+      throws Exception {
     stubTooManyRequestsThenImage(
         RateLimitedImage.builder()
             .path("/poster.jpg")

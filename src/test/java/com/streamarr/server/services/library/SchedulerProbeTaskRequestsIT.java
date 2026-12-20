@@ -416,9 +416,9 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should store the probe, check once and wake the other server instances once only after the"
-          + " transaction that requests a playback probe commits")
-  void shouldStoreCheckAndWakeOnlyAfterTheTransactionThatRequestsAPlaybackProbeCommits()
+      "Should store the probe, check once and wake the other server instances once after the"
+          + " commit when a transaction requests a playback probe")
+  void shouldStoreCheckAndWakeAfterTheCommitWhenATransactionRequestsAPlaybackProbe()
       throws Exception {
     var request = requestFor(createMediaFile());
     var playbackRequests = playbackRequests();

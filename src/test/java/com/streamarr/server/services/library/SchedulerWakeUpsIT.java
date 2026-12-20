@@ -479,8 +479,8 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   // prompt asks for. The query after the probe ends is the prompt's.
   @Test
   @DisplayName(
-      "Should count the query after an execution ends by the cause of a prompt that found every"
-          + " scheduler thread busy")
+      "Should count the query after an execution ends by the cause of the prompt before it when"
+          + " every scheduler thread was busy")
   void shouldCountTheQueryAfterAnExecutionEndsByThePromptsCauseWhenEveryThreadWasBusy()
       throws Exception {
     var files = createUnchangedFiles(2);
