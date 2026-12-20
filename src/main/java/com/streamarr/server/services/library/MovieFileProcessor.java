@@ -16,7 +16,9 @@ import com.streamarr.server.services.metadata.movie.MovieMetadataProviderResolve
 import com.streamarr.server.services.parsers.video.DefaultVideoFileMetadataParser;
 import com.streamarr.server.services.parsers.video.ExternalIdVideoFileMetadataParser;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -45,7 +47,7 @@ public class MovieFileProcessor {
   }
 
   public MatchingOutcome process(FileDiscovery discovery, MediaFile mediaFile) {
-    var mediaInformationResult = parseMediaFileForMovieInfo(mediaFile);
+    var mediaInformationResult = parseMediaFileForMovieInfo(discovery, mediaFile);
 
     if (mediaInformationResult.isEmpty()) {
       var outcome =
@@ -106,36 +108,45 @@ public class MovieFileProcessor {
     };
   }
 
-  private Optional<VideoFileParserResult> parseMediaFileForMovieInfo(MediaFile mediaFile) {
+  private Optional<VideoFileParserResult> parseMediaFileForMovieInfo(
+      FileDiscovery discovery, MediaFile mediaFile) {
     var filename = FilepathCodec.filenameOf(mediaFile.getFilepathUri());
-    var result = defaultVideoFileMetadataParser.parse(filename);
+    var parsed = defaultVideoFileMetadataParser.parse(filename);
 
-    if (result.isEmpty() || StringUtils.isEmpty(result.get().title())) {
+    if (parsed.isEmpty() || StringUtils.isEmpty(parsed.get().title())) {
       return Optional.empty();
     }
 
-    var folderResult = parseFolderName(mediaFile).filter(fr -> fr.year() != null);
-    if (result.get().year() == null && folderResult.isPresent()) {
-      result = folderResult;
+    var result = parsed.get();
+    if (result.year() == null) {
+      result = parseFolderName(discovery.foldersOf(mediaFile)).orElse(result);
     }
 
     var externalIdResult = externalIdVideoFileMetadataParser.parse(filename);
     if (externalIdResult.isEmpty()) {
-      return result;
+      return Optional.of(result);
     }
 
     return Optional.of(
         VideoFileParserResult.builder()
-            .title(result.get().title())
-            .year(result.get().year())
+            .title(result.title())
+            .year(result.year())
             .externalId(externalIdResult.get().externalId())
             .externalSource(externalIdResult.get().externalSource())
             .build());
   }
 
-  private Optional<VideoFileParserResult> parseFolderName(MediaFile mediaFile) {
-    return FilepathCodec.parentNameOf(mediaFile.getFilepathUri())
-        .flatMap(defaultVideoFileMetadataParser::parse);
+  private Optional<VideoFileParserResult> parseFolderName(List<String> folders) {
+    if (folders.isEmpty()) {
+      return Optional.empty();
+    }
+
+    return Stream.of(folders.getLast(), folders.getFirst())
+        .distinct()
+        .map(defaultVideoFileMetadataParser::parse)
+        .flatMap(Optional::stream)
+        .filter(result -> result.year() != null)
+        .findFirst();
   }
 
   private MatchingOutcome enrichMovieMetadata(

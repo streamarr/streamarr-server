@@ -26,6 +26,7 @@ import com.streamarr.server.services.parsers.show.EpisodePathResult;
 import com.streamarr.server.services.parsers.show.SeasonPathMetadataParser;
 import com.streamarr.server.services.parsers.show.SeriesFolderNameParser;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -72,8 +73,12 @@ public class SeriesFileProcessor {
   }
 
   public MatchingOutcome process(FileDiscovery discovery, MediaFile mediaFile) {
-    var filepath = FilepathCodec.pathOf(mediaFile.getFilepathUri());
-    var parseResult = episodePathMetadataParser.parse(filepath);
+    var folders = discovery.foldersOf(mediaFile);
+    var season = nearestSeasonFolder(folders);
+    var filename = FilepathCodec.filenameOf(mediaFile.getFilepathUri());
+    // "05 Episode Title" needs a season prefix. Keep unrelated folder text out of episode patterns.
+    var prefix = season.isPresent() ? "Season " + season.getAsInt() : "";
+    var parseResult = episodePathMetadataParser.parse(prefix + "/" + filename);
 
     if (parseResult.isEmpty()) {
       var outcome =
@@ -100,12 +105,7 @@ public class SeriesFileProcessor {
       return outcome;
     }
 
-    var seasonFolderName = FilepathCodec.parentNameOf(mediaFile.getFilepathUri());
-    var seasonParseResult = seasonFolderName.flatMap(seasonPathMetadataParser::parse);
-
-    var parserResult =
-        resolveSeriesInfo(
-            seriesFolderNameOf(mediaFile.getFilepathUri(), seasonParseResult), parsed);
+    var parserResult = resolveSeriesInfo(folders.stream().findFirst(), parsed);
 
     if (parserResult.title() == null || parserResult.title().isBlank()) {
       var outcome =
@@ -150,7 +150,7 @@ public class SeriesFileProcessor {
         }
 
         var episodeNumber = parsed.getEpisodeNumber().getAsInt();
-        var seasonNumber = resolveSeasonNumber(seasonParseResult, parsed);
+        var seasonNumber = season.orElseGet(() -> parsed.getSeasonNumber().orElse(1));
 
         log.info(
             "Parsed series file: series='{}', season={}, episode={} for MediaFile id: {}",
@@ -202,34 +202,18 @@ public class SeriesFileProcessor {
             resolution.episodeNumber()));
   }
 
-  private int resolveSeasonNumber(
-      Optional<SeasonPathMetadataParser.Result> seasonParseResult,
-      EpisodePathResult episodeResult) {
-
-    var folderSeasonNumber =
-        seasonParseResult
-            .filter(SeasonPathMetadataParser.Result::isSeasonFolder)
-            .map(SeasonPathMetadataParser.Result::seasonNumber)
-            .orElseGet(OptionalInt::empty);
-
-    return folderSeasonNumber.orElseGet(() -> episodeResult.getSeasonNumber().orElse(1));
-  }
-
-  /** The series folder: the season folder's parent when present, or the file's own folder. */
-  private Optional<String> seriesFolderNameOf(
-      String filepathUri, Optional<SeasonPathMetadataParser.Result> seasonParseResult) {
-
-    var folderName = FilepathCodec.parentNameOf(filepathUri);
-
-    if (folderName.isEmpty() || !isSeasonFolder(seasonParseResult)) {
-      return folderName;
+  private OptionalInt nearestSeasonFolder(List<String> folders) {
+    for (var i = folders.size() - 1; i > 0; i--) {
+      var season =
+          seasonPathMetadataParser
+              .parse(folders.get(i))
+              .filter(SeasonPathMetadataParser.Result::isSeasonFolder);
+      if (season.isPresent()) {
+        return season.get().seasonNumber();
+      }
     }
 
-    return FilepathCodec.grandparentNameOf(filepathUri);
-  }
-
-  private boolean isSeasonFolder(Optional<SeasonPathMetadataParser.Result> seasonParseResult) {
-    return seasonParseResult.filter(SeasonPathMetadataParser.Result::isSeasonFolder).isPresent();
+    return OptionalInt.empty();
   }
 
   private VideoFileParserResult resolveSeriesInfo(

@@ -322,6 +322,23 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should match the series when an episode is in a release folder under its season")
+  void shouldMatchTheSeriesWhenAnEpisodeIsInAReleaseFolderUnderItsSeason() throws IOException {
+    var library = createSeriesLibrary();
+    var release = "Breaking.Bad.S01E01.1080p.WEB-DL-GRP";
+    var file = createSeriesFile("Breaking Bad (2008)", "Season 01/" + release, release + ".mkv");
+    stubTmdbSearch("Breaking Bad", "1396", "Breaking Bad");
+    stubTmdbSeriesMetadata("1396", "Breaking Bad");
+    stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
+
+    libraryManagementService.processDiscoveredFile(library.getId(), file);
+
+    var episodeFile = fileOf(file);
+    assertThat(episodeFile.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+    assertThat(episodeFile.getMediaId()).isEqualTo(episodeIdOf(onlySeriesIn(library), 1, 1));
+  }
+
+  @Test
   @DisplayName("Should resolve series name from directory structure rather than filename")
   void shouldResolveSeriesNameFromDirectoryStructure() throws IOException {
     var library = createSeriesLibrary();
