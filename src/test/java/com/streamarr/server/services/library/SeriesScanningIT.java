@@ -8,6 +8,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.ExternalAgentStrategy;
+import com.streamarr.server.domain.ExternalIdentifier;
+import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryBackend;
 import com.streamarr.server.domain.LibraryOperationRejection;
@@ -31,6 +33,7 @@ import com.streamarr.server.support.LibraryOperationDriver;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +42,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 @Isolated
@@ -659,6 +664,38 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
         mediaFileRepository.findFirstByFilepathUri(file.toAbsolutePath().toUri().toString());
     assertThat(mediaFile).isPresent();
     assertThat(mediaFile.get().getStatus()).isEqualTo(MediaFileStatus.METADATA_NOT_FOUND);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"Harbor Lights, 101", "Harbor Lights (2008), 101", "Harbor Lights (2020), 102"})
+  @DisplayName("Should use the folder year then TMDB order when series share a title")
+  void shouldUseTheFolderYearThenTmdbOrderWhenSeriesShareATitle(String folder, String expectedId)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var file = createSeriesFile(folder, "Season 01", "Harbor Lights S01E01.ts");
+    stubTmdbSearchMultipleResults(
+        "Harbor Lights",
+        """
+        [
+          {"id": 101, "name": "Harbor Lights", "first_air_date": "2008-01-20", "popularity": 5.0},
+          {"id": 102, "name": "Harbor Lights", "first_air_date": "2020-03-15", "popularity": 500.0}
+        ]
+        """);
+    for (var id : List.of("101", "102")) {
+      stubTmdbSeriesMetadata(id, "Harbor Lights");
+      stubTmdbSeasonDetails(id, 1, buildMinimalSeasonResponse(1, 1));
+    }
+
+    scanEachToEnd(library);
+
+    var series = seriesRepository.findWithExternalIdsByLibrary_Id(library.getId()).getFirst();
+    assertThat(series.getExternalIds())
+        .filteredOn(id -> id.getExternalSourceType() == ExternalSourceType.TMDB)
+        .extracting(ExternalIdentifier::getExternalId)
+        .containsExactly(expectedId);
+    var episodeFile = fileOf(file);
+    assertThat(episodeFile.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+    assertThat(episodeFile.getMediaId()).isEqualTo(episodeIdOf(series, 1, 1));
   }
 
   @Test

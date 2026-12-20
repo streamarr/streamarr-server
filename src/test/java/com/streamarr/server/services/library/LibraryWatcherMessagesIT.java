@@ -128,13 +128,14 @@ class LibraryWatcherMessagesIT extends AbstractIntegrationTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(strings = {"Movie (2024).mkv", "Movie (2024).mts"})
   @DisplayName(
       "Should create the media file and request its probe when the library watcher reports a"
           + " changed media file")
-  void shouldCreateTheMediaFileAndRequestItsProbeWhenTheLibraryWatcherReportsAChangedMediaFile()
-      throws IOException {
-    var path = Files.writeString(folder.resolve("Movie (2024).mkv"), "media");
+  void shouldCreateTheMediaFileAndRequestItsProbeWhenTheLibraryWatcherReportsAChangedMediaFile(
+      String name) throws IOException {
+    var path = Files.writeString(folder.resolve(name), "media");
 
     watcher.reportChanged(library.getId(), path);
     watcher.awaitHandled();

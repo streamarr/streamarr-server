@@ -155,7 +155,7 @@ class TmdbSearchDelegateTest {
         searchDelegate.searchByText(
             videoInformation,
             _ -> List.of(candidate),
-            _ -> new CandidateResult("Unrelated Documentary", null, null, 0.0),
+            _ -> new CandidateResult("Unrelated Documentary", null, null),
             Function.identity());
 
     assertThat(outcome).isInstanceOf(NotFound.class);
@@ -176,7 +176,7 @@ class TmdbSearchDelegateTest {
           searchDelegate.searchByText(
               VideoFileParserResult.builder().title("Interrupted Movie").build(),
               textSearch,
-              _ -> new CandidateResult("Unused", null, null, 0.0),
+              _ -> new CandidateResult("Unused", null, null),
               Function.identity());
 
       assertThat(outcome)

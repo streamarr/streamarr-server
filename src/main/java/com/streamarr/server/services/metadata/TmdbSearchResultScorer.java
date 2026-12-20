@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.OptionalInt;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.text.similarity.JaroWinklerSimilarity;
 
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -15,20 +16,17 @@ public final class TmdbSearchResultScorer {
   private static final JaroWinklerSimilarity JARO_WINKLER = new JaroWinklerSimilarity();
 
   private static final double TITLE_WEIGHT = 0.6;
+  private static final double EXACT_TITLE_BONUS = 0.1;
   private static final double YEAR_WEIGHT = 0.3;
-  private static final double POPULARITY_WEIGHT = 0.1;
 
   private static final double MINIMUM_TITLE_SIMILARITY = 0.55;
   private static final double MINIMUM_OVERALL_SCORE = 0.3;
-
-  private static final double POPULARITY_CEILING = 1000.0;
 
   private static final double JARO_WINKLER_WEIGHT = 0.4;
   private static final double BIGRAM_DICE_WEIGHT = 0.35;
   private static final double BIGRAM_JACCARD_WEIGHT = 0.25;
 
-  public record CandidateResult(
-      String title, String originalTitle, String year, double popularity) {}
+  public record CandidateResult(String title, String originalTitle, String year) {}
 
   public static OptionalInt selectBestMatch(
       String parsedTitle, String parsedYear, List<CandidateResult> candidates) {
@@ -66,9 +64,9 @@ public final class TmdbSearchResultScorer {
     }
 
     var yearMatch = computeYearMatch(parsedYear, candidate.year());
-    var popScore = computePopularityScore(candidate.popularity());
-
-    return (TITLE_WEIGHT * titleSim) + (YEAR_WEIGHT * yearMatch) + (POPULARITY_WEIGHT * popScore);
+    // An exact title one year off must still beat a near-identical sequel in the parsed year.
+    var bonus = titleSim >= 1.0 ? EXACT_TITLE_BONUS : 0.0;
+    return (TITLE_WEIGHT * titleSim) + (YEAR_WEIGHT * yearMatch) + bonus;
   }
 
   private static double computeTitleSimilarity(String normalizedParsed, CandidateResult candidate) {
@@ -164,24 +162,28 @@ public final class TmdbSearchResultScorer {
   }
 
   private static double computeYearMatch(String parsedYear, String candidateYear) {
-    if (parsedYear == null || candidateYear == null) {
+    var parsed = extractYear(parsedYear);
+    var candidate = extractYear(candidateYear);
+    if (parsed.isEmpty() || candidate.isEmpty()) {
       return 0.0;
     }
 
-    var parsedYearStr = extractYear(parsedYear);
-    var candidateYearStr = extractYear(candidateYear);
-
-    return parsedYearStr.equals(candidateYearStr) ? 1.0 : 0.0;
+    // A festival premiere and the local release can fall in adjacent years.
+    return switch (Math.abs(parsed.getAsInt() - candidate.getAsInt())) {
+      case 0 -> 1.0;
+      case 1 -> 0.8;
+      default -> 0.0;
+    };
   }
 
-  private static String extractYear(String dateOrYear) {
-    if (dateOrYear.length() >= 4) {
-      return dateOrYear.substring(0, 4);
+  private static OptionalInt extractYear(String dateOrYear) {
+    if (dateOrYear == null || dateOrYear.length() < 4) {
+      return OptionalInt.empty();
     }
-    return dateOrYear;
-  }
 
-  private static double computePopularityScore(double popularity) {
-    return Math.min(1.0, Math.log10(1 + popularity) / Math.log10(1 + POPULARITY_CEILING));
+    var year = dateOrYear.substring(0, 4);
+    return StringUtils.isNumeric(year)
+        ? OptionalInt.of(Integer.parseInt(year))
+        : OptionalInt.empty();
   }
 }

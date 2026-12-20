@@ -121,6 +121,8 @@ class KeyframePacketScanWorkerIT extends AbstractIntegrationTest {
           .build()
           .execute(request, ProbePriority.BACKGROUND);
 
+      var stored = outcomes.findByMediaFileId(mediaFile.getId()).orElseThrow();
+      assertThat(stored.getContainer().format()).contains("mpegts");
       assertThat(storedKeyframes())
           .isEqualTo(
               new KeyframeKnowledge.PacketScanRequired(

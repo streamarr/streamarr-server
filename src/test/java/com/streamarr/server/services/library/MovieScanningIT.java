@@ -225,6 +225,41 @@ class MovieScanningIT extends AbstractScanningIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should match the exact movie title when its primary release is one year earlier")
+  void shouldMatchTheExactMovieTitleWhenItsPrimaryReleaseIsOneYearEarlier() throws IOException {
+    var library = createMovieLibrary();
+    createMovieFile("Movies", "Harbor Example (2018).mkv");
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/movie"))
+            .withQueryParam("query", equalTo("Harbor Example"))
+            .withQueryParam("year", equalTo("2018"))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"page": 1, "results": [
+                          {"id": 101, "title": "Harbor Example",
+                           "release_date": "2017-12-01", "popularity": 5.0},
+                          {"id": 102, "title": "Harbor Example Day",
+                           "release_date": "2018-05-01", "popularity": 5.0}
+                        ], "total_results": 2, "total_pages": 1}
+                        """)));
+    stubTmdbMovieMetadata("101", "Harbor Example");
+    stubTmdbMovieMetadata("102", "Harbor Example Day");
+    startProbeScheduler();
+
+    libraryOperationDriver.scanToEnd(library.getId());
+
+    var movie = movieRepository.findByLibrary_Id(library.getId()).getFirst();
+    assertThat(movie.getTitle()).isEqualTo("Harbor Example");
+    assertThat(mediaFileRepository.findByLibraryId(library.getId()))
+        .singleElement()
+        .extracting(MediaFile::getMediaId)
+        .isEqualTo(movie.getId());
+  }
+
+  @Test
   @DisplayName("Should fall back to folder name when filename lacks year")
   void shouldFallBackToFolderNameWhenFilenameLacksYear() throws IOException {
     var library = createMovieLibrary();
