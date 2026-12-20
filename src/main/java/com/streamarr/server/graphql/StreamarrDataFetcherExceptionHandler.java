@@ -32,6 +32,7 @@ import graphql.language.SourceLocation;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -182,13 +183,13 @@ public class StreamarrDataFetcherExceptionHandler implements DataFetcherExceptio
       case SessionNotFoundException _ ->
           new Classification(ErrorType.NOT_FOUND, "SESSION_NOT_FOUND");
       case SeriesNotFoundException _ ->
-          new Classification(ErrorType.NOT_FOUND, "SERIES_NOT_FOUND", "Series not found.");
+          Classification.missingResource("SERIES_NOT_FOUND", "Series not found.");
       case SeasonNotFoundException _ ->
-          new Classification(ErrorType.NOT_FOUND, "SEASON_NOT_FOUND", "Season not found.");
+          Classification.missingResource("SEASON_NOT_FOUND", "Season not found.");
       case MediaFileNotFoundException _ ->
-          new Classification(ErrorType.NOT_FOUND, "MEDIA_FILE_NOT_FOUND", "Media file not found.");
+          Classification.missingResource("MEDIA_FILE_NOT_FOUND", "Media file not found.");
       case LibraryNotFoundException _ ->
-          new Classification(ErrorType.NOT_FOUND, "LIBRARY_NOT_FOUND", "Library not found.");
+          Classification.missingResource("LIBRARY_NOT_FOUND", "Library not found.");
       // Query-side argument validation keeps its safe, displayable messages (ADR 0026).
       case OneOfNullValueException _, InvalidIdException _, InvalidPaginationArgumentException _ ->
           new Classification(ErrorType.BAD_REQUEST, "INVALID_INPUT");
@@ -241,14 +242,18 @@ public class StreamarrDataFetcherExceptionHandler implements DataFetcherExceptio
     }
   }
 
-  private record Classification(ErrorType type, String code, String messageOverride) {
+  private record Classification(ErrorType type, String code, Optional<String> messageOverride) {
 
     Classification(ErrorType type, String code) {
-      this(type, code, null);
+      this(type, code, Optional.empty());
+    }
+
+    static Classification missingResource(String code, String message) {
+      return new Classification(ErrorType.NOT_FOUND, code, Optional.of(message));
     }
 
     String messageFor(Throwable exception) {
-      return messageOverride != null ? messageOverride : exception.getMessage();
+      return messageOverride.orElseGet(exception::getMessage);
     }
 
     String errorType() {

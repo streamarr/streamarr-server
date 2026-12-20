@@ -121,8 +121,8 @@ class StreamarrDataFetcherExceptionHandlerTest {
   }
 
   @Test
-  @DisplayName("Should keep credential details private when a device code lookup fails")
-  void shouldKeepCredentialDetailsPrivateWhenADeviceCodeLookupFails() {
+  @DisplayName("Should keep an unrelated not found exception internal when handled")
+  void shouldKeepAnUnrelatedNotFoundExceptionInternalWhenHandled() {
     var error = errorFor(new DeviceCodeNotFoundException());
 
     assertThat(error.getExtensions())
