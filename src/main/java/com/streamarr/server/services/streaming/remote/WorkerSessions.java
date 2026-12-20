@@ -87,7 +87,7 @@ public final class WorkerSessions
     this.segmentStore = segmentStore;
     heldSegmentRequests = new HeldSegmentRequests(meterRegistry);
     jobs = new JobAttempts(heldSegmentRequests, meterRegistry);
-    var probeAttempts = new ProbeAttempts(meterRegistry);
+    var probeAttempts = new ProbeAttempts(meterRegistry, eventPublisher);
     var capacityMeters = new WorkerCapacityMeters(meterRegistry);
     subtitles = new SubtitleExtractionAttempts(configuration.subtitleExtractionTimeout());
     connections =

@@ -35,6 +35,7 @@ import com.streamarr.server.exceptions.ProbeWorkersBusyException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeTaskScheduler;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.BitrateScanRequesters;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -44,10 +45,13 @@ import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
 import com.streamarr.server.services.scheduler.ServerScheduler;
 import com.streamarr.server.services.streaming.FfprobeService;
 import com.streamarr.server.services.streaming.ProbeCapacity;
@@ -76,11 +80,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
@@ -96,6 +102,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.env.Environment;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -365,6 +372,72 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
           .isEqualTo("next.mkv");
       assertThat(clock.instant()).isEqualTo(pollTime);
       assertThat(deferred(meterRegistry, ProbeRefusal.WORKERS_BUSY)).isZero();
+    }
+  }
+
+  // The first probe times out while the worker still runs it, and the check that its end prompts
+  // finds the only unit taken. The scheduler polls only when prompted, and only the worker's end of
+  // that probe reaches the checks.
+  @Test
+  @DisplayName(
+      "Should start the next due probe when the worker ends a timed-out probe after the check that"
+          + " the probe's end prompted found its unit taken")
+  void shouldStartTheNextDueProbeWhenTheWorkerEndsATimedOutProbeAfterTheCheckFoundItsUnitTaken()
+      throws Exception {
+    List.of(request(createMediaFile("first.mkv")), request(createMediaFile("next.mkv")))
+        .forEach(scheduling::request);
+    var checksClock = new MutableClock();
+    var checks =
+        SchedulerChecks.builder()
+            .clock(checksClock)
+            .taskScheduler(new FakeTaskScheduler())
+            .meterRegistry(new SimpleMeterRegistry())
+            .serverInstance(new ServerInstance())
+            .nats(Optional.empty())
+            .build();
+    var forwarding = new AtomicBoolean();
+    ApplicationEventPublisher workerEvents =
+        event -> {
+          if (forwarding.get() && event instanceof WorkerCapacityGrantedEvent granted) {
+            checks.onWorkerCapacityGranted(granted);
+          }
+        };
+    var capacityReads = new LinkedBlockingQueue<ProbeCapacity>();
+    var timingOut = serverConfigurationBuilder().probeTimeout(Duration.ofMillis(500)).build();
+    var timingOutServer = new WorkerSessionServer(timingOut);
+
+    try (var sessions = startedSessions(timingOut, timingOutServer, workerEvents);
+        var worker = probeWorker(timingOutServer, sessions).backgroundProbeCapacity(1).build()) {
+      startScheduler(
+          new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot),
+          overridesFactory(
+              () -> {
+                var workers = sessions.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT);
+                capacityReads.add(workers);
+                return workers;
+              },
+              THREADS_BEYOND_PROBE_CAPACITY,
+              checks),
+          THREADS_BEYOND_PROBE_CAPACITY);
+      checks.register(ServerScheduler.PROBE, () -> SchedulerChecks.trigger(scheduler));
+      var timedOut = worker.nextResponse(WORKER_WAIT).getStartProbe().getRequest();
+      assertThat(capacityReads.poll(WORKER_WAIT.toSeconds(), TimeUnit.SECONDS))
+          .as("The poll at the scheduler's start")
+          .isNotNull();
+      nextCompletion();
+      assertThat(capacityReads.poll(WORKER_WAIT.toSeconds(), TimeUnit.SECONDS))
+          .as("The check that the timed-out probe's end prompted")
+          .returns(0, ProbeCapacity::freeBackgroundProbeUnits);
+      assertThat(worker.nextResponse(WORKER_WAIT).hasCancelProbe()).isTrue();
+      checksClock.advance(Duration.ofSeconds(1));
+      forwarding.set(true);
+
+      worker.endWithoutReport(timedOut.getProbeAttemptId());
+
+      var next = worker.nextResponse(WORKER_WAIT);
+      assertThat(next).as("The worker's next command").isNotNull();
+      assertThat(next.getStartProbe().getRequest().getSource().getRelativeKey())
+          .isEqualTo("next.mkv");
     }
   }
 
@@ -765,6 +838,23 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     return sessions;
   }
 
+  private static WorkerSessions startedSessions(
+      WorkerSessionServerConfiguration configuration,
+      WorkerSessionServer listener,
+      ApplicationEventPublisher eventPublisher)
+      throws IOException {
+    var sessions =
+        WorkerSessions.builder()
+            .eventPublisher(eventPublisher)
+            .configuration(configuration)
+            .listener(listener)
+            .segmentStore(new FakeSegmentStore())
+            .meterRegistry(new SimpleMeterRegistry())
+            .build();
+    sessions.start();
+    return sessions;
+  }
+
   private static LoopbackProbeWorker.LoopbackProbeWorkerBuilder probeWorker(
       WorkerSessionServer server, WorkerSessions sessions) {
     return LoopbackProbeWorker.builder()
@@ -826,6 +916,11 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
   }
 
   private SchedulerOverridesFactory overridesFactory(ProbeCapacitySource capacity, int threads) {
+    return overridesFactory(capacity, threads, schedulerOverridesFactory.getChecks());
+  }
+
+  private SchedulerOverridesFactory overridesFactory(
+      ProbeCapacitySource capacity, int threads, SchedulerChecks checks) {
     return new ProbeSchedulingConfiguration()
         .schedulerOverridesFactory(
             schedulerOverridesFactory.getSerializer(),
@@ -834,11 +929,11 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
                 .capacitySource(capacity)
                 .playbackProbeClaims(playbackProbeClaims)
                 .extractionCapacitySource(() -> SubtitleExtractionCapacity.NONE)
-                .checks(schedulerOverridesFactory.getChecks())
+                .checks(checks)
                 .probeSchedulerUpperLimit(threads)
                 .scanSchedulerUpperLimit(probeScheduling.keyframePacketScanSchedulerThreads())
                 .build(),
-            schedulerOverridesFactory.getChecks());
+            checks);
   }
 
   // The scheduler and the completion read time from one clock, so a deferred probe runs again

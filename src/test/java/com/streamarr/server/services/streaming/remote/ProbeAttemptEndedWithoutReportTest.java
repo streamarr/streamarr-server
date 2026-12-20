@@ -8,6 +8,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.exceptions.ProbeExecutionException;
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent.Kind;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration.WorkerSessionServerConfigurationBuilder;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.ProbeAttemptEndedWithoutReport;
@@ -15,6 +18,7 @@ import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeRequest;
 import io.grpc.Status;
 import java.time.Duration;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -433,6 +437,86 @@ class ProbeAttemptEndedWithoutReportTest {
     assertThat(worker.tryDispatch()).isEqualTo(BUSY);
     assertThat(worker.sessionEnd()).isNotDone();
     assertThat(worker.isConnected()).isTrue();
+  }
+
+  // The execution has ended by then, so no check that its end prompted saw the unit free.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(StoppedWaiting.class)
+  @DisplayName(
+      "Should report the probe's freed unit of capacity when the worker ends an attempt that the"
+          + " server stopped waiting for")
+  void shouldReportProbesFreedUnitWhenWorkerEndsAttemptThatServerStoppedWaitingFor(
+      StoppedWaiting stopped) {
+    var events = new CapturingEventPublisher();
+    var worker = workerPublishingTo(events);
+    var probe = worker.dispatch();
+    stopped.stopWaitingFor(probe.outcome());
+    events.clear();
+
+    worker.endWithoutReport(probe.request());
+
+    assertThat(events.getEventsOfType(WorkerCapacityGrantedEvent.class))
+        .containsExactly(new WorkerCapacityGrantedEvent(Set.of(Kind.PROBE)));
+  }
+
+  private enum StoppedWaiting {
+    TIMED_OUT {
+      @Override
+      void stopWaitingFor(Future<ProbeAttemptReport> outcome) {
+        assertThatThrownBy(() -> outcome.get(5, TimeUnit.SECONDS))
+            .hasCauseInstanceOf(TimeoutException.class);
+      }
+    },
+    CANCELED {
+      @Override
+      void stopWaitingFor(Future<ProbeAttemptReport> outcome) {
+        assertThat(outcome.cancel(true)).isTrue();
+      }
+    };
+
+    abstract void stopWaitingFor(Future<ProbeAttemptReport> outcome);
+  }
+
+  @Test
+  @DisplayName(
+      "Should report a freed keyframe packet scan unit when the worker ends a scan that the server"
+          + " stopped waiting for")
+  void shouldReportFreedKeyframePacketScanUnitWhenWorkerEndsScanThatServerStoppedWaitingFor() {
+    var events = new CapturingEventPublisher();
+    var worker = workerPublishingTo(events);
+    var scan = worker.dispatch(worker.probe().setScanKeyframePackets(true));
+    scan.outcome().cancel(true);
+    events.clear();
+
+    worker.endWithoutReport(scan.request());
+
+    assertThat(events.getEventsOfType(WorkerCapacityGrantedEvent.class))
+        .containsExactly(new WorkerCapacityGrantedEvent(Set.of(Kind.KEYFRAME_PACKET_SCAN)));
+  }
+
+  // The end of the probe's execution prompts that check.
+  @Test
+  @DisplayName(
+      "Should report no freed unit when the worker ends an attempt that the server still waits for")
+  void shouldReportNoFreedUnitWhenWorkerEndsAttemptThatServerStillWaitsFor() {
+    var events = new CapturingEventPublisher();
+    var worker = workerPublishingTo(events);
+    var probe = worker.dispatch();
+    events.clear();
+
+    worker.endWithoutReport(probe.request());
+
+    assertThatFailedForRetry(probe.outcome());
+    assertThat(events.getEventsOfType(WorkerCapacityGrantedEvent.class)).isEmpty();
+  }
+
+  private static ReportingWorker workerPublishingTo(CapturingEventPublisher events) {
+    return ReportingWorker.connectedTo(
+        InProcessListener.defaultSessions()
+            .configuration(
+                WorkerSessionServerConfiguration.builder().probeTimeout(SHORT_TIMEOUT).build())
+            .eventPublisher(events),
+        ReportingWorker.capacities());
   }
 
   private static ReportingWorker workerWithOneBackgroundUnit() throws Exception {
