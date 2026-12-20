@@ -58,6 +58,7 @@ import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.ReportPlaybackFormatFailureCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
+import com.streamarr.server.services.streaming.StreamSessionDetails;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitchRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
@@ -70,11 +71,15 @@ import com.streamarr.server.services.watchprogress.WatchStatusService;
 import graphql.execution.DataFetcherResult;
 import graphql.schema.DataFetchingEnvironment;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import lombok.RequiredArgsConstructor;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
@@ -90,6 +95,8 @@ public class StreamingResolver {
   private static final String INVALID_ITEM_ID = "Enter a valid item ID.";
   private static final String ITEM_NOT_FOUND = "This item no longer exists.";
   private static final double NANOSECONDS_PER_SECOND = 1_000_000_000d;
+  private static final String REPLACEMENT_SUBTITLE_TRACKS =
+      "currentFormatAttempt/streamSession/replacementSubtitleTracks";
 
   private final PlaybackSessionService playbackSessions;
   private final AuthorizationService authorizationService;
@@ -468,21 +475,15 @@ public class StreamingResolver {
   public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSubtitleExtractionFinished(
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var request = subscriptionRequest(playbackSessionId);
+    var deliveries = new FinishedExtractionDeliveries(request, field);
     if (!finishedSubtitleExtractions.crossesServerInstances()) {
       return noticesHeldHere(request)
-          .handle((notice, delivery) ->
-              finishedExtraction(request, notice, field).ifPresent(delivery::next));
+          .handle((notice, delivery) -> deliveries.each(notice).ifPresent(delivery::next));
     }
 
-    // A stream session can be told again: by another server instance after a move (ADR 0119), or
-    // here once its publication failed. A delivery that failed does not count.
-    var delivered = ConcurrentHashMap.<UUID>newKeySet();
     return finishedSubtitleExtractions
         .owned(request.playbackSessionId(), request.identity().playbackAuthority())
-        .handle((notice, delivery) ->
-            finishedExtraction(request, notice, field)
-                .filter(result -> result.hasErrors() || delivered.add(notice.streamSessionId()))
-                .ifPresent(delivery::next));
+        .handle((notice, delivery) -> deliveries.once(notice).ifPresent(delivery::next));
   }
 
   // Only the playback session's own caller registers for its notices. Any other operation is
@@ -506,20 +507,75 @@ public class StreamingResolver {
         .build();
   }
 
-  private Optional<DataFetcherResult<PlaybackSessionDto>> finishedExtraction(
-      PlaybackSessionRequest request,
-      FinishedSubtitleExtractions.Notice notice,
-      DataFetchingEnvironment field) {
-    return switch (notice) {
-      case FinishedSubtitleExtractions.Notice.FinishedHere finished ->
-          playbackSessions
-              .access(request)
-              .filter(finished::playedBy)
-              .map(snapshot ->
-                  payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())));
-      case FinishedSubtitleExtractions.Notice.Published(var change) ->
-          publishedPlayback(request, change, field);
-    };
+  // One operation's deliveries of finished extractions, each read as its caller.
+  @RequiredArgsConstructor
+  private final class FinishedExtractionDeliveries {
+
+    private final PlaybackSessionRequest request;
+    private final DataFetchingEnvironment field;
+    private final Set<UUID> delivered = new HashSet<>();
+
+    private Optional<DataFetcherResult<PlaybackSessionDto>> each(
+        FinishedSubtitleExtractions.Notice notice) {
+      return read(notice, UnaryOperator.identity());
+    }
+
+    // A stream session can be told again: by another server instance after a move (ADR 0119), or
+    // here once its publication failed. It counts once a delivery reads without errors.
+    private Optional<DataFetcherResult<PlaybackSessionDto>> once(
+        FinishedSubtitleExtractions.Notice notice) {
+      var told = notice.streamSessionId();
+      if (delivered.contains(told)) {
+        return Optional.empty();
+      }
+
+      var unread = new AtomicBoolean();
+      var read = read(notice, tracksReadNowWhenSelected(unread));
+      read.filter(result -> !result.hasErrors() && !unread.get())
+          .ifPresent(_ -> delivered.add(told));
+      return read;
+    }
+
+    private Optional<DataFetcherResult<PlaybackSessionDto>> read(
+        FinishedSubtitleExtractions.Notice notice,
+        UnaryOperator<Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>>> tracks) {
+      var caller = request.identity();
+      return switch (notice) {
+        case FinishedSubtitleExtractions.Notice.FinishedHere finished ->
+            playbackSessions
+                .access(request)
+                .filter(finished::playedBy)
+                .map(snapshot ->
+                    payloads.read(field, () -> playbackSessionDtos.of(snapshot, caller, tracks)));
+        case FinishedSubtitleExtractions.Notice.Published(var change) ->
+            publishedPlayback(request, change, field);
+      };
+    }
+
+    // GraphQL resolves the field on its own thread after the delivery, so selected tracks are read
+    // now and the field replays that read, failure included, as its own error. Tracks that the
+    // query leaves out stay unread.
+    private UnaryOperator<Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>>>
+        tracksReadNowWhenSelected(AtomicBoolean unread) {
+      if (!field.getSelectionSet().contains(REPLACEMENT_SUBTITLE_TRACKS)) {
+        return UnaryOperator.identity();
+      }
+
+      return tracks -> readNow(tracks, unread);
+    }
+  }
+
+  private static Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> readNow(
+      Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> tracks, AtomicBoolean unread) {
+    try {
+      var read = tracks.get();
+      return () -> read;
+    } catch (RuntimeException failure) {
+      unread.set(true);
+      return () -> {
+        throw failure;
+      };
+    }
   }
 
   private PlaybackSessionRequest playbackRequest(UUID id) {

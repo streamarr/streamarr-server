@@ -13,6 +13,7 @@ import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.n
 import static com.streamarr.server.fixtures.PlaybackSessionBroadcasterFixture.changesThrough;
 import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.hlsStreamSessionDetailsBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.playbackSessionDetailsBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionEventBridgeFixture.unconnectedBridgeBuilder;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.OPERATION_BUFFER;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
@@ -106,6 +107,7 @@ import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackSubtitleTra
 import com.streamarr.server.graphql.subscriptions.FinishedSubtitleExtractions;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
 import com.streamarr.server.graphql.subscriptions.PlaybackSessionChanges;
+import com.streamarr.server.graphql.subscriptions.PlaybackSessionEventBridge;
 import com.streamarr.server.graphql.subscriptions.SubscriptionOverflowException;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.properties.StreamingProperties;
@@ -189,6 +191,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -213,7 +216,6 @@ import reactor.core.publisher.Flux;
       StreamingResolver.class,
       PlaybackSessionDtos.class,
       PlaybackSessionChanges.class,
-      FinishedSubtitleExtractions.class,
       ReplacementSubtitleTrackDetails.class,
       StreamSessionFieldResolver.class,
       SubscriptionPayloads.class,
@@ -244,8 +246,10 @@ class StreamingResolverTest {
   private static final String BURNED_IN_SUBTITLE_TRACK_POSITION =
       CREATED_STREAM_SESSION + ".burnedInSubtitleTrackPosition";
   private static final String DELIVERED_PLAYBACK = "data.playbackSubtitleExtractionFinished";
+  private static final String DELIVERED_STREAM_SESSION =
+      DELIVERED_PLAYBACK + ".currentFormatAttempt.streamSession";
   private static final String DELIVERED_REPLACEMENT_TRACKS =
-      DELIVERED_PLAYBACK + ".currentFormatAttempt.streamSession.replacementSubtitleTracks";
+      DELIVERED_STREAM_SESSION + ".replacementSubtitleTracks";
   // The field of a subscription that a test opens on the resolver, outside any GraphQL execution.
   private static final DataFetchingEnvironment UNEXECUTED =
       DataFetchingEnvironmentImpl.newDataFetchingEnvironment().build();
@@ -1330,6 +1334,176 @@ class StreamingResolverTest {
     assertThat(operation.isOpen()).isTrue();
   }
 
+  // With NATS, a stream session can be told again: here once publishing it failed, or by another
+  // server instance after a move (ADR 0119).
+  @Test
+  @DisplayName(
+      "Should deliver a stream session's tracks again after their read fails, then once, and the"
+          + " next stream session's too when NATS connects the server instances")
+  void shouldDeliverAStreamSessionsTracksAgainAfterTheirReadFailsThenOnceWhenNatsConnects() {
+    connectNats();
+    var playbackId = playbackOfTwoAudioTracks();
+    var told = currentStreamSessionOf(playbackId);
+    var operation = executeTheSubscriptionTo(playbackId);
+    storedExtraction =
+        StreamSessionSubtitles.of(UUID.randomUUID(), List.of(subtitleTrack(0, "English").build()));
+
+    storedExtractionUnreadable = true;
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, told));
+    operation.awaitDelivered(1);
+    storedExtractionUnreadable = false;
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, told));
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, told));
+    var next = switchToTheNextStreamSession(playbackId, told);
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, next));
+
+    assertThat(operation.awaitDelivered(3))
+        .satisfiesExactly(
+            failed -> {
+              var playback = JsonPath.parse(failed.toSpecification());
+              assertThat(playback.<Object>read(DELIVERED_PLAYBACK)).isNull();
+              assertThat(playback.<List<List<String>>>read("errors[*].path"))
+                  .containsOnly(
+                      List.of(
+                          "playbackSubtitleExtractionFinished",
+                          "currentFormatAttempt",
+                          "streamSession",
+                          "replacementSubtitleTracks"));
+            },
+            readAgain -> {
+              assertThat(readAgain.getErrors()).isEmpty();
+              var playback = JsonPath.parse(readAgain.toSpecification());
+              assertThat(playback.read(DELIVERED_STREAM_SESSION + ".id", String.class))
+                  .isEqualTo(told.toString());
+              assertThat(playback.<List<Object>>read(DELIVERED_REPLACEMENT_TRACKS)).hasSize(1);
+            },
+            nextOne ->
+                assertThat(
+                        JsonPath.parse(nextOne.toSpecification())
+                            .read(DELIVERED_STREAM_SESSION + ".id", String.class))
+                    .isEqualTo(next.toString()));
+    assertThat(operation.isOpen()).isTrue();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("tracksSelectedThroughAFragmentOrAnAlias")
+  @DisplayName(
+      "Should deliver a stream session's tracks again after their read fails when the query"
+          + " selects them through a fragment or an alias and NATS connects the server instances")
+  void shouldDeliverTheTracksAgainAfterTheirReadFailsWhenSelectedThroughAFragmentOrAnAlias(
+      String selection, String subscription) {
+    connectNats();
+    var notice = noticeForANewPlaybackSession();
+    var operation = executeTheSubscription(subscription.formatted(notice.playbackSessionId()));
+    storedExtraction =
+        StreamSessionSubtitles.of(UUID.randomUUID(), List.of(subtitleTrack(0, "English").build()));
+
+    storedExtractionUnreadable = true;
+    broadcast(notice);
+    operation.awaitDelivered(1);
+    storedExtractionUnreadable = false;
+    broadcast(notice);
+
+    assertThat(operation.awaitDelivered(2))
+        .extracting(ExecutionResult::getErrors)
+        .satisfiesExactly(
+            failed -> assertThat(failed).isNotEmpty(),
+            readAgain -> assertThat(readAgain).isEmpty());
+  }
+
+  private static Stream<Arguments> tracksSelectedThroughAFragmentOrAnAlias() {
+    return Stream.of(
+        Arguments.of(
+            "a fragment",
+            """
+            subscription {
+              playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
+                currentFormatAttempt {
+                  ... on ReadyPlaybackFormatAttempt { streamSession { ...Tracks } }
+                }
+              }
+            }
+            fragment Tracks on StreamSession { replacementSubtitleTracks { name } }
+            """),
+        Arguments.of(
+            "an alias",
+            """
+            subscription {
+              playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
+                currentFormatAttempt {
+                  ... on ReadyPlaybackFormatAttempt {
+                    streamSession { tracks: replacementSubtitleTracks { name } }
+                  }
+                }
+              }
+            }
+            """));
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver a stream session once without reading its tracks when the query does not"
+          + " select them and NATS connects the server instances")
+  void shouldDeliverAStreamSessionOnceWithoutReadingItsTracksWhenTheQueryLeavesThemOut() {
+    connectNats();
+    var playbackId = playbackOfTwoAudioTracks();
+    var told = currentStreamSessionOf(playbackId);
+    var operation =
+        executeTheSubscription(
+            """
+            subscription {
+              playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
+                currentFormatAttempt {
+                  ... on ReadyPlaybackFormatAttempt { streamSession { id } }
+                }
+              }
+            }
+            """
+                .formatted(playbackId));
+    storedExtractionUnreadable = true;
+
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, told));
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, told));
+    var next = switchToTheNextStreamSession(playbackId, told);
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, next));
+
+    assertThat(operation.awaitDelivered(2))
+        .extracting(delivery ->
+            JsonPath.parse(delivery.toSpecification())
+                .read(DELIVERED_STREAM_SESSION + ".id", String.class))
+        .containsExactly(told.toString(), next.toString());
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver a stream session again after an error and never after its delivery when"
+          + " NATS connects the server instances")
+  void shouldDeliverAStreamSessionAgainAfterAnErrorAndNeverAfterItsDeliveryWhenNatsConnects() {
+    connectNats();
+    var playbackId = playbackOfTwoAudioTracks();
+    var told = currentStreamSessionOf(playbackId);
+    var operation = executeTheSubscriptionTo(playbackId);
+    Consumer<JwtEncoderParameters> signingUnavailable =
+        _ -> {
+          throw new JwtEncodingException("Token signing unavailable");
+        };
+
+    beforeTokenEncoding = signingUnavailable;
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, told));
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, told));
+    beforeTokenEncoding = signingUnavailable;
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, told));
+    beforeTokenEncoding = _ -> {};
+    var next = switchToTheNextStreamSession(playbackId, told);
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, next));
+
+    assertThat(operation.awaitDelivered(3))
+        .satisfiesExactly(
+            failed -> assertThat(failed.getErrors()).isNotEmpty(),
+            delivered -> assertThat(streamSessionIdIn(delivered)).isEqualTo(told.toString()),
+            nextOne -> assertThat(streamSessionIdIn(nextOne)).isEqualTo(next.toString()));
+  }
+
   // Only a refusal of the caller ends the operation. Signing the playback session's URLs is no
   // field of its own, so its failure is the error of the delivered playback session.
   @Test
@@ -1800,6 +1974,35 @@ class StreamingResolverTest {
     finishedExtractions.finishedHere(notice);
   }
 
+  // NATS never starts, so this server instance publishes nothing and hears no other one.
+  private void connectNats() {
+    natsBridge = unconnectedBridgeBuilder(playbackSessions, MEDIA_FILES).build();
+  }
+
+  // Switching its audio track starts the playback session's next stream session. Each stream
+  // session reads its tracks from the stored extraction of the file.
+  private UUID playbackOfTwoAudioTracks() {
+    STUB_SERVICE.setNextResult(buildDirectPlaySessionOfTwoAudioTracks());
+    var mediaFile = MEDIA_FILES.save(buildMatchedMediaFile(UUID.randomUUID()));
+    var created = startPlaybackReadingTheReplacementSubtitleTracks(mediaFile.getId());
+    return UUID.fromString(created.read(CREATED_PLAYBACK + ".id", String.class));
+  }
+
+  private UUID switchToTheNextStreamSession(UUID playbackId, UUID current) {
+    STUB_SERVICE.setNextResult(buildDirectPlaySessionOfTwoAudioTracks());
+    switchAudioTrack(playbackId.toString(), current.toString(), TO_THE_SECOND_TRACK);
+    return currentStreamSessionOf(playbackId);
+  }
+
+  private UUID currentStreamSessionOf(UUID playbackId) {
+    return UUID.fromString(currentStreamSessionIdOf(playbackId.toString()));
+  }
+
+  private static String streamSessionIdIn(ExecutionResult delivery) {
+    return JsonPath.parse(delivery.toSpecification())
+        .read(DELIVERED_STREAM_SESSION + ".id", String.class);
+  }
+
   private static void deliverHeld() {
     deliveriesHeld = false;
     while (!HELD_DELIVERIES.isEmpty()) {
@@ -1813,26 +2016,30 @@ class StreamingResolverTest {
         resolver.playbackSubtitleExtractionFinished(playbackSessionId.toString(), UNEXECUTED));
   }
 
-  // Each delivery is resolved as its own execution, as the server resolves it for a socket.
   private Operation<ExecutionResult> executeTheSubscriptionTo(UUID playbackSessionId) {
-    var opened =
-        dgsQueryExecutor.execute(
-            """
-            subscription {
-              playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
-                id
-                currentFormatAttempt {
-                  ... on ReadyPlaybackFormatAttempt {
-                    streamSession {
-                      streamUrl
-                      replacementSubtitleTracks { position name language forced }
-                    }
-                  }
+    return executeTheSubscription(
+        """
+        subscription {
+          playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
+            id
+            currentFormatAttempt {
+              ... on ReadyPlaybackFormatAttempt {
+                streamSession {
+                  id
+                  streamUrl
+                  replacementSubtitleTracks { position name language forced }
                 }
               }
             }
-            """
-                .formatted(playbackSessionId));
+          }
+        }
+        """
+            .formatted(playbackSessionId));
+  }
+
+  // Each delivery is resolved as its own execution, as the server resolves it for a socket.
+  private Operation<ExecutionResult> executeTheSubscription(String document) {
+    var opened = dgsQueryExecutor.execute(document);
     assertThat(opened.getErrors()).isEmpty();
     return receiving(opened.<Publisher<ExecutionResult>>getData());
   }
@@ -4756,6 +4963,8 @@ class StreamingResolverTest {
   // The media file's stored subtitle extraction, which a replacement stream session would serve.
   private static volatile StreamSessionSubtitles storedExtraction = StreamSessionSubtitles.none();
   private static volatile boolean storedExtractionUnreadable;
+  // A test connects NATS by setting a bridge. Without one, this server instance runs alone.
+  private static volatile PlaybackSessionEventBridge natsBridge;
   private static Consumer<JwtEncoderParameters> beforeTokenEncoding = _ -> {};
 
   @MockitoBean private UserAccountRepository userAccountRepository;
@@ -4830,6 +5039,23 @@ class StreamingResolverTest {
       return broadcasterDeliveringThrough(TestConfig::deliverUnlessHeld);
     }
 
+    @Bean
+    FinishedSubtitleExtractions finishedSubtitleExtractions(
+        KeyedSubscriptionBroadcaster<
+                FinishedSubtitleExtractions.Audience, FinishedSubtitleExtractions.Notice>
+            broadcaster,
+        PlaybackSessionService playbackSessions) {
+      return new FinishedSubtitleExtractions(
+          broadcaster,
+          new ObjectProvider<>() {
+            @Override
+            public PlaybackSessionEventBridge getIfAvailable() {
+              return natsBridge;
+            }
+          },
+          playbackSessions);
+    }
+
     // Runs on the broadcasting thread, so a test reads each delivery when broadcast returns.
     private static void deliverUnlessHeld(Runnable delivery) {
       if (deliveriesHeld) {
@@ -4900,6 +5126,7 @@ class StreamingResolverTest {
     AUTHORITY_GATE.allow();
     storedExtraction = StreamSessionSubtitles.none();
     storedExtractionUnreadable = false;
+    natsBridge = null;
     MEDIA_FILES.deleteAll();
     beforeTokenEncoding = _ -> {};
     STUB_SERVICE.reset();
