@@ -391,10 +391,10 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
     String stopping;
     String idle;
 
-    try (AutoCloseable _ = () -> removeLibrary(library.getId(), adminToken)) {
+    try (var _ = (AutoCloseable) () -> removeLibrary(library.getId(), adminToken)) {
       // The stopped scheduler keeps the scan open until the test starts the scheduler.
       libraryOperationScheduler.stop();
-      try (AutoCloseable _ = () -> letTheScanEnd(movie, artworkGeneration, scanEnded)) {
+      try (var _ = (AutoCloseable) () -> letTheScanEnd(movie, artworkGeneration, scanEnded)) {
         postGraphQl(startLibraryScanMutation(library.getId()), adminToken);
         var scanId =
             UUID.fromString(
@@ -424,7 +424,7 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
   private void letTheScanEnd(
       Movie movie, AtomicReference<Long> artworkGeneration, CompletableFuture<Void> scanEnded)
       throws Exception {
-    try (AutoCloseable _ = () -> scanEnded.get(BOUND_SECONDS, TimeUnit.SECONDS)) {
+    try (var _ = (AutoCloseable) () -> scanEnded.get(BOUND_SECONDS, TimeUnit.SECONDS)) {
       try {
         completeTheArtwork(movie, artworkGeneration);
       } catch (RuntimeException failure) {
