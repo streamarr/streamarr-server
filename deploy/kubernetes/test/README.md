@@ -79,7 +79,10 @@ Other ports inherit their existing authentication and authorization policies.
 
 `run-nightly-suite.sh` installs the chart on a disposable kind cluster with three server instances,
 two standalone workers, the library watcher and the NATS subchart. The harness runs one PostgreSQL Pod
-and a TMDB stub as fixtures. A Job writes the library with the worker image's FFmpeg: a ten-minute film
+and a TMDB stub as fixtures. `nightly-values.yaml` holds the chart values, and the script adds the images.
+The PostgreSQL Pod allows 160 connections, and the values pass the same limit to the chart: its check
+needs 128 for three server pods and the rolling update's new pod, and the rest covers a replaced pod
+that still holds its pool. `test_chart.py` keeps the two limits equal. A Job writes the library with the worker image's FFmpeg: a ten-minute film
 with two audio tracks and a text subtitle track. Every GraphQL and HLS request goes through the Istio
 ingress gateway, which kind maps to `127.0.0.1:18080`.
 

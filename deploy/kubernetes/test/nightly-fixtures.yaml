@@ -75,6 +75,8 @@ spec:
       containers:
         - name: postgresql
           image: ${postgresql_image}
+          # nightly-values.yaml passes the same limit to the chart.
+          args: ["-c", "max_connections=160"]
           env:
             - name: POSTGRES_DB
               value: streamarr

@@ -1,6 +1,8 @@
 server:
   image: streamarr/streamarr-server:0.0.12-SNAPSHOT # x-release-please-version
   replicas: 2
+  # The PostgreSQL connections in each server pod's pool. An idle pod keeps all of them open.
+  connectionPoolSize: 30
 
 worker:
   # Matches worker-image.env.
@@ -29,6 +31,10 @@ postgresql:
   url: ""
   # The Secret's username and password entries hold the credentials.
   credentialsSecretName: streamarr-postgresql
+  # PostgreSQL's max_connections. Rendering fails when (server.replicas + 1 surge pod) ×
+  # server.connectionPoolSize + 8 exceeds it: 3 for superusers, 5 for administration and monitoring.
+  # Pods still shutting down in a rolling update are not counted and keep their connections until exit.
+  maxConnections: 100
 
 gateway:
   hosts:

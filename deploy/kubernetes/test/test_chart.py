@@ -159,6 +159,19 @@ def gibibytes(quantity):
     return int(match.group(1))
 
 
+def pool_size_variable():
+    setting = application_settings()["spring"]["datasource"]["hikari"]["maximum-pool-size"]
+    match = re.fullmatch(r"\$\{(\w+):(\d+)\}", setting)
+    if not match:
+        raise AssertionError(f"Unexpected maximum-pool-size {setting}")
+    return match.group(1), match.group(2)
+
+
+def postgresql_settings(container):
+    arguments = container.get("args", [])
+    return dict(setting.split("=", 1) for flag, setting in zip(arguments, arguments[1:]) if flag == "-c")
+
+
 def seconds(duration):
     match = re.fullmatch(r"(\d+)s", duration)
     if not match:
@@ -222,7 +235,7 @@ class RoutingTests(unittest.TestCase):
 
 class ServerTests(unittest.TestCase):
     def test_server_rolls_out_the_replica_count_from_values(self):
-        for settings, replicas in (((), 2), (("--set", "server.replicas=3"), 3)):
+        for settings, replicas in (((), 2), (("--set", "server.replicas=3", "--set", "postgresql.maxConnections=128"), 3)):
             with self.subTest(replicas=replicas):
                 spec = render(*settings).get("Deployment", SERVER)["spec"]
 
@@ -347,6 +360,72 @@ class ServerTests(unittest.TestCase):
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("postgresql.url", result.stderr)
+
+
+class ConnectionBudgetTests(unittest.TestCase):
+    def test_chart_names_each_count_that_is_not_a_positive_integer(self):
+        # Helm or Kubernetes reads a number from several of these, and not always the same one.
+        malformed = (("--set", "0"), ("--set", "-1"), ("--set", "null"), ("--set", "nope"), ("--set", "3e0"),
+                     ("--set", "08"), ("--set-string", " 3 "), ("--set-json", "3.5"), ("--set", "9223372036854775807"))
+        for key in ("server.replicas", "server.connectionPoolSize", "postgresql.maxConnections"):
+            for flag, value in malformed:
+                with self.subTest(key=key, value=value):
+                    result = template(flag, f"{key}={value}")
+
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f"{key} must be a positive integer", result.stderr)
+
+    def test_values_file_pool_size_with_a_quoted_leading_zero_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            values = Path(folder) / "values.yaml"
+            values.write_text('server:\n  connectionPoolSize: "030"\n')
+
+            result = template("--values", str(values))
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("server.connectionPoolSize must be a positive integer", result.stderr)
+
+    def test_values_file_pool_size_with_an_unquoted_leading_zero_reaches_the_server_as_octal(self):
+        with tempfile.TemporaryDirectory() as folder:
+            values = Path(folder) / "values.yaml"
+            values.write_text("server:\n  connectionPoolSize: 030\n")
+
+            environment = render("--values", str(values)).values(SERVER)
+
+        self.assertEqual(environment.get(pool_size_variable()[0]), "24", "Helm reads 030 in a values file as octal")
+
+    def test_server_pool_size_from_values_reaches_the_variable_that_the_server_reads(self):
+        variable, server_default = pool_size_variable()
+        for settings, size in (((), server_default), (("--set", "server.connectionPoolSize=20"), "20")):
+            with self.subTest(size=size):
+                values = render(*settings).values(SERVER)
+
+                self.assertEqual(values.get(variable), size)
+
+    def test_default_chart_renders_against_the_postgresql_default_connection_limit(self):
+        result = template()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(yaml.safe_load((CHART / "values.yaml").read_text())["postgresql"].get("maxConnections"), 100)
+
+    def test_chart_refuses_to_render_when_server_pods_and_a_surge_pod_need_more_connections_than_postgresql_allows(self):
+        result = template("--set", "server.replicas=3")
+
+        self.assertNotEqual(result.returncode, 0)
+        for detail in ("128", "server.replicas", "server.connectionPoolSize", "postgresql.maxConnections"):
+            self.assertIn(detail, result.stderr)
+
+    def test_chart_accepts_exactly_the_connections_that_the_documented_rule_needs(self):
+        surge, headroom = documented_connection_budget()
+        needed = (4 + surge) * 10 + headroom
+        pods = ("--set", "server.replicas=4", "--set", "server.connectionPoolSize=10")
+
+        fits = template(*pods, "--set", f"postgresql.maxConnections={needed}")
+        exceeds = template(*pods, "--set", f"postgresql.maxConnections={needed - 1}")
+
+        self.assertEqual(render().get("Deployment", SERVER)["spec"]["strategy"]["rollingUpdate"]["maxSurge"], surge)
+        self.assertEqual(fits.returncode, 0, fits.stderr)
+        self.assertNotEqual(exceeds.returncode, 0, f"{needed - 1} connections are one too few")
 
 
 class WorkerSessionTests(unittest.TestCase):
@@ -652,6 +731,28 @@ class NightlyValuesTests(unittest.TestCase):
         self.assertLessEqual(gibibytes(claim["spec"]["resources"]["requests"]["storage"]),
                              gibibytes(volume["spec"]["capacity"]["storage"]))
 
+    def test_nightly_values_pass_the_fixture_postgresql_connection_limit_to_the_chart(self):
+        values = yaml.safe_load((NIGHTLY / "nightly-values.yaml").read_text())
+
+        postgresql = nightly_fixtures().pod("postgresql")["containers"][0]
+
+        self.assertEqual(postgresql_settings(postgresql).get("max_connections"),
+                         str(values["postgresql"].get("maxConnections")))
+
+    def test_nightly_postgresql_allows_a_surge_pod_beside_the_nightly_server_pods_with_default_pools(self):
+        variable, server_default = pool_size_variable()
+        surge, headroom = documented_connection_budget()
+        needed = (nightly_server_count() + surge) * int(server_default) + headroom
+        limit = postgresql_settings(nightly_fixtures().pod("postgresql")["containers"][0]).get("max_connections")
+
+        resources = render(*NIGHTLY_INSTALL, postgresql=())
+        one_short = template(*NIGHTLY_INSTALL, "--set", f"postgresql.maxConnections={needed - 1}", postgresql=())
+
+        self.assertEqual(resources.get("Deployment", SERVER)["spec"]["replicas"], nightly_server_count())
+        self.assertEqual(resources.values(SERVER).get(variable), server_default)
+        self.assertGreaterEqual(int(limit), needed)
+        self.assertNotEqual(one_short.returncode, 0, f"{needed - 1} connections are one too few")
+
 
 class GpuGuideTests(unittest.TestCase):
     def test_gpu_patch_adds_a_gpu_and_the_nvenc_driver_capabilities_to_the_chart_worker(self):
@@ -662,6 +763,15 @@ class GpuGuideTests(unittest.TestCase):
         self.assertEqual(worker["name"], render().container(WORKER)["name"])
         self.assertEqual(worker["resources"]["limits"]["nvidia.com/gpu"], 1)
         self.assertIn({"name": "NVIDIA_DRIVER_CAPABILITIES", "value": "compute,video,utility"}, worker["env"])
+
+
+def documented_connection_budget():
+    rule = guide_listing("postgresql-connection-budget")
+    match = re.fullmatch(r"\(server\.replicas \+ (\d+)\) × server\.connectionPoolSize \+ (\d+) "
+                         r"≤ postgresql\.maxConnections", rule)
+    if not match:
+        raise AssertionError(f"Unexpected connection budget {rule}")
+    return int(match.group(1)), int(match.group(2))
 
 
 def guide_listing(identifier):
