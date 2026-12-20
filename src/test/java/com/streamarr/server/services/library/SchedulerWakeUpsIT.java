@@ -246,12 +246,9 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
         .isEqualTo(wakeUpsBefore);
   }
 
-  // Requests arrive every 2 ms for 3.2 s. Within each 800 ms, work due 300 ms later, an ended
-  // execution and another instance's wake-up also prompt the probe scheduler. Each stored probe
-  // checks the scheduler at once. The other causes share the once-per-second limit. The first ended
-  // execution, at 402 ms, checks at once. Each later check waits for the end of its second, and the
-  // last one waits until the clock moves past the burst. Each check and send records the stopped
-  // clock's time.
+  // Probes arrive every 2 ms for 3.2 s. Every 800 ms, work due later, an ended execution and a
+  // peer's wake-up prompt too. Each probe checks at once. The other causes share the limit. They
+  // check at 402 ms, then a second apart, and the last waits for the clock to jump to 4,002 ms.
   @Test
   @DisplayName(
       "Should check the probe scheduler for each stored probe and send its wake-up once per second"
@@ -314,6 +311,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
 
     var probeTimes =
         IntStream.rangeClosed(1, 1_600).mapToObj(probe -> start.plusMillis(2L * probe)).toList();
+    assertThat(checkTimes).as("Checks of the probe scheduler").hasSize(1_604);
     var otherChecks = new ArrayList<>(checkTimes);
     probeTimes.forEach(otherChecks::remove);
     assertThat(otherChecks)
@@ -500,9 +498,8 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   // The scheduler's one thread runs the first probe, so db-scheduler skips the query that the
-  // prompt asks for. The query after the probe ends is the prompt's. The capacity check before the
-  // prompt starts the once-per-second limit on the stopped clock, so the capacity check that the
-  // ended probe requests waits for a timer that never runs.
+  // prompt asks for. The grant starts the limit on the stopped clock, so the ended probe's capacity
+  // check waits, and the query after the probe ends is the prompt's.
   @Test
   @DisplayName(
       "Should count the query after an execution ends by the cause of the prompt before it when"
@@ -536,10 +533,9 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(checks(ownMeters, "local")).isEqualTo(1);
   }
 
-  // A prompt during a query leads to one more query. The first probe ends on another thread before
-  // that query. The capacity check before the prompt starts the once-per-second limit on the
-  // stopped clock, so the capacity check that the ended probe requests waits for a timer that never
-  // runs.
+  // A prompt during a query leads to one more query, and the first probe ends before that query.
+  // The grant starts the limit on the stopped clock, so the ended probe's capacity check waits for
+  // a timer that never runs.
   @Test
   @DisplayName(
       "Should count the query that follows a prompt by the prompt's cause when an execution ends"
@@ -684,7 +680,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
         .build();
   }
 
-  // A check within a second of the last one waits for one of these timers, which never run.
+  // Within a second of the last limited check, the next one waits for a timer that never runs.
   private static SchedulerChecks checksOnAStoppedClock(
       MeterRegistry meters, FakeTaskScheduler timers) {
     return SchedulerChecks.builder()

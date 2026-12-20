@@ -289,7 +289,7 @@ class SchedulerChecksIT {
     assertThat(taskScheduler.pendingTaskCount()).isZero();
   }
 
-  // Each scheduler's first prompt runs at once; the clock stands still, so no later one runs.
+  // Records each prompt. The clock stands still, so a limited cause prompts each scheduler once.
   private BlockingQueue<ServerScheduler> recordPrompts() {
     var prompted = new LinkedBlockingQueue<ServerScheduler>();
     for (var scheduler : ServerScheduler.values()) {

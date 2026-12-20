@@ -31,12 +31,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Prompts this server instance's schedulers to check PostgreSQL for due work, and wakes the other
- * server instances through NATS. Work that this instance stores checks its scheduler at once, each
- * time. db-scheduler turns the prompts that arrive during one query into one more query. For
- * wake-ups from other instances, timers and freed capacity, a first request checks a scheduler at
- * once; while more requests arrive, the scheduler is checked at most once per second. Wake-ups to
- * other instances go out at most once per second for each scheduler.
+ * Prompts this server instance's schedulers to check PostgreSQL for due work, and wakes other
+ * server instances through NATS. Stored work checks its scheduler at once. Wake-ups, timers and
+ * freed capacity check it at most once per second. Sent wake-ups keep the same limit.
  */
 @Component
 public class SchedulerChecks {
@@ -203,6 +200,7 @@ public class SchedulerChecks {
     }
 
     var state = checked.get(scheduler);
+    // Prompts during a query make db-scheduler skip its next wait once, so this needs no limit.
     state.check(Cause.LOCAL);
     state.wakeUps.request(scheduler);
   }
@@ -280,7 +278,7 @@ public class SchedulerChecks {
 
   private final class Checked {
 
-    // Prompts that reach the scheduler during a query lead to one more query, counted once.
+    // Prompts that reach the scheduler during a query lead to at most one more query, counted once.
     private final AtomicReference<Cause> unanswered = new AtomicReference<>();
     private final OncePerSecond<Cause> checks = new OncePerSecond<>(this::check);
     private final OncePerSecond<ServerScheduler> wakeUps =

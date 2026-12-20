@@ -124,12 +124,12 @@ class SchedulerChecksTest {
   @Test
   @DisplayName("Should check again at once when the second request comes a second after the first")
   void shouldCheckAgainAtOnceWhenTheSecondRequestComesASecondAfterTheFirst() {
-    checks.scheduled(ServerScheduler.LIBRARY_OPERATION, clock.instant());
+    checks.onWorkerCapacityGranted(PROBE_CAPACITY);
     clock.advance(ONE_SECOND);
 
-    checks.scheduled(ServerScheduler.LIBRARY_OPERATION, clock.instant());
+    checks.onWorkerCapacityGranted(PROBE_CAPACITY);
 
-    assertThat(triggers.get(ServerScheduler.LIBRARY_OPERATION)).hasValue(2);
+    assertThat(triggers.get(ServerScheduler.PROBE)).hasValue(2);
     assertThat(taskScheduler.pendingTaskCount()).isZero();
   }
 
