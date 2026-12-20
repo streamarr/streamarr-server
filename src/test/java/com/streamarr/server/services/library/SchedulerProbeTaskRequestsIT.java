@@ -72,7 +72,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
 import lombok.Builder;
 import org.jooq.DSLContext;
@@ -114,7 +116,19 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
   private static final String WAKE_UPS = "streamarr.scheduler.wake.*";
 
   private final MutableClock checkClock = new MutableClock();
-  private final FakeTaskScheduler timers = new FakeTaskScheduler();
+  private final AtomicBoolean timersComeDueWhenSet = new AtomicBoolean();
+  // When a test asks, the clock reaches a timer's start as the timer is set.
+  private final FakeTaskScheduler timers =
+      new FakeTaskScheduler() {
+        @Override
+        public ScheduledFuture<?> schedule(Runnable task, Instant startTime) {
+          if (timersComeDueWhenSet.get()) {
+            checkClock.advance(Duration.between(checkClock.instant(), startTime));
+          }
+
+          return super.schedule(task, startTime);
+        }
+      };
   private final SimpleMeterRegistry checkMeters = new SimpleMeterRegistry();
   private NatsMessaging nats;
   private Connection peer;
@@ -602,12 +616,31 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     assertThat(wakeUps()).isEqualTo(1);
   }
 
-  // The retry comes due while the request's transaction commits, so the listener checks for it.
+  // The listener's commit callback sets the retry's timer, and the clock reaches the retry before
+  // playback's commit callback reads it.
   @Test
   @DisplayName(
-      "Should check once and wake the other server instances once when a retry whose inputs"
+      "Should check at once when a retry whose inputs playback replaces comes due between the"
+          + " commit's callbacks")
+  void shouldCheckAtOnceWhenAReplacedRetryComesDueBetweenTheCommitsCallbacks() throws Exception {
+    var stale = requestFor(createMediaFile());
+    var retryAt = checkClock.instant().plusMillis(1);
+    queue(
+        QueuedProbe.builder().request(stale).priority(Priority.LOW).executionTime(retryAt).build());
+    timersComeDueWhenSet.set(true);
+
+    requestForPlayback(withNewInputs(stale));
+
+    assertThat(localChecks()).as("Checks before the retry's timer runs").isEqualTo(1);
+    assertThat(timers.pendingStartTimes()).containsExactly(retryAt);
+  }
+
+  // The retry comes due while the request's transaction commits, so the listener checks for it too.
+  @Test
+  @DisplayName(
+      "Should check at once and wake the other server instances once when a retry whose inputs"
           + " playback replaces comes due before the commit")
-  void shouldCheckOnceAndWakeOnceWhenAReplacedRetryComesDueBeforeTheCommit() throws Exception {
+  void shouldCheckAtOnceAndWakeOnceWhenAReplacedRetryComesDueBeforeTheCommit() throws Exception {
     var stale = requestFor(createMediaFile());
     queue(
         QueuedProbe.builder()
@@ -623,7 +656,7 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
           checkClock.advance(Duration.ofMillis(1));
         });
 
-    assertThat(localChecks()).isEqualTo(1);
+    assertThat(localChecks()).as("The listener's check and playback's check").isEqualTo(2);
     assertThat(wakeUps()).isEqualTo(1);
     assertThat(timers.pendingTaskCount()).as("Checks that wait for the next second").isZero();
   }

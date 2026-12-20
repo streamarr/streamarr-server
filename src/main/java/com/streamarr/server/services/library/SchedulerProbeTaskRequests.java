@@ -83,9 +83,9 @@ public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
     promptCheck(stored.get(), raised);
   }
 
-  // The listener checks and wakes the other server instances for a probe it heard of that is due by
-  // the commit. Otherwise playback checks here, and wakes them only for a due probe whose priority
-  // it raised.
+  // The listener checks and wakes the other server instances for a due probe it heard of. Otherwise
+  // playback checks here, even when the listener set a timer, and wakes them only for a due probe
+  // whose priority it raised.
   private void promptCheck(Stored stored, boolean raised) {
     if (stored.due() && stored.announced()) {
       return;
@@ -93,11 +93,6 @@ public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
 
     if (stored.due() && raised) {
       checks.scheduled(ServerScheduler.PROBE, clock.instant());
-      return;
-    }
-
-    if (stored.announced()) {
-      checks.checkAfterCommitUnlessDue(ServerScheduler.PROBE, stored.executionTime());
       return;
     }
 
@@ -122,7 +117,7 @@ public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
 
     var now = clock.instant();
     if (client.scheduleIfNotExists(instance, now)) {
-      return Optional.of(new Stored(true, true, now));
+      return Optional.of(new Stored(true, true));
     }
 
     var pending = client.getScheduledExecution(instance);
@@ -130,10 +125,7 @@ public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
         pending.filter(existing -> existing.isPicked() || request.equals(existing.getData()));
     if (unchanged.isPresent()) {
       return unchanged.map(existing ->
-          new Stored(
-              !existing.isPicked() && !now.isBefore(existing.getExecutionTime()),
-              false,
-              existing.getExecutionTime()));
+          new Stored(!existing.isPicked() && !now.isBefore(existing.getExecutionTime()), false));
     }
 
     return Optional.of(
@@ -148,16 +140,16 @@ public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
     var now = clock.instant();
     try {
       client.reschedule(instance, executionTime, request);
-      return new Stored(!now.isBefore(executionTime), true, executionTime);
+      return new Stored(!now.isBefore(executionTime), true);
     } catch (TaskInstanceCurrentlyExecutingException _) {
       // Completion compares the retained desired inputs before removing the running instance.
-      return new Stored(false, false, executionTime);
+      return new Stored(false, false);
     } catch (TaskInstanceNotFoundException _) {
-      return new Stored(true, client.scheduleIfNotExists(instance, now), now);
+      return new Stored(true, client.scheduleIfNotExists(instance, now));
     }
   }
 
-  // Whether the pending probe is due and not yet claimed, whether this request's write reached the
-  // scheduler's listener, which checks and wakes the other server instances for it, and its time.
-  private record Stored(boolean due, boolean announced, Instant executionTime) {}
+  // Whether the pending probe is due and not yet claimed, and whether this request's write reached
+  // the scheduler's listener, which checks and wakes the other server instances for it.
+  private record Stored(boolean due, boolean announced) {}
 }

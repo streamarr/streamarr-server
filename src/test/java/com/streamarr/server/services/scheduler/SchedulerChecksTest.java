@@ -80,12 +80,11 @@ class SchedulerChecksTest {
 
     checks.scheduled(ServerScheduler.PROBE, clock.instant());
     checks.checkAfterCommit(ServerScheduler.PROBE);
-    checks.checkAfterCommitUnlessDue(ServerScheduler.PROBE, clock.instant().plusSeconds(30));
 
     assertThat(triggers.get(ServerScheduler.PROBE))
         .as("The capacity check, then one check for each piece of stored work")
-        .hasValue(4);
-    assertThat(checksBy(ServerScheduler.PROBE, "local")).isEqualTo(3);
+        .hasValue(3);
+    assertThat(checksBy(ServerScheduler.PROBE, "local")).isEqualTo(2);
   }
 
   @Test
