@@ -48,6 +48,15 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
   // --- Season details keys that throw TmdbApiException(404) on first call ---
   private final Set<String> seasonDetailsFirstCallFailures = new HashSet<>();
 
+  // --- TV season details failures: "seriesId:season" → failure ---
+  private final Map<String, IOException> tvSeasonDetailsFailures = new HashMap<>();
+
+  // --- Series and season requests answered before TMDB stops answering; null = no limit ---
+  private Integer remainingAnswers;
+
+  // --- Runs once, after the next series answer is chosen and before it returns ---
+  private Runnable beforeNextTvSeriesMetadataReturns = () -> {};
+
   public FakeTmdbHttpService() {
     super("", "", "", null, null, null, Clock.systemUTC());
   }
@@ -114,6 +123,22 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
     seasonDetailsFirstCallFailures.add(seasonDetailKey(seriesId, seasonNumber));
   }
 
+  public void setTvSeasonDetailsFailure(String seriesId, int seasonNumber, IOException failure) {
+    tvSeasonDetailsFailures.put(seasonDetailKey(seriesId, seasonNumber), failure);
+  }
+
+  public void clearTvSeasonDetailsFailure(String seriesId, int seasonNumber) {
+    tvSeasonDetailsFailures.remove(seasonDetailKey(seriesId, seasonNumber));
+  }
+
+  public void answerOnlyTheNextRequest() {
+    remainingAnswers = 1;
+  }
+
+  public void beforeNextTvSeriesMetadataReturns(Runnable action) {
+    beforeNextTvSeriesMetadataReturns = action;
+  }
+
   // --- Overrides ---
 
   @Override
@@ -156,7 +181,12 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
       throw failure;
     }
 
-    return tvSeriesMetadata.get(seriesId);
+    spendAnswer();
+    var answer = tvSeriesMetadata.get(seriesId);
+    var action = beforeNextTvSeriesMetadataReturns;
+    beforeNextTvSeriesMetadataReturns = () -> {};
+    action.run();
+    return answer;
   }
 
   @Override
@@ -167,7 +197,25 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
       throw new TmdbApiException(404, "The resource you requested could not be found.");
     }
 
+    var failure = tvSeasonDetailsFailures.get(key);
+    if (failure != null) {
+      throw failure;
+    }
+
+    spendAnswer();
     return tvSeasonDetails.get(key);
+  }
+
+  private void spendAnswer() throws IOException {
+    if (remainingAnswers == null) {
+      return;
+    }
+
+    if (remainingAnswers == 0) {
+      throw new IOException("TMDB stopped answering");
+    }
+
+    remainingAnswers--;
   }
 
   private static String seasonDetailKey(String seriesId, int seasonNumber) {

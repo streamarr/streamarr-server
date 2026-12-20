@@ -63,7 +63,8 @@ class TMDBSeriesProviderIT {
             client,
             new ObjectMapper(),
             Clock.systemUTC());
-    provider = new TMDBSeriesProvider(httpService, new TmdbSearchDelegate(httpService));
+    provider =
+        new TMDBSeriesProvider(httpService, new TmdbSearchDelegate(httpService), Clock.systemUTC());
     savedLibrary =
         LibraryFixtureCreator.buildFakeSeriesLibrary().toBuilder().id(UUID.randomUUID()).build();
   }

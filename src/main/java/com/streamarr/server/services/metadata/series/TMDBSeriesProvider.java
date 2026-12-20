@@ -28,6 +28,9 @@ import com.streamarr.server.services.metadata.tmdb.TmdbTvSeries;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
 import com.streamarr.server.utils.TitleSortUtil;
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Collections;
@@ -50,12 +53,18 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @RequiredArgsConstructor
 public class TMDBSeriesProvider implements SeriesMetadataProvider {
 
+  // A scan or refresh can end on another server instance, so entries also expire by age.
+  private static final Duration SEASON_SUMMARIES_MAX_AGE = Duration.ofHours(1);
+  private static final Duration FAILED_SEASON_DETAILS_MAX_AGE = Duration.ofMinutes(1);
+
   private final TheMovieDatabaseHttpService theMovieDatabaseHttpService;
   private final TmdbSearchDelegate searchDelegate;
+  private final Clock clock;
 
-  private final ConcurrentHashMap<UUID, ConcurrentHashMap<String, List<TmdbTvSeasonSummary>>>
+  private final ConcurrentHashMap<
+          UUID, ConcurrentHashMap<String, CacheEntry<List<TmdbTvSeasonSummary>>>>
       seasonSummariesByLibrary = new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<UUID, ConcurrentHashMap<String, IOException>>
+  private final ConcurrentHashMap<UUID, ConcurrentHashMap<String, CacheEntry<IOException>>>
       failedSeasonDetailsByLibrary = new ConcurrentHashMap<>();
 
   @Getter private final ExternalAgentStrategy agentStrategy = ExternalAgentStrategy.TMDB;
@@ -117,7 +126,9 @@ public class TMDBSeriesProvider implements SeriesMetadataProvider {
           .computeIfAbsent(library.getId(), _ -> new ConcurrentHashMap<>())
           .put(
               remoteSearchResult.externalId(),
-              Optional.ofNullable(tmdbSeries.getSeasons()).orElse(Collections.emptyList()));
+              entryExpiringAfter(
+                  SEASON_SUMMARIES_MAX_AGE,
+                  Optional.ofNullable(tmdbSeries.getSeasons()).orElse(Collections.emptyList())));
 
       var credits = Optional.ofNullable(tmdbSeries.getCredits());
       var castList = credits.map(TmdbCredits::getCast).orElse(Collections.emptyList());
@@ -194,8 +205,8 @@ public class TMDBSeriesProvider implements SeriesMetadataProvider {
         failedSeasonDetailsByLibrary.computeIfAbsent(libraryId, _ -> new ConcurrentHashMap<>());
 
     var earlierFailure = failedCache.get(cacheKey);
-    if (earlierFailure != null) {
-      return TmdbMetadataMapper.fetchFailure(earlierFailure);
+    if (earlierFailure != null && earlierFailure.isFreshAt(clock.instant())) {
+      return TmdbMetadataMapper.fetchFailure(earlierFailure.value());
     }
 
     if (getOrFetchSeasonSummaries(libraryId, seriesExternalId)
@@ -235,7 +246,7 @@ public class TMDBSeriesProvider implements SeriesMetadataProvider {
       return new MetadataFetchOutcome.Found<>(seasonBuilder.build());
 
     } catch (IOException ex) {
-      failedCache.put(cacheKey, ex);
+      failedCache.put(cacheKey, entryExpiringAfter(FAILED_SEASON_DETAILS_MAX_AGE, ex));
       log.error(
           "Failure fetching season {} details for series TMDB id '{}'",
           seasonNumber,
@@ -308,19 +319,29 @@ public class TMDBSeriesProvider implements SeriesMetadataProvider {
     var libraryCache =
         seasonSummariesByLibrary.computeIfAbsent(libraryId, _ -> new ConcurrentHashMap<>());
     var cached = libraryCache.get(seriesExternalId);
-    if (cached != null) {
-      return new MetadataFetchOutcome.Found<>(cached);
+    if (cached != null && cached.isFreshAt(clock.instant())) {
+      return new MetadataFetchOutcome.Found<>(cached.value());
     }
 
     return fetchSeasonSummaries(seriesExternalId)
-        .map(fetched -> {
-          var existing = libraryCache.putIfAbsent(seriesExternalId, fetched);
-          if (existing != null) {
-            return existing;
-          }
+        .map(fetched ->
+            libraryCache
+                .compute(seriesExternalId, (_, current) -> freshOrFetched(current, fetched))
+                .value());
+  }
 
-          return fetched;
-        });
+  // A slower lookup may hold an older answer, so a fresh entry wins over it.
+  private CacheEntry<List<TmdbTvSeasonSummary>> freshOrFetched(
+      CacheEntry<List<TmdbTvSeasonSummary>> current, List<TmdbTvSeasonSummary> fetched) {
+    if (current != null && current.isFreshAt(clock.instant())) {
+      return current;
+    }
+
+    return entryExpiringAfter(SEASON_SUMMARIES_MAX_AGE, fetched);
+  }
+
+  private <T> CacheEntry<T> entryExpiringAfter(Duration maxAge, T value) {
+    return new CacheEntry<>(value, clock.instant().plus(maxAge));
   }
 
   private MetadataFetchOutcome<List<TmdbTvSeasonSummary>> fetchSeasonSummaries(
@@ -398,5 +419,12 @@ public class TMDBSeriesProvider implements SeriesMetadataProvider {
       return List.of(new TmdbImageSource(ImageType.STILL, stillPath));
     }
     return List.of();
+  }
+
+  private record CacheEntry<T>(T value, Instant expiresAt) {
+
+    private boolean isFreshAt(Instant now) {
+      return now.isBefore(expiresAt);
+    }
   }
 }

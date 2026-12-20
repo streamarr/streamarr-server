@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.fakes.FakeTmdbHttpService;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.events.library.RefreshEndedEvent;
 import com.streamarr.server.services.events.library.ScanEndedEvent;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
@@ -19,9 +20,14 @@ import com.streamarr.server.services.metadata.tmdb.TmdbTvSeasonSummary;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeries;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
 import java.io.IOException;
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -32,13 +38,15 @@ import org.junit.jupiter.api.Test;
 class TMDBSeriesProviderTest {
 
   private FakeTmdbHttpService fakeTmdbHttpService;
+  private MutableClock clock;
   private TMDBSeriesProvider provider;
 
   @BeforeEach
   void setUp() {
     fakeTmdbHttpService = new FakeTmdbHttpService();
+    clock = new MutableClock();
     var searchDelegate = new TmdbSearchDelegate(fakeTmdbHttpService);
-    provider = new TMDBSeriesProvider(fakeTmdbHttpService, searchDelegate);
+    provider = new TMDBSeriesProvider(fakeTmdbHttpService, searchDelegate, clock);
   }
 
   @Test
@@ -335,5 +343,126 @@ class TMDBSeriesProviderTest {
     assertThat(afterClearResult)
         .as("After cache clear, should fetch fresh data from TMDB")
         .isInstanceOf(MetadataFetchOutcome.Found.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer from the failure until one minute after it when the season is looked up"
+          + " again")
+  void shouldAnswerFromTheFailureUntilOneMinuteAfterItWhenTheSeasonIsLookedUpAgain() {
+    var libraryId = UUID.randomUUID();
+    fakeTmdbHttpService.setTvSeriesMetadata("1396", TmdbTvSeries.builder().build());
+    fakeTmdbHttpService.setTvSeasonDetails(
+        "1396", 5, TmdbTvSeason.builder().name("Season 5").seasonNumber(5).build());
+    fakeTmdbHttpService.setTvSeasonDetailsFailure("1396", 5, new IOException("Connection reset"));
+    provider.getSeasonDetails(libraryId, "1396", 5);
+    fakeTmdbHttpService.clearTvSeasonDetailsFailure("1396", 5);
+    fakeTmdbHttpService.answerOnlyTheNextRequest();
+
+    clock.advance(Duration.ofSeconds(59));
+    var reused = provider.getSeasonDetails(libraryId, "1396", 5);
+    clock.advance(Duration.ofSeconds(1));
+    var retried = provider.getSeasonDetails(libraryId, "1396", 5);
+
+    assertThat(reused)
+        .as("59 seconds after the failure, the cached failure answers")
+        .isInstanceOfSatisfying(
+            MetadataFetchOutcome.Failed.class,
+            failure -> assertThat(failure.reason()).isEqualTo(ItemFailureReason.TEMPORARY));
+    assertThat(found(retried).name())
+        .as("TMDB answers one more request, so the lookup at 59 seconds must not have used it")
+        .isEqualTo("Season 5");
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer from the season list until one hour after its fetch when the series is"
+          + " looked up again")
+  void shouldAnswerFromTheSeasonListUntilOneHourAfterItsFetchWhenTheSeriesIsLookedUpAgain() {
+    var libraryId = UUID.randomUUID();
+    fakeTmdbHttpService.setTvSeriesMetadata("1396", seriesWithSeasons(1));
+    provider.getAvailableSeasonNumbers(libraryId, "1396");
+    fakeTmdbHttpService.setTvSeriesMetadata("1396", seriesWithSeasons(1, 2));
+    fakeTmdbHttpService.answerOnlyTheNextRequest();
+
+    clock.advance(Duration.ofMinutes(59));
+    var reused = provider.getAvailableSeasonNumbers(libraryId, "1396");
+    clock.advance(Duration.ofMinutes(1));
+    var refreshed = provider.getAvailableSeasonNumbers(libraryId, "1396");
+    var reusedAfterRefresh = provider.getAvailableSeasonNumbers(libraryId, "1396");
+
+    assertThat(found(reused))
+        .as("59 minutes after the fetch, the cached list answers")
+        .containsExactly(1);
+    assertThat(found(refreshed))
+        .as("one hour after the fetch, TMDB's newer list answers")
+        .containsExactly(1, 2);
+    assertThat(found(reusedAfterRefresh))
+        .as("TMDB answers no more requests, so the newer list must be cached")
+        .containsExactly(1, 2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the newer season list when a slower lookup of the same series finishes later")
+  void shouldKeepTheNewerSeasonListWhenASlowerLookupOfTheSameSeriesFinishesLater()
+      throws Exception {
+    var libraryId = UUID.randomUUID();
+    var slowAnswerChosen = new CountDownLatch(1);
+    var releaseSlowAnswer = new CountDownLatch(1);
+    fakeTmdbHttpService.setTvSeriesMetadata("1396", seriesWithSeasons(1));
+    fakeTmdbHttpService.beforeNextTvSeriesMetadataReturns(() -> {
+      slowAnswerChosen.countDown();
+      awaitWithinBound(releaseSlowAnswer);
+    });
+
+    MetadataFetchOutcome<List<Integer>> fasterAnswer;
+    MetadataFetchOutcome<List<Integer>> slowerAnswer;
+    try (var lookups = Executors.newVirtualThreadPerTaskExecutor()) {
+      var slowLookup = lookups.submit(() -> provider.getAvailableSeasonNumbers(libraryId, "1396"));
+      try {
+        awaitWithinBound(slowAnswerChosen);
+        fakeTmdbHttpService.setTvSeriesMetadata("1396", seriesWithSeasons(1, 2));
+        fakeTmdbHttpService.answerOnlyTheNextRequest();
+        fasterAnswer =
+            lookups
+                .submit(() -> provider.getAvailableSeasonNumbers(libraryId, "1396"))
+                .get(5, TimeUnit.SECONDS);
+      } finally {
+        releaseSlowAnswer.countDown();
+      }
+
+      slowerAnswer = slowLookup.get(5, TimeUnit.SECONDS);
+    }
+
+    var laterAnswer = provider.getAvailableSeasonNumbers(libraryId, "1396");
+
+    assertThat(found(fasterAnswer))
+        .as("the faster lookup returns TMDB's newer list")
+        .containsExactly(1, 2);
+    assertThat(found(slowerAnswer))
+        .as("the slower lookup returns the newer list it kept, not its own older answer")
+        .containsExactly(1, 2);
+    assertThat(found(laterAnswer))
+        .as("the slower lookup's older list must not replace the newer list, which is still fresh")
+        .containsExactly(1, 2);
+  }
+
+  private static TmdbTvSeries seriesWithSeasons(int... seasonNumbers) {
+    return TmdbTvSeries.builder()
+        .seasons(
+            Arrays.stream(seasonNumbers)
+                .mapToObj(number -> TmdbTvSeasonSummary.builder().seasonNumber(number).build())
+                .toList())
+        .build();
+  }
+
+  private static void awaitWithinBound(CountDownLatch latch) {
+    try {
+      assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted while waiting for a lookup", interrupted);
+    }
   }
 }
