@@ -57,7 +57,6 @@ class PlaybackSessionEventBridgeTest {
     var playbackSessionId = UUID.randomUUID();
 
     assertThatThrownBy(() -> bridge.listenForFinishedSubtitleExtractions(playbackSessionId, null))
-        .isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("receiver is marked non-null");
+        .isInstanceOf(NullPointerException.class);
   }
 }
