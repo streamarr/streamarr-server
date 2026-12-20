@@ -406,6 +406,7 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
         postGraphQl(stopLibraryMutation("stopLibraryScan", library.getId()), adminToken);
         stopping = libraryOperationProgress(library.getId(), adminToken);
       }
+
       idle = libraryOperationProgress(library.getId(), adminToken);
     }
 
