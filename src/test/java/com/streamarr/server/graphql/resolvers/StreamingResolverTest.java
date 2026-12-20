@@ -2142,7 +2142,6 @@ class StreamingResolverTest {
       unawaited.add(delivery);
     }
 
-    // GraphQL resolves a delivery's selected fields on its own threads.
     private List<T> awaitDelivered(int count) {
       for (; awaited < count; awaited++) {
         assertThat(nextDelivery())
