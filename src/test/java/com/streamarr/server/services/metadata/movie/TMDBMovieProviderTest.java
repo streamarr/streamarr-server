@@ -14,6 +14,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @Tag("UnitTest")
 @DisplayName("TMDB Movie Provider Tests")
@@ -25,6 +27,29 @@ class TMDBMovieProviderTest {
 
   private final TMDBMovieProvider provider =
       new TMDBMovieProvider(fakeTmdbHttpService, searchDelegate);
+
+  @ParameterizedTest
+  @CsvSource({", 101", "2018, 101", "2019, 102"})
+  @DisplayName("Should use the year then TMDB order when same-title movies lack popularity data")
+  void shouldUseTheYearThenTmdbOrderWhenSameTitleMoviesLackPopularityData(
+      String year, String expectedId) {
+    var video = VideoFileParserResult.builder().title("Seabird").year(year).build();
+    var first =
+        TmdbSearchResult.builder().id(101).title("Seabird").releaseDate("2018-12-01").build();
+    var second =
+        TmdbSearchResult.builder()
+            .id(102)
+            .title("Seabird")
+            .releaseDate("2019-01-01")
+            .popularity(900.0)
+            .build();
+    fakeTmdbHttpService.setMovieSearchResponse(
+        year, TmdbSearchResults.builder().results(List.of(first, second)).build());
+
+    assertThat(provider.search(video))
+        .isInstanceOfSatisfying(
+            Found.class, found -> assertThat(found.result().externalId()).isEqualTo(expectedId));
+  }
 
   @Test
   @DisplayName("Should find movie when year-filtered search returns no results")

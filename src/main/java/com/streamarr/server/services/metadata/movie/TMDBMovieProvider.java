@@ -80,7 +80,7 @@ public class TMDBMovieProvider implements MetadataProvider<Movie> {
         info -> theMovieDatabaseHttpService.searchForMovie(info).getResults(),
         r ->
             new TmdbSearchResultScorer.CandidateResult(
-                r.getTitle(), r.getOriginalTitle(), r.getReleaseDate(), r.getPopularity()),
+                r.getTitle(), r.getOriginalTitle(), r.getReleaseDate()),
         r ->
             RemoteSearchResult.builder()
                 .externalSourceType(ExternalSourceType.TMDB)
