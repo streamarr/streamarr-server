@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.RemovedMediaFileSessionsFixture.removedMediaFileSessionsBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
@@ -16,7 +17,6 @@ import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.PlaybackRequest;
-import com.streamarr.server.services.streaming.RemovedMediaFileSessions;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Instant;
@@ -37,8 +37,7 @@ class StreamingSessionCleanupListenerTest {
   private final FakeStreamingService fakeStreamingService = new FakeStreamingService();
   private final StreamingSessionCleanupListener listener =
       new StreamingSessionCleanupListener(
-          new RemovedMediaFileSessions(
-              fakeStreamingService, playbackServiceBuilder(fakeStreamingService).build()));
+          removedMediaFileSessionsBuilder(fakeStreamingService).build());
 
   @Test
   @DisplayName("Should finish media cleanup when closing logical playback throws")
@@ -50,7 +49,8 @@ class StreamingSessionCleanupListenerTest {
     streams.addSession(buildSessionForMediaFile(command.mediaFileId()));
     streams.failNextDestroy(initial.currentFormatAttempt().streamSessionId());
 
-    new StreamingSessionCleanupListener(new RemovedMediaFileSessions(streams, playback))
+    new StreamingSessionCleanupListener(
+            removedMediaFileSessionsBuilder(streams).playbackSessionService(playback).build())
         .onLibraryRemoved(
             new LibraryRemovedEvent(UUID.randomUUID(), Set.of(command.mediaFileId())));
 
@@ -78,7 +78,8 @@ class StreamingSessionCleanupListenerTest {
             playback.access(playbackRequest(initial, removed)).orElseThrow().currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Pending.class);
 
-    new StreamingSessionCleanupListener(new RemovedMediaFileSessions(streams, playback))
+    new StreamingSessionCleanupListener(
+            removedMediaFileSessionsBuilder(streams).playbackSessionService(playback).build())
         .onLibraryRemoved(
             new LibraryRemovedEvent(UUID.randomUUID(), Set.of(removed.mediaFileId())));
     work.forEach(Runnable::run);
@@ -146,7 +147,8 @@ class StreamingSessionCleanupListenerTest {
       throw new IllegalStateException("The stream session registry is unavailable");
     });
     var cleanup =
-        new StreamingSessionCleanupListener(new RemovedMediaFileSessions(streams, playback));
+        new StreamingSessionCleanupListener(
+            removedMediaFileSessionsBuilder(streams).playbackSessionService(playback).build());
 
     assertThatCode(() ->
             cleanup.onLibraryRemoved(

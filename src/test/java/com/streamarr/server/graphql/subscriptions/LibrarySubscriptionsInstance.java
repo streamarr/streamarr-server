@@ -1,9 +1,11 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.RemovedMediaFileSessionsFixture.removedMediaFileSessionsBuilder;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.library.v1.LibraryItemCountChanged;
+import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.library.LibraryQueryService;
@@ -54,6 +56,7 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
             .serverInstance(new ServerInstance())
             .libraries(new LibraryEventListener(libraryQueries, broadcasters, meterRegistry))
             .libraryContents(new LibraryContentsEventListener(contentsBroadcasters))
+            .sessions(removedMediaFileSessionsBuilder(new FakeStreamingService()).build())
             .build();
     nats.start();
   }
@@ -74,13 +77,16 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
             .build()
             .toByteArray();
 
-    await()
-        .atMost(CONNECT_BOUND)
-        .until(() -> {
-          publisher.publish("streamarr.library.events", probe);
-          return counts.hasValues();
-        });
-    counts.dispose();
+    try {
+      await()
+          .atMost(CONNECT_BOUND)
+          .until(() -> {
+            publisher.publish("streamarr.library.events", probe);
+            return counts.hasValues();
+          });
+    } finally {
+      counts.dispose();
+    }
   }
 
   @Override

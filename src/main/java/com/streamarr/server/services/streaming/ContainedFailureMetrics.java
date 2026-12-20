@@ -19,6 +19,7 @@ public class ContainedFailureMetrics {
   private final Counter retentionReadFailures;
   private final Counter diskSpaceReadFailures;
   private final Counter subtitleExtractionNoticeFailures;
+  private final Counter removedMediaFileReadFailures;
 
   public ContainedFailureMetrics(@NonNull MeterRegistry meterRegistry) {
     learnedStreamEndStoreFailures = failuresOf("learned_stream_end_store", meterRegistry);
@@ -26,6 +27,7 @@ public class ContainedFailureMetrics {
     retentionReadFailures = failuresOf("retention_read", meterRegistry);
     diskSpaceReadFailures = failuresOf("disk_space_read", meterRegistry);
     subtitleExtractionNoticeFailures = failuresOf("subtitle_extraction_notice", meterRegistry);
+    removedMediaFileReadFailures = failuresOf("removed_media_file_read", meterRegistry);
   }
 
   private static Counter failuresOf(String operation, MeterRegistry meterRegistry) {
@@ -56,5 +58,10 @@ public class ContainedFailureMetrics {
   /** The announcer could not check a stream session for its finished subtitle extraction. */
   void countSubtitleExtractionNoticeFailure() {
     subtitleExtractionNoticeFailures.increment();
+  }
+
+  /** The database did not say which media files that sessions here play still exist. */
+  void countRemovedMediaFileReadFailure() {
+    removedMediaFileReadFailures.increment();
   }
 }

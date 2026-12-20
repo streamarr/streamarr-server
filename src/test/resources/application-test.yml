@@ -37,6 +37,9 @@ streaming:
     source-root: /media
   worker-session:
     port: 0
+  # Integration tests start sessions for media files they never store, which the sweep would end.
+  removed-media-file-sweep:
+    enabled: false
 
 # Tests never download artwork from the real image host: a refused local port fails each download
 # at once. Tests that need images stub them in WireMock.

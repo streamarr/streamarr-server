@@ -5,6 +5,7 @@ import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_OTHER;
 import static com.streamarr.library.v1.MediaType.MEDIA_TYPE_SERIES;
 import static com.streamarr.server.graphql.subscriptions.LibrarySubscriptionsInstance.awaitReceivingFrom;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.streamarr.library.v1.LibraryAdded;
@@ -17,10 +18,13 @@ import com.streamarr.library.v1.LibraryRemoved;
 import com.streamarr.library.v1.LibraryStatusChanged;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.media.MediaType;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.graphql.dto.RemovedLibrary;
 import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAudience;
@@ -35,6 +39,8 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;
 import com.streamarr.server.services.nats.ServerInstance;
+import com.streamarr.server.services.streaming.PlaybackSessionActivity;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
@@ -44,6 +50,7 @@ import io.nats.client.Subscription;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
@@ -60,16 +67,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import reactor.core.publisher.Flux;
 
 @Tag("IntegrationTest")
 @DisplayName("NATS Library Events Integration Tests")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(PlaybackSubscriptionIT.StreamsWithoutAWorker.class)
 // The context stays connected to the shared NATS server, so it closes with the class.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class NatsLibraryEventsIT extends AbstractIntegrationTest {
@@ -89,10 +99,15 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
   @Autowired private TransactionTemplate transactions;
   @Autowired private NatsMessaging nats;
   @Autowired private ServerInstance serverInstance;
+  @Autowired private MediaFileRepository mediaFiles;
+  @Autowired private PlaybackSessionService playbackSessions;
+  @Autowired private FakeCreatingStreamingService streams;
   private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
   private final List<UUID> libraryIds = new ArrayList<>();
+  private final List<RecordingSubscriber<?>> subscribers = new ArrayList<>();
   private LibrarySubscriptionsInstance otherInstance;
   private Connection otherProcess;
+  private StoredMediaPlayback playback;
 
   @DynamicPropertySource
   static void connectToNats(DynamicPropertyRegistry registry) {
@@ -101,6 +116,13 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
 
   @BeforeEach
   void connectAnotherServerInstance() {
+    playback =
+        StoredMediaPlayback.builder()
+            .libraries(libraries)
+            .mediaFiles(mediaFiles)
+            .playbackSessions(playbackSessions)
+            .auth(auth)
+            .build();
     var natsServer = NatsServerContainer.shared();
     otherInstance = new LibrarySubscriptionsInstance(natsServer.url(), libraryQueries);
     otherProcess = natsServer.connect();
@@ -109,11 +131,23 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
   }
 
   @AfterEach
-  void releaseResources() throws InterruptedException {
-    otherInstance.close();
+  void releaseResources() {
+    assertAll(
+        "releasing what the test created",
+        () -> subscribers.forEach(RecordingSubscriber::dispose),
+        () -> Optional.ofNullable(otherInstance).ifPresent(LibrarySubscriptionsInstance::close),
+        this::disconnectOtherProcess,
+        playback::close,
+        () -> libraryIds.forEach(libraries::deleteById),
+        () -> identities.forEach(auth::deleteIdentity));
+  }
+
+  private void disconnectOtherProcess() throws InterruptedException {
+    if (otherProcess == null) {
+      return;
+    }
+
     otherProcess.close();
-    libraryIds.forEach(libraries::deleteById);
-    identities.forEach(auth::deleteIdentity);
   }
 
   @Test
@@ -145,6 +179,40 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
 
     assertThat(localRemovals.take()).isEqualTo(new RemovedLibrary(library.getId()));
     assertThat(localRemovals.take()).isEqualTo(new RemovedLibrary(laterLibraryId));
+  }
+
+  @Test
+  @DisplayName(
+      "Should end only the removed library's playback on this server instance when another server"
+          + " instance removes a library")
+  void shouldEndOnlyTheRemovedLibrarysPlaybackHereWhenAnotherServerInstanceRemovesALibrary() {
+    var viewer = auth.createIdentity();
+    identities.add(viewer);
+    var removedLibrary = playback.library();
+    var removed = playback.startedPlayback(viewer, removedLibrary);
+    var kept = playback.startedPlayback(viewer, playback.library());
+    var marker = UUID.randomUUID();
+    var markers = recording(contentsBroadcasters.getItemCountChanges().register(marker));
+    playback.deleteRows(removedLibrary);
+
+    otherInstance
+        .getBridge()
+        .onLibraryRemoved(
+            new LibraryRemovedEvent(removedLibrary.getId(), Set.of(removed.mediaFileId())));
+    // NATS delivers the other instance's messages in order, so the removal is handled first.
+    otherInstance.getBridge().onLibraryItemCountChanged(new LibraryItemCountChangedEvent(marker));
+
+    assertThat(markers.take()).isEqualTo(marker);
+    assertThat(playbackSessions.activity())
+        .extracting(PlaybackSessionActivity::playbackSessionId)
+        .as("this server instance's open playback sessions after the removal")
+        .contains(kept.playbackSessionId())
+        .doesNotContain(removed.playbackSessionId());
+    assertThat(streams.getAllSessions())
+        .extracting(StreamSession::getSessionId)
+        .as("this server instance's stream sessions after the removal")
+        .contains(kept.streamSessionId())
+        .doesNotContain(removed.streamSessionId());
   }
 
   @Test
@@ -386,9 +454,14 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
         .isInstanceOf(Outcome.Accepted.class);
   }
 
-  private static <T> RecordingSubscriber<T> recording(SubscriptionBroadcaster<T> broadcaster) {
+  private <T> RecordingSubscriber<T> recording(SubscriptionBroadcaster<T> broadcaster) {
+    return recording(broadcaster.register());
+  }
+
+  private <T> RecordingSubscriber<T> recording(Flux<T> registration) {
     var subscriber = new RecordingSubscriber<T>(Long.MAX_VALUE);
-    broadcaster.register().subscribe(subscriber);
+    subscribers.add(subscriber);
+    registration.subscribe(subscriber);
     return subscriber;
   }
 }
