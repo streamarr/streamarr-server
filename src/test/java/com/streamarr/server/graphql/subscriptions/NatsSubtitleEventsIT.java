@@ -271,9 +271,11 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
                 .build());
     createdMovies.add(movie);
     var mediaFileId = movie.getFiles().iterator().next().getId();
+    var playbackSessionId = UUID.randomUUID().toString();
     var created =
-        http.execute(
+        http.executeForPlaybackSession(
             auth.profileBearer(viewer),
+            playbackSessionId,
             """
             mutation {
               createPlaybackSession(
@@ -293,7 +295,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
               }
             }
             """
-                .formatted(UUID.randomUUID(), mediaFileId, PlaybackSubscriptionIT.CAPABILITIES));
+                .formatted(playbackSessionId, mediaFileId, PlaybackSubscriptionIT.CAPABILITIES));
     assertThat(created.path("errors").isMissingNode()).as("errors in %s", created).isTrue();
     var playback = created.at("/data/createPlaybackSession/playbackSession");
     storedExtractions.store(

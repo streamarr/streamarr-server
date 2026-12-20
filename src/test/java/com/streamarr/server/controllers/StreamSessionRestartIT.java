@@ -635,6 +635,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
     var answer =
         graphql(
+            playing.playbackSessionId(),
             "query { playbackSession(id: \"%s\") { id } }".formatted(playing.playbackSessionId()));
 
     assertThat(answer.read("$", Map.class)).doesNotContainKey("errors");
@@ -656,6 +657,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
     var answer =
         graphql(
+            playing.playbackSessionId(),
             """
             query {
               playbackSession(id: "%s") {
@@ -819,6 +821,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   private Playing play(VideoQuality quality, UUID playbackSessionId) throws Exception {
     var answer =
         graphql(
+            playbackSessionId,
             """
             mutation {
               createPlaybackSession(input: {
@@ -861,6 +864,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   private DocumentContext reportFormatFailure(Playing playing) throws Exception {
     return graphql(
+        playing.playbackSessionId(),
         """
         mutation {
           reportPlaybackFormatFailure(input: {
@@ -873,6 +877,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   private String currentFormatAttemptTypeOf(Playing playing) throws Exception {
     return graphql(
+            playing.playbackSessionId(),
             """
             query {
               playbackSession(id: "%s") { currentFormatAttempt { __typename } }
@@ -885,6 +890,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   private void stop(Playing playing) throws Exception {
     var answer =
         graphql(
+            playing.playbackSessionId(),
             """
             mutation {
               destroyPlaybackSession(input: {playbackSessionId: "%s"}) { userErrors { __typename } }
@@ -896,10 +902,12 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
   }
 
-  private DocumentContext graphql(String query) throws Exception {
+  private DocumentContext graphql(UUID playbackSessionId, String query) throws Exception {
     var response =
         client.send(
-            HttpRequest.newBuilder(URI.create("http://localhost:%d/graphql".formatted(port)))
+            HttpRequest.newBuilder(
+                    URI.create(
+                        "http://localhost:%d/graphql?ps=%s".formatted(port, playbackSessionId)))
                 .header("Authorization", "Bearer " + authTestSupport.profileBearer(identity))
                 .header("Content-Type", "application/json")
                 .POST(

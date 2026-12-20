@@ -175,7 +175,8 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     sockets.forEach(GraphQlTransportWsTestClient::close);
     activeSubscriptions.awaitNoneActive();
     var viewerBearer = authTestSupport.profileBearer(viewer);
-    openPlaybacks.forEach(id -> http.execute(viewerBearer, destroyMutation(id)));
+    openPlaybacks.forEach(
+        id -> http.executeForPlaybackSession(viewerBearer, id, destroyMutation(id)));
     http.close();
     identities.forEach(authTestSupport::deleteIdentity);
   }
@@ -401,7 +402,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
         }
         """
             .formatted(id, original, STATE);
-    return http.execute(authTestSupport.profileBearer(viewer), mutation);
+    return http.executeForPlaybackSession(authTestSupport.profileBearer(viewer), id, mutation);
   }
 
   @Test
@@ -428,7 +429,8 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
         """
             .formatted(id, stream, STATE);
 
-    var response = http.execute(authTestSupport.profileBearer(viewer), mutation);
+    var response =
+        http.executeForPlaybackSession(authTestSupport.profileBearer(viewer), id, mutation);
 
     var playing = response.at("/data/switchPlaybackAudioTrack/playbackSession");
     assertThat(playing.at("/audioSelection/position").asInt()).isOne();
@@ -620,7 +622,9 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
   }
 
   private void destroy(String id) {
-    var response = http.execute(authTestSupport.profileBearer(viewer), destroyMutation(id));
+    var response =
+        http.executeForPlaybackSession(
+            authTestSupport.profileBearer(viewer), id, destroyMutation(id));
     assertThat(response.at("/data/destroyPlaybackSession/playbackSessionId").asString())
         .isEqualTo(id);
     openPlaybacks.remove(id);
@@ -656,7 +660,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
         query { playbackSession(id: "%s") { %s } }
         """
             .formatted(id, STATE);
-    var response = http.execute(authTestSupport.profileBearer(viewer), query);
+    var response = http.executeForPlaybackSession(authTestSupport.profileBearer(viewer), id, query);
     assertThat(response.has("errors")).as("errors in %s", response).isFalse();
     return response.at("/data/playbackSession");
   }
@@ -714,7 +718,12 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
   }
 
   private String startPlayback(UUID mediaFileId) {
-    var created = http.execute(authTestSupport.profileBearer(viewer), createMutation(mediaFileId));
+    var playbackSessionId = UUID.randomUUID().toString();
+    var created =
+        http.executeForPlaybackSession(
+            authTestSupport.profileBearer(viewer),
+            playbackSessionId,
+            createMutation(playbackSessionId, mediaFileId));
     assertThat(created.path("errors").isMissingNode()).as("errors in %s", created).isTrue();
     var playbackId = created.at("/data/createPlaybackSession/playbackSession/id").asString();
     assertThat(playbackId).as("playback session id in %s", created).isNotBlank();
@@ -742,7 +751,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     return movie.getFiles().iterator().next().getId();
   }
 
-  private static String createMutation(UUID mediaFileId) {
+  private static String createMutation(String playbackSessionId, UUID mediaFileId) {
     return """
     mutation {
       createPlaybackSession(
@@ -755,7 +764,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
       }
     }
     """
-        .formatted(UUID.randomUUID(), mediaFileId, CAPABILITIES);
+        .formatted(playbackSessionId, mediaFileId, CAPABILITIES);
   }
 
   private static String destroyMutation(String playbackId) {

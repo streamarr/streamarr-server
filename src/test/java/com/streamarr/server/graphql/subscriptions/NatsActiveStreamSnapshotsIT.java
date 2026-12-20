@@ -96,7 +96,8 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
   @AfterEach
   void releaseResources() throws InterruptedException {
     var viewerBearer = auth.profileBearer(viewer);
-    openPlaybacks.forEach(id -> http.execute(viewerBearer, destroyMutation(id)));
+    openPlaybacks.forEach(
+        id -> http.executeForPlaybackSession(viewerBearer, id, destroyMutation(id)));
     otherProcess.close();
     http.close();
     activeSubscriptions.awaitNoneActive();
@@ -291,9 +292,11 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
   }
 
   private String startPlayback(UUID mediaFileId) {
+    var playbackSessionId = UUID.randomUUID().toString();
     var created =
-        http.execute(
+        http.executeForPlaybackSession(
             auth.profileBearer(viewer),
+            playbackSessionId,
             """
             mutation {
               createPlaybackSession(
@@ -303,7 +306,7 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
               }
             }
             """
-                .formatted(UUID.randomUUID(), mediaFileId, CAPABILITIES));
+                .formatted(playbackSessionId, mediaFileId, CAPABILITIES));
     assertThat(created.path("errors").isMissingNode()).as("errors in %s", created).isTrue();
     var playbackId =
         created
@@ -317,7 +320,9 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
   }
 
   private void destroyPlayback(String playbackId) {
-    var destroyed = http.execute(auth.profileBearer(viewer), destroyMutation(playbackId));
+    var destroyed =
+        http.executeForPlaybackSession(
+            auth.profileBearer(viewer), playbackId, destroyMutation(playbackId));
     assertThat(destroyed.path("errors").isMissingNode()).as("errors in %s", destroyed).isTrue();
     openPlaybacks.remove(playbackId);
   }

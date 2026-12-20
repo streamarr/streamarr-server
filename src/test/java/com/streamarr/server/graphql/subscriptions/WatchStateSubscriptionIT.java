@@ -546,6 +546,7 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
   private void reportPaused(String bearer, StreamSession session, int positionSeconds) {
     reportTimeline(
         bearer,
+        session,
         "sessionId: \"%s\", positionSeconds: %d, state: PAUSED"
             .formatted(session.getSessionId(), positionSeconds));
   }
@@ -553,14 +554,17 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
   private void reportStopped(String bearer, StreamSession session, int positionSeconds) {
     reportTimeline(
         bearer,
+        session,
         "sessionId: \"%s\", positionSeconds: %d, state: STOPPED"
             .formatted(session.getSessionId(), positionSeconds));
   }
 
-  private void reportTimeline(String bearer, String timelineArguments) {
+  private void reportTimeline(String bearer, StreamSession session, String timelineArguments) {
     var response =
-        http.execute(
-            bearer, "mutation { reportStreamSessionTimeline(%s) }".formatted(timelineArguments));
+        http.executeForPlaybackSession(
+            bearer,
+            session.getPlaybackSessionId().toString(),
+            "mutation { reportStreamSessionTimeline(%s) }".formatted(timelineArguments));
     assertThat(response.path("data").path("reportStreamSessionTimeline").asBoolean()).isTrue();
   }
 

@@ -238,7 +238,8 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
   @AfterEach
   void releaseResources() {
     var viewerBearer = authTestSupport.profileBearer(viewer);
-    openPlaybacks.forEach(id -> http.execute(viewerBearer, destroyMutation(id)));
+    openPlaybacks.forEach(
+        id -> http.executeForPlaybackSession(viewerBearer, id, destroyMutation(id)));
     streamsWithSegments.forEach(segmentStore::deleteSession);
     sockets.forEach(GraphQlTransportWsTestClient::close);
     http.close();
@@ -258,17 +259,18 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     var viewerBearer = authTestSupport.profileBearer(viewer);
     var movieFile = savedMovieFile();
 
-    var created = http.execute(viewerBearer, createMutation(movieFile));
+    var created = create(viewerBearer, movieFile);
     var playback = created.path("data").path("createPlaybackSession").path("playbackSession");
     var playbackId = playback.path("id").asString();
     openPlaybacks.add(playbackId);
     var started = nextChange(socket, playbackId).path("activeStream");
     var streamId =
         playback.path("currentFormatAttempt").path("streamSession").path("id").asString();
-    http.execute(viewerBearer, timelineMutation(streamId, 30, "PAUSED"));
+    http.executeForPlaybackSession(
+        viewerBearer, playbackId, timelineMutation(streamId, 30, "PAUSED"));
     var paused = nextChange(socket, playbackId).path("activeStream");
     var listed = http.execute(admin, "query { activeStreams { playbackSessionId state } }");
-    http.execute(viewerBearer, destroyMutation(playbackId));
+    http.executeForPlaybackSession(viewerBearer, playbackId, destroyMutation(playbackId));
     var ended = nextChange(socket, playbackId);
 
     assertThat(started.path("profile").path("id").asString())
@@ -299,7 +301,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     socket.subscribe("streams", PRODUCED_RANGE_SUBSCRIPTION);
     activeSubscriptions.awaitCount(FIELD, 1);
     var viewerBearer = authTestSupport.profileBearer(viewer);
-    var created = http.execute(viewerBearer, createMutation(savedMovieFile()));
+    var created = create(viewerBearer, savedMovieFile());
     var playback = created.path("data").path("createPlaybackSession").path("playbackSession");
     var playbackId = playback.path("id").asString();
     openPlaybacks.add(playbackId);
@@ -308,7 +310,8 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
         playback.path("currentFormatAttempt").path("streamSession").path("id").asString();
     storeMediaSegments(UUID.fromString(streamId), 0, 4, 5, 6, 7, 9);
 
-    http.execute(viewerBearer, timelineMutation(streamId, 40, "PLAYING"));
+    http.executeForPlaybackSession(
+        viewerBearer, playbackId, timelineMutation(streamId, 40, "PLAYING"));
     var playing = nextChange(socket, playbackId).path("activeStream");
     var listed =
         http.execute(
@@ -335,8 +338,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     var socket = connect(adminBearer());
     socket.subscribe("streams", PRODUCED_RANGE_SUBSCRIPTION);
     activeSubscriptions.awaitCount(FIELD, 1);
-    var created =
-        http.execute(authTestSupport.profileBearer(viewer), createMutation(savedMovieFile()));
+    var created = create(authTestSupport.profileBearer(viewer), savedMovieFile());
     var playback = created.path("data").path("createPlaybackSession").path("playbackSession");
     var playbackId = playback.path("id").asString();
     openPlaybacks.add(playbackId);
@@ -485,7 +487,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
         savedMovie(libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary()));
     changeWatchState(admin, "markWatched", movie.getId());
 
-    var created = http.execute(viewerBearer, createMutation(fileOf(movie)));
+    var created = create(viewerBearer, fileOf(movie));
     var playback = created.path("data").path("createPlaybackSession").path("playbackSession");
     var playbackId = playback.path("id").asString();
     openPlaybacks.add(playbackId);
@@ -493,7 +495,8 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     changeWatchState(admin, "markUnwatched", movie.getId());
     var streamId =
         playback.path("currentFormatAttempt").path("streamSession").path("id").asString();
-    http.execute(viewerBearer, timelineMutation(streamId, 30, "PAUSED"));
+    http.executeForPlaybackSession(
+        viewerBearer, playbackId, timelineMutation(streamId, 30, "PAUSED"));
     var paused = nextChange(socket, playbackId).path("activeStream").path("media");
 
     var adminProfileId = adminIdentity.profile().getId().toString();
@@ -573,7 +576,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     socket.subscribe("streams", SUBSCRIPTION);
     activeSubscriptions.awaitCount(FIELD, 1);
     var viewerBearer = authTestSupport.profileBearer(viewer);
-    var created = http.execute(viewerBearer, createMutation(savedMovieFile()));
+    var created = create(viewerBearer, savedMovieFile());
     var playback = created.path("data").path("createPlaybackSession").path("playbackSession");
     var playbackId = playback.path("id").asString();
     openPlaybacks.add(playbackId);
@@ -589,8 +592,9 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
       }
 
       try (var report =
-          BoundedTask.start(
-              () -> http.execute(viewerBearer, timelineMutation(streamId, 30, "PAUSED")))) {
+          BoundedTask.start(() ->
+              http.executeForPlaybackSession(
+                  viewerBearer, playbackId, timelineMutation(streamId, 30, "PAUSED")))) {
         awaitBlockedBackendPid(observer, backendPid(authSessionLock), null);
 
         var answered = report.await(Duration.ofSeconds(5));
@@ -639,8 +643,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     activeSubscriptions.awaitCount(FIELD, 1);
     revocation.apply(userAccountRepository, admin);
 
-    var created =
-        http.execute(authTestSupport.profileBearer(viewer), createMutation(savedMovieFile()));
+    var created = create(authTestSupport.profileBearer(viewer), savedMovieFile());
     var playbackId =
         created.path("data").path("createPlaybackSession").path("playbackSession").path("id");
     openPlaybacks.add(playbackId.asString());
@@ -728,7 +731,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
   }
 
   private String startPlayback(UUID mediaFileId) {
-    var created = http.execute(authTestSupport.profileBearer(viewer), createMutation(mediaFileId));
+    var created = create(authTestSupport.profileBearer(viewer), mediaFileId);
     assertThat(created.path("errors").isMissingNode()).as("errors in %s", created).isTrue();
     var playbackId =
         created
@@ -818,7 +821,13 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     return socket;
   }
 
-  private static String createMutation(UUID mediaFileId) {
+  private JsonNode create(String bearer, UUID mediaFileId) {
+    var playbackSessionId = UUID.randomUUID().toString();
+    return http.executeForPlaybackSession(
+        bearer, playbackSessionId, createMutation(playbackSessionId, mediaFileId));
+  }
+
+  private static String createMutation(String playbackSessionId, UUID mediaFileId) {
     return """
     mutation {
       createPlaybackSession(
@@ -831,7 +840,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
       }
     }
     """
-        .formatted(UUID.randomUUID(), mediaFileId, CAPABILITIES);
+        .formatted(playbackSessionId, mediaFileId, CAPABILITIES);
   }
 
   private static String timelineMutation(String streamId, int positionSeconds, String state) {
