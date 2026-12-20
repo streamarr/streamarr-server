@@ -406,20 +406,23 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     var timingOut = serverConfigurationBuilder().probeTimeout(Duration.ofMillis(500)).build();
     var timingOutServer = new WorkerSessionServer(timingOut);
 
-    try (var sessions = startedSessions(timingOut, timingOutServer, workerEvents);
+    try (var sessions =
+            started(
+                sessions()
+                    .configuration(timingOut)
+                    .listener(timingOutServer)
+                    .eventPublisher(workerEvents));
         var worker = probeWorker(timingOutServer, sessions).backgroundProbeCapacity(1).build()) {
-      startScheduler(
-          new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot),
-          overridesFactory(
-              () -> {
+      startSchedulerPromptedBy(
+          PromptedProbes.builder()
+              .producer(new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, sourceRoot))
+              .capacity(() -> {
                 var workers = sessions.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT);
                 capacityReads.add(workers);
                 return workers;
-              },
-              THREADS_BEYOND_PROBE_CAPACITY,
-              checks),
-          THREADS_BEYOND_PROBE_CAPACITY);
-      checks.register(ServerScheduler.PROBE, () -> SchedulerChecks.trigger(scheduler));
+              })
+              .checks(checks)
+              .build());
       var timedOut = worker.nextResponse(WORKER_WAIT).getStartProbe().getRequest();
       assertThat(capacityReads.poll(WORKER_WAIT.toSeconds(), TimeUnit.SECONDS))
           .as("The poll at the scheduler's start")
@@ -826,31 +829,21 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
   }
 
   private WorkerSessions startedSessions(SimpleMeterRegistry meterRegistry) throws IOException {
-    var sessions =
-        WorkerSessions.builder()
-            .eventPublisher(new CapturingEventPublisher())
-            .configuration(CONFIGURATION)
-            .listener(server)
-            .segmentStore(new FakeSegmentStore())
-            .meterRegistry(meterRegistry)
-            .build();
-    sessions.start();
-    return sessions;
+    return started(sessions().meterRegistry(meterRegistry));
   }
 
-  private static WorkerSessions startedSessions(
-      WorkerSessionServerConfiguration configuration,
-      WorkerSessionServer listener,
-      ApplicationEventPublisher eventPublisher)
+  private WorkerSessions.WorkerSessionsBuilder sessions() {
+    return WorkerSessions.builder()
+        .eventPublisher(new CapturingEventPublisher())
+        .configuration(CONFIGURATION)
+        .listener(server)
+        .segmentStore(new FakeSegmentStore())
+        .meterRegistry(new SimpleMeterRegistry());
+  }
+
+  private static WorkerSessions started(WorkerSessions.WorkerSessionsBuilder builder)
       throws IOException {
-    var sessions =
-        WorkerSessions.builder()
-            .eventPublisher(eventPublisher)
-            .configuration(configuration)
-            .listener(listener)
-            .segmentStore(new FakeSegmentStore())
-            .meterRegistry(new SimpleMeterRegistry())
-            .build();
+    var sessions = builder.build();
     sessions.start();
     return sessions;
   }
@@ -936,9 +929,26 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
             checks);
   }
 
+  // The checks prompt the scheduler from before it starts, as the application's do.
+  private void startSchedulerPromptedBy(PromptedProbes prompted) {
+    buildScheduler(
+        prompted.producer(),
+        overridesFactory(prompted.capacity(), THREADS_BEYOND_PROBE_CAPACITY, prompted.checks()),
+        THREADS_BEYOND_PROBE_CAPACITY);
+    prompted.checks().register(ServerScheduler.PROBE, () -> SchedulerChecks.trigger(scheduler));
+    scheduler.start();
+  }
+
+  private SchedulerClient startScheduler(
+      FfprobeService producer, SchedulerOverridesFactory overridesFactory, int threads) {
+    var client = buildScheduler(producer, overridesFactory, threads);
+    scheduler.start();
+    return client;
+  }
+
   // The scheduler and the completion read time from one clock, so a deferred probe runs again
   // only when a test advances it.
-  private SchedulerClient startScheduler(
+  private SchedulerClient buildScheduler(
       FfprobeService producer, SchedulerOverridesFactory overridesFactory, int threads) {
     clock =
         new MutableClock(
@@ -985,7 +995,6 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
             List.of(task),
             List.of(listener),
             List.of());
-    scheduler.start();
     return SchedulerClient.Builder.create(dataSource, task)
         .serializer(schedulerOverridesFactory.getSerializer())
         .build();
@@ -1081,6 +1090,11 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
    * Two scheduled probes: the worker holds one in its only unit of probe capacity, and the other
    * deferred.
    */
+  /** A probe scheduler that its own checks prompt, not the server instance's. */
+  @Builder
+  private record PromptedProbes(
+      FfprobeService producer, ProbeCapacitySource capacity, SchedulerChecks checks) {}
+
   @Builder
   private record BusyWorker(
       List<ProbeTaskRequest> requests,
