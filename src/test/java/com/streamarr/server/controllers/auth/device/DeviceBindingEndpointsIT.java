@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.auth.DeviceAuthorizationStatus;
 import com.streamarr.server.domain.auth.DeviceRegistration;
 import com.streamarr.server.domain.auth.DeviceRegistrationStatus;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
@@ -16,8 +17,11 @@ import com.streamarr.server.repositories.auth.DeviceAuthorizationRepository;
 import com.streamarr.server.repositories.auth.DeviceRegistrationRepository;
 import com.streamarr.server.repositories.auth.EsnBlockRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
+import com.streamarr.server.repositories.auth.UserAccountRepository;
+import com.streamarr.server.services.auth.UserCode;
 import com.streamarr.server.support.AuthTestSupport;
 import jakarta.servlet.ServletException;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.jooq.DSLContext;
@@ -54,6 +58,7 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
   @Autowired private DeviceRegistrationRepository registrationRepository;
   @Autowired private EsnBlockRepository esnBlockRepository;
   @Autowired private ProfileHouseholdShareRepository shareRepository;
+  @Autowired private UserAccountRepository userAccountRepository;
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private DSLContext dsl;
 
@@ -295,7 +300,6 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
                         .formatted(tokens.get("refreshToken").asString())))
         .andExpect(status().isUnauthorized());
 
-    // Approval of the blocked ESN refuses; a grant approved before the block expires at poll.
     var refused = issueCode("Hall TV", "esn-block");
     mockMvc
         .perform(
@@ -309,9 +313,67 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
                             refused.get("userCode").asString(), approver.household().getId())))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("ESN_BLOCKED"));
+  }
 
-    var raced = issueCode("Hall TV", "esn-race");
-    approve(raced.get("userCode").asString(), approver.household().getId());
+  @Test
+  @DisplayName("Should deny the poll when the approving Account is disabled after approval")
+  void shouldDenyPollWhenApprovingAccountDisabledAfterApproval() throws Exception {
+    var issued = issueCode("Hall TV", "esn-disabled");
+    approve(issued.get("userCode").asString(), approver.household().getId());
+
+    approver.account().setEnabled(false);
+    userAccountRepository.saveAndFlush(approver.account());
+    assertPollDenied(issued);
+
+    approver.account().setEnabled(true);
+    userAccountRepository.saveAndFlush(approver.account());
+    assertPollDenied(issued);
+  }
+
+  @Test
+  @DisplayName("Should deny the poll when the approving Account is deleted after approval")
+  void shouldDenyPollWhenApprovingAccountDeletedAfterApproval() throws Exception {
+    visit(approver, host);
+    var issued = issueCode("Hall TV", "esn-deleted");
+    approve(issued.get("userCode").asString(), host.household().getId());
+
+    authTestSupport.deleteIdentity(approver);
+
+    assertPollDenied(issued);
+  }
+
+  @Test
+  @DisplayName("Should deny the poll when the share into the chosen Household ends")
+  void shouldDenyPollWhenShareIntoChosenHouseholdEnds() throws Exception {
+    var share = visit(approver, host);
+    var issued = issueCode("Hall TV", "esn-visit");
+    approve(issued.get("userCode").asString(), host.household().getId());
+
+    share.setStatus(ProfileShareStatus.ENDED);
+    share.setEndedAt(Instant.now());
+    shareRepository.saveAndFlush(share);
+
+    assertPollDenied(issued);
+  }
+
+  @Test
+  @DisplayName("Should deny the poll when the chosen Household is deleted after approval")
+  void shouldDenyPollWhenChosenHouseholdDeletedAfterApproval() throws Exception {
+    visit(approver, host);
+    var issued = issueCode("Hall TV", "esn-deleted-household");
+    approve(issued.get("userCode").asString(), host.household().getId());
+
+    authTestSupport.deleteIdentity(host);
+
+    assertPollDenied(issued);
+  }
+
+  @Test
+  @DisplayName("Should deny the poll when the chosen Household blocks the ESN after approval")
+  void shouldDenyPollWhenChosenHouseholdBlocksEsnAfterApproval() throws Exception {
+    var issued = issueCode("Hall TV", "esn-race");
+    approve(issued.get("userCode").asString(), approver.household().getId());
+
     graphql(
             authTestSupport.accountBearer(approver),
             """
@@ -319,14 +381,10 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
               block { esn } userErrors { __typename } } }
             """
                 .formatted(approver.household().getId()))
-        .andExpect(status().isOk());
-    mockMvc
-        .perform(
-            post("/api/auth/device/token")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"deviceCode\": \"%s\"}".formatted(raced.get("deviceCode").asString())))
-        .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code").value("expired_token"));
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.blockEsn.userErrors").isEmpty());
+
+    assertPollDenied(issued);
   }
 
   @Test
@@ -423,6 +481,9 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should administer the server-wide block when the ServerAdmin is freshly reauthenticated")
   void shouldAdministerServerWideBlockWhenServerAdminFreshlyReauthenticated() throws Exception {
+    var issued = issueCode("Hall TV", "esn-wide");
+    approve(issued.get("userCode").asString(), approver.household().getId());
+
     graphql(
             authTestSupport.freshAccountBearer(approver),
             """
@@ -433,6 +494,8 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.errors").doesNotExist())
         .andExpect(jsonPath("$.data.blockEsnServerWide.block.esn").value("esn-wide"))
         .andExpect(jsonPath("$.data.blockEsnServerWide.block.householdId").doesNotExist());
+
+    assertPollDenied(issued);
 
     graphql(
             authTestSupport.accountBearer(approver),
@@ -448,6 +511,8 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
             """)
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.unblockEsnServerWide.esn").value("esn-wide"));
+
+    assertPollDenied(issued);
   }
 
   @Test
@@ -532,6 +597,25 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
                     "{\"userCode\": \"%s\", \"decision\": \"APPROVE\", \"householdId\": \"%s\"}"
                         .formatted(userCode, householdId)))
         .andExpect(status().isOk());
+  }
+
+  private void assertPollDenied(JsonNode issued) throws Exception {
+    var registrations = registrationRepository.count();
+    var sessions = sessionRepository.count();
+
+    mockMvc
+        .perform(
+            post("/api/auth/device/token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"deviceCode\": \"%s\"}".formatted(issued.get("deviceCode").asString())))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("access_denied"));
+
+    var userCode = UserCode.normalize(issued.get("userCode").asString());
+    assertThat(authorizationRepository.findStatusByUserCode(userCode))
+        .contains(DeviceAuthorizationStatus.DENIED);
+    assertThat(registrationRepository.count()).isEqualTo(registrations);
+    assertThat(sessionRepository.count()).isEqualTo(sessions);
   }
 
   private JsonNode pollSuccessfully(String deviceCode) throws Exception {

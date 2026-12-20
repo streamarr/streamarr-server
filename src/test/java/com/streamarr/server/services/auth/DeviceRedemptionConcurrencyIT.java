@@ -3,6 +3,7 @@ package com.streamarr.server.services.auth;
 import static com.streamarr.server.jooq.generated.tables.DeviceRegistration.DEVICE_REGISTRATION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.AuthSession;
@@ -18,6 +19,8 @@ import com.streamarr.server.repositories.auth.DeviceAuthorizationRepository;
 import com.streamarr.server.repositories.auth.DeviceRegistrationRepository;
 import com.streamarr.server.repositories.auth.EsnBlockRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
+import com.streamarr.server.services.identity.DeviceAdministrationService;
+import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupportConfig;
 import com.streamarr.server.support.TestFixtureWork;
@@ -56,6 +59,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
 @ResourceLock("server-bootstrap")
@@ -68,6 +72,8 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
   private static final int REGISTRATION_INSERT_GATE_KEY = 316059;
 
   @Autowired private DeviceAuthorizationService deviceAuthorizationService;
+
+  @Autowired private DeviceAdministrationService deviceAdministration;
 
   @Autowired private AuthTestSupport authTestSupport;
 
@@ -84,6 +90,8 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
   @Autowired private DataSource dataSource;
 
   @Autowired private DSLContext dsl;
+
+  @Autowired private TransactionTemplate transactionTemplate;
 
   @Autowired private GatedAccessTokenIssuer gatedIssuer;
 
@@ -266,9 +274,7 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
           List.of(
               executor.submit(() -> deviceAuthorizationService.redeem(first.deviceCode())),
               executor.submit(() -> deviceAuthorizationService.redeem(second.deviceCode())));
-      Awaitility.await()
-          .atMost(Duration.ofSeconds(10))
-          .untilAsserted(() -> assertThat(advisoryLockWaiterCount()).isEqualTo(2));
+      awaitAdvisoryLockWaiters(2);
       releaseRegistrationInserts(gate);
       for (var future : futures) {
         try {
@@ -292,27 +298,88 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should expire a winning poll when an ESN block commits before registration")
-  void shouldExpireWinningPollWhenEsnBlockCommitsBeforeRegistration() throws Exception {
+  @DisplayName("Should keep the other Household registration when a late ESN block denies a poll")
+  void shouldKeepOtherHouseholdRegistrationWhenLateEsnBlockDeniesPoll() throws Exception {
+    var esn = "shared-across-households";
+    var first = seedApprover();
+    var second = authTestSupport.createIdentity();
+    accountIds.add(second.account().getId());
+    var householdId = second.household().getId();
+    var admin = authTestSupport.identityOf(second);
+    assertThat(householdId).isNotEqualTo(first.getHouseholdId());
+
+    var original = deviceAuthorizationService.issue("First TV", esn);
+    approve(original.userCode(), first);
+    assertThat(deviceAuthorizationService.redeem(original.deviceCode()))
+        .isInstanceOf(DevicePollResult.Success.class);
+    var session = sessionsOf(first).getFirst();
+    var registrationId = session.getRegistrationId();
+    assertThat(session.getRevokedAt()).isNull();
+
+    var issued = deviceAuthorizationService.issue("Second TV", esn);
+    approve(issued.userCode(), second.account());
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
+        var esnLock = holdEsnLock(esn)) {
+      var block =
+          executor.submit(() -> deviceAdministration.blockEsn(admin, householdId, esn, "stolen"));
+      Future<DevicePollResult> poll;
+      try {
+        awaitAdvisoryLockWaiters(1);
+        poll = executor.submit(() -> deviceAuthorizationService.redeem(issued.deviceCode()));
+        awaitAdvisoryLockWaiters(2);
+      } finally {
+        releaseEsnLock(esnLock, esn);
+      }
+
+      assertThat(block.get(20, TimeUnit.SECONDS)).isInstanceOf(Outcome.Accepted.class);
+      assertThat(poll.get(20, TimeUnit.SECONDS)).isInstanceOf(DevicePollResult.Denied.class);
+    }
+
+    assertThat(statusOf(issued.userCode())).isEqualTo(DeviceAuthorizationStatus.DENIED);
+    assertThat(deviceAdministration.unblockEsn(admin, householdId, esn))
+        .isInstanceOf(Outcome.Accepted.class);
+    assertThat(deviceAuthorizationService.redeem(issued.deviceCode()))
+        .isInstanceOf(DevicePollResult.Denied.class);
+    assertThat(sessionsOf(second.account()))
+        .extracting(AuthSession::getId)
+        .containsExactly(second.session().getId());
+    assertThat(dsl.fetchCount(DEVICE_REGISTRATION, DEVICE_REGISTRATION.ESN.eq(esn))).isOne();
+    var previous = registrationRepository.findById(registrationId).orElseThrow();
+    var previousSession = sessionRepository.findById(session.getId()).orElseThrow();
+    assertAll(
+        () -> assertThat(previous.getStatus()).isEqualTo(DeviceRegistrationStatus.ACTIVE),
+        () -> assertThat(previous.getRevocationReason()).isNull(),
+        () -> assertThat(previousSession.getRevokedAt()).isNull(),
+        () -> assertThat(previousSession.getRevokedReason()).isNull());
+  }
+
+  @Test
+  @DisplayName("Should deny a winning poll when an ESN block commits before registration")
+  void shouldDenyWinningPollWhenEsnBlockCommitsBeforeRegistration() throws Exception {
     var approver = seedApprover();
     var issued = deviceAuthorizationService.issue("Apple TV", "blocked-during-poll");
     approve(issued.userCode(), approver);
     var esnLock = holdEsnLock("blocked-during-poll");
 
+    EsnBlock block;
     DevicePollResult result;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         esnLock) {
       var poll = executor.submit(() -> deviceAuthorizationService.redeem(issued.deviceCode()));
-      Awaitility.await()
-          .atMost(Duration.ofSeconds(10))
-          .untilAsserted(() -> assertThat(advisoryLockWaiterCount()).isEqualTo(1));
-      esnBlockRepository.saveAndFlush(
-          EsnBlock.builder().esn("blocked-during-poll").reason("stolen").build());
+      awaitAdvisoryLockWaiters(1);
+      block =
+          esnBlockRepository.saveAndFlush(
+              EsnBlock.builder().esn("blocked-during-poll").reason("stolen").build());
       releaseEsnLock(esnLock, "blocked-during-poll");
       result = poll.get(20, TimeUnit.SECONDS);
     }
 
-    assertThat(result).isInstanceOf(DevicePollResult.Expired.class);
+    assertThat(result).isInstanceOf(DevicePollResult.Denied.class);
+    assertThat(statusOf(issued.userCode())).isEqualTo(DeviceAuthorizationStatus.DENIED);
+
+    esnBlockRepository.delete(block);
+    assertThat(deviceAuthorizationService.redeem(issued.deviceCode()))
+        .isInstanceOf(DevicePollResult.Denied.class);
     assertThat(
             dsl.fetchCount(DEVICE_REGISTRATION, DEVICE_REGISTRATION.ESN.eq("blocked-during-poll")))
         .isZero();
@@ -387,20 +454,45 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should persist denial before commit when a poll recheck fails")
+  void shouldPersistDenialBeforeCommitWhenPollRecheckFails() {
+    var approver = seedApprover();
+    var issued = deviceAuthorizationService.issue("Apple TV", "blocked-after-approval");
+    approve(issued.userCode(), approver);
+    var approved = authorizationOf(issued.userCode());
+    esnBlockRepository.saveAndFlush(
+        EsnBlock.builder().esn(approved.getEsn()).reason("stolen").build());
+
+    transactionTemplate.executeWithoutResult(_ -> {
+      assertThat(deviceAuthorizationService.redeem(issued.deviceCode()))
+          .isInstanceOf(DevicePollResult.Denied.class);
+      assertThat(authorizationRepository.findStatusByUserCode(approved.getUserCode()))
+          .contains(DeviceAuthorizationStatus.DENIED);
+    });
+
+    var denied = authorizationOf(issued.userCode());
+    assertThat(denied.getStatus()).isEqualTo(DeviceAuthorizationStatus.DENIED);
+    assertThat(denied.getDecidedByAccountId()).isEqualTo(approver.getId());
+    assertThat(denied.getChosenHouseholdId()).isEqualTo(approver.getHouseholdId());
+    assertThat(denied.getDecidedAt()).isEqualTo(approved.getDecidedAt());
+  }
+
+  @Test
   @DisplayName("Should refuse an approved grant when its approver has been deleted")
   void shouldRefuseApprovedGrantWhenApproverDeleted() {
     var approver = seedApprover();
     var issued = deviceAuthorizationService.issue("Apple TV", "esn-1");
     approve(issued.userCode(), approver);
 
-    // A deleted approver no longer authorizes consumption. No write is attempted, so this is a
-    // refusal path rather than transaction-rollback evidence.
     authTestSupport.deleteAccount(approver.getId());
     accountIds.remove(approver.getId());
 
+    assertThat(authorizationOf(issued.userCode()).getDecidedByAccountId()).isNull();
     assertThat(deviceAuthorizationService.redeem(issued.deviceCode()))
-        .isInstanceOf(DevicePollResult.Expired.class);
-    assertThat(statusOf(issued.userCode())).isEqualTo(DeviceAuthorizationStatus.APPROVED);
+        .isInstanceOf(DevicePollResult.Denied.class);
+    assertThat(statusOf(issued.userCode())).isEqualTo(DeviceAuthorizationStatus.DENIED);
+    assertThat(registrationRepository.findAll()).isEmpty();
+    assertThat(sessionsOf(approver)).isEmpty();
   }
 
   @Test
@@ -525,6 +617,12 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
     }
   }
 
+  private void awaitAdvisoryLockWaiters(int expected) {
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> assertThat(advisoryLockWaiterCount()).isEqualTo(expected));
+  }
+
   private int advisoryLockWaiterCount() {
     return dsl.fetchCount(
         dsl.selectOne()
@@ -555,6 +653,8 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
             .userCode(userCode)
             .decision(decision)
             .decidedByAccountId(approver.getId())
+            .chosenHouseholdId(
+                decision == DeviceDecision.APPROVE ? approver.getHouseholdId() : null)
             .build());
   }
 

@@ -439,24 +439,42 @@ class DeviceAuthorizationServiceTest {
   }
 
   @Test
-  @DisplayName("Should answer expired when approval facts went stale before the winning poll")
-  void shouldAnswerExpiredWhenApprovalFactsWentStaleBeforeWinningPoll() {
-    // The chosen Household became unusable after approval.
+  @DisplayName("Should deny the grant when Household access ends before the winning poll")
+  void shouldDenyGrantWhenHouseholdAccessEndsBeforeWinningPoll() {
     var household = UUID.randomUUID();
     var visit = shares.share(approver.getPersonalProfileId(), household, false);
     var issued = service.issue("Apple TV", "esn-1");
     service.decide(decisionCommandFor(issued.userCode(), household));
+
     visit.setStatus(ProfileShareStatus.ENDED);
     shares.save(visit);
-    assertThat(service.redeem(issued.deviceCode())).isInstanceOf(DevicePollResult.Expired.class);
 
-    // The ESN was blocked between approval and the winning poll.
-    var blocked = service.issue("Apple TV", "esn-2");
-    service.decide(decisionCommandFor(blocked.userCode(), approver.getHouseholdId()));
-    esnBlockRepository.save(EsnBlock.builder().esn("esn-2").reason("stolen").build());
-    assertThat(service.redeem(blocked.deviceCode())).isInstanceOf(DevicePollResult.Expired.class);
-    assertThat(registrationRepository.findAll())
-        .noneMatch(registration -> "esn-2".equals(registration.getEsn()));
+    assertDeniedWithoutRegistrationOrSession(issued);
+  }
+
+  @Test
+  @DisplayName("Should deny the grant when the chosen Household is gone")
+  void shouldDenyGrantWhenChosenHouseholdGone() {
+    var issued = service.issue("Apple TV", "esn-1");
+    service.decide(decisionCommandFor(issued.userCode(), null));
+
+    assertDeniedWithoutRegistrationOrSession(issued);
+  }
+
+  @Test
+  @DisplayName("Should keep denying the grant until expiry when an ESN block is lifted")
+  void shouldKeepDenyingGrantUntilExpiryWhenEsnBlockLifted() {
+    var issued = service.issue("Apple TV", "esn-1");
+    approve(issued.userCode());
+    var block = esnBlockRepository.save(EsnBlock.builder().esn("esn-1").reason("stolen").build());
+
+    assertDeniedWithoutRegistrationOrSession(issued);
+
+    esnBlockRepository.deleteById(block.getId());
+    assertDeniedWithoutRegistrationOrSession(issued);
+
+    advanceClock(properties.codeTtl());
+    assertThat(service.redeem(issued.deviceCode())).isInstanceOf(DevicePollResult.Expired.class);
   }
 
   @Test
@@ -825,8 +843,17 @@ class DeviceAuthorizationServiceTest {
     approver.setEnabled(false);
     userAccountRepository.save(approver);
 
-    assertThat(service.redeem(issued.deviceCode())).isInstanceOf(DevicePollResult.Expired.class);
-    assertThat(sessionRepository.findAll()).isEmpty();
+    assertDeniedWithoutRegistrationOrSession(issued);
+  }
+
+  @Test
+  @DisplayName("Should deny the grant when the approving Account cannot be found")
+  void shouldDenyGrantWhenApprovingAccountCannotBeFound() {
+    var issued = service.issue("Apple TV", "esn-1");
+    approve(issued.userCode());
+    userAccountRepository.deleteById(approver.getId());
+
+    assertDeniedWithoutRegistrationOrSession(issued);
   }
 
   @Test
@@ -957,16 +984,19 @@ class DeviceAuthorizationServiceTest {
             message, new SQLException(message, "23505"), constraintName));
   }
 
+  private void assertDeniedWithoutRegistrationOrSession(IssuedDeviceCode issued) {
+    assertThat(service.redeem(issued.deviceCode())).isInstanceOf(DevicePollResult.Denied.class);
+    assertThat(storedStatus()).isEqualTo(DeviceAuthorizationStatus.DENIED);
+    assertThat(registrationRepository.findAll()).isEmpty();
+    assertThat(sessionRepository.findAll()).isEmpty();
+  }
+
   private DeviceAuthorizationDetails approve(String userCode) {
     return decide(userCode, DeviceDecision.APPROVE);
   }
 
   private DeviceDecisionCommand decisionCommand(String userCode) {
-    return DeviceDecisionCommand.builder()
-        .userCode(userCode)
-        .decision(DeviceDecision.APPROVE)
-        .decidedByAccountId(approver.getId())
-        .build();
+    return decisionCommandFor(userCode, approver.getHouseholdId());
   }
 
   private DeviceDecisionCommand decisionCommandFor(String userCode, UUID householdId) {
@@ -984,6 +1014,8 @@ class DeviceAuthorizationServiceTest {
             .userCode(userCode)
             .decision(decision)
             .decidedByAccountId(approver.getId())
+            .chosenHouseholdId(
+                decision == DeviceDecision.APPROVE ? approver.getHouseholdId() : null)
             .build());
   }
 

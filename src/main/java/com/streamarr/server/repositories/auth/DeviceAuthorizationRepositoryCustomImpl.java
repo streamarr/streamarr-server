@@ -83,6 +83,16 @@ public class DeviceAuthorizationRepositoryCustomImpl
   }
 
   @Override
+  @Transactional
+  public void markDenied(UUID id) {
+    dsl.update(DEVICE_AUTHORIZATION)
+        .set(DEVICE_AUTHORIZATION.STATUS, DeviceAuthorizationStatus.DENIED)
+        .where(DEVICE_AUTHORIZATION.ID.eq(id))
+        .and(DEVICE_AUTHORIZATION.STATUS.eq(DeviceAuthorizationStatus.APPROVED))
+        .execute();
+  }
+
+  @Override
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public DeviceAuthorizationInsertResult tryInsertWithinCap(
       DeviceAuthorizationInsertCommand command) {

@@ -229,11 +229,12 @@ class DeviceAuthContractIT extends AbstractIntegrationTest {
         "Polling too frequently; increase the interval by five seconds.");
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(strings = {"not-a-device-code", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
   @DisplayName("Should answer with the pinned expired body when the device code is unknown")
-  void shouldAnswerWithPinnedExpiredBodyWhenDeviceCodeUnknown() throws Exception {
+  void shouldAnswerWithPinnedExpiredBodyWhenDeviceCodeUnknown(String deviceCode) throws Exception {
     assertErrorBody(
-        pollExpectingBadRequest("not-a-device-code"),
+        pollExpectingBadRequest(deviceCode),
         "expired_token",
         "The device code is unknown or no longer usable.");
   }
@@ -520,6 +521,11 @@ class DeviceAuthContractIT extends AbstractIntegrationTest {
             .orElseThrow();
     authorization.setExpiresAt(Instant.EPOCH);
     authorizationRepository.saveAndFlush(authorization);
+    assertErrorBody(
+        pollExpectingBadRequest(issued.get("deviceCode").asString()),
+        "expired_token",
+        "The device code is unknown or no longer usable.");
+
     var approver = seedAccount();
 
     var body =

@@ -45,6 +45,11 @@ public class FakeDeviceRegistrationRepository extends FakeJpaRepository<DeviceRe
   }
 
   @Override
+  public void lockEsn(String esn) {
+    // DeviceRedemptionConcurrencyIT exercises the transaction lock against PostgreSQL.
+  }
+
+  @Override
   public List<UUID> revokeAllByEsn(
       String esn, UUID householdId, UUID actorAccountId, String reason, Instant now) {
     return revokeAll(
