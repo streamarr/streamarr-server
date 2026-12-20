@@ -140,7 +140,6 @@ class SchedulerConfigurationPollingIT extends AbstractIntegrationTest {
             bean(ArtworkRequestRepository.class),
             bean(Clock.class),
             bean(ArtworkSchedulingProperties.class),
-            List.of(),
             sharedPolls(),
             environment);
   }
