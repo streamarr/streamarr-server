@@ -309,9 +309,9 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
   // for no wait, so each retry waits the exponential backoff.
   @Test
   @DisplayName(
-      "Should save the image after two exponential retry delays without another poll when the"
-          + " host answers too many requests to two attempts")
-  void shouldSaveTheImageAfterTwoExponentialRetryDelaysWhenTheHostAnswersTooManyRequestsTwice()
+      "Should save the image after two exponential delays when two scheduled attempts are rate"
+          + " limited")
+  void shouldSaveTheImageAfterTwoExponentialDelaysWhenTwoScheduledAttemptsAreRateLimited()
       throws Exception {
     stubTooManyRequestsThenImage(
         RateLimitedImage.builder()
