@@ -381,13 +381,15 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should deliver a stream session's finished extraction once and the next stream session's"
           + " too when another server instance holds the playback session after it moves")
-  void shouldDeliverEachStreamSessionsFinishedExtractionOnceWhenThePlaybackSessionMoves() {
+  void shouldDeliverEachStreamSessionsFinishedExtractionOnceWhenThePlaybackSessionMoves()
+      throws InterruptedException {
     var mediaFileId = subtitledFile();
     var holders = anotherConnection();
     var playbackSessionId = UUID.randomUUID();
     var first = anotherHolder(holders, noLanguagePreferences());
     var moved = first.play(startOf(playbackSessionId, mediaFileId));
     var socket = subscribeHereTo(playbackSessionId);
+    var published = subscribeToTheFinishedExtractionsOf(playbackSessionId);
     first.finishExtractionOf(mediaFileId);
     var delivered = playbackIn(socket.nextMessageFor(FIELD));
     var second = anotherHolder(holders, noLanguagePreferences());
@@ -398,6 +400,9 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
     var next = third.play(startOf(playbackSessionId, mediaFileId));
     third.finishExtractionOf(mediaFileId);
 
+    assertThat(streamSessionIdsIn(published, 3))
+        .as("the stream sessions that the holders published")
+        .containsExactly(moved.getSessionId(), moved.getSessionId(), next.getSessionId());
     assertThat(delivered.at("/currentFormatAttempt/streamSession/id").asString())
         .isEqualTo(moved.getSessionId().toString());
     assertThat(
@@ -537,6 +542,17 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
     } catch (InvalidProtocolBufferException e) {
       throw new AssertionError("A message on the subject is not a playback session", e);
     }
+  }
+
+  private static List<UUID> streamSessionIdsIn(Subscription published, int count)
+      throws InterruptedException {
+    var streamSessionIds = new ArrayList<UUID>();
+    for (var received = 0; received < count; received++) {
+      streamSessionIds.add(
+          streamSessionIdOf(PlaybackSessionMessages.fromMessage(nextMessageOf(published))));
+    }
+
+    return streamSessionIds;
   }
 
   private static UUID streamSessionIdOf(PlaybackSessionChange change) {
