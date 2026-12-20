@@ -1086,15 +1086,15 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     void run(BusyWorker busy) throws Exception;
   }
 
-  /**
-   * Two scheduled probes: the worker holds one in its only unit of probe capacity, and the other
-   * deferred.
-   */
   /** A probe scheduler that its own checks prompt, not the server instance's. */
   @Builder
   private record PromptedProbes(
       FfprobeService producer, ProbeCapacitySource capacity, SchedulerChecks checks) {}
 
+  /**
+   * Two scheduled probes: the worker holds one in its only unit of probe capacity, and the other
+   * deferred.
+   */
   @Builder
   private record BusyWorker(
       List<ProbeTaskRequest> requests,
