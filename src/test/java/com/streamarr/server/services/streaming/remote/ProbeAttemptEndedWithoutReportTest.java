@@ -439,7 +439,8 @@ class ProbeAttemptEndedWithoutReportTest {
     assertThat(worker.isConnected()).isTrue();
   }
 
-  // The execution has ended by then, so no check that its end prompted saw the unit free.
+  // The server stopped waiting first, so the check that the execution's end prompts may have seen
+  // the unit taken.
   @ParameterizedTest(name = "{0}")
   @EnumSource(StoppedWaiting.class)
   @DisplayName(

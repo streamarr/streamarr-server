@@ -149,7 +149,7 @@ final class ProbeAttempts {
     }
 
     // An end that the worker sends. When the server had stopped waiting for the attempt, the check
-    // that its execution's end prompted found the attempt's unit still taken, so check again.
+    // that its execution's end prompts may have seen the unit still taken, so check again.
     private boolean end(UUID attemptId, PendingProbe pending, Runnable ending) {
       if (!active.remove(attemptId, pending)) {
         return false;
