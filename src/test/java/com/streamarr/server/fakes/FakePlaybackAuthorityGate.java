@@ -23,6 +23,7 @@ public class FakePlaybackAuthorityGate implements PlaybackAuthorityGate {
     if (failure != null) {
       throw failure;
     }
+
     var answer = decision;
     if (afterNextAnswer != null) {
       var action = afterNextAnswer;

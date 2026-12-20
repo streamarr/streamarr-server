@@ -5345,6 +5345,9 @@ class PlaybackSessionServiceTest {
         terminalFailure(
             playback.currentFormatAttempt().streamSessionId(),
             TranscodeFailure.INVALID_SPECIFICATION));
+    assertThat(service.held(playback.playbackSessionId()))
+        .as("the stream session's failure closed the playback session")
+        .isEmpty();
   }
 
   @Test
