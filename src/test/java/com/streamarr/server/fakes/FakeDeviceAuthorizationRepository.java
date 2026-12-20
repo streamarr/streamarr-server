@@ -48,7 +48,8 @@ public class FakeDeviceAuthorizationRepository extends FakeJpaRepository<DeviceA
   public synchronized Optional<DeviceAuthorization> lockByDeviceCodeDigest(String digest) {
     return database.values().stream()
         .filter(authorization -> digest.equals(authorization.getDeviceCodeDigest()))
-        .findFirst();
+        .findFirst()
+        .map(authorization -> authorization.toBuilder().build());
   }
 
   /** Mirrors the conditional single-statement decision write. */
@@ -83,6 +84,13 @@ public class FakeDeviceAuthorizationRepository extends FakeJpaRepository<DeviceA
   @Override
   public synchronized void markConsumed(UUID id) {
     findById(id).ifPresent(a -> a.setStatus(DeviceAuthorizationStatus.CONSUMED));
+  }
+
+  @Override
+  public synchronized void markDenied(UUID id) {
+    findById(id)
+        .filter(authorization -> authorization.getStatus() == DeviceAuthorizationStatus.APPROVED)
+        .ifPresent(authorization -> authorization.setStatus(DeviceAuthorizationStatus.DENIED));
   }
 
   /** Mirrors the advisory-locked count-and-insert: the cap is checked and taken indivisibly. */

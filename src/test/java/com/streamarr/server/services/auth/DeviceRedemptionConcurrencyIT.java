@@ -56,6 +56,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
 @ResourceLock("server-bootstrap")
@@ -84,6 +85,8 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
   @Autowired private DataSource dataSource;
 
   @Autowired private DSLContext dsl;
+
+  @Autowired private TransactionTemplate transactionTemplate;
 
   @Autowired private GatedAccessTokenIssuer gatedIssuer;
 
@@ -391,6 +394,30 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
           assertThat(authorization.getStatus()).isEqualTo(DeviceAuthorizationStatus.DENIED);
           assertThat(authorization.getDecidedByAccountId()).isEqualTo(winningApprover.getId());
         });
+  }
+
+  @Test
+  @DisplayName("Should persist denial before commit when a poll recheck fails")
+  void shouldPersistDenialBeforeCommitWhenPollRecheckFails() {
+    var approver = seedApprover();
+    var issued = deviceAuthorizationService.issue("Apple TV", "blocked-after-approval");
+    approve(issued.userCode(), approver);
+    var approved = authorizationOf(issued.userCode());
+    esnBlockRepository.saveAndFlush(
+        EsnBlock.builder().esn(approved.getEsn()).reason("stolen").build());
+
+    transactionTemplate.executeWithoutResult(_ -> {
+      assertThat(deviceAuthorizationService.redeem(issued.deviceCode()))
+          .isInstanceOf(DevicePollResult.Denied.class);
+      assertThat(authorizationRepository.findStatusByUserCode(approved.getUserCode()))
+          .contains(DeviceAuthorizationStatus.DENIED);
+    });
+
+    var denied = authorizationOf(issued.userCode());
+    assertThat(denied.getStatus()).isEqualTo(DeviceAuthorizationStatus.DENIED);
+    assertThat(denied.getDecidedByAccountId()).isEqualTo(approver.getId());
+    assertThat(denied.getChosenHouseholdId()).isEqualTo(approver.getHouseholdId());
+    assertThat(denied.getDecidedAt()).isEqualTo(approved.getDecidedAt());
   }
 
   @Test

@@ -27,6 +27,9 @@ public interface DeviceAuthorizationRepositoryCustom {
   /** Marks the row consumed once a poll has won it and the session exists. */
   void markConsumed(UUID id);
 
+  /** Denies a locked, approved grant without replacing the original decision details. */
+  void markDenied(UUID id);
+
   /** Counts outstanding pending codes to enforce the issuance limit across server instances. */
   int countOutstanding(Instant now);
 

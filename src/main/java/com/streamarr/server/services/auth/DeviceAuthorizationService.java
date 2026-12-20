@@ -253,8 +253,8 @@ public class DeviceAuthorizationService {
     return new DevicePollResult.Success(accessToken, issued.rawToken());
   }
 
-  private static DevicePollResult.Denied deny(DeviceAuthorization authorization) {
-    authorization.setStatus(DeviceAuthorizationStatus.DENIED);
+  private DevicePollResult.Denied deny(DeviceAuthorization authorization) {
+    authorizationRepository.markDenied(authorization.getId());
     return new DevicePollResult.Denied();
   }
 
