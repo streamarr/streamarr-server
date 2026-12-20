@@ -41,6 +41,12 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
     this(libraries, Clock.systemUTC());
   }
 
+  /** Forgets every operation and records the System actor as the requester again. */
+  public synchronized void reset() {
+    operations.clear();
+    requester = SystemActor.ID;
+  }
+
   /** Names the account that the next stored operations record as their requester. */
   public synchronized void requestAs(UUID accountId) {
     requester = accountId;
@@ -120,6 +126,11 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
   @Override
   public synchronized Optional<LibraryOperation> findLibraryOperation(UUID libraryOperationId) {
     return Optional.ofNullable(operations.get(libraryOperationId));
+  }
+
+  @Override
+  public synchronized Optional<LibraryOperation> findCurrentLibraryOperation(UUID libraryId) {
+    return operationFor(libraryId);
   }
 
   @Override

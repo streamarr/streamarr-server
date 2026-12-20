@@ -9,6 +9,7 @@ import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.Position;
+import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dto.ContinueWatchingChange;
@@ -32,6 +33,8 @@ public class ContinueWatchingResolver {
 
   private static final String LIST = "continue-watching";
 
+  private static final int PAGE_SIZE = 20;
+
   private final ContinueWatchingService continueWatchingService;
   private final AuthorizationService authorizationService;
   private final PaginationService paginationService;
@@ -40,9 +43,7 @@ public class ContinueWatchingResolver {
 
   @DgsQuery
   public Connection<BaseCollectable<?>> continueWatching(DataFetchingEnvironment dfe) {
-    int first = dfe.getArgumentOrDefault("first", 20);
-    var pagination =
-        paginationService.getPaginationOptions(first, dfe.getArgument("after"), 0, null);
+    var pagination = ConnectionArguments.paginationOptions(paginationService, dfe, PAGE_SIZE);
     var profileId = authorizationService.requireProfile();
     var list = listOf(profileId);
     var page = continueWatchingService.getPage(profileId, cursors.pageRequest(list, pagination));

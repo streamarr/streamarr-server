@@ -1,10 +1,12 @@
 package com.streamarr.server.services.library;
 
 import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.LibraryOperation;
 import com.streamarr.server.domain.LibraryOperationRejection;
 import com.streamarr.server.domain.LibraryOperationStopRejection;
 import com.streamarr.server.domain.SkippedFile;
 import com.streamarr.server.domain.media.ImageRefreshMode;
+import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
@@ -12,6 +14,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
 import com.streamarr.server.services.pagination.Pager;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -24,6 +27,7 @@ public class LibraryAdministrationService {
   private final LibraryManagementService libraryManagementService;
   private final LibraryOperationService libraryOperationService;
   private final LibrarySkippedFilesList librarySkippedFilesList;
+  private final LibraryOperationRepository libraryOperations;
 
   public Outcome<Library, AddLibraryRejection> addLibrary(
       AuthenticatedIdentity identity, Library library) {
@@ -54,6 +58,16 @@ public class LibraryAdministrationService {
       AuthenticatedIdentity identity, UUID libraryId, PageRequest request) {
     authorizationService.requireAllowed(identity, new Intent.ViewLibraryAdministration());
     return Pager.page(librarySkippedFilesList, libraryId, request);
+  }
+
+  /**
+   * The library's open operation, also while it stops, for an identity that may view library
+   * administration. Empty while the library is idle.
+   */
+  public Optional<LibraryOperation> currentLibraryOperation(
+      AuthenticatedIdentity identity, UUID libraryId) {
+    authorizationService.requireAllowed(identity, new Intent.ViewLibraryAdministration());
+    return libraryOperations.findCurrentLibraryOperation(libraryId);
   }
 
   public Outcome<Library, LibraryOperationRejection> startLibraryScan(

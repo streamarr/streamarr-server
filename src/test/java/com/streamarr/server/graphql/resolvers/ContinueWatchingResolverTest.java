@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.jayway.jsonpath.JsonPath;
 import com.netflix.graphql.dgs.DgsQueryExecutor;
 import com.netflix.graphql.dgs.test.EnableDgsTest;
 import com.streamarr.server.domain.BaseCollectable;
@@ -32,6 +33,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -83,6 +86,35 @@ class ContinueWatchingResolverTest {
               "data.continueWatching.edges[*].node.title");
 
       assertThat(titles).containsExactly("Test Movie");
+    }
+
+    @ParameterizedTest(name = "Should request {1} rows when continueWatching takes ({0})")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            ''          | 20
+            first: null | 20
+            first: 5    | 5
+            first: 0    | 0
+            """)
+    @DisplayName("Should request the default size only when continueWatching names no first")
+    void shouldRequestTheDefaultSizeOnlyWhenContinueWatchingNamesNoFirst(String sizes, int rows) {
+      var movie = Movie.builder().title("Test Movie").titleSort("Test Movie").build();
+      movie.setId(UUID.randomUUID());
+      when(continueWatchingService.getPage(PROFILE_ID, firstRows(rows))).thenReturn(page(movie));
+      var arguments = sizes.isEmpty() ? "" : "(" + sizes + ")";
+
+      var result =
+          dgsQueryExecutor.execute(
+              "{ continueWatching%s { edges { node { ... on Movie { title } } } } }"
+                  .formatted(arguments));
+
+      assertThat(result.getErrors()).isEmpty();
+      assertThat(
+              JsonPath.<List<String>>read(
+                  result.toSpecification(), "$.data.continueWatching.edges[*].node.title"))
+          .containsExactly("Test Movie");
     }
 
     @Test

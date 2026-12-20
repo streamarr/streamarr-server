@@ -108,11 +108,7 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
       return new StopOutcome.Rejected(new LibraryOperationStopRejection.LibraryNotFound());
     }
 
-    var operation =
-        dsl.selectFrom(LIBRARY_OPERATION)
-            .where(LIBRARY_OPERATION.LIBRARY_ID.eq(libraryId))
-            .fetchOptional()
-            .map(JooqLibraryOperationRepository::toLibraryOperation);
+    var operation = libraryOperationOf(libraryId);
     if (operation.isEmpty() || operation.get().kind() != stop.kind()) {
       return new StopOutcome.Rejected(
           new LibraryOperationStopRejection.NotInProgress(
@@ -158,6 +154,19 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
   public Optional<LibraryOperation> findLibraryOperation(UUID libraryOperationId) {
     return dsl.selectFrom(LIBRARY_OPERATION)
         .where(LIBRARY_OPERATION.ID.eq(libraryOperationId))
+        .fetchOptional()
+        .map(JooqLibraryOperationRepository::toLibraryOperation);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<LibraryOperation> findCurrentLibraryOperation(UUID libraryId) {
+    return libraryOperationOf(libraryId);
+  }
+
+  private Optional<LibraryOperation> libraryOperationOf(UUID libraryId) {
+    return dsl.selectFrom(LIBRARY_OPERATION)
+        .where(LIBRARY_OPERATION.LIBRARY_ID.eq(libraryId))
         .fetchOptional()
         .map(JooqLibraryOperationRepository::toLibraryOperation);
   }

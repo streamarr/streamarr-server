@@ -21,6 +21,7 @@ import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.ScanEndedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.library.LibraryOperationService;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.PostgresLockProbe;
 import com.streamarr.server.support.TestFixtureWork;
@@ -164,6 +165,8 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
 
   @Autowired private LibraryOperationScheduler libraryOperationScheduler;
 
+  @Autowired private LibraryOperationService libraryOperationService;
+
   @TempDir Path libraryDirectory;
 
   private AuthTestSupport.TestIdentity identity;
@@ -241,7 +244,7 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName("Should return the library's administration when a ServerAdmin reads the library")
-  void shouldReturnLibrarysAdministrationWhenServerAdminReadsLibrary() throws Exception {
+  void shouldReturnTheLibrarysAdministrationWhenAServerAdminReadsTheLibrary() throws Exception {
     identity = authTestSupport.createAdminIdentity();
     var library = saveLibraryNamed("Administered", libraryDirectory);
 
@@ -253,10 +256,85 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
           .andExpect(jsonPath("$.data.library.name").value("Administered"))
           .andExpect(
               jsonPath("$.data.library.administration.filepathUri").value(library.getFilepathUri()))
-          .andExpect(jsonPath("$.data.library.administration.status").value("HEALTHY"));
+          .andExpect(jsonPath("$.data.library.administration.status").value("HEALTHY"))
+          .andExpect(jsonPath("$.data.library.administration.currentOperation").value(nullValue()));
     } finally {
       libraryRepository.deleteById(library.getId());
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should show the scan as the current operation until it ends when a ServerAdmin starts and"
+          + " stops it")
+  void shouldShowTheScanAsTheCurrentOperationUntilItEndsWhenAServerAdminStartsAndStopsIt()
+      throws Exception {
+    identity = authTestSupport.createAdminIdentity();
+    var adminToken = authTestSupport.profileBearer(identity);
+    var library = saveLibraryNamed("Current", libraryDirectory);
+    var administration = "$.data.library.administration";
+    var scanEnded = scanEndedListener.scanEnded(library.getId());
+
+    try {
+      // The stopped scheduler keeps the scan open until the test starts the scheduler.
+      libraryOperationScheduler.stop();
+      postGraphQl(startLibraryScanMutation(library.getId()), adminToken);
+      var running = libraryAdministration(library.getId(), adminToken);
+      postGraphQl(stopLibraryMutation("stopLibraryScan", library.getId()), adminToken);
+      var stopping = libraryAdministration(library.getId(), adminToken);
+      libraryOperationScheduler.start();
+      scanEnded.get(BOUND_SECONDS, TimeUnit.SECONDS);
+      var idle = libraryAdministration(library.getId(), adminToken);
+
+      assertThat(JsonPath.<Map<String, Object>>read(running, administration + ".currentOperation"))
+          .containsEntry("kind", "SCAN")
+          .containsEntry("requestedBy", identity.account().getId().toString());
+      assertThat(JsonPath.<String>read(stopping, administration + ".status")).isEqualTo("STOPPING");
+      assertThat(JsonPath.<Map<String, Object>>read(stopping, administration + ".currentOperation"))
+          .isEqualTo(JsonPath.read(running, administration + ".currentOperation"));
+      assertThat(JsonPath.<Object>read(idle, administration + ".currentOperation")).isNull();
+    } finally {
+      libraryOperationScheduler.start();
+      postGraphQl(removeLibraryMutation(library.getId()), adminToken).andExpect(status().isOk());
+    }
+  }
+
+  @Test
+  @DisplayName("Should name the System actor as the requester when no user requested the scan")
+  void shouldNameTheSystemActorAsTheRequesterWhenNoUserRequestedTheScan() throws Exception {
+    identity = authTestSupport.createAdminIdentity();
+    var adminToken = authTestSupport.profileBearer(identity);
+    var library = saveLibraryNamed("Rescanned", libraryDirectory);
+    var administration = "$.data.library.administration";
+    var scanEnded = scanEndedListener.scanEnded(library.getId());
+
+    try {
+      // The stopped scheduler keeps the scan open until the test starts the scheduler.
+      libraryOperationScheduler.stop();
+      libraryOperationService.startLibraryScanAsSystemActor(library.getId());
+      var running = libraryAdministration(library.getId(), adminToken);
+      libraryOperationScheduler.start();
+      scanEnded.get(BOUND_SECONDS, TimeUnit.SECONDS);
+
+      assertThat(JsonPath.<String>read(running, administration + ".currentOperation.requestedBy"))
+          .isEqualTo(SystemActor.ID.toString());
+    } finally {
+      libraryOperationScheduler.start();
+      postGraphQl(removeLibraryMutation(library.getId()), adminToken).andExpect(status().isOk());
+    }
+  }
+
+  private String libraryAdministration(UUID libraryId, String token) throws Exception {
+    var query =
+        ("query { library(id: \\\"%s\\\") { administration { status currentOperation { id kind"
+                + " requestedBy startedOn } } } }")
+            .formatted(libraryId);
+    return postGraphQl(query, token)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist())
+        .andReturn()
+        .getResponse()
+        .getContentAsString();
   }
 
   @Test
@@ -726,8 +804,8 @@ class LibraryAdministrationIT extends AbstractIntegrationTest {
 
   private static String libraryAdministrationQuery(UUID libraryId) {
     return ("query { library(id: \\\"%s\\\") { name administration { filepathUri status"
-            + " scanStartedOn scanCompletedOn createdBy createdOn lastModifiedBy lastModifiedOn } }"
-            + " }")
+            + " scanStartedOn scanCompletedOn createdBy createdOn lastModifiedBy lastModifiedOn"
+            + " currentOperation { id } } } }")
         .formatted(libraryId);
   }
 

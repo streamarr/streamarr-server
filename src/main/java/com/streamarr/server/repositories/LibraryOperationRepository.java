@@ -44,6 +44,9 @@ public interface LibraryOperationRepository {
 
   Optional<LibraryOperation> findLibraryOperation(UUID libraryOperationId);
 
+  /** The library's operation, also while a stop is stored with it; empty while it is idle. */
+  Optional<LibraryOperation> findCurrentLibraryOperation(UUID libraryId);
+
   /**
    * Reads whether a ServerAdmin's stop is stored with the operation, as every execution of the
    * operation does before it admits a task.

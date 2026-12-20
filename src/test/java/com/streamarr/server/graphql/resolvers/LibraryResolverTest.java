@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.when;
 
+import com.jayway.jsonpath.JsonPath;
 import com.netflix.graphql.dgs.DgsQueryExecutor;
 import com.netflix.graphql.dgs.test.EnableDgsTest;
 import com.streamarr.server.domain.AlphabetLetter;
@@ -14,33 +15,44 @@ import com.streamarr.server.domain.ExternalAgentStrategy;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryBackend;
 import com.streamarr.server.domain.LibraryMetadata;
+import com.streamarr.server.domain.LibraryOperation;
+import com.streamarr.server.domain.LibraryOperationConclusion;
+import com.streamarr.server.domain.LibraryOperationEnd;
 import com.streamarr.server.domain.LibraryOperationKind;
 import com.streamarr.server.domain.LibraryOperationRejection;
 import com.streamarr.server.domain.LibraryOperationStopRejection;
 import com.streamarr.server.domain.LibraryStatus;
+import com.streamarr.server.domain.NewLibraryOperation;
 import com.streamarr.server.domain.SkippedFile;
 import com.streamarr.server.domain.SkippedFileReason;
 import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.pagination.ListOrder;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.domain.pagination.SortValue;
+import com.streamarr.server.domain.pagination.SortValueKind;
 import com.streamarr.server.domain.streaming.WatchStatus;
 import com.streamarr.server.exceptions.LibraryOperationNotStartedException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.exceptions.UnsupportedMediaTypeException;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.fakes.FakeLibraryMetadataRepository;
+import com.streamarr.server.fakes.FakeLibraryOperationRepository;
+import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.FakeSkippedFileRepository;
+import com.streamarr.server.fakes.InMemoryPagedList;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dataloaders.LibraryItemCountDataLoader;
+import com.streamarr.server.repositories.LibraryOperationRepository;
+import com.streamarr.server.repositories.LibraryOperationRepository.StoreOutcome;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.SkippedFileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
@@ -63,19 +75,23 @@ import com.streamarr.server.services.library.LibrarySkippedFilesList;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
+import com.streamarr.server.services.pagination.Pager;
 import com.streamarr.server.services.pagination.PaginationService;
 import com.streamarr.server.support.security.WithAccountContext;
 import com.streamarr.server.support.security.WithProfileContext;
+import graphql.ExecutionResult;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -85,6 +101,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -127,7 +144,18 @@ class LibraryResolverTest {
   private static final FakeSkippedFileRepository FAKE_SKIPPED_FILES =
       new FakeSkippedFileRepository();
 
+  private static final FakeLibraryRepository FAKE_OPERATION_LIBRARIES = new FakeLibraryRepository();
+
+  private static final FakeLibraryOperationRepository FAKE_LIBRARY_OPERATIONS =
+      new FakeLibraryOperationRepository(FAKE_OPERATION_LIBRARIES);
+
   @TestBean private LibraryCountsService libraryCountsService;
+
+  @TestBean private LibraryOperationRepository libraryOperationRepository;
+
+  static LibraryOperationRepository libraryOperationRepository() {
+    return FAKE_LIBRARY_OPERATIONS;
+  }
 
   @TestBean private SkippedFileRepository skippedFileRepository;
 
@@ -171,6 +199,8 @@ class LibraryResolverTest {
   void resetLibraryServices() {
     FAKE_LIBRARY_MANAGEMENT_SERVICE.reset();
     FAKE_LIBRARY_OPERATION_SERVICE.reset();
+    FAKE_OPERATION_LIBRARIES.deleteAll();
+    FAKE_LIBRARY_OPERATIONS.reset();
   }
 
   @Nested
@@ -318,6 +348,81 @@ class LibraryResolverTest {
               Map.of("id", libraryId.toString()));
 
       assertThat(reasons).containsExactly(reason.name());
+    }
+
+    @Test
+    @DisplayName(
+        "Should return the open operation with its requester and start when a ServerAdmin selects"
+            + " it")
+    void shouldReturnTheOpenOperationWithItsRequesterAndStartWhenAServerAdminSelectsIt() {
+      var libraryId = savedLibraryOfOperations();
+      var requester = UUID.randomUUID();
+      FAKE_LIBRARY_OPERATIONS.requestAs(requester);
+      var scan = storedScan(libraryId);
+
+      Map<String, Object> current =
+          dgsQueryExecutor.executeAndExtractJsonPath(
+              """
+              query($id: ID!) {
+                library(id: $id) {
+                  administration { currentOperation { id kind requestedBy startedOn } }
+                }
+              }
+              """,
+              "data.library.administration.currentOperation",
+              Map.of("id", libraryId.toString()));
+
+      assertThat(current)
+          .containsEntry("id", scan.id().toString())
+          .containsEntry("kind", "SCAN")
+          .containsEntry("requestedBy", requester.toString())
+          .containsEntry("startedOn", scan.createdOn().toString());
+    }
+
+    @Test
+    @DisplayName("Should return a null current operation when the library is idle")
+    void shouldReturnANullCurrentOperationWhenTheLibraryIsIdle() {
+      var libraryId = savedLibraryOfOperations();
+      endedScan(libraryId);
+
+      var result =
+          dgsQueryExecutor.execute(
+              "query($id: ID!) { library(id: $id) { administration { currentOperation { id } } } }",
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors()).isEmpty();
+      assertThat(
+              JsonPath.<Object>read(
+                  result.toSpecification(), "$.data.library.administration.currentOperation"))
+          .isNull();
+    }
+
+    private UUID savedLibraryOfOperations() {
+      var libraryId = UUID.randomUUID();
+      when(libraryRepository.findById(libraryId))
+          .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
+      var library = buildMovieLibrary(libraryId);
+      library.setFilepathUri("file:///media/" + libraryId);
+      FAKE_OPERATION_LIBRARIES.save(library);
+      return libraryId;
+    }
+
+    private LibraryOperation storedScan(UUID libraryId) {
+      return switch (FAKE_LIBRARY_OPERATIONS.storeLibraryOperation(
+          NewLibraryOperation.scan(libraryId))) {
+        case StoreOutcome.Stored(var stored, _) -> stored;
+        case StoreOutcome.Rejected(var rejection) ->
+            throw new AssertionError("The scan was not stored: " + rejection);
+      };
+    }
+
+    private void endedScan(UUID libraryId) {
+      FAKE_LIBRARY_OPERATIONS.tryEndLibraryOperation(
+          LibraryOperationEnd.builder()
+              .libraryOperationId(storedScan(libraryId).id())
+              .conclusion(LibraryOperationConclusion.FINISHED)
+              .endedAt(Instant.now())
+              .build());
     }
 
     @Test
@@ -1217,23 +1322,223 @@ class LibraryResolverTest {
       assertThat(result.getErrors().get(0).getMessage()).contains("Unsupported media type");
     }
 
-    @Test
-    @DisplayName("Should return GraphQL error when cursor is malformed")
-    void shouldReturnGraphQLErrorWhenCursorIsMalformed() {
+    @ParameterizedTest(name = "Should return [{1}] when items takes ({0})")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            ''                       | Alien Brazil | false | false
+            first: null              | Alien Brazil | false | false
+            last: null               | Alien Brazil | false | false
+            first: null, last: null  | Alien Brazil | false | false
+            first: 1, last: null     | Alien        | true  | false
+            first: null, last: 1     | Brazil       | false | true
+            first: 0                 | ''           | true  | false
+            last: 0                  | ''           | false | true
+            """)
+    @DisplayName("Should page by the default size only when items names neither size")
+    void shouldPageByTheDefaultSizeOnlyWhenItemsNamesNeitherSize(
+        String sizes, String expected, boolean hasNextPage, boolean hasPreviousPage) {
       var libraryId = UUID.randomUUID();
-      var library = buildMovieLibrary(libraryId);
-
-      when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
+      stubMovieLibraryHolding(libraryId, List.of("Alien", "Brazil"));
+      var arguments = sizes.isEmpty() ? "" : "(" + sizes + ")";
 
       var result =
           dgsQueryExecutor.execute(
-              String.format(
-                  """
-                  { library(id: "%s") { items(first: 10, after: "not-a-valid-cursor") { edges { node { ... on Movie { title } } } } } }
-                  """,
-                  libraryId));
+              """
+              query($id: ID!) {
+                library(id: $id) {
+                  items%s {
+                    edges { node { ... on Movie { title } } }
+                    pageInfo { hasNextPage hasPreviousPage }
+                  }
+                }
+              }
+              """
+                  .formatted(arguments),
+              Map.of("id", libraryId.toString()));
 
-      assertThat(result.getErrors()).isNotEmpty();
+      assertThat(result.getErrors()).isEmpty();
+      var items = "$.data.library.items";
+      var specification = result.toSpecification();
+      assertThat(JsonPath.<List<String>>read(specification, items + ".edges[*].node.title"))
+          .containsExactlyElementsOf(
+              Arrays.stream(expected.split(" ")).filter(title -> !title.isEmpty()).toList());
+      assertThat(JsonPath.<Boolean>read(specification, items + ".pageInfo.hasNextPage"))
+          .isEqualTo(hasNextPage);
+      assertThat(JsonPath.<Boolean>read(specification, items + ".pageInfo.hasPreviousPage"))
+          .isEqualTo(hasPreviousPage);
+    }
+
+    @Test
+    @DisplayName(
+        "Should return the first 100 of 101 titles and a next page when items names no size")
+    void shouldReturnTheFirst100Of101TitlesAndANextPageWhenItemsNamesNoSize() {
+      var libraryId = UUID.randomUUID();
+      var titles = IntStream.rangeClosed(1, 101).mapToObj("Title %03d"::formatted).toList();
+      stubMovieLibraryHolding(libraryId, titles);
+
+      var result =
+          dgsQueryExecutor.execute(
+              """
+              query($id: ID!) {
+                library(id: $id) {
+                  items {
+                    edges { node { ... on Movie { title } } }
+                    pageInfo { hasNextPage }
+                  }
+                }
+              }
+              """,
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors()).isEmpty();
+      var items = "$.data.library.items";
+      var specification = result.toSpecification();
+      assertThat(JsonPath.<List<String>>read(specification, items + ".edges[*].node.title"))
+          .containsExactlyElementsOf(titles.subList(0, 100));
+      assertThat(JsonPath.<Boolean>read(specification, items + ".pageInfo.hasNextPage")).isTrue();
+    }
+
+    @ParameterizedTest(name = "Should report INVALID_INPUT when items takes ({0})")
+    @CsvSource(
+        delimiter = '|',
+        value = {"last: -1", "first: null, last: -1"})
+    @DisplayName("Should report INVALID_INPUT when items takes a negative last without a first")
+    void shouldReportInvalidInputWhenItemsTakesANegativeLastWithoutAFirst(String sizes) {
+      var libraryId = UUID.randomUUID();
+      when(libraryRepository.findById(libraryId))
+          .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
+
+      var result =
+          dgsQueryExecutor.execute(
+              """
+              query($id: ID!) {
+                library(id: $id) { items(%s) { edges { node { ... on Movie { title } } } } }
+              }
+              """
+                  .formatted(sizes),
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors())
+          .singleElement()
+          .satisfies(
+              error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_INPUT"));
+    }
+
+    @ParameterizedTest(name = "Should report INVALID_INPUT when items takes {0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            {"after": "Alien", "last": 1}
+            {"after": "Alien", "first": null, "last": 1}
+            {"after": "Alien", "first": 1, "last": 0}
+            {"before": "Brazil", "first": 1}
+            {"before": "Brazil", "first": 1, "last": null}
+            {"before": "Brazil", "first": 0, "last": 1}
+            {"first": 1, "last": 1}
+            {"after": "Alien", "before": "Brazil"}
+            {"after": "", "last": 1}
+            {"before": " ", "first": 1}
+            {"after": "", "before": "Brazil"}
+            {"after": "", "first": 1, "last": 1}
+            """)
+    @DisplayName("Should report INVALID_INPUT when items mixes first or after with last or before")
+    void shouldReportInvalidInputWhenItemsMixesFirstOrAfterWithLastOrBefore(String variables) {
+      var libraryId = UUID.randomUUID();
+      stubMovieLibraryHolding(libraryId, List.of("Alien", "Brazil"));
+
+      var result = itemsAsTheClientsRequestThem(libraryId, variables);
+
+      assertThat(result.getErrors())
+          .singleElement()
+          .satisfies(
+              error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_INPUT"));
+    }
+
+    @ParameterizedTest(name = "Should report INVALID_CURSOR when items takes {0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            {"first": 1, "after": ""}
+            {"first": 1, "after": "not-a-cursor"}
+            {"last": 1, "before": " "}
+            {"last": 1, "before": "not-a-cursor"}
+            """)
+    @DisplayName(
+        "Should report INVALID_CURSOR when items takes a blank or malformed cursor with its own size")
+    void shouldReportInvalidCursorWhenItemsTakesABlankOrMalformedCursorWithItsOwnSize(
+        String variables) {
+      var libraryId = UUID.randomUUID();
+      stubMovieLibraryHolding(libraryId, List.of("Alien", "Brazil"));
+
+      var result = itemsAsTheClientsRequestThem(libraryId, variables);
+
+      assertThat(result.getErrors())
+          .singleElement()
+          .satisfies(
+              error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_CURSOR"));
+    }
+
+    @ParameterizedTest(name = "Should return [{1}] when items takes {0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            {"first": 1, "after": "Alien"}                  | Arrival
+            {"first": 1, "after": "Alien", "last": null}    | Arrival
+            {"after": "Alien"}                              | Arrival Brazil
+            {"last": 1, "before": "Brazil"}                 | Arrival
+            {"first": null, "last": 1, "before": "Brazil"}  | Arrival
+            {"before": "Brazil"}                            | Alien Arrival
+            """)
+    @DisplayName(
+        "Should page from the cursor when items takes first with after or last with before")
+    void shouldPageFromTheCursorWhenItemsTakesFirstWithAfterOrLastWithBefore(
+        String variables, String titles) {
+      var libraryId = UUID.randomUUID();
+      stubMovieLibraryHolding(libraryId, List.of("Alien", "Arrival", "Brazil"));
+
+      var result = itemsAsTheClientsRequestThem(libraryId, variables);
+
+      assertThat(result.getErrors()).isEmpty();
+      assertThat(
+              JsonPath.<List<String>>read(
+                  result.toSpecification(), "$.data.library.items.edges[*].node.title"))
+          .containsExactly(titles.split(" "));
+    }
+
+    @ParameterizedTest(name = "Should reject an items cursor when {0} is \"{1}\"")
+    @CsvSource({
+      "after, not-a-cursor",
+      "before, not-a-cursor",
+      "after, ''",
+      "before, ''",
+      "after, '  '",
+      "before, '  '"
+    })
+    @DisplayName("Should reject an items cursor when it is malformed or blank")
+    void shouldRejectAnItemsCursorWhenItIsMalformedOrBlank(String argument, String cursor) {
+      var libraryId = UUID.randomUUID();
+      when(libraryRepository.findById(libraryId))
+          .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
+
+      var result =
+          dgsQueryExecutor.execute(
+              """
+              query($id: ID!, $cursor: String) {
+                library(id: $id) { items(%s: $cursor) { edges { node { ... on Movie { title } } } } }
+              }
+              """
+                  .formatted(argument),
+              Map.of("id", libraryId.toString(), "cursor", cursor));
+
+      assertThat(result.getErrors())
+          .singleElement()
+          .satisfies(
+              error -> assertThat(error.getExtensions()).containsEntry("code", "INVALID_CURSOR"));
     }
 
     @Test
@@ -1437,6 +1742,59 @@ class LibraryResolverTest {
       assertThatThrownBy(() -> resolver.resolveMedia(unsupportedMedia))
           .isInstanceOf(UnsupportedMediaTypeException.class)
           .hasMessage("Unsupported media type: Object");
+    }
+
+    private void stubMovieLibraryHolding(UUID libraryId, List<String> titles) {
+      var movies =
+          new InMemoryPagedList<Movie, UUID>(
+              ListOrder.builder()
+                  .valueKind(SortValueKind.TEXT)
+                  .direction(SortDirection.ASC)
+                  .build(),
+              titles.stream()
+                  .map(title -> {
+                    var movie = Movie.builder().title(title).titleSort(title).build();
+                    movie.setId(UUID.randomUUID());
+                    return titleRow(movie);
+                  })
+                  .toList());
+      when(libraryRepository.findById(libraryId))
+          .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
+      when(movieService.getMoviesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
+          .thenAnswer(invocation -> Pager.page(movies, libraryId, invocation.getArgument(1)));
+    }
+
+    // The web and Apple clients send all four arguments as variables and leave out the unused.
+    // A movie title in after or before stands for that movie's cursor.
+    private ExecutionResult itemsAsTheClientsRequestThem(UUID libraryId, String variablesJson) {
+      var listed =
+          dgsQueryExecutor
+              .execute(
+                  "query($id: ID!) { library(id: $id) { items { edges { cursor node { ... on Movie"
+                      + " { title } } } } } }",
+                  Map.of("id", libraryId.toString()))
+              .toSpecification();
+      List<String> titles = JsonPath.read(listed, "$.data.library.items.edges[*].node.title");
+      List<String> cursors = JsonPath.read(listed, "$.data.library.items.edges[*].cursor");
+      var variables =
+          new HashMap<String, Object>(JsonPath.<Map<String, Object>>read(variablesJson, "$"));
+      variables.put("id", libraryId.toString());
+      variables.replaceAll((name, value) ->
+          List.of("after", "before").contains(name) && titles.contains(value)
+              ? cursors.get(titles.indexOf(value))
+              : value);
+
+      return dgsQueryExecutor.execute(
+          """
+          query($id: ID!, $first: Int, $after: String, $last: Int, $before: String) {
+            library(id: $id) {
+              items(first: $first, after: $after, last: $last, before: $before) {
+                edges { node { ... on Movie { title } } }
+              }
+            }
+          }
+          """,
+          variables);
     }
   }
 
