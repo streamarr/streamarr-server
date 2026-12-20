@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import lombok.Builder;
 import lombok.NonNull;
@@ -51,8 +52,16 @@ public class PlaybackSessionDtos {
   /** The playback session that this server instance holds, as the caller reads it. */
   public PlaybackSessionDto of(
       @NonNull PlaybackSessionSnapshot snapshot, @NonNull AuthenticatedIdentity caller) {
+    return of(snapshot, caller, UnaryOperator.identity());
+  }
+
+  /** As the caller reads it, with its replacement subtitle tracks read through {@code tracks}. */
+  PlaybackSessionDto of(
+      PlaybackSessionSnapshot snapshot,
+      AuthenticatedIdentity caller,
+      UnaryOperator<Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>>> tracks) {
     var details = PlaybackSessionDetails.of(snapshot, signedDecisionsService::signedDecisionsOf);
-    return of(details, caller, replacementTrackReaderOf(snapshot));
+    return of(details, caller, tracks.apply(replacementTrackReaderOf(snapshot)));
   }
 
   /** The playback session as the caller reads it, with no domain object behind it. */

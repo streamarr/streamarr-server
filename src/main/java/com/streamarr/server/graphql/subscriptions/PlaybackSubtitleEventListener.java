@@ -1,24 +1,22 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Passes each notice of a finished subtitle extraction to the operations of its playback session
- * without reading: each subscriber reads the playback session on a delivery thread.
+ * Hands each notice of a finished subtitle extraction to its owner's operations, and with NATS
+ * publishes it. When reading it to publish fails, the announcer reads it again at the next change.
  */
 @Component
 @RequiredArgsConstructor
 public class PlaybackSubtitleEventListener {
 
-  private final KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
-      playbackSubtitleExtractionFinishedBroadcaster;
+  private final FinishedSubtitleExtractions finishedSubtitleExtractions;
 
   @EventListener
   public void onPlaybackSubtitleExtractionFinished(PlaybackSubtitleExtractionFinishedEvent event) {
-    playbackSubtitleExtractionFinishedBroadcaster.broadcast(event.playbackSessionId(), event);
+    finishedSubtitleExtractions.finishedHere(event);
   }
 }

@@ -17,7 +17,9 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.graphql.Ids;
+import com.streamarr.server.graphql.dto.PlaybackFormatAttemptDto;
 import com.streamarr.server.graphql.dto.PlaybackSessionDto;
+import com.streamarr.server.graphql.dto.StreamSessionDto;
 import com.streamarr.server.graphql.dto.StreamingOptionsInput;
 import com.streamarr.server.graphql.mutation.InputPath;
 import com.streamarr.server.graphql.mutation.MutationError;
@@ -42,7 +44,7 @@ import com.streamarr.server.graphql.mutation.watchprogress.MarkUnwatchedPayload;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedError;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedInput;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedPayload;
-import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
+import com.streamarr.server.graphql.subscriptions.FinishedSubtitleExtractions;
 import com.streamarr.server.graphql.subscriptions.PlaybackSessionChanges;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -51,7 +53,6 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.AudioTrackSwitchRejection;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
-import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.PlaybackSessionChange;
 import com.streamarr.server.services.streaming.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
@@ -59,12 +60,12 @@ import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.ReportPlaybackFormatFailureCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
+import com.streamarr.server.services.streaming.StreamSessionDetails;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitchRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
 import com.streamarr.server.services.streaming.SwitchPlaybackSubtitleTrackCommand;
 import com.streamarr.server.services.streaming.SwitchedTrack;
-import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
@@ -72,10 +73,14 @@ import com.streamarr.server.services.watchprogress.WatchStatusService;
 import graphql.execution.DataFetcherResult;
 import graphql.schema.DataFetchingEnvironment;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import lombok.RequiredArgsConstructor;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
@@ -91,6 +96,8 @@ public class StreamingResolver {
   private static final String INVALID_ITEM_ID = "Enter a valid item ID.";
   private static final String ITEM_NOT_FOUND = "This item no longer exists.";
   private static final double NANOSECONDS_PER_SECOND = 1_000_000_000d;
+  private static final String REPLACEMENT_SUBTITLE_TRACKS =
+      "currentFormatAttempt/streamSession/replacementSubtitleTracks";
 
   private final PlaybackSessionService playbackSessions;
   private final AuthorizationService authorizationService;
@@ -98,8 +105,7 @@ public class StreamingResolver {
   private final SessionProgressService sessionProgressService;
   private final WatchStatusService watchStatusService;
 
-  private final KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
-      finishedSubtitleExtractions;
+  private final FinishedSubtitleExtractions finishedSubtitleExtractions;
   private final PlaybackSessionChanges playbackChanges;
 
   private final SubscriptionPayloads payloads;
@@ -465,20 +471,32 @@ public class StreamingResolver {
                         published.details(), caller, published::replacementSubtitleTracks)));
   }
 
-  // Each delivery reads the playback session as its caller again (ADR 0042), and only a refusal
-  // of the caller ends the operation.
+  // Each delivery reads the playback session as its caller again (ADR 0042).
   @DgsSubscription
   public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSubtitleExtractionFinished(
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var request = subscriptionRequest(playbackSessionId);
-    return noticesFor(request)
-        .handle((finished, delivery) ->
-            playbackSessions
-                .access(request)
-                .filter(snapshot -> plays(snapshot, finished.streamSessionId()))
-                .map(snapshot ->
-                    payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())))
-                .ifPresent(delivery::next));
+    var deliveries = new FinishedExtractionDeliveries(request, field);
+    if (!finishedSubtitleExtractions.crossesServerInstances()) {
+      return noticesHeldHere(request)
+          .handle((notice, delivery) -> deliveries.each(notice).ifPresent(delivery::next));
+    }
+
+    return finishedSubtitleExtractions
+        .owned(request.playbackSessionId(), request.identity().playbackAuthority())
+        .handle((notice, delivery) -> deliveries.once(notice).ifPresent(delivery::next));
+  }
+
+  // Only the playback session's own caller registers for its notices. Any other operation is
+  // open and registered under no key, so no notice can end it and tell its caller that the
+  // playback session exists.
+  private Flux<FinishedSubtitleExtractions.Notice> noticesHeldHere(PlaybackSessionRequest request) {
+    if (playbackSessions.access(request).isEmpty()) {
+      return finishedSubtitleExtractions.unowned();
+    }
+
+    return finishedSubtitleExtractions.owned(
+        request.playbackSessionId(), request.identity().playbackAuthority());
   }
 
   private PlaybackSessionRequest subscriptionRequest(String playbackSessionId) {
@@ -490,20 +508,102 @@ public class StreamingResolver {
         .build();
   }
 
-  // Only the playback session's own caller registers for its notices. Any other operation is
-  // open and registered under no key, so no notice can end it and tell its caller that the
-  // playback session exists.
-  private Flux<PlaybackSubtitleExtractionFinishedEvent> noticesFor(PlaybackSessionRequest request) {
-    if (playbackSessions.access(request).isEmpty()) {
-      return finishedSubtitleExtractions.registerWithoutKey();
+  // One operation's deliveries of finished extractions, each read as its caller.
+  @RequiredArgsConstructor
+  private final class FinishedExtractionDeliveries {
+
+    private final PlaybackSessionRequest request;
+    private final DataFetchingEnvironment field;
+    private final Set<UUID> delivered = new HashSet<>();
+
+    private Optional<DataFetcherResult<PlaybackSessionDto>> each(
+        FinishedSubtitleExtractions.Notice notice) {
+      return read(notice, UnaryOperator.identity());
     }
 
-    return finishedSubtitleExtractions.register(request.playbackSessionId());
+    // A stream session can be told again: by another server instance after a move (ADR 0119), or
+    // here once its publication failed. It counts once a delivery reads without errors.
+    private Optional<DataFetcherResult<PlaybackSessionDto>> once(
+        FinishedSubtitleExtractions.Notice notice) {
+      var told = notice.streamSessionId();
+      if (delivered.contains(told)) {
+        return Optional.empty();
+      }
+
+      var tracks = new TracksOfOneDelivery();
+      var read = read(notice, tracks::replacing);
+      read.filter(result -> !result.hasErrors() && tracksReadWhenSelected(result.getData(), tracks))
+          .ifPresent(_ -> delivered.add(told));
+      return read;
+    }
+
+    private Optional<DataFetcherResult<PlaybackSessionDto>> read(
+        FinishedSubtitleExtractions.Notice notice,
+        UnaryOperator<Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>>> tracks) {
+      var caller = request.identity();
+      return switch (notice) {
+        case FinishedSubtitleExtractions.Notice.FinishedHere finished ->
+            playbackSessions
+                .access(request)
+                .filter(finished::playedBy)
+                .map(snapshot ->
+                    payloads.read(field, () -> playbackSessionDtos.of(snapshot, caller, tracks)));
+        case FinishedSubtitleExtractions.Notice.Published(var change) ->
+            publishedPlayback(request, change, field);
+      };
+    }
+
+    // A failed read leaves the stream session to the next notice, so the delivery counts only once
+    // the tracks that the query selects for its stream session's type have been read.
+    private boolean tracksReadWhenSelected(
+        PlaybackSessionDto playback, TracksOfOneDelivery tracks) {
+      if (playback.currentFormatAttempt()
+              instanceof PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt(var streamSession)
+          && selectsTheTracksOf(streamSession)) {
+        return tracks.readNow();
+      }
+
+      return true;
+    }
+
+    // DGS names an object's GraphQL type after its class.
+    private boolean selectsTheTracksOf(StreamSessionDto streamSession) {
+      var type = streamSession.getClass().getSimpleName();
+      return field.getSelectionSet().getFields(REPLACEMENT_SUBTITLE_TRACKS).stream()
+          .anyMatch(selected -> selected.getObjectTypeNames().contains(type));
+    }
   }
 
-  private static boolean plays(PlaybackSessionSnapshot snapshot, UUID streamSessionId) {
-    return snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session)
-        && session.getSessionId().equals(streamSessionId);
+  // The tracks of one delivery. Once read, the field replays that read, failure included.
+  private static final class TracksOfOneDelivery
+      implements Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> {
+
+    private Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> tracks = List::of;
+
+    private Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> replacing(
+        Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> reader) {
+      tracks = reader;
+      return this;
+    }
+
+    private boolean readNow() {
+      try {
+        var read = tracks.get();
+        tracks = () -> read;
+        return true;
+      } catch (RuntimeException failure) {
+        tracks =
+            () -> {
+              throw failure;
+            };
+        return false;
+      }
+    }
+
+    @Override
+    public List<StreamSessionDetails.ReplacementSubtitleTrack> get() {
+      return tracks.get();
+    }
   }
 
   private PlaybackSessionRequest playbackRequest(UUID id) {

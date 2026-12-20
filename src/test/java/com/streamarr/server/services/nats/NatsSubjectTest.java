@@ -1,6 +1,7 @@
 package com.streamarr.server.services.nats;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.playback.v1.PlaybackSessionProto.PlaybackSessionChanged;
 import java.lang.reflect.Field;
@@ -38,6 +39,27 @@ class NatsSubjectTest {
 
     assertThat(subject.name()).isEqualTo("streamarr.playback." + playbackSessionId);
     assertThat(subject.parser()).isSameAs(PlaybackSessionChanged.parser());
+  }
+
+  @Test
+  @DisplayName(
+      "Should name a playback session's finished extractions subject after its id when the subject"
+          + " carries them")
+  void shouldNameAPlaybackSessionsFinishedExtractionsSubjectAfterItsIdWhenItCarriesThem() {
+    var playbackSessionId = UUID.randomUUID();
+
+    var subject = NatsSubject.playbackSubtitles(playbackSessionId);
+
+    assertThat(subject.name()).isEqualTo("streamarr.playback." + playbackSessionId + ".subtitles");
+    assertThat(subject.parser()).isSameAs(PlaybackSessionChanged.parser());
+  }
+
+  @Test
+  @DisplayName("Should refuse a playback session's subject when the playback session id is missing")
+  void shouldRefuseAPlaybackSessionsSubjectWhenThePlaybackSessionIdIsMissing() {
+    assertThatThrownBy(() -> NatsSubject.playback(null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> NatsSubject.playbackSubtitles(null))
+        .isInstanceOf(NullPointerException.class);
   }
 
   private static Object subject(Field field) {

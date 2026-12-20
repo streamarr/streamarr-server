@@ -2,7 +2,6 @@ package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.properties.SubscriptionProperties;
-import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
 import org.springframework.context.annotation.Bean;
@@ -54,13 +53,16 @@ class GraphQlSubscriptionConfiguration {
         .build();
   }
 
+  // Keyed by playback session and owner, so each notice reaches only its owner's operations.
   @Bean
-  KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
+  KeyedSubscriptionBroadcaster<
+          FinishedSubtitleExtractions.Audience, FinishedSubtitleExtractions.Notice>
       playbackSubtitleExtractionFinishedBroadcaster(
           MeterRegistry meterRegistry,
           Scheduler graphQlSubscriptionDeliveryScheduler,
           SubscriptionProperties properties) {
-    return KeyedSubscriptionBroadcaster.<UUID, PlaybackSubtitleExtractionFinishedEvent>builder()
+    return KeyedSubscriptionBroadcaster
+        .<FinishedSubtitleExtractions.Audience, FinishedSubtitleExtractions.Notice>builder()
         .field("playbackSubtitleExtractionFinished")
         .meterRegistry(meterRegistry)
         .deliveryScheduler(graphQlSubscriptionDeliveryScheduler)

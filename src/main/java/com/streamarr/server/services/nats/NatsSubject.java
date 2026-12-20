@@ -55,6 +55,16 @@ public final class NatsSubject<T extends Message> {
         "streamarr.playback." + playbackSessionId, PlaybackSessionChanged.parser());
   }
 
+  /**
+   * The subject on which the server instance that holds a playback session publishes it when its
+   * current stream session gains the text tracks of a finished subtitle extraction.
+   */
+  public static NatsSubject<PlaybackSessionChanged> playbackSubtitles(
+      @NonNull UUID playbackSessionId) {
+    return new NatsSubject<>(
+        "streamarr.playback." + playbackSessionId + ".subtitles", PlaybackSessionChanged.parser());
+  }
+
   String name() {
     return name;
   }

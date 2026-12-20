@@ -6,9 +6,12 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServi
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -40,5 +43,20 @@ class PlaybackSessionEventBridgeTest {
                     "playbackSessionChanged")
                 .count())
         .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse to listen for a playback session's finished extractions when the receiver is"
+          + " missing")
+  void shouldRefuseToListenForAPlaybackSessionsFinishedExtractionsWhenTheReceiverIsMissing() {
+    var bridge =
+        unconnectedBridgeBuilder(
+                playbackServiceBuilder(streams).build(), new FakeMediaFileRepository())
+            .build();
+    var playbackSessionId = UUID.randomUUID();
+
+    assertThatThrownBy(() -> bridge.listenForFinishedSubtitleExtractions(playbackSessionId, null))
+        .isInstanceOf(NullPointerException.class);
   }
 }
