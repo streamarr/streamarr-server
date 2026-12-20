@@ -376,7 +376,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
   }
 
   // ADR 0119: another server instance rebuilds the same stream session from its signed decisions,
-  // and its announcer has not told it. The holders publish through one connection, in order.
+  // and its announcer has not told it.
   @Test
   @DisplayName(
       "Should deliver a stream session's finished extraction once and the next stream session's"
@@ -407,7 +407,6 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
         .isEqualTo(next.getSessionId().toString());
   }
 
-  // The holders publish through one connection, so NATS hands their messages over in order.
   @Test
   @DisplayName(
       "Should deliver nothing when someone else owns the playback session that another server"
@@ -419,12 +418,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
     var outsider = auth.createIdentity();
     outsiders.add(outsider);
     var outsidersHolder = anotherHolder(holders, noLanguagePreferences());
-    outsidersHolder.play(
-        startPlaybackBuilder()
-            .playbackSessionId(playbackSessionId)
-            .mediaFileId(mediaFileId)
-            .identity(auth.profileIdentityOf(outsider))
-            .build());
+    outsidersHolder.play(startAs(outsider, playbackSessionId).mediaFileId(mediaFileId).build());
     var viewersHolder = anotherHolder(holders, noLanguagePreferences());
     var viewers = viewersHolder.play(startOf(playbackSessionId, mediaFileId));
     var socket = subscribeHereTo(playbackSessionId);
@@ -437,6 +431,39 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
                 .at("/currentFormatAttempt/streamSession/id")
                 .asString())
         .isEqualTo(viewers.getSessionId().toString());
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver the finished extraction that another server instance publishes only to its"
+          + " owner's sign-in when another sign-in of the same Profile follows the same ID")
+  void shouldDeliverAPublishedFinishedExtractionOnlyToItsOwnersSignInWhenAnotherSignInFollows() {
+    var mediaFileId = subtitledFile();
+    var holders = anotherConnection();
+    var playbackSessionId = UUID.randomUUID();
+    var anotherSignIn = auth.signInAgain(viewer);
+    var viewersHolder = anotherHolder(holders, noLanguagePreferences());
+    var viewers = viewersHolder.play(startOf(playbackSessionId, mediaFileId));
+    var anotherSignInsHolder = anotherHolder(holders, noLanguagePreferences());
+    var anotherSignIns =
+        anotherSignInsHolder.play(
+            startAs(anotherSignIn, playbackSessionId).mediaFileId(mediaFileId).build());
+    var viewersSocket = subscribeHereTo(playbackSessionId);
+    var anotherSignInsSocket = subscribeHereAs(anotherSignIn, playbackSessionId);
+
+    viewersHolder.finishExtractionOf(mediaFileId);
+    anotherSignInsHolder.finishExtractionOf(mediaFileId);
+
+    assertThat(
+            playbackIn(viewersSocket.nextMessageFor(FIELD))
+                .at("/currentFormatAttempt/streamSession/id")
+                .asString())
+        .isEqualTo(viewers.getSessionId().toString());
+    assertThat(
+            playbackIn(anotherSignInsSocket.nextMessageFor(FIELD))
+                .at("/currentFormatAttempt/streamSession/id")
+                .asString())
+        .isEqualTo(anotherSignIns.getSessionId().toString());
   }
 
   // ADR 0042: the server authorizes the caller again before each delivery.
@@ -629,11 +656,14 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
   }
 
   private StartPlaybackSessionCommand startOf(UUID playbackSessionId, UUID mediaFileId) {
+    return startAs(viewer, playbackSessionId).mediaFileId(mediaFileId).build();
+  }
+
+  private StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder startAs(
+      AuthTestSupport.TestIdentity caller, UUID playbackSessionId) {
     return startPlaybackBuilder()
         .playbackSessionId(playbackSessionId)
-        .mediaFileId(mediaFileId)
-        .identity(auth.profileIdentityOf(viewer))
-        .build();
+        .identity(auth.profileIdentityOf(caller));
   }
 
   // The stream session as another server instance rebuilds it from its signed decisions.
@@ -652,11 +682,18 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
         .build();
   }
 
-  // This server instance holds no playback session, so the operation follows the holder's.
   private GraphQlTransportWsTestClient subscribeHereTo(UUID playbackSessionId) {
-    var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer));
+    return subscribeHereAs(viewer, playbackSessionId);
+  }
+
+  // This server instance holds no playback session, so the operation follows the holder's. Each
+  // socket of a test holds one operation, registered here and listening at the broker.
+  private GraphQlTransportWsTestClient subscribeHereAs(
+      AuthTestSupport.TestIdentity caller, UUID playbackSessionId) {
+    var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(caller));
     sockets.add(socket);
     socket.subscribe(FIELD, finishedExtractionOf(playbackSessionId));
+    new ActiveSubscriptions(meterRegistry).awaitCount(FIELD, sockets.size());
     var subject = finishedExtractionsSubjectOf(playbackSessionId);
     await()
         .atMost(NatsTraffic.BOUND)
@@ -687,6 +724,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
   }
 
   // NATS lists a connection's subscription once it connects, and drops what it publishes before.
+  // The holders that share a connection reach a subscriber in the order that they publish.
   private NatsMessaging anotherConnection() {
     var nats = new NatsMessaging(new NatsProperties(NatsServerContainer.shared().url()));
     otherInstances.add(nats);

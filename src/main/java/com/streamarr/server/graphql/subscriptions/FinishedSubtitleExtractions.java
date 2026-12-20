@@ -75,7 +75,7 @@ public class FinishedSubtitleExtractions {
     }
   }
 
-  public void published(@NonNull PlaybackSessionChange change) {
+  private void published(PlaybackSessionChange change) {
     broadcaster.broadcast(
         new Audience(change.details().id(), change.owner()), new Notice.Published(change));
   }
