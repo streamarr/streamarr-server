@@ -9,21 +9,23 @@ These instructions target GitNexus **1.6.12** and require Node `^22.18.0 || >=24
 
 Commands below use the generated project-local runner, `node .gitnexus/run.cjs <command>`. Before using it, install `npm install --global gitnexus@1.6.12` and verify `gitnexus --version` reports `1.6.12`. The runner selects a global `gitnexus` first; its automatic package-manager fallbacks can fetch `latest`, so use the pinned alternatives below when the matching global installation is unavailable. Change the documented version deliberately when upgrading these instructions.
 
-> **Runner missing, or no matching global installation?** Replace `node .gitnexus/run.cjs` in any command with `npx gitnexus@1.6.12`, `bunx gitnexus@1.6.12`, or (pnpm 10.2+) `pnpm --allow-build=@ladybugdb/core --allow-build=gitnexus --allow-build=tree-sitter dlx gitnexus@1.6.12`. For first-time setup or deliberate guide regeneration, append `analyze`; for routine refreshes, append `analyze --index-only`. On **npm 11.x**, if `npx` crashes during install (`node.target is null`), use the pinned global install, Bun, or pnpm alternative. See [#1939](https://github.com/abhigyanpatwari/GitNexus/issues/1939).
+> **Runner missing, or no matching global installation?** Replace `node .gitnexus/run.cjs` in any command with `npx gitnexus@1.6.12`, `bunx gitnexus@1.6.12`, or (pnpm 10.2+) `pnpm --allow-build=@ladybugdb/core --allow-build=gitnexus --allow-build=tree-sitter dlx gitnexus@1.6.12`. On **npm 11.x**, if `npx` crashes during install (`node.target is null`), use the pinned global install, Bun, or pnpm alternative. See [#1939](https://github.com/abhigyanpatwari/GitNexus/issues/1939).
 
 ## Commands
 
 ### analyze — Build or refresh the index
 
 ```bash
-node .gitnexus/run.cjs analyze
+node .gitnexus/run.cjs analyze --index-only
 ```
 
-Run from the project root. This parses all source files, builds the knowledge graph, writes it to `.gitnexus/`, and generates CLAUDE.md / AGENTS.md context files.
+Run from the project root for the first index in a new worktree and for every refresh.
+If the runner is missing, use `npx gitnexus@1.6.12 analyze --index-only`.
+Reserve plain `analyze` for deliberate regeneration of tracked instructions and skills.
 
 | Flag           | Effect                                                           |
 | -------------- | ---------------------------------------------------------------- |
-| `--index-only` | Refresh the index without rewriting AGENTS.md / CLAUDE.md or skills |
+| `--index-only` | Build or refresh the index without rewriting AGENTS.md / CLAUDE.md or skills |
 | `--watch`      | Keep a Git repository index current with serialized refreshes    |
 | `--debounce <ms>` | Watch quiet period before refresh (default: 300 ms)            |
 | `--force`      | Force full re-index even if up to date                           |
@@ -33,7 +35,8 @@ Run from the project root. This parses all source files, builds the knowledge gr
 | `--spring-actuator <path>` | Import opt-in Spring Boot Actuator mappings, beans, conditions, configprops, and env snapshots. Forces a full rebuild; unsupported with `--watch`. |
 | `--asyncapi-spec <path>` | Read opt-in AsyncAPI 3.x documents (directory or single file) and mint `Destination` nodes from their operations. 2.x is refused, not mapped. Unsupported with `--watch`. |
 
-**When to run:** Use full `analyze` for first-time setup or deliberate regeneration of agent guides and skills. After code changes or a stale-index warning, use `analyze --index-only` to preserve tracked guidance. In Claude Code, the PostToolUse hook reports staleness after `git commit` and `git merge`; it does not run analysis itself.
+In Claude Code, the PostToolUse hook reports staleness after `git commit` and `git merge`.
+Run the refresh yourself when the index is stale.
 
 For Spring runtime enrichment, pass a JSON bundle, one endpoint JSON file, or a directory containing endpoint files. Route evidence is authoritative only when `runtimeConfirmed === true`; `runtimeSource` records provenance and may also accompany `handler-conflict`. Env/configprops values are never persisted.
 

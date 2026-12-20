@@ -326,7 +326,7 @@ class ArchitectureTest {
           .as("Services must not depend on jOOQ; DSLContext stays in repositories");
 
   // A transactional controller or resolver would run several service calls in one persistence
-  // context, where a JPA read can return a row's stale copy after a jOOQ write (AGENTS.md).
+  // context, where JPA can return a stale copy after a jOOQ write (docs/agents/persistence.md).
   private static final String TRANSACTION_BOUNDARY_REASON =
       "Controllers and resolvers must not be @Transactional — transaction boundaries belong in"
           + " services so each call gets its own persistence context";

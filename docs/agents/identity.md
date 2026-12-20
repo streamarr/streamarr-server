@@ -25,9 +25,9 @@ Never persist its result.
   Cedar/JNE. Keep engine actions, checks and contributors package-private.
 - Read live ServerAdmin authority from PostgreSQL for the actions requiring it.
   Never put ServerAdmin in tokens. Give an override its own mutation, service method,
-  typed intent and Cedar action. Preserve the ordinary path. Use
-  `administrativelyVerbNoun` end to end only for an override, even when other
-  operations also require administrative authority. Organize resolvers by domain.
+  typed intent and Cedar action. Preserve the ordinary path. Name an override
+  `administrativelyVerbNoun` end to end. Administrative authority alone does
+  not warrant the prefix. Organize resolvers by domain.
 - Name requirements and contributors by fact family, e.g. `PROFILE_MANAGEMENT` and
   `ProfileManagementContributor`. Reserve `Facts` for multi-value carriers such as
   `AccountAuthorityFacts`.
@@ -43,8 +43,8 @@ reserves a `credential_attempt` row. Run the verifier outside any transaction, t
 complete the row. All instances share one limit. Never add a per-instance throttle.
 The recorded IP is observational only.
 
-Use Spring/Jackson's `String` or `CharSequence` boundary. Converting one layer to
-mutable buffers leaves immutable copies elsewhere. Revisit
+Use Spring/Jackson's `String` or `CharSequence` boundary. Never convert just one
+layer to `char[]` or `byte[]` for erasure while immutable copies remain. Revisit
 [ADR 0016](https://github.com/streamarr/streamarr-adr/blob/main/adr/0016-authentication-mechanisms-and-session-security.adoc)
 before changing the pipeline. Mutable buffers require boundary, validation and hashing
 APIs that avoid immutable copies and clear every owned buffer.

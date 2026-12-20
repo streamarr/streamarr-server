@@ -6,8 +6,8 @@ import com.puppycrawl.tools.checkstyle.api.TokenTypes;
 import java.util.stream.IntStream;
 
 /**
- * Enforces AGENTS.md's "Flat Control Flow" blank line after a completed control-flow block. Comment
- * lines are not separation.
+ * Enforces the blank line after a control-flow block (docs/agents/java.md). Comment lines are not
+ * separation.
  */
 public final class ControlFlowBlockSeparationCheck extends AbstractCheck {
 

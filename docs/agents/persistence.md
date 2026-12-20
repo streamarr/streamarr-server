@@ -9,10 +9,11 @@
 - For entity reads build with jOOQ and execute via `JooqQueryHelper.nativeQuery(…)`
   so JPA maps the entities. Execute writes directly with jOOQ and map returned records
   manually.
-- **Stale managed entities** — even a native entity query reuses Hibernate's first
-  managed copy after jOOQ or a concurrent transaction updates the row. When a decision
-  precedes a write and reread, fetch just the scalar first (as in
-  `RefreshTokenRepositoryCustom.findSessionIdByDigest`) or use `em.refresh()`.
+- **Stale managed entities** — within one transaction, never rely on a JPA reread
+  to refresh an entity loaded before a jOOQ write or concurrent update. Even a native
+  entity query reuses Hibernate's managed copy. Fetch the deciding scalar with jOOQ
+  first (as in `RefreshTokenRepositoryCustom.findSessionIdByDigest`) or explicitly
+  refresh the managed entity with `em.refresh()`.
   Cover races as in `RefreshRotationConcurrencyIT` and `RefreshRevocationRaceIT`.
 - For [keyset pagination](api.md#pagination-adr-0014), page in SQL through `Keyset`.
 
