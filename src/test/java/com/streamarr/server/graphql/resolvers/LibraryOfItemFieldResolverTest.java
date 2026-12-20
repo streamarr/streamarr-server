@@ -10,6 +10,7 @@ import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.dataloaders.LibraryDataLoader;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.MovieService;
@@ -34,6 +35,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(
     classes = {
       LibraryOfItemFieldResolver.class,
+      StreamarrDataFetcherExceptionHandler.class,
       LibraryDataLoader.class,
       MovieResolver.class,
       SecurityContextAuthorizationService.class,
@@ -76,8 +78,11 @@ class LibraryOfItemFieldResolverTest {
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
-          assertThat(error.getPath()).first().isEqualTo("orphan");
-          assertThat(error.getMessage()).contains("Library not found: " + missing.getId());
+          assertThat(error.getPath()).containsExactly("orphan", "library");
+          assertThat(error.getExtensions())
+              .containsEntry("errorType", "NOT_FOUND")
+              .containsEntry("code", "LIBRARY_NOT_FOUND");
+          assertThat(error.getMessage()).isEqualTo("This library is no longer available.");
         });
   }
 

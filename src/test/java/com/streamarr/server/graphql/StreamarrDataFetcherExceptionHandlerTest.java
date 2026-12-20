@@ -5,13 +5,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.CredentialAttemptUnavailableException;
+import com.streamarr.server.exceptions.DeviceCodeNotFoundException;
 import com.streamarr.server.exceptions.HouseholdRequiredException;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.exceptions.InvalidPaginationArgumentException;
 import com.streamarr.server.exceptions.InvalidPaginationCursorException;
+import com.streamarr.server.exceptions.LibraryNotFoundException;
 import com.streamarr.server.exceptions.LibraryOperationNotStartedException;
+import com.streamarr.server.exceptions.MediaFileNotFoundException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.exceptions.ResourceBusyException;
+import com.streamarr.server.exceptions.SeasonNotFoundException;
+import com.streamarr.server.exceptions.SeriesNotFoundException;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
 import com.streamarr.server.exceptions.TooManyDeviceAttemptsException;
@@ -28,10 +33,13 @@ import graphql.schema.DataFetchingEnvironmentImpl;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.security.access.AccessDeniedException;
@@ -81,6 +89,55 @@ class StreamarrDataFetcherExceptionHandlerTest {
     // missing — clients key the recreate-session path on this code.
     assertThat(codeFor(new SessionNotFoundException(UUID.randomUUID())))
         .isEqualTo("SESSION_NOT_FOUND");
+  }
+
+  @ParameterizedTest(name = "{1}")
+  @MethodSource("missingResources")
+  @DisplayName("Should return a safe not found error when a resource is missing")
+  void shouldReturnASafeNotFoundErrorWhenAResourceIsMissing(
+      RuntimeException missing, String code, String message) {
+    var error = errorFor(missing);
+
+    assertThat(error.getExtensions())
+        .containsOnlyKeys("errorType", "code", "requestId")
+        .containsEntry("errorType", "NOT_FOUND")
+        .containsEntry("code", code);
+    assertThat((String) error.getExtensions().get("requestId")).matches("req-[0-9a-f]{8}");
+    assertThat(error.getMessage()).isEqualTo(message);
+    assertThat(error.toSpecification()).containsEntry("extensions", error.getExtensions());
+  }
+
+  private static Stream<Arguments> missingResources() {
+    var id = UUID.randomUUID();
+    var childId = UUID.randomUUID();
+    return Stream.of(
+        Arguments.of(
+            new SeriesNotFoundException(id, childId),
+            "SERIES_NOT_FOUND",
+            "This show is no longer available."),
+        Arguments.of(
+            new SeasonNotFoundException(id, childId),
+            "SEASON_NOT_FOUND",
+            "This season is no longer available."),
+        Arguments.of(
+            new LibraryNotFoundException(id),
+            "LIBRARY_NOT_FOUND",
+            "This library is no longer available."),
+        Arguments.of(
+            new MediaFileNotFoundException(id),
+            "MEDIA_FILE_NOT_FOUND",
+            "This media file is no longer available."));
+  }
+
+  @Test
+  @DisplayName("Should keep an unrelated not found exception internal when handled")
+  void shouldKeepAnUnrelatedNotFoundExceptionInternalWhenHandled() {
+    var error = errorFor(new DeviceCodeNotFoundException());
+
+    assertThat(error.getExtensions())
+        .containsEntry("errorType", "INTERNAL")
+        .containsEntry("code", "INTERNAL");
+    assertThat(error.getMessage()).isEqualTo("The request could not be completed.");
   }
 
   @Test

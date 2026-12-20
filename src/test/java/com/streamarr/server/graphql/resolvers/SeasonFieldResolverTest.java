@@ -11,6 +11,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
+import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.dataloaders.SeriesDataLoader;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.SeriesService;
@@ -35,6 +36,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(
     classes = {
       SeasonFieldResolver.class,
+      StreamarrDataFetcherExceptionHandler.class,
       SeriesDataLoader.class,
       EpisodeFieldResolver.class,
       SeriesFieldResolver.class,
@@ -194,10 +196,13 @@ class SeasonFieldResolverTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(error ->
-            assertThat(error.getMessage())
-                .contains("Series not found: " + seriesId)
-                .contains(seasonId.toString()));
+        .satisfies(error -> {
+          assertThat(error.getPath()).containsExactly("season", "series");
+          assertThat(error.getExtensions())
+              .containsEntry("errorType", "NOT_FOUND")
+              .containsEntry("code", "SERIES_NOT_FOUND");
+          assertThat(error.getMessage()).isEqualTo("This show is no longer available.");
+        });
   }
 
   private static Series seriesTitled(String title) {
