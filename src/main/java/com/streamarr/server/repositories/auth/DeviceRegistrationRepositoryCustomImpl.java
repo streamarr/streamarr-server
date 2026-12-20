@@ -58,12 +58,13 @@ public class DeviceRegistrationRepositoryCustomImpl implements DeviceRegistratio
   }
 
   @Override
+  public void lockEsn(String esn) {
+    transactionLocks.lock(ESN_LOCK_NAMESPACE, esn.hashCode());
+  }
+
+  @Override
   public List<UUID> revokeAllByEsn(
       String esn, UUID householdId, UUID actorAccountId, String reason, Instant now) {
-    // The caller's transaction holds this cross-instance lock through its subsequent insert or
-    // block write. Without it, two pairings can both observe no active registration and race the
-    // partial unique index after this revoke returns.
-    transactionLocks.lock(ESN_LOCK_NAMESPACE, esn.hashCode());
     var scope = DEVICE_REGISTRATION.ESN.eq(esn);
     if (householdId != null) {
       scope = scope.and(DEVICE_REGISTRATION.HOUSEHOLD_ID.eq(householdId));

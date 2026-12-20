@@ -265,17 +265,19 @@ public class DeviceAuthorizationService {
    */
   private Optional<UUID> registerDevice(
       DeviceAuthorization authorization, UserAccount account, UUID household, Instant now) {
-    registrationLifecycle.revokeAllByEsn(
-        authorization.getEsn(), null, account.getId(), "superseded by a new pairing", now);
-    if (isEsnBlocked(authorization.getEsn(), household)) {
+    var esn = authorization.getEsn();
+    deviceRegistrationRepository.lockEsn(esn);
+    if (isEsnBlocked(esn, household)) {
       return Optional.empty();
     }
 
+    registrationLifecycle.revokeAllByEsn(
+        esn, null, account.getId(), "superseded by a new pairing", now);
     return Optional.of(
         deviceRegistrationRepository
             .saveAndFlush(
                 DeviceRegistration.builder()
-                    .esn(authorization.getEsn())
+                    .esn(esn)
                     .displayName(authorization.getDeviceName())
                     .householdId(household)
                     .authorizingAccountId(account.getId())

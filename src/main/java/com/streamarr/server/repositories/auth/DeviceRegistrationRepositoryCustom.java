@@ -17,10 +17,12 @@ public interface DeviceRegistrationRepositoryCustom {
   /** Revokes one ACTIVE registration. Returns false if it is missing or already revoked. */
   boolean tryRevoke(UUID registrationId, UUID actorAccountId, String reason, Instant now);
 
+  /** Serializes pairing and block writes for this ESN until the caller's transaction ends. */
+  void lockEsn(String esn);
+
   /**
-   * Revokes every ACTIVE registration in the scope — an ESN (optionally Household-scoped), one
-   * authorizing Account in one Household, or every registration of one authorizing Account —
-   * returning the revoked ids so the caller can drop their sessions in the same transaction.
+   * Revokes ACTIVE registrations for the locked ESN, optionally scoped to one Household. Returns
+   * the IDs so the caller can revoke their sessions in the same transaction.
    */
   List<UUID> revokeAllByEsn(
       String esn, UUID householdId, UUID actorAccountId, String reason, Instant now);

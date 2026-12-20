@@ -233,6 +233,7 @@ public class DeviceAdministrationService {
     var now = clock.instant();
     return mutationTransactions.write(
         () -> {
+          registrationRepository.lockEsn(command.esn());
           registrationLifecycle.revokeAllByEsn(
               command.esn(),
               command.householdId(),
