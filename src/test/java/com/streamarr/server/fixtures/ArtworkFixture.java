@@ -8,18 +8,19 @@ import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeItemResultRepository;
 import com.streamarr.server.fakes.FakeTmdbHttpService;
 import com.streamarr.server.properties.ArtworkRunProperties;
-import com.streamarr.server.properties.ImageProperties;
+import com.streamarr.server.services.artwork.ArtworkAttemptEnds;
 import com.streamarr.server.services.artwork.ArtworkProgressReporter;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
+import com.streamarr.server.services.artwork.ArtworkResultsAnnouncer;
 import com.streamarr.server.services.artwork.ArtworkRun;
 import com.streamarr.server.services.artwork.ArtworkRunSummary;
 import com.streamarr.server.services.artwork.ArtworkRunWaiter;
 import com.streamarr.server.services.artwork.ArtworkStepsRunner;
-import com.streamarr.server.services.artwork.ImageService;
+import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.concurrency.CpuPermits;
 import com.streamarr.server.services.concurrency.Sleeper;
-import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.FileSystem;
 import java.time.Clock;
 import java.time.Duration;
@@ -31,6 +32,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lombok.Builder;
+import org.springframework.context.ApplicationEventPublisher;
 
 /**
  * Artwork services wired over in-memory fakes: requests, results and images in fakes that keep the
@@ -50,8 +52,9 @@ public record ArtworkFixture(
   private static final Duration CHECK_INTERVAL = Duration.ofMillis(10);
 
   /**
-   * Unset collaborators default to empty fakes, a downloader with no image, the system clock, and a
-   * sleeper that checks recorded results again without waiting in real time.
+   * Unset collaborators default to empty fakes, a downloader with no image, the system clock, a
+   * sleeper that checks recorded results again without waiting in real time, and a publisher that
+   * tells the waits about stored results.
    */
   @Builder
   private static ArtworkFixture create(
@@ -60,26 +63,37 @@ public record ArtworkFixture(
       Clock clock,
       FileSystem fileSystem,
       FakeItemResultRepository itemResults,
-      Sleeper sleeper) {
+      Sleeper sleeper,
+      ArtworkAttemptEnds attemptEnds,
+      ApplicationEventPublisher eventPublisher) {
     var images = Objects.requireNonNullElseGet(imageRepository, FakeImageRepository::new);
     var downloader = Objects.requireNonNullElseGet(imageDownloader, FakeTmdbHttpService::new);
     var artworkClock = Objects.requireNonNullElseGet(clock, Clock::systemUTC);
     var imageFileSystem =
         Objects.requireNonNullElseGet(fileSystem, () -> Jimfs.newFileSystem(Configuration.unix()));
     var results = Objects.requireNonNullElseGet(itemResults, FakeItemResultRepository::new);
+    var ends =
+        Objects.requireNonNullElseGet(
+            attemptEnds, () -> new ArtworkAttemptEnds(new SimpleMeterRegistry()));
     var resultSleeper = Objects.requireNonNullElse(sleeper, ArtworkFixture::yieldUntilInterrupted);
+    if (attemptEnds == null) {
+      resultSleeper = readingAllAtEachCheck(resultSleeper, ends);
+    }
+
+    var publisher = Objects.requireNonNullElse(eventPublisher, storedResultsTo(ends));
 
     results.stampStoredResultsWith(artworkClock);
     var requests = new FakeArtworkRequestRepository(results);
     images.checkArtworkGenerationsWith(requests::isPendingGeneration);
+    var announcer = new ArtworkResultsAnnouncer(publisher, new SimpleMeterRegistry());
     var imageService =
-        new ImageService(
-            images,
-            new ImageVariantService(),
-            new ImageProperties("/data/images"),
-            imageFileSystem,
-            results,
-            _ -> {});
+        ImageServiceFixture.imageServiceBuilder()
+            .imageRepository(images)
+            .fileSystem(imageFileSystem)
+            .itemResults(results)
+            .events(publisher)
+            .announcer(announcer)
+            .build();
     var stepsRunner =
         ArtworkStepsRunner.builder()
             .requests(requests)
@@ -88,6 +102,7 @@ public record ArtworkFixture(
             .imageDownloader(downloader)
             .cpuPermits(new CpuPermits(Runtime.getRuntime().availableProcessors()))
             .clock(artworkClock)
+            .announcer(announcer)
             .build();
     var scheduling = new FakeArtworkScheduling();
     scheduling.runStepsWith(stepsRunner, requests, artworkClock);
@@ -99,6 +114,7 @@ public record ArtworkFixture(
             .sleeper(resultSleeper)
             .clock(artworkClock)
             .properties(ArtworkRunProperties.builder().resultCheckInterval(CHECK_INTERVAL).build())
+            .attemptEnds(ends)
             .build(),
         stepsRunner,
         new ArtworkProgressReporter(requests, results, artworkClock),
@@ -135,6 +151,24 @@ public record ArtworkFixture(
       wait.cancel(true);
       throw new IllegalStateException("Artwork run did not finish: " + run.description(), e);
     }
+  }
+
+  // Tests also record results without attempts, so unless a test passes its own attempt ends, each
+  // check wakes the waits to read all pending artwork.
+  private static Sleeper readingAllAtEachCheck(Sleeper sleeper, ArtworkAttemptEnds attemptEnds) {
+    return duration -> {
+      sleeper.sleep(duration);
+      attemptEnds.events().wakeAll();
+    };
+  }
+
+  // As Spring delivers the event to the waits' listener in the application.
+  private static ApplicationEventPublisher storedResultsTo(ArtworkAttemptEnds attemptEnds) {
+    return event -> {
+      if (event instanceof ArtworkResultsStoredEvent stored) {
+        attemptEnds.onResultsStored(stored);
+      }
+    };
   }
 
   private static void yieldUntilInterrupted(Duration ignored) throws InterruptedException {

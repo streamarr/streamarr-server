@@ -25,17 +25,22 @@ import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.services.streaming.FfprobeService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.LibraryOperationDriver;
+import com.streamarr.server.support.ProbeWaitSleeper;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -46,12 +51,19 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Import;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Tag("IntegrationTest")
 @DisplayName("Library scan completion")
+@Import(ProbeWaitSleeper.Configuration.class)
 class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
 
   private static final Duration SCAN_BOUND = Duration.ofSeconds(20);
+  // Well below the 30 s between the wait's checks of all pending probes.
+  private static final Duration HELD_COMPLETION_BOUND = Duration.ofSeconds(10);
 
   @Autowired private LibraryOperationDriver libraryOperationDriver;
   @Autowired private LibraryRepository libraries;
@@ -59,6 +71,9 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
   @Autowired private MediaFileContainerInfoRepository outcomes;
   @Autowired private ProbeTaskRequests probeTaskRequests;
   @Autowired private ProbeSchedulingProperties probeScheduling;
+  @Autowired private ApplicationEventPublisher applicationEventPublisher;
+  @Autowired private MeterRegistry meterRegistry;
+  @Autowired private ProbeWaitSleeper sleeper;
 
   private final List<MediaFile> matchedFiles = new ArrayList<>();
   private final List<Library> scannedLibraries = new ArrayList<>();
@@ -116,6 +131,45 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
       checkForDueExecutions();
 
       assertThat(scan.await(SCAN_BOUND)).as("probe outcome stored when the scan returned").isTrue();
+    }
+
+    assertThat(statusOf(library)).isEqualTo(LibraryStatus.HEALTHY);
+  }
+
+  @Test
+  @DisplayName(
+      "Should finish the scan when the probe's outcome commits and the attempt's completion is held")
+  void shouldFinishTheScanWhenTheProbesOutcomeCommitsAndTheAttemptsCompletionIsHeld()
+      throws Exception {
+    var probing = new CompletableFuture<Void>();
+    var held = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var producer = new FakeFfprobeService();
+    startScheduler(
+        probeExecution.toBuilder()
+            .producer(request -> {
+              probing.join();
+              return producer.probe(request);
+            })
+            .eventPublisher(holdingAfterCommit(held, release))
+            .build(),
+        new AbstractSchedulerListener() {});
+    var firstSleep = sleeper.nextProbeWaitSleeps(1);
+
+    try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
+      assertThat(firstSleep.await(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(probesWaiting()).isOne();
+      var eventReadsBefore = probeReads("event");
+      var fullReadsBefore = probeReads("full");
+      probing.complete(null);
+      assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
+
+      scan.await(HELD_COMPLETION_BOUND);
+      assertThat(probeReads("event")).isGreaterThan(eventReadsBefore);
+      assertThat(probeReads("full")).isEqualTo(fullReadsBefore);
+    } finally {
+      probing.complete(null);
+      release.countDown();
     }
 
     assertThat(statusOf(library)).isEqualTo(LibraryStatus.HEALTHY);
@@ -284,6 +338,48 @@ class LibraryScanCompletionIT extends AbstractProbeSchedulerIntegrationTest {
     scan(library);
 
     assertThat(statusOf(library)).isEqualTo(LibraryStatus.HEALTHY);
+  }
+
+  // Holds the attempt after its outcome commits and before its completion runs, until released.
+  // Registered after the event's listeners, so it runs after their after-commit callbacks.
+  private ApplicationEventPublisher holdingAfterCommit(
+      CountDownLatch held, CountDownLatch release) {
+    return event -> {
+      applicationEventPublisher.publishEvent(event);
+      if (event instanceof ProbeOutcomeStoredEvent) {
+        TransactionSynchronizationManager.registerSynchronization(
+            new TransactionSynchronization() {
+              @Override
+              public void afterCompletion(int status) {
+                held.countDown();
+                awaitRelease(release);
+              }
+            });
+      }
+    };
+  }
+
+  private static void awaitRelease(CountDownLatch release) {
+    try {
+      release.await(30, TimeUnit.SECONDS);
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private double probesWaiting() {
+    return meterRegistry.get("streamarr.probes.waiting").gauge().value();
+  }
+
+  private double probeReads(String cause) {
+    return Optional.ofNullable(
+            meterRegistry
+                .find("streamarr.library.operations.result_reads")
+                .tag("waiter", "probes")
+                .tag("cause", cause)
+                .counter())
+        .map(Counter::count)
+        .orElse(0.0);
   }
 
   private void scan(Library scanned) throws Exception {

@@ -9,8 +9,10 @@ import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.library.LibraryQueryService;
+import com.streamarr.server.services.library.ScanStopListener;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
+import com.streamarr.server.services.probe.ProbeAttemptEnds;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.nats.client.Connection;
 import java.time.Duration;
@@ -26,7 +28,7 @@ import reactor.core.scheduler.Schedulers;
  * production classes and connected to the same NATS server and library data.
  */
 @Getter
-final class LibrarySubscriptionsInstance implements AutoCloseable {
+public final class LibrarySubscriptionsInstance implements AutoCloseable {
 
   static final Duration CONNECT_BOUND = Duration.ofSeconds(30);
   private static final Map<String, String> SUBSCRIPTION_SETTINGS =
@@ -41,7 +43,7 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
   private final LibraryContentsBroadcasters contentsBroadcasters;
   private final LibraryEventBridge bridge;
 
-  LibrarySubscriptionsInstance(String natsUrl, LibraryQueryService libraryQueries) {
+  public LibrarySubscriptionsInstance(String natsUrl, LibraryQueryService libraryQueries) {
     var meterRegistry = new SimpleMeterRegistry();
     var properties =
         new Binder(new MapConfigurationPropertySource(SUBSCRIPTION_SETTINGS))
@@ -57,6 +59,7 @@ final class LibrarySubscriptionsInstance implements AutoCloseable {
             .libraries(new LibraryEventListener(libraryQueries, broadcasters, meterRegistry))
             .libraryContents(new LibraryContentsEventListener(contentsBroadcasters))
             .sessions(removedMediaFileSessionsBuilder(new FakeStreamingService()).build())
+            .scanStops(new ScanStopListener(new ProbeAttemptEnds(meterRegistry)))
             .build();
     nats.start();
   }

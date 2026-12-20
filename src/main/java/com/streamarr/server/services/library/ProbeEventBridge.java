@@ -16,7 +16,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Publishes the end of each probe attempt on this server instance to the other instances through
- * NATS, and signals the ends that they publish to this instance's waiting playback requests.
+ * NATS, and signals the ends that they publish to this instance's waiting playback requests and
+ * scans.
  */
 @Component
 @ConditionalOnNats

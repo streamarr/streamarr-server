@@ -92,7 +92,8 @@ Each admitted task reports exactly one outcome, which returns its admission:
 
 A task keeps its admission until the primary artwork it requested has recorded results, so its latency includes that artwork.
 A series file task waits for every series, season and episode image it requested.
-The task checks its results every `artwork.runs.task-result-check-interval` (100 ms by default), and a task that requested no artwork reads nothing.
+The task reads the targets whose stored results it hears of at most once per `artwork.runs.task-result-check-interval` (100 ms by default), and reads all of its pending targets every 30 s in case it missed one.
+A task that requested no artwork reads nothing.
 A failed read stops that task's wait, and the operation reads the same results again when it waits for its artwork at its end.
 
 A recorded failure does not fail the operation.
@@ -242,8 +243,9 @@ Side effects triggered by transactional operations use `@TransactionalEventListe
 Spring application events reach only listeners in the same server instance.
 When `NATS_URL` names a NATS server, bridges publish these events after they commit, each subject carrying one protobuf message type (`NatsSubject`):
 
+* `streamarr.artwork.events`: a target's committed primary artwork results, which wake the library operations that wait for that target's artwork (`ArtworkEventBridge`).
 * `streamarr.library.events`: library additions, removals and status changes, library item changes for every Profile, and library item counts (`LibraryEventBridge`).
-* `streamarr.probe.events`: the end of a probe attempt, which wakes the playback requests that wait for that media file's probe (`ProbeEventBridge`).
+* `streamarr.probe.events`: the end of a probe attempt, which wakes the playback requests and scans that wait for that media file's probe (`ProbeEventBridge`).
 * `streamarr.profile.events`: a Profile's watch-state change, with a `Passport` that names the Account and Profile (`ProfileEventBridge`).
 * `streamarr.subtitle.events`: a finished subtitle extraction, which the `SubtitleExtractionAnnouncer` tells the media file's playback sessions about (`SubtitleEventBridge`).
 

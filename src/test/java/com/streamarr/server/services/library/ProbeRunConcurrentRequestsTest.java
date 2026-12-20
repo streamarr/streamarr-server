@@ -16,6 +16,7 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
+import com.streamarr.server.services.probe.ProbeAttemptEnds;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -92,6 +93,7 @@ class ProbeRunConcurrentRequestsTest {
         .properties(new ProbeSchedulingProperties(null, Duration.ofSeconds(2), null))
         .capacitySource(() -> ProbeCapacity.builder().build())
         .scanProbesWaiting(new ScanProbesWaiting(new SimpleMeterRegistry()))
+        .attemptEnds(new ProbeAttemptEnds(new SimpleMeterRegistry()))
         .build();
   }
 

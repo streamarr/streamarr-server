@@ -5,7 +5,9 @@ import com.streamarr.server.domain.task.RequestedProbe;
 import com.streamarr.server.domain.task.RequestedProbeResult;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
+import com.streamarr.server.services.concurrency.ResultWait;
 import com.streamarr.server.services.concurrency.Sleeper;
+import com.streamarr.server.services.probe.ProbeAttemptEnds;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import java.time.Clock;
 import java.time.Duration;
@@ -13,6 +15,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -23,8 +26,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Opens probe runs and waits until each probe a run requested has a stored outcome or a recorded
- * failure. Probes run in db-scheduler, so the wait reads their stored results rather than waiting
- * for an in-process signal. A probe that waits for a busy worker keeps the run waiting.
+ * failure. Probes run in db-scheduler, so the end of an attempt only prompts a read of the stored
+ * results. A probe that waits for a busy worker keeps the run waiting.
  */
 @Service
 @Builder
@@ -41,6 +44,7 @@ public class ProbeRuns {
   private final ProbeSchedulingProperties properties;
   private final ProbeCapacitySource capacitySource;
   private final ScanProbesWaiting scanProbesWaiting;
+  private final ProbeAttemptEnds attemptEnds;
 
   public ProbeRun open() {
     return new ProbeRun(scheduler, clock);
@@ -61,36 +65,20 @@ public class ProbeRuns {
 
   private ProbeRunSummary awaitPendingResults(
       ProbeRun run, String description, AdmissionEnd admissionEnd) throws InterruptedException {
-    var requested = run.requested();
-    var pending = new HashMap<>(requested);
-    var counts = new EnumMap<RequestedProbeResult, Integer>(RequestedProbeResult.class);
-    var progressReports = new ProgressReportInterval(PROGRESS_REPORT_INTERVAL, clock.instant());
-    while (true) {
-      finishedProbes(pending)
-          .forEach((mediaFileId, result) -> {
-            pending.remove(mediaFileId);
-            counts.merge(result, 1, Integer::sum);
-          });
-      scanProbesWaiting.pending(run, pending.size());
-      if (pending.isEmpty() || admissionEnd.isReached()) {
-        break;
-      }
-
-      if (progressReports.tryTakeReport(clock.instant())) {
-        logProgress(
-            description,
-            ProbeRunProgress.builder()
-                .finished(requested.size() - pending.size())
-                .pending(pending.size())
-                .elapsed(elapsed(run))
-                .capacity(capacitySource.probeCapacity())
-                .build());
-      }
-
-      sleeper.sleep(properties.resultCheckInterval());
-    }
-
-    return ProbeRunSummary.builder().counts(counts).elapsed(elapsed(run)).build();
+    var waiting = new Waiting(run, description);
+    ResultWait.<UUID>builder()
+        .events(attemptEnds.forScans())
+        .clock(clock)
+        .sleeper(sleeper)
+        .checkInterval(properties.resultCheckInterval())
+        .pending(waiting.pending.keySet())
+        .readAll(waiting::read)
+        .readNamed(waiting::read)
+        .ended(admissionEnd::isReached)
+        .endsAtShutdown(true)
+        .build()
+        .await();
+    return ProbeRunSummary.builder().counts(waiting.counts).elapsed(elapsed(run)).build();
   }
 
   private Duration elapsed(ProbeRun run) {
@@ -123,6 +111,55 @@ public class ProbeRuns {
         capacity.playbackProbeCapacity(),
         capacity.backgroundProbeCapacity(),
         capacity.keyframePacketScanCapacity());
+  }
+
+  // The probes of one run that are still pending, and the results of those that finished.
+  private final class Waiting {
+
+    private final ProbeRun run;
+    private final String description;
+    private final int requested;
+    private final Map<UUID, RequestedProbe> pending;
+    private final Map<RequestedProbeResult, Integer> counts =
+        new EnumMap<>(RequestedProbeResult.class);
+    private final ProgressReportInterval progressReports;
+
+    private Waiting(ProbeRun run, String description) {
+      this.run = run;
+      this.description = description;
+      pending = new HashMap<>(run.requested());
+      requested = pending.size();
+      progressReports = new ProgressReportInterval(PROGRESS_REPORT_INTERVAL, clock.instant());
+    }
+
+    // Reads the stored states of the given pending probes and returns those still pending.
+    private Set<UUID> read(Set<UUID> mediaFileIds) {
+      var reading = new HashMap<UUID, RequestedProbe>();
+      mediaFileIds.forEach(mediaFileId -> reading.put(mediaFileId, pending.get(mediaFileId)));
+      finishedProbes(reading)
+          .forEach((mediaFileId, result) -> {
+            pending.remove(mediaFileId);
+            counts.merge(result, 1, Integer::sum);
+          });
+      scanProbesWaiting.pending(run, pending.size());
+      reportProgressIfDue();
+      return mediaFileIds.stream().filter(pending::containsKey).collect(Collectors.toSet());
+    }
+
+    private void reportProgressIfDue() {
+      if (pending.isEmpty() || !progressReports.tryTakeReport(clock.instant())) {
+        return;
+      }
+
+      logProgress(
+          description,
+          ProbeRunProgress.builder()
+              .finished(requested - pending.size())
+              .pending(pending.size())
+              .elapsed(elapsed(run))
+              .capacity(capacitySource.probeCapacity())
+              .build());
+    }
   }
 
   private Map<UUID, RequestedProbeResult> finishedProbes(Map<UUID, RequestedProbe> pending) {

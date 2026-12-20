@@ -1,5 +1,6 @@
 package com.streamarr.server.services.artwork;
 
+import com.streamarr.server.domain.media.ArtworkPriority;
 import com.streamarr.server.domain.media.ArtworkStepsAttempt;
 import com.streamarr.server.domain.media.Image;
 import com.streamarr.server.domain.media.ImageEntityType;
@@ -31,6 +32,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -42,6 +44,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 @Slf4j
 @Service
+@Builder
 @RequiredArgsConstructor
 public class ImageService {
 
@@ -56,6 +59,7 @@ public class ImageService {
   private final FileSystem fileSystem;
   private final ItemResultRepository itemResults;
   private final ApplicationEventPublisher events;
+  private final ArtworkResultsAnnouncer announcer;
 
   public record ProcessedImage(List<Image> images, List<Path> writtenFiles) {}
 
@@ -135,6 +139,7 @@ public class ImageService {
 
     itemResults.overwrite(savedArtwork(first, attempt, storedKey));
     publishArtworkChange(first);
+    announceStoredResult(first);
 
     for (var image : images) {
       if (insertedImageIds.contains(image.getId()) || imageRepository.existsById(image.getId())) {
@@ -166,6 +171,7 @@ public class ImageService {
       var first = replacement.images().getFirst();
       itemResults.overwrite(savedArtwork(first, attempt, first.getKey()));
       publishArtworkChange(first);
+      announceStoredResult(first);
       deleteFilesAfterCommit(resolveAbsolutePaths(replacedPaths));
     } catch (RuntimeException e) {
       if (!cleanupDeferred) {
@@ -182,6 +188,14 @@ public class ImageService {
     }
 
     events.publishEvent(new CollectablesChangedEvent(Set.of(image.getEntityId())));
+  }
+
+  // A wait for primary artwork reads the target once the result commits, before old files go.
+  private void announceStoredResult(Image image) {
+    if (ArtworkPriority.of(image.getEntityType()) == ArtworkPriority.PRIMARY) {
+      var targetId = image.getEntityId();
+      runAfterCommit(() -> announcer.announceStoredResults(targetId));
+    }
   }
 
   private String storedKeyOf(Image image) {
@@ -271,8 +285,12 @@ public class ImageService {
   }
 
   private void deleteFilesAfterCommit(List<Path> files) {
+    runAfterCommit(() -> deleteFiles(files));
+  }
+
+  private static void runAfterCommit(Runnable action) {
     if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-      deleteFiles(files);
+      action.run();
       return;
     }
 
@@ -280,7 +298,7 @@ public class ImageService {
         new TransactionSynchronization() {
           @Override
           public void afterCommit() {
-            deleteFiles(files);
+            action.run();
           }
         });
   }

@@ -26,6 +26,7 @@ import static com.streamarr.server.fakes.TestImages.createTransparentPngImage;
 import static com.streamarr.server.fakes.TestImages.formatNameOf;
 import static com.streamarr.server.fixtures.ArtworkStepsAttemptFixture.attemptFor;
 import static com.streamarr.server.fixtures.ImageFixture.imageBuilder;
+import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -40,10 +41,12 @@ import com.streamarr.server.domain.media.ImageType;
 import com.streamarr.server.exceptions.ImageProcessingException;
 import com.streamarr.server.exceptions.ImageStorageException;
 import com.streamarr.server.fakes.FakeImageRepository;
-import com.streamarr.server.fakes.FakeItemResultRepository;
 import com.streamarr.server.fixtures.AmbientArtworkFixture;
 import com.streamarr.server.properties.ImageProperties;
+import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.metadata.ImageVariantService;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.awt.Color;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -52,7 +55,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -62,6 +68,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -74,6 +81,8 @@ class ImageServiceTest {
   private FakeImageRepository imageRepository;
   private ImageService imageService;
   private FileSystem fileSystem;
+  private Consumer<Object> listeners;
+  private SimpleMeterRegistry meterRegistry;
 
   @BeforeEach
   void setUp() {
@@ -81,14 +90,18 @@ class ImageServiceTest {
     fileSystem = Jimfs.newFileSystem(Configuration.unix());
     var imageProperties = new ImageProperties("/data/images");
     var imageVariantService = new ImageVariantService();
+    listeners = _ -> {};
+    meterRegistry = new SimpleMeterRegistry();
+    ApplicationEventPublisher publisher = event -> listeners.accept(event);
     imageService =
-        new ImageService(
-            imageRepository,
-            imageVariantService,
-            imageProperties,
-            fileSystem,
-            new FakeItemResultRepository(),
-            _ -> {});
+        imageServiceBuilder()
+            .imageRepository(imageRepository)
+            .imageVariantService(imageVariantService)
+            .imageProperties(imageProperties)
+            .fileSystem(fileSystem)
+            .events(publisher)
+            .announcer(new ArtworkResultsAnnouncer(publisher, meterRegistry))
+            .build();
   }
 
   @Test
@@ -596,6 +609,88 @@ class ImageServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should keep the new files and delete the replaced files after commit when a listener of the"
+          + " stored results fails")
+  void
+      shouldKeepTheNewFilesAndDeleteTheReplacedFilesAfterCommitWhenAListenerOfTheStoredResultsFails()
+          throws IOException {
+    var entityId = UUID.randomUUID();
+    var existingArtwork = persistExistingArtwork(entityId);
+    var replacement =
+        imageService.processImage(
+            createSolidPngImage(600, 900, 0x00A0A0),
+            ImageType.POSTER,
+            entityId,
+            ImageEntityType.MOVIE,
+            "/new-poster.jpg");
+    var listenerFailures = new AtomicInteger();
+    listeners =
+        event -> {
+          if (event instanceof ArtworkResultsStoredEvent) {
+            listenerFailures.incrementAndGet();
+            throw new IllegalStateException("A listener of stored results failed");
+          }
+        };
+    var countedBefore = countedAnnouncementFailures();
+    TransactionSynchronizationManager.initSynchronization();
+
+    try {
+      imageService.replaceImages(replacement, attemptFor(replacement.images()));
+
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(TransactionSynchronization::afterCommit);
+
+      assertThat(existingArtwork.absolutePath()).doesNotExist();
+      assertThat(replacement.writtenFiles()).allSatisfy(path -> assertThat(path).exists());
+      assertThat(listenerFailures).hasValue(1);
+      assertThat(countedAnnouncementFailures() - countedBefore).isEqualTo(1.0);
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+      imageService.deleteFiles(replacement.writtenFiles());
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should count no announcement failure after commit when a listener of the stored results"
+          + " succeeds")
+  void shouldCountNoAnnouncementFailureAfterCommitWhenAListenerOfTheStoredResultsSucceeds()
+      throws IOException {
+    var entityId = UUID.randomUUID();
+    persistExistingArtwork(entityId);
+    var replacement =
+        imageService.processImage(
+            createSolidPngImage(600, 900, 0x00A0A0),
+            ImageType.POSTER,
+            entityId,
+            ImageEntityType.MOVIE,
+            "/new-poster.jpg");
+    var heard = new AtomicInteger();
+    listeners =
+        event -> {
+          if (event instanceof ArtworkResultsStoredEvent) {
+            heard.incrementAndGet();
+          }
+        };
+    var countedBefore = countedAnnouncementFailures();
+    TransactionSynchronizationManager.initSynchronization();
+
+    try {
+      imageService.replaceImages(replacement, attemptFor(replacement.images()));
+
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(TransactionSynchronization::afterCommit);
+
+      assertThat(heard).hasValue(1);
+      assertThat(countedAnnouncementFailures() - countedBefore).isZero();
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+      imageService.deleteFiles(replacement.writtenFiles());
+    }
+  }
+
+  @Test
   @DisplayName("Should preserve existing artwork when atomic replacement fails")
   void shouldPreserveExistingArtworkWhenAtomicReplacementFails() throws IOException {
     var entityId = UUID.randomUUID();
@@ -848,6 +943,13 @@ class ImageServiceTest {
         .hasMessage("Replacement must contain exactly one of every image variant");
 
     assertThat(replacement.writtenFiles()).allSatisfy(path -> assertThat(path).doesNotExist());
+  }
+
+  private double countedAnnouncementFailures() {
+    return Optional.ofNullable(
+            meterRegistry.find(ArtworkResultsAnnouncer.FAILURES_METRIC).counter())
+        .map(Counter::count)
+        .orElse(0.0);
   }
 
   private ExistingArtwork persistExistingArtwork(UUID entityId) throws IOException {

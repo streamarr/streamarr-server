@@ -51,6 +51,8 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
   private final MediaFileRowLocks rowLocks = new MediaFileRowLocks();
   private final List<FakeLearnedStreamEndRepository> learnedStreamEnds =
       new CopyOnWriteArrayList<>();
+  private volatile Optional<RuntimeException> probeStateReadFailure = Optional.empty();
+  private volatile Runnable duringProbeStateReads = () -> {};
 
   /**
    * Stores each stream end that a published keyframe packet scan read in {@code learned}, as the
@@ -59,6 +61,16 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
    */
   void storeScannedStreamEndsIn(FakeLearnedStreamEndRepository learned) {
     learnedStreamEnds.add(learned);
+  }
+
+  /** Fails every later read of probe states with {@code failure}, as a closed database does. */
+  public void failProbeStateReadsWith(RuntimeException failure) {
+    probeStateReadFailure = Optional.of(failure);
+  }
+
+  /** Runs {@code hook} in each read of probe states, after the read finds them. */
+  public void runDuringProbeStateReads(Runnable hook) {
+    duringProbeStateReads = hook;
   }
 
   /** Answers every media file id with this probe unless a row was stored for it. */
@@ -385,16 +397,23 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
 
   @Override
   public synchronized List<ProbeState> findProbeStates(Collection<UUID> mediaFileIds) {
-    return mediaFileIds.stream()
-        .filter(mediaFileId -> !isDeleted(mediaFileId))
-        .map(mediaFileId ->
-            ProbeState.builder()
-                .mediaFileId(mediaFileId)
-                .requested(Optional.ofNullable(desiredInputs.get(mediaFileId)))
-                .stored(Optional.ofNullable(rows.get(mediaFileId)).map(this::stored))
-                .failure(Optional.ofNullable(failures.get(mediaFileId)))
-                .build())
-        .toList();
+    if (probeStateReadFailure.isPresent()) {
+      throw probeStateReadFailure.get();
+    }
+
+    var states =
+        mediaFileIds.stream()
+            .filter(mediaFileId -> !isDeleted(mediaFileId))
+            .map(mediaFileId ->
+                ProbeState.builder()
+                    .mediaFileId(mediaFileId)
+                    .requested(Optional.ofNullable(desiredInputs.get(mediaFileId)))
+                    .stored(Optional.ofNullable(rows.get(mediaFileId)).map(this::stored))
+                    .failure(Optional.ofNullable(failures.get(mediaFileId)))
+                    .build())
+            .toList();
+    duringProbeStateReads.run();
+    return states;
   }
 
   private boolean isDeleted(UUID mediaFileId) {

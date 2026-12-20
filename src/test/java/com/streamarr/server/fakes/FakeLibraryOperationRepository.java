@@ -31,6 +31,7 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
   private final Clock clock;
   private final Map<UUID, LibraryOperation> operations = new LinkedHashMap<>();
   private UUID requester = SystemActor.ID;
+  private Optional<RuntimeException> storedStopReadFailure = Optional.empty();
 
   public FakeLibraryOperationRepository(LibraryRepository libraries, Clock clock) {
     this.libraries = libraries;
@@ -133,8 +134,17 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
     return operationFor(libraryId);
   }
 
+  /** Fails every later stop lookup with {@code failure}, as a closed database does. */
+  public synchronized void failStoredStopReadsWith(RuntimeException failure) {
+    storedStopReadFailure = Optional.of(failure);
+  }
+
   @Override
   public synchronized boolean hasStoredStop(UUID libraryOperationId) {
+    if (storedStopReadFailure.isPresent()) {
+      throw storedStopReadFailure.get();
+    }
+
     return findLibraryOperation(libraryOperationId)
         .map(LibraryOperation::stopRequested)
         .orElse(false);

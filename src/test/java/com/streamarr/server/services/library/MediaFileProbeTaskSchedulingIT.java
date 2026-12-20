@@ -31,6 +31,7 @@ import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
+import com.streamarr.server.services.probe.ProbeAttemptEnds;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.LibraryOperationDriver;
@@ -74,6 +75,7 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
   @Autowired private PersistedProbeReader reader;
   @Autowired private MediaFileContainerInfoRepository outcomes;
   @Autowired private ProbeTaskRequests probeTaskRequests;
+  @Autowired private ProbeAttemptEnds attemptEnds;
   @Autowired private SchedulerClient client;
 
   private Library library;
@@ -246,9 +248,9 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
         .isEqualTo(MediaFileStatus.MATCHED);
   }
 
-  // Stands in for the disabled dispatcher: stores a successful outcome for the requested inputs.
-  // It polls for the request because the scan saves it inside the service, which gives a test no
-  // hook to wait on.
+  // Stands in for the disabled dispatcher: stores an outcome for the requested inputs, then ends
+  // the attempt as the probe task's completion does. It polls for the request because the scan
+  // saves it inside the service, which gives a test no hook to wait on.
   private void storeTheRequestedOutcome() {
     await().atMost(Duration.ofSeconds(10)).until(() -> scheduledRequest().isPresent());
     var request = scheduledRequest().orElseThrow();
@@ -261,6 +263,7 @@ class MediaFileProbeTaskSchedulingIT extends AbstractIntegrationTest {
                     .outcome(new ProbeOutcome.Failure(ProbeError.NO_VIDEO_STREAM))
                     .build()))
         .isTrue();
+    attemptEnds.signalEnd(request.mediaFileId());
   }
 
   private void scan() throws Exception {

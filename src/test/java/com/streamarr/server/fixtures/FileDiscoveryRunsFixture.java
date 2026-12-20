@@ -11,11 +11,13 @@ import com.streamarr.server.services.library.MediaFileProbeTaskScheduler;
 import com.streamarr.server.services.library.ProbeRuns;
 import com.streamarr.server.services.library.ScanProbesWaiting;
 import com.streamarr.server.services.probe.PersistedProbeReader;
+import com.streamarr.server.services.probe.ProbeAttemptEnds;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.FileSystem;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Objects;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -38,7 +40,8 @@ public final class FileDiscoveryRunsFixture {
       @NonNull FakeProbeTaskRequests probeTaskRequests,
       @NonNull FileSystem fileSystem,
       Sleeper sleeper,
-      Clock clock) {
+      Clock clock,
+      ProbeAttemptEnds attemptEnds) {
     var probeSleeper = sleeper;
     if (probeSleeper == null) {
       probeSleeper = FileDiscoveryRunsFixture::yieldUntilInterrupted;
@@ -48,6 +51,10 @@ public final class FileDiscoveryRunsFixture {
     if (probeClock == null) {
       probeClock = Clock.systemUTC();
     }
+
+    var ends =
+        Objects.requireNonNullElseGet(
+            attemptEnds, () -> new ProbeAttemptEnds(new SimpleMeterRegistry()));
 
     return FileDiscoveryRuns.builder()
         .artworkRequestService(artwork.artworkRequestService())
@@ -63,14 +70,24 @@ public final class FileDiscoveryRunsFixture {
                         .fileSystem(fileSystem)
                         .build())
                 .outcomes(outcomes)
-                .sleeper(probeSleeper)
+                .sleeper(readingAllAtEachCheck(probeSleeper, ends))
                 .clock(probeClock)
                 .properties(new ProbeSchedulingProperties(null, CHECK_INTERVAL, null))
                 .capacitySource(() -> ProbeCapacity.builder().build())
                 .scanProbesWaiting(new ScanProbesWaiting(new SimpleMeterRegistry()))
+                .attemptEnds(ends)
                 .build())
         .mediaFiles(mediaFiles)
         .build();
+  }
+
+  // The fakes store results without ending attempts, so each check wakes the scans' waits to read
+  // all pending probes.
+  private static Sleeper readingAllAtEachCheck(Sleeper sleeper, ProbeAttemptEnds attemptEnds) {
+    return duration -> {
+      sleeper.sleep(duration);
+      attemptEnds.forScans().wakeAll();
+    };
   }
 
   private static void yieldUntilInterrupted(Duration ignored) throws InterruptedException {

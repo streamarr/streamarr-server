@@ -8,6 +8,7 @@ import static com.streamarr.server.fakes.TestImages.createPngImageWithTransparen
 import static com.streamarr.server.fakes.TestImages.createSolidPngImage;
 import static com.streamarr.server.fakes.TestImages.createTestImage;
 import static com.streamarr.server.fixtures.ArtworkStepsAttemptFixture.attemptFor;
+import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Named.named;
 import static org.springframework.http.HttpHeaders.IF_NONE_MATCH;
@@ -21,7 +22,6 @@ import com.streamarr.server.domain.media.ImageEntityType;
 import com.streamarr.server.domain.media.ImageSize;
 import com.streamarr.server.domain.media.ImageType;
 import com.streamarr.server.fakes.FakeImageRepository;
-import com.streamarr.server.fakes.FakeItemResultRepository;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.metadata.ImageVariantService;
@@ -60,13 +60,12 @@ class ImageControllerTest {
     var imageProperties = new ImageProperties("/data/images");
     var imageVariantService = new ImageVariantService();
     imageService =
-        new ImageService(
-            imageRepository,
-            imageVariantService,
-            imageProperties,
-            fileSystem,
-            new FakeItemResultRepository(),
-            _ -> {});
+        imageServiceBuilder()
+            .imageRepository(imageRepository)
+            .imageVariantService(imageVariantService)
+            .imageProperties(imageProperties)
+            .fileSystem(fileSystem)
+            .build();
     var controller = new ImageController(imageService);
     mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
   }
@@ -246,19 +245,17 @@ class ImageControllerTest {
   }
 
   @Test
-  @DisplayName("Should keep cached image bytes stable across concurrent enrichment")
-  void shouldKeepCachedImageBytesStableAcrossConcurrentEnrichment() throws Exception {
+  @DisplayName(
+      "Should keep the cached image bytes stable when the same artwork is saved again after another"
+          + " service found no image")
+  void
+      shouldKeepTheCachedImageBytesStableWhenTheSameArtworkIsSavedAgainAfterAnotherServiceFoundNoImage()
+          throws Exception {
     var entityId = UUID.randomUUID();
     var firstImageData = createTestImage(600, 900);
     var secondImageData = createTestImage(600, 600);
     var secondImageService =
-        new ImageService(
-            imageRepository,
-            new ImageVariantService(),
-            new ImageProperties("/data/images"),
-            fileSystem,
-            new FakeItemResultRepository(),
-            _ -> {});
+        imageServiceBuilder().imageRepository(imageRepository).fileSystem(fileSystem).build();
 
     assertThat(secondImageService.findByEntity(entityId, ImageEntityType.MOVIE)).isEmpty();
 

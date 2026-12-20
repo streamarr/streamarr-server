@@ -5,7 +5,7 @@ import lombok.Builder;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * @param resultCheckInterval how often a scan or refresh that waits for primary artwork checks
+ * @param resultCheckInterval how long a scan or refresh groups the targets that stored results name
  * @param taskResultCheckInterval the same for an admitted task, which keeps its admission meanwhile
  */
 @Builder

@@ -54,6 +54,10 @@ public class FileDiscoveryRuns {
     try {
       return awaitRequiredResults(discovery, admissionEnd);
     } catch (ExecutionException exception) {
+      if (exception.getCause() instanceof InterruptedException shutdown) {
+        throw shutdown;
+      }
+
       throw new LibraryScanFailedException(libraryName, exception.getCause());
     } catch (RuntimeException exception) {
       throw new LibraryScanFailedException(libraryName, exception);

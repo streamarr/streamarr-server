@@ -50,6 +50,7 @@ public class ArtworkStepsRunner {
   private final TmdbImageDownloader imageDownloader;
   private final CpuPermits cpuPermits;
   private final Clock clock;
+  private final ArtworkResultsAnnouncer announcer;
 
   /** What one step left to do after its attempt. */
   private sealed interface StepOutcome {
@@ -75,7 +76,7 @@ public class ArtworkStepsRunner {
 
   /**
    * Runs the steps of the target's pending artwork request that have no final result of its
-   * generation yet, and stores each step's result.
+   * generation yet, and stores each step's result. Announces a primary target's committed results.
    */
   public ArtworkStepsOutcome runSteps(ArtworkTarget target) {
     var pending = requests.findRequest(target);
@@ -246,13 +247,22 @@ public class ArtworkStepsRunner {
             .filter(StepOutcome.ResultToStore.class::isInstance)
             .map(StepOutcome.ResultToStore.class::cast)
             .toList();
-    return switch (storeResults(attempt, unsaved)) {
+    var storage = storeResults(attempt, unsaved);
+    announceStoredResults(attempt.target(), storage == ResultStorage.STORED && !unsaved.isEmpty());
+    return switch (storage) {
       case OBSOLETE -> new ArtworkStepsOutcome.Finished(attempt.generation());
       case NOT_STORED ->
           new ArtworkStepsOutcome.Unfinished(
               attempt.generation(), attempt.libraryOperationId(), Optional.empty());
       case STORED -> outcomeOfStoredAttempt(attempt, unsaved, interrupted);
     };
+  }
+
+  // The image service announces each saved image itself, once its result commits.
+  private void announceStoredResults(ArtworkTarget target, boolean stored) {
+    if (stored && ArtworkPriority.of(target.targetType()) == ArtworkPriority.PRIMARY) {
+      announcer.announceStoredResults(target.targetId());
+    }
   }
 
   // Each step's result is stored; what remains depends on the outcomes.

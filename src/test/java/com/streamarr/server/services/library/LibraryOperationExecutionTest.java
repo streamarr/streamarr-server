@@ -54,6 +54,7 @@ import com.streamarr.server.fakes.FakeTmdbHttpService;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fakes.FixedLimitAdmissions;
 import com.streamarr.server.fakes.GatedImageDownloader;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
 import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.CreditServiceFixture;
@@ -96,9 +97,11 @@ import com.streamarr.server.services.parsers.show.regex.EpisodeRegexFixtures;
 import com.streamarr.server.services.parsers.video.DefaultVideoFileMetadataParser;
 import com.streamarr.server.services.parsers.video.ExternalIdVideoFileMetadataParser;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
+import com.streamarr.server.services.probe.ProbeAttemptEnds;
 import com.streamarr.server.services.validation.IgnoredFileValidator;
 import com.streamarr.server.services.validation.VideoExtensionValidator;
 import com.streamarr.server.support.BoundedTask;
+import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -114,6 +117,7 @@ import java.sql.SQLTransientConnectionException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -251,7 +255,9 @@ class LibraryOperationExecutionTest {
   private final FakeMediaFileContainerInfoRepository probeOutcomes =
       new FakeMediaFileContainerInfoRepository();
   private final FakeProbeTaskRequests probeTaskRequests = succeedingProbeRequests(probeOutcomes);
-  private final CountingSleeper probeCheckSleeper = new CountingSleeper();
+  private final MutableClock probeClock = new MutableClock();
+  private final CountingSleeper probeCheckSleeper = new CountingSleeper(probeClock);
+  private final ProbeAttemptEnds probeAttemptEnds = new ProbeAttemptEnds(new SimpleMeterRegistry());
   private final FileDiscoveryRuns fileDiscoveryRuns = fileDiscoveryRunsWith(artwork);
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
@@ -822,7 +828,8 @@ class LibraryOperationExecutionTest {
           }
         };
     probeTaskRequests.dispatchWith(request ->
-        probeTaskRequests.fail(request, ItemFailureReason.SOURCE_INACCESSIBLE, Instant.now()));
+        probeTaskRequests.fail(
+            request, ItemFailureReason.SOURCE_INACCESSIBLE, probeClock.instant()));
 
     operations.scanLibrary(savedLibraryId);
 
@@ -865,13 +872,88 @@ class LibraryOperationExecutionTest {
         probeTaskRequests.fail(
             probeTaskRequests.requests().getFirst(),
             ItemFailureReason.SOURCE_INACCESSIBLE,
-            Instant.now());
+            probeClock.instant());
       });
 
       scan(operations);
 
       assertThat(whileWaiting).hasValue(new ScanState(LibraryStatus.SCANNING, 0));
       assertThat(libraryStatus()).isEqualTo(LibraryStatus.HEALTHY);
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep the operation stored when the server instance shuts down while a scan waits"
+            + " for a probe")
+    void shouldKeepTheOperationStoredWhenTheServerInstanceShutsDownWhileAScanWaitsForAProbe()
+        throws Exception {
+      saveMatchedMediaFile(createMovieFile(createRootLibraryDirectory(), "Held", "Held.mkv"));
+      probeTaskRequests.dispatchWith(_ -> {});
+      probeCheckSleeper.onSleep(_ -> probeAttemptEnds.onContextClosed());
+
+      LibraryOperationExecutionResult result;
+      try (var scan = BoundedTask.start(() -> operations.scanLibrary(savedLibraryId))) {
+        result = scan.await(SCAN_BOUND);
+      }
+
+      assertThat(result).isEqualTo(new LibraryOperationExecutionResult.Interrupted());
+      assertThat(probeCheckSleeper.sleeps()).hasSize(1);
+      assertThat(libraryStatus()).isEqualTo(LibraryStatus.SCANNING);
+      assertThat(
+              libraryOperations.findLibraryOperation(
+                  operations.scheduling().scheduledExecutions().getLast()))
+          .isPresent();
+      assertThat(capturingEventPublisher.getEventsOfType(ScanEndedEvent.class)).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep the operation stored when the server instance shuts down while a scan waits"
+            + " for a probe and the next read of probes fails")
+    void
+        shouldKeepTheOperationStoredWhenTheServerInstanceShutsDownWhileAScanWaitsForAProbeAndTheNextReadOfProbesFails()
+            throws Exception {
+      saveMatchedMediaFile(createMovieFile(createRootLibraryDirectory(), "Held", "Held.mkv"));
+      probeTaskRequests.dispatchWith(_ -> {});
+      probeCheckSleeper.onSleep(_ -> {
+        probeOutcomes.failProbeStateReadsWith(
+            new DataAccessResourceFailureException("The connection pool is closed"));
+        probeAttemptEnds.onContextClosed();
+      });
+
+      LibraryOperationExecutionResult result;
+      try (var scan = BoundedTask.start(() -> operations.scanLibrary(savedLibraryId))) {
+        result = scan.await(SCAN_BOUND);
+      }
+
+      assertThat(result).isEqualTo(new LibraryOperationExecutionResult.Interrupted());
+      assertThat(libraryStatus()).isEqualTo(LibraryStatus.SCANNING);
+      assertThat(capturingEventPublisher.getEventsOfType(ScanEndedEvent.class)).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep the operation stored when the server instance shuts down during a read that"
+            + " finds a probe pending and the next stop lookup would fail")
+    void
+        shouldKeepTheOperationStoredWhenTheServerInstanceShutsDownDuringAReadThatFindsAProbePendingAndTheNextStopLookupWouldFail()
+            throws Exception {
+      saveMatchedMediaFile(createMovieFile(createRootLibraryDirectory(), "Held", "Held.mkv"));
+      probeTaskRequests.dispatchWith(_ -> {});
+      probeOutcomes.runDuringProbeStateReads(() -> {
+        libraryOperations.failStoredStopReadsWith(
+            new DataAccessResourceFailureException("The connection pool is closed"));
+        probeAttemptEnds.onContextClosed();
+      });
+
+      LibraryOperationExecutionResult result;
+      try (var scan = BoundedTask.start(() -> operations.scanLibrary(savedLibraryId))) {
+        result = scan.await(SCAN_BOUND);
+      }
+
+      assertThat(result).isEqualTo(new LibraryOperationExecutionResult.Interrupted());
+      assertThat(libraryStatus()).isEqualTo(LibraryStatus.SCANNING);
+      assertThat(capturingEventPublisher.getEventsOfType(ScanEndedEvent.class)).isEmpty();
     }
 
     @Test
@@ -2184,6 +2266,8 @@ class LibraryOperationExecutionTest {
   @DisplayName("Execution lifecycle")
   class ExecutionLifecycleTests {
 
+    private static final Instant START = Instant.parse("2026-12-19T10:00:00Z");
+
     @Test
     @DisplayName("Should end and change nothing when the operation no longer exists")
     void shouldEndAndChangeNothingWhenTheOperationNoLongerExists() {
@@ -2210,6 +2294,62 @@ class LibraryOperationExecutionTest {
           .containsExactly(new ScanEndedEvent(savedLibraryId));
       assertThat(executions(LibraryOperationKind.SCAN, "ended")).isOne();
       assertThat(durations(LibraryOperationKind.SCAN, LibraryOperationConclusion.FINISHED)).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should end the scan and time it as zero when the database's clock runs ahead of the"
+            + " server instance's")
+    void shouldEndTheScanAndTimeItAsZeroWhenTheDatabasesClockRunsAheadOfTheServerInstances()
+        throws IOException {
+      createRootLibraryDirectory();
+      var skewed =
+          serviceBuilder()
+              .libraryOperations(
+                  new FakeLibraryOperationRepository(fakeLibraryRepository, clockAt(START)))
+              .executionClock(clockAt(START.minus(Duration.ofMinutes(1))))
+              .build();
+
+      var result = skewed.scanLibrary(savedLibraryId);
+
+      assertThat(result).isEqualTo(new LibraryOperationExecutionResult.Ended());
+      var duration = finishedScanDuration();
+      assertThat(duration.count()).isOne();
+      assertThat(duration.totalTime(TimeUnit.NANOSECONDS)).isZero();
+    }
+
+    @Test
+    @DisplayName(
+        "Should time the scan from its stored start to its end when the end comes after the"
+            + " start")
+    void shouldTimeTheScanFromItsStoredStartToItsEndWhenTheEndComesAfterTheStart()
+        throws IOException {
+      createRootLibraryDirectory();
+      var timed =
+          serviceBuilder()
+              .libraryOperations(
+                  new FakeLibraryOperationRepository(fakeLibraryRepository, clockAt(START)))
+              .executionClock(clockAt(START.plus(Duration.ofSeconds(90))))
+              .build();
+
+      var result = timed.scanLibrary(savedLibraryId);
+
+      assertThat(result).isEqualTo(new LibraryOperationExecutionResult.Ended());
+      var duration = finishedScanDuration();
+      assertThat(duration.count()).isOne();
+      assertThat(duration.totalTime(TimeUnit.SECONDS)).isEqualTo(90);
+    }
+
+    private Timer finishedScanDuration() {
+      return meterRegistry
+          .get("streamarr.library.operations.duration")
+          .tag("kind", LibraryOperationKind.SCAN.tagValue())
+          .tag("conclusion", "finished")
+          .timer();
+    }
+
+    private static Clock clockAt(Instant instant) {
+      return Clock.fixed(instant, ZoneOffset.UTC);
     }
 
     @Test
@@ -2755,6 +2895,8 @@ class LibraryOperationExecutionTest {
         .probeTaskRequests(probeTaskRequests)
         .fileSystem(libraryFileSystem)
         .sleeper(probeCheckSleeper)
+        .clock(probeClock)
+        .attemptEnds(probeAttemptEnds)
         .build();
   }
 
@@ -2782,11 +2924,25 @@ class LibraryOperationExecutionTest {
     private LibraryFolderCheck folderCheck = libraryFolderCheckWith(fileSystem);
     private LibraryRefreshService refreshService = libraryRefreshService;
     private ApplicationEventPublisher publisher = capturingEventPublisher;
+    private LibraryOperationRepository serviceLibraryOperations = libraryOperations;
     private LibraryOperationRepository executionLibraryOperations = libraryOperations;
     private FileSystem cleanupFileSystem = fileSystem;
+    private Clock executionClock = Clock.systemUTC();
+
+    /** Stores the operation in {@code repository} for both the service and the execution. */
+    private RunnerBuilder libraryOperations(LibraryOperationRepository repository) {
+      this.serviceLibraryOperations = repository;
+      this.executionLibraryOperations = repository;
+      return this;
+    }
 
     private RunnerBuilder executionLibraryOperations(LibraryOperationRepository repository) {
       this.executionLibraryOperations = repository;
+      return this;
+    }
+
+    private RunnerBuilder executionClock(Clock executionClock) {
+      this.executionClock = executionClock;
       return this;
     }
 
@@ -2830,7 +2986,7 @@ class LibraryOperationExecutionTest {
       var scheduling = new FakeLibraryOperationScheduling();
       var service =
           LibraryOperationService.builder()
-              .libraryOperations(libraryOperations)
+              .libraryOperations(serviceLibraryOperations)
               .scheduling(scheduling)
               .mutationTransactions(mutationTransactions)
               .libraryMutationTransaction(libraryMutationTransaction)
@@ -2857,7 +3013,7 @@ class LibraryOperationExecutionTest {
                       .build())
               .eventPublisher(publisher)
               .transactionManager(transactionManager)
-              .clock(Clock.systemUTC())
+              .clock(executionClock)
               .metrics(metrics)
               .build();
       return new OperationRunner(identity, service, scheduling, execution);

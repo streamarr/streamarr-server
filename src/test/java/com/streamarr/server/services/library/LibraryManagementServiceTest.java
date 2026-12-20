@@ -237,7 +237,8 @@ class LibraryManagementServiceTest {
   private final FakeMediaFileContainerInfoRepository probeOutcomes =
       new FakeMediaFileContainerInfoRepository();
   private final FakeProbeTaskRequests probeTaskRequests = succeedingProbeRequests(probeOutcomes);
-  private final CountingSleeper probeCheckSleeper = new CountingSleeper();
+  private final MutableClock probeClock = new MutableClock();
+  private final CountingSleeper probeCheckSleeper = new CountingSleeper(probeClock);
   private final FileDiscoveryRuns fileDiscoveryRuns = fileDiscoveryRunsWith(artwork);
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
@@ -1954,6 +1955,7 @@ class LibraryManagementServiceTest {
         .probeTaskRequests(probeTaskRequests)
         .fileSystem(fileSystem)
         .sleeper(probeCheckSleeper)
+        .clock(probeClock)
         .build();
   }
 

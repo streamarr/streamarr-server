@@ -1,18 +1,20 @@
 package com.streamarr.server.services.artwork;
 
 import com.streamarr.server.domain.media.ArtworkCompletionEvidence;
-import com.streamarr.server.domain.media.ArtworkTarget;
 import com.streamarr.server.domain.media.ItemResult;
 import com.streamarr.server.domain.media.PendingArtworkRequest;
 import com.streamarr.server.properties.ArtworkRunProperties;
 import com.streamarr.server.repositories.media.ArtworkRequestRepository;
 import com.streamarr.server.repositories.media.ItemResultRepository;
+import com.streamarr.server.services.concurrency.ResultWait;
 import com.streamarr.server.services.concurrency.Sleeper;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
@@ -21,8 +23,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 /**
- * Waits for recorded artwork results rather than an in-process signal, because artwork steps run in
- * db-scheduler and a result recorded after a restart counts as well (ADR 0027).
+ * Waits for recorded artwork results, because artwork steps run in db-scheduler and a result
+ * recorded after a restart counts as well (ADR 0027). A stored result's event only prompts a read.
  */
 @Slf4j
 @Service
@@ -35,6 +37,7 @@ public class ArtworkRunWaiter {
   private final Sleeper sleeper;
   private final Clock clock;
   private final ArtworkRunProperties properties;
+  private final ArtworkAttemptEnds attemptEnds;
 
   /**
    * Waits for a result carrying the operation's id for every image of its requests, earlier
@@ -47,10 +50,18 @@ public class ArtworkRunWaiter {
             .orElseThrow(() ->
                 new IllegalArgumentException(
                     "Artwork run belongs to no library operation: " + run.description()));
-    while (requests.countPrimaryImagesAwaitingResultForLibraryOperation(libraryOperationId) > 0) {
-      sleeper.sleep(properties.resultCheckInterval());
-    }
-
+    newWait(properties.resultCheckInterval())
+        .pending(Set.of())
+        .readAll(
+            _ -> requests.findPrimaryTargetsAwaitingResultForLibraryOperation(libraryOperationId))
+        .readNamed(targetIds ->
+            requests.findPrimaryTargetsAwaitingResultForLibraryOperation(
+                libraryOperationId, targetIds))
+        .endsAtShutdown(true)
+        // Another execution of the operation can request artwork while this one waits.
+        .keysCanJoin(true)
+        .build()
+        .await();
     var counts =
         FinishedImageCounts.NONE
             .plusSkipped(run.keptImages())
@@ -70,9 +81,9 @@ public class ArtworkRunWaiter {
   }
 
   /**
-   * Waits often, because an admitted task holds its admission meanwhile, until each awaited image
-   * type has a result. A failed read returns false instead of failing the task; the operation waits
-   * for the same artwork when its walk ends.
+   * Waits until each awaited image type has a result, reading named targets at the shorter task
+   * interval because an admitted task holds its admission meanwhile. A failed read returns false;
+   * the operation waits for the same artwork when its walk ends.
    */
   public boolean tryAwaitTaskResults(ArtworkRun taskRun) throws InterruptedException {
     try {
@@ -89,24 +100,42 @@ public class ArtworkRunWaiter {
 
   private void awaitFinishedArtwork(ArtworkRun run, Duration checkInterval)
       throws InterruptedException {
-    var pending = new HashMap<ArtworkTarget, AwaitedArtwork>();
+    var awaited = new HashMap<UUID, AwaitedArtwork>();
     run.awaited()
-        .forEach(artwork -> pending.merge(artwork.target(), artwork, ArtworkRunWaiter::merge));
-    while (!pending.isEmpty()) {
-      removeFinishedArtwork(pending);
-      if (!pending.isEmpty()) {
-        sleeper.sleep(checkInterval);
-      }
+        .forEach(artwork ->
+            awaited.merge(artwork.target().targetId(), artwork, ArtworkRunWaiter::merge));
+    if (awaited.isEmpty()) {
+      return;
     }
+
+    newWait(checkInterval)
+        .pending(awaited.keySet())
+        .readAll(targetIds -> unfinished(awaited, targetIds))
+        .readNamed(targetIds -> unfinished(awaited, targetIds))
+        .build()
+        .await();
   }
 
-  // Removes each target whose awaited artwork is finished from pending.
-  private void removeFinishedArtwork(Map<ArtworkTarget, AwaitedArtwork> pending) {
-    for (var evidence : requests.findCompletionEvidence(pending.keySet())) {
-      if (isFinished(evidence, pending.get(evidence.target()))) {
-        pending.remove(evidence.target());
+  private ResultWait.ResultWaitBuilder<UUID> newWait(Duration checkInterval) {
+    return ResultWait.<UUID>builder()
+        .events(attemptEnds.events())
+        .clock(clock)
+        .sleeper(sleeper)
+        .checkInterval(checkInterval);
+  }
+
+  // Returns the given targets whose awaited artwork is not finished.
+  private Set<UUID> unfinished(Map<UUID, AwaitedArtwork> awaited, Set<UUID> targetIds) {
+    var unfinished = new HashSet<>(targetIds);
+    var targets = targetIds.stream().map(targetId -> awaited.get(targetId).target()).toList();
+    for (var evidence : requests.findCompletionEvidence(targets)) {
+      var targetId = evidence.target().targetId();
+      if (isFinished(evidence, awaited.get(targetId))) {
+        unfinished.remove(targetId);
       }
     }
+
+    return unfinished;
   }
 
   // Awaited artwork is finished when each awaited type has a result, or when no request remains.

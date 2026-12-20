@@ -32,6 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import lombok.With;
 
 /**
  * Throws the configured exception after each directory stream returns one entry, because Jimfs
@@ -91,11 +92,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
   public static ThrowingFileSystemWrapper runningBeforeEachAccessCheck(
       FileSystem delegate, Consumer<Path> beforeAccessCheck) {
     return new ThrowingFileSystemWrapper(
-        delegate,
-        () -> new IllegalStateException("The directory streams of this wrapper never fail"),
-        Integer.MAX_VALUE,
-        _ -> Optional.empty(),
-        new Hooks(beforeAccessCheck, _ -> {}));
+        delegate, Hooks.NONE.withBeforeAccessCheck(beforeAccessCheck));
   }
 
   /**
@@ -105,12 +102,16 @@ public class ThrowingFileSystemWrapper extends FileSystem {
    */
   public static ThrowingFileSystemWrapper runningBeforeEachFileOpens(
       FileSystem delegate, Consumer<Path> beforeFileOpens) {
-    return new ThrowingFileSystemWrapper(
+    return new ThrowingFileSystemWrapper(delegate, Hooks.NONE.withBeforeFileOpens(beforeFileOpens));
+  }
+
+  private ThrowingFileSystemWrapper(FileSystem delegate, Hooks hooks) {
+    this(
         delegate,
         () -> new IllegalStateException("The directory streams of this wrapper never fail"),
         Integer.MAX_VALUE,
         _ -> Optional.empty(),
-        new Hooks(_ -> {}, beforeFileOpens));
+        hooks);
   }
 
   private ThrowingFileSystemWrapper(
@@ -140,6 +141,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
     this.throwingProvider = new ThrowingFileSystemProvider(delegate.provider(), this);
   }
 
+  @With
   private record Hooks(Consumer<Path> beforeAccessCheck, Consumer<Path> beforeFileOpens) {
 
     private static final Hooks NONE = new Hooks(_ -> {}, _ -> {});

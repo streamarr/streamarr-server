@@ -38,11 +38,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
@@ -253,15 +255,7 @@ public class JooqArtworkRequestRepository implements ArtworkRequestRepository {
   @Override
   @Transactional(readOnly = true)
   public long countPrimaryImagesAwaitingResultForLibraryOperation(UUID libraryOperationId) {
-    var resultsForTheOperation =
-        DSL.selectCount()
-            .from(ITEM_RESULT)
-            .where(ITEM_RESULT.ITEM_ID.eq(ARTWORK_REQUEST.TARGET_ID))
-            .and(ITEM_RESULT.ITEM_TYPE.eq(ARTWORK_REQUEST.TARGET_TYPE))
-            .and(ITEM_RESULT.STEP.eq(ItemResultStep.ARTWORK))
-            .and(ITEM_RESULT.ARTWORK_GENERATION.ge(ARTWORK_REQUEST.GENERATION))
-            .and(ITEM_RESULT.LIBRARY_OPERATION_ID.eq(libraryOperationId))
-            .<Integer>asField();
+    var resultsForTheOperation = resultsForTheOperation(libraryOperationId);
     var awaitingImages =
         DSL.greatest(ARTWORK_REQUEST.IMAGE_COUNT.minus(resultsForTheOperation), DSL.inline(0));
     var awaiting =
@@ -272,6 +266,43 @@ public class JooqArtworkRequestRepository implements ArtworkRequestRepository {
             .fetchSingle()
             .value1();
     return awaiting.longValue();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Set<UUID> findPrimaryTargetsAwaitingResultForLibraryOperation(UUID libraryOperationId) {
+    return findPrimaryTargetsAwaitingResult(libraryOperationId, DSL.noCondition());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Set<UUID> findPrimaryTargetsAwaitingResultForLibraryOperation(
+      UUID libraryOperationId, Collection<UUID> targetIds) {
+    return findPrimaryTargetsAwaitingResult(
+        libraryOperationId, ARTWORK_REQUEST.TARGET_ID.in(targetIds));
+  }
+
+  private Set<UUID> findPrimaryTargetsAwaitingResult(
+      UUID libraryOperationId, Condition amongTargets) {
+    return dsl.select(ARTWORK_REQUEST.TARGET_ID)
+        .from(ARTWORK_REQUEST)
+        .where(ARTWORK_REQUEST.LIBRARY_OPERATION_ID.eq(libraryOperationId))
+        .and(isPrimaryRequest())
+        .and(amongTargets)
+        .and(ARTWORK_REQUEST.IMAGE_COUNT.gt(resultsForTheOperation(libraryOperationId)))
+        .fetchSet(ARTWORK_REQUEST.TARGET_ID);
+  }
+
+  // The results of the request's generation or a newer one that carry the operation's id.
+  private static Field<Integer> resultsForTheOperation(UUID libraryOperationId) {
+    return DSL.selectCount()
+        .from(ITEM_RESULT)
+        .where(ITEM_RESULT.ITEM_ID.eq(ARTWORK_REQUEST.TARGET_ID))
+        .and(ITEM_RESULT.ITEM_TYPE.eq(ARTWORK_REQUEST.TARGET_TYPE))
+        .and(ITEM_RESULT.STEP.eq(ItemResultStep.ARTWORK))
+        .and(ITEM_RESULT.ARTWORK_GENERATION.ge(ARTWORK_REQUEST.GENERATION))
+        .and(ITEM_RESULT.LIBRARY_OPERATION_ID.eq(libraryOperationId))
+        .asField();
   }
 
   private static Condition isPrimaryRequest() {

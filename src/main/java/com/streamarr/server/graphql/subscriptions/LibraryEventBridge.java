@@ -18,6 +18,7 @@ import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
+import com.streamarr.server.services.library.ScanStopListener;
 import com.streamarr.server.services.nats.ConditionalOnNats;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;
@@ -32,7 +33,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Publishes this server instance's committed library changes to the other instances through NATS,
- * and hands the changes that they publish to this instance's library subscriptions and sessions.
+ * and hands their changes to this instance's library subscriptions and sessions. A status change
+ * also wakes this instance's scans that wait for probes, so a stop on another instance ends them.
  */
 @Component
 @ConditionalOnNats
@@ -43,6 +45,7 @@ public class LibraryEventBridge {
   private final LibraryEventListener libraries;
   private final LibraryContentsEventListener libraryContents;
   private final RemovedMediaFileSessions sessions;
+  private final ScanStopListener scanStops;
 
   @Builder
   LibraryEventBridge(
@@ -50,12 +53,14 @@ public class LibraryEventBridge {
       @NonNull ServerInstance serverInstance,
       @NonNull LibraryEventListener libraries,
       @NonNull LibraryContentsEventListener libraryContents,
-      @NonNull RemovedMediaFileSessions sessions) {
+      @NonNull RemovedMediaFileSessions sessions,
+      @NonNull ScanStopListener scanStops) {
     this.nats = nats;
     this.serverInstance = serverInstance;
     this.libraries = libraries;
     this.libraryContents = libraryContents;
     this.sessions = sessions;
+    this.scanStops = scanStops;
     nats.subscribe(NatsSubject.LIBRARY_EVENTS, this::receive);
   }
 
@@ -114,7 +119,7 @@ public class LibraryEventBridge {
           libraries.publishLibraryAdded(id(event.getLibraryAdded().getLibraryId()));
       case LIBRARY_REMOVED -> removeLibrary(id(event.getLibraryRemoved().getLibraryId()));
       case LIBRARY_STATUS_CHANGED ->
-          libraries.onLibraryStatusChanged(
+          statusChanged(
               new LibraryStatusChangedEvent(id(event.getLibraryStatusChanged().getLibraryId())));
       case LIBRARY_ITEM_ADDED ->
           libraryContents.onItemAdded(itemAdded(event.getLibraryItemAdded()));
@@ -130,6 +135,11 @@ public class LibraryEventBridge {
         // A newer server instance published a kind of event that this instance does not know.
       }
     }
+  }
+
+  private void statusChanged(LibraryStatusChangedEvent event) {
+    libraries.onLibraryStatusChanged(event);
+    scanStops.onLibraryStatusChanged(event);
   }
 
   private void removeLibrary(UUID libraryId) {

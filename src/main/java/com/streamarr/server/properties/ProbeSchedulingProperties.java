@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * @param keyframePacketScanSchedulerThreads how many keyframe packet scans one server runs at once
- * @param resultCheckInterval how often a scan that waits for its probes checks their stored results
+ * @param resultCheckInterval how long a scan groups the probes that stored outcomes name
  */
 @ConfigurationProperties(prefix = "probe")
 public record ProbeSchedulingProperties(

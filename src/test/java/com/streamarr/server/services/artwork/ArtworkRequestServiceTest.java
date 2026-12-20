@@ -6,6 +6,7 @@ import static com.streamarr.server.fakes.TestImages.createPngImageWithTransparen
 import static com.streamarr.server.fakes.TestImages.createSixteenBitGrayscalePngImage;
 import static com.streamarr.server.fakes.TestImages.createTestImage;
 import static com.streamarr.server.fixtures.ImageFixture.imageBuilder;
+import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -26,6 +27,7 @@ import com.streamarr.server.domain.media.ItemOutcome;
 import com.streamarr.server.domain.media.ItemResult;
 import com.streamarr.server.domain.media.ItemStep;
 import com.streamarr.server.exceptions.ImageDownloadException;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CountingSleeper;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeItemResultRepository;
@@ -35,10 +37,10 @@ import com.streamarr.server.fakes.GatedImageDownloader;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.TestImages;
 import com.streamarr.server.fixtures.ArtworkFixture;
-import com.streamarr.server.properties.ImageProperties;
-import com.streamarr.server.services.metadata.ImageVariantService;
+import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
 import com.streamarr.server.support.BoundedTask;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -50,6 +52,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -1090,19 +1093,18 @@ class ArtworkRequestServiceTest {
     @DisplayName(
         "Should schedule the steps again when an operation takes over a pending request and not"
             + " when the same operation requests it again")
-    void shouldScheduleTheStepsAgainWhenAnOperationTakesOverAPendingRequest() {
+    void
+        shouldScheduleTheStepsAgainWhenAnOperationTakesOverAPendingRequestAndNotWhenTheSameOperationRequestsItAgain() {
       var scheduled = new CopyOnWriteArrayList<ArtworkTarget>();
       var requestService =
           new ArtworkRequestService(
               artwork.requests(),
               scheduled::add,
-              new ImageService(
-                  imageRepository,
-                  new ImageVariantService(),
-                  new ImageProperties("/data/images"),
-                  artwork.fileSystem(),
-                  itemResults,
-                  _ -> {}),
+              imageServiceBuilder()
+                  .imageRepository(imageRepository)
+                  .fileSystem(artwork.fileSystem())
+                  .itemResults(itemResults)
+                  .build(),
               clock);
       var movie = movieArtwork(UUID.randomUUID(), POSTER);
       var operationRun =
@@ -1371,6 +1373,390 @@ class ArtworkRequestServiceTest {
           .attemptedAt(clock.instant())
           .artworkGeneration(generation)
           .build();
+    }
+  }
+
+  @Nested
+  @DisplayName("Stored results announcements")
+  class StoredResultsAnnouncements {
+
+    private final CapturingEventPublisher events = new CapturingEventPublisher();
+    private ArtworkFixture announcing;
+
+    @BeforeEach
+    void holdSteps() {
+      announcing =
+          ArtworkFixture.builder()
+              .imageRepository(imageRepository)
+              .imageDownloader(imageDownloader)
+              .itemResults(itemResults)
+              .clock(clock)
+              .eventPublisher(events)
+              .build();
+      announcing.scheduling().holdScheduledSteps();
+    }
+
+    @Test
+    @DisplayName(
+        "Should announce a primary target's results once for each write when its attempt stores"
+            + " a saved image and the remaining results")
+    void
+        shouldAnnounceAPrimaryTargetsResultsOnceForEachWriteWhenItsAttemptStoresASavedImageAndTheRemainingResults() {
+      var movie = requestedMovie(POSTER);
+
+      announcing.stepsRunner().runSteps(movie);
+
+      assertThat(itemResults.findByItem(movie.targetId(), ImageEntityType.MOVIE)).hasSize(2);
+      assertThat(events.getEventsOfType(ArtworkResultsStoredEvent.class))
+          .containsExactly(
+              new ArtworkResultsStoredEvent(movie.targetId()),
+              new ArtworkResultsStoredEvent(movie.targetId()));
+    }
+
+    @Test
+    @DisplayName(
+        "Should finish with both results stored when a listener fails at the announcement of the"
+            + " remaining results")
+    void
+        shouldFinishWithBothResultsStoredWhenAListenerFailsAtTheAnnouncementOfTheRemainingResults() {
+      var movie = requestedMovie(POSTER);
+      var announcements = new AtomicInteger();
+      events.whilePublishing(event -> {
+        if (event instanceof ArtworkResultsStoredEvent && announcements.incrementAndGet() == 2) {
+          throw new IllegalStateException("A listener of stored results failed");
+        }
+      });
+
+      var outcome = announcing.stepsRunner().runSteps(movie);
+
+      assertThat(outcome).isInstanceOf(ArtworkStepsOutcome.Finished.class);
+      assertThat(announcements).hasValue(2);
+      assertThat(itemResults.findByItem(movie.targetId(), ImageEntityType.MOVIE)).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("Should announce no results when a background target's attempt stores them")
+    void shouldAnnounceNoResultsWhenABackgroundTargetsAttemptStoresThem() {
+      var person = personArtwork("/profile.jpg");
+      announcing
+          .artworkRequestService()
+          .requestBackgroundArtwork(person, ImageRefreshMode.PRESERVE);
+
+      announcing
+          .stepsRunner()
+          .runSteps(new ArtworkTarget(person.targetId(), ImageEntityType.PERSON));
+
+      assertThat(itemResults.findByItem(person.targetId(), ImageEntityType.PERSON)).isNotEmpty();
+      assertThat(events.getEventsOfType(ArtworkResultsStoredEvent.class)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should announce no results when the target has no pending request")
+    void shouldAnnounceNoResultsWhenTheTargetHasNoPendingRequest() {
+      announcing
+          .stepsRunner()
+          .runSteps(new ArtworkTarget(UUID.randomUUID(), ImageEntityType.MOVIE));
+
+      assertThat(events.getEventsOfType(ArtworkResultsStoredEvent.class)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should announce no results when the attempt cannot store them")
+    void shouldAnnounceNoResultsWhenTheAttemptCannotStoreThem() {
+      itemResults.failArtworkResultWritesWith(
+          new DataAccessResourceFailureException("database unavailable"), 1);
+      var movie = requestedMovie();
+
+      announcing.stepsRunner().runSteps(movie);
+
+      assertThat(itemResults.findByItem(movie.targetId(), ImageEntityType.MOVIE)).isEmpty();
+      assertThat(events.getEventsOfType(ArtworkResultsStoredEvent.class)).isEmpty();
+    }
+
+    private ArtworkTarget requestedMovie(ImageSource... sources) {
+      var movie = new ArtworkTarget(UUID.randomUUID(), ImageEntityType.MOVIE);
+      var run =
+          announcing
+              .artworkRequestService()
+              .openLibraryOperationRun("scan", ImageRefreshMode.PRESERVE, UUID.randomUUID());
+      announcing
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(movie.targetId(), sources));
+      return movie;
+    }
+  }
+
+  @Nested
+  @DisplayName("Waits that stored results wake")
+  class WaitsThatStoredResultsWake {
+
+    private static final Duration CHECK_INTERVAL = Duration.ofMillis(10);
+    private static final Duration TASK_CHECK_INTERVAL = Duration.ofMillis(100);
+
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+    private final ArtworkAttemptEnds attemptEnds = new ArtworkAttemptEnds(meterRegistry);
+    private final CountingSleeper sleeper = new CountingSleeper(clock);
+    private ArtworkFixture waiting;
+
+    @BeforeEach
+    void holdSteps() {
+      waiting = waitingFixture().build();
+      waiting.scheduling().holdScheduledSteps();
+    }
+
+    @Test
+    @DisplayName(
+        "Should read the targets of attempts that end together once when an operation waits for"
+            + " their artwork")
+    void shouldReadTheTargetsOfAttemptsThatEndTogetherOnceWhenAnOperationWaitsForTheirArtwork() {
+      sleeper.onSleep(_ -> waiting.scheduling().runPendingSteps());
+      var run = openOperationRun();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+
+      var summary = waiting.closeAndAwait(run);
+
+      assertThat(summary.counts().saved()).isEqualTo(2);
+      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
+      assertThat(reads("event")).isOne();
+      assertThat(reads("full")).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep an operation waiting for the artwork that a second run of the operation"
+            + " requests when the first run's artwork finishes")
+    void
+        shouldKeepAnOperationWaitingForTheArtworkThatASecondRunOfTheOperationRequestsWhenTheFirstRunsArtworkFinishes() {
+      var operation = UUID.randomUUID();
+      var firstMovie = new ArtworkTarget(UUID.randomUUID(), ImageEntityType.MOVIE);
+      var secondMovie = new ArtworkTarget(UUID.randomUUID(), ImageEntityType.MOVIE);
+      var first = openOperationRun(operation);
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(first, movieArtwork(firstMovie.targetId(), POSTER));
+      sleeper.onSleep(sleeps -> {
+        if (sleeps == 1) {
+          var second = openOperationRun(operation);
+          waiting
+              .artworkRequestService()
+              .requestPrimaryArtwork(second, movieArtwork(secondMovie.targetId(), POSTER));
+          second.close();
+          waiting.stepsRunner().runSteps(firstMovie);
+        }
+
+        if (sleeps == 2) {
+          waiting.stepsRunner().runSteps(secondMovie);
+        }
+      });
+
+      var summary = waiting.closeAndAwait(first);
+
+      assertThat(summary.counts().saved()).isEqualTo(2);
+      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL, CHECK_INTERVAL);
+    }
+
+    @Test
+    @DisplayName(
+        "Should end an operation's wait at the next check when an attempt's results commit before"
+            + " the attempt completes")
+    void
+        shouldEndAnOperationsWaitAtTheNextCheckWhenAnAttemptsResultsCommitBeforeTheAttemptCompletes() {
+      var movie = new ArtworkTarget(UUID.randomUUID(), ImageEntityType.MOVIE);
+      sleeper.onSleep(_ -> waiting.stepsRunner().runSteps(movie));
+      var run = openOperationRun();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(movie.targetId(), POSTER));
+
+      var summary = waiting.closeAndAwait(run);
+
+      assertThat(summary.counts().saved()).isOne();
+      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
+      assertThat(reads("event")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should read no artwork when an event names a target of another operation while an"
+            + " operation waits")
+    void shouldReadNoArtworkWhenAnEventNamesATargetOfAnotherOperationWhileAnOperationWaits() {
+      var otherMovieId = UUID.randomUUID();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(openOperationRun(), movieArtwork(otherMovieId, POSTER));
+      sleeper.onSleep(sleeps -> {
+        if (sleeps == 1) {
+          attemptEnds.events().signal(otherMovieId);
+        }
+
+        if (sleeps == 2) {
+          waiting.scheduling().runPendingSteps();
+        }
+      });
+      var run = openOperationRun();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+
+      var summary = waiting.closeAndAwait(run);
+
+      assertThat(summary.counts().saved()).isOne();
+      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL, CHECK_INTERVAL);
+      assertThat(reads("event")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep a task run waiting when an ended attempt left only a result of an outdated"
+            + " generation")
+    void shouldKeepATaskRunWaitingWhenAnEndedAttemptLeftOnlyAResultOfAnOutdatedGeneration()
+        throws Exception {
+      var movieId = UUID.randomUUID();
+      var operation = UUID.randomUUID();
+      var task =
+          waiting
+              .artworkRequestService()
+              .openLibraryOperationRun("scan", ImageRefreshMode.PRESERVE, operation)
+              .openTaskRun();
+      waiting.artworkRequestService().requestPrimaryArtwork(task, movieArtwork(movieId, POSTER));
+      var olderGeneration =
+          waiting
+              .requests()
+              .findRequest(new ArtworkTarget(movieId, ImageEntityType.MOVIE))
+              .orElseThrow()
+              .generation();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(task, movieArtwork(movieId, POSTER, BACKDROP));
+      task.close();
+      sleeper.onSleep(sleeps -> {
+        if (sleeps == 1) {
+          Stream.of(ImageType.POSTER, ImageType.BACKDROP)
+              .forEach(type ->
+                  itemResults.overwrite(
+                      succeeded(movieId, type, olderGeneration).toBuilder()
+                          .libraryOperationId(Optional.of(operation))
+                          .build()));
+          attemptEnds.events().signal(movieId);
+        }
+
+        if (sleeps == 2) {
+          waiting.scheduling().runPendingSteps();
+        }
+      });
+
+      BoundedTask.runWithin(BOUND, () -> waiting.artworkRunWaiter().tryAwaitTaskResults(task));
+
+      assertThat(sleeper.sleeps()).containsExactly(TASK_CHECK_INTERVAL, TASK_CHECK_INTERVAL);
+      assertThat(reads("event")).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName(
+        "Should stop an operation's wait for artwork at once with an interrupt when the server"
+            + " instance begins to shut down")
+    void
+        shouldStopAnOperationsWaitForArtworkAtOnceWithAnInterruptWhenTheServerInstanceBeginsToShutDown() {
+      sleeper.onSleep(_ -> attemptEnds.onContextClosed());
+      var run = openOperationRun();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+      run.close();
+      var artworkRunWaiter = waiting.artworkRunWaiter();
+
+      assertThatThrownBy(() -> artworkRunWaiter.awaitLibraryOperationResults(run))
+          .isInstanceOf(InterruptedException.class);
+      assertThat(sleeper.sleeps()).containsExactly(CHECK_INTERVAL);
+    }
+
+    @Test
+    @DisplayName(
+        "Should end an operation's wait for artwork with an interrupt instead of counting its"
+            + " results when the server instance begins to shut down during the read that finds"
+            + " them all")
+    void
+        shouldEndAnOperationsWaitForArtworkWithAnInterruptInsteadOfCountingItsResultsWhenTheServerInstanceBeginsToShutDownDuringTheReadThatFindsThemAll() {
+      var run = openOperationRun();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(run, movieArtwork(UUID.randomUUID(), POSTER));
+      run.close();
+      waiting.scheduling().runPendingSteps();
+      waiting.requests().runDuringPrimaryTargetReads(attemptEnds::onContextClosed);
+      var artworkRunWaiter = waiting.artworkRunWaiter();
+
+      assertThatThrownBy(() -> artworkRunWaiter.awaitLibraryOperationResults(run))
+          .isInstanceOf(InterruptedException.class);
+      assertThat(sleeper.sleeps()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep a task's wait reading its artwork at every task check when the server"
+            + " instance begins to shut down")
+    void
+        shouldKeepATasksWaitReadingItsArtworkAtEveryTaskCheckWhenTheServerInstanceBeginsToShutDown()
+            throws Exception {
+      waiting = waitingFixture().eventPublisher(_ -> {}).build();
+      waiting.scheduling().holdScheduledSteps();
+      sleeper.onSleep(sleeps -> {
+        if (sleeps == 1) {
+          attemptEnds.onContextClosed();
+        }
+
+        if (sleeps == 2) {
+          waiting.scheduling().runPendingSteps();
+        }
+      });
+      var task = openOperationRun().openTaskRun();
+      waiting
+          .artworkRequestService()
+          .requestPrimaryArtwork(task, movieArtwork(UUID.randomUUID(), POSTER));
+      task.close();
+
+      boolean finished;
+      try (var wait =
+          BoundedTask.start(() -> waiting.artworkRunWaiter().tryAwaitTaskResults(task))) {
+        finished = wait.await(BOUND);
+      }
+
+      assertThat(finished).isTrue();
+      assertThat(sleeper.sleeps()).containsExactly(TASK_CHECK_INTERVAL, TASK_CHECK_INTERVAL);
+    }
+
+    private ArtworkFixture.ArtworkFixtureBuilder waitingFixture() {
+      return ArtworkFixture.builder()
+          .imageRepository(imageRepository)
+          .imageDownloader(imageDownloader)
+          .itemResults(itemResults)
+          .clock(clock)
+          .sleeper(sleeper)
+          .attemptEnds(attemptEnds);
+    }
+
+    private ArtworkRun openOperationRun() {
+      return openOperationRun(UUID.randomUUID());
+    }
+
+    private ArtworkRun openOperationRun(UUID libraryOperationId) {
+      return waiting
+          .artworkRequestService()
+          .openLibraryOperationRun("scan", ImageRefreshMode.PRESERVE, libraryOperationId);
+    }
+
+    private double reads(String cause) {
+      return meterRegistry
+          .get("streamarr.library.operations.result_reads")
+          .tag("waiter", "primary_artwork")
+          .tag("cause", cause)
+          .counter()
+          .count();
     }
   }
 

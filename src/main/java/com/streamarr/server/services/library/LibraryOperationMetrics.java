@@ -54,6 +54,8 @@ public class LibraryOperationMetrics {
         .increment();
   }
 
+  // The start comes from PostgreSQL's clock and the end from this server instance's, so clock skew
+  // can make the duration negative. Micrometer drops a negative sample, so Streamarr records zero.
   void timeOperation(
       LibraryOperationKind kind, LibraryOperationConclusion conclusion, Duration duration) {
     Timer.builder(DURATION)
@@ -61,7 +63,7 @@ public class LibraryOperationMetrics {
         .tag("kind", kind.tagValue())
         .tag("conclusion", conclusion.tagValue())
         .register(meterRegistry)
-        .record(duration);
+        .record(duration.isNegative() ? Duration.ZERO : duration);
   }
 
   private static String tagValue(Enum<?> value) {

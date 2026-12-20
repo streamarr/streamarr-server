@@ -47,6 +47,7 @@ import com.streamarr.server.repositories.media.ItemResultRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
+import com.streamarr.server.services.artwork.ArtworkAttemptEnds;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.artwork.ArtworkRunWaiter;
 import com.streamarr.server.services.concurrency.Sleeper;
@@ -296,6 +297,7 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
             })
             .clock(Clock.systemUTC())
             .properties(applicationContext.getBean(ArtworkRunProperties.class))
+            .attemptEnds(applicationContext.getBean(ArtworkAttemptEnds.class))
             .build();
     var fileDiscoveryRuns =
         FileDiscoveryRuns.builder()
