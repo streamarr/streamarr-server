@@ -1,0 +1,50 @@
+# Identity and security
+
+## Dependencies and facts
+
+Keep dependencies one-way, as enforced by `ArchitectureTest`.
+
+1. `services.identity` handles Profile selection, Household switching, playback
+   gating, Me and refresh composition.
+2. `services.authorization` evaluates typed intents with Cedar.
+3. `services.auth` owns authentication, sessions, token minting, password and PIN
+   verification and throttling.
+
+Derive Profile and Household facts from `UserAccount.householdId`, `householdRole`,
+`personalProfileId`, `profile_household_share` and `profile_manager` (ADR 0024).
+Evaluate `ProfileSafetyRule` for PIN safety at selection, refresh and the picker.
+Never persist its result.
+
+## Authorization decisions (ADR 0025)
+
+- Use `AuthorizationService.decide(identity, intent)` for resource decisions with typed
+  payload errors. Use `requireAllowed(identity, intent)` for whole-surface gates with
+  top-level `FORBIDDEN`. Only the facade knows `AuthorizationDecider`.
+- Callers supply a typed `Intent`. Keep action names, entity construction and authority
+  interpretation inside authorization. Only `services.authorization.cedar` imports
+  Cedar/JNE. Keep engine actions, checks and contributors package-private.
+- Read live ServerAdmin authority from PostgreSQL for the actions requiring it.
+  Never put ServerAdmin in tokens. Give an override its own mutation, service method,
+  typed intent and Cedar action. Preserve the ordinary path. Use
+  `administrativelyVerbNoun` end to end only for an override, even when other
+  operations also require administrative authority. Organize resolvers by domain.
+- Name requirements and contributors by fact family, e.g. `PROFILE_MANAGEMENT` and
+  `ProfileManagementContributor`. Reserve `Facts` for multi-value carriers such as
+  `AccountAuthorityFacts`.
+- Surface `Failed` as `AUTHORIZATION_UNAVAILABLE`. Log diagnostics internally and
+  meter `streamarr.authorization.fail_closed`. Never return diagnostics to clients.
+  JaCoCo requires 100% line and branch coverage for the module.
+
+## Credential checks
+
+Every check goes through `CredentialAttemptGate.attempt` (ADR 0028). Under a
+transaction-scoped advisory lock keyed by target, `JooqCredentialAttemptRepository`
+reserves a `credential_attempt` row. Run the verifier outside any transaction, then
+complete the row. All instances share one limit. Never add a per-instance throttle.
+The recorded IP is observational only.
+
+Use Spring/Jackson's `String` or `CharSequence` boundary. Converting one layer to
+mutable buffers leaves immutable copies elsewhere. Revisit
+[ADR 0016](https://github.com/streamarr/streamarr-adr/blob/main/adr/0016-authentication-mechanisms-and-session-security.adoc)
+before changing the pipeline. Mutable buffers require boundary, validation and hashing
+APIs that avoid immutable copies and clear every owned buffer.
