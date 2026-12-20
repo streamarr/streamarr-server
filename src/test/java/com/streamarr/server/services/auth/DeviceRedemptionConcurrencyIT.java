@@ -292,13 +292,14 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should expire a winning poll when an ESN block commits before registration")
-  void shouldExpireWinningPollWhenEsnBlockCommitsBeforeRegistration() throws Exception {
+  @DisplayName("Should deny a winning poll when an ESN block commits before registration")
+  void shouldDenyWinningPollWhenEsnBlockCommitsBeforeRegistration() throws Exception {
     var approver = seedApprover();
     var issued = deviceAuthorizationService.issue("Apple TV", "blocked-during-poll");
     approve(issued.userCode(), approver);
     var esnLock = holdEsnLock("blocked-during-poll");
 
+    EsnBlock block;
     DevicePollResult result;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         esnLock) {
@@ -306,13 +307,19 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
       Awaitility.await()
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(() -> assertThat(advisoryLockWaiterCount()).isEqualTo(1));
-      esnBlockRepository.saveAndFlush(
-          EsnBlock.builder().esn("blocked-during-poll").reason("stolen").build());
+      block =
+          esnBlockRepository.saveAndFlush(
+              EsnBlock.builder().esn("blocked-during-poll").reason("stolen").build());
       releaseEsnLock(esnLock, "blocked-during-poll");
       result = poll.get(20, TimeUnit.SECONDS);
     }
 
-    assertThat(result).isInstanceOf(DevicePollResult.Expired.class);
+    assertThat(result).isInstanceOf(DevicePollResult.Denied.class);
+    assertThat(statusOf(issued.userCode())).isEqualTo(DeviceAuthorizationStatus.DENIED);
+
+    esnBlockRepository.delete(block);
+    assertThat(deviceAuthorizationService.redeem(issued.deviceCode()))
+        .isInstanceOf(DevicePollResult.Denied.class);
     assertThat(
             dsl.fetchCount(DEVICE_REGISTRATION, DEVICE_REGISTRATION.ESN.eq("blocked-during-poll")))
         .isZero();
@@ -393,14 +400,15 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
     var issued = deviceAuthorizationService.issue("Apple TV", "esn-1");
     approve(issued.userCode(), approver);
 
-    // A deleted approver no longer authorizes consumption. No write is attempted, so this is a
-    // refusal path rather than transaction-rollback evidence.
     authTestSupport.deleteAccount(approver.getId());
     accountIds.remove(approver.getId());
 
+    assertThat(authorizationOf(issued.userCode()).getDecidedByAccountId()).isNull();
     assertThat(deviceAuthorizationService.redeem(issued.deviceCode()))
-        .isInstanceOf(DevicePollResult.Expired.class);
-    assertThat(statusOf(issued.userCode())).isEqualTo(DeviceAuthorizationStatus.APPROVED);
+        .isInstanceOf(DevicePollResult.Denied.class);
+    assertThat(statusOf(issued.userCode())).isEqualTo(DeviceAuthorizationStatus.DENIED);
+    assertThat(registrationRepository.findAll()).isEmpty();
+    assertThat(sessionsOf(approver)).isEmpty();
   }
 
   @Test
@@ -555,6 +563,8 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
             .userCode(userCode)
             .decision(decision)
             .decidedByAccountId(approver.getId())
+            .chosenHouseholdId(
+                decision == DeviceDecision.APPROVE ? approver.getHouseholdId() : null)
             .build());
   }
 

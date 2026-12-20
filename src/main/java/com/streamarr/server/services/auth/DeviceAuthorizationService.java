@@ -111,8 +111,8 @@ public class DeviceAuthorizationService {
   }
 
   /**
-   * Pollers and the approver serialize on the row, so exactly one caller creates the session. A
-   * later failure rolls back and leaves the row APPROVED, so the device polls again.
+   * Pollers and the approver serialize on the row. A failed recheck denies the grant until expiry.
+   * An exception during session or token issuance rolls back the poll, leaving the grant approved.
    */
   @Transactional
   public DevicePollResult redeem(String deviceCode) {
@@ -219,32 +219,25 @@ public class DeviceAuthorizationService {
   private DevicePollResult consume(DeviceAuthorization authorization, Instant now) {
     var approver = findEnabledApprover(authorization);
     if (approver.isEmpty()) {
-      // The approving account is gone or disabled, so its approval no longer authorizes anything.
-      return new DevicePollResult.Expired();
+      return deny(authorization);
+    }
+
+    var account = approver.get();
+    var household = authorization.getChosenHouseholdId();
+    if (household == null
+        || !userAccountRepository.mayUseHousehold(account.getId(), household)
+        || !mayRegisterDevice(authorization, household)) {
+      return deny(authorization);
+    }
+
+    var registrationId = registerDevice(authorization, account, household, now);
+    if (registrationId.isEmpty()) {
+      return deny(authorization);
     }
 
     // The session is born at the winning poll, never at approval, which would store a raw refresh
     // token. Its insert carries everything, because a jOOQ update of a row Hibernate has only
     // queued would run before the row exists.
-    var account = approver.get();
-    var household =
-        authorization.getChosenHouseholdId() == null
-            ? account.getHouseholdId()
-            : authorization.getChosenHouseholdId();
-    if (!userAccountRepository.mayUseHousehold(account.getId(), household)) {
-      // Approval facts went stale; the poll answers exactly like an expired code.
-      return new DevicePollResult.Expired();
-    }
-
-    if (!mayRegisterDevice(authorization, household)) {
-      return new DevicePollResult.Expired();
-    }
-
-    var registrationId = registerDevice(authorization, account, household, now);
-    if (registrationId.isEmpty()) {
-      return new DevicePollResult.Expired();
-    }
-
     var issued =
         refreshTokenService.createSession(
             CreateAuthSessionCommand.builder()
@@ -258,6 +251,11 @@ public class DeviceAuthorizationService {
     authorizationRepository.markConsumed(authorization.getId());
 
     return new DevicePollResult.Success(accessToken, issued.rawToken());
+  }
+
+  private static DevicePollResult.Denied deny(DeviceAuthorization authorization) {
+    authorization.setStatus(DeviceAuthorizationStatus.DENIED);
+    return new DevicePollResult.Denied();
   }
 
   /**
