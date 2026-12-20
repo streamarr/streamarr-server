@@ -13,4 +13,8 @@ public interface RepositoryQueryFixture {
 
   @EntityGraph(value = "Movie.externalIds", attributePaths = "externalIds")
   Object findWithNamedGraphAndAttributePaths();
+
+  interface WithoutEntityGraphs {
+    Object findByTitle(String title);
+  }
 }

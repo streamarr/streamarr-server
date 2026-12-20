@@ -11,7 +11,6 @@ import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.Wi
 import static com.tngtech.archunit.core.domain.properties.HasParameterTypes.Predicates.rawParameterTypes;
 import static com.tngtech.archunit.lang.conditions.ArchConditions.have;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
@@ -473,20 +472,20 @@ class ArchitectureTest {
 
   @ArchTest
   static final ArchRule repositoryMethodsMustUseNamedEntityGraphs =
-      methods()
+      noMethods()
           .that()
           .areDeclaredInClassesThat()
           .resideInAPackage("..repositories..")
-          .and()
-          .areAnnotatedWith(EntityGraph.class)
           .should(
               have(
                   DescribedPredicate.describe(
-                      "an explicit @EntityGraph name and no attributePaths",
-                      method -> {
-                        var graph = method.getAnnotationOfType(EntityGraph.class);
-                        return !graph.value().isBlank() && graph.attributePaths().length == 0;
-                      })))
+                      "an @EntityGraph with a blank name or attributePaths",
+                      method ->
+                          method
+                              .tryGetAnnotationOfType(EntityGraph.class)
+                              .map(graph ->
+                                  graph.value().isBlank() || graph.attributePaths().length > 0)
+                              .orElse(false))))
           .because("Spring Data looks up a graph by name before falling back to attribute paths");
 
   // Hibernate binds java.time values to PgJDBC directly (application.yml), and PgJDBC cannot read
@@ -914,6 +913,16 @@ class ArchitectureTest {
     assertThatThrownBy(() -> repositoryRule.check(repositoryWithQueryAnnotation))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining("Query");
+  }
+
+  @Test
+  @DisplayName("Should allow plain repository methods when no method uses an entity graph")
+  void shouldAllowPlainRepositoryMethodsWhenNoMethodUsesAnEntityGraph() {
+    var repository =
+        new ClassFileImporter().importClasses(RepositoryQueryFixture.WithoutEntityGraphs.class);
+
+    assertThat(repositoryMethodsMustUseNamedEntityGraphs.evaluate(repository).hasViolation())
+        .isFalse();
   }
 
   @Test
