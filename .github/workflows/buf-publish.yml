@@ -27,25 +27,46 @@ jobs:
       - name: Set up Java
         uses: streamarr/streamarr-workflows/.github/actions/setup-maven@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
 
+      - name: Check the contract
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
+        with:
+          version: '1.71.0'
+          format: true
+          lint: true
+          breaking: false
+          push: false
+          archive: false
+          pr_comment: false
+
+      # buf push labels the commit with the branches that point at it, so it fails once a newer
+      # push has moved main. After a failed push, the next step passes only if main has moved.
       - name: Publish the contract
+        id: push
+        continue-on-error: true
         uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           version: '1.71.0'
           token: ${{ secrets.BUF_TOKEN }}
-          format: true
-          lint: true
+          format: false
+          lint: false
           breaking: false
           push: true
           push_disable_create: true
           archive: false
           pr_comment: false
 
+      - name: Accept the failed push when a newer push has moved main
+        if: steps.push.outcome == 'failure'
+        run: bash .github/scripts/require-main-moved.sh
+
       - name: Verify the independent Java consumer
+        if: steps.push.outcome == 'success'
         env:
           BUF_TOKEN: ${{ secrets.BUF_TOKEN }}
         run: bash .github/scripts/verify-buf-consumer.sh
 
       - name: Retain the verified dependency pin
+        if: steps.push.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: contracts-pin-${{ github.sha }}

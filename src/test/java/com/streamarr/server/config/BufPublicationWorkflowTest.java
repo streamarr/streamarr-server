@@ -27,13 +27,8 @@ class BufPublicationWorkflowTest {
   void shouldVerifyPublishedStubsAndRetainTheirImmutablePinWhenTheModuleIsPublished()
       throws Exception {
     var steps = publishSteps();
-    var publication = stepUsing(steps, "bufbuild/buf-action@");
-    var verification =
-        steps.stream()
-            .filter(
-                step -> step.getOrDefault("run", "").toString().contains("verify-buf-consumer.sh"))
-            .findFirst()
-            .orElseThrow();
+    var publication = pushStep(steps);
+    var verification = stepRunning(steps, "verify-buf-consumer.sh");
     var artifact = stepUsing(steps, "actions/upload-artifact@");
 
     assertThat(steps.indexOf(verification)).isGreaterThan(steps.indexOf(publication));
@@ -47,11 +42,61 @@ class BufPublicationWorkflowTest {
   @Test
   @DisplayName("Should push to the existing module without creating one when publishing")
   void shouldPushToTheExistingModuleWithoutCreatingOneWhenPublishing() throws Exception {
-    var publication = stepUsing(publishSteps(), "bufbuild/buf-action@");
+    var publication = pushStep(publishSteps());
 
     assertThat(map(publication.get("with")))
-        .containsEntry("push", true)
-        .containsEntry("push_disable_create", true);
+        .containsEntry("push_disable_create", true)
+        .doesNotContainKey("setup_only");
+  }
+
+  @Test
+  @DisplayName("Should fail the job when the contract fails its lint or format check")
+  void shouldFailTheJobWhenTheContractFailsItsLintOrFormatCheck() throws Exception {
+    var steps = publishSteps();
+    var check = checkStep(steps);
+    var push = pushStep(steps);
+
+    assertThat(check).doesNotContainKey("if");
+    assertThat(map(check.get("with")))
+        .containsEntry("lint", true)
+        .containsEntry("format", true)
+        .doesNotContainKey("setup_only");
+    assertThat(steps.indexOf(check)).isLessThan(steps.indexOf(push));
+    assertThat(map(push.get("with"))).containsEntry("lint", false).containsEntry("format", false);
+  }
+
+  @Test
+  @DisplayName("Should fail the job when any step other than the push fails")
+  void shouldFailTheJobWhenAnyStepOtherThanThePushFails() throws Exception {
+    var steps = publishSteps();
+    var push = pushStep(steps);
+
+    assertThat(steps.stream().filter(step -> step.containsKey("continue-on-error")))
+        .containsExactly(push);
+    assertThat(push).containsEntry("continue-on-error", true);
+  }
+
+  @Test
+  @DisplayName("Should run the main check as its own command when the push fails")
+  void shouldRunTheMainCheckAsItsOwnCommandWhenThePushFails() throws Exception {
+    var steps = publishSteps();
+    var push = pushStep(steps);
+    var mainCheck = stepRunning(steps, "require-main-moved.sh");
+
+    assertThat(steps.indexOf(mainCheck)).isGreaterThan(steps.indexOf(push));
+    assertThat(mainCheck)
+        .containsEntry("if", "steps." + push.get("id") + ".outcome == 'failure'")
+        .containsEntry("run", "bash .github/scripts/require-main-moved.sh");
+  }
+
+  @Test
+  @DisplayName("Should verify and pin the published module only when the push succeeds")
+  void shouldVerifyAndPinThePublishedModuleOnlyWhenThePushSucceeds() throws Exception {
+    var steps = publishSteps();
+    var pushSucceeded = "steps." + pushStep(steps).get("id") + ".outcome == 'success'";
+
+    assertThat(stepRunning(steps, "verify-buf-consumer.sh")).containsEntry("if", pushSucceeded);
+    assertThat(stepUsing(steps, "actions/upload-artifact@")).containsEntry("if", pushSucceeded);
   }
 
   @Test
@@ -148,6 +193,30 @@ class BufPublicationWorkflowTest {
   private List<Map<String, Object>> publishSteps() throws Exception {
     var job = map(map(workflow().get("jobs")).get("publish"));
     return ((List<?>) job.get("steps")).stream().map(BufPublicationWorkflowTest::map).toList();
+  }
+
+  private static Map<String, Object> checkStep(List<Map<String, Object>> steps) {
+    return bufActionPushing(steps, false);
+  }
+
+  private static Map<String, Object> pushStep(List<Map<String, Object>> steps) {
+    return bufActionPushing(steps, true);
+  }
+
+  private static Map<String, Object> bufActionPushing(
+      List<Map<String, Object>> steps, boolean pushes) {
+    return steps.stream()
+        .filter(step -> step.getOrDefault("uses", "").toString().startsWith("bufbuild/buf-action@"))
+        .filter(step -> Boolean.valueOf(pushes).equals(map(step.get("with")).get("push")))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("No buf-action step sets push: " + pushes));
+  }
+
+  private static Map<String, Object> stepRunning(List<Map<String, Object>> steps, String script) {
+    return steps.stream()
+        .filter(step -> step.getOrDefault("run", "").toString().contains(script))
+        .findFirst()
+        .orElseThrow();
   }
 
   private static Map<String, Object> stepUsing(List<Map<String, Object>> steps, String action) {
