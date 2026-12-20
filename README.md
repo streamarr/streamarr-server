@@ -28,9 +28,11 @@
 
 # Streamarr
 
-Streamarr is an open-source media server that organizes your personal video library and streams it to your devices. It scans your filesystem, matches files against metadata providers (TMDB), and serves content via a GraphQL API designed for rich client experiences.
+Streamarr is an open-source media server that organizes your personal video library and streams it to your devices. It scans your folders and matches movies and TV series with metadata from TMDB. Clients use GraphQL to browse the library, start playback, and fetch each profile’s Continue Watching list.
 
-**Status: Active development.** File scanning, metadata enrichment (for both Movies and Series), and GraphQL API are fully functional. HLS transcoding works for h.264 and I am actively adding support for other codecs.
+Streamarr can play compatible files directly or stream them over HLS. For HLS, the transcode worker can copy the original video or encode it as H.264, HEVC, or AV1, depending on what your device supports.
+
+**Status: Active development.** Breaking API changes are possible during development.
 
 ## Getting Started
 
