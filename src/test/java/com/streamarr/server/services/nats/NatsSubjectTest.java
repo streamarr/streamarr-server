@@ -57,9 +57,12 @@ class NatsSubjectTest {
   @Test
   @DisplayName("Should refuse a playback session's subject when the playback session id is missing")
   void shouldRefuseAPlaybackSessionsSubjectWhenThePlaybackSessionIdIsMissing() {
-    assertThatThrownBy(() -> NatsSubject.playback(null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> NatsSubject.playback(null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("playbackSessionId is marked non-null");
     assertThatThrownBy(() -> NatsSubject.playbackSubtitles(null))
-        .isInstanceOf(NullPointerException.class);
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("playbackSessionId is marked non-null");
   }
 
   private static Object subject(Field field) {

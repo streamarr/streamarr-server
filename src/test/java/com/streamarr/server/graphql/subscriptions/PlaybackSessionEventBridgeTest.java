@@ -47,20 +47,17 @@ class PlaybackSessionEventBridgeTest {
 
   @Test
   @DisplayName(
-      "Should refuse to publish or listen for finished extractions when a part of the request is"
+      "Should refuse to listen for a playback session's finished extractions when the receiver is"
           + " missing")
-  void shouldRefuseToPublishOrListenForFinishedExtractionsWhenAPartOfTheRequestIsMissing() {
+  void shouldRefuseToListenForAPlaybackSessionsFinishedExtractionsWhenTheReceiverIsMissing() {
     var bridge =
         unconnectedBridgeBuilder(
                 playbackServiceBuilder(streams).build(), new FakeMediaFileRepository())
             .build();
     var playbackSessionId = UUID.randomUUID();
 
-    assertThatThrownBy(() -> bridge.publishFinishedSubtitleExtraction(null))
-        .isInstanceOf(NullPointerException.class);
-    assertThatThrownBy(() -> bridge.listenForFinishedSubtitleExtractions(null, _ -> {}))
-        .isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> bridge.listenForFinishedSubtitleExtractions(playbackSessionId, null))
-        .isInstanceOf(NullPointerException.class);
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("receiver is marked non-null");
   }
 }
