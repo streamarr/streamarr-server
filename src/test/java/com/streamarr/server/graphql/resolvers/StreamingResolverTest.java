@@ -1504,6 +1504,25 @@ class StreamingResolverTest {
             nextOne -> assertThat(streamSessionIdIn(nextOne)).isEqualTo(next.toString()));
   }
 
+  @Test
+  @DisplayName(
+      "Should deliver a stream session to an operation that opens after another operation received"
+          + " it when NATS connects the server instances")
+  void shouldDeliverAStreamSessionToAnOperationThatOpensAfterAnotherReceivedItWhenNatsConnects() {
+    connectNats();
+    var notice = noticeForANewPlaybackSession();
+    var first = executeTheSubscriptionTo(notice.playbackSessionId());
+    broadcast(notice);
+    first.awaitDelivered(1);
+    var second = executeTheSubscriptionTo(notice.playbackSessionId());
+
+    broadcast(notice);
+
+    assertThat(second.awaitDelivered(1))
+        .singleElement()
+        .satisfies(delivery -> assertThat(delivery.getErrors()).isEmpty());
+  }
+
   // Only a refusal of the caller ends the operation. Signing the playback session's URLs is no
   // field of its own, so its failure is the error of the delivered playback session.
   @Test
