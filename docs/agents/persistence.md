@@ -1,0 +1,72 @@
+# Persistence
+
+## JPA and jOOQ
+
+- Use Spring Data JPA for CRUD and derived methods for simple queries. For complex
+  queries and conflict handling, inject `DSLContext` into a Spring Data fragment named
+  `{Repository}CustomImpl` implementing `{Repository}Custom`. Use the jOOQ DSL for SQL.
+  No string SQL, `@Query` JPQL or optimistic locking with `@Version`.
+- For entity reads build with jOOQ and execute via `JooqQueryHelper.nativeQuery(…)`
+  so JPA maps the entities. Execute writes directly with jOOQ and map returned records
+  manually.
+- **Stale managed entities** — even a native entity query reuses Hibernate's first
+  managed copy after jOOQ or a concurrent transaction updates the row. When a decision
+  precedes a write and reread, fetch just the scalar first (as in
+  `RefreshTokenRepositoryCustom.findSessionIdByDigest`) or use `em.refresh()`.
+  Cover races as in `RefreshRotationConcurrencyIT` and `RefreshRevocationRaceIT`.
+- For [keyset pagination](api.md#pagination-adr-0014), page in SQL through `Keyset`.
+
+## Entity equality
+
+`BaseAuditableEntity` compares by non-null id (`Review`). Business keys override this:
+`MediaFile` uses `filepathUri`, while `Genre`, `Person` and `Company` use `sourceId`.
+An instance always equals itself. Distinct instances require the same runtime class
+and a non-null matching key. Use `getClass().hashCode()` so key assignment leaves
+the hash stable. The corresponding entity tests specify these contracts.
+
+## Atomic writes across instances
+
+- Prefer one statement. Put the condition in the upsert or delete. A Java check
+  followed by a write races unless a unique constraint settles the conflict.
+  Use `ON CONFLICT DO NOTHING` for idempotence or `DO UPDATE ... WHERE` to guard state
+  transitions. Use affected-row counts to drive side effects such as events.
+  See `GenreRepositoryCustomImpl` and `SessionProgressRepositoryCustomImpl`.
+- Key shared creates by a unique constraint, e.g. a media file's path or an item's
+  TMDB id within its library. Insert with `ON CONFLICT DO NOTHING`, then read the
+  stored row (`MediaFileRepositoryCustom.insertIfAbsent`). For multi-row creates
+  use a separate transaction and recover the stored row on
+  `DataIntegrityViolationException` (`UniqueRows.createOrUseStored`). Call metadata
+  providers before starting the transaction or acquiring locks.
+- For a short multi-statement mutation without a stable row to lock, use
+  `repositories.PostgresTransactionLocks` inside a repository implementation.
+  Expose the atomic operation to services through the repository contract.
+
+### Advisory lock protocol
+
+1. Establish the transaction in the caller. Before numeric `lock` calls, set the
+   bound using `limitLockWait`. Numeric calls preserve the existing timeout.
+   `lockNormalizedKey` sets its supplied timeout before locking. This transaction-local
+   timeout also bounds subsequent row-lock waits.
+2. Take advisory locks before row locks. Preserve the key, normalization and lock
+   order across every writer, including during refactors. Keep external calls, file I/O
+   and retry backoff outside the transaction.
+3. Prove contention behavior with real PostgreSQL integration tests. See
+   [ADR 0031](https://github.com/streamarr/streamarr-adr/blob/main/adr/0031-transaction-scoped-artwork-replacement-locking.adoc).
+
+## Flyway and audit columns
+
+1. Choose a version above the base branch's highest. Use `V<digits>__<description>.sql`
+   under `src/main/resources/db/migration` or `.java` under `src/main/java/db/migration`
+   for data transforms. Recheck against `main` before merging and renumber if taken.
+   See the [CI check](../../.github/actions/flyway-migration-order.py).
+2. For a representation change, first round-trip test one codec that defines encoding
+   and decoding, then migrate callers.
+3. Run every audited write in a read-write Spring transaction that sets the actor
+   when the transaction begins. The `fill_audit_columns` trigger (V079) rejects writes
+   without an actor. Let it populate `created_by`, `created_on`, `last_modified_by`
+   and `last_modified_on`. Attach it to new audited tables (`AuditColumnCatalogIT`).
+   Before writing audited rows in a migration, run
+   `set_config('streamarr.actor_id', '<System actor id>', true)`.
+4. Follow [jOOQ regeneration](../dev-setup.adoc#_jooq_code_regeneration) with local
+   PostgreSQL. `./mvnw generate-sources -Pgenerate-jooq-code` migrates it and updates
+   `src/main/java/com/streamarr/server/jooq/generated`. Include those changes in the migration commit.

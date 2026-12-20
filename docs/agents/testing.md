@@ -1,0 +1,46 @@
+# Testing
+
+## Choose the lightest test that proves the behavior
+
+- Exercise business rules and orchestration at the public service boundary. Use fakes
+  such as `FakeMovieRepository` without Spring. Test parsers, validators and other
+  pure logic directly.
+- Limit resolver and controller tests to delegation and protocol behavior such as
+  filters, cursor encoding and Relay connections. Use a narrow
+  `@SpringBootTest(classes = {…})` for resolvers. No test slices.
+- Prove queries, constraints, transactions and contention against PostgreSQL.
+  Extend `AbstractIntegrationTest` for its shared, reusable Compose-matched container
+  wired with `@ServiceConnection`. No H2 or in-memory substitutes.
+- Unit tests use `*Test.java` and `@Tag("UnitTest")`. Integration tests use `*IT.java`
+  and `@Tag("IntegrationTest")`. Pair `shouldExpectedBehaviorWhenCondition()` with a
+  human-readable `@DisplayName("Should ... when ...")`.
+
+## Assertions
+
+- Assert returns, persisted state, published events, metrics or health. Keep visibility
+  unchanged and internals private. Never use reflection to reach inside the subject.
+- Use Mockito only for canned answers when a fake cannot reach the path, such as a
+  static `ImageIO` failure. No `verify()`, `ArgumentCaptor`, `@MockitoSpyBean` or `spy()`.
+- A log-only failure needs an observable outcome. The sole exception for log assertions
+  is redaction of secrets, credentials, personal data or attacker-controlled input.
+  Use `LogCapture`, prove `renderedEvents()` is nonempty and assert the value is absent
+  from every rendered event. Leave levels, wording and counts unspecified.
+
+## Async work and shared state
+
+- Reset shared state in setup before arranging fixtures. Scheduler startup must preserve
+  queued work. Stop and await background work before deleting anything it uses.
+- Keep shared cleanup in the base class. Superclass `@BeforeEach` runs first and
+  superclass `@AfterEach` runs last.
+- Use Awaitility or a bounded future. To pause a race, hold the next PostgreSQL lock
+  with `PostgresLockTestSupport.lockRow`, then call `awaitBlockedBackendPid`.
+
+## Separate suites
+
+- HLS smoke tests (`HlsStreamingSmokeTest`) — run
+  `./mvnw test -Dsurefire.excludedGroups= -Dgroups=SmokeTest`.
+  For the worker image pin and local build overrides see
+  [Running Tests](../dev-setup.adoc#_running_tests).
+- Nightly Compose — follow the [workflow](../../.github/workflows/nightly-compose.yml)
+  to build the server image and set `STREAMARR_SERVER_IMAGE` before running the
+  `NightlyComposeTest` group.
