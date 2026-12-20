@@ -135,8 +135,8 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
     };
   }
 
-  // A stream session that this server instance lacks, or that another Profile owns, keeps the
-  // missing-session answer of the timeline report.
+  // A stream session that this server instance lacks, or that another Profile owns, gets no ps
+  // check, so the timeline report alone decides its answer.
   private Optional<UUID> playbackSessionOfStreamSession(String streamSessionId) {
     return uuidOf(streamSessionId)
         .flatMap(id ->
