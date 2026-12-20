@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Hands each notice of a finished subtitle extraction to its owner's operations, and with NATS
- * publishes it. A failed publication reaches the announcer, which reads again at the next change.
+ * publishes it. When reading it to publish fails, the announcer reads it again at the next change.
  */
 @Component
 @RequiredArgsConstructor

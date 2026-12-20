@@ -466,7 +466,6 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
         .isEqualTo(anotherSignIns.getSessionId().toString());
   }
 
-  // ADR 0042: the server authorizes the caller again before each delivery.
   @Test
   @DisplayName(
       "Should end the operation with the refusal when its owner may no longer play as another"
@@ -739,7 +738,6 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
     return nats;
   }
 
-  // Another server instance with playback sessions of its own and the production bridge.
   private Holder anotherHolder(NatsMessaging nats, PlaybackLanguagePreferences preferences) {
     var playbackSessions = playbackServiceBuilder(new FakeCreatingStreamingService()).build();
     var bridges = new StaticListableBeanFactory();

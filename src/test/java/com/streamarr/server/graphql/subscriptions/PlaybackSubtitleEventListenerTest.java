@@ -102,7 +102,6 @@ class PlaybackSubtitleEventListenerTest {
     assertThat(received).isEmpty();
   }
 
-  // The notice that the announcer publishes for the current stream session of the playback session.
   private PlaybackSubtitleExtractionFinishedEvent finishedExtractionOf(
       StartPlaybackSessionCommand start) {
     var playback = acceptedPlayback(playbackSessions.start(start));
