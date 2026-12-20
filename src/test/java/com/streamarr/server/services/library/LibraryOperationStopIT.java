@@ -36,6 +36,7 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.ExecutionEnd;
 import com.streamarr.server.support.HeldDatabaseRead;
 import com.streamarr.server.support.LibraryOperationDriver;
 import com.streamarr.server.support.LibraryOperationSchedulerStarter;
@@ -251,6 +252,7 @@ class LibraryOperationStopIT extends AbstractScanningIntegrationTest {
       throws Exception {
     var library = saveMovieLibrary(LibraryStatus.HEALTHY);
     var held = new HeldDatabaseRead();
+    var executionEnd = new ExecutionEnd();
 
     contextScheduler.stop();
     try {
@@ -259,13 +261,14 @@ class LibraryOperationStopIT extends AbstractScanningIntegrationTest {
           LibraryOperationSchedulerStarter.fromContext(applicationContext).toBuilder()
               .execution(executionWhoseFirstReadIsHeld(held))
               .build()
-              .start(new AbstractSchedulerListener() {});
+              .start(executionEnd);
       try {
         held.awaitHeld(BOUND);
       } finally {
         BoundedTask.runWithin(BOUND, scheduler::stop);
       }
 
+      executionEnd.await(BOUND);
       ScheduledExecutionRow.onlyRowOf(jdbcTemplate, LibraryOperationScheduler.TABLE_NAME)
           .assertClaimableWithoutAFailureAt(Instant.now());
     } finally {

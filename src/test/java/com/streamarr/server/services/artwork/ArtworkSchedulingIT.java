@@ -50,6 +50,7 @@ import com.streamarr.server.services.concurrency.CpuPermits;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
 import com.streamarr.server.support.ArtworkSchedulerStarter;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.ExecutionEnd;
 import com.streamarr.server.support.HeldDatabaseRead;
 import com.streamarr.server.support.ScheduledExecutionRow;
 import com.streamarr.server.support.StoppedInstanceExecution;
@@ -407,19 +408,21 @@ class ArtworkSchedulingIT extends AbstractWireMockIntegrationTest {
     var held = new HeldDatabaseRead();
     var heldSteps =
         stepsReadingRequestsFrom(new UnreadableRequests(requests, held::failureAtTheInterrupt));
+    var executionEnd = new ExecutionEnd();
     var scheduler =
         startScheduler(
             ArtworkSchedulerStarter.fromContext(applicationContext).toBuilder()
                 .stepsRunner(heldSteps)
                 .build(),
             priority,
-            new AbstractSchedulerListener() {});
+            executionEnd);
     try {
       held.awaitHeld(BOUND);
     } finally {
       BoundedTask.runWithin(BOUND, scheduler::stop);
     }
 
+    executionEnd.await(BOUND);
     ScheduledExecutionRow.onlyRowOf(jdbcTemplate, ArtworkSchedulerStarter.tableOf(priority))
         .assertClaimableWithoutAFailureAt(Instant.now());
   }

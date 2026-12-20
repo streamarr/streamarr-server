@@ -54,6 +54,7 @@ import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.ExecutionEnd;
 import com.streamarr.server.support.ExecutionThreads;
 import com.streamarr.server.support.HeldDatabaseRead;
 import com.streamarr.server.support.ScheduledExecutionRow;
@@ -385,6 +386,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     var held = new HeldDatabaseRead();
     var properties = UnstartedSchedulerConfiguration.schedulerProperties(environment);
     properties.setShutdownMaxWait(SHUTDOWN_WAIT);
+    var executionEnd = new ExecutionEnd();
     scheduler =
         schedulerBuilder(Clock.systemUTC())
             .schedulerProperties(properties)
@@ -394,6 +396,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
                     .inputs(inputsWhoseFirstReadIsHeld(held))
                     .build())
             .eventPublisher(_ -> {})
+            .listeners(List.of(executionEnd))
             .build();
     scheduler.request(file, SubtitleExtractionPriority.PROBED);
     scheduler.start();
@@ -403,6 +406,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
       BoundedTask.runWithin(COMPLETION_WAIT, scheduler::stop);
     }
 
+    executionEnd.await(COMPLETION_WAIT);
     ScheduledExecutionRow.onlyRowOf(jdbcTemplate, SubtitleExtractionScheduledTasks.TABLE_NAME)
         .assertClaimableWithoutAFailureAt(Instant.now());
   }
