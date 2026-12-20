@@ -9,6 +9,7 @@ import com.netflix.graphql.dgs.test.EnableDgsTest;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
+import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.dataloaders.SeasonDataLoader;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.SeriesService;
@@ -34,6 +35,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     classes = {
       SeasonFieldResolver.class,
       EpisodeFieldResolver.class,
+      StreamarrDataFetcherExceptionHandler.class,
       SeasonDataLoader.class,
       SeriesFieldResolver.class,
       SeriesResolver.class,
@@ -127,10 +129,35 @@ class EpisodeFieldResolverTest {
 
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(error ->
-            assertThat(error.getMessage())
-                .contains("Season not found: " + seasonId)
-                .contains(episodeId.toString()));
+        .satisfies(error -> {
+          assertThat(error.getPath()).containsExactly("episode", "season");
+          assertThat(error.getExtensions())
+              .containsEntry("errorType", "NOT_FOUND")
+              .containsEntry("code", "SEASON_NOT_FOUND");
+          assertThat(error.getMessage()).isEqualTo("Season not found.");
+        });
+  }
+
+  @Test
+  @DisplayName("Should return a sanitized internal error when loading the season fails")
+  void shouldReturnASanitizedInternalErrorWhenLoadingTheSeasonFails() {
+    var episode = servedEpisodeOf(seasonNumbered(1));
+    when(seriesService.findSeasonsByIds(anyCollection()))
+        .thenThrow(new IllegalStateException("Private lookup details"));
+
+    var result =
+        dgsQueryExecutor.execute(
+            "{ episode(id: \"%s\") { season { id } } }".formatted(episode.getId()));
+
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error -> {
+          assertThat(error.getPath()).containsExactly("episode", "season");
+          assertThat(error.getExtensions())
+              .containsEntry("errorType", "INTERNAL")
+              .containsEntry("code", "INTERNAL");
+          assertThat(error.getMessage()).isEqualTo("The request could not be completed.");
+        });
   }
 
   private static Season seasonNumbered(int seasonNumber) {

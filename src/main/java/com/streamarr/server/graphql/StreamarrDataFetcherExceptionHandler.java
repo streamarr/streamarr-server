@@ -9,10 +9,14 @@ import com.streamarr.server.exceptions.HouseholdRequiredException;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.exceptions.InvalidPaginationArgumentException;
 import com.streamarr.server.exceptions.InvalidPaginationCursorException;
+import com.streamarr.server.exceptions.LibraryNotFoundException;
 import com.streamarr.server.exceptions.LibraryOperationNotStartedException;
+import com.streamarr.server.exceptions.MediaFileNotFoundException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.exceptions.ResourceBusyException;
 import com.streamarr.server.exceptions.RetryAfterAware;
+import com.streamarr.server.exceptions.SeasonNotFoundException;
+import com.streamarr.server.exceptions.SeriesNotFoundException;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
 import com.streamarr.server.exceptions.UnsupportedMediaTypeException;
@@ -89,7 +93,7 @@ public class StreamarrDataFetcherExceptionHandler implements DataFetcherExceptio
 
     var error =
         GraphqlErrorBuilder.newError(handlerParameters.getDataFetchingEnvironment())
-            .message(exception.getMessage())
+            .message(classification.messageFor(exception))
             .errorType(classification.type())
             .extensions(extensions)
             .build();
@@ -177,8 +181,15 @@ public class StreamarrDataFetcherExceptionHandler implements DataFetcherExceptio
       case RetryAfterAware _ -> new Classification(ErrorType.UNAVAILABLE, "TOO_MANY_ATTEMPTS");
       case SessionNotFoundException _ ->
           new Classification(ErrorType.NOT_FOUND, "SESSION_NOT_FOUND");
-      // Query-side argument validation keeps its safe, displayable messages (ADR 0026 leaves
-      // query errors unchanged); only unrecognized exceptions are sanitized.
+      case SeriesNotFoundException _ ->
+          new Classification(ErrorType.NOT_FOUND, "SERIES_NOT_FOUND", "Series not found.");
+      case SeasonNotFoundException _ ->
+          new Classification(ErrorType.NOT_FOUND, "SEASON_NOT_FOUND", "Season not found.");
+      case MediaFileNotFoundException _ ->
+          new Classification(ErrorType.NOT_FOUND, "MEDIA_FILE_NOT_FOUND", "Media file not found.");
+      case LibraryNotFoundException _ ->
+          new Classification(ErrorType.NOT_FOUND, "LIBRARY_NOT_FOUND", "Library not found.");
+      // Query-side argument validation keeps its safe, displayable messages (ADR 0026).
       case OneOfNullValueException _, InvalidIdException _, InvalidPaginationArgumentException _ ->
           new Classification(ErrorType.BAD_REQUEST, "INVALID_INPUT");
       case InvalidPaginationCursorException _ ->
@@ -230,7 +241,15 @@ public class StreamarrDataFetcherExceptionHandler implements DataFetcherExceptio
     }
   }
 
-  private record Classification(ErrorType type, String code) {
+  private record Classification(ErrorType type, String code, String messageOverride) {
+
+    Classification(ErrorType type, String code) {
+      this(type, code, null);
+    }
+
+    String messageFor(Throwable exception) {
+      return messageOverride != null ? messageOverride : exception.getMessage();
+    }
 
     String errorType() {
       return type.name();
