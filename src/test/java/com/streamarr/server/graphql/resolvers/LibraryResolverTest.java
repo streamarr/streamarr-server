@@ -38,6 +38,7 @@ import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.domain.pagination.SortValueKind;
 import com.streamarr.server.domain.streaming.WatchStatus;
+import com.streamarr.server.domain.task.LibraryProbeCounts;
 import com.streamarr.server.exceptions.LibraryOperationNotStartedException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.exceptions.UnsupportedMediaTypeException;
@@ -56,6 +57,8 @@ import com.streamarr.server.repositories.LibraryOperationRepository.StoreOutcome
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.SkippedFileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
+import com.streamarr.server.repositories.media.ArtworkRequestRepository;
+import com.streamarr.server.repositories.media.LibraryProbeCountRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -80,6 +83,7 @@ import com.streamarr.server.services.pagination.PaginationService;
 import com.streamarr.server.support.security.WithAccountContext;
 import com.streamarr.server.support.security.WithProfileContext;
 import graphql.ExecutionResult;
+import graphql.schema.GraphQLFieldDefinition;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -108,6 +112,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.graphql.execution.GraphQlSource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -175,9 +180,15 @@ class LibraryResolverTest {
 
   @Autowired private AuthorizationService authorizationService;
 
+  @Autowired private GraphQlSource graphQlSource;
+
   @MockitoBean private UserAccountRepository userAccountRepository;
 
   @MockitoBean private LibraryRepository libraryRepository;
+
+  @MockitoBean private LibraryProbeCountRepository libraryProbeCountRepository;
+
+  @MockitoBean private ArtworkRequestRepository artworkRequestRepository;
 
   @TestBean private LibraryManagementService libraryManagementService;
 
@@ -377,6 +388,89 @@ class LibraryResolverTest {
           .containsEntry("kind", "SCAN")
           .containsEntry("requestedBy", requester.toString())
           .containsEntry("startedOn", scan.createdOn().toString());
+    }
+
+    @Test
+    @DisplayName(
+        "Should read no progress counts when a ServerAdmin selects the current operation without"
+            + " its progress")
+    void shouldReadNoProgressCountsWhenAServerAdminSelectsTheCurrentOperationWithoutItsProgress() {
+      var libraryId = savedLibraryOfOperations();
+      var scan = storedScan(libraryId);
+      when(libraryProbeCountRepository.countProbes(any()))
+          .thenThrow(new IllegalStateException("The server read the probe counts."));
+      when(artworkRequestRepository.countPrimaryImagesAwaitingResultForLibraryOperation(any()))
+          .thenThrow(new IllegalStateException("The server read the primary artwork count."));
+
+      var result =
+          dgsQueryExecutor.execute(
+              "query($id: ID!) { library(id: $id) { administration { currentOperation { id } } } }",
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors()).isEmpty();
+      assertThat(
+              JsonPath.<String>read(
+                  result.toSpecification(), "$.data.library.administration.currentOperation.id"))
+          .isEqualTo(scan.id().toString());
+    }
+
+    @Test
+    @DisplayName(
+        "Should return the operation with null progress when it ends while the server counts its"
+            + " primary artwork")
+    void shouldReturnTheOperationWithNullProgressWhenItEndsWhileTheServerCountsItsPrimaryArtwork() {
+      var libraryId = savedLibraryOfOperations();
+      var scan = storedScan(libraryId);
+      when(libraryProbeCountRepository.countProbes(libraryId))
+          .thenReturn(LibraryProbeCounts.builder().saved(1).build());
+      when(artworkRequestRepository.countPrimaryImagesAwaitingResultForLibraryOperation(scan.id()))
+          .thenAnswer(_ -> {
+            FAKE_LIBRARY_OPERATIONS.tryEndLibraryOperation(
+                LibraryOperationEnd.builder()
+                    .libraryOperationId(scan.id())
+                    .conclusion(LibraryOperationConclusion.FINISHED)
+                    .endedAt(scan.createdOn().plusSeconds(1))
+                    .build());
+            return 2L;
+          });
+
+      var result =
+          dgsQueryExecutor.execute(
+              """
+              query($id: ID!) {
+                library(id: $id) {
+                  administration {
+                    currentOperation { id progress { primaryImagesPending } }
+                  }
+                }
+              }
+              """,
+              Map.of("id", libraryId.toString()));
+
+      assertThat(result.getErrors()).isEmpty();
+      assertThat(
+              JsonPath.<Map<String, Object>>read(
+                  result.toSpecification(), "$.data.library.administration.currentOperation"))
+          .containsEntry("id", scan.id().toString())
+          .containsEntry("progress", null);
+    }
+
+    @Test
+    @DisplayName(
+        "Should offer only saved, failed and pending probes and pending primary images when a"
+            + " client selects progress")
+    void
+        shouldOfferOnlySavedFailedAndPendingProbesAndPendingPrimaryImagesWhenAClientSelectsProgress() {
+      assertThat(
+              graphQlSource
+                  .schema()
+                  .getObjectType("LibraryOperationProgress")
+                  .getFieldDefinitions())
+          .extracting(GraphQLFieldDefinition::getName)
+          .containsExactlyInAnyOrder("probes", "primaryImagesPending");
+      assertThat(graphQlSource.schema().getObjectType("LibraryProbeCounts").getFieldDefinitions())
+          .extracting(GraphQLFieldDefinition::getName)
+          .containsExactlyInAnyOrder("saved", "failed", "pending");
     }
 
     @Test

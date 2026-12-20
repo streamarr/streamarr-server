@@ -9,6 +9,7 @@ import com.netflix.graphql.dgs.InputArgument;
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.ExternalAgentStrategy;
 import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.LibraryOperationProgress;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.exceptions.InvalidIdException;
@@ -247,6 +248,13 @@ public class LibraryResolver {
     return libraryAdministrationService
         .currentLibraryOperation(authorizationService.currentIdentity(), library.getId())
         .map(LibraryOperationDetails::from);
+  }
+
+  @DgsData(parentType = "LibraryOperation")
+  public Optional<LibraryOperationProgress> progress(DataFetchingEnvironment dfe) {
+    LibraryOperationDetails details = dfe.getSource();
+    return libraryAdministrationService.libraryOperationProgress(
+        authorizationService.currentIdentity(), details.operation());
   }
 
   @DgsTypeResolver(name = "Media")

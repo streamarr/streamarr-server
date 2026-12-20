@@ -7,7 +7,11 @@ import lombok.Builder;
 
 @Builder
 public record LibraryOperationDetails(
-    UUID id, LibraryOperationKind kind, UUID requestedBy, String startedOn) {
+    UUID id,
+    LibraryOperationKind kind,
+    UUID requestedBy,
+    String startedOn,
+    LibraryOperation operation) {
 
   public static LibraryOperationDetails from(LibraryOperation operation) {
     return LibraryOperationDetails.builder()
@@ -15,6 +19,7 @@ public record LibraryOperationDetails(
         .kind(operation.kind())
         .requestedBy(operation.createdBy())
         .startedOn(operation.createdOn().toString())
+        .operation(operation)
         .build();
   }
 }

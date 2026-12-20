@@ -10,14 +10,23 @@ import com.streamarr.server.domain.LibraryOperation;
 import com.streamarr.server.domain.LibraryOperationConclusion;
 import com.streamarr.server.domain.LibraryOperationEnd;
 import com.streamarr.server.domain.LibraryOperationKind;
+import com.streamarr.server.domain.LibraryOperationProgress;
 import com.streamarr.server.domain.LibraryOperationRejection;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.SkippedFile;
 import com.streamarr.server.domain.SkippedFileReason;
+import com.streamarr.server.domain.media.ArtworkSources;
+import com.streamarr.server.domain.media.ImageEntityType;
 import com.streamarr.server.domain.media.ImageRefreshMode;
+import com.streamarr.server.domain.media.ImageSource.TmdbImageSource;
+import com.streamarr.server.domain.media.ImageType;
+import com.streamarr.server.domain.media.NewArtworkRequest;
 import com.streamarr.server.domain.pagination.PaginationDirection;
+import com.streamarr.server.domain.task.LibraryProbeCounts;
 import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeArtworkRequestRepository;
 import com.streamarr.server.fakes.FakeAuthorizationService;
+import com.streamarr.server.fakes.FakeItemResultRepository;
 import com.streamarr.server.fakes.FakeLibraryMutationTransaction;
 import com.streamarr.server.fakes.FakeLibraryOperationRepository;
 import com.streamarr.server.fakes.FakeLibraryOperationScheduling;
@@ -33,6 +42,9 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.pagination.PageRequest;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -66,13 +78,23 @@ class LibraryAdministrationServiceTest {
           .metrics(new LibraryOperationMetrics(new SimpleMeterRegistry()))
           .build();
   private final FakeSkippedFileRepository skippedFiles = new FakeSkippedFileRepository();
+  private final Map<UUID, LibraryProbeCounts> probeCountsByLibrary = new HashMap<>();
+  private Runnable whileCountingProbes = () -> {};
+  private final FakeArtworkRequestRepository artworkRequests =
+      new FakeArtworkRequestRepository(new FakeItemResultRepository());
   private final LibraryAdministrationService libraryAdministrationService =
       new LibraryAdministrationService(
           authorizationService,
           libraryManagementService,
           libraryOperationService,
           new LibrarySkippedFilesList(skippedFiles),
-          libraryOperations);
+          libraryOperations,
+          libraryId -> {
+            whileCountingProbes.run();
+            return probeCountsByLibrary.getOrDefault(
+                libraryId, LibraryProbeCounts.builder().build());
+          },
+          artworkRequests);
 
   @Test
   @DisplayName("Should authorize and add a Library through the application service")
@@ -298,6 +320,108 @@ class LibraryAdministrationServiceTest {
     assertThatThrownBy(
             () -> libraryAdministrationService.currentLibraryOperation(identity, libraryId))
         .isInstanceOf(AccessDeniedException.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should return the library's probes and the operation's pending primary artwork when the"
+          + " operation is open")
+  void shouldReturnTheLibrarysProbesAndTheOperationsPendingPrimaryArtworkWhenTheOperationIsOpen() {
+    var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    libraryAdministrationService.startLibraryScan(identity, libraryId);
+    libraryAdministrationService.stopLibraryScan(identity, libraryId);
+    var scan = libraryOperations.operationFor(libraryId).orElseThrow();
+    var probes = LibraryProbeCounts.builder().saved(3).failed(1).pending(2).build();
+    probeCountsByLibrary.put(libraryId, probes);
+    probeCountsByLibrary.put(UUID.randomUUID(), LibraryProbeCounts.builder().pending(7).build());
+    requestMoviePosterAndBackdrop(scan.id());
+    requestMoviePosterAndBackdrop(UUID.randomUUID());
+
+    var progress = libraryAdministrationService.libraryOperationProgress(identity, scan);
+
+    assertThat(progress)
+        .contains(
+            LibraryOperationProgress.builder().probes(probes).primaryImagesPending(2).build());
+    assertThat(authorizationService.recordedIntents())
+        .endsWith(new Intent.ViewLibraryAdministration());
+  }
+
+  @Test
+  @DisplayName(
+      "Should return no progress when the operation ends while the server counts its probes")
+  void shouldReturnNoProgressWhenTheOperationEndsWhileTheServerCountsItsProbes() {
+    var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    libraryAdministrationService.startLibraryScan(identity, libraryId);
+    libraryAdministrationService.stopLibraryScan(identity, libraryId);
+    var scan =
+        libraryAdministrationService.currentLibraryOperation(identity, libraryId).orElseThrow();
+    whileCountingProbes = () -> endStoppedScan(scan);
+    probeCountsByLibrary.put(libraryId, LibraryProbeCounts.builder().saved(1).build());
+
+    assertThat(libraryAdministrationService.libraryOperationProgress(identity, scan)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should return no progress when the operation ends and another starts while the server"
+          + " counts its probes")
+  void shouldReturnNoProgressWhenTheOperationEndsAndAnotherStartsWhileTheServerCountsItsProbes() {
+    var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    libraryAdministrationService.startLibraryScan(identity, libraryId);
+    libraryAdministrationService.stopLibraryScan(identity, libraryId);
+    var scan =
+        libraryAdministrationService.currentLibraryOperation(identity, libraryId).orElseThrow();
+    whileCountingProbes =
+        () -> {
+          endStoppedScan(scan);
+          libraryAdministrationService.startLibraryScan(identity, libraryId);
+        };
+    probeCountsByLibrary.put(libraryId, LibraryProbeCounts.builder().saved(1).build());
+
+    var progress = libraryAdministrationService.libraryOperationProgress(identity, scan);
+
+    assertThat(progress).isEmpty();
+    assertThat(libraryOperations.operationFor(libraryId))
+        .hasValueSatisfying(next -> assertThat(next.id()).isNotEqualTo(scan.id()));
+  }
+
+  @Test
+  @DisplayName("Should refuse the operation's progress when authorization denies")
+  void shouldRefuseTheOperationsProgressWhenAuthorizationDenies() {
+    var libraryId = libraries.save(LibraryFixtureCreator.buildFakeLibrary()).getId();
+    libraryAdministrationService.startLibraryScan(identity, libraryId);
+    var scan = libraryOperations.operationFor(libraryId).orElseThrow();
+    authorizationService.denyAll();
+
+    assertThatThrownBy(() -> libraryAdministrationService.libraryOperationProgress(identity, scan))
+        .isInstanceOf(AccessDeniedException.class);
+  }
+
+  private void requestMoviePosterAndBackdrop(UUID libraryOperationId) {
+    artworkRequests.saveRequest(
+        NewArtworkRequest.builder()
+            .artwork(
+                ArtworkSources.builder()
+                    .targetId(UUID.randomUUID())
+                    .targetType(ImageEntityType.MOVIE)
+                    .sources(
+                        List.of(
+                            new TmdbImageSource(ImageType.POSTER, "/poster.jpg"),
+                            new TmdbImageSource(ImageType.BACKDROP, "/backdrop.jpg")))
+                    .build())
+            .refreshMode(ImageRefreshMode.PRESERVE)
+            .requestedAt(Instant.parse("2026-12-01T10:00:00Z"))
+            .libraryOperationId(Optional.of(libraryOperationId))
+            .build());
+  }
+
+  private void endStoppedScan(LibraryOperation scan) {
+    libraryOperations.tryEndLibraryOperation(
+        LibraryOperationEnd.builder()
+            .libraryOperationId(scan.id())
+            .conclusion(LibraryOperationConclusion.STOPPED)
+            .endedAt(scan.createdOn().plusSeconds(1))
+            .build());
   }
 
   private void endedScan(UUID libraryId) {
