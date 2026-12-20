@@ -312,9 +312,9 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     var probeTimes =
         IntStream.rangeClosed(1, 1_600).mapToObj(probe -> start.plusMillis(2L * probe)).toList();
     assertThat(checkTimes).as("Checks of the probe scheduler").hasSize(1_604);
-    var otherChecks = new ArrayList<>(checkTimes);
-    probeTimes.forEach(otherChecks::remove);
-    assertThat(otherChecks)
+    var checksForOtherCauses = new ArrayList<>(checkTimes);
+    probeTimes.forEach(checksForOtherCauses::remove);
+    assertThat(checksForOtherCauses)
         .as("Checks of the probe scheduler left after one check at each stored probe's time")
         .containsExactly(
             start.plusMillis(402),
