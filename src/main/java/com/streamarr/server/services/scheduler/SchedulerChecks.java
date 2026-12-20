@@ -32,8 +32,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /**
  * Prompts this server instance's schedulers to check PostgreSQL for due work, and wakes the other
- * server instances through NATS. A first request checks a scheduler at once; while more requests
- * arrive, the scheduler is checked at most once per second. Wake-ups follow the same rule.
+ * server instances through NATS. Work that this instance stores checks its scheduler at once, each
+ * time. db-scheduler turns the prompts that arrive during one query into one more query. For
+ * wake-ups from other instances, timers and freed capacity, a first request checks a scheduler at
+ * once; while more requests arrive, the scheduler is checked at most once per second. Wake-ups to
+ * other instances go out at most once per second for each scheduler.
  */
 @Component
 public class SchedulerChecks {
@@ -128,7 +131,7 @@ public class SchedulerChecks {
 
   /** Checks the scheduler once the caller's transaction commits, and wakes no other instance. */
   public void checkAfterCommit(@NonNull ServerScheduler scheduler) {
-    afterCommit(() -> checked.get(scheduler).checks.request(Cause.LOCAL));
+    afterCommit(() -> checked.get(scheduler).check(Cause.LOCAL));
   }
 
   /**
@@ -139,7 +142,7 @@ public class SchedulerChecks {
       @NonNull ServerScheduler scheduler, @NonNull Instant executionTime) {
     afterCommit(() -> {
       if (executionTime.isAfter(clock.instant())) {
-        checked.get(scheduler).checks.request(Cause.LOCAL);
+        checked.get(scheduler).check(Cause.LOCAL);
       }
     });
   }
@@ -195,16 +198,18 @@ public class SchedulerChecks {
 
   private void stored(ServerScheduler scheduler, Instant executionTime) {
     if (executionTime.isAfter(clock.instant())) {
-      runAt(() -> due(scheduler, Cause.TIMER), executionTime);
+      runAt(() -> cameDue(scheduler), executionTime);
       return;
     }
 
-    due(scheduler, Cause.LOCAL);
+    var state = checked.get(scheduler);
+    state.check(Cause.LOCAL);
+    state.wakeUps.request(scheduler);
   }
 
-  private void due(ServerScheduler scheduler, Cause cause) {
+  private void cameDue(ServerScheduler scheduler) {
     var state = checked.get(scheduler);
-    state.checks.request(cause);
+    state.checks.request(Cause.TIMER);
     state.wakeUps.request(scheduler);
   }
 

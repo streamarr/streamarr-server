@@ -20,6 +20,7 @@ import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.services.audit.SystemWork;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;
@@ -50,6 +51,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -99,6 +101,8 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   // A poll after the interval also claims and starts the work, which takes far less than this.
   private static final Duration POLL_SLACK = Duration.ofMillis(500);
   private static final String WAKE_UPS = "streamarr.scheduler.wake.";
+  private static final WorkerCapacityGrantedEvent PROBE_CAPACITY =
+      new WorkerCapacityGrantedEvent(Set.of(WorkerCapacityGrantedEvent.Kind.PROBE));
 
   @Autowired private ProbeTaskRequests probeTaskRequests;
   @Autowired private PlaybackProbeService playbackProbes;
@@ -243,13 +247,16 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   // Requests arrive every 2 ms for 3.2 s. Within each 800 ms, work due 300 ms later, an ended
-  // execution and another instance's wake-up also prompt the probe scheduler. Each check and send
-  // records the stopped clock's time.
+  // execution and another instance's wake-up also prompt the probe scheduler. Each stored probe
+  // checks the scheduler at once. The other causes share the once-per-second limit. The first ended
+  // execution, at 402 ms, checks at once. Each later check waits for the end of its second, and the
+  // last one waits until the clock moves past the burst. Each check and send records the stopped
+  // clock's time.
   @Test
   @DisplayName(
-      "Should check the probe scheduler and send its wake-up once per second when 1,600 probes and"
-          + " every other cause of a check arrive within about three seconds")
-  void shouldCheckAndSendAWakeUpOncePerSecondWhen1600ProbesAndEveryOtherCauseArriveInThreeSeconds()
+      "Should check the probe scheduler for each stored probe and send its wake-up once per second"
+          + " when 1,600 probes and every other cause of a check arrive within about three seconds")
+  void shouldCheckForEachProbeAndSendAWakeUpOncePerSecondWhen1600ProbesAndOtherCausesArrive()
       throws Exception {
     var clock = new MutableClock();
     var start = clock.instant();
@@ -305,9 +312,19 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     timers.runTasksDueAt(clock.instant());
     recordSend(senderMeters, sendTimes, clock.instant());
 
+    var probeTimes =
+        IntStream.rangeClosed(1, 1_600).mapToObj(probe -> start.plusMillis(2L * probe)).toList();
+    var otherChecks = new ArrayList<>(checkTimes);
+    probeTimes.forEach(otherChecks::remove);
+    assertThat(otherChecks)
+        .as("Checks of the probe scheduler left after one check at each stored probe's time")
+        .containsExactly(
+            start.plusMillis(402),
+            start.plusMillis(1_402),
+            start.plusMillis(2_402),
+            start.plusMillis(4_002));
     var onePerSecond =
         IntStream.range(0, 5).mapToObj(second -> start.plusMillis(2).plusSeconds(second)).toList();
-    assertThat(checkTimes).as("Checks of the probe scheduler").isEqualTo(onePerSecond);
     assertThat(sendTimes).as("Probe wake-ups sent").isEqualTo(onePerSecond);
     assertThat(timers.pendingStartTimes()).as("Timers left after the last send").isEmpty();
     var marker = wakeUpFrom(UUID.randomUUID().toString());
@@ -483,7 +500,9 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   // The scheduler's one thread runs the first probe, so db-scheduler skips the query that the
-  // prompt asks for. The query after the probe ends is the prompt's.
+  // prompt asks for. The query after the probe ends is the prompt's. The capacity check before the
+  // prompt starts the once-per-second limit on the stopped clock, so the capacity check that the
+  // ended probe requests waits for a timer that never runs.
   @Test
   @DisplayName(
       "Should count the query after an execution ends by the cause of the prompt before it when"
@@ -507,6 +526,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
         countingOk(finished));
     firstProbeStarted.get(BOUND.toSeconds(), TimeUnit.SECONDS);
     probeTaskRequests.request(files.getLast());
+    ownChecks.onWorkerCapacityGranted(PROBE_CAPACITY);
 
     ownChecks.checkAfterCommit(ServerScheduler.PROBE);
     releaseHeldProbes();
@@ -517,7 +537,9 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   // A prompt during a query leads to one more query. The first probe ends on another thread before
-  // that query, and the capacity check it requests waits for a timer that never runs.
+  // that query. The capacity check before the prompt starts the once-per-second limit on the
+  // stopped clock, so the capacity check that the ended probe requests waits for a timer that never
+  // runs.
   @Test
   @DisplayName(
       "Should count the query that follows a prompt by the prompt's cause when an execution ends"
@@ -569,6 +591,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     startedSchedulers.getLast().triggerCheckForDueExecutions();
     inSecondQuery.get(BOUND.toSeconds(), TimeUnit.SECONDS);
     probeTaskRequests.request(files.getLast());
+    ownChecks.onWorkerCapacityGranted(PROBE_CAPACITY);
 
     ownChecks.checkAfterCommit(ServerScheduler.PROBE);
     releaseHeldProbes();

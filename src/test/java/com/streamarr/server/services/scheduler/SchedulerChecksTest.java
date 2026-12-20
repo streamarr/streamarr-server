@@ -32,6 +32,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 class SchedulerChecksTest {
 
   private static final Duration ONE_SECOND = Duration.ofSeconds(1);
+  private static final WorkerCapacityGrantedEvent PROBE_CAPACITY =
+      new WorkerCapacityGrantedEvent(Set.of(WorkerCapacityGrantedEvent.Kind.PROBE));
 
   private final MutableClock clock = new MutableClock();
   private final FakeTaskScheduler taskScheduler = new FakeTaskScheduler();
@@ -68,11 +70,29 @@ class SchedulerChecksTest {
     assertThat(triggers.get(ServerScheduler.LIBRARY_OPERATION)).hasValue(0);
   }
 
+  // The capacity check starts the once-per-second limit, so a request that waits for it shows.
   @Test
-  @DisplayName("Should check a scheduler at most once per second when work keeps arriving")
-  void shouldCheckASchedulerAtMostOncePerSecondWhenWorkKeepsArriving() {
+  @DisplayName(
+      "Should check the scheduler at once each time when this instance stores work within a"
+          + " second of another check")
+  void shouldCheckAtOnceEachTimeWhenThisInstanceStoresWorkWithinASecondOfAnotherCheck() {
+    checks.onWorkerCapacityGranted(PROBE_CAPACITY);
+
+    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+    checks.checkAfterCommit(ServerScheduler.PROBE);
+    checks.checkAfterCommitUnlessDue(ServerScheduler.PROBE, clock.instant().plusSeconds(30));
+
+    assertThat(triggers.get(ServerScheduler.PROBE))
+        .as("The capacity check, then one check for each piece of stored work")
+        .hasValue(4);
+    assertThat(checksBy(ServerScheduler.PROBE, "local")).isEqualTo(3);
+  }
+
+  @Test
+  @DisplayName("Should check a scheduler at most once per second when capacity keeps freeing up")
+  void shouldCheckASchedulerAtMostOncePerSecondWhenCapacityKeepsFreeingUp() {
     for (var index = 0; index < 1_600; index++) {
-      checks.scheduled(ServerScheduler.PROBE, clock.instant());
+      checks.onWorkerCapacityGranted(PROBE_CAPACITY);
     }
 
     assertThat(triggers.get(ServerScheduler.PROBE))
@@ -88,7 +108,7 @@ class SchedulerChecksTest {
         .as("The requests after the first prompt one more check a second later")
         .hasValue(2);
     assertThat(taskScheduler.pendingTaskCount()).isZero();
-    assertThat(checksBy(ServerScheduler.PROBE, "local")).isEqualTo(2);
+    assertThat(checksBy(ServerScheduler.PROBE, "capacity")).isEqualTo(2);
   }
 
   @Test
@@ -292,14 +312,14 @@ class SchedulerChecksTest {
       "Should drop a later check and check again at once a second later when the timer for the"
           + " later check can no longer start")
   void shouldDropALaterCheckAndCheckAgainASecondLaterWhenItsTimerCanNoLongerStart() {
-    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+    checks.onWorkerCapacityGranted(PROBE_CAPACITY);
     taskScheduler.stop();
 
-    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+    checks.onWorkerCapacityGranted(PROBE_CAPACITY);
 
     assertThat(triggers.get(ServerScheduler.PROBE)).as("The dropped check").hasValue(1);
     clock.advance(ONE_SECOND);
-    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+    checks.onWorkerCapacityGranted(PROBE_CAPACITY);
     assertThat(triggers.get(ServerScheduler.PROBE)).hasValue(2);
   }
 
@@ -315,24 +335,23 @@ class SchedulerChecksTest {
 
   @Test
   @DisplayName(
-      "Should check a scheduler once more a second later when capacity, stored work and a timer"
-          + " prompt it within one second")
-  void shouldCheckASchedulerOnceMoreASecondLaterWhenThreeCausesPromptItWithinOneSecond() {
+      "Should check a scheduler once more a second later when capacity and a timer prompt it"
+          + " within one second")
+  void shouldCheckASchedulerOnceMoreASecondLaterWhenCapacityAndATimerPromptItWithinOneSecond() {
     checks.scheduled(ServerScheduler.PROBE, clock.instant().plusMillis(400));
 
-    checks.onWorkerCapacityGranted(
-        new WorkerCapacityGrantedEvent(Set.of(WorkerCapacityGrantedEvent.Kind.PROBE)));
+    checks.onWorkerCapacityGranted(PROBE_CAPACITY);
     clock.advance(Duration.ofMillis(200));
-    checks.scheduled(ServerScheduler.PROBE, clock.instant());
+    checks.onWorkerCapacityGranted(PROBE_CAPACITY);
     clock.advance(Duration.ofMillis(200));
     taskScheduler.runTasksDueAt(clock.instant());
 
-    assertThat(triggers.get(ServerScheduler.PROBE)).as("The capacity check").hasValue(1);
+    assertThat(triggers.get(ServerScheduler.PROBE)).as("The first capacity check").hasValue(1);
 
     clock.advance(Duration.ofMillis(600));
     taskScheduler.runTasksDueAt(clock.instant());
     assertThat(triggers.get(ServerScheduler.PROBE))
-        .as("One check for the three causes")
+        .as("One check for the second capacity prompt and the timer")
         .hasValue(2);
 
     clock.advance(ONE_SECOND);

@@ -224,21 +224,23 @@ class SchedulerChecksIT {
 
   @Test
   @DisplayName(
-      "Should wake the other server instances at once when work arrives within a second of a"
-          + " worker capacity check")
-  void shouldWakeTheOtherServerInstancesAtOnceWhenWorkArrivesWithinASecondOfACapacityCheck()
-      throws Exception {
-    var capacityCheck = clock.instant();
+      "Should check the scheduler and wake the other server instances at once when work arrives"
+          + " within a second of a worker capacity check")
+  void shouldCheckAndWakeAtOnceWhenWorkArrivesWithinASecondOfACapacityCheck() throws Exception {
+    var prompted = recordPrompts();
     checks.onWorkerCapacityGranted(new WorkerCapacityGrantedEvent(Set.of(Kind.PROBE)));
     clock.advance(Duration.ofMillis(500));
 
     checks.scheduled(ServerScheduler.PROBE, clock.instant());
 
+    assertThat(prompted)
+        .as("The capacity check, then the check for the stored work")
+        .containsExactly(ServerScheduler.PROBE, ServerScheduler.PROBE);
     assertThat(wakeUpsBefore(ServerScheduler.LIBRARY_OPERATION))
         .containsExactly(ServerScheduler.PROBE.schedulerName());
     assertThat(taskScheduler.pendingStartTimes())
-        .as("The local check waits for the second after the capacity check")
-        .containsExactly(capacityCheck.plusSeconds(1));
+        .as("Checks and wake-ups that wait for the next second")
+        .isEmpty();
   }
 
   @Test
