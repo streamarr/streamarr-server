@@ -15,6 +15,7 @@ import com.streamarr.server.exceptions.ProbeWorkersBusyException;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fakes.FakeTaskScheduler;
 import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.properties.NatsProperties;
@@ -112,6 +113,8 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
 
   private final List<Scheduler> startedSchedulers = new ArrayList<>();
   private final List<CompletableFuture<Void>> heldProbes = new ArrayList<>();
+  // Closes a test's own NATS server, and its clients first.
+  private final List<Runnable> ownNats = new ArrayList<>();
   private final SimpleMeterRegistry otherMeters = new SimpleMeterRegistry();
   private NatsMessaging otherNats;
   private SchedulerChecks otherChecks;
@@ -148,7 +151,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
             .build();
     otherNats.start();
     otherProcess = NATS.server().connect();
-    awaitReceivingWakeUps(otherMeters);
+    awaitReceivingWakeUps(otherProcess, otherMeters);
   }
 
   @AfterEach
@@ -158,6 +161,7 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     startedSchedulers.forEach(Scheduler::stop);
     otherNats.stop();
     otherProcess.close();
+    ownNats.forEach(Runnable::run);
   }
 
   @Test
@@ -248,18 +252,23 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     var timers = new FakeTaskScheduler();
     var sender = new ServerInstance();
     var senderMeters = new SimpleMeterRegistry();
+    var server = natsOfItsOwn();
+    var senderNats = messagingOn(server);
     var senderChecks =
         SchedulerChecks.builder()
             .clock(clock)
             .taskScheduler(timers)
             .meterRegistry(senderMeters)
             .serverInstance(sender)
-            .nats(Optional.of(otherNats))
+            .nats(Optional.of(senderNats))
             .build();
     var checkTimes = new ArrayList<Instant>();
     senderChecks.register(ServerScheduler.PROBE, () -> checkTimes.add(clock.instant()));
     var sendTimes = new ArrayList<Instant>();
-    var wakeUps = NatsTraffic.listen(otherProcess, WAKE_UPS + PROBE, SchedulerWakeUp.parser());
+    var thirdClient = clientOf(server);
+    var wakeUps = NatsTraffic.listen(thirdClient, WAKE_UPS + PROBE, SchedulerWakeUp.parser());
+    senderNats.start();
+    awaitReceivingWakeUps(thirdClient, senderMeters);
 
     for (var probe = 0; probe < 1_600; probe++) {
       clock.advance(Duration.ofMillis(2));
@@ -275,16 +284,12 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(checkTimes).as("Checks of the probe scheduler").isEqualTo(onePerSecond);
     assertThat(sendTimes).as("Probe wake-ups sent").isEqualTo(onePerSecond);
     var marker = wakeUpFrom(UUID.randomUUID().toString());
-    otherNats.publish(NatsSubject.schedulerWakeUps(PROBE), marker);
+    senderNats.publish(NatsSubject.schedulerWakeUps(PROBE), marker);
     assertThat(wakeUps.through(marker))
-        .as("Probe wake-ups that a third NATS client received before the marker")
+        .as("Probe wake-ups from the sender that a third NATS client received before the marker")
         .extracting(SchedulerWakeUp::getServerInstanceId)
-        .containsExactly(
-            sender.id().toString(),
-            sender.id().toString(),
-            sender.id().toString(),
-            sender.id().toString(),
-            marker.getServerInstanceId());
+        .filteredOn(sender.id().toString()::equals)
+        .hasSize(4);
   }
 
   // Both senders flush before the marker, and one thread receives every wake-up in order.
@@ -298,7 +303,8 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     var start = clock.instant();
     var timers = new FakeTaskScheduler();
     var receiverMeters = new SimpleMeterRegistry();
-    var receiverNats = new NatsMessaging(new NatsProperties(NATS.server().url()));
+    var server = natsOfItsOwn();
+    var receiverNats = messagingOn(server);
     var receiver =
         SchedulerChecks.builder()
             .clock(clock)
@@ -311,39 +317,37 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
     receiver.register(ServerScheduler.PROBE, () -> checkTimes.add(clock.instant()));
     var markerReceived = new CompletableFuture<Void>();
     receiver.register(ServerScheduler.ARTWORK_PRIMARY, () -> markerReceived.complete(null));
+    var firstSender = clientOf(server);
+    var secondSender = clientOf(server);
     receiverNats.start();
-    try (var secondSender = NATS.server().connect()) {
-      awaitReceivingWakeUps(receiverMeters);
-      var first = wakeUpFrom(UUID.randomUUID().toString()).toByteArray();
-      var second = wakeUpFrom(UUID.randomUUID().toString()).toByteArray();
+    awaitReceivingWakeUps(firstSender, receiverMeters);
+    var first = wakeUpFrom(UUID.randomUUID().toString()).toByteArray();
+    var second = wakeUpFrom(UUID.randomUUID().toString()).toByteArray();
 
-      for (var wakeUp = 0; wakeUp < 100; wakeUp++) {
-        otherProcess.publish(WAKE_UPS + PROBE, first);
-        secondSender.publish(WAKE_UPS + PROBE, second);
-      }
-
-      otherProcess.flush(BOUND);
-      secondSender.flush(BOUND);
-      var marker =
-          wakeUpFrom(UUID.randomUUID().toString()).toBuilder()
-              .setScheduler(ServerScheduler.ARTWORK_PRIMARY.schedulerName())
-              .build();
-      otherProcess.publish(
-          WAKE_UPS + ServerScheduler.ARTWORK_PRIMARY.schedulerName(), marker.toByteArray());
-      markerReceived.get(BOUND.toSeconds(), TimeUnit.SECONDS);
-
-      assertThat(count(receiverMeters, "streamarr.scheduler.wake_ups_received"))
-          .as("Probe wake-ups received")
-          .isEqualTo(200);
-      assertThat(checkTimes).as("Checks within the second").containsExactly(start);
-      clock.advance(Duration.ofSeconds(1));
-      timers.runTasksDueAt(clock.instant());
-      assertThat(checkTimes)
-          .as("Checks after the second")
-          .containsExactly(start, start.plusSeconds(1));
-    } finally {
-      receiverNats.stop();
+    for (var wakeUp = 0; wakeUp < 100; wakeUp++) {
+      firstSender.publish(WAKE_UPS + PROBE, first);
+      secondSender.publish(WAKE_UPS + PROBE, second);
     }
+
+    firstSender.flush(BOUND);
+    secondSender.flush(BOUND);
+    var marker =
+        wakeUpFrom(UUID.randomUUID().toString()).toBuilder()
+            .setScheduler(ServerScheduler.ARTWORK_PRIMARY.schedulerName())
+            .build();
+    firstSender.publish(
+        WAKE_UPS + ServerScheduler.ARTWORK_PRIMARY.schedulerName(), marker.toByteArray());
+    markerReceived.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+
+    assertThat(count(receiverMeters, "streamarr.scheduler.wake_ups_received"))
+        .as("Probe wake-ups received")
+        .isEqualTo(200);
+    assertThat(checkTimes).as("Checks within the second").containsExactly(start);
+    clock.advance(Duration.ofSeconds(1));
+    timers.runTasksDueAt(clock.instant());
+    assertThat(checkTimes)
+        .as("Checks after the second")
+        .containsExactly(start, start.plusSeconds(1));
   }
 
   @Test
@@ -688,16 +692,50 @@ class SchedulerWakeUpsIT extends AbstractProbeSchedulerIntegrationTest {
         .build();
   }
 
-  // A wake-up from a process that is no server instance prompts a check that finds no work.
-  private void awaitReceivingWakeUps(MeterRegistry receiverMeters) {
+  // The test's own wake-up, from a process that is no server instance, for a scheduler that no test
+  // stores work for. It prompts a check that finds no work.
+  private static void awaitReceivingWakeUps(Connection publisher, MeterRegistry receiverMeters) {
     var scheduler = ServerScheduler.LIBRARY_OPERATION.schedulerName();
     var wakeUp =
         wakeUpFrom(UUID.randomUUID().toString()).toBuilder().setScheduler(scheduler).build();
     NatsTraffic.publishUntil(
-        otherProcess,
+        publisher,
         WAKE_UPS + scheduler,
         wakeUp.toByteArray(),
-        () -> receiverMeters.find("streamarr.scheduler.wake_ups_received").counter() != null);
+        () ->
+            receiverMeters
+                    .find("streamarr.scheduler.wake_ups_received")
+                    .tag("scheduler", scheduler)
+                    .counter()
+                != null);
+  }
+
+  // A NATS server that the Spring context never connects to, so no earlier test's wake-up reaches
+  // it.
+  private NatsServerContainer natsOfItsOwn() {
+    var server = NatsServerContainer.dedicated();
+    server.start();
+    ownNats.addFirst(server::stop);
+    return server;
+  }
+
+  private NatsMessaging messagingOn(NatsServerContainer server) {
+    var messaging = new NatsMessaging(new NatsProperties(server.url()));
+    ownNats.addFirst(messaging::stop);
+    return messaging;
+  }
+
+  private Connection clientOf(NatsServerContainer server) {
+    var client = server.connect();
+    ownNats.addFirst(() -> {
+      try {
+        client.close();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(e);
+      }
+    });
+    return client;
   }
 
   private static SchedulerWakeUp wakeUpFrom(String serverInstanceId) {
