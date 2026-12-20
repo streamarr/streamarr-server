@@ -5266,6 +5266,88 @@ class PlaybackSessionServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should refuse the owner at the next change when the account is disabled and playback closes"
+          + " after the registration check")
+  void
+      shouldRefuseTheOwnerAtTheNextChangeWhenTheAccountIsDisabledAndPlaybackClosesAfterTheRegistrationCheck() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var owner = request(initial, command);
+    authority.afterNextAnswer(() -> disableTheAccountAndFailTheStreamOf(initial));
+
+    var open = service.ownsOpenSession(owner);
+
+    assertThat(open)
+        .as("a closed answer ends the subscription before the change that refuses the owner")
+        .isTrue();
+    assertThatThrownBy(() -> service.observe(owner))
+        .isInstanceOf(AuthenticationRequiredException.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the owner at the next change when the account is disabled and playback closes"
+          + " after a delivery's permission check")
+  void
+      shouldRefuseTheOwnerAtTheNextChangeWhenTheAccountIsDisabledAndPlaybackClosesAfterADeliverysPermissionCheck() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var owner = request(initial, command);
+    authority.afterNextAnswer(() -> disableTheAccountAndFailTheStreamOf(initial));
+
+    var delivered = service.observe(owner);
+
+    assertThat(delivered)
+        .as("an empty delivery ends the subscription before the change that refuses the owner")
+        .contains(initial);
+    assertThatThrownBy(() -> service.observe(owner))
+        .isInstanceOf(AuthenticationRequiredException.class);
+  }
+
+  @ParameterizedTest
+  @MethodSource("subscriptionReads")
+  @DisplayName(
+      "Should require a selected Profile when a caller names an existing or missing playback"
+          + " session")
+  void shouldRequireASelectedProfileWhenACallerNamesAnExistingOrMissingPlaybackSession(
+      BiConsumer<PlaybackSessionService, PlaybackSessionRequest> read) {
+    var initial = accepted(service.start(startCommand().build()));
+    var withoutProfile = accountScopedBuilder().build();
+    var existing =
+        PlaybackSessionRequest.builder()
+            .playbackSessionId(initial.playbackSessionId())
+            .identity(withoutProfile)
+            .build();
+    var missing =
+        PlaybackSessionRequest.builder()
+            .playbackSessionId(UUID.randomUUID())
+            .identity(withoutProfile)
+            .build();
+
+    assertThatThrownBy(() -> read.accept(service, existing))
+        .isInstanceOf(ProfileRequiredException.class);
+    assertThatThrownBy(() -> read.accept(service, missing))
+        .isInstanceOf(ProfileRequiredException.class);
+  }
+
+  static Stream<Named<BiConsumer<PlaybackSessionService, PlaybackSessionRequest>>>
+      subscriptionReads() {
+    return Stream.of(
+        Named.of("the registration check", PlaybackSessionService::ownsOpenSession),
+        Named.of("a delivery", PlaybackSessionService::observe));
+  }
+
+  // Losing authority closes the playback session at the stream session's failure.
+  private void disableTheAccountAndFailTheStreamOf(PlaybackSessionSnapshot playback) {
+    authority.deny();
+    service.onTerminalTranscodeFailure(
+        terminalFailure(
+            playback.currentFormatAttempt().streamSessionId(),
+            TranscodeFailure.INVALID_SPECIFICATION));
+  }
+
+  @Test
   @DisplayName("Should refuse pending status and reports when live authority is revoked")
   void shouldRefusePendingStatusAndReportsWhenLiveAuthorityIsRevoked() {
     var work = new ConcurrentLinkedQueue<Runnable>();

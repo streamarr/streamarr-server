@@ -284,17 +284,26 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /** Check permission again when the operation actually registers, even if playback just ended. */
   public boolean ownsOpenSession(@NonNull PlaybackSessionRequest request) {
-    requirePlaybackAuthority(request.identity());
-    return ownedSession(request.playbackSessionId(), request.identity())
-        .filter(PlaybackSession::isOpen)
-        .isPresent();
+    return readThenRequireLiveAuthority(
+        request, owned -> owned.filter(PlaybackSession::isOpen).isPresent());
   }
 
   /** Recheck authority even when losing it already closed the playback session. */
   public Optional<PlaybackSessionSnapshot> observe(@NonNull PlaybackSessionRequest request) {
-    requirePlaybackAuthority(request.identity());
-    return ownedSession(request.playbackSessionId(), request.identity())
-        .flatMap(PlaybackSession::observedState);
+    return readThenRequireLiveAuthority(
+        request, owned -> owned.flatMap(PlaybackSession::observedState));
+  }
+
+  // The token's Profile comes first, so its refusal says nothing about the session. The session is
+  // read before live authority, the reverse of the order in which they change, so a closed answer
+  // never rests on authority read before the close.
+  private <T> T readThenRequireLiveAuthority(
+      PlaybackSessionRequest request, Function<Optional<PlaybackSession>, T> read) {
+    var identity = request.identity();
+    var caller = identity.playbackAuthority();
+    var answer = read.apply(ownedSession(request.playbackSessionId(), identity));
+    authorityGate.requireAllowed(identity, caller);
+    return answer;
   }
 
   /**
