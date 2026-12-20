@@ -506,9 +506,10 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should check once and wake the other server instances once when playback replaces the"
-          + " inputs of a queued background probe")
-  void shouldCheckOnceAndWakeTheOtherServerInstancesOnceWhenPlaybackReplacesAQueuedProbe()
+      "Should store the new inputs at high priority, check once and wake the other server"
+          + " instances once after the commit when playback replaces the inputs of a queued"
+          + " background probe")
+  void shouldStoreNewInputsAtHighPriorityCheckAndWakeAfterTheCommitWhenPlaybackReplacesThem()
       throws Exception {
     var stale = requestFor(createMediaFile());
     queue(
@@ -517,11 +518,24 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
             .priority(Priority.LOW)
             .executionTime(checkClock.instant())
             .build());
+    var replacement = withNewInputs(stale);
+    var playbackRequests = playbackRequests();
+    var otherServerInstance = otherServerInstance();
 
-    requestForPlayback(withNewInputs(stale));
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(_ -> {
+          playbackRequests.requestAheadOfQueuedProbes(replacement);
+          assertThat(client.getScheduledExecution(instanceOf(stale)))
+              .as("The inputs that another connection reads before the commit")
+              .hasValueSatisfying(pending -> assertThat(pending.getData()).isEqualTo(stale));
+          assertThat(wakeUpsSoFar(otherServerInstance)).as("Wake-ups before the commit").isEmpty();
+        });
 
+    assertThat(client.getScheduledExecution(instanceOf(stale)))
+        .hasValueSatisfying(pending -> assertThat(pending.getData()).isEqualTo(replacement));
+    assertThat(pendingPriority(stale)).isEqualTo(Priority.HIGH);
     assertThat(localChecks()).isEqualTo(1);
-    assertThat(wakeUps()).isEqualTo(1);
+    assertThat(wakeUpsSoFar(otherServerInstance)).hasSize(1);
     assertThat(timers.pendingTaskCount()).isZero();
   }
 
