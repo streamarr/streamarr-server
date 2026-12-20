@@ -2,6 +2,7 @@ package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.Scheduler;
 import com.streamarr.server.services.scheduler.SchedulerChecks;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import lombok.NonNull;
 import org.springframework.context.SmartLifecycle;
@@ -15,7 +16,7 @@ abstract class OnDemandScheduler implements SmartLifecycle {
   private final Supplier<Scheduler> newScheduler;
   private final boolean autoStartup;
   // Written under this monitor; read without it, so a check never waits for a stop to end.
-  private volatile Scheduler running;
+  private final AtomicReference<Scheduler> running = new AtomicReference<>();
 
   OnDemandScheduler(Supplier<Scheduler> newScheduler, boolean autoStartup) {
     this.newScheduler = newScheduler;
@@ -24,22 +25,22 @@ abstract class OnDemandScheduler implements SmartLifecycle {
 
   @Override
   public final synchronized void start() {
-    if (running != null) {
+    if (running.get() != null) {
       return;
     }
 
-    running = newScheduler.get();
-    running.start();
+    running.set(newScheduler.get());
+    running.get().start();
   }
 
   @Override
   public final synchronized void stop() {
-    if (running == null) {
+    if (running.get() == null) {
       return;
     }
 
-    running.stop();
-    running = null;
+    running.get().stop();
+    running.set(null);
   }
 
   @Override
@@ -49,7 +50,7 @@ abstract class OnDemandScheduler implements SmartLifecycle {
 
   @Override
   public final synchronized boolean isRunning() {
-    return running != null;
+    return running.get() != null;
   }
 
   @Override
@@ -63,7 +64,7 @@ abstract class OnDemandScheduler implements SmartLifecycle {
   }
 
   final boolean triggerCheckForDueExecutions() {
-    var scheduler = running;
+    var scheduler = running.get();
     if (scheduler == null) {
       return false;
     }

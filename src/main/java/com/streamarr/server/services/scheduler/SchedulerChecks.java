@@ -76,7 +76,7 @@ public class SchedulerChecks {
    * check returns false when the scheduler is not running, so it does not look for work.
    */
   public void register(@NonNull ServerScheduler scheduler, @NonNull BooleanSupplier check) {
-    checked.get(scheduler).check = check;
+    checked.get(scheduler).check.set(check);
   }
 
   /**
@@ -280,7 +280,7 @@ public class SchedulerChecks {
     private final OncePerSecond<Cause> checks = new OncePerSecond<>(this::check);
     private final OncePerSecond<ServerScheduler> wakeUps =
         new OncePerSecond<>(SchedulerChecks.this::wakeOtherInstances);
-    private volatile BooleanSupplier check = () -> false;
+    private final AtomicReference<BooleanSupplier> check = new AtomicReference<>(() -> false);
 
     private void check(Cause cause) {
       unanswered.set(cause);
@@ -293,7 +293,7 @@ public class SchedulerChecks {
     }
 
     private void prompt(Cause cause) {
-      if (!check.getAsBoolean()) {
+      if (!check.get().getAsBoolean()) {
         unanswered.compareAndSet(cause, null);
       }
     }

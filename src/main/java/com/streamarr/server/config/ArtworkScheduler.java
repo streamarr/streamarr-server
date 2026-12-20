@@ -21,6 +21,7 @@ import com.streamarr.server.services.scheduler.ServerScheduler;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import lombok.Builder;
@@ -41,7 +42,7 @@ public final class ArtworkScheduler {
   private final SchedulerChecks checks;
   private final Clock clock;
   // Written under this monitor; read without it, so a check never waits for a stop to end.
-  private volatile Scheduler running;
+  private final AtomicReference<Scheduler> running = new AtomicReference<>();
 
   private ArtworkScheduler(
       Task<ArtworkTarget> task,
@@ -147,7 +148,7 @@ public final class ArtworkScheduler {
   }
 
   private boolean triggerCheckForDueExecutions() {
-    var started = running;
+    var started = running.get();
     if (started == null) {
       return false;
     }
@@ -156,24 +157,24 @@ public final class ArtworkScheduler {
   }
 
   public synchronized void start() {
-    if (running != null) {
+    if (running.get() != null) {
       return;
     }
 
-    running = newScheduler.get();
-    running.start();
+    running.set(newScheduler.get());
+    running.get().start();
   }
 
   public synchronized void stop() {
-    if (running == null) {
+    if (running.get() == null) {
       return;
     }
 
-    running.stop();
-    running = null;
+    running.get().stop();
+    running.set(null);
   }
 
   public synchronized boolean isRunning() {
-    return running != null;
+    return running.get() != null;
   }
 }
