@@ -616,8 +616,7 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     assertThat(wakeUps()).isEqualTo(1);
   }
 
-  // The listener's commit callback sets the retry's timer, and the clock reaches the retry before
-  // playback's commit callback reads it.
+  // The retry comes due as the listener sets its timer, before playback's commit callback runs.
   @Test
   @DisplayName(
       "Should check at once when a retry whose inputs playback replaces comes due between the"
@@ -632,6 +631,7 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     requestForPlayback(withNewInputs(stale));
 
     assertThat(localChecks()).as("Checks before the retry's timer runs").isEqualTo(1);
+    assertThat(wakeUps()).as("Wake-ups before the retry's timer runs").isZero();
     assertThat(timers.pendingStartTimes()).containsExactly(retryAt);
   }
 
@@ -653,6 +653,7 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(_ -> {
           playbackRequests.requestAheadOfQueuedProbes(withNewInputs(stale));
+          assertThat(localChecks()).as("Checks before the commit").isZero();
           checkClock.advance(Duration.ofMillis(1));
         });
 
