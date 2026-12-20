@@ -111,13 +111,15 @@ public class SeriesFileProcessor {
     }
 
     // A file like 24/24.S01E01.mkv confirms that the first folder names the series.
+    var fileSeries = titleOf(parsed, nearest);
     var season =
         nearest.filter(folder ->
-            folder.index() > 0 || !folders.getFirst().equalsIgnoreCase(parsed.getSeriesName()));
+            folder.index() > 0
+                || !confirmsSeries(seriesFolderNameParser.parse(folders.getFirst()), fileSeries));
     var parserResult =
         season.filter(folder -> folder.index() == 0).isPresent()
-            ? seriesAtLibraryRoot(discovery, parsed)
-            : resolveSeriesInfo(folders, season, parsed);
+            ? seriesAtLibraryRoot(discovery, fileSeries)
+            : resolveSeriesInfo(folders, season, fileSeries);
 
     if (parserResult.title() == null || parserResult.title().isBlank()) {
       var outcome =
@@ -232,49 +234,59 @@ public class SeriesFileProcessor {
   }
 
   private VideoFileParserResult seriesAtLibraryRoot(
-      FileDiscovery discovery, EpisodePathResult episode) {
-    if (StringUtils.isNotBlank(episode.getSeriesName())) {
-      return VideoFileParserResult.builder()
-          .title(episode.getSeriesName().replace('.', ' '))
-          .build();
+      FileDiscovery discovery, VideoFileParserResult fileSeries) {
+    if (StringUtils.isNotBlank(fileSeries.title())) {
+      return fileSeries;
     }
 
-    return discovery
-        .libraryFolderName()
-        .map(seriesFolderNameParser::parse)
-        .orElseGet(() -> titleOf(episode));
+    return discovery.libraryFolderName().map(seriesFolderNameParser::parse).orElse(fileSeries);
   }
 
   private VideoFileParserResult resolveSeriesInfo(
-      List<String> folders, Optional<SeasonFolder> season, EpisodePathResult episodeResult) {
+      List<String> folders, Optional<SeasonFolder> season, VideoFileParserResult fileSeries) {
 
     if (folders.isEmpty()) {
-      return titleOf(episodeResult);
+      return fileSeries;
     }
 
     var result = seriesFolderNameParser.parse(folders.getFirst());
 
     if (StringUtils.isBlank(result.title())) {
-      return titleOf(episodeResult);
+      return fileSeries;
     }
 
     if (season.filter(folder -> folder.index() > 1).isEmpty()
         || hasYearOrId(result)
-        || StringUtils.isBlank(episodeResult.getSeriesName())) {
+        || StringUtils.isBlank(fileSeries.title())) {
       return result;
     }
 
     var nested = seriesFolderNameParser.parse(folders.get(1));
-    var title = episodeResult.getSeriesName().replace('.', ' ');
-    return hasYearOrId(nested) && nested.title().equalsIgnoreCase(title) ? nested : result;
+    return hasYearOrId(nested) && confirmsSeries(nested, fileSeries) ? nested : result;
+  }
+
+  private static boolean confirmsSeries(VideoFileParserResult folder, VideoFileParserResult file) {
+    return folder.title().replace('.', ' ').equalsIgnoreCase(file.title())
+        && compatible(folder.year(), file.year())
+        && compatible(folder.externalSource(), file.externalSource())
+        && compatible(folder.externalId(), file.externalId());
+  }
+
+  private static <T> boolean compatible(T folder, T file) {
+    return folder == null || file == null || folder.equals(file);
   }
 
   private static boolean hasYearOrId(VideoFileParserResult result) {
     return result.year() != null || result.externalId() != null;
   }
 
-  private VideoFileParserResult titleOf(EpisodePathResult episodeResult) {
-    return VideoFileParserResult.builder().title(episodeResult.getSeriesName()).build();
+  private VideoFileParserResult titleOf(EpisodePathResult episode, Optional<SeasonFolder> season) {
+    var name = episode.getSeriesName();
+    if (season.isEmpty() || StringUtils.isBlank(name)) {
+      return VideoFileParserResult.builder().title(name).build();
+    }
+
+    return seriesFolderNameParser.parse(name.replace('.', ' '));
   }
 
   private MatchingOutcome enrichSeriesMetadata(

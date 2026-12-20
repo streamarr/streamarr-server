@@ -480,6 +480,8 @@ class LibraryManagementServiceTest {
   @CsvSource({
     "Movie (2001)/Trailers/Trailer.mkv, Trailer.mkv",
     "Movie (2001)/Featurettes/Behind the Scenes.mkv, Behind the Scenes.mkv",
+    "Movie (2001)/Behind The Scenes/Making Of.mkv, Making Of.mkv",
+    "Movie (2001)/Deleted Scenes/Alternate Ending.mkv, Alternate Ending.mkv",
     "Movie (2001)/Extras/Featurette.mkv, Featurette.mkv",
     "Movie (2001)/Movie.2001.1080p/Sample/movie-sample.mkv, movie-sample.mkv",
     "Movie (2001)/BDMV/STREAM/00001.m2ts, 00001.m2ts",
@@ -497,6 +499,10 @@ class LibraryManagementServiceTest {
     "Oscars 2020/Parasite/Parasite.mkv, Parasite.mkv,",
     "Movie (2001)/Release/Release.mkv, Movie, 2001",
     "Movie 2001/Movie/Movie.mkv, Movie, 2001",
+    "Movie 2001/Movie.1080p.BluRay-GRP/Movie.1080p.BluRay-GRP.mkv, Movie, 2001",
+    "Movie (2001)/Other/movie.mkv, Movie, 2001",
+    "Movie (2001)/Shorts/movie.mkv, Movie, 2001",
+    "Movie (2001)/Deleted Scenes Edition/movie.mkv, Movie, 2001",
     "Movie (2001)/Extras/Featurette (2002).mkv, Featurette, 2002",
     "Movie (2001)/Extras/Featurette (2002)/clip.mkv, Featurette, 2002",
     "Movie (2001)/Sample Release/movie.mkv, Movie, 2001",
@@ -740,12 +746,20 @@ class LibraryManagementServiceTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"24", "1899", "Extras"})
+  @CsvSource({
+    "24, 24.S01E01.mkv",
+    "1899, 1899.S01E01.mkv",
+    "Extras, Extras.S01E01.mkv",
+    "1883, 1883 (2021) - S01E01.mkv",
+    "Extras, Extras (2005) - S01E01.mkv",
+    "Kingdom Series 2, Kingdom.Series.2.S01E01.mkv"
+  })
   @DisplayName("Should use the file season when its series name also looks like a season")
-  void shouldUseFileSeasonWhenItsSeriesNameAlsoLooksLikeSeason(String title) throws IOException {
+  void shouldUseFileSeasonWhenItsSeriesNameAlsoLooksLikeSeason(String title, String filename)
+      throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var root = FilepathCodec.decode(fileSystem, library.getFilepathUri());
-    var file = root.resolve(title).resolve(title + ".S01E01.mkv");
+    var file = root.resolve(title).resolve(filename);
     var search = VideoFileParserResult.builder().title(title).build();
 
     assertDiscoveredEpisode(library, file, new ExpectedEpisode(search, 1, 1));
@@ -795,14 +809,19 @@ class LibraryManagementServiceTest {
     assertDiscoveredEpisode(library, file, new ExpectedEpisode(search, 2, 1));
   }
 
-  @Test
-  @DisplayName("Should leave a sample unmatched when its filename identifies an episode")
-  void shouldLeaveSampleUnmatchedWhenFilenameIdentifiesEpisode() throws IOException {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Relay.S01E01.1080p/Sample/Harbor Relay.S01E01.1080p-sample.mkv",
+        "Behind The Scenes/Harbor Relay.S01E01.Making.Of.mkv",
+        "Deleted Scenes/Harbor Relay.S01E01.Outtakes.mkv"
+      })
+  @DisplayName("Should leave supplemental files unmatched when a filename identifies an episode")
+  void shouldLeaveSampleUnmatchedWhenFilenameIdentifiesEpisode(String path) throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
-    var folder =
-        Files.createDirectories(
-            harborRelayFolderIn(library).resolve("Season 01/Relay.S01E01.1080p/Sample"));
-    var file = Files.createFile(folder.resolve("Harbor Relay.S01E01.1080p-sample.mkv"));
+    var file = harborRelayFolderIn(library).resolve("Season 01").resolve(path);
+    Files.createDirectories(file.getParent());
+    Files.createFile(file);
     var provider = new RecordingSeriesMetadataProvider();
     var service =
         libraryManagementServiceWith(movieFileProcessor, seriesFileProcessorWith(provider));
@@ -818,6 +837,10 @@ class LibraryManagementServiceTest {
   @ParameterizedTest
   @CsvSource({
     "Kids/Bluey (2018)/Season 1/Bluey.S01E01.mkv, Bluey, 2018",
+    "Kids/Bluey (2018)/Season 1/Bluey (2018) - S01E01.mkv, Bluey, 2018",
+    "Kids/Bluey (2018)/Season 1/Bluey (2019) - S01E01.mkv, Kids,",
+    "Kids/Bluey [tvdb-123]/Season 1/Bluey [tvdb-456] - S01E01.mkv, Kids,",
+    "Kids/Bluey [tvdb-123]/Season 1/Bluey [tmdb-123] - S01E01.mkv, Kids,",
     "A/Archer (2009)/Season 1/Archer.S01E01.mkv, Archer, 2009",
     "Kids/Bluey (2018)/Season 1/Other.S01E01.mkv, Kids,",
     "Kids/Bluey/Season 1/Bluey.S01E01.mkv, Kids,",
@@ -837,9 +860,28 @@ class LibraryManagementServiceTest {
   }
 
   @ParameterizedTest
+  @CsvSource({
+    "Show (2010) - S01E01 - Pilot.mkv, Show, 2010",
+    "1883 (2021) - S01E01.mkv, 1883, 2021"
+  })
+  @DisplayName("Should separate the series year when a root season contains a dated filename")
+  void shouldSeparateSeriesYearWhenRootSeasonContainsDatedFilename(
+      String filename, String title, String year) throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var file =
+        FilepathCodec.decode(fileSystem, library.getFilepathUri())
+            .resolve("Season 1")
+            .resolve(filename);
+    var search = VideoFileParserResult.builder().title(title).year(year).build();
+
+    assertDiscoveredEpisode(library, file, new ExpectedEpisode(search, 1, 1));
+  }
+
+  @ParameterizedTest
   @ValueSource(
       strings = {
         "Harbor Relay [tvdb-1234]/Relay (2010)/Season 1/Relay.S01E01.mkv",
+        "TV/Harbor Relay [tvdb-1234]/Season 1/Harbor.Relay [tvdb-1234] - S01E01.mkv",
         "TV/Harbor Relay [tvdb-1234]/Season 1/Harbor.Relay.S01E01.mkv"
       })
   @DisplayName("Should keep the series provider id when resolving a grouped title")

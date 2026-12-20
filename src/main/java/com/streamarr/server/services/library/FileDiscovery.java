@@ -21,7 +21,7 @@ public record FileDiscovery(
     implements AutoCloseable {
 
   private static final Set<String> SUPPLEMENTAL_FOLDERS =
-      Set.of("sample", "samples", "trailers", "featurettes");
+      Set.of("sample", "samples", "trailers", "featurettes", "behind the scenes", "deleted scenes");
 
   Optional<String> libraryFolderName() {
     var uri = library.getFilepathUri();
