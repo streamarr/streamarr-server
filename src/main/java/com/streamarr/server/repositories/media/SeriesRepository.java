@@ -12,6 +12,6 @@ public interface SeriesRepository extends JpaRepository<Series, UUID>, SeriesRep
 
   List<Series> findByLibrary_Id(UUID libraryId);
 
-  @EntityGraph(attributePaths = "externalIds")
+  @EntityGraph("Series.externalIds")
   List<Series> findWithExternalIdsByLibrary_Id(UUID libraryId);
 }

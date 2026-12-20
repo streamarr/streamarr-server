@@ -9,6 +9,6 @@ import org.springframework.data.repository.Repository;
 public interface MediaFileContainerInfoRepository
     extends Repository<MediaFileContainerInfo, UUID>, MediaFileContainerInfoRepositoryCustom {
 
-  @EntityGraph(attributePaths = "streams")
+  @EntityGraph("MediaFileContainerInfo.streams")
   Optional<MediaFileContainerInfo> findByMediaFileId(UUID mediaFileId);
 }

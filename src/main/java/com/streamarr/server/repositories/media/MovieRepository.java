@@ -12,6 +12,6 @@ public interface MovieRepository extends JpaRepository<Movie, UUID>, MovieReposi
 
   List<Movie> findByLibrary_Id(UUID libraryId);
 
-  @EntityGraph(attributePaths = "externalIds")
+  @EntityGraph("Movie.externalIds")
   List<Movie> findWithExternalIdsByLibrary_Id(UUID libraryId);
 }

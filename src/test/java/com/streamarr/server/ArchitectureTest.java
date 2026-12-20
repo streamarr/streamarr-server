@@ -9,6 +9,7 @@ import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predica
 import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.name;
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.core.domain.properties.HasParameterTypes.Predicates.rawParameterTypes;
+import static com.tngtech.archunit.lang.conditions.ArchConditions.have;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
@@ -135,6 +136,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.ApplicationContext;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -467,6 +469,24 @@ class ArchitectureTest {
   @ArchTest
   static final ArchRule repositoryMethodsMustNotUseQueryAnnotations =
       repositoryMethodsMustNotUseQueryAnnotations();
+
+  @ArchTest
+  static final ArchRule repositoryMethodsMustUseNamedEntityGraphs =
+      noMethods()
+          .that()
+          .areDeclaredInClassesThat()
+          .resideInAPackage("..repositories..")
+          .should(
+              have(
+                  DescribedPredicate.describe(
+                      "an @EntityGraph with a blank name or attributePaths",
+                      method ->
+                          method
+                              .tryGetAnnotationOfType(EntityGraph.class)
+                              .map(graph ->
+                                  graph.value().isBlank() || graph.attributePaths().length > 0)
+                              .orElse(false))))
+          .because("Spring Data looks up a graph by name before falling back to attribute paths");
 
   // Hibernate binds java.time values to PgJDBC directly (application.yml), and PgJDBC cannot read
   // or write a ZonedDateTime. A persistent attribute holds an Instant instead.
@@ -893,6 +913,28 @@ class ArchitectureTest {
     assertThatThrownBy(() -> repositoryRule.check(repositoryWithQueryAnnotation))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining("Query");
+  }
+
+  @Test
+  @DisplayName("Should allow plain repository methods when no method uses an entity graph")
+  void shouldAllowPlainRepositoryMethodsWhenNoMethodUsesAnEntityGraph() {
+    var repository =
+        new ClassFileImporter().importClasses(RepositoryQueryFixture.WithoutEntityGraphs.class);
+
+    assertThat(repositoryMethodsMustUseNamedEntityGraphs.evaluate(repository).hasViolation())
+        .isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should reject entity graphs when a repository omits the name or sets attribute paths")
+  void shouldRejectEntityGraphsWhenARepositoryOmitsTheNameOrSetsAttributePaths() {
+    var repository = new ClassFileImporter().importClasses(RepositoryQueryFixture.class);
+
+    assertThatThrownBy(() -> repositoryMethodsMustUseNamedEntityGraphs.check(repository))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("findWithUnnamedGraph")
+        .hasMessageContaining("findWithNamedGraphAndAttributePaths");
   }
 
   @Test
