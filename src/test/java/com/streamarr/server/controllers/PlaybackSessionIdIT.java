@@ -8,10 +8,12 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.PlaybackSnapshot;
 import com.streamarr.server.domain.streaming.PlaybackState;
+import com.streamarr.server.domain.streaming.WatchStatus;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -21,6 +23,7 @@ import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
@@ -29,6 +32,7 @@ import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification;
+import com.streamarr.server.services.watchprogress.WatchStatusService;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlHttpTestClient;
 import com.streamarr.server.support.GraphQlResults;
@@ -106,11 +110,13 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
+  @Autowired private MovieRepository movieRepository;
   @Autowired private MediaFileContainerInfoRepository probeResults;
   @Autowired private RuntimeStreamSessionRegistry runtimeRegistry;
   @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private SignedDecisionsService signedDecisionsService;
   @Autowired private JwtDecoder jwtDecoder;
+  @Autowired private WatchStatusService watchStatusService;
 
   @TestBean TranscodeExecutor transcodeExecutor;
 
@@ -385,6 +391,41 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     var reported = report(graphQl(), UUID.randomUUID().toString());
 
     assertThat(firstErrorCode(reported)).as("%s", reported).isEqualTo("SESSION_NOT_FOUND");
+  }
+
+  @Test
+  @DisplayName(
+      "Should mark the item watched when a stopped report whose ps names its playback session"
+          + " reaches a server instance that no longer holds the paused stream session")
+  void shouldMarkTheItemWatchedWhenAStoppedReportReachesAServerInstanceThatNoLongerHoldsIt() {
+    var movieId = movieOf(mediaFile);
+    var chosen = UUID.randomUUID().toString();
+    var streamSessionId = UUID.fromString(streamSessionIdOf(create(graphQlWithPs(chosen), chosen)));
+    var nearTheEnd = ninetyFivePercentOf(streamSessionId);
+    var paused =
+        report(
+            graphQlWithPs(chosen),
+            streamSessionId.toString(),
+            new Timeline(nearTheEnd, PlaybackState.PAUSED));
+    assertThat(firstErrorCode(paused)).as("%s", paused).isEmpty();
+    // The reaper closes both sessions here when the idle retention ends. The server instance that
+    // a moved session's report reaches holds neither of them either.
+    playbackSessions.closeOwningStream(streamSessionId);
+    assertThat(runtimeRegistry.findById(streamSessionId)).isEmpty();
+
+    var stopped =
+        report(
+            graphQlWithPs(chosen),
+            streamSessionId.toString(),
+            new Timeline(nearTheEnd, PlaybackState.STOPPED));
+
+    assertThat(stopped.at("/data/reportStreamSessionTimeline").asBoolean())
+        .as("%s", stopped)
+        .isTrue();
+    assertThat(
+            watchStatusService.getWatchStatusForMoviesAndEpisodes(
+                identity.profile().getId(), List.of(movieId)))
+        .containsEntry(movieId, WatchStatus.WATCHED);
   }
 
   @Test
@@ -828,14 +869,37 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   }
 
   private JsonNode report(GraphQlHttpTestClient client, String streamSessionId) {
+    return report(
+        client, streamSessionId, new Timeline(REPORTED_POSITION_SECONDS, PlaybackState.PAUSED));
+  }
+
+  private JsonNode report(GraphQlHttpTestClient client, String streamSessionId, Timeline timeline) {
     return client.execute(
         authTestSupport.profileBearer(identity),
         """
         mutation {
-          reportStreamSessionTimeline(sessionId: "%s", positionSeconds: %d, state: PAUSED)
+          reportStreamSessionTimeline(sessionId: "%s", positionSeconds: %d, state: %s)
         }
         """
-            .formatted(streamSessionId, REPORTED_POSITION_SECONDS));
+            .formatted(streamSessionId, timeline.positionSeconds(), timeline.state()));
+  }
+
+  private record Timeline(int positionSeconds, PlaybackState state) {}
+
+  private int ninetyFivePercentOf(UUID streamSessionId) {
+    var mediaEnd = runtimeRegistry.findById(streamSessionId).orElseThrow().getMediaEnd();
+    return (int) (mediaEnd.toSeconds() * 95 / 100);
+  }
+
+  // A completion names an item, so the source becomes a movie's file.
+  private UUID movieOf(MediaFile source) {
+    var library = libraryRepository.findById(source.getLibraryId()).orElseThrow();
+    var movie =
+        movieRepository.saveAndFlush(Movie.builder().title("Movie").library(library).build());
+    var file = mediaFileRepository.findById(source.getId()).orElseThrow();
+    file.setMediaId(movie.getId());
+    mediaFileRepository.saveAndFlush(file);
+    return movie.getId();
   }
 
   // The caller's stream session of the playback session, held here under a fixed ID.

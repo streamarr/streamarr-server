@@ -522,7 +522,8 @@ A `DestinationRule` makes the gateway hash `ps` with ring hash.
 A request without `ps` can reach any server instance.
 The server refuses a playback query or mutation over HTTP with the error code `PS_MISMATCH` before it runs when its `ps` is missing or differs from the ID of the playback session that it names.
 A timeline report names a stream session, so its `ps` must name that stream session's playback session.
-When the server instance does not hold the stream session, the report gets the usual missing-session answer.
+When the server instance does not hold the stream session, the server checks no `ps` and records the report against the caller's stored progress for that stream session.
+Without such stored progress, the report gets the usual missing-session answer.
 Subscriptions and other operations do not need `ps`.
 Istio keeps its default retry policy and sets no response timeout, so a held segment request can wait for its segment.
 The gateway passes WebSocket upgrades on `/graphql`. See link:graphql-subscriptions.adoc#_reverse_proxies[GraphQL Subscriptions].

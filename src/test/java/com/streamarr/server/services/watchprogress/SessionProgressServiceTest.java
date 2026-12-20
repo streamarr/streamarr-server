@@ -35,6 +35,7 @@ import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.properties.WatchProgressProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
 import java.time.Duration;
 import java.time.Instant;
@@ -68,6 +69,7 @@ class SessionProgressServiceTest {
   private FakeSeriesRepository seriesRepository;
   private CapturingEventPublisher eventPublisher;
   private WatchStatusService watchStatusService;
+  private WatchProgressProperties properties;
   private SessionProgressService service;
 
   private static final UUID PROFILE_ID = UUID.randomUUID();
@@ -96,7 +98,7 @@ class SessionProgressServiceTest {
             seriesRepository,
             eventPublisher,
             new FakeAuthorizationService(defaultIdentityBuilder().build()));
-    var properties =
+    properties =
         WatchProgressProperties.builder()
             .minPlayedPercent(5.0)
             .maxPlayedPercent(90.0)
@@ -405,6 +407,128 @@ class SessionProgressServiceTest {
           IDENTITY, session.getSessionId(), -100, PlaybackState.STOPPED);
 
       assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isPresent();
+    }
+  }
+
+  // The service under test is a server instance that shares the database with the one that held
+  // the stream session, after the stream session moved or ended (ADR 0119).
+  @Nested
+  @DisplayName("Stream Sessions That This Server Instance Does Not Hold")
+  class StreamSessionsThatThisServerInstanceDoesNotHold {
+
+    private FakeRuntimeStreamSessionRegistry otherInstanceRegistry;
+    private SessionProgressService otherInstance;
+
+    @BeforeEach
+    void setUpTheServerInstanceThatHeldTheStreamSession() {
+      otherInstanceRegistry = new FakeRuntimeStreamSessionRegistry();
+      otherInstance =
+          new SessionProgressService(
+              otherInstanceRegistry,
+              sessionProgressRepository,
+              watchHistoryRepository,
+              mediaFileRepository,
+              properties,
+              new CapturingEventPublisher());
+    }
+
+    @Test
+    @DisplayName(
+        "Should mark the item watched when a stream session paused on another server instance"
+            + " stops at 95 percent")
+    void shouldMarkTheItemWatchedWhenAStreamSessionPausedOnAnotherServerInstanceStopsAt95Percent() {
+      var session = pausedOnTheOtherInstance(IDENTITY, 6840);
+
+      service.reportStreamSessionTimeline(
+          IDENTITY, session.getSessionId(), 6840, PlaybackState.STOPPED);
+
+      var itemId =
+          mediaFileRepository.findById(session.getMediaFileId()).orElseThrow().getMediaId();
+      assertThat(watchHistoryRepository.findAll())
+          .singleElement()
+          .satisfies(completion -> {
+            assertThat(completion.getStreamSessionId()).isEqualTo(session.getSessionId());
+            assertThat(completion.getProfileId()).isEqualTo(PROFILE_ID);
+            assertThat(completion.getCollectableId()).isEqualTo(itemId);
+            assertThat(completion.getDurationSeconds()).isEqualTo(7200);
+          });
+      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should discard the stored progress when a stream session paused on another server"
+            + " instance stops below 5 percent")
+    void
+        shouldDiscardTheStoredProgressWhenAStreamSessionPausedOnAnotherServerInstanceStopsBelow5Percent() {
+      var session = pausedOnTheOtherInstance(IDENTITY, 3600);
+
+      service.reportStreamSessionTimeline(
+          IDENTITY, session.getSessionId(), 144, PlaybackState.STOPPED);
+
+      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isEmpty();
+      assertThat(watchHistoryRepository.findAll()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = PlaybackState.class,
+        names = {"PLAYING", "PAUSED"})
+    @DisplayName(
+        "Should store the reported position without completing the item when a stream session"
+            + " paused on another server instance reports it")
+    void shouldStoreTheReportedPositionWithoutCompletingTheItemWhenAStreamSessionPausedElsewhere(
+        PlaybackState state) {
+      var session = pausedOnTheOtherInstance(IDENTITY, 3600);
+
+      service.reportStreamSessionTimeline(IDENTITY, session.getSessionId(), 6840, state);
+
+      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId()))
+          .get()
+          .extracting(SessionProgress::getPositionSeconds, SessionProgress::getPercentComplete)
+          .containsExactly(6840, 95.0);
+      assertThat(watchHistoryRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should announce no timeline report when this server instance does not hold the stream"
+            + " session")
+    void shouldAnnounceNoTimelineReportWhenThisServerInstanceDoesNotHoldTheStreamSession() {
+      var session = pausedOnTheOtherInstance(IDENTITY, 3600);
+
+      service.reportStreamSessionTimeline(
+          IDENTITY, session.getSessionId(), 3700, PlaybackState.PAUSED);
+
+      assertThat(eventPublisher.getEventsOfType(StreamSessionTimelineReportedEvent.class))
+          .isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should answer session not found and keep the progress when another Profile paused the"
+            + " stream session on another server instance")
+    void shouldAnswerSessionNotFoundAndKeepTheProgressWhenAnotherProfilePausedTheStreamSession() {
+      var owner = AuthenticatedIdentityFixture.profileScopedBuilder().build();
+      var sessionId = pausedOnTheOtherInstance(owner, 3600).getSessionId();
+
+      assertThatThrownBy(() ->
+              service.reportStreamSessionTimeline(IDENTITY, sessionId, 144, PlaybackState.STOPPED))
+          .isInstanceOf(SessionNotFoundException.class);
+
+      assertThat(sessionProgressRepository.findBySessionId(sessionId))
+          .get()
+          .extracting(SessionProgress::getPositionSeconds)
+          .isEqualTo(3600);
+    }
+
+    private StreamSession pausedOnTheOtherInstance(AuthenticatedIdentity viewer, int position) {
+      var session = StreamSessionFixture.buildActiveSessionOwnedBy(viewer.profileId());
+      otherInstanceRegistry.save(session);
+      saveMediaFileForSession(session);
+      otherInstance.reportStreamSessionTimeline(
+          viewer, session.getSessionId(), position, PlaybackState.PAUSED);
+      return session;
     }
   }
 

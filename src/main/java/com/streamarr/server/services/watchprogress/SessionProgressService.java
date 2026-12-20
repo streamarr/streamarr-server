@@ -1,6 +1,7 @@
 package com.streamarr.server.services.watchprogress;
 
 import com.streamarr.server.domain.streaming.PlaybackState;
+import com.streamarr.server.domain.streaming.SessionProgress;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.properties.WatchProgressProperties;
@@ -43,13 +44,16 @@ public class SessionProgressService {
 
     var profileId = identity.profileId();
 
-    var session =
-        runtimeRegistry
-            .findById(sessionId)
+    var held = runtimeRegistry.findById(sessionId);
+    // The stored progress stands in for a stream session that moved to another server instance or
+    // ended here.
+    var reported =
+        held.map(ReportedSession::of)
+            .or(() -> sessionProgressRepository.findBySessionId(sessionId).map(ReportedSession::of))
             .orElseThrow(() -> new SessionNotFoundException(sessionId));
     // Return the same error for unowned and missing sessions to conceal their existence.
     // Log the ownership mismatch so operators can diagnose incorrect access attempts.
-    if (!session.isOwnedBy(profileId)) {
+    if (!reported.profileId().equals(profileId)) {
       log.warn(
           "Timeline report for session {} rejected: profile {} does not own it",
           sessionId,
@@ -57,12 +61,12 @@ public class SessionProgressService {
       throw new SessionNotFoundException(sessionId);
     }
 
-    runtimeRegistry.updatePlaybackState(sessionId, positionSeconds, state);
-    eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(sessionId));
+    if (held.isPresent()) {
+      runtimeRegistry.updatePlaybackState(sessionId, positionSeconds, state);
+      eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(sessionId));
+    }
 
-    // Progress is measured against the media end, where the stream session's media ends. The
-    // duration that a container header states can lie far past it, or be missing.
-    var durationSeconds = (int) session.getMediaEnd().toSeconds();
+    var durationSeconds = reported.durationSeconds();
     if (durationSeconds <= 0) {
       return;
     }
@@ -70,7 +74,7 @@ public class SessionProgressService {
     var percentComplete = Math.min(positionSeconds * 100.0 / durationSeconds, 100.0);
     var context =
         new PlaybackContext(
-            sessionId, session.getMediaFileId(), positionSeconds, percentComplete, durationSeconds);
+            sessionId, reported.mediaFileId(), positionSeconds, percentComplete, durationSeconds);
 
     if (state == PlaybackState.STOPPED) {
       handleStoppedPlayback(identity, context);
@@ -82,13 +86,31 @@ public class SessionProgressService {
 
   /**
    * The playback session of the caller's stream session that this server instance holds. Empty for
-   * any other stream session, which a timeline report answers as missing.
+   * any other stream session.
    */
   public Optional<UUID> playbackSessionOf(AuthenticatedIdentity identity, UUID streamSessionId) {
     return runtimeRegistry
         .findById(streamSessionId)
         .filter(session -> session.isOwnedBy(identity.profileId()))
         .map(StreamSession::getPlaybackSessionId);
+  }
+
+  // The owner, media file and media end of the stream session that a report names.
+  private record ReportedSession(UUID profileId, UUID mediaFileId, int durationSeconds) {
+
+    // Progress is measured against the media end, where the stream session's media ends. The
+    // duration that a container header states can lie far past it, or be missing.
+    private static ReportedSession of(StreamSession session) {
+      return new ReportedSession(
+          session.getAuthority().profileId(),
+          session.getMediaFileId(),
+          (int) session.getMediaEnd().toSeconds());
+    }
+
+    private static ReportedSession of(SessionProgress progress) {
+      return new ReportedSession(
+          progress.getProfileId(), progress.getMediaFileId(), progress.getDurationSeconds());
+    }
   }
 
   private record PlaybackContext(
