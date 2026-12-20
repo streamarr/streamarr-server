@@ -133,10 +133,12 @@ These metrics report the same facts:
 * `streamarr.streaming.missing_encoder` is `1` while a connected worker has no worker-verified encoder for a codec family that the server encodes, and `0` otherwise. It carries the `worker` tag and a `codec_family` tag of `h264`, `hevc` or `av1`. A worker's series leave when it disconnects. See <<_workers_missing_an_encoder>>.
 * `streamarr.streaming.missing_encoder_sessions` counts the stream sessions that need an encode in a codec family for which no connected worker has a worker-verified encoder. Its `codec_family` tag is `h264`, `hevc` or `av1`: the codec family that the server would encode the session in. `createStreamSession` returns `NoEligibleVideoFormatError` for such a session. See <<_workers_missing_an_encoder>>.
 
-Each server instance reports these metrics separately, and some of them describe state that all server instances share.
-`streamarr.probes.bitrate_scans_waiting` counts the whole scan table.
-A worker sends the same playback slots, probe capacities and encoders to every server instance that it connects to, so every server instance reports the same `streamarr.probes.capacity`, `streamarr.probes.background_capacity_control`, `streamarr.streaming.playback_slots` and `streamarr.streaming.missing_encoder` for that worker.
-A dashboard that combines server instances takes the maximum of these metrics and sums the others, such as `streamarr.streaming.playback_slots_in_use` and `streamarr.probes.running`, which count only the work of the server instance that reports them.
+Each server instance reports these metrics separately.
+`streamarr.probes.bitrate_scans_waiting` counts the whole scan table, and every server instance that a worker connects to reports that worker's `streamarr.streaming.playback_slots`, `streamarr.probes.capacity` and `streamarr.probes.background_capacity_control`.
+A dashboard combines these across server instances with the maximum, not the sum, and keeps their other tags.
+Their samples can differ for a while, because each server instance counts the scan table on its own schedule and receives a worker's capacity changes over its own worker session.
+A server instance can also withdraw a worker's encoder on its own worker session only, so the maximum of `streamarr.streaming.missing_encoder` for a worker and codec family means that at least one server instance reports that encoder missing.
+Sum only the counts that each server instance holds alone, such as `streamarr.streaming.playback_slots_in_use` and `streamarr.probes.running`, and keep their `worker` and `kind` tags.
 
 The `observability` profile exports these metrics to the OpenTelemetry collector, as the observability section of `docs/dev-setup.adoc` describes.
 Under Docker Compose, Prometheus stores them, as <<_docker_compose>> describes.
