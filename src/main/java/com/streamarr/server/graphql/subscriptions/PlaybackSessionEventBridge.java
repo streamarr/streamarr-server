@@ -85,8 +85,12 @@ public class PlaybackSessionEventBridge {
   /** Hands the receiver each change that another server instance publishes until it closes. */
   public NatsListen listen(
       @NonNull UUID playbackSessionId, @NonNull Consumer<PlaybackSessionChange> receiver) {
-    return nats.listen(
-        NatsSubject.playback(playbackSessionId), message -> receive(message, receiver));
+    return listen(NatsSubject.playback(playbackSessionId), receiver);
+  }
+
+  private NatsListen listen(
+      NatsSubject<PlaybackSessionChanged> subject, Consumer<PlaybackSessionChange> receiver) {
+    return nats.listen(subject, message -> receive(message, receiver));
   }
 
   // The client reports a message that fails to read to its error listener, which logs it.
