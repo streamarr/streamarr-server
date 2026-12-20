@@ -2,11 +2,15 @@
 set -euo pipefail
 
 pushed=$(git rev-parse HEAD)
-main=$(git ls-remote --exit-code origin refs/heads/main)
-main=${main%%[[:space:]]*}
-if [[ "${main}" == "${pushed}" ]]; then
-  echo "::error title=Contracts push failed::main still points at ${pushed}, so a newer push did not cause this failure."
+main=$(git ls-remote origin refs/heads/main | awk '$2 == "refs/heads/main" { print $1 }')
+if [[ -z "${main}" ]]; then
+  echo '::error title=Contracts push failed::origin has no branch named main.'
   exit 1
 fi
 
-echo "::notice title=Contracts module not published::main moved from ${pushed} to ${main} before this push. The run for ${main} publishes the contracts."
+if [[ "${main}" == "${pushed}" ]]; then
+  echo "::error title=Contracts push failed::The push failed and main still points at ${pushed}."
+  exit 1
+fi
+
+echo "::notice title=Contracts module not published::main now points at ${main}, not ${pushed}. The run for ${main} publishes the contracts."

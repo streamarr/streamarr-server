@@ -39,7 +39,7 @@ jobs:
           pr_comment: false
 
       # buf push labels the commit with the branches that point at it, so it fails once a newer
-      # push has moved main. The next step fails the job unless that is why the push failed.
+      # push has moved main. After a failed push, the next step passes only if main has moved.
       - name: Publish the contract
         id: push
         continue-on-error: true

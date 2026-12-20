@@ -45,8 +45,11 @@ class FailedContractPushTest {
   }
 
   @Test
-  @DisplayName("Should accept the failed push and name both commits when a newer push moved main")
-  void shouldAcceptTheFailedPushAndNameBothCommitsWhenANewerPushMovedMain() throws Exception {
+  @DisplayName(
+      "Should accept the failed push and leave publishing to the newer run when a newer push moved"
+          + " main")
+  void shouldAcceptTheFailedPushAndLeavePublishingToTheNewerRunWhenANewerPushMovedMain()
+      throws Exception {
     var newer = directory.resolve("newer");
     git(directory, "clone", "--quiet", remote.toString(), newer.toString());
     var newerCommit = commitAndPush(newer, "newer merge");
@@ -56,12 +59,21 @@ class FailedContractPushTest {
     assertThat(result.exitCode()).as(result.output()).isZero();
     assertThat(result.output().lines().filter(line -> line.startsWith("::notice")))
         .singleElement(InstanceOfAssertFactories.STRING)
-        .contains(pushedCommit, newerCommit);
+        .contains(
+            pushedCommit,
+            "main now points at " + newerCommit,
+            "run for " + newerCommit + " publishes the contracts");
   }
 
   @Test
-  @DisplayName("Should fail when main still points at the pushed commit")
-  void shouldFailWhenMainStillPointsAtThePushedCommit() throws Exception {
+  @DisplayName(
+      "Should fail when main still points at the pushed commit and another branch name ends in"
+          + " refs/heads/main")
+  void shouldFailWhenMainStillPointsAtThePushedCommitAndAnotherBranchNameEndsInMain()
+      throws Exception {
+    var otherCommit = git(checkout, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "other");
+    git(checkout, "push", "--quiet", "origin", otherCommit + ":refs/heads/a/refs/heads/main");
+
     var result = runCheck();
 
     assertThat(result.exitCode()).as(result.output()).isNotZero();
