@@ -44,7 +44,9 @@ class BufPublicationWorkflowTest {
   void shouldPushToTheExistingModuleWithoutCreatingOneWhenPublishing() throws Exception {
     var publication = pushStep(publishSteps());
 
-    assertThat(map(publication.get("with"))).containsEntry("push_disable_create", true);
+    assertThat(map(publication.get("with")))
+        .containsEntry("push_disable_create", true)
+        .doesNotContainKey("setup_only");
   }
 
   @Test
@@ -54,39 +56,47 @@ class BufPublicationWorkflowTest {
     var check = checkStep(steps);
     var push = pushStep(steps);
 
-    assertThat(map(check.get("with"))).containsEntry("lint", true).containsEntry("format", true);
-    assertThat(check.getOrDefault("continue-on-error", false)).isEqualTo(false);
+    assertThat(check).doesNotContainKey("if");
+    assertThat(map(check.get("with")))
+        .containsEntry("lint", true)
+        .containsEntry("format", true)
+        .doesNotContainKey("setup_only");
     assertThat(steps.indexOf(check)).isLessThan(steps.indexOf(push));
     assertThat(map(push.get("with"))).containsEntry("lint", false).containsEntry("format", false);
   }
 
-  @ParameterizedTest
-  @CsvSource({"success, false", "failure, true"})
-  @DisplayName("Should ask the remote where main points only when the push fails")
-  void shouldAskTheRemoteWhereMainPointsOnlyWhenThePushFails(String pushOutcome, boolean expected)
-      throws Exception {
+  @Test
+  @DisplayName("Should fail the job when any step other than the push fails")
+  void shouldFailTheJobWhenAnyStepOtherThanThePushFails() throws Exception {
     var steps = publishSteps();
-    var mainCheck = stepRunning(steps, "require-main-moved.sh");
+    var push = pushStep(steps);
 
-    assertThat(steps.indexOf(mainCheck)).isGreaterThan(steps.indexOf(pushStep(steps)));
-    assertThat(runsAfterPush(mainCheck, pushOutcome))
-        .as("main check runs after a push with outcome %s", pushOutcome)
-        .isEqualTo(expected);
+    assertThat(steps.stream().filter(step -> step.containsKey("continue-on-error")))
+        .containsExactly(push);
+    assertThat(push).containsEntry("continue-on-error", true);
   }
 
-  @ParameterizedTest
-  @CsvSource({"success, true", "failure, false"})
-  @DisplayName("Should verify and pin the published module only when the push succeeds")
-  void shouldVerifyAndPinThePublishedModuleOnlyWhenThePushSucceeds(
-      String pushOutcome, boolean expected) throws Exception {
+  @Test
+  @DisplayName("Should run the main check as its own command when the push fails")
+  void shouldRunTheMainCheckAsItsOwnCommandWhenThePushFails() throws Exception {
     var steps = publishSteps();
+    var push = pushStep(steps);
+    var mainCheck = stepRunning(steps, "require-main-moved.sh");
 
-    assertThat(runsAfterPush(stepRunning(steps, "verify-buf-consumer.sh"), pushOutcome))
-        .as("consumer verification runs after a push with outcome %s", pushOutcome)
-        .isEqualTo(expected);
-    assertThat(runsAfterPush(stepUsing(steps, "actions/upload-artifact@"), pushOutcome))
-        .as("pin upload runs after a push with outcome %s", pushOutcome)
-        .isEqualTo(expected);
+    assertThat(steps.indexOf(mainCheck)).isGreaterThan(steps.indexOf(push));
+    assertThat(mainCheck)
+        .containsEntry("if", "steps." + push.get("id") + ".outcome == 'failure'")
+        .containsEntry("run", "bash .github/scripts/require-main-moved.sh");
+  }
+
+  @Test
+  @DisplayName("Should verify and pin the published module only when the push succeeds")
+  void shouldVerifyAndPinThePublishedModuleOnlyWhenThePushSucceeds() throws Exception {
+    var steps = publishSteps();
+    var pushSucceeded = "steps." + pushStep(steps).get("id") + ".outcome == 'success'";
+
+    assertThat(stepRunning(steps, "verify-buf-consumer.sh")).containsEntry("if", pushSucceeded);
+    assertThat(stepUsing(steps, "actions/upload-artifact@")).containsEntry("if", pushSucceeded);
   }
 
   @Test
@@ -183,24 +193,6 @@ class BufPublicationWorkflowTest {
   private List<Map<String, Object>> publishSteps() throws Exception {
     var job = map(map(workflow().get("jobs")).get("publish"));
     return ((List<?>) job.get("steps")).stream().map(BufPublicationWorkflowTest::map).toList();
-  }
-
-  // GitHub adds success() to a condition without a status check, and a failed step leaves
-  // success() true only when it continues on error.
-  private boolean runsAfterPush(Map<String, Object> step, String pushOutcome) throws Exception {
-    var push = pushStep(publishSteps());
-    if (pushOutcome.equals("failure") && !Boolean.TRUE.equals(push.get("continue-on-error"))) {
-      return false;
-    }
-
-    var condition =
-        step.getOrDefault("if", "true")
-            .toString()
-            .replace("steps." + push.get("id") + ".outcome", "'" + pushOutcome + "'");
-    var process = new ProcessBuilder("bash", "-c", "[[ " + condition + " ]]").start();
-    awaitCompletion(process, Duration.ofSeconds(5), "step condition evaluated");
-    assertThat(process.exitValue()).as(condition).isIn(0, 1);
-    return process.exitValue() == 0;
   }
 
   private static Map<String, Object> checkStep(List<Map<String, Object>> steps) {
