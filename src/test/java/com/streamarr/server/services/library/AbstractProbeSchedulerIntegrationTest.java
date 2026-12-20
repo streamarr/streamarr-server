@@ -148,6 +148,17 @@ abstract class AbstractProbeSchedulerIntegrationTest extends AbstractIntegration
     return started.client();
   }
 
+  /** Starts a probe scheduler that polls at the given interval, which the test's end stops. */
+  SchedulerClient startScheduler(ProbeExecution execution, Duration pollingInterval) {
+    var started =
+        probeSchedulerStarter().toBuilder()
+            .pollingInterval(pollingInterval)
+            .build()
+            .start(execution, new AbstractSchedulerListener() {}, Clock.systemUTC());
+    scheduler = started.scheduler();
+    return started.client();
+  }
+
   /**
    * A scan scheduler builder with the application's table, settings and repositories, which picks
    * due executions at once. The test supplies both executions, the clock, the meters and the

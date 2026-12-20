@@ -2,6 +2,7 @@ package com.streamarr.server.services.library;
 
 import static com.streamarr.server.fixtures.ProbeTaskRequestFixture.requestFor;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
@@ -10,8 +11,10 @@ import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
+import com.github.kagkarlsson.scheduler.task.Priority;
 import com.github.kagkarlsson.scheduler.task.Task;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
+import com.streamarr.scheduler.v1.SchedulerWakeUp;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.MediaFile;
@@ -27,19 +30,32 @@ import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
 import com.streamarr.server.fakes.FakeFfprobeService;
+import com.streamarr.server.fakes.FakeTaskScheduler;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.BitrateScanRequesters;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.NatsTraffic;
+import com.streamarr.server.fixtures.SchedulerChecksFixture;
 import com.streamarr.server.properties.LibraryWatcherProperties;
+import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.ProbeTaskPriorityRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.nats.NatsMessaging;
+import com.streamarr.server.services.nats.NatsSubject;
+import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import com.streamarr.server.services.streaming.PlaybackProbeService;
+import io.micrometer.core.instrument.search.Search;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.nats.client.Connection;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -50,13 +66,17 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
+import lombok.Builder;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
@@ -92,6 +112,26 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
   @Autowired private ProbeTaskPriorityRepository priorities;
   @Autowired private ApplicationContext applicationContext;
 
+  private static final NatsServerContainer NATS = NatsServerContainer.shared();
+  private static final String WAKE_UPS = "streamarr.scheduler.wake.*";
+
+  private final MutableClock checkClock = new MutableClock();
+  private final AtomicBoolean timersComeDueWhenSet = new AtomicBoolean();
+  // When a test asks, the clock reaches a timer's start as the timer is set.
+  private final FakeTaskScheduler timers =
+      new FakeTaskScheduler() {
+        @Override
+        public ScheduledFuture<?> schedule(Runnable task, Instant startTime) {
+          if (timersComeDueWhenSet.get()) {
+            checkClock.advance(Duration.between(checkClock.instant(), startTime));
+          }
+
+          return super.schedule(task, startTime);
+        }
+      };
+  private final SimpleMeterRegistry checkMeters = new SimpleMeterRegistry();
+  private NatsMessaging nats;
+  private Connection peer;
   private final FakeFfprobeService producer = new FakeFfprobeService();
   private final List<MediaFile> createdFiles = new ArrayList<>();
   private final CountDownLatch firstExecutionFinished = new CountDownLatch(1);
@@ -126,9 +166,17 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
   }
 
   @AfterEach
-  void tearDown() {
+  void tearDown() throws InterruptedException {
     if (scheduler != null) {
       scheduler.stop();
+    }
+
+    if (nats != null) {
+      nats.stop();
+    }
+
+    if (peer != null) {
+      peer.close();
     }
 
     dsl.deleteFrom(DSL.table("scheduled_tasks")).execute();
@@ -327,13 +375,16 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should start the probe that playback requests without waiting for the scheduler's next poll")
-  void shouldStartTheProbeThatPlaybackRequestsWithoutWaitingForTheSchedulersNextPoll()
+      "Should start the probe that playback requests through a single check when the scheduler"
+          + " polls only once an hour")
+  void shouldStartTheProbeThatPlaybackRequestsThroughASingleCheckWhenTheSchedulerPollsHourly()
       throws Exception {
     var earlier = requestFor(createMediaFile());
     var requested = requestFor(createMediaFile());
     scheduling.request(earlier);
     var completed = new LinkedBlockingQueue<String>();
+    var delayedChecks = new FakeTaskScheduler();
+    var checks = SchedulerChecksFixture.defaultChecksBuilder().taskScheduler(delayedChecks).build();
     // The scheduler polls when it starts and then once an hour, and it does not poll when a
     // request is stored. With a free thread left after the earlier probe, it polls no further,
     // so only a trigger from the request runs the requested probe within the bound.
@@ -352,17 +403,263 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
                     completed.add(executionComplete.getExecution().taskInstance.getId());
                   }
                 })
+            .addSchedulerListener(checks.listener(ServerScheduler.PROBE))
             .schedulerName(new SchedulerName.Fixed("media-probe-dispatch-it"))
             .build();
     scheduler.start();
     assertThat(completed.poll(15, TimeUnit.SECONDS)).isEqualTo(earlier.mediaFileId().toString());
+    checks.register(ServerScheduler.PROBE, () -> SchedulerChecks.trigger(scheduler));
     var playbackRequests =
-        new SchedulerProbeTaskRequests(scheduler, task, outcomes, priorities, Clock.systemUTC());
+        SchedulerProbeTaskRequests.builder()
+            .client(scheduler)
+            .task(task)
+            .outcomes(outcomes)
+            .priorities(priorities)
+            .checks(checks)
+            .clock(Clock.systemUTC())
+            .build();
 
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(_ -> playbackRequests.requestAheadOfQueuedProbes(requested));
 
     assertThat(completed.poll(15, TimeUnit.SECONDS)).isEqualTo(requested.mediaFileId().toString());
+    assertThat(delayedChecks.pendingTaskCount())
+        .as("No second check or wake-up waits for the next second")
+        .isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should store the probe, check once and wake the other server instances once after the"
+          + " commit when a transaction requests a playback probe")
+  void shouldStoreCheckAndWakeAfterTheCommitWhenATransactionRequestsAPlaybackProbe()
+      throws Exception {
+    var request = requestFor(createMediaFile());
+    var playbackRequests = playbackRequests();
+    var otherServerInstance = otherServerInstance();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(_ -> {
+          playbackRequests.requestAheadOfQueuedProbes(request);
+          assertThat(client.getScheduledExecution(instanceOf(request)))
+              .as("The probe that another connection reads before the commit")
+              .isEmpty();
+          assertThat(localChecks()).as("Checks before the commit").isZero();
+          assertThat(wakeUpsSoFar(otherServerInstance)).as("Wake-ups before the commit").isEmpty();
+        });
+
+    assertThat(client.getScheduledExecution(instanceOf(request))).isPresent();
+    assertThat(localChecks()).isEqualTo(1);
+    assertThat(wakeUpsSoFar(otherServerInstance)).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should store no probe, check nothing and wake no other server instance when the transaction"
+          + " that requests a playback probe rolls back")
+  void shouldStoreNothingCheckNothingAndWakeNoInstanceWhenThePlaybackRequestRollsBack()
+      throws Exception {
+    var request = requestFor(createMediaFile());
+    var playbackRequests = playbackRequests();
+    var otherServerInstance = otherServerInstance();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(status -> {
+          playbackRequests.requestAheadOfQueuedProbes(request);
+          status.setRollbackOnly();
+        });
+
+    assertThat(client.getScheduledExecution(instanceOf(request))).isEmpty();
+    assertThat(localChecks()).isZero();
+    assertThat(wakeUpsSoFar(otherServerInstance)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a queued probe's inputs and priority, check nothing and wake no other server"
+          + " instance when the transaction in which playback replaces them rolls back")
+  void shouldKeepAQueuedProbeAndWakeNoInstanceWhenThePlaybackReplacementRollsBack()
+      throws Exception {
+    var stale = requestFor(createMediaFile());
+    queue(
+        QueuedProbe.builder()
+            .request(stale)
+            .priority(Priority.LOW)
+            .executionTime(checkClock.instant())
+            .build());
+    var playbackRequests = playbackRequests();
+    var otherServerInstance = otherServerInstance();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(status -> {
+          playbackRequests.requestAheadOfQueuedProbes(withNewInputs(stale));
+          status.setRollbackOnly();
+        });
+
+    assertThat(client.getScheduledExecution(instanceOf(stale)))
+        .hasValueSatisfying(pending -> assertThat(pending.getData()).isEqualTo(stale));
+    assertThat(pendingPriority(stale)).isEqualTo(Priority.LOW);
+    assertThat(localChecks()).isZero();
+    assertThat(wakeUpsSoFar(otherServerInstance)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should check once and wake the other server instances once when playback requests a probe"
+          + " that is not queued")
+  void shouldCheckOnceAndWakeTheOtherServerInstancesOnceWhenPlaybackRequestsANewProbe()
+      throws Exception {
+    var request = requestFor(createMediaFile());
+
+    requestForPlayback(request);
+
+    assertThat(localChecks()).isEqualTo(1);
+    assertThat(wakeUps()).isEqualTo(1);
+    assertThat(timers.pendingTaskCount()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should store the new inputs at high priority, check once and wake the other server"
+          + " instances once after the commit when playback replaces the inputs of a queued"
+          + " background probe")
+  void shouldStoreNewInputsAtHighPriorityCheckAndWakeAfterTheCommitWhenPlaybackReplacesThem()
+      throws Exception {
+    var stale = requestFor(createMediaFile());
+    queue(
+        QueuedProbe.builder()
+            .request(stale)
+            .priority(Priority.LOW)
+            .executionTime(checkClock.instant())
+            .build());
+    var replacement = withNewInputs(stale);
+    var playbackRequests = playbackRequests();
+    var otherServerInstance = otherServerInstance();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(_ -> {
+          playbackRequests.requestAheadOfQueuedProbes(replacement);
+          assertThat(client.getScheduledExecution(instanceOf(stale)))
+              .as("The inputs that another connection reads before the commit")
+              .hasValueSatisfying(pending -> assertThat(pending.getData()).isEqualTo(stale));
+          assertThat(wakeUpsSoFar(otherServerInstance)).as("Wake-ups before the commit").isEmpty();
+        });
+
+    assertThat(client.getScheduledExecution(instanceOf(stale)))
+        .hasValueSatisfying(pending -> assertThat(pending.getData()).isEqualTo(replacement));
+    assertThat(pendingPriority(stale)).isEqualTo(Priority.HIGH);
+    assertThat(localChecks()).isEqualTo(1);
+    assertThat(wakeUpsSoFar(otherServerInstance)).hasSize(1);
+    assertThat(timers.pendingTaskCount()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should check once and wake no other server instance when playback requests a probe already"
+          + " queued at high priority")
+  void shouldCheckOnceAndWakeNoOtherServerInstanceWhenPlaybackRequestsAProbeQueuedAtHighPriority()
+      throws Exception {
+    var request = requestFor(createMediaFile());
+    queue(
+        QueuedProbe.builder()
+            .request(request)
+            .priority(Priority.HIGH)
+            .executionTime(checkClock.instant())
+            .build());
+
+    requestForPlayback(request);
+
+    assertThat(localChecks()).isEqualTo(1);
+    assertThat(wakeUps()).isZero();
+    assertThat(timers.pendingTaskCount()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should check once and wake the other server instances once when playback raises a due"
+          + " background probe")
+  void shouldCheckOnceAndWakeTheOtherServerInstancesOnceWhenPlaybackRaisesADueBackgroundProbe()
+      throws Exception {
+    var request = requestFor(createMediaFile());
+    queue(
+        QueuedProbe.builder()
+            .request(request)
+            .priority(Priority.LOW)
+            .executionTime(checkClock.instant())
+            .build());
+
+    requestForPlayback(request);
+
+    assertThat(localChecks()).isEqualTo(1);
+    assertThat(wakeUps()).isEqualTo(1);
+    assertThat(timers.pendingTaskCount()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should check at once and wake the other server instances only at the retry when playback"
+          + " replaces the inputs of a probe waiting for its retry")
+  void shouldWakeTheOtherServerInstancesOnlyAtTheRetryWhenPlaybackReplacesAProbeWaitingForIt()
+      throws Exception {
+    var stale = requestFor(createMediaFile());
+    var retryAt = checkClock.instant().plus(Duration.ofMinutes(5));
+    queue(
+        QueuedProbe.builder().request(stale).priority(Priority.LOW).executionTime(retryAt).build());
+
+    requestForPlayback(withNewInputs(stale));
+
+    assertThat(localChecks()).isEqualTo(1);
+    assertThat(wakeUps()).isZero();
+    assertThat(timers.pendingStartTimes()).containsExactly(retryAt);
+    checkClock.advance(Duration.ofMinutes(5));
+    timers.runTasksDueAt(checkClock.instant());
+    assertThat(wakeUps()).isEqualTo(1);
+  }
+
+  // The retry comes due as the listener sets its timer, before playback's commit callback runs.
+  @Test
+  @DisplayName(
+      "Should check at once when a retry whose inputs playback replaces comes due between the"
+          + " commit's callbacks")
+  void shouldCheckAtOnceWhenAReplacedRetryComesDueBetweenTheCommitsCallbacks() throws Exception {
+    var stale = requestFor(createMediaFile());
+    var retryAt = checkClock.instant().plusMillis(1);
+    queue(
+        QueuedProbe.builder().request(stale).priority(Priority.LOW).executionTime(retryAt).build());
+    timersComeDueWhenSet.set(true);
+
+    requestForPlayback(withNewInputs(stale));
+
+    assertThat(localChecks()).as("Checks before the retry's timer runs").isEqualTo(1);
+    assertThat(wakeUps()).as("Wake-ups before the retry's timer runs").isZero();
+    assertThat(timers.pendingStartTimes()).containsExactly(retryAt);
+  }
+
+  // The retry comes due while the request's transaction commits, so the listener checks for it too.
+  @Test
+  @DisplayName(
+      "Should check at once and wake the other server instances once when a retry whose inputs"
+          + " playback replaces comes due before the commit")
+  void shouldCheckAtOnceAndWakeOnceWhenAReplacedRetryComesDueBeforeTheCommit() throws Exception {
+    var stale = requestFor(createMediaFile());
+    queue(
+        QueuedProbe.builder()
+            .request(stale)
+            .priority(Priority.LOW)
+            .executionTime(checkClock.instant().plusMillis(1))
+            .build());
+    var playbackRequests = playbackRequests();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(_ -> {
+          playbackRequests.requestAheadOfQueuedProbes(withNewInputs(stale));
+          assertThat(localChecks()).as("Checks before the commit").isZero();
+          checkClock.advance(Duration.ofMillis(1));
+        });
+
+    assertThat(localChecks()).as("The listener's check and playback's check").isEqualTo(2);
+    assertThat(wakeUps()).isEqualTo(1);
+    assertThat(timers.pendingTaskCount()).as("Checks that wait for the next second").isZero();
   }
 
   @Test
@@ -514,6 +811,127 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
 
   private Instant delay(ProbeTaskRequest request, int consecutiveFailures) {
     return ScheduledProbeTasks.delay(dsl, request.mediaFileId(), consecutiveFailures);
+  }
+
+  // Another client stores the probe, so this server instance's listener does not hear of it.
+  private void queue(QueuedProbe queued) {
+    var request = queued.request();
+    var instance =
+        task.instanceBuilder(request.mediaFileId().toString())
+            .data(request)
+            .priority(queued.priority())
+            .build();
+    assertThat(outcomes.trySaveProbeRequest(request.mediaFileId(), request.inputs())).isTrue();
+    assertThat(
+            SchedulerClient.Builder.create(dataSource, task)
+                .serializer(probeTaskSerializer)
+                .enablePriority()
+                .build()
+                .scheduleIfNotExists(instance, queued.executionTime()))
+        .isTrue();
+  }
+
+  @Builder
+  private record QueuedProbe(ProbeTaskRequest request, int priority, Instant executionTime) {}
+
+  private static ProbeTaskRequest withNewInputs(ProbeTaskRequest request) {
+    return request.toBuilder()
+        .snapshot(new SourceFileSnapshot(request.snapshot().size() + 1, Instant.EPOCH))
+        .build();
+  }
+
+  private void requestForPlayback(ProbeTaskRequest request) {
+    var playbackRequests = playbackRequests();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(_ -> playbackRequests.requestAheadOfQueuedProbes(request));
+  }
+
+  // The scheduler is never started: its listener hears of stored probes, and each check this
+  // server instance runs counts as a query by its cause. It writes as the application's does.
+  private SchedulerProbeTaskRequests playbackRequests() {
+    nats = new NatsMessaging(new NatsProperties(NATS.url()));
+    var checks =
+        SchedulerChecks.builder()
+            .clock(checkClock)
+            .taskScheduler(timers)
+            .meterRegistry(checkMeters)
+            .serverInstance(new ServerInstance())
+            .nats(Optional.of(nats))
+            .build();
+    var subscriptionsBefore = NATS.subscriptionsOn(WAKE_UPS);
+    nats.start();
+    // NATS messaging subscribes to wake-ups once it has connected.
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> NATS.subscriptionsOn(WAKE_UPS) > subscriptionsBefore);
+    checks.register(
+        ServerScheduler.PROBE,
+        () -> {
+          checks.countCheck(ServerScheduler.PROBE);
+          return true;
+        });
+    scheduler =
+        Scheduler.create(schedulerOverrides.dataSource().orElseThrow(), task)
+            .serializer(probeTaskSerializer)
+            .enablePriority()
+            .addSchedulerListener(checks.listener(ServerScheduler.PROBE))
+            .build();
+    return SchedulerProbeTaskRequests.builder()
+        .client(scheduler)
+        .task(task)
+        .outcomes(outcomes)
+        .priorities(priorities)
+        .checks(checks)
+        .clock(checkClock)
+        .build();
+  }
+
+  private NatsTraffic<SchedulerWakeUp> otherServerInstance() throws InterruptedException {
+    peer = NATS.connect();
+    return NatsTraffic.listen(
+        peer,
+        "streamarr.scheduler.wake." + ServerScheduler.PROBE.schedulerName(),
+        SchedulerWakeUp.parser());
+  }
+
+  // The sender publishes the marker after every wake-up it sent, and NATS keeps their order. Server
+  // instances ignore a wake-up for a scheduler they do not know.
+  private List<SchedulerWakeUp> wakeUpsSoFar(NatsTraffic<SchedulerWakeUp> otherServerInstance) {
+    var marker =
+        SchedulerWakeUp.newBuilder()
+            .setServerInstanceId(UUID.randomUUID().toString())
+            .setScheduler("marker")
+            .build();
+    nats.publish(NatsSubject.schedulerWakeUps(ServerScheduler.PROBE.schedulerName()), marker);
+    try {
+      var received = otherServerInstance.through(marker);
+      return received.subList(0, received.size() - 1);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private int pendingPriority(ProbeTaskRequest request) {
+    return dsl.select(DSL.field(DSL.name("priority"), Integer.class))
+        .from(DSL.table("scheduled_tasks"))
+        .where(DSL.field(DSL.name("task_instance")).eq(request.mediaFileId().toString()))
+        .fetchSingle()
+        .value1();
+  }
+
+  private double localChecks() {
+    return probeCount(checkMeters.find("streamarr.scheduler.checks").tag("cause", "local"));
+  }
+
+  private double wakeUps() {
+    return probeCount(checkMeters.find("streamarr.scheduler.wake_up_send_attempts"));
+  }
+
+  private static double probeCount(Search search) {
+    var counter = search.tag("scheduler", ServerScheduler.PROBE.schedulerName()).counter();
+    return counter == null ? 0 : counter.count();
   }
 
   private static TaskInstanceId instanceOf(ProbeTaskRequest request) {

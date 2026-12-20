@@ -5,6 +5,8 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration.WorkerSessionServerConfigurationBuilder;
 import com.streamarr.transcode.v1.BitrateScanChunk;
 import com.streamarr.transcode.v1.ProbePriority;
@@ -12,6 +14,7 @@ import com.streamarr.transcode.v1.ProbeRequest;
 import io.grpc.Status;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -188,6 +191,34 @@ class ProbeReportDeadlineTest {
         .hasCauseInstanceOf(TimeoutException.class);
     assertThat(worker.tryDispatch()).isInstanceOf(ProbeDispatch.Dispatched.class);
     assertThat(worker.isConnected()).isTrue();
+  }
+
+  // The server stopped waiting first, so the check that the execution's end prompts may have seen
+  // the unit taken.
+  @Test
+  @DisplayName(
+      "Should report the probe's freed unit of capacity when a report arrives after the probe"
+          + " timed out")
+  void shouldReportProbesFreedUnitWhenAReportArrivesAfterTheProbeTimedOut() throws Exception {
+    var events = new CapturingEventPublisher();
+    var worker =
+        ReportingWorker.connectedTo(
+            InProcessListener.defaultSessions()
+                .configuration(
+                    WorkerSessionServerConfiguration.builder().probeTimeout(SHORT_TIMEOUT).build())
+                .eventPublisher(events),
+            ReportingWorker.capacities());
+    var probe = worker.dispatch();
+    assertThatThrownBy(() -> probe.outcome().get(5, TimeUnit.SECONDS))
+        .hasCauseInstanceOf(TimeoutException.class);
+    events.clear();
+
+    var call = worker.report(probe.request(), invalidMedia(probe.request()).build());
+
+    assertThat(call.isAnswered()).isTrue();
+    assertThat(events.getEventsOfType(WorkerCapacityGrantedEvent.class))
+        .containsExactly(
+            new WorkerCapacityGrantedEvent(Set.of(WorkerCapacityGrantedEvent.Kind.PROBE)));
   }
 
   @Test

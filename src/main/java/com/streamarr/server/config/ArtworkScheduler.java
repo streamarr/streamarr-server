@@ -10,20 +10,23 @@ import com.github.kagkarlsson.scheduler.exceptions.TaskInstanceCurrentlyExecutin
 import com.github.kagkarlsson.scheduler.exceptions.TaskInstanceNotFoundException;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.github.kagkarlsson.scheduler.task.Task;
+import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import com.streamarr.server.domain.media.ArtworkTarget;
 import com.streamarr.server.repositories.media.ArtworkRequestRepository;
 import com.streamarr.server.services.artwork.ArtworkStepsRunner;
 import com.streamarr.server.services.artwork.ArtworkStepsTask;
 import com.streamarr.server.services.artwork.ArtworkStepsTaskCompletion;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import lombok.Builder;
 import lombok.NonNull;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Not a {@link Scheduler} bean: the db-scheduler starter would back off from its probe scheduler.
@@ -35,17 +38,24 @@ public final class ArtworkScheduler {
   private final Task<ArtworkTarget> task;
   private final SchedulerClient client;
   private final Supplier<Scheduler> newScheduler;
+  private final ServerScheduler scheduler;
+  private final SchedulerChecks checks;
   private final Clock clock;
-  private Scheduler running;
+  // Written under this monitor; read without it, so a check never waits for a stop to end.
+  private final AtomicReference<Scheduler> running = new AtomicReference<>();
 
   private ArtworkScheduler(
       Task<ArtworkTarget> task,
       SchedulerClient client,
       Supplier<Scheduler> newScheduler,
+      ServerScheduler scheduler,
+      SchedulerChecks checks,
       Clock clock) {
     this.task = task;
     this.client = client;
     this.newScheduler = newScheduler;
+    this.scheduler = scheduler;
+    this.checks = checks;
     this.clock = clock;
   }
 
@@ -86,19 +96,27 @@ public final class ArtworkScheduler {
             .build();
     schedulerProperties.setTableName(tableName);
     schedulerProperties.setThreads(threads);
-    var schedulerListeners = List.copyOf(listeners);
+    var scheduler =
+        SchedulerTables.schedulerOf(tableName)
+            .orElseThrow(
+                () -> new IllegalArgumentException("No artwork scheduler uses " + tableName));
+    var schedulerListeners = overridesFactory.listenersWithChecks(scheduler, listeners);
     Supplier<Scheduler> newScheduler =
         () ->
             DbSchedulerConfigurationSupport.buildScheduler(
                 schedulerProperties,
-                overridesFactory.newOverrides(),
+                overridesFactory.newOverrides(scheduler),
                 StatsRegistry.NOOP,
                 clock::instant,
                 dataSource,
                 List.of(task),
                 schedulerListeners,
                 List.of(new ReleaseAtShutdown(artworkTasks)));
-    return new ArtworkScheduler(task, client, newScheduler, clock);
+    var checks = overridesFactory.getChecks();
+    var artworkScheduler =
+        new ArtworkScheduler(task, client, newScheduler, scheduler, checks, clock);
+    checks.register(scheduler, artworkScheduler::triggerCheckForDueExecutions);
+    return artworkScheduler;
   }
 
   /**
@@ -108,7 +126,11 @@ public final class ArtworkScheduler {
   public void scheduleSteps(ArtworkTarget target) {
     var instance = task.instance(ArtworkStepsTask.instanceId(target), target);
     var now = clock.instant();
-    checkForDueExecutionsAfterCommit();
+    store(instance, now);
+    checks.scheduled(scheduler, now);
+  }
+
+  private void store(TaskInstance<ArtworkTarget> instance, Instant now) {
     if (client.scheduleIfNotExists(instance, now)) {
       return;
     }
@@ -125,48 +147,34 @@ public final class ArtworkScheduler {
     }
   }
 
-  private void checkForDueExecutionsAfterCommit() {
-    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-      checkForDueExecutions();
-      return;
+  private boolean triggerCheckForDueExecutions() {
+    var started = running.get();
+    if (started == null) {
+      return false;
     }
 
-    TransactionSynchronizationManager.registerSynchronization(
-        new TransactionSynchronization() {
-          @Override
-          public void afterCommit() {
-            checkForDueExecutions();
-          }
-        });
-  }
-
-  private synchronized void checkForDueExecutions() {
-    if (running == null) {
-      return;
-    }
-
-    running.triggerCheckForDueExecutions();
+    return SchedulerChecks.trigger(started);
   }
 
   public synchronized void start() {
-    if (running != null) {
+    if (running.get() != null) {
       return;
     }
 
-    running = newScheduler.get();
-    running.start();
+    running.set(newScheduler.get());
+    running.get().start();
   }
 
   public synchronized void stop() {
-    if (running == null) {
+    if (running.get() == null) {
       return;
     }
 
-    running.stop();
-    running = null;
+    running.get().stop();
+    running.set(null);
   }
 
   public synchronized boolean isRunning() {
-    return running != null;
+    return running.get() != null;
   }
 }

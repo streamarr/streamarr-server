@@ -64,18 +64,24 @@ public class NatsMessaging implements SmartLifecycle, ApplicationListener<Contex
     this.url = properties.url();
   }
 
-  public <T extends Message> void publish(@NonNull NatsSubject<T> subject, @NonNull T message) {
+  /**
+   * Hands the message to the NATS client, and returns false without a connection or when the client
+   * refuses it. True does not mean NATS has the message: the client can still discard it.
+   */
+  public <T extends Message> boolean publish(@NonNull NatsSubject<T> subject, @NonNull T message) {
     var connected = Optional.ofNullable(current.get()).map(Attempt::connection);
     if (connected.isEmpty()) {
-      return;
+      return false;
     }
 
     // The client refuses a message above the server's payload limit, and playback never waits on
     // NATS, so the message is dropped like one that a lost connection drops.
     try {
       connected.get().publish(subject.name(), message.toByteArray());
+      return true;
     } catch (IllegalStateException | IllegalArgumentException e) {
       log.warn("Could not publish a message to {}.", subject, e);
+      return false;
     }
   }
 

@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package streamarr.scheduler.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "SchedulerWakeUpProto";
+option java_package = "com.streamarr.scheduler.v1";
+
+message SchedulerWakeUp {
+  string server_instance_id = 1;
+  string scheduler = 2;
+}

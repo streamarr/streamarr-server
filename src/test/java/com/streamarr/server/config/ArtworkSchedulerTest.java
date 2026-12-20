@@ -7,6 +7,7 @@ import com.github.kagkarlsson.scheduler.jdbc.DefaultJdbcCustomization;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fixtures.ArtworkFixture;
+import com.streamarr.server.fixtures.SchedulerChecksFixture;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -66,6 +67,7 @@ class ArtworkSchedulerTest {
                             .serializer(Serializer.DEFAULT_JAVA_SERIALIZER)
                             .dataSource(new DriverManagerDataSource())
                             .jdbcCustomization(new DefaultJdbcCustomization(false))
+                            .checks(SchedulerChecksFixture.defaultChecksBuilder().build())
                             .build()),
             "dataSource", builder -> builder.dataSource(new DriverManagerDataSource()),
             "transactionManager",

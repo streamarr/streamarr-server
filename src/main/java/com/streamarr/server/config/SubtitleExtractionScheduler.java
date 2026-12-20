@@ -13,6 +13,8 @@ import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCompletion;
 import com.streamarr.server.services.subtitle.SubtitleExtractionExecution;
 import com.streamarr.server.services.subtitle.SubtitleExtractionRequests;
@@ -34,19 +36,24 @@ import org.springframework.transaction.PlatformTransactionManager;
 public final class SubtitleExtractionScheduler extends OnDemandScheduler
     implements SubtitleExtractionRequests {
 
+  private static final ServerScheduler SCHEDULER = ServerScheduler.SUBTITLE_EXTRACTION;
+
   private final Task<SubtitleExtractionTaskRequest> task;
   private final SchedulerClient client;
+  private final SchedulerChecks checks;
   private final Clock clock;
 
   private SubtitleExtractionScheduler(
       Task<SubtitleExtractionTaskRequest> task,
       SchedulerClient client,
       Supplier<Scheduler> newScheduler,
+      SchedulerChecks checks,
       Clock clock,
       boolean autoStartup) {
     super(newScheduler, autoStartup);
     this.task = task;
     this.client = client;
+    this.checks = checks;
     this.clock = clock;
   }
 
@@ -92,31 +99,37 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
             .build();
     schedulerProperties.setTableName(SubtitleExtractionScheduledTasks.TABLE_NAME);
     schedulerProperties.setThreads(properties.schedulerThreads());
-    var schedulerListeners =
-        listeners == null ? List.<SchedulerListener>of() : List.copyOf(listeners);
+    var schedulerListeners = overridesFactory.listenersWithChecks(SCHEDULER, listeners);
     Supplier<Scheduler> newScheduler =
         () ->
             DbSchedulerConfigurationSupport.buildScheduler(
                 schedulerProperties,
-                overridesFactory.newOverrides(),
+                overridesFactory.newOverrides(SCHEDULER),
                 StatsRegistry.NOOP,
                 clock::instant,
                 dataSource,
                 List.of(task),
                 schedulerListeners,
                 List.of(new ReleaseAtShutdown(extractionTasks)));
-    return new SubtitleExtractionScheduler(task, client, newScheduler, clock, autoStartup);
+    var checks = overridesFactory.getChecks();
+    var scheduler =
+        new SubtitleExtractionScheduler(task, client, newScheduler, checks, clock, autoStartup);
+    checks.register(SCHEDULER, scheduler::triggerCheckForDueExecutions);
+    return scheduler;
   }
 
   @Override
   public void request(
       @NonNull SubtitleExtractionTaskRequest request,
       @NonNull SubtitleExtractionPriority priority) {
-    client.scheduleIfNotExists(
+    var now = clock.instant();
+    var instance =
         task.instanceBuilder(request.mediaFileId().toString())
             .data(request)
             .priority(priority.value())
-            .build(),
-        clock.instant());
+            .build();
+    if (client.scheduleIfNotExists(instance, now)) {
+      checks.scheduled(SCHEDULER, now);
+    }
   }
 }

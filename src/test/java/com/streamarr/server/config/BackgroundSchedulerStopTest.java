@@ -16,6 +16,7 @@ import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fakes.UnreachableDataSource;
 import com.streamarr.server.fixtures.ArtworkFixture;
+import com.streamarr.server.fixtures.SchedulerChecksFixture;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.services.library.BitrateScanExecution;
@@ -151,6 +152,7 @@ class BackgroundSchedulerStopTest {
         .serializer(Serializer.DEFAULT_JAVA_SERIALIZER)
         .dataSource(new UnreachableDataSource())
         .jdbcCustomization(new DefaultJdbcCustomization(false))
+        .checks(SchedulerChecksFixture.defaultChecksBuilder().build())
         .build();
   }
 }

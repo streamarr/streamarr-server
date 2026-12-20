@@ -110,10 +110,14 @@ final class ReportingWorker {
       WorkerSessionServerConfiguration.WorkerSessionServerConfigurationBuilder configuration,
       WorkerRegistration.Builder capacities)
       throws Exception {
-    var listener =
-        InProcessListener.serving(
-            InProcessListener.defaultSessions().configuration(configuration.build()));
-    return probeWorker(listener, capacities);
+    return connectedTo(
+        InProcessListener.defaultSessions().configuration(configuration.build()), capacities);
+  }
+
+  /** A worker of its own server, built from the sessions, which grants the capacities. */
+  static ReportingWorker connectedTo(
+      WorkerSessions.WorkerSessionsBuilder sessions, WorkerRegistration.Builder capacities) {
+    return probeWorker(InProcessListener.serving(sessions), capacities);
   }
 
   /** Another worker of this worker's server. */

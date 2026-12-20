@@ -15,6 +15,8 @@ import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
+import com.streamarr.server.properties.SchedulerPollingProperties;
+import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -25,6 +27,8 @@ import com.streamarr.server.services.library.MediaProbeTask;
 import com.streamarr.server.services.library.ProbeExecution;
 import com.streamarr.server.services.library.ProbeTaskCompletion;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -61,6 +65,7 @@ public class ProbeSchedulingConfiguration {
       ProbeCapacitySource probeCapacitySource,
       PlaybackProbeClaims playbackProbeClaims,
       SubtitleExtractionCapacitySource subtitleExtractionCapacitySource,
+      SchedulerChecks schedulerChecks,
       Environment environment) {
     var properties =
         Binder.get(environment)
@@ -83,6 +88,7 @@ public class ProbeSchedulingConfiguration {
         .scanSchedulerUpperLimit(
             pollingStrategy.getUpperLimit(probeProperties.keyframePacketScanSchedulerThreads()))
         .extractionCapacitySource(subtitleExtractionCapacitySource)
+        .checks(schedulerChecks)
         .extractionSchedulerUpperLimit(
             pollingStrategy.getUpperLimit(extractionProperties.schedulerThreads()))
         .build();
@@ -96,11 +102,13 @@ public class ProbeSchedulingConfiguration {
   public SchedulerOverridesFactory schedulerOverridesFactory(
       Serializer probeTaskSerializer,
       DataSource dataSource,
-      ProbeCapacityJdbcCustomization probeCapacityJdbcCustomization) {
+      ProbeCapacityJdbcCustomization probeCapacityJdbcCustomization,
+      SchedulerChecks schedulerChecks) {
     return SchedulerOverridesFactory.builder()
         .serializer(probeTaskSerializer)
         .dataSource(dataSource)
         .jdbcCustomization(probeCapacityJdbcCustomization)
+        .checks(schedulerChecks)
         .build();
   }
 
@@ -108,7 +116,7 @@ public class ProbeSchedulingConfiguration {
   @Bean
   public DbSchedulerOverrides dbSchedulerOverrides(
       SchedulerOverridesFactory schedulerOverridesFactory) {
-    return schedulerOverridesFactory.newOverrides();
+    return schedulerOverridesFactory.newOverrides(ServerScheduler.PROBE);
   }
 
   /**
@@ -119,23 +127,49 @@ public class ProbeSchedulingConfiguration {
   @Bean(destroyMethod = "")
   @ConditionalOnProperty(name = "db-scheduler.enabled", havingValue = "true", matchIfMissing = true)
   @DependsOnDatabaseInitialization
+  @SuppressWarnings("java:S107") // Spring injects each collaborator by type.
   public Scheduler probeScheduler(
       DbSchedulerProperties properties,
+      StreamingProperties streamingProperties,
       DbSchedulerOverrides dbSchedulerOverrides,
+      SchedulerOverridesFactory schedulerOverridesFactory,
       StatsRegistry statsRegistry,
       DataSource dataSource,
       List<Task<?>> tasks,
       List<SchedulerListener> listeners,
       TaskRepository probeTaskRepository) {
-    return DbSchedulerConfigurationSupport.buildScheduler(
-        properties,
-        dbSchedulerOverrides,
-        statsRegistry,
-        new SystemClock(),
-        dataSource,
-        tasks,
-        listeners,
-        List.of(new ReleaseAtShutdown(probeTaskRepository)));
+    requirePollingWithinProbeWaitLimit(
+        properties.getPollingInterval(), streamingProperties.probeWaitLimit());
+    var scheduler =
+        DbSchedulerConfigurationSupport.buildScheduler(
+            properties,
+            dbSchedulerOverrides,
+            statsRegistry,
+            new SystemClock(),
+            dataSource,
+            tasks,
+            schedulerOverridesFactory.listenersWithChecks(ServerScheduler.PROBE, listeners),
+            List.of(new ReleaseAtShutdown(probeTaskRepository)));
+    schedulerOverridesFactory
+        .getChecks()
+        .register(ServerScheduler.PROBE, () -> SchedulerChecks.trigger(scheduler));
+    return scheduler;
+  }
+
+  // A playback probe whose wake-up is lost waits for the next poll, which must leave the probe
+  // time.
+  private static void requirePollingWithinProbeWaitLimit(
+      Duration pollingInterval, Duration probeWaitLimit) {
+    if (pollingInterval.multipliedBy(3).compareTo(probeWaitLimit) <= 0) {
+      return;
+    }
+
+    throw new IllegalArgumentException(
+        "db-scheduler.polling-interval (PROBE_POLLING_INTERVAL) must be at most a third of"
+            + " streaming.probe-wait-limit (STREAMING_PROBE_WAIT_LIMIT), got "
+            + pollingInterval
+            + " and "
+            + probeWaitLimit);
   }
 
   @Bean
@@ -166,12 +200,10 @@ public class ProbeSchedulingConfiguration {
       BitrateScanRepository bitrateScans,
       MeterRegistry meterRegistry,
       ProbeSchedulingProperties properties,
+      SchedulerPollingProperties pollingProperties,
       Clock clock,
       Environment environment) {
-    var schedulerProperties =
-        Binder.get(environment)
-            .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
-            .orElseGet(DbSchedulerProperties::new);
+    var schedulerProperties = SharedSchedulerSettings.bind(environment, pollingProperties);
     return KeyframePacketScanScheduler.builder()
         .schedulerProperties(schedulerProperties)
         .overridesFactory(schedulerOverridesFactory)

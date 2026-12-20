@@ -11,22 +11,23 @@ import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.ProbeTaskPriorityRepository;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
+import lombok.Builder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * The single entry point for requesting a probe, idempotent per media file: new inputs never move a
  * pending instance earlier, and requested inputs stay durable while an execution runs.
  */
 @Service
-@RequiredArgsConstructor
+@Builder
 public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
 
   // The db-scheduler starter's scheduler both stores probe requests and runs them.
@@ -35,6 +36,7 @@ public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
   private final Task<ProbeTaskRequest> task;
   private final MediaFileContainerInfoRepository outcomes;
   private final ProbeTaskPriorityRepository priorities;
+  private final SchedulerChecks checks;
   private final Clock clock;
 
   @Override
@@ -70,20 +72,31 @@ public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
             .data(request)
             .priority(Priority.HIGH)
             .build();
-    if (!enqueue(request, instance)) {
+    var stored = enqueue(request, instance);
+    if (stored.isEmpty()) {
       return;
     }
 
-    priorities.tryRaisePendingPriority(instance, Priority.HIGH);
-    // The scheduler's own check when a request is stored runs before this transaction commits, so
-    // it misses the request, which would then wait for the next poll.
-    TransactionSynchronizationManager.registerSynchronization(
-        new TransactionSynchronization() {
-          @Override
-          public void afterCommit() {
-            client.triggerCheckForDueExecutions();
-          }
-        });
+    // A probe that was already pending may wait for background capacity, which its raised priority
+    // no longer needs.
+    var raised = priorities.tryRaisePendingPriority(instance, Priority.HIGH);
+    promptCheck(stored.get(), raised);
+  }
+
+  // The listener checks and wakes the other server instances for a due probe it heard of. Otherwise
+  // playback checks here, even when the listener set a timer, and wakes them only for a due probe
+  // whose priority it raised.
+  private void promptCheck(Stored stored, boolean raised) {
+    if (stored.due() && stored.announced()) {
+      return;
+    }
+
+    if (stored.due() && raised) {
+      checks.scheduled(ServerScheduler.PROBE, clock.instant());
+      return;
+    }
+
+    checks.checkAfterCommit(ServerScheduler.PROBE);
   }
 
   private boolean hasSavedFailure(UUID mediaFileId) {
@@ -95,39 +108,48 @@ public class SchedulerProbeTaskRequests implements ProbeTaskRequests {
     enqueue(request, task.instance(request.mediaFileId().toString(), request));
   }
 
-  // Returns false when the media file no longer exists, so no probe is requested.
-  private boolean enqueue(ProbeTaskRequest request, TaskInstance<ProbeTaskRequest> instance) {
+  // Empty when the media file no longer exists, so no probe is requested.
+  private Optional<Stored> enqueue(
+      ProbeTaskRequest request, TaskInstance<ProbeTaskRequest> instance) {
     if (!outcomes.trySaveProbeRequest(request.mediaFileId(), request.inputs())) {
-      return false;
-    }
-
-    if (client.scheduleIfNotExists(instance, clock.instant())) {
-      return true;
-    }
-
-    var pending = client.getScheduledExecution(instance);
-    if (pending
-        .filter(existing -> existing.isPicked() || request.equals(existing.getData()))
-        .isPresent()) {
-      return true;
+      return Optional.empty();
     }
 
     var now = clock.instant();
-    replacePendingInputs(
-        instance,
-        request,
-        pending.map(ScheduledExecution::getExecutionTime).filter(now::isBefore).orElse(now));
-    return true;
+    if (client.scheduleIfNotExists(instance, now)) {
+      return Optional.of(new Stored(true, true));
+    }
+
+    var pending = client.getScheduledExecution(instance);
+    var unchanged =
+        pending.filter(existing -> existing.isPicked() || request.equals(existing.getData()));
+    if (unchanged.isPresent()) {
+      return unchanged.map(existing ->
+          new Stored(!existing.isPicked() && !now.isBefore(existing.getExecutionTime()), false));
+    }
+
+    return Optional.of(
+        replacePendingInputs(
+            instance,
+            request,
+            pending.map(ScheduledExecution::getExecutionTime).filter(now::isBefore).orElse(now)));
   }
 
-  private void replacePendingInputs(
+  private Stored replacePendingInputs(
       TaskInstance<ProbeTaskRequest> instance, ProbeTaskRequest request, Instant executionTime) {
+    var now = clock.instant();
     try {
       client.reschedule(instance, executionTime, request);
+      return new Stored(!now.isBefore(executionTime), true);
     } catch (TaskInstanceCurrentlyExecutingException _) {
       // Completion compares the retained desired inputs before removing the running instance.
+      return new Stored(false, false);
     } catch (TaskInstanceNotFoundException _) {
-      client.scheduleIfNotExists(instance, clock.instant());
+      return new Stored(true, client.scheduleIfNotExists(instance, now));
     }
   }
+
+  // Whether the pending probe is due and not yet claimed, and whether this request's write reached
+  // the scheduler's listener, which checks and wakes the other server instances for it.
+  private record Stored(boolean due, boolean announced) {}
 }

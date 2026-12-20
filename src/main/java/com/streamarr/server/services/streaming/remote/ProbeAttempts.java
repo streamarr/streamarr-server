@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeFailure;
@@ -18,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -43,6 +45,7 @@ final class ProbeAttempts {
   private final Map<UUID, CompletableFuture<ProbeAttemptReport>> pendingProbes =
       new ConcurrentHashMap<>();
   private final MeterRegistry meterRegistry;
+  private final ApplicationEventPublisher eventPublisher;
 
   void countIfWaitingForWorker(ProbeRefusal refusal) {
     if (!WAITING_FOR_WORKER.contains(refusal)) {
@@ -119,8 +122,18 @@ final class ProbeAttempts {
     // other end of a probe attempt does. Takes no monitor, so a cancel's wait never waits for a job
     // attempt's start or stop that is sent under the registration monitor.
     boolean endProbeWithoutReport(UUID attemptId) {
-      return failProbe(
-          attemptId, "Worker ended the probe attempt without a probe report", ENDED_WITHOUT_REPORT);
+      var pending = active.get(attemptId);
+      if (pending == null) {
+        return false;
+      }
+
+      return end(
+          attemptId,
+          pending,
+          () -> {
+            pending.failForRetry("Worker ended the probe attempt without a probe report");
+            pending.endReportCall(ENDED_WITHOUT_REPORT);
+          });
     }
 
     private boolean failProbe(UUID attemptId, String reason, Status reportCallEnd) {
@@ -133,6 +146,34 @@ final class ProbeAttempts {
       pendingProbes.remove(attemptId, pending.result());
       pending.endReportCall(reportCallEnd);
       return true;
+    }
+
+    // An end that the worker sends. When the server had stopped waiting for the attempt, the check
+    // that its execution's end prompts may have seen the unit still taken, so check again.
+    private boolean end(UUID attemptId, PendingProbe pending, Runnable ending) {
+      if (!active.remove(attemptId, pending)) {
+        return false;
+      }
+
+      var unawaited = pending.result().isDone();
+      try {
+        ending.run();
+      } finally {
+        pendingProbes.remove(attemptId, pending.result());
+      }
+
+      if (unawaited) {
+        eventPublisher.publishEvent(new WorkerCapacityGrantedEvent(Set.of(unitOf(pending))));
+      }
+
+      return true;
+    }
+
+    private static WorkerCapacityGrantedEvent.Kind unitOf(PendingProbe pending) {
+      return switch (ProbeKind.of(pending.request())) {
+        case PLAYBACK, BACKGROUND -> WorkerCapacityGrantedEvent.Kind.PROBE;
+        case KEYFRAME_PACKET_SCAN -> WorkerCapacityGrantedEvent.Kind.KEYFRAME_PACKET_SCAN;
+      };
     }
 
     ProbeReportAdmission admitProbeReport(UUID attemptId, Consumer<Status> endReportCall) {
@@ -200,17 +241,7 @@ final class ProbeAttempts {
       }
 
       private boolean end(Runnable ending) {
-        if (!active.remove(attemptId, pending)) {
-          return false;
-        }
-
-        try {
-          ending.run();
-        } finally {
-          pendingProbes.remove(attemptId, pending.result());
-        }
-
-        return true;
+        return Session.this.end(attemptId, pending, ending);
       }
     }
   }

@@ -180,7 +180,10 @@ class RemoteFormatFailureIT {
       ApplicationEventPublisher publisher =
           event -> {
             events.publishEvent(event);
-            var mismatch = (VideoCopyOutputMismatchEvent) event;
+            if (!(event instanceof VideoCopyOutputMismatchEvent mismatch)) {
+              return;
+            }
+
             try {
               var listenerSessions = sessions.get(5, TimeUnit.SECONDS);
               assertThat(listenerSessions.terminalFailure(mismatch.streamSessionId()))

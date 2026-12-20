@@ -11,6 +11,7 @@ import com.streamarr.librarywatcher.v1.LibraryListRequest;
 import com.streamarr.playback.v1.PlaybackSessionProto.PlaybackSessionChanged;
 import com.streamarr.probe.v1.ProbeEvent;
 import com.streamarr.profile.v1.ProfileEvent;
+import com.streamarr.scheduler.v1.SchedulerWakeUp;
 import com.streamarr.subtitle.v1.SubtitleEvent;
 import java.util.UUID;
 import lombok.NonNull;
@@ -20,6 +21,8 @@ import lombok.NonNull;
  * once, so a message published or received on a subject must have the subject's type.
  */
 public final class NatsSubject<T extends Message> {
+
+  private static final String SCHEDULER_WAKE_UP_PREFIX = "streamarr.scheduler.wake.";
 
   public static final NatsSubject<ArtworkEvent> ARTWORK_EVENTS =
       new NatsSubject<>("streamarr.artwork.events", ArtworkEvent.parser());
@@ -31,6 +34,10 @@ public final class NatsSubject<T extends Message> {
       new NatsSubject<>("streamarr.profile.events", ProfileEvent.parser());
   public static final NatsSubject<SubtitleEvent> SUBTITLE_EVENTS =
       new NatsSubject<>("streamarr.subtitle.events", SubtitleEvent.parser());
+
+  // Receives the wake-ups of every scheduler; each scheduler's wake-ups go to its own subject.
+  public static final NatsSubject<SchedulerWakeUp> SCHEDULER_WAKE_UPS =
+      new NatsSubject<>(SCHEDULER_WAKE_UP_PREFIX + "*", SchedulerWakeUp.parser());
 
   public static final NatsSubject<ActiveStreamsSnapshot> ACTIVE_STREAMS_SNAPSHOTS =
       new NatsSubject<>("streamarr.instances.snapshots", ActiveStreamsSnapshot.parser());
@@ -66,6 +73,11 @@ public final class NatsSubject<T extends Message> {
       @NonNull UUID playbackSessionId) {
     return new NatsSubject<>(
         "streamarr.playback." + playbackSessionId + ".subtitles", PlaybackSessionChanged.parser());
+  }
+
+  /** The subject of the wake-ups that tell the server instances to check the named scheduler. */
+  public static NatsSubject<SchedulerWakeUp> schedulerWakeUps(@NonNull String scheduler) {
+    return new NatsSubject<>(SCHEDULER_WAKE_UP_PREFIX + scheduler, SchedulerWakeUp.parser());
   }
 
   String name() {

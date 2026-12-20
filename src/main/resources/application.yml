@@ -199,7 +199,7 @@ streaming:
   segment-base-path: ${STREAMING_SEGMENT_BASE_PATH:}
   # How long createStreamSession waits for an unprobed file's probe before it returns
   # MediaFileProbeNotReadyError and leaves the probe running. Keep it at most half of
-  # spring.mvc.async.request-timeout, so the session can still start.
+  # spring.mvc.async.request-timeout, and at least three times db-scheduler.polling-interval.
   probe-wait-limit: ${STREAMING_PROBE_WAIT_LIMIT:15s}
   worker-session:
     address: ${STREAMING_WORKER_SESSION_ADDRESS:127.0.0.1}
@@ -307,16 +307,24 @@ otel:
 db-scheduler:
   priority-enabled: true
   threads: ${PROBE_SCHEDULER_THREADS:128}
-  polling-interval: ${PROBE_POLLING_INTERVAL:1s}
+  # Stored work, wake-ups from other server instances, timers and freed worker capacity prompt a
+  # check sooner. Startup refuses more than a third of streaming.probe-wait-limit: after a lost
+  # wake-up, the wait leaves time to run the playback probe after the next poll.
+  polling-interval: ${PROBE_POLLING_INTERVAL:5s}
   polling-strategy: lock-and-fetch
   polling-strategy-upper-limit-fraction-of-threads: 1.0
   heartbeat-interval: ${PROBE_HEARTBEAT_INTERVAL:15s}
   missed-heartbeats-limit: 4
-  immediate-execution-enabled: true
+  # The server checks at once after it stores work, in place of db-scheduler's immediate execution.
+  immediate-execution-enabled: false
   delay-startup-until-context-ready: true
   # Each scheduler lets its running executions end for this long when the server shuts down, then
   # interrupts them. An interrupted execution is released and runs again when a server starts.
   shutdown-max-wait: 3s
+
+# How long every scheduler but the probe scheduler waits between the checks that nothing prompts.
+scheduler:
+  polling-interval: ${SCHEDULER_POLLING_INTERVAL:30s}
 
 # A probe that finds no compatible worker free when it is dispatched stays pending and runs again
 # after this delay, without counting as a failure. This happens when a worker lowers a capacity or

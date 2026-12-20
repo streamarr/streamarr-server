@@ -7,6 +7,8 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
@@ -24,9 +26,11 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -50,9 +54,49 @@ class WorkerProbeCapacityTest {
   private static final int PROBE_VERSION = 1;
 
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+  private final CapturingEventPublisher eventPublisher = new CapturingEventPublisher();
   private final InProcessListener listener =
-      InProcessListener.serving(InProcessListener.defaultSessions().meterRegistry(meterRegistry));
+      InProcessListener.serving(
+          InProcessListener.defaultSessions()
+              .meterRegistry(meterRegistry)
+              .eventPublisher(eventPublisher));
   private final WorkerSessions sessions = listener.sessions();
+
+  @Test
+  @DisplayName("Should report every kind of granted worker capacity when a worker registers")
+  void shouldReportEveryKindOfGrantedWorkerCapacityWhenAWorkerRegisters() {
+    registerSession(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
+
+    assertThat(eventPublisher.getEventsOfType(WorkerCapacityGrantedEvent.class))
+        .containsExactly(
+            new WorkerCapacityGrantedEvent(EnumSet.allOf(WorkerCapacityGrantedEvent.Kind.class)));
+  }
+
+  // The change replaces the background probe and keyframe packet scan capacities alone.
+  @Test
+  @DisplayName(
+      "Should report probe and keyframe packet scan capacity alone when the worker changes its"
+          + " probe capacity")
+  void shouldReportProbeAndKeyframePacketScanCapacityAloneWhenTheWorkerChangesItsProbeCapacity() {
+    var worker =
+        registerSession(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
+    eventPublisher.clear();
+
+    worker.send(
+        EstablishWorkerSessionRequest.newBuilder()
+            .setProbeCapacityChanged(
+                ProbeCapacityChanged.newBuilder()
+                    .setBackgroundProbeCapacity(3)
+                    .setKeyframePacketScanCapacity(1))
+            .build());
+
+    assertThat(eventPublisher.getEventsOfType(WorkerCapacityGrantedEvent.class))
+        .containsExactly(
+            new WorkerCapacityGrantedEvent(
+                Set.of(
+                    WorkerCapacityGrantedEvent.Kind.PROBE,
+                    WorkerCapacityGrantedEvent.Kind.KEYFRAME_PACKET_SCAN)));
+  }
 
   @Test
   @DisplayName(

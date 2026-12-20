@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.library.v1.LibraryEvent;
+import com.streamarr.scheduler.v1.SchedulerWakeUp;
 import com.streamarr.server.config.ArtworkPrioritySchedulers;
 import com.streamarr.server.config.BitrateScansWaiting;
 import com.streamarr.server.config.KeyframePacketScanScheduler;
@@ -26,6 +27,7 @@ import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.fixtures.NatsServerContainer;
+import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ReportingLibraryWatcher;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -43,6 +45,8 @@ import com.streamarr.server.support.ScheduledExecutionRow;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeFailure;
 import com.streamarr.transcode.v1.ProbeRequest;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.nats.client.Subscription;
 import java.io.IOException;
 import java.net.URI;
@@ -93,6 +97,10 @@ class ServerShutdownIT extends AbstractIntegrationTest {
   private static final Duration WARM_UP_BOUND = Duration.ofSeconds(30);
   private static final Duration NATS_BOUND = Duration.ofSeconds(5);
   private static final String LIBRARY_EVENTS = "streamarr.library.events";
+  // The probe wait limit must hold three probe polls.
+  private static final String[] HOURLY_PROBE_CHECKS = {
+    "--db-scheduler.polling-interval=1h", "--streaming.probe-wait-limit=3h"
+  };
 
   @TempDir Path sourceRoot;
 
@@ -288,6 +296,36 @@ class ServerShutdownIT extends AbstractIntegrationTest {
     }
   }
 
+  // The other server instance checks for due probes at its start, when prompted and once an hour.
+  // Its worker's capacity prompts a check before the shutdown, so only the wake-up that the release
+  // sends can start the probe there within the bound. The stopping instance sent no earlier one.
+  @Test
+  @DisplayName(
+      "Should start a probe that a shutdown releases on another server instance when that"
+          + " instance's next periodic check is an hour away")
+  void shouldStartAProbeThatAShutdownReleasesOnAnotherServerInstanceWhenItsNextCheckIsAnHourAway()
+      throws Exception {
+    var probed = createMediaFile("probed.mkv");
+    try (var nats = NatsServerContainer.dedicated()) {
+      nats.start();
+      var stopping = startServerOn(nats, HOURLY_PROBE_CHECKS);
+      var other = startServerOn(nats, HOURLY_PROBE_CHECKS);
+      awaitReceivingWakeUps(nats, stopping);
+      awaitReceivingWakeUps(nats, other);
+      try (var stoppingWorker = connectedWorker(stopping)) {
+        requestProbe(other, probed);
+        assertStartedProbe(stoppingWorker, probed);
+        try (var otherWorker = connectedWorker(other)) {
+          await().atMost(CLAIM_BOUND).until(() -> capacityChecks(other) > 0);
+
+          BoundedTask.runWithin(STOP_BOUND, stopping::close);
+
+          assertStartedProbe(otherWorker, probed);
+        }
+      }
+    }
+  }
+
   // A probe of one file and a keyframe packet scan of another. The scan's file holds a stored
   // outcome that needs the scan.
   private HeldWork heldWork() throws IOException {
@@ -419,11 +457,53 @@ class ServerShutdownIT extends AbstractIntegrationTest {
     return server;
   }
 
-  private ConfigurableApplicationContext startServerOn(NatsServerContainer nats) {
-    var server = startServer("--nats.url=" + nats.url());
+  private ConfigurableApplicationContext startServerOn(
+      NatsServerContainer nats, String... settings) {
+    var server =
+        startServer(
+            Stream.concat(Stream.of("--nats.url=" + nats.url()), Stream.of(settings))
+                .toArray(String[]::new));
     // The server's receivers subscribe once the server has connected.
     await().atMost(WARM_UP_BOUND).until(() -> nats.clientSubscriptions() > 0);
     return server;
+  }
+
+  // A wake-up from a process that is no server instance prompts a check that finds no work.
+  private static void awaitReceivingWakeUps(
+      NatsServerContainer nats, ConfigurableApplicationContext server) throws Exception {
+    var wakeUp =
+        SchedulerWakeUp.newBuilder()
+            .setServerInstanceId(UUID.randomUUID().toString())
+            .setScheduler("library-operation")
+            .build();
+    var meters = server.getBean(MeterRegistry.class);
+    try (var otherProcess = nats.connect()) {
+      NatsTraffic.publishUntil(
+          otherProcess,
+          "streamarr.scheduler.wake.library-operation",
+          wakeUp.toByteArray(),
+          () -> meters.find("streamarr.scheduler.wake_ups_received").counter() != null);
+    }
+  }
+
+  private static double capacityChecks(ConfigurableApplicationContext server) {
+    return Optional.ofNullable(
+            server
+                .getBean(MeterRegistry.class)
+                .find("streamarr.scheduler.checks")
+                .tags("scheduler", "probe", "cause", "capacity")
+                .counter())
+        .map(Counter::count)
+        .orElse(0.0);
+  }
+
+  private static void assertStartedProbe(LoopbackProbeWorker worker, MediaFile file)
+      throws Exception {
+    var response = worker.nextResponse(CLAIM_BOUND);
+    assertThat(response).as("The server starts a probe").isNotNull();
+    assertThat(response.hasStartProbe()).as("The server starts a probe: %s", response).isTrue();
+    assertThat(response.getStartProbe().getRequest().getSource().getRelativeKey())
+        .isEqualTo(file.getFilename());
   }
 
   // The test holds the library's row, which the removal locks first, until the web server waits

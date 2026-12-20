@@ -17,10 +17,12 @@ import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportAdmission;
@@ -62,6 +64,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -203,6 +206,35 @@ class SubtitleExtractionAttemptsTest {
     assertThat(running.awaitEnd()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
     assertThat(timingOut.capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES))
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
+  }
+
+  // The execution has ended by then, so no check that its end prompted saw the unit free.
+  @Test
+  @DisplayName(
+      "Should report freed subtitle extraction capacity when the worker ends an attempt that the"
+          + " server stopped waiting for")
+  void shouldReportFreedSubtitleExtractionCapacityWhenTheWorkerEndsAnAttemptNoLongerWaitedFor() {
+    var events = new CapturingEventPublisher();
+    var listener =
+        InProcessListener.serving(InProcessListener.defaultSessions().eventPublisher(events));
+    var sessions = listener.sessions();
+    var worker = ReportingWorker.connect(listener, registration(1), controlStream(commands::add));
+    var attemptId = UUID.randomUUID();
+    sessions
+        .startSubtitleExtraction(request(attemptId).build(), UNREPORTED)
+        .orElseThrow()
+        .stopWaiting();
+    assertThat(capacityOf(sessions)).isEqualTo(SubtitleExtractionCapacity.NONE);
+    events.clear();
+
+    worker.endSubtitleExtractionWithoutReport(attemptId);
+
+    assertThat(capacityOf(sessions))
+        .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
+    assertThat(events.getEventsOfType(WorkerCapacityGrantedEvent.class))
+        .containsExactly(
+            new WorkerCapacityGrantedEvent(
+                Set.of(WorkerCapacityGrantedEvent.Kind.SUBTITLE_EXTRACTION)));
   }
 
   @Test

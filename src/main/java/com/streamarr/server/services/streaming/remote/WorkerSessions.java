@@ -87,7 +87,7 @@ public final class WorkerSessions
     this.segmentStore = segmentStore;
     heldSegmentRequests = new HeldSegmentRequests(meterRegistry);
     jobs = new JobAttempts(heldSegmentRequests, meterRegistry);
-    var probeAttempts = new ProbeAttempts(meterRegistry);
+    var probeAttempts = new ProbeAttempts(meterRegistry, eventPublisher);
     var capacityMeters = new WorkerCapacityMeters(meterRegistry);
     subtitles = new SubtitleExtractionAttempts(configuration.subtitleExtractionTimeout());
     connections =
@@ -127,6 +127,7 @@ public final class WorkerSessions
             .placement(placement)
             .probes(probes)
             .subtitles(subtitles)
+            .eventPublisher(eventPublisher)
             .build();
     routes =
         WorkerSessionGrpcService.Routes.builder()

@@ -3,6 +3,8 @@ package com.streamarr.server.compose;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.github.kagkarlsson.scheduler.task.Priority;
+import com.streamarr.server.services.library.MediaProbeTask;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -12,6 +14,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
@@ -36,6 +39,7 @@ class NightlyComposeTest {
   private static final Path FIXTURE = Path.of("src/test/resources/BigBuckBunny_320x180_10s.mp4");
   private static final String MOVIE = "movies/Big Buck Bunny (2008).mp4";
   private static final String ADDED_MOVIE = "movies/Sintel (2010).mp4";
+  private static final String SCANNED_MOVIE = "movies/Elephants Dream (2006).mp4";
   // The fixture plays 24 times in the movie. Hold-back keeps the encode about 60 s ahead of a
   // stalled player, so the movie outlasts every outage and the encode never finishes during one.
   private static final String FIXTURE_REPEATS = "23";
@@ -46,6 +50,7 @@ class NightlyComposeTest {
   private static final String WORKER = "transcode-worker";
   private static final String POSTGRES = "postgres";
   private static final String NATS = "nats";
+  private static final String WATCHER = "library-watcher";
   private static final String OVERFLOW = "error SUBSCRIPTION_OVERFLOW";
 
   private static FakeTmdb tmdb;
@@ -222,9 +227,10 @@ class NightlyComposeTest {
 
   @Test
   @DisplayName(
-      "Should keep playback, end subscriptions with SUBSCRIPTION_OVERFLOW and then deliver library"
-          + " events when NATS stops for about 60 seconds")
-  void shouldKeepPlaybackAndEndSubscriptionsWithSubscriptionOverflowWhenNatsStopsForAMinute() {
+      "Should keep playback, scan and play a new file, end subscriptions and then deliver library"
+          + " events when NATS stops for about a minute")
+  void shouldKeepPlaybackScanAndPlayANewFileEndSubscriptionsAndDeliverEventsWhenNatsStopsAMinute()
+      throws IOException {
     var player = startPlayback();
     player.initializationSegment();
     assertThat(player.nextSegment()).isInstanceOf(StreamResponse.Delivered.class);
@@ -250,6 +256,7 @@ class NightlyComposeTest {
         assertThat(endedOperations(socket))
             .as("subscriptions that ended before NATS returned")
             .isEmpty();
+        scanAndPlayTheFileTheScanAdds();
       } finally {
         compose.start(NATS);
       }
@@ -300,9 +307,81 @@ class NightlyComposeTest {
   }
 
   private Player startPlayback() {
-    var playback = client.startPlayback(mediaFileId);
+    return startPlayback(mediaFileId);
+  }
+
+  private Player startPlayback(String playedFileId) {
+    var playback = client.startPlayback(playedFileId);
     playbackSessionIds.add(playback.id());
     return Player.start(client, playback.streamUrl());
+  }
+
+  // NATS carries no wake-up, so the scan and the new file's probe run on this server's own checks.
+  // With the worker stopped, the scan's probe waits and playback requests the file's first probe.
+  // The watcher stays stopped, so only the scan can add the file.
+  private void scanAndPlayTheFileTheScanAdds() throws IOException {
+    destroyThePlaybackSessions();
+    var scanBefore = client.libraryScan(moviesLibraryId);
+    compose.stop(WATCHER);
+    try {
+      var scannedFileId = scanWithoutAWorker();
+      awaitPlayableDeployment();
+      var player = startPlayback(scannedFileId);
+
+      player.initializationSegment();
+      assertThat(player.nextSegment())
+          .as("segment of the file that the scan added while NATS is stopped")
+          .isInstanceOf(StreamResponse.Delivered.class);
+      await()
+          .atMost(DEPLOYMENT_BOUND)
+          .pollInterval(Duration.ofSeconds(1))
+          .until(() -> client.libraryScan(moviesLibraryId), scan -> scan.finishedAfter(scanBefore));
+    } finally {
+      compose.start(WATCHER);
+    }
+  }
+
+  // Without a worker, playback refuses a file that has no probe outcome. It first raises the probe
+  // that the scan stored to playback priority, which the worker sees once it returns.
+  private String scanWithoutAWorker() throws IOException {
+    compose.stop(WORKER);
+    try {
+      await()
+          .atMost(DEPLOYMENT_BOUND)
+          .pollInterval(Duration.ofSeconds(1))
+          .until(() -> !client.canPlay());
+      Files.copy(FIXTURE, MEDIA.resolve(SCANNED_MOVIE));
+
+      assertThat(client.startLibraryScan(moviesLibraryId)).as("errors starting the scan").isEmpty();
+      var scannedFileId = client.awaitMediaFile(moviesLibraryId, "Elephants Dream");
+
+      assertThat(client.refusedPlayback(scannedFileId))
+          .as("errors refusing playback of the scanned file without a worker")
+          .containsExactly("MediaFileProbeNotReadyError");
+      assertThat(pendingProbePriority(scannedFileId))
+          .as("priority of the scanned file's pending probe before the worker returns")
+          .isGreaterThanOrEqualTo(Priority.HIGH);
+      return scannedFileId;
+    } finally {
+      compose.start(WORKER);
+    }
+  }
+
+  private static int pendingProbePriority(String mediaFileId) {
+    var priority =
+        compose.exec(
+            POSTGRES,
+            "psql",
+            "--username=streamarr",
+            "--dbname=streamarr",
+            "--tuples-only",
+            "--no-align",
+            "--command=SELECT priority FROM scheduled_tasks WHERE task_name = '"
+                + MediaProbeTask.NAME
+                + "' AND task_instance = '"
+                + UUID.fromString(mediaFileId)
+                + "'");
+    return Integer.parseInt(priority.strip());
   }
 
   private static void awaitPlayableDeployment() {

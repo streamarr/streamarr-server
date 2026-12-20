@@ -7,6 +7,8 @@ import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.github.kagkarlsson.scheduler.task.Task;
+import com.streamarr.server.services.scheduler.SchedulerChecks;
+import com.streamarr.server.services.scheduler.ServerScheduler;
 import java.util.List;
 import javax.sql.DataSource;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -28,6 +30,7 @@ public class UnstartedSchedulerConfiguration {
       DbSchedulerOverrides overrides,
       DataSource dataSource,
       List<Task<?>> tasks,
+      SchedulerChecks checks,
       Environment environment) {
     return DbSchedulerConfigurationSupport.buildScheduler(
         schedulerProperties(environment),
@@ -36,7 +39,7 @@ public class UnstartedSchedulerConfiguration {
         new SystemClock(),
         dataSource,
         tasks,
-        List.of(),
+        List.of(checks.listener(ServerScheduler.PROBE)),
         List.of());
   }
 

@@ -21,6 +21,7 @@ final class FakeTmdb implements AutoCloseable {
     tmdb.server.start();
     tmdb.match(new Movie(10378, "Big Buck Bunny", "2008-05-30"));
     tmdb.match(new Movie(45745, "Sintel", "2010-09-27"));
+    tmdb.match(new Movie(9761, "Elephants Dream", "2006-03-24"));
     return tmdb;
   }
 

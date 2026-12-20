@@ -2,7 +2,9 @@ package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.streamarr.server.properties.Argon2Properties;
+import com.streamarr.server.properties.SchedulerPollingProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -105,6 +107,56 @@ class PackagedConfigurationTest {
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties({WebMvcProperties.class, StreamingProperties.class})
   static class RequestTimeoutConfiguration {}
+
+  @ParameterizedTest
+  @CsvSource({"'', PT5S", "PROBE_POLLING_INTERVAL=2s, PT2S"})
+  @DisplayName(
+      "Should poll for probes at the packaged or configured interval and leave stored work to the"
+          + " scheduler checks when packaged configuration loads")
+  void shouldPollForProbesAtTheIntervalAndLeaveStoredWorkToTheChecksWhenPackagedConfigurationLoads(
+      String setting, Duration pollingInterval) {
+    CONTEXT_RUNNER
+        .withUserConfiguration(ProbeSchedulerConfiguration.class)
+        .withPropertyValues(setting)
+        .run(context -> {
+          var properties = context.getBean(DbSchedulerProperties.class);
+
+          assertThat(properties.getPollingInterval()).isEqualTo(pollingInterval);
+          assertThat(properties.isImmediateExecutionEnabled()).isFalse();
+        });
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  @EnableConfigurationProperties(DbSchedulerProperties.class)
+  static class ProbeSchedulerConfiguration {}
+
+  // The keyframe packet scan, subtitle extraction, library operation and both artwork schedulers.
+  @ParameterizedTest
+  @CsvSource({"'', PT30S", "SCHEDULER_POLLING_INTERVAL=45s, PT45S"})
+  @DisplayName(
+      "Should poll for every other scheduler's work at the packaged or configured shared interval"
+          + " when packaged configuration loads")
+  void shouldPollForEveryOtherSchedulersWorkAtTheSharedIntervalWhenPackagedConfigurationLoads(
+      String setting, Duration pollingInterval) {
+    CONTEXT_RUNNER
+        .withUserConfiguration(EverySchedulerConfiguration.class)
+        .withPropertyValues(setting)
+        .run(context -> {
+          var properties =
+              SharedSchedulerSettings.bind(
+                  context.getEnvironment(), context.getBean(SchedulerPollingProperties.class));
+
+          assertThat(properties.getPollingInterval()).isEqualTo(pollingInterval);
+          assertThat(properties.isImmediateExecutionEnabled()).isFalse();
+          assertThat(context.getBean(DbSchedulerProperties.class).getPollingInterval())
+              .as("The probe scheduler's own interval")
+              .isEqualTo(Duration.ofSeconds(5));
+        });
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  @EnableConfigurationProperties({DbSchedulerProperties.class, SchedulerPollingProperties.class})
+  static class EverySchedulerConfiguration {}
 
   @Test
   @DisplayName(

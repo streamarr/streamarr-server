@@ -1,14 +1,12 @@
 package com.streamarr.server.config;
 
-import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
+import com.streamarr.server.properties.SchedulerPollingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
 import com.streamarr.server.services.subtitle.SubtitleExtractionExecution;
 import java.time.Clock;
 import javax.sql.DataSource;
-import org.springframework.boot.context.properties.bind.Bindable;
-import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,13 +27,11 @@ public class SubtitleExtractionConfiguration {
       SubtitleExtractionRepository extractions,
       ProbeSchedulingProperties probeProperties,
       SubtitleExtractionProperties properties,
+      SchedulerPollingProperties pollingProperties,
       Clock clock,
       ApplicationEventPublisher eventPublisher,
       Environment environment) {
-    var schedulerProperties =
-        Binder.get(environment)
-            .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
-            .orElseGet(DbSchedulerProperties::new);
+    var schedulerProperties = SharedSchedulerSettings.bind(environment, pollingProperties);
     return SubtitleExtractionScheduler.builder()
         .schedulerProperties(schedulerProperties)
         .overridesFactory(schedulerOverridesFactory)
