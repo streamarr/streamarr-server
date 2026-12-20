@@ -86,7 +86,7 @@ public class PlaybackSessionEventBridge {
    * Publishes a playback session that this server instance holds when its current stream session
    * gains the text tracks of a finished subtitle extraction. Throws when reading it fails.
    */
-  public void publishFinishedSubtitleExtraction(@NonNull HeldPlaybackSession held) {
+  public void publishFinishedSubtitleExtraction(HeldPlaybackSession held) {
     nats.publish(
         NatsSubject.playbackSubtitles(held.snapshot().playbackSessionId()),
         PlaybackSessionMessages.toMessage(serverInstance.id(), changeOf(held)));
@@ -100,7 +100,7 @@ public class PlaybackSessionEventBridge {
 
   /** Hands the receiver each finished extraction that another server instance publishes. */
   public NatsListen listenForFinishedSubtitleExtractions(
-      @NonNull UUID playbackSessionId, @NonNull Consumer<PlaybackSessionChange> receiver) {
+      UUID playbackSessionId, @NonNull Consumer<PlaybackSessionChange> receiver) {
     return listen(NatsSubject.playbackSubtitles(playbackSessionId), receiver);
   }
 

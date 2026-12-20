@@ -57,10 +57,9 @@ public class PlaybackSessionDtos {
 
   /** As the caller reads it, with its replacement subtitle tracks read through {@code tracks}. */
   PlaybackSessionDto of(
-      @NonNull PlaybackSessionSnapshot snapshot,
-      @NonNull AuthenticatedIdentity caller,
-      @NonNull
-          UnaryOperator<Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>>> tracks) {
+      PlaybackSessionSnapshot snapshot,
+      AuthenticatedIdentity caller,
+      UnaryOperator<Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>>> tracks) {
     var details = PlaybackSessionDetails.of(snapshot, signedDecisionsService::signedDecisionsOf);
     return of(details, caller, tracks.apply(replacementTrackReaderOf(snapshot)));
   }

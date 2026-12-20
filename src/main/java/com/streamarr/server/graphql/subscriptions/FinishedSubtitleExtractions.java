@@ -41,7 +41,7 @@ public class FinishedSubtitleExtractions {
    * Registers for the notices of the caller's playback session, and listens through NATS for the
    * ones that another server instance publishes while the operation is open.
    */
-  public Flux<Notice> owned(@NonNull UUID playbackSessionId, @NonNull PlaybackAuthority caller) {
+  public Flux<Notice> owned(UUID playbackSessionId, PlaybackAuthority caller) {
     var notices = broadcaster.register(new Audience(playbackSessionId, caller));
     var bridge = bridges.getIfAvailable();
     if (bridge == null) {
@@ -58,7 +58,7 @@ public class FinishedSubtitleExtractions {
    * Hands a notice here to its owner's operations and to the other server instances, unless another
    * stream session became the current one first.
    */
-  public void finishedHere(@NonNull PlaybackSubtitleExtractionFinishedEvent event) {
+  public void finishedHere(PlaybackSubtitleExtractionFinishedEvent event) {
     var finished = new Notice.FinishedHere(event.streamSessionId());
     playbackSessions
         .held(event.playbackSessionId())
@@ -93,7 +93,7 @@ public class FinishedSubtitleExtractions {
     record FinishedHere(@NonNull UUID streamSessionId) implements Notice {
 
       /** Whether the playback session still plays the stream session that was told. */
-      public boolean playedBy(@NonNull PlaybackSessionSnapshot snapshot) {
+      public boolean playedBy(PlaybackSessionSnapshot snapshot) {
         return snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session)
             && session.getSessionId().equals(streamSessionId);
       }
