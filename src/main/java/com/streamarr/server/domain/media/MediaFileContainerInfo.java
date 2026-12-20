@@ -14,6 +14,8 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.NamedAttributeNode;
+import jakarta.persistence.NamedEntityGraph;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import java.time.Duration;
@@ -32,6 +34,9 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 
 @Entity
+@NamedEntityGraph(
+    name = "MediaFileContainerInfo.streams",
+    attributeNodes = @NamedAttributeNode("streams"))
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor

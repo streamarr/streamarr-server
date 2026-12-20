@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -134,6 +135,41 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
             .build());
 
     assertThatThrownBy(entityManager::flush).isInstanceOf(PersistenceException.class);
+  }
+
+  @Test
+  @DisplayName("Should load every stream when reading a successful outcome outside a transaction")
+  void shouldLoadEveryStreamWhenReadingASuccessfulOutcomeOutsideATransaction() {
+    var file = createMediaFile();
+    try {
+      var streams =
+          List.of(
+              StreamInfo.builder().index(0).codecType("video").build(),
+              StreamInfo.builder().index(1).codecType("audio").build(),
+              StreamInfo.builder().index(2).codecType("subtitle").build());
+      var success =
+          new ProbeOutcome.Success(
+              ProbeContainer.builder().build(), streams, new KeyframeKnowledge.NotReported());
+      var publication =
+          ProbePublication.builder()
+              .mediaFileId(file.getId())
+              .snapshot(new SourceFileSnapshot(file.getSize(), Instant.EPOCH))
+              .probeVersion(1)
+              .outcome(success)
+              .build();
+      assertThat(repository.publish(publication)).isTrue();
+
+      var outcome =
+          repository
+              .findByMediaFileId(file.getId())
+              .orElseThrow()
+              .getOutcome(KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new);
+
+      assertThat(outcome).isEqualTo(success);
+    } finally {
+      mediaFileRepository.deleteById(file.getId());
+      libraryRepository.deleteById(file.getLibraryId());
+    }
   }
 
   @Test
