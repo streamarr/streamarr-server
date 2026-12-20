@@ -17,7 +17,9 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.graphql.Ids;
+import com.streamarr.server.graphql.dto.PlaybackFormatAttemptDto;
 import com.streamarr.server.graphql.dto.PlaybackSessionDto;
+import com.streamarr.server.graphql.dto.StreamSessionDto;
 import com.streamarr.server.graphql.dto.StreamingOptionsInput;
 import com.streamarr.server.graphql.mutation.InputPath;
 import com.streamarr.server.graphql.mutation.MutationError;
@@ -77,7 +79,6 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import lombok.RequiredArgsConstructor;
@@ -529,9 +530,9 @@ public class StreamingResolver {
         return Optional.empty();
       }
 
-      var unread = new AtomicBoolean();
-      var read = read(notice, tracksReadNowWhenSelected(unread));
-      read.filter(result -> !result.hasErrors() && !unread.get())
+      var tracks = new TracksOfOneDelivery();
+      var read = read(notice, tracks::replacing);
+      read.filter(result -> !result.hasErrors() && tracksReadWhenSelected(result.getData(), tracks))
           .ifPresent(_ -> delivered.add(told));
       return read;
     }
@@ -552,29 +553,56 @@ public class StreamingResolver {
       };
     }
 
-    // GraphQL resolves the field on its own thread after the delivery, so selected tracks are read
-    // now and the field replays that read, failure included, as its own error. Tracks that the
-    // query leaves out stay unread.
-    private UnaryOperator<Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>>>
-        tracksReadNowWhenSelected(AtomicBoolean unread) {
-      if (!field.getSelectionSet().contains(REPLACEMENT_SUBTITLE_TRACKS)) {
-        return UnaryOperator.identity();
+    // A failed read leaves the stream session to the next notice, so the delivery counts only once
+    // the tracks that the query selects for its stream session's type have been read.
+    private boolean tracksReadWhenSelected(
+        PlaybackSessionDto playback, TracksOfOneDelivery tracks) {
+      if (playback.currentFormatAttempt()
+              instanceof PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt(var streamSession)
+          && selectsTheTracksOf(streamSession)) {
+        return tracks.readNow();
       }
 
-      return tracks -> readNow(tracks, unread);
+      return true;
+    }
+
+    // DGS names an object's GraphQL type after its class.
+    private boolean selectsTheTracksOf(StreamSessionDto streamSession) {
+      var type = streamSession.getClass().getSimpleName();
+      return field.getSelectionSet().getFields(REPLACEMENT_SUBTITLE_TRACKS).stream()
+          .anyMatch(selected -> selected.getObjectTypeNames().contains(type));
     }
   }
 
-  private static Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> readNow(
-      Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> tracks, AtomicBoolean unread) {
-    try {
-      var read = tracks.get();
-      return () -> read;
-    } catch (RuntimeException failure) {
-      unread.set(true);
-      return () -> {
-        throw failure;
-      };
+  // The tracks of one delivery. Once read, the field replays that read, failure included.
+  private static final class TracksOfOneDelivery
+      implements Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> {
+
+    private Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> tracks = List::of;
+
+    private Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> replacing(
+        Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> reader) {
+      tracks = reader;
+      return this;
+    }
+
+    private boolean readNow() {
+      try {
+        var read = tracks.get();
+        tracks = () -> read;
+        return true;
+      } catch (RuntimeException failure) {
+        tracks =
+            () -> {
+              throw failure;
+            };
+        return false;
+      }
+    }
+
+    @Override
+    public List<StreamSessionDetails.ReplacementSubtitleTrack> get() {
+      return tracks.get();
     }
   }
 

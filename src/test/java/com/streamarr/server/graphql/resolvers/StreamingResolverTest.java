@@ -1440,26 +1440,17 @@ class StreamingResolverTest {
             """));
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("tracksLeftOutOfADirectPlayStreamSession")
   @DisplayName(
       "Should deliver a stream session once without reading its tracks when the query does not"
-          + " select them and NATS connects the server instances")
-  void shouldDeliverAStreamSessionOnceWithoutReadingItsTracksWhenTheQueryLeavesThemOut() {
+          + " select them for its type and NATS connects the server instances")
+  void shouldDeliverAStreamSessionOnceWithoutReadingItsTracksWhenTheQueryLeavesThemOutOfItsType(
+      String selection, String subscription) {
     connectNats();
     var playbackId = playbackOfTwoAudioTracks();
     var told = currentStreamSessionOf(playbackId);
-    var operation =
-        executeTheSubscription(
-            """
-            subscription {
-              playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
-                currentFormatAttempt {
-                  ... on ReadyPlaybackFormatAttempt { streamSession { id } }
-                }
-              }
-            }
-            """
-                .formatted(playbackId));
+    var operation = executeTheSubscription(subscription.formatted(playbackId));
     storedExtractionUnreadable = true;
 
     broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, told));
@@ -1468,10 +1459,52 @@ class StreamingResolverTest {
     broadcast(new PlaybackSubtitleExtractionFinishedEvent(playbackId, next));
 
     assertThat(operation.awaitDelivered(2))
-        .extracting(delivery ->
-            JsonPath.parse(delivery.toSpecification())
-                .read(DELIVERED_STREAM_SESSION + ".id", String.class))
+        .extracting(StreamingResolverTest::streamSessionIdIn)
         .containsExactly(told.toString(), next.toString());
+  }
+
+  // Each stream session of the playback session plays directly.
+  private static Stream<Arguments> tracksLeftOutOfADirectPlayStreamSession() {
+    return Stream.of(
+        Arguments.of(
+            "no selection",
+            """
+            subscription {
+              playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
+                currentFormatAttempt {
+                  ... on ReadyPlaybackFormatAttempt { streamSession { id } }
+                }
+              }
+            }
+            """),
+        Arguments.of(
+            "an inline fragment on HLS stream sessions",
+            """
+            subscription {
+              playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
+                currentFormatAttempt {
+                  ... on ReadyPlaybackFormatAttempt {
+                    streamSession {
+                      id
+                      ... on HlsStreamSession { tracks: replacementSubtitleTracks { name } }
+                    }
+                  }
+                }
+              }
+            }
+            """),
+        Arguments.of(
+            "a named fragment on HLS stream sessions",
+            """
+            subscription {
+              playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
+                currentFormatAttempt {
+                  ... on ReadyPlaybackFormatAttempt { streamSession { id ...HlsTracks } }
+                }
+              }
+            }
+            fragment HlsTracks on HlsStreamSession { replacementSubtitleTracks { name } }
+            """));
   }
 
   @Test
