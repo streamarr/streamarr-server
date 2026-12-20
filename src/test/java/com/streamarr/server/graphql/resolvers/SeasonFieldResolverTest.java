@@ -201,7 +201,7 @@ class SeasonFieldResolverTest {
           assertThat(error.getExtensions())
               .containsEntry("errorType", "NOT_FOUND")
               .containsEntry("code", "SERIES_NOT_FOUND");
-          assertThat(error.getMessage()).isEqualTo("Series not found.");
+          assertThat(error.getMessage()).isEqualTo("This show is no longer available.");
         });
   }
 

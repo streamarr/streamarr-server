@@ -134,7 +134,7 @@ class EpisodeFieldResolverTest {
           assertThat(error.getExtensions())
               .containsEntry("errorType", "NOT_FOUND")
               .containsEntry("code", "SEASON_NOT_FOUND");
-          assertThat(error.getMessage()).isEqualTo("Season not found.");
+          assertThat(error.getMessage()).isEqualTo("This season is no longer available.");
         });
   }
 

@@ -183,13 +183,15 @@ public class StreamarrDataFetcherExceptionHandler implements DataFetcherExceptio
       case SessionNotFoundException _ ->
           new Classification(ErrorType.NOT_FOUND, "SESSION_NOT_FOUND");
       case SeriesNotFoundException _ ->
-          Classification.missingResource("SERIES_NOT_FOUND", "Series not found.");
+          Classification.missingResource("SERIES_NOT_FOUND", "This show is no longer available.");
       case SeasonNotFoundException _ ->
-          Classification.missingResource("SEASON_NOT_FOUND", "Season not found.");
+          Classification.missingResource("SEASON_NOT_FOUND", "This season is no longer available.");
       case MediaFileNotFoundException _ ->
-          Classification.missingResource("MEDIA_FILE_NOT_FOUND", "Media file not found.");
+          Classification.missingResource(
+              "MEDIA_FILE_NOT_FOUND", "This media file is no longer available.");
       case LibraryNotFoundException _ ->
-          Classification.missingResource("LIBRARY_NOT_FOUND", "Library not found.");
+          Classification.missingResource(
+              "LIBRARY_NOT_FOUND", "This library is no longer available.");
       // Query-side argument validation keeps its safe, displayable messages (ADR 0026).
       case OneOfNullValueException _, InvalidIdException _, InvalidPaginationArgumentException _ ->
           new Classification(ErrorType.BAD_REQUEST, "INVALID_INPUT");

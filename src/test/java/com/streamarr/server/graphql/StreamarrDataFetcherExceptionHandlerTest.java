@@ -112,12 +112,21 @@ class StreamarrDataFetcherExceptionHandlerTest {
     var childId = UUID.randomUUID();
     return Stream.of(
         Arguments.of(
-            new SeriesNotFoundException(id, childId), "SERIES_NOT_FOUND", "Series not found."),
+            new SeriesNotFoundException(id, childId),
+            "SERIES_NOT_FOUND",
+            "This show is no longer available."),
         Arguments.of(
-            new SeasonNotFoundException(id, childId), "SEASON_NOT_FOUND", "Season not found."),
-        Arguments.of(new LibraryNotFoundException(id), "LIBRARY_NOT_FOUND", "Library not found."),
+            new SeasonNotFoundException(id, childId),
+            "SEASON_NOT_FOUND",
+            "This season is no longer available."),
         Arguments.of(
-            new MediaFileNotFoundException(id), "MEDIA_FILE_NOT_FOUND", "Media file not found."));
+            new LibraryNotFoundException(id),
+            "LIBRARY_NOT_FOUND",
+            "This library is no longer available."),
+        Arguments.of(
+            new MediaFileNotFoundException(id),
+            "MEDIA_FILE_NOT_FOUND",
+            "This media file is no longer available."));
   }
 
   @Test

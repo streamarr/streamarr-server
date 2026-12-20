@@ -82,7 +82,7 @@ class LibraryOfItemFieldResolverTest {
           assertThat(error.getExtensions())
               .containsEntry("errorType", "NOT_FOUND")
               .containsEntry("code", "LIBRARY_NOT_FOUND");
-          assertThat(error.getMessage()).isEqualTo("Library not found.");
+          assertThat(error.getMessage()).isEqualTo("This library is no longer available.");
         });
   }
 
