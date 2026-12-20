@@ -23,6 +23,12 @@ CONTAINERS = {SERVER: "server", WORKER: "worker", WATCHER: "library-watcher"}
 NATS_RENDERS = ((), ("--set", "nats.nameOverride=broker"))
 # PostgreSQL runs outside the chart, so every installation names it.
 POSTGRESQL = ("--set", "postgresql.url=jdbc:postgresql://postgresql:5432/streamarr")
+NIGHTLY = REPOSITORY / "deploy/kubernetes/test"
+# run-nightly-suite.sh passes the values file and the images under test, and nothing else.
+NIGHTLY_INSTALL = ("--values", str(NIGHTLY / "nightly-values.yaml"),
+                   "--set-string", "server.image=streamarr-server:nightly",
+                   "--set-string", "worker.image=streamarr-transcode-worker:nightly",
+                   "--set-string", "libraryWatcher.image=streamarr-library-watcher:nightly")
 
 
 def setUpModule():
@@ -36,10 +42,14 @@ def setUpModule():
         raise RuntimeError("helm dependency update failed: " + result.stderr)
 
 
-def render(*settings, namespace=NAMESPACE):
-    result = subprocess.run(["helm", "template", "streamarr", str(CHART), "--namespace", namespace, *POSTGRESQL,
-                             *settings],
-                            capture_output=True, text=True, timeout=60, check=False)
+def template(*settings, namespace=NAMESPACE, postgresql=POSTGRESQL):
+    return subprocess.run(["helm", "template", "streamarr", str(CHART), "--namespace", namespace, *postgresql,
+                           *settings],
+                          capture_output=True, text=True, timeout=60, check=False)
+
+
+def render(*settings, namespace=NAMESPACE, postgresql=POSTGRESQL):
+    result = template(*settings, namespace=namespace, postgresql=postgresql)
     if result.returncode != 0:
         raise AssertionError("helm template failed: " + result.stderr)
     return Resources([document for document in yaml.safe_load_all(result.stdout) if document])
@@ -83,6 +93,27 @@ class Resources:
         return mount, volume
 
 
+def nightly_fixtures():
+    return Resources([document for document in yaml.safe_load_all((NIGHTLY / "nightly-fixtures.yaml").read_text())
+                      if document])
+
+
+def nightly_server_count():
+    match = re.search(r"keys-per-server .* --servers (\d+)", (NIGHTLY / "run-nightly-suite.sh").read_text())
+    if not match:
+        raise AssertionError("run-nightly-suite.sh places no viewer on each server instance")
+    return int(match.group(1))
+
+
+def nightly_database_url():
+    fixtures = nightly_fixtures()
+    service = fixtures.get("Service", "postgresql")
+    port = service["spec"]["ports"][0]["port"]
+    database = next(variable["value"] for variable in fixtures.pod("postgresql")["containers"][0]["env"]
+                    if variable["name"] == "POSTGRES_DB")
+    return f"jdbc:postgresql://{service['metadata']['name']}:{port}/{database}"
+
+
 def pod_labels(resources, name):
     return resources.get("Deployment", name)["spec"]["template"]["metadata"]["labels"]
 
@@ -119,6 +150,13 @@ def selects(selector, labels):
 
 def application_settings():
     return yaml.safe_load((REPOSITORY / "src/main/resources/application.yml").read_text())
+
+
+def gibibytes(quantity):
+    match = re.fullmatch(r"(\d+)Gi", quantity)
+    if not match:
+        raise AssertionError(f"Unexpected quantity {quantity}")
+    return int(match.group(1))
 
 
 def seconds(duration):
@@ -305,8 +343,7 @@ class ServerTests(unittest.TestCase):
             })
 
     def test_chart_refuses_to_render_without_a_postgresql_url(self):
-        result = subprocess.run(["helm", "template", "streamarr", str(CHART), "--set", "postgresql.url="],
-                                capture_output=True, text=True, timeout=60, check=False)
+        result = template("--set", "postgresql.url=")
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("postgresql.url", result.stderr)
@@ -592,6 +629,28 @@ class NatsTests(unittest.TestCase):
                 for name in (SERVER, WORKER, WATCHER):
                     self.assertFalse(selects(policies[0]["spec"]["selector"]["matchLabels"],
                                              pod_labels(resources, name)))
+
+
+class NightlyValuesTests(unittest.TestCase):
+    def test_nightly_install_runs_one_server_instance_for_each_viewer_that_the_suite_places(self):
+        deployment = render(*NIGHTLY_INSTALL, postgresql=()).get("Deployment", SERVER)
+
+        self.assertEqual(deployment["spec"]["replicas"], nightly_server_count())
+
+    def test_nightly_install_connects_the_server_instances_to_the_fixture_postgresql(self):
+        values = render(*NIGHTLY_INSTALL, postgresql=()).values(SERVER)
+
+        self.assertEqual(values["SPRING_DATASOURCE_URL"], nightly_database_url())
+
+    def test_nightly_install_puts_the_shared_claim_on_the_fixture_volume_that_can_hold_it(self):
+        claim = render(*NIGHTLY_INSTALL, postgresql=()).get("PersistentVolumeClaim", "streamarr-data")
+
+        volume = nightly_fixtures().get("PersistentVolume", "streamarr-nightly-data")
+
+        self.assertEqual(claim["spec"]["storageClassName"], volume["spec"]["storageClassName"])
+        self.assertEqual(claim["spec"]["accessModes"], volume["spec"]["accessModes"])
+        self.assertLessEqual(gibibytes(claim["spec"]["resources"]["requests"]["storage"]),
+                             gibibytes(volume["spec"]["capacity"]["storage"]))
 
 
 class GpuGuideTests(unittest.TestCase):

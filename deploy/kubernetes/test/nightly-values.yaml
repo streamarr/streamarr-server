@@ -1,0 +1,9 @@
+# The nightly suite's chart values. run-nightly-suite.sh adds the images under test.
+postgresql:
+  url: jdbc:postgresql://postgresql:5432/streamarr
+
+server:
+  replicas: 3
+
+sharedStorage:
+  storageClassName: streamarr-nightly-shared
