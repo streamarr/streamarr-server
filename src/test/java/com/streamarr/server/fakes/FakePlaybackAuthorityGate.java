@@ -10,6 +10,7 @@ public class FakePlaybackAuthorityGate implements PlaybackAuthorityGate {
   private PlaybackAuthorityDecision decision = PlaybackAuthorityDecision.ALLOWED;
   private RuntimeException failure;
   private Runnable duringNextCheck;
+  private Runnable afterNextAnswer;
 
   @Override
   public PlaybackAuthorityDecision decide(
@@ -22,7 +23,15 @@ public class FakePlaybackAuthorityGate implements PlaybackAuthorityGate {
     if (failure != null) {
       throw failure;
     }
-    return decision;
+
+    var answer = decision;
+    if (afterNextAnswer != null) {
+      var action = afterNextAnswer;
+      afterNextAnswer = null;
+      action.run();
+    }
+
+    return answer;
   }
 
   /**
@@ -31,6 +40,14 @@ public class FakePlaybackAuthorityGate implements PlaybackAuthorityGate {
    */
   public void onNextCheck(Runnable action) {
     duringNextCheck = action;
+  }
+
+  /**
+   * Runs {@code action} once the next check has its answer, before its caller receives it, as when
+   * the account changes just after the check read it.
+   */
+  public void afterNextAnswer(Runnable action) {
+    afterNextAnswer = action;
   }
 
   public void allow() {
