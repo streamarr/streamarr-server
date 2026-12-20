@@ -22,12 +22,13 @@ Follow [Dependency Boundaries](../architecture.adoc#_dependency_boundaries) and
 - Validate at API boundaries with meaningful custom exceptions. Trust validated inputs
   internally. Return `Optional` for absence. Never return null from a public method.
 - Use Lombok `@NonNull` on required record components and parameters instead of
-  `Objects.requireNonNull`. In tests use
-  AssertJ null assertions for required fixtures and resources.
+  `Objects.requireNonNull`. Use AssertJ null assertions for required test fixtures
+  and resources.
 - Prefer records for immutable data, sealed types for closed hierarchies and Lombok
-  for boilerplate. Use `@Builder` for domain objects, DTOs and classes with more than
-  three fields. Limit constructors, methods, factories and test helpers to two or three
-  positional arguments. Accept a built object or return a prefilled builder, e.g.
+  for boilerplate. Use `@Builder` for domain objects, DTOs and other classes with
+  more than two or three fields. Limit constructors, methods, factories and test
+  helpers to two or three positional arguments. Accept a built object or return
+  a prefilled builder, e.g.
   `StreamSessionFixture.defaultSessionBuilder().sessionId(id).build()`.
 - Prefer `var` when the type is clear. Preserve known types instead of round-tripping
   through `Object`. Isolate unavoidable unchecked casts at the smallest private

@@ -17,8 +17,9 @@
 
 ## Assertions
 
-- Assert returns, persisted state, published events, metrics or health. Keep visibility
-  unchanged and internals private. Never use reflection to reach inside the subject.
+- Assert returns, persisted state, published events, metrics or health. Never widen
+  method visibility for a test, access internals through reflection or assert
+  implementation details.
 - Use Mockito only for canned answers when a fake cannot reach the path, such as a
   static `ImageIO` failure. No `verify()`, `ArgumentCaptor`, `@MockitoSpyBean` or `spy()`.
 - A log-only failure needs an observable outcome. The sole exception for log assertions
@@ -28,8 +29,9 @@
 
 ## Async work and shared state
 
-- Reset shared state in setup before arranging fixtures. Scheduler startup must preserve
-  queued work. Stop and await background work before deleting anything it uses.
+- Test helpers that start the scheduler preserve queued work. Reset shared state
+  in setup before arranging fixtures. Stop and await background work before deleting
+  anything it uses.
 - Keep shared cleanup in the base class. Superclass `@BeforeEach` runs first and
   superclass `@AfterEach` runs last.
 - Use Awaitility or a bounded future. To pause a race, hold the next PostgreSQL lock

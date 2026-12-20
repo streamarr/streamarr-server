@@ -1,13 +1,8 @@
 # API contracts
 
-Breaking changes are acceptable while Streamarr is in pre-production.
-Evolve contracts in place and update development clients.
-Skip compatibility adapters and versioned mutations solely for older development clients.
-Define supported-client compatibility before production deployment.
-
-Use GraphQL for new application operations. Maintain the existing REST endpoints and
-their generated contract. Keep transport experiments on spike branches and business
-logic in protocol-independent services.
+Use GraphQL for new application operations. Maintain the existing REST endpoints
+for authentication, signing key discovery, images and streaming. Keep business
+logic in protocol-independent services and transport experiments on spike branches.
 
 ## GraphQL (Netflix DGS)
 
@@ -15,7 +10,8 @@ logic in protocol-independent services.
   of inline GraphQL and leave GraphiQL and introspection disabled.
 - Resolve associations with `@DgsData(parentType = …)`. Batch list-valued fields via
   `@DgsDataLoader` with `MappedBatchLoader` as for images to avoid N+1 reads.
-- Library scan and refresh mutations return immediately. Dispatch through
+- Every GraphQL mutation that changes a library, including scan and refresh,
+  must return immediately and dispatch work asynchronously through
   [SystemWork](services.md#virtual-threads-and-audit-identity).
 - For subscriptions see [GraphQL subscriptions](../graphql-subscriptions.adoc).
 

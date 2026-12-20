@@ -2,10 +2,10 @@
 
 ## Investigate intermittent failures
 
-Establish the cause before dismissing a failure or adding retries, sleeps, timeouts or
-special cases. Identify the violated guarantee, a realistic trigger and the observable
-consequence. Temporary disagreement is acceptable when the system converges without
-intervention or unintended effects.
+Establish the cause before dismissing a failure. For a suspected race, identify
+the violated guarantee, a realistic trigger and the observable consequence.
+Temporary disagreement is acceptable when the system converges without intervention
+or unintended effects.
 
 A synthetic reproduction shows possibility. Estimate likelihood and severity before
 adding synchronization, counters, flags or protocol fields. For recurring races,
