@@ -5,6 +5,7 @@ import com.streamarr.server.domain.auth.AccountShareFacts;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.ProfileManagerEligibility;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
+import com.streamarr.server.domain.auth.RecoveryCode;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.Row;
@@ -14,6 +15,7 @@ import com.streamarr.server.repositories.auth.UserAccountRepository;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -30,6 +32,14 @@ import org.springframework.dao.DataIntegrityViolationException;
 public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
     implements UserAccountRepository {
 
+  private final Map<String, UUID> unknownLogins = new HashMap<>();
+
+  @Override
+  public UUID unresolvedLoginTarget(String email) {
+    return unknownLogins.computeIfAbsent(email.toLowerCase(Locale.ROOT), _ -> UUID.randomUUID());
+  }
+
+  private final Map<String, RecoveryCode> recoveryCodes = new HashMap<>();
   private final FakeProfileHouseholdShareRepository shares;
   private final Predicate<UUID> unrestrictedPersonalProfile;
 
@@ -161,8 +171,25 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
   }
 
   @Override
+  public Optional<RecoveryCode> findRecoveryCode(String publicId) {
+    return Optional.ofNullable(recoveryCodes.get(publicId));
+  }
+
+  @Override
+  public void replaceRecoveryCode(UUID accountId, String publicId, byte[] digest) {
+    recoveryCodes.values().removeIf(code -> code.accountId().equals(accountId));
+    recoveryCodes.put(publicId, new RecoveryCode(accountId, UUID.randomUUID(), digest));
+  }
+
+  @Override
   public boolean trySetPasswordHash(UUID accountId, String passwordHash) {
-    return transition(accountId, _ -> true, account -> account.setPasswordHash(passwordHash));
+    return transition(
+        accountId,
+        _ -> true,
+        account -> {
+          account.setPasswordHash(passwordHash);
+          account.setPasswordRevision(UUID.randomUUID());
+        });
   }
 
   private boolean transition(

@@ -52,6 +52,7 @@ public class SetupService {
   private final ServerBootstrapRepository serverBootstrapRepository;
   private final SessionProgressRepository sessionProgressRepository;
   private final WatchHistoryRepository watchHistoryRepository;
+  private final RecoveryCodeIssuer recoveryCodes;
   private final PasswordEncoder passwordEncoder;
 
   public boolean isSetupComplete() {
@@ -102,7 +103,12 @@ public class SetupService {
     sessionProgressRepository.reassignProfile(LEGACY_PLACEHOLDER_PROFILE_ID, profile.getId());
     watchHistoryRepository.reassignProfile(LEGACY_PLACEHOLDER_PROFILE_ID, profile.getId());
 
-    return SetupResult.builder().admin(admin).household(household).profile(profile).build();
+    return SetupResult.builder()
+        .recoveryCode(recoveryCodes.issue(admin.getId(), "issueRecoveryCode"))
+        .admin(admin)
+        .household(household)
+        .profile(profile)
+        .build();
   }
 
   private static String validatedAdminEmail(String candidate) {

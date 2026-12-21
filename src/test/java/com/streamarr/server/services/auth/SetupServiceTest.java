@@ -12,6 +12,7 @@ import com.streamarr.server.exceptions.SetupAlreadyCompletedException;
 import com.streamarr.server.fakes.FakeHouseholdRepository;
 import com.streamarr.server.fakes.FakeProfileHouseholdShareRepository;
 import com.streamarr.server.fakes.FakeProfileRepository;
+import com.streamarr.server.fakes.FakeSecurityAuditEventRepository;
 import com.streamarr.server.fakes.FakeServerBootstrapRepository;
 import com.streamarr.server.fakes.FakeSessionProgressRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
@@ -66,6 +67,10 @@ class SetupServiceTest {
           bootstrapRepository,
           sessionProgressRepository,
           watchHistoryRepository,
+          new RecoveryCodeIssuer(
+              userAccountRepository,
+              new FakeSecurityAuditEventRepository(),
+              new OpaqueOneTimeCodes()),
           passwordEncoder);
 
   @Test
@@ -199,6 +204,10 @@ class SetupServiceTest {
             bootstrapRepository,
             sessionProgressRepository,
             watchHistoryRepository,
+            new RecoveryCodeIssuer(
+                userAccountRepository,
+                new FakeSecurityAuditEventRepository(),
+                new OpaqueOneTimeCodes()),
             passwordEncoder);
 
     var command = defaultCommandBuilder().build();

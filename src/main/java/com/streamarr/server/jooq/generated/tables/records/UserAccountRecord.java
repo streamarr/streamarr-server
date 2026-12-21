@@ -204,6 +204,104 @@ public class UserAccountRecord extends UpdatableRecordImpl<UserAccountRecord> {
         return (UUID) get(12);
     }
 
+    /**
+     * Setter for <code>public.user_account.password_revision</code>.
+     */
+    public void setPasswordRevision(UUID value) {
+        set(13, value);
+    }
+
+    /**
+     * Getter for <code>public.user_account.password_revision</code>.
+     */
+    public UUID getPasswordRevision() {
+        return (UUID) get(13);
+    }
+
+    /**
+     * Setter for <code>public.user_account.login_proof_revision</code>.
+     */
+    public void setLoginProofRevision(UUID value) {
+        set(14, value);
+    }
+
+    /**
+     * Getter for <code>public.user_account.login_proof_revision</code>.
+     */
+    public UUID getLoginProofRevision() {
+        return (UUID) get(14);
+    }
+
+    /**
+     * Setter for <code>public.user_account.login_proof_digest</code>.
+     */
+    public void setLoginProofDigest(byte[] value) {
+        set(15, value);
+    }
+
+    /**
+     * Getter for <code>public.user_account.login_proof_digest</code>.
+     */
+    public byte[] getLoginProofDigest() {
+        return (byte[]) get(15);
+    }
+
+    /**
+     * Setter for <code>public.user_account.login_proof_expires_at</code>.
+     */
+    public void setLoginProofExpiresAt(OffsetDateTime value) {
+        set(16, value);
+    }
+
+    /**
+     * Getter for <code>public.user_account.login_proof_expires_at</code>.
+     */
+    public OffsetDateTime getLoginProofExpiresAt() {
+        return (OffsetDateTime) get(16);
+    }
+
+    /**
+     * Setter for <code>public.user_account.recovery_id</code>.
+     */
+    public void setRecoveryId(UUID value) {
+        set(17, value);
+    }
+
+    /**
+     * Getter for <code>public.user_account.recovery_id</code>.
+     */
+    public UUID getRecoveryId() {
+        return (UUID) get(17);
+    }
+
+    /**
+     * Setter for <code>public.user_account.recovery_public_id</code>.
+     */
+    public void setRecoveryPublicId(String value) {
+        set(18, value);
+    }
+
+    /**
+     * Getter for <code>public.user_account.recovery_public_id</code>.
+     */
+    public String getRecoveryPublicId() {
+        return (String) get(18);
+    }
+
+    /**
+     * Setter for <code>public.user_account.recovery_digest</code>.
+     */
+    public void setRecoveryDigest(byte[] value) {
+        set(19, value);
+    }
+
+    /**
+     * Getter for <code>public.user_account.recovery_digest</code>.
+     */
+    public byte[] getRecoveryDigest() {
+        return (byte[]) get(19);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -227,7 +325,7 @@ public class UserAccountRecord extends UpdatableRecordImpl<UserAccountRecord> {
     /**
      * Create a detached, initialised UserAccountRecord
      */
-    public UserAccountRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String email, String displayName, String passwordHash, Boolean enabled, Boolean serverAdmin, UUID householdId, HouseholdRole householdRole, UUID personalProfileId) {
+    public UserAccountRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String email, String displayName, String passwordHash, Boolean enabled, Boolean serverAdmin, UUID householdId, HouseholdRole householdRole, UUID personalProfileId, UUID passwordRevision, UUID loginProofRevision, byte[] loginProofDigest, OffsetDateTime loginProofExpiresAt, UUID recoveryId, String recoveryPublicId, byte[] recoveryDigest) {
         super(UserAccount.USER_ACCOUNT);
 
         setId(id);
@@ -243,6 +341,13 @@ public class UserAccountRecord extends UpdatableRecordImpl<UserAccountRecord> {
         setHouseholdId(householdId);
         setHouseholdRole(householdRole);
         setPersonalProfileId(personalProfileId);
+        setPasswordRevision(passwordRevision);
+        setLoginProofRevision(loginProofRevision);
+        setLoginProofDigest(loginProofDigest);
+        setLoginProofExpiresAt(loginProofExpiresAt);
+        setRecoveryId(recoveryId);
+        setRecoveryPublicId(recoveryPublicId);
+        setRecoveryDigest(recoveryDigest);
         resetTouchedOnNotNull();
     }
 }

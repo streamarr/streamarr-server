@@ -2,6 +2,7 @@ package com.streamarr.server.web;
 
 public final class AuthCookies {
 
+  public static final String LOGIN_PROOF_COOKIE = "streamarr_login_proof";
   public static final String ACCESS_COOKIE = "streamarr_access";
   public static final String REFRESH_COOKIE = "streamarr_refresh";
 

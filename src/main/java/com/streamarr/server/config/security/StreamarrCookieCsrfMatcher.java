@@ -23,6 +23,7 @@ final class StreamarrCookieCsrfMatcher implements RequestMatcher {
   StreamarrCookieCsrfMatcher(AuthCookiePolicy cookiePolicy) {
     streamarrCookies =
         Set.of(
+            AuthCookies.LOGIN_PROOF_COOKIE,
             AuthCookies.ACCESS_COOKIE,
             AuthCookies.REFRESH_COOKIE,
             cookiePolicy.getCsrfCookieName());

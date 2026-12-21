@@ -47,6 +47,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "recoveryCode": {
+            "type": "string"
+          },
           "refreshToken": {
             "type": "string"
           },
@@ -272,6 +275,9 @@
             "minLength": 1,
             "type": "string"
           },
+          "loginProof": {
+            "type": "string"
+          },
           "password": {
             "minLength": 1,
             "type": "string"
@@ -295,11 +301,37 @@
         ],
         "type": "object"
       },
+      "RecoveryCodeRequest": {
+        "properties": {
+          "currentPassword": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "currentPassword"
+        ],
+        "type": "object"
+      },
+      "RecoveryResponse": {
+        "properties": {
+          "loginProof": {
+            "type": "string"
+          },
+          "recoveryCode": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "RedeemPasswordResetRequest": {
         "properties": {
           "code": {
             "minLength": 1,
             "type": "string"
+          },
+          "cookieMode": {
+            "type": "boolean"
           },
           "newPassword": {
             "minLength": 1,
@@ -830,8 +862,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryResponse"
+                }
+              }
+            },
+            "description": "OK"
           },
           "default": {
             "content": {
@@ -899,6 +938,99 @@
         ],
         "tags": [
           "auth-controller"
+        ]
+      }
+    },
+    "/api/auth/recovery-code": {
+      "post": {
+        "operationId": "replaceRecoveryCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            },
+            "description": "Refusal: route on `code`, `message` is displayable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "SCOPE_ACCOUNT"
+            ]
+          },
+          {
+            "accessCookie": [
+              "SCOPE_ACCOUNT"
+            ]
+          }
+        ],
+        "tags": [
+          "password-reset-controller"
+        ]
+      }
+    },
+    "/api/auth/recovery-code/redeem": {
+      "post": {
+        "operationId": "recover",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemPasswordResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            },
+            "description": "Refusal: route on `code`, `message` is displayable"
+          }
+        },
+        "security": [ ],
+        "tags": [
+          "password-reset-controller"
         ]
       }
     },

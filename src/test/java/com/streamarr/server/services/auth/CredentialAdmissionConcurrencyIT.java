@@ -38,6 +38,8 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
 
   @Autowired private AuthTestSupport fixtures;
   @Autowired private LoginService login;
+  @Autowired private PasswordResetService resets;
+  @Autowired private RecoveryCodeService recoveryCodes;
   @Autowired private LoginCompletionService completion;
   @Autowired private UserAccountRepository accounts;
   @Autowired private AuthSessionRepository sessions;
@@ -184,6 +186,55 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
       admittedOrBlocked.countDown();
       awaitLatch(release);
       return delegate.matches(rawPassword, encodedPassword);
+    }
+  }
+
+  @Test
+  @DisplayName("Should admit one password check when two instances present the same recovery proof")
+  void shouldAdmitOnePasswordCheckWhenTwoInstancesPresentSameRecoveryProof() throws Exception {
+    var identity = fixtures.createIdentity();
+    account = identity.account();
+    var code =
+        recoveryCodes.replace(
+            fixtures.identityOf(identity),
+            ReauthenticationCommand.builder()
+                .password(fixtures.password())
+                .ipAddress("192.0.2.91")
+                .build());
+    var result =
+        resets.recover(
+            RedeemPasswordResetCommand.builder()
+                .code(code)
+                .newPassword("new password")
+                .ipAddress("192.0.2.91")
+                .build());
+    var wrong = command("wrong");
+    for (var i = 0; i < 5; i++) {
+      assertThatThrownBy(() -> login.login(wrong)).isInstanceOf(InvalidCredentialsException.class);
+    }
+
+    var request =
+        LoginCommand.builder()
+            .email(account.getEmail())
+            .password("new password")
+            .loginProof(result.loginProof())
+            .ipAddress("192.0.2.91")
+            .build();
+    var admittedOrBlocked = new CountDownLatch(2);
+    var release = new CountDownLatch(1);
+    var probe = new PausedPasswordEncoder(encoder, admittedOrBlocked, release);
+    var first = instance(probe);
+    var second = instance(probe);
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
+      var one = executor.submit(() -> tryLogin(first, request, admittedOrBlocked));
+      var two = executor.submit(() -> tryLogin(second, request, admittedOrBlocked));
+      try {
+        awaitLatch(admittedOrBlocked);
+      } finally {
+        release.countDown();
+      }
+
+      assertThat(one.get(10, TimeUnit.SECONDS)).isNotEqualTo(two.get(10, TimeUnit.SECONDS));
     }
   }
 }

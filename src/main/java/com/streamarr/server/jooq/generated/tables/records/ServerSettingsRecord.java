@@ -135,6 +135,20 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
         return (Integer) get(7);
     }
 
+    /**
+     * Setter for <code>public.server_settings.unresolved_login_key</code>.
+     */
+    public void setUnresolvedLoginKey(UUID value) {
+        set(8, value);
+    }
+
+    /**
+     * Getter for <code>public.server_settings.unresolved_login_key</code>.
+     */
+    public UUID getUnresolvedLoginKey() {
+        return (UUID) get(8);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -158,7 +172,7 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
     /**
      * Create a detached, initialised ServerSettingsRecord
      */
-    public ServerSettingsRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean singleton, String encoderPreset, Integer idleSegmentRetentionMinutes) {
+    public ServerSettingsRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean singleton, String encoderPreset, Integer idleSegmentRetentionMinutes, UUID unresolvedLoginKey) {
         super(ServerSettings.SERVER_SETTINGS);
 
         setId(id);
@@ -169,6 +183,7 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
         setSingleton(singleton);
         setEncoderPreset(encoderPreset);
         setIdleSegmentRetentionMinutes(idleSegmentRetentionMinutes);
+        setUnresolvedLoginKey(unresolvedLoginKey);
         resetTouchedOnNotNull();
     }
 }

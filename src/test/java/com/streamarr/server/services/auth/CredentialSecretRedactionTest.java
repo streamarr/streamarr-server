@@ -81,7 +81,7 @@ class CredentialSecretRedactionTest {
             .password(PASSWORD)
             .cookieMode(false)
             .build();
-    var redeemRequest = new RedeemPasswordResetRequest(CODE, PASSWORD);
+    var redeemRequest = new RedeemPasswordResetRequest(CODE, PASSWORD, false);
     var accessToken = new AccessToken("access-token-secret", Instant.now(), TokenScope.ACCOUNT);
     var refreshResponse =
         AuthTokenResponseWriter.RefreshResponse.builder()

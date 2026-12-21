@@ -11,8 +11,17 @@ import com.streamarr.server.domain.auth.CredentialAttemptReservation;
 import com.streamarr.server.domain.auth.CredentialAttemptResult;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.exceptions.CredentialAttemptNotPendingException;
+import com.streamarr.server.exceptions.InvalidCredentialsException;
+import com.streamarr.server.exceptions.TooManyLoginAttemptsException;
 import com.streamarr.server.repositories.PostgresTransactionLocks;
+import com.streamarr.server.services.auth.LoginCommand;
+import com.streamarr.server.services.auth.LoginService;
+import com.streamarr.server.services.auth.PasswordResetService;
+import com.streamarr.server.services.auth.ReauthenticationCommand;
+import com.streamarr.server.services.auth.RecoveryCodeService;
+import com.streamarr.server.services.auth.RedeemPasswordResetCommand;
 import com.streamarr.server.services.auth.StandardCredentialAttemptPolicyProvider;
+import com.streamarr.server.support.AuthTestSupport;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -50,9 +59,14 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   private static final Instant NOW = Instant.parse("2026-08-26T12:00:00Z");
   private static final String IP_ADDRESS = "192.0.2.16";
   private static final CredentialAttemptPolicy LIMITED_POLICY =
-      new StandardCredentialAttemptPolicyProvider().policyFor(CredentialKind.ACCOUNT_LOGIN);
+      new StandardCredentialAttemptPolicyProvider()
+          .policyFor(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION);
 
   @Autowired private CredentialAttemptRepository repository;
+  @Autowired private AuthTestSupport identities;
+  @Autowired private RecoveryCodeService recoveryCodes;
+  @Autowired private PasswordResetService passwordReset;
+  @Autowired private LoginService login;
   @Autowired private TestCredentialAttemptClock journalClock;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private DSLContext dsl;
@@ -315,7 +329,10 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
             yield "profile_id";
           }
 
-          case ACCOUNT_INVITATION_CODE, PASSWORD_RESET_CODE, PROFILE_MANAGER_INVITATION_CODE -> {
+          case ACCOUNT_INVITATION_CODE,
+              PASSWORD_RESET_CODE,
+              RECOVERY_CODE,
+              PROFILE_MANAGER_INVITATION_CODE -> {
             builder.credentialId(UUID.randomUUID());
             yield "credential_id";
           }
@@ -601,6 +618,48 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
 
     void set(Instant instant) {
       now.set(instant);
+    }
+  }
+
+  @Test
+  @DisplayName("Should enforce the public wait when a recovery proof expires at five minutes")
+  void shouldEnforcePublicWaitWhenRecoveryProofExpiresAtFiveMinutes() {
+    var identity = identities.createIdentity();
+    try {
+      journalClock.set(NOW);
+      var code =
+          recoveryCodes.replace(
+              identities.identityOf(identity),
+              ReauthenticationCommand.builder()
+                  .password(identities.password())
+                  .ipAddress(IP_ADDRESS)
+                  .build());
+      var recovery =
+          passwordReset.recover(
+              RedeemPasswordResetCommand.builder()
+                  .code(code)
+                  .newPassword("replacement")
+                  .ipAddress(IP_ADDRESS)
+                  .build());
+      var loginRequest =
+          LoginCommand.builder()
+              .email(identity.account().getEmail())
+              .password("wrong")
+              .ipAddress(IP_ADDRESS);
+      var wrong = loginRequest.build();
+
+      journalClock.set(NOW.plusSeconds(299));
+      for (var i = 0; i < 5; i++) {
+        assertThatThrownBy(() -> login.login(wrong))
+            .isInstanceOf(InvalidCredentialsException.class);
+      }
+
+      journalClock.set(NOW.plusSeconds(300));
+      var correct = loginRequest.password("replacement").loginProof(recovery.loginProof()).build();
+      assertThatThrownBy(() -> login.login(correct))
+          .isInstanceOf(TooManyLoginAttemptsException.class);
+    } finally {
+      identities.deleteIdentity(identity);
     }
   }
 }

@@ -13,6 +13,7 @@ import com.streamarr.server.services.auth.StandardCredentialAttemptPolicyProvide
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,7 +41,30 @@ public class FakeCredentialAttemptRepository implements CredentialAttemptReposit
   @Override
   public CredentialAttemptAdmission reserve(
       CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy) {
+    return reserve(metadata, policy, null);
+  }
+
+  private final Map<UUID, Proof> proofs = new LinkedHashMap<>();
+
+  private record Proof(byte[] digest, Instant expiresAt) {}
+
+  @Override
+  public void protectLogin(UUID accountId, byte[] digest, Duration lifetime) {
+    proofs.put(accountId, new Proof(digest, clock.instant().plus(lifetime)));
+  }
+
+  @Override
+  public CredentialAttemptAdmission reserve(
+      CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy, byte[] loginProofDigest) {
     failIfArmed();
+    var proof = proofs.get(metadata.accountId());
+    if (proof != null
+        && proof.expiresAt().isAfter(clock.instant())
+        && Arrays.equals(proof.digest(), loginProofDigest)) {
+      proofs.remove(metadata.accountId());
+      return journal(metadata, clock.instant());
+    }
+
     var attemptedAt = clock.instant();
     return blockedBy(policy, metadata, attemptedAt).orElseGet(() -> journal(metadata, attemptedAt));
   }

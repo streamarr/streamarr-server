@@ -15,7 +15,7 @@ public class AuthTokenResponseWriter {
   private final AuthCookieWriter cookieWriter;
 
   public ResponseEntity<AuthTokensResponse> withRefreshToken(RefreshResponse response) {
-    var body = bodyOf(response.accessToken());
+    var body = bodyOf(response.accessToken()).recoveryCode(response.recoveryCode());
     if (!response.cookieMode()) {
       return ResponseEntity.status(response.status())
           .body(
@@ -56,7 +56,11 @@ public class AuthTokenResponseWriter {
   /** Carries the raw refresh token to the writer once; neither string form renders it. */
   @Builder
   public record RefreshResponse(
-      HttpStatus status, AccessToken accessToken, String rawRefreshToken, boolean cookieMode) {
+      HttpStatus status,
+      AccessToken accessToken,
+      String rawRefreshToken,
+      boolean cookieMode,
+      String recoveryCode) {
 
     public static class RefreshResponseBuilder {
 

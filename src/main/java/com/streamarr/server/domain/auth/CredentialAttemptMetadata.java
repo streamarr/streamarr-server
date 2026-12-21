@@ -44,11 +44,15 @@ public record CredentialAttemptMetadata(
 
     static Shape of(CredentialKind kind) {
       return switch (kind) {
-        case ACCOUNT_LOGIN -> new Shape(Presence.OPTIONAL, Presence.ABSENT, Presence.ABSENT);
-        case ACCOUNT_PASSWORD_VERIFICATION, DEVICE_PAIRING_CODE ->
-            new Shape(Presence.REQUIRED, Presence.ABSENT, Presence.ABSENT);
+        case ACCOUNT_LOGIN -> new Shape(Presence.OPTIONAL, Presence.ABSENT, Presence.OPTIONAL);
+        case ACCOUNT_PASSWORD_VERIFICATION ->
+            new Shape(Presence.REQUIRED, Presence.ABSENT, Presence.OPTIONAL);
+        case DEVICE_PAIRING_CODE -> new Shape(Presence.REQUIRED, Presence.ABSENT, Presence.ABSENT);
         case PROFILE_PIN -> new Shape(Presence.REQUIRED, Presence.REQUIRED, Presence.ABSENT);
-        case ACCOUNT_INVITATION_CODE, PASSWORD_RESET_CODE, PROFILE_MANAGER_INVITATION_CODE ->
+        case ACCOUNT_INVITATION_CODE,
+            PASSWORD_RESET_CODE,
+            RECOVERY_CODE,
+            PROFILE_MANAGER_INVITATION_CODE ->
             new Shape(Presence.ABSENT, Presence.ABSENT, Presence.OPTIONAL);
       };
     }

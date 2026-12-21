@@ -43,6 +43,7 @@ Before your first scan, [organize your movies and TV series](docs/organizing-med
 The guide shows the recommended folder layout, other supported filenames, and how to troubleshoot unmatched files.
 
 See [Developer Setup](docs/dev-setup.adoc) for prerequisites, build instructions, and local development workflow.
+Read [Password login and Account recovery](docs/password-recovery.md) before setting up the first ServerAdmin or upgrading an existing server.
 
 ## Architecture
 

@@ -4,6 +4,7 @@ import com.streamarr.server.domain.auth.CredentialAttemptAdmission;
 import com.streamarr.server.domain.auth.CredentialAttemptMetadata;
 import com.streamarr.server.domain.auth.CredentialAttemptReservation;
 import com.streamarr.server.domain.auth.CredentialAttemptResult;
+import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.exceptions.CredentialAttemptUnavailableException;
 import com.streamarr.server.exceptions.CredentialVerificationException;
 import com.streamarr.server.exceptions.TooManyAttemptsException;
@@ -12,6 +13,7 @@ import com.streamarr.server.exceptions.TooManyDeviceAttemptsException;
 import com.streamarr.server.exceptions.TooManyLoginAttemptsException;
 import com.streamarr.server.repositories.auth.CredentialAttemptRepository;
 import java.time.Duration;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -29,8 +31,18 @@ public class CredentialAttemptGate {
   private final CredentialAttemptPolicyProvider policies;
 
   public CredentialAttemptReservation reserve(CredentialAttemptMetadata metadata) {
+    return reserve(metadata, null);
+  }
+
+  void protectLogin(UUID accountId, String proof) {
+    repository.protectLogin(
+        accountId, OpaqueOneTimeCodes.digestOf(proof), PasswordResetService.PROOF_LIFETIME);
+  }
+
+  CredentialAttemptReservation reserve(CredentialAttemptMetadata metadata, String loginProof) {
+    var digest = loginProof == null ? null : OpaqueOneTimeCodes.digestOf(loginProof);
     try {
-      return switch (repository.reserve(metadata, policies.policyFor(metadata.kind()))) {
+      return switch (repository.reserve(metadata, policies.policyFor(metadata.kind()), digest)) {
         case CredentialAttemptAdmission.Reserved(var reservation) -> reservation;
         case CredentialAttemptAdmission.Blocked(var retryAfter) ->
             throw blocked(metadata, retryAfter);
@@ -59,7 +71,11 @@ public class CredentialAttemptGate {
    */
   public <V, T> T attempt(
       CredentialAttemptMetadata metadata, Supplier<V> verification, Function<V, T> mutation) {
-    var reservation = reserve(metadata);
+    return attempt(reserve(metadata), verification, mutation);
+  }
+
+  <V, T> T attempt(
+      CredentialAttemptReservation reservation, Supplier<V> verification, Function<V, T> mutation) {
     return verify(
         reservation,
         () -> {
@@ -128,6 +144,7 @@ public class CredentialAttemptGate {
           PROFILE_PIN,
           ACCOUNT_INVITATION_CODE,
           PASSWORD_RESET_CODE,
+          RECOVERY_CODE,
           PROFILE_MANAGER_INVITATION_CODE ->
           new TooManyCredentialAttemptsException(retryAfter);
     };
@@ -145,6 +162,10 @@ public class CredentialAttemptGate {
 
   /** Identifiers only: the client address is observational and never belongs in a log line. */
   private static String describe(CredentialAttemptMetadata metadata) {
+    if (metadata.kind() == CredentialKind.ACCOUNT_LOGIN) {
+      return "kind=ACCOUNT_LOGIN accountId=" + metadata.accountId();
+    }
+
     return "kind=%s accountId=%s profileId=%s credentialId=%s"
         .formatted(
             metadata.kind(), metadata.accountId(), metadata.profileId(), metadata.credentialId());

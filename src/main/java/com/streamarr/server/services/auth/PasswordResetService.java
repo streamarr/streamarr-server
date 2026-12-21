@@ -10,7 +10,9 @@ import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.PasswordResetCodeRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -28,39 +30,86 @@ public class PasswordResetService {
   private final UserAccountRepository userAccountRepository;
   private final AuthSessionRepository authSessionRepository;
   private final OpaqueOneTimeCodes opaqueCodes;
+  private final RecoveryCodeIssuer recoveryCodes;
   private final CredentialAttemptGate credentialAttempts;
   private final PasswordEncoder passwordEncoder;
   private final TransactionTemplate transactionTemplate;
   private final CredentialCodeProperties properties;
   private final Clock clock;
 
-  public void redeem(RedeemPasswordResetCommand command) {
+  public static final Duration PROOF_LIFETIME = Duration.ofMinutes(5);
+
+  public String redeem(RedeemPasswordResetCommand command) {
     var code = resolvePending(command.code(), command.ipAddress());
     var newPasswordHash = passwordEncoder.encode(command.newPassword());
 
-    transactionTemplate.executeWithoutResult(_ -> {
-      var locked =
-          userAccountRepository.lockByIds(
-              Set.of(code.getAccountId()), properties.replacementLockTimeout());
-      if (!locked.contains(code.getAccountId())) {
-        // The code row is deleted with its Account, so the code itself is gone too.
+    return transactionTemplate.execute(_ -> {
+      lockAccount(code.getAccountId());
+      if (!resetCodeRepository.markRedeemedIfPendingAndUnexpired(code.getId(), clock.instant())) {
         throw new InvalidOneTimeCodeException();
       }
 
-      var now = clock.instant();
-      if (!resetCodeRepository.markRedeemedIfPendingAndUnexpired(code.getId(), now)) {
-        throw new InvalidOneTimeCodeException();
-      }
-
-      if (!userAccountRepository.trySetPasswordHash(code.getAccountId(), newPasswordHash)) {
-        // The Account row is held FOR UPDATE two statements earlier; zero rows is a defect.
-        throw new IllegalStateException(
-            "Password write for locked Account %s changed no row".formatted(code.getAccountId()));
-      }
-
-      authSessionRepository.revokeAllForAccount(
-          code.getAccountId(), SessionRevocationReason.PASSWORD_CHANGE, now);
+      return replacePassword(code.getAccountId(), newPasswordHash);
     });
+  }
+
+  public RecoveryResult recover(RedeemPasswordResetCommand command) {
+    var presented = opaqueCodes.parse(command.code()).orElseThrow(InvalidOneTimeCodeException::new);
+    var code = userAccountRepository.findRecoveryCode(presented.publicId()).orElse(null);
+    var metadata =
+        CredentialAttemptMetadata.builder()
+            .kind(CredentialKind.RECOVERY_CODE)
+            .credentialId(code == null ? null : code.id())
+            .ipAddress(command.ipAddress())
+            .build();
+    return credentialAttempts.attempt(
+        metadata,
+        () -> {
+          if (code == null || !opaqueCodes.matches(presented, code.digest())) {
+            throw new InvalidOneTimeCodeException();
+          }
+
+          return passwordEncoder.encode(command.newPassword());
+        },
+        hash -> {
+          lockAccount(code.accountId());
+          // A concurrent redemption or reissue may have replaced the code during Argon2.
+          userAccountRepository
+              .findRecoveryCode(presented.publicId())
+              .filter(current -> current.id().equals(code.id()))
+              .orElseThrow(InvalidOneTimeCodeException::new);
+          var proof = replacePassword(code.accountId(), hash);
+          return new RecoveryResult(
+              proof, recoveryCodes.issue(code.accountId(), "recoverPassword"));
+        });
+  }
+
+  public record RecoveryResult(String loginProof, String recoveryCode) {
+    @Override
+    public String toString() {
+      return "RecoveryResult[REDACTED]";
+    }
+  }
+
+  private void lockAccount(UUID accountId) {
+    var locked =
+        userAccountRepository.lockByIds(Set.of(accountId), properties.replacementLockTimeout());
+    if (!locked.contains(accountId)) {
+      throw new InvalidOneTimeCodeException();
+    }
+  }
+
+  private String replacePassword(UUID accountId, String hash) {
+    if (!userAccountRepository.trySetPasswordHash(accountId, hash)) {
+      throw new IllegalStateException(
+          "Password write for locked Account %s changed no row".formatted(accountId));
+    }
+
+    var proof = opaqueCodes.issue().code();
+    credentialAttempts.protectLogin(accountId, proof);
+    authSessionRepository.revokeAllForAccount(
+        accountId, SessionRevocationReason.PASSWORD_CHANGE, clock.instant());
+    return proof;
   }
 
   private PasswordResetCode resolvePending(String rawCode, String ipAddress) {

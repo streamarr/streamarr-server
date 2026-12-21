@@ -3,6 +3,7 @@ package com.streamarr.server.repositories.auth;
 import static com.streamarr.server.jooq.generated.enums.CredentialAttemptResult.FAILED;
 import static com.streamarr.server.jooq.generated.enums.CredentialAttemptResult.SUCCEEDED;
 import static com.streamarr.server.jooq.generated.tables.CredentialAttempt.CREDENTIAL_ATTEMPT;
+import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 
 import com.streamarr.server.domain.auth.CredentialAttemptAdmission;
 import com.streamarr.server.domain.auth.CredentialAttemptHistory;
@@ -49,6 +50,24 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public CredentialAttemptAdmission reserve(
       CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy) {
+    return reserve(metadata, policy, null);
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void protectLogin(UUID accountId, byte[] digest, Duration lifetime) {
+    dsl.update(USER_ACCOUNT)
+        .set(USER_ACCOUNT.LOGIN_PROOF_DIGEST, digest)
+        .set(USER_ACCOUNT.LOGIN_PROOF_REVISION, USER_ACCOUNT.PASSWORD_REVISION)
+        .set(USER_ACCOUNT.LOGIN_PROOF_EXPIRES_AT, offsetOf(clock.instant().plus(lifetime)))
+        .where(USER_ACCOUNT.ID.eq(accountId))
+        .execute();
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public CredentialAttemptAdmission reserve(
+      CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy, byte[] loginProofDigest) {
     if (!(policy instanceof CredentialAttemptPolicy.Limited limited) || !metadata.isResolved()) {
       transactionLocks.limitLockWait(LOCK_TIMEOUT);
       return insert(metadata, clock.instant());
@@ -56,6 +75,10 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
 
     lockTarget(metadata);
     var attemptedAt = clock.instant();
+    if (loginProofDigest != null && spendLoginProof(metadata, loginProofDigest, attemptedAt)) {
+      return insert(metadata, attemptedAt);
+    }
+
     return limited
         .retryAfter(history(metadata, limited, attemptedAt), attemptedAt)
         .<CredentialAttemptAdmission>map(CredentialAttemptAdmission.Blocked::new)
@@ -76,6 +99,26 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
     var result = mutation.get();
     completeLocked(reservation, CredentialAttemptResult.SUCCEEDED);
     return result;
+  }
+
+  private boolean spendLoginProof(CredentialAttemptMetadata metadata, byte[] digest, Instant now) {
+    if (generatedKind(metadata) != CredentialKind.ACCOUNT_LOGIN
+        || metadata.accountId() == null
+        || metadata.credentialId() == null) {
+      return false;
+    }
+
+    return dsl.update(USER_ACCOUNT)
+            .setNull(USER_ACCOUNT.LOGIN_PROOF_DIGEST)
+            .setNull(USER_ACCOUNT.LOGIN_PROOF_REVISION)
+            .setNull(USER_ACCOUNT.LOGIN_PROOF_EXPIRES_AT)
+            .where(USER_ACCOUNT.ID.eq(metadata.accountId()))
+            .and(USER_ACCOUNT.PASSWORD_REVISION.eq(metadata.credentialId()))
+            .and(USER_ACCOUNT.LOGIN_PROOF_REVISION.eq(metadata.credentialId()))
+            .and(USER_ACCOUNT.LOGIN_PROOF_DIGEST.eq(digest))
+            .and(USER_ACCOUNT.LOGIN_PROOF_EXPIRES_AT.gt(offsetOf(now)))
+            .execute()
+        == 1;
   }
 
   private void completeLocked(
@@ -233,6 +276,7 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
       case ACCOUNT_PASSWORD_VERIFICATION -> CredentialKind.ACCOUNT_PASSWORD_VERIFICATION;
       case PROFILE_PIN -> CredentialKind.PROFILE_PIN;
       case ACCOUNT_INVITATION_CODE -> CredentialKind.ACCOUNT_INVITATION_CODE;
+      case RECOVERY_CODE -> CredentialKind.RECOVERY_CODE;
       case PASSWORD_RESET_CODE -> CredentialKind.PASSWORD_RESET_CODE;
       case PROFILE_MANAGER_INVITATION_CODE -> CredentialKind.PROFILE_MANAGER_INVITATION_CODE;
       case DEVICE_PAIRING_CODE -> CredentialKind.DEVICE_PAIRING_CODE;

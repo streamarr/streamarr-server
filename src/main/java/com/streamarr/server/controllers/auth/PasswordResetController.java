@@ -1,11 +1,18 @@
 package com.streamarr.server.controllers.auth;
 
+import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.streamarr.server.services.auth.PasswordResetService;
+import com.streamarr.server.services.auth.ReauthenticationCommand;
+import com.streamarr.server.services.auth.RecoveryCodeService;
 import com.streamarr.server.services.auth.RedeemPasswordResetCommand;
+import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.web.ClientIpAddressResolver;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -18,22 +25,75 @@ import org.springframework.web.bind.annotation.RestController;
  * and creates no session — the person signs in fresh, or stays disabled until re-enabled.
  */
 @RestController
-@RequestMapping("/api/auth/password-reset")
+@RequestMapping("/api/auth")
 @RequiredArgsConstructor
 public class PasswordResetController {
 
   private final PasswordResetService passwordResetService;
+  private final RecoveryCodeService recoveryCodes;
+  private final AuthorizationService authorizationService;
+  private final AuthCookieWriter cookies;
   private final ClientIpAddressResolver clientIpAddress;
 
-  @ApiResponse(responseCode = "204")
-  @PostMapping("/redeem")
-  public ResponseEntity<Void> redeem(@Valid @RequestBody RedeemPasswordResetRequest request) {
-    passwordResetService.redeem(
-        RedeemPasswordResetCommand.builder()
-            .code(request.code())
-            .newPassword(request.newPassword())
-            .ipAddress(clientIpAddress.resolve())
-            .build());
-    return ResponseEntity.noContent().build();
+  public record RecoveryCodeRequest(@NotBlank String currentPassword) {
+    @Override
+    public String toString() {
+      return "RecoveryCodeRequest[REDACTED]";
+    }
+  }
+
+  @PostMapping(value = "/recovery-code", consumes = APPLICATION_JSON_VALUE)
+  public RecoveryResponse replaceRecoveryCode(@Valid @RequestBody RecoveryCodeRequest request) {
+    var code =
+        recoveryCodes.replace(
+            authorizationService.currentIdentity(),
+            ReauthenticationCommand.builder()
+                .password(request.currentPassword())
+                .ipAddress(clientIpAddress.resolve())
+                .build());
+    return new RecoveryResponse(null, code);
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record RecoveryResponse(String loginProof, String recoveryCode) {
+    @Override
+    public String toString() {
+      return "RecoveryResponse[REDACTED]";
+    }
+  }
+
+  @PostMapping(value = "/password-reset/redeem", consumes = APPLICATION_JSON_VALUE)
+  public ResponseEntity<RecoveryResponse> redeem(
+      @Valid @RequestBody RedeemPasswordResetRequest request) {
+    var proof = passwordResetService.redeem(command(request));
+    return response(request.cookieMode(), proof, null);
+  }
+
+  @PostMapping(value = "/recovery-code/redeem", consumes = APPLICATION_JSON_VALUE)
+  public ResponseEntity<RecoveryResponse> recover(
+      @Valid @RequestBody RedeemPasswordResetRequest request) {
+    var result = passwordResetService.recover(command(request));
+    return response(request.cookieMode(), result.loginProof(), result.recoveryCode());
+  }
+
+  private RedeemPasswordResetCommand command(RedeemPasswordResetRequest request) {
+    return RedeemPasswordResetCommand.builder()
+        .code(request.code())
+        .newPassword(request.newPassword())
+        .ipAddress(clientIpAddress.resolve())
+        .build();
+  }
+
+  private ResponseEntity<RecoveryResponse> response(
+      boolean cookieMode, String proof, String replacement) {
+    if (cookieMode) {
+      return ResponseEntity.ok()
+          .header(
+              HttpHeaders.SET_COOKIE,
+              cookies.loginProofCookie(proof, PasswordResetService.PROOF_LIFETIME).toString())
+          .body(new RecoveryResponse(null, replacement));
+    }
+
+    return ResponseEntity.ok(new RecoveryResponse(proof, replacement));
   }
 }

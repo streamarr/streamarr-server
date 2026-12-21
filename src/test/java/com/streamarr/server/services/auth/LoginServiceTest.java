@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -164,20 +165,20 @@ class LoginServiceTest {
   void shouldRejectLoginWhenEmailUnknown() {
     var attempt = commandBuilder("ghost@example.com").password(CORRECT_PASSWORD).build();
 
-    for (var i = 0; i < 6; i++) {
+    for (var i = 0; i < 5; i++) {
       assertThatThrownBy(() -> loginService.login(attempt))
           .isInstanceOf(InvalidCredentialsException.class);
     }
 
+    assertThatThrownBy(() -> loginService.login(attempt))
+        .isInstanceOf(TooManyLoginAttemptsException.class);
+    var different = commandBuilder("other@example.com").password(CORRECT_PASSWORD).build();
+    assertThatThrownBy(() -> loginService.login(different))
+        .isInstanceOf(InvalidCredentialsException.class);
     assertThat(credentialAttempts.attempts())
         .hasSize(6)
         .allSatisfy(recorded -> {
-          assertThat(recorded.metadata())
-              .isEqualTo(
-                  CredentialAttemptMetadata.builder()
-                      .kind(CredentialKind.ACCOUNT_LOGIN)
-                      .ipAddress("127.0.0.1")
-                      .build());
+          assertThat(recorded.metadata().accountId()).isNull();
           assertThat(recorded.result()).isEqualTo(CredentialAttemptResult.FAILED);
         });
   }
@@ -513,5 +514,53 @@ class LoginServiceTest {
     private int burns() {
       return burns.get();
     }
+  }
+
+  @Test
+  @DisplayName("Should increase the wait up to fifteen minutes when public login keeps failing")
+  void shouldIncreaseWaitUpToFifteenMinutesWhenPublicLoginKeepsFailing() {
+    var account = seedAccount(serviceEncoder.encode(CORRECT_PASSWORD));
+    var wrong = commandBuilder(account.getEmail()).password("wrong").build();
+    for (var i = 0; i < 4; i++) {
+      assertThatThrownBy(() -> loginService.login(wrong))
+          .isInstanceOf(InvalidCredentialsException.class);
+    }
+
+    for (var seconds : new int[] {30, 60, 120, 240, 480, 900, 900}) {
+      assertThatThrownBy(() -> loginService.login(wrong))
+          .isInstanceOf(InvalidCredentialsException.class);
+      currentTime.updateAndGet(time -> time.plusSeconds(seconds - 1));
+      assertThatThrownBy(() -> loginService.login(wrong))
+          .isInstanceOfSatisfying(
+              TooManyLoginAttemptsException.class,
+              blocked -> assertThat(blocked.retryAfterSeconds()).isOne());
+      currentTime.updateAndGet(time -> time.plusSeconds(1));
+    }
+  }
+
+  @Test
+  @DisplayName("Should admit the replacement when old password failures finish late")
+  void shouldAdmitReplacementWhenOldPasswordFailuresFinishLate() {
+    var account = seedAccount(serviceEncoder.encode(CORRECT_PASSWORD));
+    var gate = credentialAttempts.gate(clock);
+    var old =
+        CredentialAttemptMetadata.builder()
+            .kind(CredentialKind.ACCOUNT_LOGIN)
+            .accountId(account.getId())
+            .ipAddress("192.0.2.9")
+            .build();
+    var pending = IntStream.range(0, 5).mapToObj(_ -> gate.reserve(old)).toList();
+
+    var replacement = "the newly verified passphrase";
+    assertThat(
+            userAccountRepository.trySetPasswordHash(
+                account.getId(), serviceEncoder.encode(replacement)))
+        .isTrue();
+    pending.forEach(attempt -> gate.complete(attempt, CredentialAttemptResult.FAILED));
+
+    var result =
+        loginService.login(commandBuilder(account.getEmail()).password(replacement).build());
+    assertThat(result.session().getAccountId()).isEqualTo(account.getId());
+    assertThat(credentialAttempts.attempts()).hasSize(6);
   }
 }

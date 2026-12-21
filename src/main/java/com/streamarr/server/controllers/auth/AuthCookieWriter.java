@@ -28,6 +28,11 @@ public class AuthCookieWriter {
     return withDefaults(ACCESS_COOKIE, token, "/", properties.refreshTokenTtl());
   }
 
+  @SuppressWarnings("java:S1075")
+  public ResponseCookie loginProofCookie(String proof, Duration lifetime) {
+    return withDefaults(AuthCookies.LOGIN_PROOF_COOKIE, proof, "/api/auth/login", lifetime);
+  }
+
   public ResponseCookie refreshCookie(String rawRefreshToken) {
     return withDefaults(
         REFRESH_COOKIE, rawRefreshToken, REFRESH_PATH, properties.refreshTokenTtl());

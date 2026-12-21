@@ -5,13 +5,20 @@ import com.streamarr.server.domain.auth.CredentialAttemptMetadata;
 import com.streamarr.server.domain.auth.CredentialAttemptPolicy;
 import com.streamarr.server.domain.auth.CredentialAttemptReservation;
 import com.streamarr.server.domain.auth.CredentialAttemptResult;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 public interface CredentialAttemptRepository {
 
   CredentialAttemptAdmission reserve(
       CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy);
+
+  CredentialAttemptAdmission reserve(
+      CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy, byte[] loginProofDigest);
+
+  void protectLogin(UUID accountId, byte[] digest, Duration lifetime);
 
   void complete(CredentialAttemptReservation reservation, CredentialAttemptResult result);
 

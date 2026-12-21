@@ -24,10 +24,24 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Credential Attempt Policy Tests")
 class CredentialAttemptPolicyTest {
 
+  @Test
+  @DisplayName("Should wait thirty seconds when a fifth login failure completes")
+  void shouldWaitThirtySecondsWhenFifthLoginFailureCompletes() {
+    var policy =
+        (CredentialAttemptPolicy.Limited)
+            new StandardCredentialAttemptPolicyProvider().policyFor(CredentialKind.ACCOUNT_LOGIN);
+    var history = new CredentialAttemptHistory(failuresAt(NOW, 5), List.of());
+
+    assertThat(policy.retryAfter(history, NOW.plusSeconds(4))).contains(Duration.ofSeconds(30));
+    assertThat(policy.retryAfter(history, NOW.plusSeconds(34))).isEmpty();
+  }
+
   @ParameterizedTest(name = "{0}")
-  @EnumSource(CredentialKind.class)
-  @DisplayName("Should provide the standard limited policy when any credential kind is requested")
-  void shouldProvideStandardLimitedPolicyWhenAnyCredentialKindIsRequested(CredentialKind kind) {
+  @EnumSource(value = CredentialKind.class, mode = EnumSource.Mode.EXCLUDE, names = "ACCOUNT_LOGIN")
+  @DisplayName(
+      "Should provide the standard limited policy when a credential other than public login is requested")
+  void shouldProvideStandardLimitedPolicyWhenCredentialOtherThanPublicLoginIsRequested(
+      CredentialKind kind) {
     var provider = new StandardCredentialAttemptPolicyProvider();
 
     assertThat(provider.policyFor(kind))
@@ -198,5 +212,21 @@ class CredentialAttemptPolicyTest {
                 .throttleDuration(Duration.ofDays(1))
                 .build())
         .doesNotThrowAnyException();
+  }
+
+  @Test
+  @DisplayName("Should hold a single slot without escalating when a login retry is pending")
+  void shouldHoldSingleSlotWithoutEscalatingWhenLoginRetryIsPending() {
+    var policy =
+        (CredentialAttemptPolicy.Limited)
+            new StandardCredentialAttemptPolicyProvider().policyFor(CredentialKind.ACCOUNT_LOGIN);
+    var failures = failuresAt(NOW, 5);
+    var pending = new CredentialAttemptHistory(failures, List.of(NOW.plusSeconds(334)));
+
+    assertThat(policy.retryAfter(pending, NOW.plusSeconds(35))).contains(Duration.ofSeconds(299));
+    assertThat(
+            policy.retryAfter(
+                new CredentialAttemptHistory(failures, List.of()), NOW.plusSeconds(334)))
+        .isEmpty();
   }
 }

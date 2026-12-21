@@ -50,7 +50,7 @@ public class OpaqueOneTimeCodes {
     return new Base64StringKeyGenerator(Base64.getUrlEncoder().withoutPadding(), bytes);
   }
 
-  private static byte[] digestOf(String secret) {
+  static byte[] digestOf(String secret) {
     try {
       return MessageDigest.getInstance("SHA-256").digest(secret.getBytes(StandardCharsets.UTF_8));
     } catch (NoSuchAlgorithmException e) {

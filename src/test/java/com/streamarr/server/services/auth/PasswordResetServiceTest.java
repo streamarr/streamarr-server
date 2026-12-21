@@ -15,6 +15,7 @@ import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeCredentialAttemptRepository;
 import com.streamarr.server.fakes.FakePasswordResetCodeRepository;
+import com.streamarr.server.fakes.FakeSecurityAuditEventRepository;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fakes.MutableClock;
@@ -214,6 +215,8 @@ class PasswordResetServiceTest {
         accountRepository,
         sessions,
         opaqueCodes,
+        new RecoveryCodeIssuer(
+            accountRepository, new FakeSecurityAuditEventRepository(), opaqueCodes),
         credentialAttempts.gate(clock),
         new PlainPasswordEncoder(),
         new TransactionTemplate(new FakeTransactionManager()),
@@ -344,5 +347,42 @@ class PasswordResetServiceTest {
         .isInstanceOf(InvalidOneTimeCodeException.class);
 
     assertThat(credentialAttempts.attempts()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should isolate each saved code when an unknown or unrelated code is refused")
+  void shouldIsolateEachSavedCodeWhenUnknownOrUnrelatedCodeIsRefused() {
+    var issuer =
+        new RecoveryCodeIssuer(accounts, new FakeSecurityAuditEventRepository(), opaqueCodes);
+    var first = issuer.issue(account.getId(), "issueRecoveryCode");
+    var other =
+        accounts.save(AccountFixture.defaultAccountBuilder().email("other@example.com").build());
+    var second = issuer.issue(other.getId(), "issueRecoveryCode");
+    var wrong = first + "x";
+
+    for (var i = 0; i < 5; i++) {
+      assertThatThrownBy(() -> service.recover(recovery("unknown.secret")))
+          .isInstanceOf(InvalidOneTimeCodeException.class);
+      assertThatThrownBy(() -> service.recover(recovery(wrong)))
+          .isInstanceOf(InvalidOneTimeCodeException.class);
+    }
+
+    assertThatThrownBy(() -> service.recover(recovery(first)))
+        .isInstanceOf(TooManyCredentialAttemptsException.class);
+    assertThat(service.recover(recovery(second)).recoveryCode()).isNotBlank();
+    assertThat(credentialAttempts.attempts())
+        .hasSize(11)
+        .filteredOn(attempt -> !attempt.metadata().isResolved())
+        .hasSize(5);
+    assertThat(account.getPasswordHash()).isEqualTo("old");
+    assertThat(other.getPasswordHash()).isEqualTo("hashed:replacement");
+  }
+
+  private static RedeemPasswordResetCommand recovery(String code) {
+    return RedeemPasswordResetCommand.builder()
+        .code(code)
+        .newPassword("replacement")
+        .ipAddress("192.0.2.18")
+        .build();
   }
 }

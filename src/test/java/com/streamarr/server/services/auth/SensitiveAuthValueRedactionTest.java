@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.controllers.auth.AuthTokensResponse;
 import com.streamarr.server.controllers.auth.ChangePasswordRequest;
 import com.streamarr.server.controllers.auth.LoginRequest;
+import com.streamarr.server.controllers.auth.PasswordResetController;
 import com.streamarr.server.controllers.auth.ReauthRequest;
 import com.streamarr.server.controllers.auth.RefreshRequest;
 import com.streamarr.server.controllers.auth.SelectProfileRequest;
@@ -73,7 +74,14 @@ class SensitiveAuthValueRedactionTest {
     var session = AuthSession.builder().accountId(UUID.randomUUID()).deviceName("device").build();
 
     return Stream.of(
-            new LoginRequest("user@example.com", SECRET_MARKER, "device", false),
+            new LoginRequest("user@example.com", SECRET_MARKER, "device", SECRET_MARKER, false),
+            new PasswordResetController.RecoveryCodeRequest(SECRET_MARKER),
+            new PasswordResetController.RecoveryResponse(SECRET_MARKER, SECRET_MARKER),
+            new PasswordResetService.RecoveryResult(SECRET_MARKER, SECRET_MARKER),
+            LoginCommand.builder().loginProof(SECRET_MARKER),
+            LoginCommand.builder().loginProof(SECRET_MARKER).ipAddress("192.0.2.3").build(),
+            SetupResult.builder().recoveryCode(SECRET_MARKER),
+            SetupResult.builder().recoveryCode(SECRET_MARKER).build(),
             new SetupRequest("user@example.com", "User", SECRET_MARKER, "Home", "Profile", false),
             new ChangePasswordRequest(SECRET_MARKER, SECRET_MARKER),
             new ReauthRequest(SECRET_MARKER),
@@ -183,7 +191,7 @@ class SensitiveAuthValueRedactionTest {
 
   private static Stream<Object> passwordBearingValues() {
     return Stream.of(
-        new LoginRequest("user@example.com", SECRET_MARKER, "device", false),
+        new LoginRequest("user@example.com", SECRET_MARKER, "device", SECRET_MARKER, false),
         new SetupRequest("user@example.com", "User", SECRET_MARKER, "Home", "Profile", false),
         new ChangePasswordRequest(SECRET_MARKER, SECRET_MARKER),
         new ReauthRequest(SECRET_MARKER),

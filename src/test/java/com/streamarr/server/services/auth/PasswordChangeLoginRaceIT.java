@@ -9,6 +9,7 @@ import com.streamarr.server.domain.auth.SessionRevocationReason;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.InvalidCredentialsException;
+import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
@@ -18,6 +19,7 @@ import com.streamarr.server.support.TestFixtureWork;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -46,6 +48,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
 
   @Autowired private LoginService loginService;
+  @Autowired private LogoutService logout;
+  @Autowired private PasswordResetService passwordReset;
+  @Autowired private RecoveryCodeService recoveryCodes;
 
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private PasswordChangeService passwordChangeService;
@@ -314,6 +319,57 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
           assertThat(replacement.getId()).isEqualTo(replacementSessionId);
           assertThat(replacement.getId()).isNotEqualTo(callerSessionId);
         });
+  }
+
+  @Test
+  @DisplayName("Should rotate the saved code once when two recoveries finish hashing together")
+  void shouldRotateSavedCodeOnceWhenTwoRecoveriesFinishHashingTogether() throws Exception {
+    account = authTestSupport.createAccount();
+    var session = refreshTokenService.createSession(account, "browser").session();
+    var code =
+        recoveryCodes.replace(
+            identity(session.getId()),
+            ReauthenticationCommand.builder()
+                .password(authTestSupport.password())
+                .ipAddress("192.0.2.7")
+                .build());
+    var command =
+        RedeemPasswordResetCommand.builder()
+            .code(code)
+            .newPassword("a replacement password")
+            .ipAddress("192.0.2.9")
+            .build();
+    passwordEncoder.pauseNextTwoEncodes();
+
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
+      var first = executor.submit(() -> recoverOnce(command));
+      var second = executor.submit(() -> recoverOnce(command));
+      try {
+        passwordEncoder.awaitBothPasswordChangesHashed();
+      } finally {
+        passwordEncoder.releasePasswordChanges();
+      }
+
+      var results = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+      assertThat(results.stream().filter(result -> result.isPresent()).count()).isOne();
+      var winner = results.stream().flatMap(Optional::stream).findFirst().orElseThrow();
+      var next =
+          RedeemPasswordResetCommand.builder()
+              .code(winner.recoveryCode())
+              .newPassword("second replacement")
+              .ipAddress("192.0.2.10")
+              .build();
+      assertThat(passwordReset.recover(next).loginProof()).isNotEmpty();
+    }
+  }
+
+  private Optional<PasswordResetService.RecoveryResult> recoverOnce(
+      RedeemPasswordResetCommand command) {
+    try {
+      return Optional.of(passwordReset.recover(command));
+    } catch (InvalidOneTimeCodeException _) {
+      return Optional.empty();
+    }
   }
 
   private PasswordChangeResult changePassword(
@@ -618,5 +674,45 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
   private record TransactionObservation(boolean transactionActive, boolean connectionBound) {
 
     private static final TransactionObservation NONE = new TransactionObservation(false, false);
+  }
+
+  @Test
+  @DisplayName("Should preserve the saved code when a session ends during fresh verification")
+  void shouldPreserveSavedCodeWhenSessionEndsDuringFreshVerification() throws Exception {
+    var caller = authTestSupport.createIdentity();
+    account = caller.account();
+    var identity = authTestSupport.identityOf(caller);
+    var command =
+        ReauthenticationCommand.builder()
+            .password(authTestSupport.password())
+            .ipAddress("192.0.2.40")
+            .build();
+    var original = recoveryCodes.replace(identity, command);
+
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
+      var replacing =
+          executor.submit(() -> {
+            passwordEncoder.pauseAfterNextSuccessfulMatch();
+            return recoveryCodes.replace(identity, command);
+          });
+      try {
+        passwordEncoder.awaitLoginVerified();
+        logout.logout(caller.rawRefreshToken());
+      } finally {
+        passwordEncoder.releaseLogin();
+      }
+
+      assertThatThrownBy(() -> replacing.get(10, TimeUnit.SECONDS))
+          .isInstanceOf(ExecutionException.class)
+          .hasCauseInstanceOf(AuthenticationRequiredException.class);
+    }
+
+    var recovery =
+        RedeemPasswordResetCommand.builder()
+            .code(original)
+            .newPassword("replacement")
+            .ipAddress("192.0.2.41")
+            .build();
+    assertThat(passwordReset.recover(recovery).loginProof()).isNotEmpty();
   }
 }

@@ -141,12 +141,14 @@ class CredentialAttemptMetadataTest {
             CredentialAttemptMetadata.builder()
                 .kind(CredentialKind.ACCOUNT_LOGIN)
                 .accountId(ACCOUNT_ID)
+                .credentialId(CREDENTIAL_ID)
                 .ipAddress(IP_ADDRESS)),
         Arguments.of(
             CredentialKind.ACCOUNT_PASSWORD_VERIFICATION,
             CredentialAttemptMetadata.builder()
                 .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
                 .accountId(ACCOUNT_ID)
+                .credentialId(CREDENTIAL_ID)
                 .ipAddress(IP_ADDRESS)),
         Arguments.of(
             CredentialKind.PROFILE_PIN,
@@ -196,28 +198,12 @@ class CredentialAttemptMetadataTest {
   private static Stream<Arguments> forbiddenIdentifiers() {
     return Stream.of(
         Arguments.of(
-            CredentialKind.ACCOUNT_LOGIN,
-            "credentialId",
-            CredentialAttemptMetadata.builder()
-                .kind(CredentialKind.ACCOUNT_LOGIN)
-                .accountId(ACCOUNT_ID)
-                .credentialId(CREDENTIAL_ID)
-                .ipAddress(IP_ADDRESS)),
-        Arguments.of(
             CredentialKind.ACCOUNT_PASSWORD_VERIFICATION,
             "profileId",
             CredentialAttemptMetadata.builder()
                 .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
                 .accountId(ACCOUNT_ID)
                 .profileId(PROFILE_ID)
-                .ipAddress(IP_ADDRESS)),
-        Arguments.of(
-            CredentialKind.ACCOUNT_PASSWORD_VERIFICATION,
-            "credentialId",
-            CredentialAttemptMetadata.builder()
-                .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
-                .accountId(ACCOUNT_ID)
-                .credentialId(CREDENTIAL_ID)
                 .ipAddress(IP_ADDRESS)),
         Arguments.of(
             CredentialKind.PROFILE_PIN,

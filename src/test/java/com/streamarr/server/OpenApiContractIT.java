@@ -72,6 +72,7 @@ class OpenApiContractIT extends AbstractIntegrationTest {
           /api/auth/device/authorizations/decision, post, SCOPE_ACCOUNT
           /api/auth/device/authorizations/lookup, post, SCOPE_ACCOUNT
           /api/auth/reauth, post, SCOPE_ACCOUNT
+          /api/auth/recovery-code, post, SCOPE_ACCOUNT
           /api/auth/select-household, post, SCOPE_ACCOUNT
           /api/auth/select-profile, post, SCOPE_ACCOUNT
           /api/images/{imageId}, get, SCOPE_PROFILE
@@ -106,6 +107,7 @@ class OpenApiContractIT extends AbstractIntegrationTest {
           /api/auth/invitation/accept, post
           /api/auth/invitation/decline, post
           /api/auth/password-reset/redeem, post
+          /api/auth/recovery-code/redeem, post
           """)
   @DisplayName("Should declare no access token requirement when a route is public")
   void shouldDeclareNoAccessTokenRequirementWhenRouteIsPublic(String path, String method)

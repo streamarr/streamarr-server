@@ -35,6 +35,9 @@ public class UserAccount extends BaseAuditableEntity<UserAccount> {
 
   private String passwordHash;
 
+  // Null identifies the original password, including Accounts created before revision tracking.
+  private UUID passwordRevision;
+
   @Builder.Default private boolean serverAdmin = false;
 
   /** memberOf: the Account's one Household. */

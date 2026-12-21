@@ -5,7 +5,11 @@ import lombok.NonNull;
 
 @Builder
 public record LoginCommand(
-    String email, String password, String deviceName, @NonNull String ipAddress) {
+    String email,
+    String password,
+    String deviceName,
+    String loginProof,
+    @NonNull String ipAddress) {
 
   public static class LoginCommandBuilder {
 

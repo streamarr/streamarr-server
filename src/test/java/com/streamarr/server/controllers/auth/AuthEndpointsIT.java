@@ -45,6 +45,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -71,6 +72,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -467,7 +469,9 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
                 .content(loginBody(account.getEmail(), password)))
         .andExpect(status().isTooManyRequests())
         .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"))
-        .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+        .andExpect(result ->
+            assertThat(Integer.parseInt(result.getResponse().getHeader(HttpHeaders.RETRY_AFTER)))
+                .isBetween(1, 30));
   }
 
   @Test
@@ -1929,5 +1933,157 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   private static void assertUncacheable(MockHttpServletResponse response) {
     assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
     assertThat(response.getHeader(HttpHeaders.PRAGMA)).isEqualTo("no-cache");
+  }
+
+  @Test
+  @DisplayName("Should recover the only ServerAdmin when setup has ended and the session is gone")
+  void shouldRecoverOnlyServerAdminWhenSetupHasEndedAndSessionIsGone() throws Exception {
+    setupEmail = "sole-" + UUID.randomUUID() + "@example.com";
+    var setup =
+        mockMvc
+            .perform(
+                post("/api/auth/setup")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(setupBody(setupEmail)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.recoveryCode").isNotEmpty())
+            .andReturn()
+            .getResponse();
+    assertThat(setup.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
+    var body = objectMapper.readTree(setup.getContentAsString());
+    var code = body.path("recoveryCode").asString();
+    var refresh = body.path("refreshToken").asString();
+    mockMvc
+        .perform(
+            post("/api/auth/refresh/revoke")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"refreshToken":"%s"}
+                    """
+                        .formatted(refresh)))
+        .andExpect(status().isNoContent());
+
+    var recovered =
+        mockMvc
+            .perform(recover(code))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.recoveryCode").isNotEmpty())
+            .andExpect(jsonPath("$.loginProof").isNotEmpty())
+            .andExpect(jsonPath("$.accessToken").doesNotExist())
+            .andExpect(jsonPath("$.refreshToken").doesNotExist())
+            .andReturn()
+            .getResponse();
+    assertThat(recovered.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
+    mockMvc
+        .perform(recover(code))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("INVALID_CODE"));
+    mockMvc
+        .perform(
+            post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(loginBody(setupEmail, "recovered password")))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(
+            recover(
+                objectMapper
+                    .readTree(recovered.getContentAsString())
+                    .path("recoveryCode")
+                    .asString()))
+        .andExpect(status().isOk());
+  }
+
+  private static MockHttpServletRequestBuilder recover(String code) {
+    return post("/api/auth/recovery-code/redeem")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(
+            """
+            {"code":"%s","newPassword":"recovered password"}
+            """
+                .formatted(code));
+  }
+
+  @Test
+  @DisplayName("Should replace the offline code when an existing Account supplies its password")
+  void shouldReplaceOfflineCodeWhenExistingAccountSuppliesItsPassword() throws Exception {
+    seedSingleProfileIdentity();
+    var bearer = authTestSupport.accountBearer(identity);
+    mockMvc
+        .perform(issueRecoveryCode(authTestSupport.deviceBoundProfileBearer(identity), password))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("DEVICE_BOUND_SESSION"));
+    mockMvc
+        .perform(issueRecoveryCode(bearer, "incorrect"))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+
+    var first = replaceCode(bearer);
+    var replacement = replaceCode(bearer);
+    mockMvc.perform(recover(first)).andExpect(status().isNotFound());
+    mockMvc.perform(recover(replacement)).andExpect(status().isOk());
+    mockMvc
+        .perform(issueRecoveryCode(bearer, "recovered password"))
+        .andExpect(status().isUnauthorized());
+    mockMvc
+        .perform(
+            post("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"refreshToken":"%s"}
+                    """
+                        .formatted(identity.rawRefreshToken())))
+        .andExpect(status().isUnauthorized());
+  }
+
+  private String replaceCode(String bearer) throws Exception {
+    var response =
+        mockMvc
+            .perform(issueRecoveryCode(bearer, password))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.recoveryCode").isNotEmpty())
+            .andExpect(jsonPath("$.loginProof").doesNotExist())
+            .andReturn()
+            .getResponse();
+    assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
+    return objectMapper.readTree(response.getContentAsString()).path("recoveryCode").asString();
+  }
+
+  private static MockHttpServletRequestBuilder issueRecoveryCode(
+      String bearer, String currentPassword) {
+    return post("/api/auth/recovery-code")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(
+            """
+            {"currentPassword":"%s"}
+            """
+                .formatted(currentPassword));
+  }
+
+  @Test
+  @DisplayName("Should give the same retry advice when an email has no Account")
+  void shouldGiveSameRetryAdviceWhenEmailHasNoAccount() throws Exception {
+    var email = "missing-" + UUID.randomUUID() + "@example.com";
+    for (var i = 0; i < 5; i++) {
+      mockMvc
+          .perform(
+              post("/api/auth/login")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(loginBody(email, "wrong")))
+          .andExpect(status().isUnauthorized())
+          .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    }
+
+    mockMvc
+        .perform(
+            post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(loginBody(email.toUpperCase(Locale.ROOT), "wrong")))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"))
+        .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
   }
 }

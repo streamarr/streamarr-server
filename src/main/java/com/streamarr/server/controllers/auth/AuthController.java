@@ -22,8 +22,10 @@ import com.streamarr.server.services.identity.ProfileSelectionService;
 import com.streamarr.server.services.identity.SelectProfileCommand;
 import com.streamarr.server.services.identity.SessionContextService;
 import com.streamarr.server.services.identity.TokenRefreshService;
+import com.streamarr.server.web.AuthCookies;
 import com.streamarr.server.web.ClientIpAddressResolver;
 import com.streamarr.server.web.StreamarrBearerTokenResolver;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,6 +35,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -178,6 +181,7 @@ public class AuthController {
     return tokenResponseWriter.withRefreshToken(
         AuthTokenResponseWriter.RefreshResponse.builder()
             .status(HttpStatus.CREATED)
+            .recoveryCode(result.recoveryCode())
             .accessToken(accessToken)
             .rawRefreshToken(issued.rawToken())
             .cookieMode(request.cookieMode())
@@ -186,13 +190,17 @@ public class AuthController {
 
   @PostMapping(value = "/login", consumes = APPLICATION_JSON_VALUE)
   public ResponseEntity<AuthTokensResponse> login(
-      @Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+      @Valid @RequestBody LoginRequest request,
+      @Parameter(hidden = true)
+          @CookieValue(name = AuthCookies.LOGIN_PROOF_COOKIE, required = false)
+          String proofCookie) {
     var result =
         loginService.login(
             LoginCommand.builder()
                 .email(request.email())
                 .password(request.password())
                 .deviceName(request.deviceName())
+                .loginProof(request.cookieMode() ? proofCookie : request.loginProof())
                 .ipAddress(clientIpAddress.resolve())
                 .build());
 

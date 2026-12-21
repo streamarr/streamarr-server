@@ -30,7 +30,7 @@ public class LoginService {
     // The completion transaction rechecks the stored hash under its row lock. A refusal rolls
     // back the transaction before the gate journals the failed attempt.
     return credentialAttempts.attempt(
-        loginMetadata(command, account),
+        credentialAttempts.reserve(loginMetadata(command, account, email), command.loginProof()),
         () -> {
           if (account == null) {
             timingEqualizer.burn(command.password());
@@ -51,10 +51,14 @@ public class LoginService {
         loginCompletionService::complete);
   }
 
-  private static CredentialAttemptMetadata loginMetadata(
-      LoginCommand command, UserAccount account) {
+  private CredentialAttemptMetadata loginMetadata(
+      LoginCommand command, UserAccount account, String email) {
     return CredentialAttemptMetadata.builder()
         .kind(CredentialKind.ACCOUNT_LOGIN)
+        .credentialId(
+            account == null
+                ? userAccountRepository.unresolvedLoginTarget(email)
+                : account.getPasswordRevision())
         .accountId(account == null ? null : account.getId())
         .ipAddress(command.ipAddress())
         .build();

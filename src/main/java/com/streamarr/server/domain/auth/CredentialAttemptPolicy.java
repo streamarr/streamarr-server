@@ -17,7 +17,8 @@ public sealed interface CredentialAttemptPolicy {
       int maximumFailures,
       @NonNull Duration failureWindow,
       @NonNull Duration throttleDuration,
-      boolean resetFailuresOnSuccess)
+      boolean resetFailuresOnSuccess,
+      boolean progressive)
       implements CredentialAttemptPolicy {
 
     private static final Duration MAXIMUM_DURATION = Duration.ofHours(24);
@@ -36,9 +37,27 @@ public sealed interface CredentialAttemptPolicy {
      * attempt can proceed at {@code now}.
      */
     public Optional<Duration> retryAfter(CredentialAttemptHistory history, Instant now) {
-      return lockoutEnd(history.failures(), now)
+      var end =
+          progressive ? progressiveEnd(history.failures()) : lockoutEnd(history.failures(), now);
+      return end.filter(until -> until.isAfter(now))
           .or(() -> capacityFreesAt(history, now))
           .map(freesAt -> Duration.between(now, freesAt));
+    }
+
+    private Optional<Instant> progressiveEnd(List<Instant> failures) {
+      if (failures.size() < maximumFailures) {
+        return Optional.empty();
+      }
+
+      var last = failures.getLast();
+      var windowStart = last.minus(failureWindow);
+      var count = failures.stream().filter(time -> time.isAfter(windowStart)).count();
+      if (count < maximumFailures) {
+        return Optional.empty();
+      }
+
+      var seconds = 30L << Math.min(5, count - maximumFailures);
+      return Optional.of(last.plusSeconds(Math.min(seconds, throttleDuration.toSeconds())));
     }
 
     private Optional<Instant> lockoutEnd(List<Instant> failures, Instant now) {
@@ -67,7 +86,8 @@ public sealed interface CredentialAttemptPolicy {
       // the moment a blocked client was told to retry.
       var recentFailures =
           history.failures().stream().filter(failure -> failure.isAfter(windowStart)).toList();
-      if (recentFailures.size() + history.pendingExpiries().size() < maximumFailures) {
+      var remaining = maximumFailures - recentFailures.size();
+      if (history.pendingExpiries().size() < (progressive ? Math.max(1, remaining) : remaining)) {
         return Optional.empty();
       }
 

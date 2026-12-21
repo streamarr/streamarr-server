@@ -53,6 +53,8 @@ import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.streaming.SessionProgressRepository;
 import com.streamarr.server.repositories.streaming.WatchHistoryRepository;
+import com.streamarr.server.services.auth.PasswordResetService;
+import com.streamarr.server.services.auth.RedeemPasswordResetCommand;
 import com.streamarr.server.services.pagination.ListIdentity;
 import com.streamarr.server.services.pagination.ServerScope;
 import com.streamarr.server.support.AuthTestSupport;
@@ -116,6 +118,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
   @Autowired private SessionProgressRepository sessionProgressRepository;
   @Autowired private WatchHistoryRepository watchHistoryRepository;
   @Autowired private TransactionTemplate transactionTemplate;
+  @Autowired private PasswordResetService resets;
   @Autowired private DSLContext dsl;
   @Autowired private PositionCursorCodec positionCursors;
   @Autowired private DataSource dataSource;
@@ -733,7 +736,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
       var accountId = resetting.account().getId();
       var code = issuePasswordReset(accountId);
 
-      mockMvc.perform(redeemRequest(code)).andExpect(status().isNoContent());
+      mockMvc.perform(redeemRequest(code)).andExpect(status().isOk());
 
       assertThat(
               dsl.select(PASSWORD_RESET_CODE.LAST_MODIFIED_BY)
@@ -768,7 +771,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
       account.setEnabled(false);
       userAccountRepository.saveAndFlush(account);
 
-      mockMvc.perform(redeemRequest(code)).andExpect(status().isNoContent());
+      mockMvc.perform(redeemRequest(code)).andExpect(status().isOk());
 
       assertThat(authSessionRepository.findByAccountId(locked.account().getId()))
           .hasSameSizeAs(sessionIdsBefore)
@@ -1627,4 +1630,177 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
   @Builder
   private record ConcurrentAcceptance(
       String code, String displayName, CountDownLatch ready, CountDownLatch start) {}
+
+  @Test
+  @DisplayName("Should admit the new password when a verified reset replaces a throttled password")
+  void shouldAdmitNewPasswordWhenVerifiedResetReplacesThrottledPassword() throws Exception {
+    var target = authTestSupport.createIdentity();
+    try {
+      var email = target.account().getEmail();
+      var code = issuePasswordReset(target.account().getId());
+      exhaustPublicLogin(email);
+      mockMvc.perform(redeemRequest(code + "x")).andExpect(status().isNotFound());
+      mockMvc.perform(passwordLogin(email, "wrong")).andExpect(status().isTooManyRequests());
+
+      mockMvc.perform(redeemRequest(code)).andExpect(status().is2xxSuccessful());
+      mockMvc.perform(passwordLogin(email, "a brand new passphrase")).andExpect(status().isOk());
+    } finally {
+      authTestSupport.deleteIdentity(target);
+    }
+  }
+
+  private void exhaustPublicLogin(String email) throws Exception {
+    for (var i = 0; i < 5; i++) {
+      mockMvc.perform(passwordLogin(email, "wrong")).andExpect(status().isUnauthorized());
+    }
+
+    mockMvc.perform(passwordLogin(email, "wrong")).andExpect(status().isTooManyRequests());
+  }
+
+  private static MockHttpServletRequestBuilder passwordLogin(String email, String password) {
+    return post("/api/auth/login")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(
+            """
+            {"email":"%s","password":"%s"}
+            """
+                .formatted(email, password));
+  }
+
+  @Test
+  @DisplayName("Should protect one password check when public login is exhausted after reset")
+  void shouldProtectOnePasswordCheckWhenPublicLoginIsExhaustedAfterReset() throws Exception {
+    var target = authTestSupport.createIdentity();
+    try {
+      var email = target.account().getEmail();
+      var response =
+          mockMvc
+              .perform(redeemRequest(issuePasswordReset(target.account().getId())))
+              .andExpect(status().isOk())
+              .andExpect(jsonPath("$.accessToken").doesNotExist())
+              .andExpect(jsonPath("$.recoveryCode").doesNotExist())
+              .andExpect(jsonPath("$.loginProof").isNotEmpty())
+              .andReturn()
+              .getResponse();
+      var proof =
+          objectMapper.readTree(response.getContentAsString()).path("loginProof").asString();
+
+      exhaustPublicLogin(email);
+      mockMvc.perform(protectedLogin(email, proof + "x")).andExpect(status().isTooManyRequests());
+      mockMvc.perform(protectedLogin(email, proof)).andExpect(status().isOk());
+      exhaustPublicLogin(email);
+      mockMvc.perform(protectedLogin(email, proof)).andExpect(status().isTooManyRequests());
+    } finally {
+      authTestSupport.deleteIdentity(target);
+    }
+  }
+
+  private static MockHttpServletRequestBuilder protectedLogin(String email, String proof) {
+    return post("/api/auth/login")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(
+            """
+            {"email":"%s","password":"a brand new passphrase","loginProof":"%s"}
+            """
+                .formatted(email, proof));
+  }
+
+  @Test
+  @DisplayName("Should require CSRF and spend the browser proof when the password is wrong")
+  void shouldRequireCsrfAndSpendBrowserProofWhenPasswordIsWrong() throws Exception {
+    var target = authTestSupport.createIdentity();
+    try {
+      var email = target.account().getEmail();
+      var code = issuePasswordReset(target.account().getId());
+      var response =
+          mockMvc
+              .perform(
+                  redeemRequest(code)
+                      .content(
+                          """
+                          {"code":"%s","newPassword":"replacement","cookieMode":true}
+                          """
+                              .formatted(code)))
+              .andExpect(status().isOk())
+              .andExpect(jsonPath("$.loginProof").doesNotExist())
+              .andReturn()
+              .getResponse();
+      assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
+      var proof = response.getCookie("streamarr_login_proof");
+      assertThat(proof).isNotNull();
+      assertThat(proof.isHttpOnly()).isTrue();
+      assertThat(proof.getSecure()).isTrue();
+      assertThat(proof.getPath()).isEqualTo("/api/auth/login");
+      assertThat(proof.getMaxAge()).isEqualTo(300);
+      assertThat(proof.getAttribute("SameSite")).isEqualTo("Strict");
+
+      exhaustPublicLogin(email);
+      var csrf = response.getCookie("__Host-XSRF-TOKEN");
+      mockMvc.perform(browserLogin(email, "wrong").cookie(proof)).andExpect(status().isForbidden());
+      mockMvc
+          .perform(
+              browserLogin(email, "wrong")
+                  .cookie(proof, csrf)
+                  .header("X-XSRF-TOKEN", csrf.getValue()))
+          .andExpect(status().isUnauthorized());
+      mockMvc
+          .perform(
+              browserLogin(email, "replacement")
+                  .cookie(proof, csrf)
+                  .header("X-XSRF-TOKEN", csrf.getValue()))
+          .andExpect(status().isTooManyRequests());
+    } finally {
+      authTestSupport.deleteIdentity(target);
+    }
+  }
+
+  private static MockHttpServletRequestBuilder browserLogin(String email, String password) {
+    return post("/api/auth/login")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(
+            """
+            {"email":"%s","password":"%s","cookieMode":true}
+            """
+                .formatted(email, password));
+  }
+
+  @Test
+  @DisplayName(
+      "Should preserve the public wait and refresh session when a password reset rolls back")
+  void shouldPreservePublicWaitAndRefreshSessionWhenPasswordResetRollsBack() throws Exception {
+    var target = authTestSupport.createIdentity();
+    try {
+      var email = target.account().getEmail();
+      var code = issuePasswordReset(target.account().getId());
+      exhaustPublicLogin(email);
+      var command =
+          RedeemPasswordResetCommand.builder()
+              .code(code)
+              .newPassword("a brand new passphrase")
+              .ipAddress("192.0.2.89")
+              .build();
+
+      var discarded =
+          transactionTemplate.execute(status -> {
+            var proof = resets.redeem(command);
+            status.setRollbackOnly();
+            return proof;
+          });
+
+      mockMvc.perform(protectedLogin(email, discarded)).andExpect(status().isTooManyRequests());
+      mockMvc
+          .perform(
+              post("/api/auth/refresh")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      """
+                      {"refreshToken":"%s"}
+                      """
+                          .formatted(target.rawRefreshToken())))
+          .andExpect(status().isOk());
+      mockMvc.perform(redeemRequest(code)).andExpect(status().isOk());
+    } finally {
+      authTestSupport.deleteIdentity(target);
+    }
+  }
 }
