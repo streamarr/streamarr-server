@@ -37,6 +37,17 @@ class EpisodePathMetadataParserTest {
         ".FRENCH.1080p.mkv",
         ".NF.WEBRip.mkv",
         ".DVDRip.XviD-GRP.avi",
+        ".DSNP.WEB-DL.mkv",
+        ".HMAX.WEB-DL.mkv",
+        ".ATVP.WEB-DL.DDP5.1.H.264-GRP.mkv",
+        ".iNTERNAL.1080p.mkv",
+        ".REAL.PROPER.1080p.mkv",
+        ".ITA.ENG.1080p.mkv",
+        ".GERMAN.DL.1080p.mkv",
+        " Dolby Vision 2160p.mkv",
+        ".10bit.HEVC.mkv",
+        ".AAC2.0.mkv",
+        "-NTb.mkv",
         "-GRP.mkv"
       })
   @DisplayName("Should leave the title blank when only release tags follow the episode number")
@@ -50,6 +61,10 @@ class EpisodePathMetadataParserTest {
   @CsvSource({
     "S01E10 - The Crossing WEBDL-1080p.mkv, The Crossing",
     "S01E10 - The Crossing SDTV.mkv, The Crossing",
+    "S01E10 - The Crossing DVD.mkv, The Crossing",
+    "S01E10 - The Crossing Raw-HD.mkv, The Crossing",
+    "S01E10 - Escape from HDTV Land.mkv, Escape from HDTV Land",
+    "S01E10 - HDR.mkv, HDR",
     "S01E10E11.The.Crossing.mkv, The Crossing",
     "S01E10-E11 - The Crossing.mkv, The Crossing",
     "S01E10 - Mr. Robot.mkv, Mr Robot",

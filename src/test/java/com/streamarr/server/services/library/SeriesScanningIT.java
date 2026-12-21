@@ -492,6 +492,46 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should leave other episodes alone when the watcher discovers an unlisted number")
+  void shouldLeaveOtherEpisodesAloneWhenTheWatcherDiscoversAnUnlistedNumber() throws IOException {
+    var library = createSeriesLibrary();
+    var pilot = createSeriesFile("Breaking Bad", "Season 01", "S01E01.mkv");
+    stubFirstSeasonSummary(2);
+    stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
+    libraryManagementService.processDiscoveredFile(library.getId(), pilot);
+    var pilotId = fileOf(pilot).getMediaId();
+
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    var extra = createSeriesFile("Breaking Bad", "Season 01", "S01E10.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), extra);
+
+    assertThat(fileOf(extra).getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+    assertThat(episodeRepository.findById(pilotId).orElseThrow().getTitle()).isEqualTo("Pilot");
+  }
+
+  @Test
+  @DisplayName("Should keep a new file playable when TMDB no longer lists its stored season")
+  void shouldKeepANewFilePlayableWhenTmdbNoLongerListsItsStoredSeason() throws IOException {
+    var library = createSeriesLibrary();
+    var first = createSeriesFile("Breaking Bad", "Season 01", "S01E01.mkv");
+    stubFirstSeasonSummary(1);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    libraryManagementService.processDiscoveredFile(library.getId(), first);
+    wireMock.stubFor(
+        get(urlPathEqualTo("/tv/1396/season/1")).willReturn(aResponse().withStatus(404)));
+
+    var second = createSeriesFile("Breaking Bad", "Season 01", "S01E02 - The Crossing.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), second);
+
+    var found = fileOf(second);
+    assertThat(found.getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+    assertThat(found.getMediaId()).isEqualTo(episodeIdOf(onlySeriesIn(library), 1, 2));
+    assertThat(episodeRepository.findById(found.getMediaId()).orElseThrow().getTitle())
+        .isEqualTo("The Crossing");
+    assertThat(fileOf(first).getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+  }
+
+  @Test
   @DisplayName("Should match every version when refresh finds the episode on TMDB")
   void shouldMatchEveryVersionWhenRefreshFindsTheEpisodeOnTmdb() throws IOException {
     var library = createSeriesLibrary();

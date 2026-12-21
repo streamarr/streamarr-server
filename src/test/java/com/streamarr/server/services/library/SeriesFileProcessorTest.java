@@ -25,7 +25,6 @@ import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.FileDiscoveryRunsFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
-import com.streamarr.server.services.SeasonWithEpisodesRequest;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.events.library.CollectablesChangedEvent;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
@@ -427,8 +426,6 @@ class SeriesFileProcessorTest {
         .thenReturn(
             new MetadataFetchOutcome.Found<>(
                 SeasonDetails.builder().seasonNumber(1).episodes(List.of()).build()));
-    when(seriesService.refreshSeasonWithEpisodes(any(SeasonWithEpisodesRequest.class)))
-        .thenReturn(season);
     var events = new ArrayList<Object>();
     var processor =
         new SeriesFileProcessor(

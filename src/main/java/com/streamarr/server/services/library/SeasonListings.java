@@ -5,6 +5,7 @@ import com.streamarr.server.services.metadata.MetadataFetchOutcome;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +16,8 @@ public final class SeasonListings {
   private record Key(UUID seriesId, int number) {}
 
   private final Map<UUID, Season> legacySeasons;
-  private final Map<Key, MetadataFetchOutcome<Season>> checked = new ConcurrentHashMap<>();
+  private final Map<Key, CompletableFuture<MetadataFetchOutcome<Season>>> checked =
+      new ConcurrentHashMap<>();
 
   Optional<Season> legacySeason(UUID episodeId) {
     return Optional.ofNullable(episodeId).map(legacySeasons::get);
@@ -23,6 +25,25 @@ public final class SeasonListings {
 
   MetadataFetchOutcome<Season> once(
       UUID seriesId, int number, Supplier<MetadataFetchOutcome<Season>> load) {
-    return checked.computeIfAbsent(new Key(seriesId, number), _ -> load.get());
+    var key = new Key(seriesId, number);
+    var pending = new CompletableFuture<MetadataFetchOutcome<Season>>();
+    var existing = checked.putIfAbsent(key, pending);
+    if (existing != null) {
+      return existing.join();
+    }
+
+    try {
+      var result = load.get();
+      pending.complete(result);
+      if (result instanceof MetadataFetchOutcome.Failed<?>) {
+        checked.remove(key, pending);
+      }
+
+      return result;
+    } catch (RuntimeException | Error failure) {
+      pending.completeExceptionally(failure);
+      checked.remove(key, pending);
+      throw failure;
+    }
   }
 }

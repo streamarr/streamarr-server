@@ -6,8 +6,10 @@ import com.streamarr.server.services.parsers.show.regex.EpisodeRegexFixtures;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -27,12 +29,37 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
 
   private static final String ENDING_EPISODE_NUMBER = "endingepnumber";
   private static final Pattern EXTRA_EPISODE = Pattern.compile("(?i)^-?e\\d+");
-  private static final Pattern RELEASE_GROUP = Pattern.compile("^-[A-Z0-9]{2,}$");
-  private static final Pattern RELEASE_TAG =
-      Pattern.compile(
-          "(?i)\\b(?:\\d{3,4}[pi]|4k|web-?dl|webrip|blu-?ray|[hs]dtv|[xh]\\.?26[45]|hevc|xvid|dvdrip|b[rd]rip|hdr)\\b|[\\[{]");
-  private static final Pattern RELEASE_QUALIFIER =
-      Pattern.compile("(?i)\\b(?:amzn|nf|web|repack|proper|french|german|multi)[ .-]*$");
+  private static final Pattern RELEASE_GROUP = Pattern.compile("^-[A-Z0-9]{2}[a-zA-Z0-9]*$");
+  private static final List<Pattern> RELEASE_TAGS =
+      List.of(
+          Pattern.compile("[\\[{]"),
+          Pattern.compile("(?i)\\b(?:\\d{3,4}[pi]|\\d+bit|4k)\\b"),
+          Pattern.compile("(?i)\\b(?:web-?dl|webrip|blu-?ray|dvdrip|b[rd]rip)\\b"),
+          Pattern.compile("(?i)\\b(?:[xh]\\.?26[45]|hevc|xvid|aac\\d*)\\b"),
+          Pattern.compile("(?i)\\b(?:[hs]dtv|dvd|raw-hd)(?=$|-)"));
+  private static final Pattern LAST_WORD =
+      Pattern.compile("(?i)\\b(dolby vision|[a-z0-9]+)[ .-]*$");
+  private static final Set<String> RELEASE_QUALIFIERS =
+      Set.of(
+          "amzn",
+          "nf",
+          "dsnp",
+          "hmax",
+          "atvp",
+          "web",
+          "repack",
+          "proper",
+          "internal",
+          "real",
+          "french",
+          "german",
+          "ita",
+          "eng",
+          "multi",
+          "dl",
+          "dolby vision",
+          "hdr",
+          "hdtv");
 
   private final EpisodeRegexFixtures episodeRegexFixtures;
 
@@ -159,12 +186,29 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
       return "";
     }
 
-    var tag = RELEASE_TAG.matcher(suffix);
-    if (tag.find()) {
-      suffix = RELEASE_QUALIFIER.matcher(suffix.substring(0, tag.start())).replaceFirst("");
+    int end = suffix.length();
+    for (var pattern : RELEASE_TAGS) {
+      var tag = pattern.matcher(suffix);
+      if (tag.find()) {
+        end = Math.min(end, tag.start());
+      }
     }
 
-    return StringUtils.normalizeSpace(StringUtils.strip(suffix.replace('.', ' '), " -"));
+    var title = suffix.substring(0, end).replace('.', ' ');
+    if (end < suffix.length()) {
+      title = stripReleaseQualifiers(title);
+    }
+
+    return StringUtils.normalizeSpace(StringUtils.strip(title, " -"));
+  }
+
+  private static String stripReleaseQualifiers(String title) {
+    var word = LAST_WORD.matcher(title);
+    while (word.find() && RELEASE_QUALIFIERS.contains(word.group(1).toLowerCase(Locale.ROOT))) {
+      word.region(0, word.start());
+    }
+
+    return title.substring(0, word.regionEnd());
   }
 
   private OptionalInt getAndValidateEndingEpisodeNumber(

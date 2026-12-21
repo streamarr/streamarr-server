@@ -273,6 +273,34 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should load unrelated seasons concurrently when one scan discovers both")
+  void shouldLoadUnrelatedSeasonsConcurrentlyWhenOneScanDiscoversBoth() throws Exception {
+    var library = createLibrary(MediaType.SERIES);
+    stubSeriesSearch();
+    wireMock.stubFor(seriesMetadata());
+    // Season numbers 16 apart can share a map bucket even though the listings are independent.
+    wireMock.stubFor(held(seasonDetails(1)));
+    wireMock.stubFor(held(seasonDetails(17)));
+    createFile("Breaking Bad/Season 01/Breaking.Bad.S01E01.mkv");
+    createFile("Breaking Bad/Season 17/Breaking.Bad.S17E01.mkv");
+    startProbeScheduler();
+
+    try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
+      try {
+        heldResponses.awaitHeldResponses(2, BOUND);
+      } finally {
+        heldResponses.release();
+      }
+
+      scan.await(BOUND);
+    }
+
+    var series = onlySeriesIn(library);
+    assertThat(matchedItemIds(library))
+        .containsExactlyInAnyOrder(episodeIdOf(series, 1, 1), episodeIdOf(series, 17, 1));
+  }
+
+  @Test
   @DisplayName("Should match a new version when a refresh lists the episode during discovery")
   void shouldMatchANewVersionWhenARefreshListsTheEpisodeDuringDiscovery() throws Exception {
     var library = createLibrary(MediaType.SERIES);
