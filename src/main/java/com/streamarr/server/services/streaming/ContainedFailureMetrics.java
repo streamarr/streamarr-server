@@ -38,7 +38,7 @@ public class ContainedFailureMetrics {
   }
 
   /** The database did not store a stream end time that a completed job attempt reported. */
-  void countLearnedStreamEndStoreFailure() {
+  public void countLearnedStreamEndStoreFailure() {
     learnedStreamEndStoreFailures.increment();
   }
 

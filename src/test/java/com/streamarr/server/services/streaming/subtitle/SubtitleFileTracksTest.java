@@ -43,7 +43,6 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
-import com.streamarr.server.services.streaming.HlsStreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
@@ -54,6 +53,7 @@ import com.streamarr.server.services.streaming.playbacksession.ReplacementSubtit
 import com.streamarr.server.services.streaming.playbacksession.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.playbacksession.SwitchPlaybackSubtitleTrackCommand;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
+import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttempt;

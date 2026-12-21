@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.streamsession.SessionMedia;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -31,7 +32,11 @@ class StreamingSessionArchitectureTest {
       noClasses()
           .that()
           .resideInAnyPackage(
-              ROOT, ROOT + ".directplay..", ROOT + ".activestream..", ROOT + ".playbacksession..")
+              ROOT,
+              ROOT + ".directplay..",
+              ROOT + ".activestream..",
+              ROOT + ".playbacksession..",
+              ROOT + ".streamsession..")
           .should()
           .dependOnClassesThat()
           .resideInAnyPackage(ROOT + ".subtitle..", ROOT + ".delivery..");

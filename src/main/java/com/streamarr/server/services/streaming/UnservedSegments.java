@@ -27,7 +27,7 @@ public class UnservedSegments {
   private volatile boolean serverShuttingDown;
 
   /** Call before the stream session's first job attempt starts, so before it stores a segment. */
-  void streamSessionStarts(UUID sessionId) {
+  public void streamSessionStarts(UUID sessionId) {
     followedBySession.put(sessionId, SessionSegments.none());
   }
 
@@ -54,7 +54,7 @@ public class UnservedSegments {
     serverShuttingDown = true;
   }
 
-  void countAfterSessionEnded(UUID sessionId) {
+  public void countAfterSessionEnded(UUID sessionId) {
     var unserved = stopFollowing(sessionId);
     if (serverShuttingDown) {
       metrics.countAtServerShutdown(unserved);
@@ -64,11 +64,11 @@ public class UnservedSegments {
     metrics.countAfterSessionEnded(unserved);
   }
 
-  void countAfterDiskPressureEviction(UUID sessionId) {
+  public void countAfterDiskPressureEviction(UUID sessionId) {
     metrics.countAfterDiskPressureEviction(stopFollowing(sessionId));
   }
 
-  void countAfterSessionStartFailed(UUID sessionId) {
+  public void countAfterSessionStartFailed(UUID sessionId) {
     metrics.countAfterSessionStartFailed(stopFollowing(sessionId));
   }
 

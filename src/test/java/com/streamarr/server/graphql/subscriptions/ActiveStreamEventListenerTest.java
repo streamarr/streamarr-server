@@ -29,7 +29,6 @@ import com.streamarr.server.graphql.dto.ActiveStreamDto;
 import com.streamarr.server.graphql.dto.MediaTimeRangeDto;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubscriptionProperties;
-import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.activestream.ActiveStreamService;
 import com.streamarr.server.services.streaming.activestream.ActiveStreamSnapshots;
 import com.streamarr.server.services.streaming.activestream.ActiveStreamState;
@@ -39,6 +38,7 @@ import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedE
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
