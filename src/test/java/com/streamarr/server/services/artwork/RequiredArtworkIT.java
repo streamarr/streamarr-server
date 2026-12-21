@@ -50,10 +50,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -268,8 +267,8 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
                     .withHeader("Content-Type", "image/jpeg")
                     .withBody(createTestImage(600, 900))));
     var backlog = List.of(savePerson(), savePerson());
-    var completions = new CopyOnWriteArrayList<String>();
-    var requestedTargets = new AtomicInteger();
+    var completions = new ConcurrentHashMap<String, CompletableFuture<ExecutionComplete>>();
+    var requestedInstanceIds = new ArrayList<String>();
     var releases = new ArrayList<CountDownLatch>();
     var holders = new ArrayList<BoundedTask<Void>>();
     artworkPrioritySchedulers.stop();
@@ -294,13 +293,15 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
           requestBacklogArtwork(backlog.get(index), index);
         }
       });
-      requestedTargets.addAndGet(backlog.size());
+      backlog.forEach(target -> requestedInstanceIds.add(ArtworkStepsTask.instanceId(target)));
       await().atMost(Duration.ofSeconds(BOUND_SECONDS)).until(() -> backgroundWaiters() == 3);
       var artworkRun =
           artworkRequestService.openLibraryOperationRun(
               "scan", ImageRefreshMode.PRESERVE, UUID.randomUUID());
-      movieService.createMovieWithAssociations(movieMetadata(), mediaFile(), artworkRun);
-      requestedTargets.incrementAndGet();
+      var movie =
+          movieService.createMovieWithAssociations(movieMetadata(), mediaFile(), artworkRun);
+      requestedInstanceIds.add(
+          ArtworkStepsTask.instanceId(new ArtworkTarget(movie.getId(), ImageEntityType.MOVIE)));
       await().atMost(Duration.ofSeconds(BOUND_SECONDS)).until(() -> primaryWaiters() == 1);
 
       releases.getFirst().countDown();
@@ -315,12 +316,12 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
           holder.await(Duration.ofSeconds(BOUND_SECONDS));
         }
 
-        // Stopping a scheduler waits only briefly for running steps, so every requested step ends
-        // first rather than running on into the shared schedulers and the next test's rows. Only
-        // requested targets are awaited, so a failure before any request stays the reported one.
-        await()
-            .atMost(Duration.ofSeconds(BOUND_SECONDS))
-            .until(() -> completions.size() >= requestedTargets.get());
+        // Stopping a scheduler waits only briefly for running steps, so each requested step ends
+        // first rather than running on into the shared schedulers and the next test's rows. A
+        // failure before any request leaves nothing to await, so the test reports that failure.
+        for (var instanceId : requestedInstanceIds) {
+          completionOf(completions, instanceId).get(BOUND_SECONDS, TimeUnit.SECONDS);
+        }
       } finally {
         primaryScheduler.stop();
         backgroundScheduler.stop();
@@ -388,13 +389,19 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
     };
   }
 
-  private static AbstractSchedulerListener completedInto(List<String> completedInstanceIds) {
+  private static AbstractSchedulerListener completedInto(
+      Map<String, CompletableFuture<ExecutionComplete>> completions) {
     return new AbstractSchedulerListener() {
       @Override
       public void onExecutionComplete(ExecutionComplete complete) {
-        completedInstanceIds.add(complete.getExecution().taskInstance.getId());
+        completionOf(completions, complete.getExecution().taskInstance.getId()).complete(complete);
       }
     };
+  }
+
+  private static CompletableFuture<ExecutionComplete> completionOf(
+      Map<String, CompletableFuture<ExecutionComplete>> completions, String instanceId) {
+    return completions.computeIfAbsent(instanceId, _ -> new CompletableFuture<>());
   }
 
   private ArtworkRunSummary closeAndAwait(ArtworkRun artworkRun) throws Exception {
