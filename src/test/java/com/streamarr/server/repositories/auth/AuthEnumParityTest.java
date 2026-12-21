@@ -90,7 +90,7 @@ class AuthEnumParityTest {
   @DisplayName("Should keep credential attempt result literals in sync when parity is checked")
   void shouldKeepCredentialAttemptResultLiteralsInSyncWhenParityIsChecked() {
     assertThat(names(CredentialAttemptResult.values()))
-        .containsExactlyInAnyOrder("FAILED", "SUCCEEDED");
+        .containsExactlyInAnyOrder("FAILED", "SUCCEEDED", "CANCELLED");
     assertParity(
         names(CredentialAttemptResult.values()),
         literals(com.streamarr.server.jooq.generated.enums.CredentialAttemptResult.values()));

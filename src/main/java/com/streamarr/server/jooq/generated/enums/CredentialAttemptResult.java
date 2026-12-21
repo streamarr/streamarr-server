@@ -19,7 +19,9 @@ public enum CredentialAttemptResult implements EnumType {
 
     FAILED("FAILED"),
 
-    SUCCEEDED("SUCCEEDED");
+    SUCCEEDED("SUCCEEDED"),
+
+    CANCELLED("CANCELLED");
 
     private final String literal;
 

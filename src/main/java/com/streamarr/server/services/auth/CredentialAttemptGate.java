@@ -6,6 +6,7 @@ import com.streamarr.server.domain.auth.CredentialAttemptReservation;
 import com.streamarr.server.domain.auth.CredentialAttemptResult;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.exceptions.CredentialAttemptUnavailableException;
+import com.streamarr.server.exceptions.CredentialMutationBusyException;
 import com.streamarr.server.exceptions.CredentialVerificationException;
 import com.streamarr.server.exceptions.TooManyAttemptsException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
@@ -54,7 +55,7 @@ public class CredentialAttemptGate {
 
   /**
    * Reserves an attempt, verifies after the reservation commits, and journals SUCCEEDED, or FAILED
-   * on a {@link CredentialVerificationException}. Any other failure leaves it pending until
+   * on a {@link CredentialVerificationException}. Unexpected failures leave it pending until
    * abandoned (ADR 0028).
    */
   public <T> T attempt(CredentialAttemptMetadata metadata, Supplier<T> verification) {
@@ -87,6 +88,10 @@ public class CredentialAttemptGate {
   private <T> T verify(CredentialAttemptReservation reservation, Supplier<T> verification) {
     try {
       return verification.get();
+    } catch (CredentialMutationBusyException busy) {
+      // completeWith rolled back. Release capacity without erasing failures or charging a guess.
+      complete(reservation, CredentialAttemptResult.CANCELLED);
+      throw busy;
     } catch (CredentialVerificationException refused) {
       completeRefused(reservation, refused);
       throw refused;

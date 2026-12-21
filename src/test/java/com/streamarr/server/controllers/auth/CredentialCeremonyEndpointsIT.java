@@ -10,6 +10,7 @@ import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -61,6 +62,7 @@ import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.CredentialAttemptSource;
 import com.streamarr.server.support.HibernateWorkCounter;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
+import com.streamarr.server.web.AuthCookies;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -1728,10 +1730,12 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
                               .formatted(code)))
               .andExpect(status().isOk())
               .andExpect(jsonPath("$.loginProof").doesNotExist())
+              .andExpect(cookie().doesNotExist(AuthCookies.ACCESS_COOKIE))
+              .andExpect(cookie().doesNotExist(AuthCookies.REFRESH_COOKIE))
               .andReturn()
               .getResponse();
       assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
-      var proof = response.getCookie("streamarr_login_proof");
+      var proof = response.getCookie(AuthCookies.LOGIN_PROOF_COOKIE);
       assertThat(proof).isNotNull();
       assertThat(proof.isHttpOnly()).isTrue();
       assertThat(proof.getSecure()).isTrue();

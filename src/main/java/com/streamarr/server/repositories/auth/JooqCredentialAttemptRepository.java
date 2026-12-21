@@ -1,5 +1,6 @@
 package com.streamarr.server.repositories.auth;
 
+import static com.streamarr.server.jooq.generated.enums.CredentialAttemptResult.CANCELLED;
 import static com.streamarr.server.jooq.generated.enums.CredentialAttemptResult.FAILED;
 import static com.streamarr.server.jooq.generated.enums.CredentialAttemptResult.SUCCEEDED;
 import static com.streamarr.server.jooq.generated.tables.CredentialAttempt.CREDENTIAL_ATTEMPT;
@@ -280,6 +281,7 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
   private static com.streamarr.server.jooq.generated.enums.CredentialAttemptResult generatedResult(
       CredentialAttemptResult result) {
     return switch (result) {
+      case CANCELLED -> CANCELLED;
       case FAILED -> FAILED;
       case SUCCEEDED -> SUCCEEDED;
     };

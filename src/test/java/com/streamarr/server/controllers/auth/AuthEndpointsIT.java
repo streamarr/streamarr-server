@@ -5,6 +5,7 @@ import static com.streamarr.server.jooq.generated.tables.CredentialAttempt.CREDE
 import static com.streamarr.server.jooq.generated.tables.ServerBootstrap.SERVER_BOOTSTRAP;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 import static com.streamarr.server.support.AuthTestSupport.remoteAddr;
+import static com.streamarr.server.support.PostgresLockTestSupport.lockRow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -37,6 +38,7 @@ import com.streamarr.server.services.auth.TokenContext;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupportConfig;
 import com.streamarr.server.support.CredentialAttemptSource;
+import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
 import com.streamarr.server.web.AuthCookies;
 import jakarta.servlet.http.Cookie;
 import java.time.Clock;
@@ -49,6 +51,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
@@ -2002,6 +2005,33 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
                     .path("recoveryCode")
                     .asString()))
         .andExpect(status().isOk());
+  }
+
+  @Test
+  @DisplayName("Should report a busy resource when offline recovery cannot lock the Account")
+  void shouldReportBusyResourceWhenOfflineRecoveryCannotLockAccount(
+      @Autowired DataSource dataSource) throws Exception {
+    seedSingleProfileIdentity();
+    var code = replaceCode(authTestSupport.accountBearer(identity));
+    var target =
+        RowLockTarget.builder()
+            .dataSource(dataSource)
+            .table("user_account")
+            .rowId(account.getId())
+            .build();
+
+    try (var _ = lockRow(target)) {
+      mockMvc
+          .perform(recover(code, true))
+          .andExpect(status().isServiceUnavailable())
+          .andExpect(jsonPath("$.code").value("RESOURCE_BUSY"))
+          .andExpect(jsonPath("$.recoveryCode").doesNotExist())
+          .andExpect(cookie().doesNotExist(AuthCookies.LOGIN_PROOF_COOKIE))
+          .andExpect(cookie().doesNotExist(AuthCookies.ACCESS_COOKIE))
+          .andExpect(cookie().doesNotExist(AuthCookies.REFRESH_COOKIE));
+    }
+
+    mockMvc.perform(recover(code, true)).andExpect(status().isOk());
   }
 
   private MockHttpServletRequestBuilder recover(String code) {

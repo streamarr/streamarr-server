@@ -91,6 +91,11 @@ issued access tokens can last to their normal expiry. A disabled Account stays
 disabled. An invalid code returns 404 `INVALID_CODE`, and a throttled check returns
 429 `TOO_MANY_ATTEMPTS` with `Retry-After`.
 
+If offline recovery returns 503 `RESOURCE_BUSY`, the Account was locked by another
+change. Retry with the same code after that change finishes. This cancellation
+does not use the code, add a failure or clear earlier failures. A journal outage
+or uncertain commit can leave a reservation pending for up to five minutes.
+
 - Browsers send `cookieMode: true` at redemption and login. Echo the CSRF cookie
   in `X-XSRF-TOKEN` on unsafe requests, including sign-in and recovery. The five-minute
   login proof travels in a Secure, HttpOnly, SameSite=Strict cookie scoped to

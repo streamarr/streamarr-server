@@ -6,6 +6,7 @@ ALTER TABLE user_account
     ADD COLUMN login_proof_expires_at TIMESTAMP WITH TIME ZONE;
 
 ALTER TYPE credential_kind ADD VALUE 'RECOVERY_CODE';
+ALTER TYPE credential_attempt_result ADD VALUE 'CANCELLED';
 
 ALTER TABLE user_account
     ADD COLUMN recovery_id UUID,

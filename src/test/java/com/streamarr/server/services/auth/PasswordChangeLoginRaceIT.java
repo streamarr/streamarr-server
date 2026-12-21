@@ -1,5 +1,6 @@
 package com.streamarr.server.services.auth;
 
+import static com.streamarr.server.support.PostgresLockTestSupport.lockRow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -8,6 +9,7 @@ import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.SessionRevocationReason;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
+import com.streamarr.server.exceptions.CredentialAttemptUnavailableException;
 import com.streamarr.server.exceptions.InvalidCredentialsException;
 import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.exceptions.TooManyLoginAttemptsException;
@@ -17,6 +19,7 @@ import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupportConfig;
 import com.streamarr.server.support.CredentialAttemptSource;
+import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
 import com.streamarr.server.support.TestFixtureWork;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -355,6 +358,84 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
               .ipAddress(recoverySource.address())
               .build();
       assertThat(passwordReset.recover(next).loginProof()).isNotEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName("Should roll back offline recovery when journal completion times out")
+  void shouldRollBackOfflineRecoveryWhenJournalCompletionTimesOut() throws Exception {
+    var caller = authTestSupport.createIdentity();
+    account = caller.account();
+    var command = redemption(issueCode(authTestSupport.identityOf(caller)));
+
+    blockRecoveryCompletion(command);
+
+    var unchanged = userAccountRepository.findById(account.getId()).orElseThrow();
+    assertThat(passwordEncoder.matches(authTestSupport.password(), unchanged.getPasswordHash()))
+        .isTrue();
+    assertThat(unchanged.getPasswordRevision()).isEqualTo(account.getPasswordRevision());
+    assertThat(
+            jdbcTemplate.queryForObject(
+                """
+                SELECT num_nonnulls(login_proof_digest, login_proof_revision, login_proof_expires_at)
+                FROM user_account WHERE id = ?
+                """,
+                Integer.class,
+                account.getId()))
+        .isZero();
+    assertThat(
+            authSessionRepository.findById(caller.session().getId()).orElseThrow().getRevokedAt())
+        .isNull();
+    assertThat(
+            jdbcTemplate.queryForList(
+                "SELECT operation FROM security_audit_event WHERE actor_account_id = ?",
+                String.class,
+                account.getId()))
+        .containsExactly("issueRecoveryCode");
+    assertThat(
+            jdbcTemplate.queryForList(
+                """
+                SELECT result::text FROM credential_attempt
+                WHERE credential_kind = 'RECOVERY_CODE' AND ip_address = ?::inet
+                """,
+                String.class,
+                recoverySource.address()))
+        .singleElement()
+        .isNull();
+    assertThat(passwordReset.recover(command).loginProof()).isNotBlank();
+  }
+
+  private void blockRecoveryCompletion(RedeemPasswordResetCommand command) throws Exception {
+    passwordEncoder.pauseNextEncodes(1);
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
+      var recovery = executor.submit(() -> passwordReset.recover(command));
+      try {
+        passwordEncoder.awaitPasswordHashes();
+        var reservation =
+            jdbcTemplate.queryForObject(
+                """
+                SELECT id FROM credential_attempt
+                WHERE credential_kind = 'RECOVERY_CODE' AND ip_address = ?::inet AND result IS NULL
+                """,
+                UUID.class,
+                recoverySource.address());
+        var target =
+            RowLockTarget.builder()
+                .dataSource(dataSource)
+                .table("credential_attempt")
+                .rowId(reservation)
+                .build();
+        try (var _ = lockRow(target)) {
+          passwordEncoder.releasePasswordChanges();
+          assertThatThrownBy(() -> recovery.get(15, TimeUnit.SECONDS))
+              .isInstanceOf(ExecutionException.class)
+              .hasCauseInstanceOf(CredentialAttemptUnavailableException.class)
+              .rootCause()
+              .hasMessageContainingAll("lock timeout", "credential_attempt");
+        }
+      } finally {
+        passwordEncoder.releasePasswordChanges();
+      }
     }
   }
 

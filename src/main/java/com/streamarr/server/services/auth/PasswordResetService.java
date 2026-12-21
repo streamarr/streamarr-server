@@ -5,6 +5,7 @@ import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.domain.auth.PasswordResetCode;
 import com.streamarr.server.domain.auth.SecurityAuditEntry;
 import com.streamarr.server.domain.auth.SessionRevocationReason;
+import com.streamarr.server.exceptions.CredentialMutationBusyException;
 import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.properties.CredentialCodeProperties;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
@@ -16,6 +17,7 @@ import java.time.Duration;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -82,7 +84,12 @@ public class PasswordResetService {
           return passwordEncoder.encode(command.newPassword());
         },
         hash -> {
-          lockAccount(code.accountId());
+          try {
+            lockAccount(code.accountId());
+          } catch (CannotAcquireLockException busy) {
+            throw new CredentialMutationBusyException(busy);
+          }
+
           // A concurrent redemption or reissue may have replaced the code during Argon2.
           userAccountRepository
               .findRecoveryCode(presented.publicId())
