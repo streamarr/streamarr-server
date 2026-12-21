@@ -77,25 +77,29 @@ Other ports inherit their existing authentication and authorization policies.
 
 # Nightly Kubernetes suite
 
-The workflow tests a TLS browser deployment by default. The repository variables
-`STREAMARR_WEB_IMAGE` and `STREAMARR_WEB_REVISION` select `webImage` and `webRevision` from
-one published Streamarr-web `images.json`. Set both together. Until publication, leaving both
-unset builds the reviewed commit pinned in the workflow for this test only. A partial pair fails.
-The script checks the image revision label. A local image is imported into the temporary kind
-node under its own content digest. Nothing is pushed.
+The workflow reads [web-image.json](../../../web-image.json) from the same commit as the chart.
+A stable release record is the complete Streamarr-web `images.json` with `webImage`, `webRevision`,
+`serverRevision` and `serverManifest`. The workflow pulls that digest, checks its revision label
+and runs the browser tests from that exact web commit.
 
-Use a clean checkout at that exact revision, Node 24, OpenSSL, Chromium and NSS tools.
-In the web checkout run `npm ci --ignore-scripts`, `npm run build` and
-`node_modules/.bin/playwright install --with-deps chromium`.
-In the server checkout export the three variables below before running the suite.
-For a local test use `STREAMARR_TEST_WEB_IMAGE` with the preloaded, revision-labelled tag
-in place of `STREAMARR_WEB_IMAGE`.
+Only the nightly selector accepts a record containing just `testWebRevision`. The workflow builds
+that exact source as a local test image and imports it into the temporary node by digest.
+A missing, malformed or mixed record fails. Replace the entire file with the published record
+when moving to the first stable release. No repository variables or image publication are needed.
+
+For a local browser run, print the two image settings in the server checkout and export them
+in the shell running the suite.
 
 ```sh
+python3 deploy/kubernetes/web-release.py --nightly
 export STREAMARR_WEB_DIR=/absolute/path/to/streamarr-web
-export STREAMARR_WEB_REVISION="$(jq -er .webRevision images.json)"
-export STREAMARR_WEB_IMAGE="$(jq -er .webImage images.json)"
 ```
+
+Use a clean web checkout at `STREAMARR_WEB_REVISION`, Node 24, OpenSSL, Chromium and NSS tools.
+In the web checkout run `npm ci --ignore-scripts`, `npm run build` and
+`node_modules/.bin/playwright install --with-deps chromium`. For a fixture, load the local
+image under `STREAMARR_TEST_WEB_IMAGE` with the matching revision label. For a release,
+`STREAMARR_WEB_IMAGE` names the published digest.
 
 The host must resolve `streamarr.localhost` to loopback. Choose an unused
 `STREAMARR_GATEWAY_PORT` (default 18080). The suite generates a private test CA and an Istio

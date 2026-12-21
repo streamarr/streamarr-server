@@ -45,9 +45,10 @@ web:
   revision: ""
 
 gateway:
+  # With the web client, use only the publicUrl hostname. Reserve the wildcard for isolated HTTP tests.
   hosts:
     - "*"
-  # A Secret in the ingress gateway's namespace. When set, the gateway serves HTTPS on port 443.
+  # Required for the web client. Keep the ingress gateway's TLS Secret for API-only HTTPS upgrades too.
   credentialName: ""
 
 nats:

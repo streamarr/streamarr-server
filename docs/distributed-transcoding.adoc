@@ -418,7 +418,7 @@ It replaces each dot in a metric name with an underscore and adds the unit and t
 link:../deploy/kubernetes/streamarr[The Helm chart] runs Streamarr-web, several server instances, two transcode workers, one library watcher and NATS behind the Istio ingress gateway.
 The chart needs Helm 4.
 It creates the namespace you install it into, with sidecar injection enabled, and one ServiceAccount each for the web container, the server, the worker and the library watcher.
-It requires:
+For a browser installation, prepare the following.
 
 * an installed Istio sidecar control plane with the `cluster.local` trust domain and an ingress gateway labeled `istio: ingressgateway`
 * a public DNS name and a trusted TLS certificate for it
@@ -428,6 +428,25 @@ It requires:
 * a storage class that provisions `ReadWriteMany` volumes that the server's group (`1000`) can write
 * a `streamarr-postgresql` Secret with `username` and `password` entries
 * a `streamarr-token-signing-key` Secret with a `token-signing-key` entry
+
+If the namespace already has an Istio allow policy, allow the ingress gateway to reach both `streamarr-web` and `streamarr-server` on TCP port 8080.
+Otherwise the gateway can return 403 for pages while the API still works.
+
+Until the first stable web image is available, an existing API-only installation can upgrade without enabling the web client.
+Keep its HTTPS hostname, TLS Secret in the ingress gateway's namespace and existing site values, including storage and database settings.
+Replace the example host and Secret name with the existing ones.
+
+[source,bash]
+----
+helm dependency update deploy/kubernetes/streamarr
+helm upgrade streamarr deploy/kubernetes/streamarr -n streamarr -f site.yaml \
+  --set web.enabled=false --set 'gateway.hosts={api.example.org}' --set gateway.credentialName=existing-tls
+----
+
+With `web.enabled=false`, the gateway keeps routing directly to the server.
+`gateway.hosts` and `gateway.credentialName` still apply. The chart ignores `publicUrl`, `web.image` and `web.revision` and leaves `STREAMARR_BASE_URL` unset.
+Reserve the wildcard host and empty credential name for the isolated HTTP-only test fixture.
+When the release is available, follow the release checks and the browser upgrade below.
 
 The server mounts `token-signing-key` as its token signing key file and refuses to start without it.
 Every server instance mounts the same Secret, so tokens stay valid on every instance and across restarts.
@@ -449,22 +468,38 @@ Create `streamarr-media` there, or check that it exists:
 kubectl -n streamarr get pvc streamarr-media
 ----
 
-Select the web release by setting `VERSION` to its tag.
-Until the first stable web image is published, the default installation has no release to pull.
-The chart requires both fields from the same record. It cannot check a registry label at render time.
-Check the tested `serverRevision` for compatibility and verify the image's source revision before installing.
-Retain this record for rollback.
+Use the checked-in link:../web-image.json[`web-image.json`] from the server release.
+It must contain the complete `images.json` from a stable Streamarr-web release.
+To select another release, replace that record as a whole in your deployment checkout. Retain the previous record for rollback.
+Set `SERVER_IMAGE` to the full digest reference of the server image you plan to deploy.
+Run these checks from the server checkout with Bash, Python 3, jq and Docker with a running daemon.
+They generate the Helm values and check the image labels, which Helm cannot read.
 
 [source,bash]
 ----
-set -e
-gh release download "$VERSION" -R streamarr/streamarr-web -p images.json -D "$VERSION"
-STREAMARR_WEB_IMAGE=$(jq -er .webImage "$VERSION/images.json")
-STREAMARR_WEB_REVISION=$(jq -er .webRevision "$VERSION/images.json")
-jq -er .serverRevision "$VERSION/images.json"
-docker pull "$STREAMARR_WEB_IMAGE"
-test "$(docker image inspect "$STREAMARR_WEB_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$STREAMARR_WEB_REVISION"
+WEB_VALUES=$(mktemp) &&
+python3 deploy/kubernetes/web-release.py > "$WEB_VALUES" &&
+STREAMARR_WEB_IMAGE=$(jq -er .web.image "$WEB_VALUES") &&
+STREAMARR_WEB_REVISION=$(jq -er .web.revision "$WEB_VALUES") &&
+(
+  set -eu
+  docker pull --platform linux/amd64 "$STREAMARR_WEB_IMAGE"
+  label='{{index .Config.Labels "org.opencontainers.image.revision"}}'
+  web_revision=$(docker image inspect "$STREAMARR_WEB_IMAGE" --format "$label")
+  test "$web_revision" = "$STREAMARR_WEB_REVISION"
+  docker pull "$SERVER_IMAGE"
+  server_revision=$(docker image inspect "$SERVER_IMAGE" --format "$label")
+  tested_revision=$(jq -er .serverRevision web-image.json)
+  printf 'Server revision %s, tested revision %s\n' "$server_revision" "$tested_revision"
+  test "$server_revision" = "$tested_revision"
+)
 ----
+
+Stop if the release record, either image pull or the web revision check fails.
+A matching server revision identifies the API source tested by the web release.
+If the server revision differs, check the pair before rollout with the link:../deploy/kubernetes/test/README.md#nightly-kubernetes-suite[nightly Kubernetes suite] on a disposable cluster.
+Use a local tag of that exact server image for `STREAMARR_SERVER_IMAGE`, the release's `STREAMARR_WEB_IMAGE` and `STREAMARR_WEB_REVISION`, and a built web checkout at that revision for `STREAMARR_WEB_DIR`.
+Run the full HTTPS suite, including first-run setup, subscriptions, device pairing and playback. Discard its database afterwards.
 
 Use a single public HTTPS origin with a lower-case DNS hostname and no path or trailing slash.
 The gateway listens on port 443. If the public port is 8443, forward it to 443 and set `publicUrl=https://streamarr.example.com:8443`.
@@ -490,8 +525,8 @@ kubectl -n streamarr create secret generic streamarr-token-signing-key \
 helm dependency update deploy/kubernetes/streamarr
 helm install streamarr deploy/kubernetes/streamarr --namespace streamarr --take-ownership \
   --set postgresql.url=jdbc:postgresql://postgresql.example:5432/streamarr \
-  --set-string publicUrl=https://streamarr.example.com \
-  --set-string web.image="$STREAMARR_WEB_IMAGE" --set-string web.revision="$STREAMARR_WEB_REVISION" \
+  --set-string server.image="$SERVER_IMAGE" --set-string publicUrl=https://streamarr.example.com \
+  -f "$WEB_VALUES" \
   --set 'gateway.hosts={streamarr.example.com}' --set gateway.credentialName=streamarr-tls \
   --set sharedStorage.storageClassName=nfs-client \
   --set nats.config.jetstream.fileStore.pvc.storageClassName=standard
@@ -508,9 +543,9 @@ Review `helm history streamarr -n streamarr` before upgrading.
 [source,bash]
 ----
 helm upgrade streamarr deploy/kubernetes/streamarr -n streamarr -f site.yaml \
-  --set web.enabled=true --set-string publicUrl=https://streamarr.example.com \
+  --set-string server.image="$SERVER_IMAGE" --set web.enabled=true --set-string publicUrl=https://streamarr.example.com \
   --set 'gateway.hosts={streamarr.example.com}' --set gateway.credentialName=streamarr-tls \
-  --set-string web.image="$STREAMARR_WEB_IMAGE" --set-string web.revision="$STREAMARR_WEB_REVISION"
+  -f "$WEB_VALUES"
 kubectl -n streamarr rollout status deployment/streamarr-web
 kubectl -n streamarr rollout status deployment/streamarr-server --timeout=10m
 ----
@@ -562,7 +597,7 @@ These values configure the chart:
 |The storage class and size of the `ReadWriteMany` volume for artwork, subtitle documents and fonts. The cluster's default storage class applies when the class is empty. Default size: `10Gi`.
 
 |`web.enabled`
-|Serve Streamarr-web by default. Set to `false` for HTTP-only, non-browser tests without a gateway Secret or web image.
+|Serve Streamarr-web by default. Set to `false` for an API-only upgrade or an isolated non-browser test.
 
 |`web.image`, `web.revision`
 |The full registry reference with its SHA-256 digest and the full source commit from one release. Both are required with the web client.
@@ -571,10 +606,10 @@ These values configure the chart:
 |The public HTTPS origin required with the web client.
 
 |`gateway.hosts`
-|With the web client, set exactly one entry matching the public hostname, without the port. The wildcard default is for API-only installations.
+|With the web client, set exactly one entry matching the public hostname, without the port. Use the wildcard default only for isolated HTTP tests.
 
 |`gateway.credentialName`
-|A TLS Secret in the ingress gateway's namespace, required with the web client. When set, the gateway serves HTTPS on port 443. Otherwise it serves HTTP on port 80.
+|The TLS Secret in the ingress gateway's namespace for HTTPS on port 443. Required with the web client. Keep it for an API-only HTTPS upgrade. An empty name selects HTTP on port 80.
 
 |`nats`
 |Settings for the official NATS chart. Streamarr turns on JetStream and turns off the NATS toolbox.

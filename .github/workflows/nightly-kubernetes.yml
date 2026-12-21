@@ -17,9 +17,6 @@ env:
   WORKER_IMAGE: streamarr/streamarr-transcode-worker:0.1.0@sha256:3e1db18cddbe69eb9e3b46d51d345bd602a8581023419f4703794f2bd541cb7c
   LIBRARY_WATCHER_IMAGE: streamarr/streamarr-library-watcher:0.1.0@sha256:0ae9b7c11fc0e9233cc61c198b21c56de78b4b62c443896248f71fccc4ec5e74
 
-  STREAMARR_WEB_IMAGE: ${{ vars.STREAMARR_WEB_IMAGE }}
-  STREAMARR_WEB_REVISION: ${{ vars.STREAMARR_WEB_REVISION }}
-
 jobs:
   suite:
     name: Run the nightly Kubernetes suite
@@ -29,6 +26,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - name: Select the checked-in web release or test fixture
+        run: python3 deploy/kubernetes/web-release.py --nightly >> "$GITHUB_ENV"
 
       - name: Read Maven image version
         id: version
@@ -57,16 +57,6 @@ jobs:
           docker tag "${WORKER_IMAGE}" streamarr-transcode-worker:nightly
           docker tag "${LIBRARY_WATCHER_IMAGE}" streamarr-library-watcher:nightly
 
-      - name: Select the release pair or the reviewed pre-release fixture
-        run: |
-          if [[ -z "$STREAMARR_WEB_IMAGE" && -z "$STREAMARR_WEB_REVISION" ]]; then
-            echo "STREAMARR_WEB_REVISION=7e80a2382d8a3b41e3fe5f346f056782deff75e2" >> "$GITHUB_ENV"
-            echo "STREAMARR_TEST_WEB_IMAGE=streamarr-web:nightly-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
-          else
-            [[ "$STREAMARR_WEB_IMAGE" =~ ^ghcr\.io/streamarr/streamarr-web@sha256:[0-9a-f]{64}$ ]]
-            [[ "$STREAMARR_WEB_REVISION" =~ ^[0-9a-f]{40}$ ]]
-          fi
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: streamarr/streamarr-web
@@ -74,9 +64,10 @@ jobs:
           path: web
           persist-credentials: false
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+          package-manager-cache: false
 
       - name: Build the matching policy and prepare Chromium
         working-directory: web

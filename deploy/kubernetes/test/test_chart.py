@@ -186,6 +186,12 @@ def seconds(duration):
 
 
 class RoutingTests(unittest.TestCase):
+    def test_browser_install_passes_strict_helm_lint(self):
+        result = subprocess.run(["helm", "lint", "--strict", str(CHART), *POSTGRESQL, *BROWSER],
+                                capture_output=True, text=True, timeout=60, check=False)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_gateway_serves_the_static_web_release_by_default(self):
         resources = render()
         fallback = resources.get("VirtualService", SERVER)["spec"]["http"][-1]
@@ -331,6 +337,21 @@ class RoutingTests(unittest.TestCase):
             "servers": [{"port": {"number": 80, "name": "http", "protocol": "HTTP"}, "hosts": ["*"]}],
         })
         self.assertEqual(resources.get("VirtualService", SERVER)["spec"]["hosts"], ["*"])
+
+    def test_api_only_upgrade_keeps_https_without_a_web_release(self):
+        resources = render("--set", "web.enabled=false", "--set-string", "gateway.hosts={api.example.org}",
+                           "--set-string", "gateway.credentialName=existing-tls", browser=())
+
+        self.assertEqual(resources.get("Gateway", "streamarr")["spec"]["servers"], [{
+            "port": {"number": 443, "name": "https", "protocol": "HTTPS"},
+            "hosts": ["api.example.org"],
+            "tls": {"mode": "SIMPLE", "credentialName": "existing-tls"},
+        }])
+        service = resources.get("VirtualService", SERVER)["spec"]
+        self.assertEqual(service["hosts"], ["api.example.org"])
+        self.assertEqual(service["http"], [{"route": [{"destination": {"host": SERVER, "port": {"number": 8080}}}]}])
+        self.assertNotIn("STREAMARR_BASE_URL", resources.values(SERVER))
+        self.assertFalse([r for r in resources.documents if r["metadata"]["name"] == WEB])
 
     def test_gateway_serves_https_with_the_credential_when_one_is_set(self):
         resources = render()
