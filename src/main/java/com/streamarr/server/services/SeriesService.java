@@ -207,6 +207,17 @@ public class SeriesService {
             .sources(details.imageSources())
             .build());
 
+    if (!details.episodes().isEmpty()) {
+      refreshEpisodes(savedSeason, request);
+    }
+
+    events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(series, MediaType.SERIES));
+    return savedSeason;
+  }
+
+  private void refreshEpisodes(Season savedSeason, SeasonWithEpisodesRequest request) {
+    var details = request.details();
+    var library = request.library();
     var stored = episodeRepository.findBySeasonIdOrderByEpisodeNumber(savedSeason.getId());
     var remaining =
         stored.stream().collect(Collectors.toMap(Episode::getEpisodeNumber, episode -> episode));
@@ -232,13 +243,13 @@ public class SeriesService {
         .forEach(episode -> {
           episode.setListing(EpisodeListing.NOT_LISTED);
           episode.setTitle("Episode " + episode.getEpisodeNumber());
+          episode.setOverview(null);
+          episode.setAirDate(null);
+          episode.setRuntime(null);
         });
     var savedEpisodes = episodeRepository.saveAllAndFlush(episodes);
     updateEpisodeFiles(stored);
     requestEpisodeArtwork(savedEpisodes, request);
-
-    events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(series, MediaType.SERIES));
-    return savedSeason;
   }
 
   @Transactional

@@ -756,6 +756,32 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     assertThat(episodeRepository.findById(episodeId).orElseThrow().getTitle()).isEqualTo("East");
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"id\": 3572, \"season_number\": 1, \"name\": \"Season 1\"}",
+        "{\"id\": 3572, \"season_number\": 1, \"name\": \"Season 1\", \"episodes\": []}"
+      })
+  @DisplayName("Should preserve matches when a season refresh returns no episode data")
+  void shouldPreserveMatchesWhenASeasonRefreshReturnsNoEpisodeData(String response)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var file = createSeriesFile("Breaking Bad", "Season 01", "S01E02.mkv");
+    stubFirstSeasonSummary(2);
+    stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
+    libraryManagementService.processDiscoveredFile(library.getId(), file);
+    var episodeId = fileOf(file).getMediaId();
+
+    stubTmdbSeasonDetails("1396", 1, response);
+    libraryOperationDriver.refreshToEnd(library.getId());
+
+    assertThat(fileOf(file).getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+    var episode = episodeRepository.findById(episodeId).orElseThrow();
+    assertThat(episode.getListing()).isEqualTo(EpisodeListing.LISTED);
+    assertThat(episode.getTitle()).isEqualTo("Cat's in the Bag...");
+    assertThat(episode.getRuntime()).isEqualTo(49);
+  }
+
   @Test
   @DisplayName("Should use the filename when refresh no longer lists an episode")
   void shouldUseTheFilenameWhenRefreshNoLongerListsAnEpisode() throws IOException {
@@ -773,6 +799,9 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     assertThat(unlisted.getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
     var episode = episodeRepository.findById(unlisted.getMediaId()).orElseThrow();
     assertThat(episode.getTitle()).isEqualTo("The Crossing");
+    assertThat(episode.getOverview()).isNull();
+    assertThat(episode.getAirDate()).isNull();
+    assertThat(episode.getRuntime()).isNull();
   }
 
   @Test
