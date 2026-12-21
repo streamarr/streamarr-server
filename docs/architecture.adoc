@@ -189,7 +189,18 @@ A request with changed sources or a stronger refresh mode replaces a pending one
 
 Movie, series, season, and episode artwork is primary artwork; person and company artwork is background artwork.
 Each priority runs on its own db-scheduler with its own table (`primary_artwork_scheduled_tasks`, `background_artwork_scheduled_tasks`) and thread cap (`artwork.scheduling.primary-threads`, `artwork.scheduling.background-threads`), so a backlog of background artwork never takes the threads of primary artwork, and neither takes the threads that run probes.
-Image decoding, resizing, and BlurHash encoding hold one of a bounded set of CPU permits (`cpu.permits`); a freed permit goes to primary work first.
+Image decoding, resizing, and BlurHash encoding hold one of a bounded set of CPU permits.
+A freed permit goes to primary work first.
+An artwork thread without a CPU permit waits for a free permit, so fewer permits make artwork slower.
+A positive `cpu.permits` (`CPU_PERMITS`) sets the count of CPU permits.
+Otherwise the count is the smaller of two numbers.
+The first number is the count of available processors.
+The second number is the maximum heap divided by 512 MiB, rounded down, and at least 1.
+A heap of 512 MiB for each processor therefore keeps every processor in use.
+One decoded image at the pixel limit takes at most about 265 MB, so 512 MiB leaves room for the image's resized variants.
+The maximum heap is the value that the JVM reports at startup.
+In a container, the JVM sizes the heap from the container's memory limit unless `-Xmx` sets the heap.
+At startup, the server logs the count of CPU permits and whether the setting, the processors or the heap decided the count.
 
 An attempt runs the steps of the request's current generation that have no final result yet, so repeating an attempt is safe.
 A step saves images and records results only while its generation is still the item's pending request: it locks the item row and then the request row of that generation first.

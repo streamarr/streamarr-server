@@ -167,7 +167,8 @@ subtitle-extraction:
   backfill-at-startup: ${SUBTITLE_EXTRACTION_BACKFILL_AT_STARTUP:true}
 
 # CPU-heavy work, such as decoding and resizing images, holds one of these permits while it runs.
-# Primary work gets a freed permit before background work. 0 means one per available processor.
+# Primary work gets a freed permit before background work. 0 means one per available processor,
+# at most one per 512 MiB of maximum heap and at least one.
 cpu:
   permits: ${CPU_PERMITS:0}
 
