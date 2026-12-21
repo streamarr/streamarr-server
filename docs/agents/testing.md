@@ -43,7 +43,7 @@
   `./mvnw test -Dsurefire.excludedGroups= -Dgroups=SmokeTest`.
   For the worker image pin and local build overrides see
   [Running Tests](../dev-setup.adoc#_running_tests).
-- Nightly Compose — on Linux with Bash 4+, GNU sed, Docker Compose, Buildx, OpenSSL, NSS
+- Nightly Compose — on Linux with Bash 4.4+, GNU sed, Docker Compose, Buildx, OpenSSL, NSS
   tools and Java 25, follow the [workflow](../../.github/workflows/nightly-compose.yml).
   Run the browser phases without concurrent Docker network changes on the host.
   Chromium can interrupt active requests when an unrelated network appears or disappears.
@@ -53,3 +53,54 @@
   installed. Run `bash deploy/compose/nightly.sh` for disposable origins, certificates,
   trust stores, browser checks and the `NightlyComposeTest` group. Only a record containing
   solely `testWebRevision` allows this suite to build a local fixture.
+
+## Verify a Compose release pair
+
+Use a disposable Linux host with no existing installation, operator environment files,
+real media or concurrent Docker network changes. Install Bash 4.4+, Git, Python 3,
+GNU sed, curl, OpenSSL, NSS tools (`certutil`), JDK 25, Docker with Compose 2.24.4+
+and Buildx, and the Chromium system dependencies. Use Node.js and npm matching the
+web checkout's `.nvmrc`. The Maven wrapper downloads the required Maven version.
+
+On that host, set `STREAMARR_SERVER_IMAGE` to the full pinned server reference printed
+by [Select a release](../distributed-transcoding.adoc#_select_a_release).
+Set `WEB_RELEASE` to the absolute path of a copy of the same published `images.json`.
+Run this block in Bash. It selects the server checkout by the image's source label
+and the browser suite by the verified web revision. The production selector rejects
+source fixtures even if the checked-out server still carries one.
+
+```bash
+(
+  set -euo pipefail
+  unset STREAMARR_BUILD_TEST_WEB STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION
+  unset STREAMARR_WORKER_IMAGE DOCKER_DEFAULT_PLATFORM
+  [[ $WEB_RELEASE = /* && $STREAMARR_SERVER_IMAGE =~ @sha256:[0-9a-f]{64}$ ]]
+  export STREAMARR_SERVER_IMAGE
+  docker pull "$STREAMARR_SERVER_IMAGE"
+  revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$STREAMARR_SERVER_IMAGE")
+  [[ $revision =~ ^[0-9a-f]{40}$ ]]
+  work=$(mktemp -d)
+  git clone --no-checkout https://github.com/streamarr/streamarr-server.git "$work/server"
+  cd "$work/server"
+  git checkout --detach "$revision"
+  python3 deploy/compose/web-release.py < "$WEB_RELEASE" > "$work/web.env"
+  set -a
+  . "$work/web.env"
+  set +a
+  export WEB_SOURCE="$work/web"
+  git clone --no-checkout https://github.com/streamarr/streamarr-web.git "$WEB_SOURCE"
+  (
+    cd "$WEB_SOURCE"
+    git checkout --detach "$STREAMARR_WEB_REVISION"
+    npm ci --ignore-scripts
+    npm run build
+    node_modules/.bin/playwright install chromium
+  )
+  bash deploy/compose/nightly.sh
+)
+```
+
+Require a successful exit including both browser modes, web replacement and rollback,
+and the Java playback tests. Record the tested server and web digests and revisions
+with the result, then discard the host. A failed or incomplete run leaves the pair
+unverified. Keep the current installation running or postpone initial startup.

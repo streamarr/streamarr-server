@@ -376,41 +376,61 @@ Use the exact `webImage` from that record on both platforms. Never substitute a 
 If the file lacks a complete published release, stop here.
 The link:dev-setup.adoc#_running_postgresql[database-only developer setup] remains available.
 
-Save the previous record outside the checkout.
+Save the working record outside the checkout before changing releases.
+For a new install, start with the checked-in record. For an upgrade or rollback, set `WEB_RELEASE` below to the absolute path of the new or saved stable record.
+Pin the server separately in `.env` with `STREAMARR_SERVER_IMAGE` as described in link:dev-setup.adoc#_container_images[Container Images].
+Use the digest of the server you intend to run, or the running server for a web-only change.
 
-From the server repository root, use Python 3 and Docker to check the index, pull the local platform's image by index digest and check its revision label against `webRevision`.
-The command writes both settings to a generated file. Regenerate it after cleaning the build directory.
-Remove shell overrides before selecting or starting a release so Docker uses the host architecture. Stop if the check fails.
+`serverRevision` names the earlier server source commit used to test the web client's API contract.
+The server release carrying that record normally has a different commit.
+`serverManifest` identifies the unpublished test server built by the web project, using the amd64 digest when platforms differ.
+Neither field selects a distributable server image.
+
+From the server repository root, use Bash, Python 3 and Docker to check the index and both images before changing services.
+Use the same environment files and overrides as for startup. Stop if either pull, the record validation or the web revision check fails.
 
 [source,bash]
 ----
-unset STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION DOCKER_DEFAULT_PLATFORM
-mkdir -p target
-python3 deploy/compose/web-release.py < web-image.json > target/web.env.new && mv target/web.env.new target/web.env
+unset STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION STREAMARR_SERVER_IMAGE DOCKER_DEFAULT_PLATFORM
+export WEB_RELEASE="$PWD/web-image.json"
+(
+  set -eu
+  mkdir -p target
+  python3 deploy/compose/web-release.py < "$WEB_RELEASE" > target/web.env.new
+  server=$(docker compose --env-file worker-image.env --env-file .env --env-file target/web.env.new config --format json |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["streamarr-server"]["image"])')
+  [[ $server =~ @sha256:[0-9a-f]{64}$ ]] || { echo 'Pin STREAMARR_SERVER_IMAGE by digest in .env'; exit 1; }
+  docker pull "$server"
+  revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$server")
+  [[ $revision =~ ^[0-9a-f]{40}$ ]] || { echo 'Missing server source revision'; exit 1; }
+  printf 'Server image %s\nServer revision %s\n' "$server" "$revision"
+  printf '%s\n' "$revision" > target/server-revision
+  cat target/web.env.new
+)
 ----
 
-Before starting services, compare the selected server image's source revision with the one tested by the web release.
-The record's `serverManifest` identifies the server image used for compatibility testing. When manifests differ by architecture it records the amd64 digest.
-Use `serverRevision` to compare source revisions on either platform.
-Use the same environment files and overrides as for startup.
+Look for a successful https://github.com/streamarr/streamarr-server/actions/workflows/nightly-compose.yml[Compose nightly] at the printed server revision.
+Check that the run's committed `web-image.json` is the exact stable record you selected.
+A different server commit, a different web release or a nightly source fixture cannot verify this pair.
+With Git, `cmp` and the GitHub CLI, check for a matching run in the same shell.
 
 [source,bash]
 ----
 (
-  set -eu
-  server=$(docker compose --env-file worker-image.env --env-file .env --env-file target/web.env config --format json |
-    python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["streamarr-server"]["image"])')
-  docker pull "$server"
-  revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$server")
-  tested=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["serverRevision"])' < web-image.json)
-  printf 'Server revision %s, tested revision %s\n' "$revision" "$tested"
-  test "$revision" = "$tested"
+  set -euo pipefail
+  revision=$(cat target/server-revision)
+  git show "${revision}:web-image.json" | cmp -s - "$WEB_RELEASE"
+  run=$(gh run list --repo streamarr/streamarr-server --workflow nightly-compose.yml \
+    --commit "$revision" --status success --limit 1 --json url --jq '.[0].url // empty')
+  test -n "$run"
+  printf 'Matching Compose nightly %s\n' "$run"
 )
 ----
 
-For a different commit, check the project's https://github.com/streamarr/streamarr-server/actions/workflows/nightly-compose.yml[Compose nightly results].
-Require a passing run on that server commit with the exact published release record before rollout.
-Keep the previous deployment if the pairing is unverified.
+If no matching run is available, link:agents/testing.md#verify-a-compose-release-pair[run the full HTTPS suite on a disposable host] with the printed server image and the selected stable record.
+This also works for a new install before you start any services.
+Without a passing result, stop here and keep any working deployment unchanged.
+Only after verifying the pair, run `mv target/web.env.new target/web.env`. Regenerate this file if you clean the build directory.
 
 === Storage and worker
 
@@ -525,9 +545,9 @@ The internal server and worker connections and Prometheus endpoint stay the same
 To reverse that migration, take down the new stack with `down` without `-v`, restore the previous files and images and, if required by a database migration, the matching backup.
 Restore the old clients and monitor settings and restrict the old plain HTTP listener to trusted networks before starting it.
 
-For a web-only upgrade, validate the new published record against the current server as above.
-Regenerate `target/web.env` from that record, then run the command below.
-For rollback, use the saved record as the input to `web-release.py`, replace `target/web.env` only on success and run the same command.
+For a web-only upgrade, repeat <<_select_a_release>> with the running server digest and the new published record.
+For rollback, repeat it with that server and the saved record. Reuse a previous passing result only for the same pair.
+After verifying the pair and replacing `target/web.env`, run the same command in either direction.
 Check the public page and health endpoints after each change.
 This replaces the client, both worker scripts and their policy together. Open tabs may need a reload and active connections can briefly drop.
 
