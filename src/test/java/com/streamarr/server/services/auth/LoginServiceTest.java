@@ -528,9 +528,11 @@ class LoginServiceTest {
 
     for (var seconds : new int[] {30, 60, 120, 240, 480, 900, 900}) {
       assertThatThrownBy(() -> loginService.login(wrong))
+          .as("admit the guess that starts a %s-second wait", seconds)
           .isInstanceOf(InvalidCredentialsException.class);
       currentTime.updateAndGet(time -> time.plusSeconds(seconds - 1));
       assertThatThrownBy(() -> loginService.login(wrong))
+          .as("one second before the end of a %s-second wait", seconds)
           .isInstanceOfSatisfying(
               TooManyLoginAttemptsException.class,
               blocked -> assertThat(blocked.retryAfterSeconds()).isOne());
@@ -562,5 +564,40 @@ class LoginServiceTest {
         loginService.login(commandBuilder(account.getEmail()).password(replacement).build());
     assertThat(result.session().getAccountId()).isEqualTo(account.getId());
     assertThat(credentialAttempts.attempts()).hasSize(6);
+  }
+
+  @Test
+  @DisplayName(
+      "Should advise a one-second retry when a pending check holds the last public login slot")
+  void shouldAdviseOneSecondRetryWhenPendingCheckHoldsLastPublicLoginSlot() {
+    var account = seedAccount(serviceEncoder.encode(CORRECT_PASSWORD));
+    var wrong = commandBuilder(account.getEmail()).password("wrong").build();
+    for (var i = 0; i < 4; i++) {
+      assertThatThrownBy(() -> loginService.login(wrong))
+          .isInstanceOf(InvalidCredentialsException.class);
+    }
+
+    var gate = credentialAttempts.gate(clock);
+    var pending =
+        gate.reserve(
+            CredentialAttemptMetadata.builder()
+                .kind(CredentialKind.ACCOUNT_LOGIN)
+                .accountId(account.getId())
+                .ipAddress("192.0.2.22")
+                .build());
+    var correct = commandBuilder(account.getEmail()).password(CORRECT_PASSWORD).build();
+    assertThatThrownBy(() -> loginService.login(correct))
+        .isInstanceOfSatisfying(
+            TooManyLoginAttemptsException.class,
+            blocked -> assertThat(blocked.retryAfterSeconds()).isOne());
+
+    clock.advance(Duration.ofSeconds(1));
+    assertThatThrownBy(() -> loginService.login(correct))
+        .isInstanceOf(TooManyLoginAttemptsException.class);
+    gate.complete(pending, CredentialAttemptResult.FAILED);
+    assertThatThrownBy(() -> loginService.login(correct))
+        .isInstanceOfSatisfying(
+            TooManyLoginAttemptsException.class,
+            blocked -> assertThat(blocked.retryAfterSeconds()).isEqualTo(30));
   }
 }

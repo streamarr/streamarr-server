@@ -223,7 +223,8 @@ class CredentialAttemptPolicyTest {
     var failures = failuresAt(NOW, 5);
     var pending = new CredentialAttemptHistory(failures, List.of(NOW.plusSeconds(334)));
 
-    assertThat(policy.retryAfter(pending, NOW.plusSeconds(35))).contains(Duration.ofSeconds(299));
+    assertThat(policy.retryAfter(pending, NOW.plusSeconds(35))).contains(Duration.ofSeconds(1));
+    assertThat(policy.retryAfter(pending, NOW.plusSeconds(36))).contains(Duration.ofSeconds(1));
     assertThat(
             policy.retryAfter(
                 new CredentialAttemptHistory(failures, List.of()), NOW.plusSeconds(334)))

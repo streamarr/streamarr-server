@@ -39,9 +39,13 @@ public sealed interface CredentialAttemptPolicy {
     public Optional<Duration> retryAfter(CredentialAttemptHistory history, Instant now) {
       var end =
           progressive ? progressiveEnd(history.failures()) : lockoutEnd(history.failures(), now);
-      return end.filter(until -> until.isAfter(now))
-          .or(() -> capacityFreesAt(history, now))
-          .map(freesAt -> Duration.between(now, freesAt));
+      if (end.isPresent() && end.get().isAfter(now)) {
+        return Optional.of(Duration.between(now, end.get()));
+      }
+
+      // Public login can recheck a pending verification well before it would be abandoned.
+      return capacityFreesAt(history, now)
+          .map(freesAt -> progressive ? Duration.ofSeconds(1) : Duration.between(now, freesAt));
     }
 
     private Optional<Instant> progressiveEnd(List<Instant> failures) {
