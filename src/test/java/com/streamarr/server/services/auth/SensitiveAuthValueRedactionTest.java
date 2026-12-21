@@ -74,7 +74,8 @@ class SensitiveAuthValueRedactionTest {
     var session = AuthSession.builder().accountId(UUID.randomUUID()).deviceName("device").build();
 
     return Stream.of(
-            new LoginRequest("user@example.com", SECRET_MARKER, "device", SECRET_MARKER, false),
+            loginRequest(),
+            loginRequest().build(),
             new PasswordResetController.RecoveryCodeRequest(SECRET_MARKER),
             new PasswordResetController.RecoveryResponse(SECRET_MARKER, SECRET_MARKER),
             new PasswordResetService.RecoveryResult(SECRET_MARKER, SECRET_MARKER),
@@ -163,7 +164,10 @@ class SensitiveAuthValueRedactionTest {
                 .expectedPasswordHash(SECRET_MARKER)
                 .newPasswordHash(SECRET_MARKER),
             PasswordChangeResult.builder().rawRefreshToken(SECRET_MARKER),
-            AuthTokensResponse.builder().accessToken(SECRET_MARKER).refreshToken(SECRET_MARKER),
+            AuthTokensResponse.builder()
+                .accessToken(SECRET_MARKER)
+                .refreshToken(SECRET_MARKER)
+                .recoveryCode(SECRET_MARKER),
             ChangePasswordCommand.builder()
                 .currentPassword(SECRET_MARKER)
                 .newPassword(SECRET_MARKER)
@@ -185,13 +189,14 @@ class SensitiveAuthValueRedactionTest {
                 .accessTokenExpiresAt(Instant.now())
                 .scope("account")
                 .refreshToken(SECRET_MARKER)
+                .recoveryCode(SECRET_MARKER)
                 .build())
         .map(value -> Named.of(value.getClass().getSimpleName(), value));
   }
 
   private static Stream<Object> passwordBearingValues() {
     return Stream.of(
-        new LoginRequest("user@example.com", SECRET_MARKER, "device", SECRET_MARKER, false),
+        loginRequest().build(),
         new SetupRequest("user@example.com", "User", SECRET_MARKER, "Home", "Profile", false),
         new ChangePasswordRequest(SECRET_MARKER, SECRET_MARKER),
         new ReauthRequest(SECRET_MARKER),
@@ -206,5 +211,14 @@ class SensitiveAuthValueRedactionTest {
             .expectedPasswordHash(SECRET_MARKER)
             .newPasswordHash(SECRET_MARKER)
             .build());
+  }
+
+  private static LoginRequest.LoginRequestBuilder loginRequest() {
+    return LoginRequest.builder()
+        .email("user@example.com")
+        .password(SECRET_MARKER)
+        .deviceName("device")
+        .loginProof(SECRET_MARKER)
+        .cookieMode(false);
   }
 }

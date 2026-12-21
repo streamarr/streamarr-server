@@ -15,7 +15,10 @@ public final class AuthCookies {
 
   // Cookie scope is an application-owned route, not an environment-specific URI.
   @SuppressWarnings("java:S1075")
-  public static final String REFRESH_PATH = "/api/auth/refresh";
+  private static final String AUTH_PATH = "/api/auth/";
+
+  public static final String REFRESH_PATH = AUTH_PATH + "refresh";
+  public static final String LOGIN_PATH = AUTH_PATH + "login";
 
   private AuthCookies() {}
 }

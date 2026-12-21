@@ -28,7 +28,7 @@ class AuthCookieWriterTest {
     var cookies = allCookiesFrom(writerWith(policy));
 
     assertThat(cookies)
-        .hasSize(4)
+        .hasSize(5)
         .allSatisfy(cookie -> assertThat(cookie.isSecure()).isEqualTo(expectedSecure));
   }
 
@@ -41,7 +41,7 @@ class AuthCookieWriterTest {
     var cookies = allCookiesFrom(writerWith(policy));
 
     assertThat(cookies)
-        .hasSize(4)
+        .hasSize(5)
         .allSatisfy(cookie -> {
           assertThat(cookie.isHttpOnly()).isTrue();
           assertThat(cookie.getSameSite()).isEqualTo("Strict");
@@ -51,6 +51,7 @@ class AuthCookieWriterTest {
   private static List<ResponseCookie> allCookiesFrom(AuthCookieWriter writer) {
     return List.of(
         writer.accessCookie("access-token"),
+        writer.loginProofCookie("proof", Duration.ofMinutes(5)),
         writer.refreshCookie("refresh-token"),
         writer.expiredAccessCookie(),
         writer.expiredRefreshCookie());

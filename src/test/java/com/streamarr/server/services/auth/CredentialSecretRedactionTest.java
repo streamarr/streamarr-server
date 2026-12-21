@@ -9,6 +9,7 @@ import com.streamarr.server.controllers.auth.RedeemPasswordResetRequest;
 import com.streamarr.server.domain.auth.AccountInvitation;
 import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.auth.PasswordResetCode;
+import com.streamarr.server.domain.auth.RecoveryCode;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.graphql.dto.AccountInvitationDetails;
 import com.streamarr.server.graphql.dto.IssuedAccountInvitation;
@@ -88,10 +89,16 @@ class CredentialSecretRedactionTest {
             .status(HttpStatus.OK)
             .accessToken(accessToken)
             .rawRefreshToken(REFRESH_TOKEN)
+            .recoveryCode(CODE)
             .cookieMode(false)
             .build();
 
     return Stream.of(
+        redaction("token response saved code", refreshResponse, secret("REDACTED", CODE)),
+        redaction(
+            "token response builder saved code",
+            AuthTokenResponseWriter.RefreshResponse.builder().recoveryCode(CODE),
+            secret("REDACTED", CODE)),
         redaction(
             "token response refresh token",
             refreshResponse,
@@ -138,6 +145,10 @@ class CredentialSecretRedactionTest {
             "invitation digest",
             invitation,
             secret("secretDigest=REDACTED", Arrays.toString(digest))),
+        redaction(
+            "saved recovery code digest",
+            new RecoveryCode(accountId, UUID.randomUUID(), digest),
+            secret("REDACTED", Arrays.toString(digest))),
         redaction(
             "password-reset digest",
             resetCode,
