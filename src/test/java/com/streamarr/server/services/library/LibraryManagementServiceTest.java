@@ -90,6 +90,7 @@ import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProvider;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProviderResolver;
 import com.streamarr.server.services.metadata.series.TMDBSeriesProvider;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvEpisode;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResult;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResults;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeason;
@@ -1246,6 +1247,58 @@ class LibraryManagementServiceTest {
           assertThat(movie.getFiles())
               .extracting(MediaFile::getId)
               .containsExactlyInAnyOrderElementsOf(files.stream().map(MediaFile::getId).toList());
+        });
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Harbor Relay - S01E10 - The Crossing [1080p].mkv",
+        "Harbor.Relay.S01E10.The.Crossing.2160p.WEB-DL.mkv",
+        "1x10 - The Crossing.mp4"
+      })
+  @DisplayName("Should use the episode title from the file when TMDB omits the episode")
+  void shouldUseTheEpisodeTitleFromTheFileWhenTmdbOmitsTheEpisode(String filename)
+      throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var folder = Files.createDirectories(harborRelayFolderIn(library).resolve("Season 01"));
+    var path = Files.createFile(folder.resolve(filename));
+    var tmdb = new FakeTmdbHttpService();
+    listHarborRelaySeasonsOnTmdb(tmdb, 1);
+
+    serviceMatchingSeriesOn(tmdb, new MutableClock()).processDiscoveredFile(library.getId(), path);
+
+    var file =
+        fakeMediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(path)).orElseThrow();
+    assertThat(matchedEpisodes.findById(file.getMediaId()).orElseThrow().getTitle())
+        .isEqualTo("The Crossing");
+  }
+
+  @Test
+  @DisplayName("Should keep both versions unmatched when TMDB omits their episode")
+  void shouldKeepBothVersionsUnmatchedWhenTmdbOmitsTheirEpisode() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var folder = Files.createDirectories(harborRelayFolderIn(library).resolve("Season 01"));
+    var first = Files.createFile(folder.resolve("Harbor.Relay.S01E10.1080p.mkv"));
+    var second = Files.createFile(folder.resolve("Harbor.Relay.S01E10.2160p.mkv"));
+    var tmdb = new FakeTmdbHttpService();
+    listHarborRelaySeasonsOnTmdb(tmdb, 1);
+    var service = serviceMatchingSeriesOn(tmdb, new MutableClock());
+
+    service.processDiscoveredFile(library.getId(), first);
+    service.processDiscoveredFile(library.getId(), second);
+
+    var files = fakeMediaFileRepository.findByLibraryId(library.getId());
+    assertThat(files)
+        .hasSize(2)
+        .extracting(MediaFile::getStatus)
+        .containsOnly(MediaFileStatus.EPISODE_NOT_LISTED);
+    assertThat(matchedEpisodes.findAll())
+        .filteredOn(episode -> episode.getEpisodeNumber() == 10)
+        .singleElement()
+        .satisfies(episode -> {
+          assertThat(episode.getTitle()).isEqualTo("Episode 10");
+          assertThat(files).extracting(MediaFile::getMediaId).containsOnly(episode.getId());
         });
   }
 
@@ -2486,7 +2539,14 @@ class LibraryManagementServiceTest {
       tmdb.setTvSeasonDetails(
           "2001",
           number,
-          TmdbTvSeason.builder().name("Season " + number).seasonNumber(number).build());
+          TmdbTvSeason.builder()
+              .name("Season " + number)
+              .seasonNumber(number)
+              .episodes(
+                  List.of(
+                      TmdbTvEpisode.builder().episodeNumber(1).name("First").build(),
+                      TmdbTvEpisode.builder().episodeNumber(2).name("Second").build()))
+              .build());
     }
   }
 
@@ -2603,7 +2663,19 @@ class LibraryManagementServiceTest {
       CreditService credits,
       ArtworkRequestService artwork) {
     return new SeriesService(
-        series, credits, null, artwork, null, seasons, episodes, files, null, null, null, _ -> {});
+        series,
+        credits,
+        null,
+        artwork,
+        null,
+        seasons,
+        episodes,
+        files,
+        null,
+        null,
+        null,
+        new EpisodePathMetadataParser(new EpisodeRegexFixtures()),
+        _ -> {});
   }
 
   private LibraryManagementService.LibraryManagementServiceBuilder serviceBuilder() {

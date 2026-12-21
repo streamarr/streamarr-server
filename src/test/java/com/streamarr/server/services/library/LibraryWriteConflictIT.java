@@ -6,6 +6,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.streamarr.server.support.HeldResponses.held;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
@@ -191,8 +192,12 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
 
     var series = onlySeriesIn(library);
     var unlisted = episodeIdOf(series, 1, 99);
-    assertThat(matchedItemIds(library))
-        .containsExactlyInAnyOrder(episodeIdOf(series, 1, 1), unlisted, unlisted);
+    assertThat(mediaFileRepository.findByLibraryId(library.getId()))
+        .extracting(MediaFile::getMediaId, MediaFile::getStatus)
+        .containsExactlyInAnyOrder(
+            tuple(episodeIdOf(series, 1, 1), MediaFileStatus.MATCHED),
+            tuple(unlisted, MediaFileStatus.EPISODE_NOT_LISTED),
+            tuple(unlisted, MediaFileStatus.EPISODE_NOT_LISTED));
   }
 
   @Test
@@ -264,6 +269,33 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
           assertThat(kept.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
           assertThat(kept.getMediaId()).isEqualTo(movie.getId());
           assertThat(kept.getFilename()).isEqualTo("Inception (2010).mkv");
+        });
+  }
+
+  @Test
+  @DisplayName("Should match a new version when a refresh lists the episode during discovery")
+  void shouldMatchANewVersionWhenARefreshListsTheEpisodeDuringDiscovery() throws Exception {
+    var library = createLibrary(MediaType.SERIES);
+    stubSeriesSearch();
+    wireMock.stubFor(seriesMetadata());
+    wireMock.stubFor(seasonDetails(1));
+    var first = createFile("Breaking Bad/Season 01/breaking.bad.s01e99.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), first);
+    var episodeId = episodeIdOf(onlySeriesIn(library), 1, 99);
+    var version = createFile("Breaking Bad/Season 01/breaking.bad.s01e99.1080p.mkv");
+
+    try (var refresh =
+            openHeldTransaction(
+                "UPDATE episode SET listed_by_provider = true WHERE id = ?", episodeId);
+        var discovery = discover(library, version)) {
+      refresh.commitOnceWaiting("%", 1);
+      discovery.await(BOUND);
+    }
+
+    assertThat(mediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(version)))
+        .hasValueSatisfying(file -> {
+          assertThat(file.getMediaId()).isEqualTo(episodeId);
+          assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
         });
   }
 

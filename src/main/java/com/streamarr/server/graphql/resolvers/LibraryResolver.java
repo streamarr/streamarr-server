@@ -10,6 +10,7 @@ import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.ExternalAgentStrategy;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryOperationProgress;
+import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.exceptions.InvalidIdException;
@@ -240,6 +241,24 @@ public class LibraryResolver {
         libraryAdministrationService.skippedFiles(
             authorizationService.currentIdentity(), library.getId(), request);
     return relayConnectionAdapter.toConnection(page, list, SkippedFileDetails::from);
+  }
+
+  public record LibraryFileMatch(UUID id, String filepathUri, MediaFileStatus matchStatus) {}
+
+  @DgsData(parentType = "LibraryAdministration")
+  public Connection<LibraryFileMatch> unlistedEpisodeFiles(DataFetchingEnvironment dfe) {
+    Library library = dfe.getSource();
+    var list = new ListIdentity("unlisted-episode-files", library.getId());
+    var request =
+        positionCursors.pageRequest(
+            list, ConnectionArguments.paginationOptions(paginationService, dfe, 100));
+    var page =
+        libraryAdministrationService.unlistedEpisodeFiles(
+            authorizationService.currentIdentity(), library.getId(), request);
+    return relayConnectionAdapter.toConnection(
+        page,
+        list,
+        file -> new LibraryFileMatch(file.getId(), file.getFilepathUri(), file.getStatus()));
   }
 
   @DgsData(parentType = "LibraryAdministration")

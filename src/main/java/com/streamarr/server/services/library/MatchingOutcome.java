@@ -18,6 +18,9 @@ public sealed interface MatchingOutcome {
   /** The file was already matched, so nothing was matched again. */
   record SkippedAsMatched() implements Skipped {}
 
+  /** Only a season refresh can resolve the unlisted episode. */
+  record SkippedAsUnlisted() implements Skipped {}
+
   /** Another library holds the file, so this library leaves the file to that library. */
   record SkippedAsAnotherLibrarysFile() implements Skipped {}
 }

@@ -18,6 +18,20 @@ public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements
   }
 
   @Override
+  public List<Episode>
+      findByLibrary_IdAndListedByProviderIsNullAndAirDateIsNullAndOverviewIsNullAndRuntimeIsNull(
+          UUID libraryId) {
+    return database.values().stream()
+        .filter(episode -> episode.getLibrary().getId().equals(libraryId))
+        .filter(episode ->
+            episode.getListedByProvider() == null
+                && episode.getOverview() == null
+                && episode.getRuntime() == null
+                && episode.getAirDate() == null)
+        .toList();
+  }
+
+  @Override
   public List<Episode> findBySeasonIdOrderByEpisodeNumber(UUID seasonId) {
     return database.values().stream()
         .filter(episode -> inSeasons(episode, List.of(seasonId)))

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -22,7 +23,8 @@ public record FileDiscovery(
     @NonNull Library library,
     @NonNull ArtworkRun artworkRun,
     @NonNull ProbeRun probeRun,
-    @NonNull SeriesFolderEvidence seriesFolders)
+    @NonNull SeriesFolderEvidence seriesFolders,
+    @NonNull EpisodeListingCheck listings)
     implements AutoCloseable {
 
   private static final Set<String> SUPPLEMENTAL_FOLDERS =
@@ -54,6 +56,17 @@ public record FileDiscovery(
     return nested.stream().anyMatch(SUPPLEMENTAL_FOLDERS::contains)
         || (library.getType() == MediaType.MOVIE && nested.contains("extras"))
         || Collections.indexOfSubList(nested, List.of("bdmv", "stream")) >= 0;
+  }
+
+  @FunctionalInterface
+  public interface EpisodeListingCheck {
+    EpisodeListingCheck NONE = (_, _) -> {};
+
+    void check(FileDiscovery discovery, UUID episodeId);
+  }
+
+  void checkEpisodeListing(UUID episodeId) {
+    listings.check(this, episodeId);
   }
 
   /** Declares that the discovery requests no more primary artwork. */

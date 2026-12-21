@@ -14,6 +14,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -57,10 +59,13 @@ class MediaFileMatchingFailureIT extends AbstractIntegrationTest {
     assertThat(stored.getFailureReason()).isNull();
   }
 
-  @Test
-  @DisplayName("Should reject a stale failure when the file has already been matched")
-  void shouldRejectAStaleFailureWhenTheFileHasAlreadyBeenMatched() {
-    var mediaFile = saveMediaFile(MediaFileStatus.MATCHED);
+  @ParameterizedTest
+  @EnumSource(
+      value = MediaFileStatus.class,
+      names = {"MATCHED", "EPISODE_NOT_LISTED"})
+  @DisplayName("Should reject a stale failure when the file already has a playable match result")
+  void shouldRejectAStaleFailureWhenTheFileAlreadyHasAPlayableMatchResult(MediaFileStatus status) {
+    var mediaFile = saveMediaFile(status);
 
     var recorded =
         mediaFileRepository.tryMarkMatchingFailed(
@@ -69,7 +74,7 @@ class MediaFileMatchingFailureIT extends AbstractIntegrationTest {
 
     assertThat(recorded).isFalse();
     var stored = mediaFileRepository.findById(mediaFile.getId()).orElseThrow();
-    assertThat(stored.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+    assertThat(stored.getStatus()).isEqualTo(status);
     assertThat(stored.getFailureReason()).isNull();
   }
 

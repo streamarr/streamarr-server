@@ -31,6 +31,7 @@ import com.streamarr.server.fakes.FakeLibraryMutationTransaction;
 import com.streamarr.server.fakes.FakeLibraryOperationRepository;
 import com.streamarr.server.fakes.FakeLibraryOperationScheduling;
 import com.streamarr.server.fakes.FakeLibraryRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeSkippedFileRepository;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -88,6 +89,7 @@ class LibraryAdministrationServiceTest {
           libraryManagementService,
           libraryOperationService,
           new LibrarySkippedFilesList(skippedFiles),
+          new UnlistedEpisodeFilesList(new FakeMediaFileRepository()),
           libraryOperations,
           libraryId -> {
             whileCountingProbes.run();
@@ -269,6 +271,22 @@ class LibraryAdministrationServiceTest {
         .containsExactly("file:///library/A%20(2001).mkv", "file:///library/B%20(2002).mkv");
     assertThat(authorizationService.recordedIntents())
         .containsExactly(new Intent.ViewLibraryAdministration());
+  }
+
+  @Test
+  @DisplayName("Should refuse unlisted episode files when library administration is denied")
+  void shouldRefuseUnlistedEpisodeFilesWhenLibraryAdministrationIsDenied() {
+    var page =
+        PageRequest.builder()
+            .position(Optional.empty())
+            .direction(PaginationDirection.FORWARD)
+            .limit(10)
+            .build();
+    authorizationService.denyAll();
+
+    assertThatThrownBy(() ->
+            libraryAdministrationService.unlistedEpisodeFiles(identity, UUID.randomUUID(), page))
+        .isInstanceOf(AccessDeniedException.class);
   }
 
   @Test

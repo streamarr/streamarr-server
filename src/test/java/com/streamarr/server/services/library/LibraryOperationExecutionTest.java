@@ -233,6 +233,7 @@ class LibraryOperationExecutionTest {
           null,
           null,
           null,
+          new EpisodePathMetadataParser(new EpisodeRegexFixtures()),
           _ -> {});
   private final SeriesMetadataProviderResolver seriesMetadataProviderResolver =
       new SeriesMetadataProviderResolver(List.of());

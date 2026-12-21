@@ -105,6 +105,20 @@ public class EpisodeRecord extends UpdatableRecordImpl<EpisodeRecord> {
         return (Integer) get(5);
     }
 
+    /**
+     * Setter for <code>public.episode.listed_by_provider</code>.
+     */
+    public void setListedByProvider(Boolean value) {
+        set(6, value);
+    }
+
+    /**
+     * Getter for <code>public.episode.listed_by_provider</code>.
+     */
+    public Boolean getListedByProvider() {
+        return (Boolean) get(6);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -128,7 +142,7 @@ public class EpisodeRecord extends UpdatableRecordImpl<EpisodeRecord> {
     /**
      * Create a detached, initialised EpisodeRecord
      */
-    public EpisodeRecord(UUID id, UUID seasonId, Integer episodeNumber, String overview, LocalDate airDate, Integer runtime) {
+    public EpisodeRecord(UUID id, UUID seasonId, Integer episodeNumber, String overview, LocalDate airDate, Integer runtime, Boolean listedByProvider) {
         super(Episode.EPISODE);
 
         setId(id);
@@ -137,6 +151,7 @@ public class EpisodeRecord extends UpdatableRecordImpl<EpisodeRecord> {
         setOverview(overview);
         setAirDate(airDate);
         setRuntime(runtime);
+        setListedByProvider(listedByProvider);
         resetTouchedOnNotNull();
     }
 }

@@ -14,6 +14,7 @@ public class EpisodePathResult {
   @Builder.Default private OptionalInt endingEpisodeNumber = OptionalInt.empty();
 
   private String seriesName;
+  private String episodeTitle;
   private boolean success;
   private boolean onlyDate;
   private LocalDate date;

@@ -97,6 +97,11 @@ public class Episode extends TableImpl<EpisodeRecord> {
      */
     public final TableField<EpisodeRecord, Integer> RUNTIME = createField(DSL.name("runtime"), SQLDataType.INTEGER, this, "");
 
+    /**
+     * The column <code>public.episode.listed_by_provider</code>.
+     */
+    public final TableField<EpisodeRecord, Boolean> LISTED_BY_PROVIDER = createField(DSL.name("listed_by_provider"), SQLDataType.BOOLEAN, this, "");
+
     private Episode(Name alias, Table<EpisodeRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

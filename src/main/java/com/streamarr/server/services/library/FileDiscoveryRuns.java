@@ -54,6 +54,7 @@ public class FileDiscoveryRuns {
         .artworkRun(artworkRun)
         .probeRun(probeRuns.open())
         .seriesFolders(new SeriesFolderEvidence(ignoredFiles, videoExtensions))
+        .listings(FileDiscovery.EpisodeListingCheck.NONE)
         .build();
   }
 

@@ -11,6 +11,7 @@ import java.util.OptionalInt;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,10 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
   // Values 200-1927 are ambiguous video resolutions (e.g. 1920x1080). The first regular
   // TV broadcast was in 1928, so anything below that in the ambiguous range is rejected.
   public static final int EARLIEST_TV_BROADCAST_YEAR = 1928;
+
+  private static final Pattern RELEASE_TAG =
+      Pattern.compile(
+          "(?i)(?:^|[ ._-])(?:\\[|\\{|(?:\\d{3,4}[pi]|4k|web-dl|webrip|bluray|hdtv|[xh]26[45])\\b)");
 
   private final EpisodeRegexFixtures episodeRegexFixtures;
 
@@ -109,11 +114,14 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
     var seasonNumber = getIntFromGroup(match, "seasonnumber");
     var endingEpisodeNumber = getAndValidateEndingEpisodeNumber(filename, episodeNumber, match);
     var seriesName = getSeriesName(match);
+    var lastNumber = endingEpisodeNumber.isPresent() ? "endingepnumber" : "epnumber";
 
     return Optional.of(
         EpisodePathResult.builder()
             .seasonNumber(seasonNumber)
             .episodeNumber(episodeNumber)
+            .episodeTitle(
+                episodeNumber.isPresent() ? episodeTitle(filename, match.end(lastNumber)) : null)
             .endingEpisodeNumber(endingEpisodeNumber)
             .seriesName(seriesName)
             .success(isValidResult(episodeNumber, seasonNumber))
@@ -134,8 +142,16 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
         EpisodePathResult.builder()
             .seasonNumber(seasonNumber)
             .episodeNumber(episodeNumber)
+            .episodeTitle(episodeTitle(filename, match.end(2)))
             .success(isValidResult(episodeNumber, seasonNumber))
             .build());
+  }
+
+  private static String episodeTitle(String filename, int start) {
+    var suffix = FilenameUtils.removeExtension(filename.substring(start));
+    var tag = RELEASE_TAG.matcher(suffix);
+    var title = tag.find() ? suffix.substring(0, tag.start()) : suffix;
+    return StringUtils.strip(title.replace('.', ' ').replace('_', ' '), " -");
   }
 
   private OptionalInt getAndValidateEndingEpisodeNumber(

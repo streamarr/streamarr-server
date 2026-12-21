@@ -7,6 +7,7 @@ import com.streamarr.server.domain.LibraryOperationRejection;
 import com.streamarr.server.domain.LibraryOperationStopRejection;
 import com.streamarr.server.domain.SkippedFile;
 import com.streamarr.server.domain.media.ImageRefreshMode;
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.repositories.media.ArtworkRequestRepository;
 import com.streamarr.server.repositories.media.LibraryProbeCountRepository;
@@ -30,6 +31,7 @@ public class LibraryAdministrationService {
   private final LibraryManagementService libraryManagementService;
   private final LibraryOperationService libraryOperationService;
   private final LibrarySkippedFilesList librarySkippedFilesList;
+  private final UnlistedEpisodeFilesList unlistedEpisodeFilesList;
   private final LibraryOperationRepository libraryOperations;
   private final LibraryProbeCountRepository libraryProbeCounts;
   private final ArtworkRequestRepository artworkRequests;
@@ -63,6 +65,12 @@ public class LibraryAdministrationService {
       AuthenticatedIdentity identity, UUID libraryId, PageRequest request) {
     authorizationService.requireAllowed(identity, new Intent.ViewLibraryAdministration());
     return Pager.page(librarySkippedFilesList, libraryId, request);
+  }
+
+  public ListPage<MediaFile> unlistedEpisodeFiles(
+      AuthenticatedIdentity identity, UUID libraryId, PageRequest request) {
+    requireViewLibraryAdministration(identity);
+    return Pager.page(unlistedEpisodeFilesList, libraryId, request);
   }
 
   /**

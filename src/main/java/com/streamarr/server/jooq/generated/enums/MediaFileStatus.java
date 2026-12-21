@@ -27,7 +27,9 @@ public enum MediaFileStatus implements EnumType {
 
     ENRICHMENT_FAILED("ENRICHMENT_FAILED"),
 
-    METADATA_UNAVAILABLE("METADATA_UNAVAILABLE");
+    METADATA_UNAVAILABLE("METADATA_UNAVAILABLE"),
+
+    EPISODE_NOT_LISTED("EPISODE_NOT_LISTED");
 
     private final String literal;
 

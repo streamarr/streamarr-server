@@ -401,7 +401,7 @@ class SeriesFileProcessorTest {
         new FakeMediaFileRepository() {
           @Override
           public <S extends MediaFile> S save(S entity) {
-            if (entity.getStatus() == MediaFileStatus.MATCHED) {
+            if (entity.getMediaId() != null) {
               throw new DataAccessResourceFailureException("file association failed");
             }
 
