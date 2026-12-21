@@ -60,7 +60,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -84,9 +83,6 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
   @Autowired private ArtworkPrioritySchedulers artworkPrioritySchedulers;
   @Autowired private ApplicationContext applicationContext;
   @Autowired private CpuPermits cpuPermits;
-
-  @Value("${cpu.permits}")
-  private int cpuPermitCount;
 
   private Library library;
 
@@ -281,7 +277,7 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
     var primaryScheduler = starter.start(ArtworkPriority.PRIMARY, completedInto(completions));
     var backgroundScheduler = starter.start(ArtworkPriority.BACKGROUND, completedInto(completions));
     try {
-      for (var index = 0; index < cpuPermitCount; index++) {
+      for (var index = 0; index < CONFIGURED_CPU_PERMITS; index++) {
         var release = new CountDownLatch(1);
         releases.add(release);
         holders.add(holdCpuPermit(release));
