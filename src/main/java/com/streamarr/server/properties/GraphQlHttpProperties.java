@@ -11,17 +11,20 @@ public record GraphQlHttpProperties(DataSize requestBodyLimit) {
 
   private static final String LIMIT = "graphql.http.request-body-limit";
 
-  // The GraphQL transport reads a body that fits into one byte array.
-  private static final DataSize UPPER_BOUND = DataSize.ofGigabytes(2);
+  // The GraphQL transport reads the body with InputStream.readNBytes, which returns at most
+  // Integer.MAX_VALUE - 8 bytes, the JDK's largest array.
+  private static final long LONGEST_READABLE_BYTES = Integer.MAX_VALUE - 8L;
 
   public GraphQlHttpProperties {
     if (requestBodyLimit == null) {
       throw new IllegalArgumentException(LIMIT + " is required.");
     }
 
-    if (requestBodyLimit.toBytes() <= 0 || requestBodyLimit.compareTo(UPPER_BOUND) >= 0) {
+    var bytes = requestBodyLimit.toBytes();
+    if (bytes <= 0 || bytes > LONGEST_READABLE_BYTES) {
       throw new IllegalArgumentException(
-          "%s must be positive and less than 2GB, but was %s.".formatted(LIMIT, requestBodyLimit));
+          "%s must be positive and at most %d bytes, but was %s."
+              .formatted(LIMIT, LONGEST_READABLE_BYTES, requestBodyLimit));
     }
   }
 }

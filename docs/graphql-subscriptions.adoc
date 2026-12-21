@@ -359,7 +359,7 @@ The operation continues in every case, and the client recovers as <<Field errors
 |===
 
 The server refuses to start when a subscription limit or the delivery fetch timeout is missing, zero, or negative.
-It also refuses to start when the request body limit is missing, zero, negative, or 2GB or more.
+It also refuses to start when the request body limit is missing, zero, negative, or more than 2147483639 bytes, the longest body Java reads into one array.
 Tomcat ends a socket write that stalls for 20 seconds.
 
 == Metrics

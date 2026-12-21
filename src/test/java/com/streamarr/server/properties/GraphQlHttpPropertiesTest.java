@@ -20,38 +20,33 @@ class GraphQlHttpPropertiesTest {
 
   private static final String LIMIT = "graphql.http.request-body-limit";
 
+  // 2147483639 bytes is Integer.MAX_VALUE - 8, the longest array InputStream.readNBytes returns.
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"1B", "64KB", "2147483647B"})
-  @DisplayName("Should bind the request body limit when it is positive and below 2GB")
-  void shouldBindRequestBodyLimitWhenItIsPositiveAndBelow2Gb(String limit) {
+  @ValueSource(strings = {"1B", "64KB", "2147483639B"})
+  @DisplayName(
+      "Should bind the request body limit when it is positive and at most the longest body the"
+          + " server can read")
+  void shouldBindRequestBodyLimitWhenItIsPositiveAndAtMostLongestReadableBody(String limit) {
     assertThat(bind(Map.of(LIMIT, limit)).requestBodyLimit()).isEqualTo(DataSize.parse(limit));
   }
 
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"0", "-1KB"})
-  @DisplayName("Should refuse to start when the request body limit is not positive")
-  void shouldRefuseToStartWhenRequestBodyLimitIsNotPositive(String limit) {
-    assertThatThrownBy(() -> bind(Map.of(LIMIT, limit)))
-        .isInstanceOf(BindException.class)
-        .rootCause()
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining(LIMIT);
-  }
-
-  @Test
-  @DisplayName("Should refuse to start when the request body limit is 2GB")
-  void shouldRefuseToStartWhenRequestBodyLimitIs2Gb() {
-    assertThatThrownBy(() -> bind(Map.of(LIMIT, "2GB")))
-        .isInstanceOf(BindException.class)
-        .rootCause()
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining(LIMIT);
+  @ValueSource(strings = {"0", "-1KB", "2147483640B", "2GB", "3GB"})
+  @DisplayName(
+      "Should refuse to start when the request body limit is not positive or longer than the"
+          + " server can read")
+  void shouldRefuseToStartWhenRequestBodyLimitIsNotPositiveOrLongerThanReadableBody(String limit) {
+    assertRefusesToStart(Map.of(LIMIT, limit));
   }
 
   @Test
   @DisplayName("Should refuse to start when the request body limit is missing")
   void shouldRefuseToStartWhenRequestBodyLimitIsMissing() {
-    assertThatThrownBy(() -> bind(Map.of()))
+    assertRefusesToStart(Map.of());
+  }
+
+  private static void assertRefusesToStart(Map<String, String> source) {
+    assertThatThrownBy(() -> bind(source))
         .isInstanceOf(BindException.class)
         .rootCause()
         .isInstanceOf(IllegalArgumentException.class)
