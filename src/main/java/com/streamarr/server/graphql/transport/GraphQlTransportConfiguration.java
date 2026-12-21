@@ -1,6 +1,7 @@
 package com.streamarr.server.graphql.transport;
 
 import com.streamarr.server.properties.CanonicalBaseUrl;
+import com.streamarr.server.properties.GraphQlHttpProperties;
 import com.streamarr.server.properties.SubscriptionProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -8,6 +9,8 @@ import java.time.Duration;
 import java.util.concurrent.Executor;
 import org.springframework.boot.context.properties.source.InvalidConfigurationPropertyValueException;
 import org.springframework.boot.graphql.autoconfigure.GraphQlProperties;
+import org.springframework.boot.servlet.filter.OrderedFormContentFilter;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.graphql.server.WebGraphQlHandler;
@@ -20,6 +23,20 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
 class GraphQlTransportConfiguration {
+
+  // Ahead of FormContentFilter, the first filter that may read a body, and of Spring Security.
+  @Bean
+  FilterRegistrationBean<GraphQlRequestBodyLimitFilter> graphQlRequestBodyLimitFilter(
+      GraphQlProperties graphQlProperties,
+      GraphQlHttpProperties httpProperties,
+      JsonMapper jsonMapper) {
+    var registration =
+        new FilterRegistrationBean<>(
+            new GraphQlRequestBodyLimitFilter(httpProperties.requestBodyLimit(), jsonMapper));
+    registration.addUrlPatterns(graphQlProperties.getHttp().getPath());
+    registration.setOrder(OrderedFormContentFilter.DEFAULT_ORDER - 1);
+    return registration;
+  }
 
   @Bean
   GraphQlSseHandler graphQlSseHandler(WebGraphQlHandler webGraphQlHandler) {

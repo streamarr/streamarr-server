@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.streamarr.server.properties.Argon2Properties;
+import com.streamarr.server.properties.GraphQlHttpProperties;
 import com.streamarr.server.properties.SchedulerPollingProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
@@ -29,7 +30,10 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcProperties;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.util.unit.DataSize;
 import org.yaml.snakeyaml.Yaml;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -172,6 +176,34 @@ class PackagedConfigurationTest {
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties(SubtitleExtractionProperties.class)
   static class SubtitleExtractionConfiguration {}
+
+  @ParameterizedTest
+  @CsvSource({"'', 256KB", "GRAPHQL_HTTP_REQUEST_BODY_LIMIT=512KB, 512KB"})
+  @DisplayName(
+      "Should limit GraphQL request bodies to the packaged or configured size when packaged"
+          + " configuration loads")
+  void shouldLimitGraphQlRequestBodiesToPackagedOrConfiguredSizeWhenPackagedConfigurationLoads(
+      String setting, String limit) {
+    CONTEXT_RUNNER
+        .withInitializer(PackagedConfigurationTest::withoutProcessOverrides)
+        .withUserConfiguration(GraphQlHttpConfiguration.class)
+        .withPropertyValues(setting)
+        .run(context ->
+            assertThat(context.getBean(GraphQlHttpProperties.class).requestBodyLimit())
+                .isEqualTo(DataSize.parse(limit)));
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  @EnableConfigurationProperties(GraphQlHttpProperties.class)
+  static class GraphQlHttpConfiguration {}
+
+  // Drops the build's environment and system properties: only the packaged files and the test's
+  // own setting remain.
+  private static void withoutProcessOverrides(ConfigurableApplicationContext context) {
+    var sources = context.getEnvironment().getPropertySources();
+    sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+    sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+  }
 
   @Test
   @DisplayName("Should ship Argon2 defaults that meet the OWASP floor")
