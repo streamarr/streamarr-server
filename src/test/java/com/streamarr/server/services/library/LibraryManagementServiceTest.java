@@ -2814,4 +2814,59 @@ class LibraryManagementServiceTest {
     assertThat(matchedSeasons.findAll()).extracting(Season::getAddedAt).containsExactly(older);
     assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(older);
   }
+
+  @Test
+  @DisplayName("Should leave the shelf unchanged when refresh retitles a fileless movie")
+  void shouldLeaveTheShelfUnchangedWhenRefreshRetitlesAFilelessMovie() {
+    var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
+    var movie =
+        fakeMovieRepository.save(
+            Movie.builder()
+                .library(library)
+                .titleSort("Amber Harbor")
+                .addedAt(Instant.parse("2016-01-02T00:00:00Z"))
+                .build());
+    var metadata =
+        MetadataFixture.<Movie>metadataResultBuilder()
+            .entity(Movie.builder().titleSort("Harbor").build())
+            .build();
+
+    try (var run = artworkRequestService.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+      movieService.refreshMovieMetadata(movie, metadata, run);
+    }
+
+    assertThat(movieService.findById(movie.getId()).orElseThrow().getTitleSort())
+        .isEqualTo("Harbor");
+    assertThat(cardChanges()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should use discovery time when the watcher is denied the modification time")
+  void shouldUseDiscoveryTimeWhenTheWatcherIsDeniedTheModificationTime() throws IOException {
+    var path =
+        pathWithDisplayName(
+            "file:///library/Amber%20Harbor/Amber%20Harbor%20(2001).mkv",
+            "Amber Harbor (2001).mkv");
+    var attributes = Files.readAttributes(path, BasicFileAttributes.class);
+    when(attributes.lastModifiedTime()).thenThrow(new SecurityException("timestamp denied"));
+
+    amberHarborService().processDiscoveredFile(savedLibraryId, path);
+
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(probeClock.instant());
+  }
+
+  @Test
+  @DisplayName("Should use discovery time when a file predates the epoch")
+  void shouldUseDiscoveryTimeWhenAFilePredatesTheEpoch() throws IOException {
+    var path =
+        harborVersion(createRootLibraryDirectory(), "1080p", Instant.parse("1969-12-31T23:59:59Z"));
+
+    amberHarborService().processDiscoveredFile(savedLibraryId, path);
+
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(probeClock.instant());
+  }
 }

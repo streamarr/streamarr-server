@@ -63,10 +63,12 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -94,11 +96,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 @DisplayName("Library operation restart integration tests")
 class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
 
+  private static final Instant FILE_TIME = Instant.parse("2012-03-04T05:06:07Z");
   private static final Duration BOUND = Duration.ofSeconds(30);
   private static final String SERIES_TMDB_ID = "4242";
   private static final String POSTER_PATH = "/restart-poster.jpg";
   private static final String BACKDROP_PATH = "/restart-backdrop.jpg";
 
+  @Autowired private Clock clock;
   @Autowired private LibraryOperationScheduler contextScheduler;
   @Autowired private LibraryOperationService libraryOperationService;
   @Autowired private AuthTestSupport authTestSupport;
@@ -996,5 +1000,96 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
                           "release_dates": {"results": []}
                         }
                         """)));
+  }
+
+  @Test
+  @DisplayName("Should date a new movie by discovery when a scan succeeded before restart")
+  void shouldDateANewMovieByDiscoveryWhenAScanSucceededBeforeRestart() throws Exception {
+    var library = createMovieLibrary();
+    queueScan(library);
+    runQueuedOperation();
+    assertThat(libraryStatus(library)).isEqualTo(LibraryStatus.HEALTHY);
+
+    var before = clock.instant().truncatedTo(ChronoUnit.SECONDS);
+    var added = scanNewMovieAfterRestart(library);
+
+    assertThat(added).isBetween(before, clock.instant().plusNanos(1000));
+  }
+
+  private Instant scanNewMovieAfterRestart(Library library) throws Exception {
+    var file = createMovieFile("Inception (2010)", "Inception (2010).mkv");
+    Files.setLastModifiedTime(file, FileTime.from(FILE_TIME));
+    stubTmdbMovieSearch();
+    stubTmdbMovieMetadata();
+    queueScan(library);
+    runQueuedOperation();
+
+    var movies = movieRepository.findAll();
+    assertThat(movies).hasSize(1);
+    return movies.getFirst().getAddedAt();
+  }
+
+  private void queueScan(Library library) {
+    assertThat(
+            libraryOperationService.startLibraryScan(
+                authTestSupport.identityOf(admin), library.getId()))
+        .isInstanceOf(Outcome.Accepted.class);
+  }
+
+  private void runQueuedOperation() throws Exception {
+    var completed = new CompletableFuture<ExecutionComplete>();
+    var scheduler =
+        startScheduler(
+            new AbstractSchedulerListener() {
+              @Override
+              public void onExecutionComplete(ExecutionComplete complete) {
+                completed.complete(complete);
+              }
+            });
+    try {
+      completed.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+    } finally {
+      scheduler.stop();
+    }
+  }
+
+  @Test
+  @DisplayName("Should use file time after restart when a ServerAdmin stopped the first scan")
+  void shouldUseFileTimeAfterRestartWhenAServerAdminStoppedTheFirstScan() throws Exception {
+    var library = createMovieLibrary();
+    queueScan(library);
+    var stopped =
+        libraryOperationService.stopLibraryScan(authTestSupport.identityOf(admin), library.getId());
+    assertThat(stopped.map(Library::getStatus)).isEqualTo(Outcome.accepted(LibraryStatus.STOPPING));
+    runQueuedOperation();
+    assertThat(libraryStatus(library)).isEqualTo(LibraryStatus.HEALTHY);
+
+    assertThat(scanNewMovieAfterRestart(library)).isEqualTo(FILE_TIME);
+  }
+
+  @Test
+  @DisplayName("Should use file time after restart when the first scan failed")
+  void shouldUseFileTimeAfterRestartWhenTheFirstScanFailed() throws Exception {
+    var library = createMovieLibrary();
+    queueScan(library);
+    Files.delete(tempDir);
+    runQueuedOperation();
+    assertThat(libraryStatus(library)).isEqualTo(LibraryStatus.UNHEALTHY);
+
+    assertThat(scanNewMovieAfterRestart(library)).isEqualTo(FILE_TIME);
+  }
+
+  @Test
+  @DisplayName("Should use file time after restart when only a refresh has finished")
+  void shouldUseFileTimeAfterRestartWhenOnlyARefreshHasFinished() throws Exception {
+    var library = createMovieLibrary(LibraryStatus.UNHEALTHY);
+    var refresh =
+        libraryOperationService.startLibraryRefresh(
+            authTestSupport.identityOf(admin), library.getId(), ImageRefreshMode.PRESERVE);
+    assertThat(refresh).isInstanceOf(Outcome.Accepted.class);
+    runQueuedOperation();
+    assertThat(libraryStatus(library)).isEqualTo(LibraryStatus.HEALTHY);
+
+    assertThat(scanNewMovieAfterRestart(library)).isEqualTo(FILE_TIME);
   }
 }
