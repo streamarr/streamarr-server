@@ -668,11 +668,13 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
         .isEqualTo("The Crossing");
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(strings = {"S01E10.2160p.mkv", "S01E10.ABC.WEB-DL.mkv"})
   @DisplayName("Should keep the filename title when only one version names an unlisted episode")
-  void shouldKeepTheFilenameTitleWhenOnlyOneVersionNamesAnUnlistedEpisode() throws IOException {
+  void shouldKeepTheFilenameTitleWhenOnlyOneVersionNamesAnUnlistedEpisode(String otherVersion)
+      throws IOException {
     var library = createSeriesLibrary();
-    var first = createSeriesFile("Breaking Bad", "Season 01", "S01E10.2160p.mkv");
+    var first = createSeriesFile("Breaking Bad", "Season 01", otherVersion);
     var named = createSeriesFile("Breaking Bad", "Season 01", "S01E10 - The Crossing.mkv");
     stubFirstSeasonSummary(1);
     stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));

@@ -11,6 +11,7 @@ import jakarta.persistence.NamedAttributeNode;
 import jakarta.persistence.NamedEntityGraph;
 import jakarta.persistence.NamedSubgraph;
 import java.time.LocalDate;
+import java.util.Comparator;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -37,6 +38,9 @@ import org.hibernate.type.SqlTypes;
 @NoArgsConstructor
 @AllArgsConstructor
 public class Episode extends BaseCollectable<Episode> {
+
+  private static final Comparator<String> FILENAME_TITLE_ORDER =
+      Comparator.comparingInt(String::length).reversed().thenComparing(Comparator.naturalOrder());
 
   private int episodeNumber;
 
@@ -70,6 +74,8 @@ public class Episode extends BaseCollectable<Episode> {
       return current;
     }
 
-    return fallback.equals(current) || candidate.compareTo(current) < 0 ? candidate : current;
+    return fallback.equals(current) || FILENAME_TITLE_ORDER.compare(candidate, current) < 0
+        ? candidate
+        : current;
   }
 }

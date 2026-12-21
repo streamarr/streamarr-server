@@ -36,6 +36,7 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
           Pattern.compile("(?i)\\b(?:\\d{3,4}[pi]|\\d+bit|4k)\\b"),
           Pattern.compile("(?i)\\b(?:web-?dl|webrip|blu-?ray|dvdrip|b[rd]rip)\\b"),
           Pattern.compile("(?i)\\b(?:[xh]\\.?26[45]|hevc|xvid|aac\\d*)\\b"),
+          Pattern.compile("(?i)\\b(?:ddp\\d+|hdr10)\\b"),
           Pattern.compile("(?i)\\b(?:[hs]dtv|dvd|raw-hd)(?=$|-)"));
   private static final Pattern LAST_WORD =
       Pattern.compile("(?i)\\b(dolby vision|[a-z0-9]+)[ .-]*$");
@@ -46,6 +47,11 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
           "dsnp",
           "hmax",
           "atvp",
+          "pcok",
+          "pmtp",
+          "hulu",
+          "subbed",
+          "dv",
           "web",
           "repack",
           "proper",
@@ -194,21 +200,22 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
       }
     }
 
-    var title = suffix.substring(0, end).replace('.', ' ');
+    var title = suffix.substring(0, end);
     if (end < suffix.length()) {
       title = stripReleaseQualifiers(title);
     }
 
-    return StringUtils.normalizeSpace(StringUtils.strip(title, " -"));
+    return StringUtils.normalizeSpace(StringUtils.strip(title.replace('.', ' '), " -"));
   }
 
   private static String stripReleaseQualifiers(String title) {
-    var word = LAST_WORD.matcher(title);
+    var word = LAST_WORD.matcher(title.replace('.', ' '));
     while (word.find() && RELEASE_QUALIFIERS.contains(word.group(1).toLowerCase(Locale.ROOT))) {
       word.region(0, word.start());
     }
 
-    return title.substring(0, word.regionEnd());
+    var prefix = title.substring(0, word.regionEnd());
+    return prefix.isBlank() || prefix.endsWith(".") ? prefix : title;
   }
 
   private OptionalInt getAndValidateEndingEpisodeNumber(
