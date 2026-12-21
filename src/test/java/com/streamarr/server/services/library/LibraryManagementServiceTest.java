@@ -685,7 +685,6 @@ class LibraryManagementServiceTest {
   @DisplayName(
       "Should attach both versions to one movie when a library discovers the same title twice")
   void shouldAttachBothVersionsToOneMovieWhenLibraryDiscoversSameTitleTwice() throws IOException {
-    var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
     var root = createRootLibraryDirectory();
     var folder = Files.createDirectories(root.resolve("Amber Harbor (2001)"));
     var first = Files.createFile(folder.resolve("Amber Harbor (2001) 1080p.mkv"));

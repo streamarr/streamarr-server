@@ -250,27 +250,27 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var other = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var now = Instant.parse("2020-02-01T00:00:00Z");
-    var record =
+    var departure =
         new Departure(new Departure.Key(library.getId(), "12"), now.minusSeconds(120), now);
     var independent =
         new Departure(new Departure.Key(other.getId(), "12"), now.minusSeconds(60), now);
     transactions.executeWithoutResult(_ -> {
-      departures.remember(record);
+      departures.remember(departure);
       departures.remember(independent);
     });
 
     transactions.executeWithoutResult(status -> {
-      assertThat(departures.take(record.key())).contains(record);
-      assertThat(departures.take(record.key())).isEmpty();
+      assertThat(departures.take(departure.key())).contains(departure);
+      assertThat(departures.take(departure.key())).isEmpty();
       status.setRollbackOnly();
     });
 
     transactions.executeWithoutResult(_ -> {
-      assertThat(departures.take(record.key())).contains(record);
-      departures.remember(record);
+      assertThat(departures.take(departure.key())).contains(departure);
+      departures.remember(departure);
       libraries.deleteById(library.getId());
       libraries.flush();
-      assertThat(departures.take(record.key())).isEmpty();
+      assertThat(departures.take(departure.key())).isEmpty();
       assertThat(departures.take(independent.key())).contains(independent);
     });
   }

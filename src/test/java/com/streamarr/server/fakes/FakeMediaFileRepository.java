@@ -137,5 +137,7 @@ public class FakeMediaFileRepository extends FakeJpaRepository<MediaFile>
   }
 
   @Override
-  public void lockItemsForFileRemoval(Collection<UUID> itemIds) {}
+  public void lockItemsForFileRemoval(Collection<UUID> itemIds) {
+    // ArrivalTransactionsIT proves the removal lock against PostgreSQL.
+  }
 }

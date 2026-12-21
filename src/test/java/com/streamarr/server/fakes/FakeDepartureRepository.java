@@ -33,10 +33,10 @@ public class FakeDepartureRepository implements DepartureRepository {
   public void deleteExpiredBefore(Instant cutoff) {
     records
         .values()
-        .removeIf(record ->
-            record.leftAt().isBefore(cutoff)
+        .removeIf(departure ->
+            departure.leftAt().isBefore(cutoff)
                 && libraries
-                    .findById(record.key().libraryId())
+                    .findById(departure.key().libraryId())
                     .map(Library::isFirstScanComplete)
                     .orElse(true));
   }

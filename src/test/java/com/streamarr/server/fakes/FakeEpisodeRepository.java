@@ -68,5 +68,7 @@ public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements
   }
 
   @Override
-  public void lockSeriesOf(Collection<UUID> episodeIds) {}
+  public void lockSeriesOf(Collection<UUID> episodeIds) {
+    // ArrivalTransactionsIT proves the series lock against PostgreSQL.
+  }
 }

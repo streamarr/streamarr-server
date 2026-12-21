@@ -11,6 +11,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
+import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
@@ -54,25 +55,23 @@ class AddedPagingIT extends AbstractIntegrationTest {
             .build();
 
     var first = service.getMoviesWithFilter(filter, firstRows(1));
-    assertThat(first.rows()).extracting(row -> row.item()).containsExactly(twins.getFirst());
+    assertThat(first.rows()).extracting(Row::item).containsExactly(twins.getFirst());
     var rest = service.getMoviesWithFilter(filter, rowsAfter(3, first.rows().getFirst()));
-    assertThat(rest.rows())
-        .extracting(row -> row.item())
-        .containsExactly(twins.getLast(), zulu, oldest);
+    assertThat(rest.rows()).extracting(Row::item).containsExactly(twins.getLast(), zulu, oldest);
     var before = service.getMoviesWithFilter(filter, rowsBefore(2, rest.rows().get(1)));
-    assertThat(before.rows()).extracting(row -> row.item()).containsExactlyElementsOf(twins);
+    assertThat(before.rows()).extracting(Row::item).containsExactlyElementsOf(twins);
 
     movies.delete(twins.getFirst());
     movies.flush();
     assertThat(service.getMoviesWithFilter(filter, rowsAfter(1, first.rows().getFirst())).rows())
-        .extracting(row -> row.item())
+        .extracting(Row::item)
         .containsExactly(twins.getLast());
     assertThat(
             service
                 .getMoviesWithFilter(
                     filter.toBuilder().sortDirection(SortDirection.ASC).build(), firstRows(3))
                 .rows())
-        .extracting(row -> row.item())
+        .extracting(Row::item)
         .containsExactly(oldest, twins.getLast(), zulu);
   }
 

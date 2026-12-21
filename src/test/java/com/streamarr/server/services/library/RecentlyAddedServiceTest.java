@@ -49,7 +49,7 @@ class RecentlyAddedServiceTest {
   @Test
   @DisplayName("Should show only playable movies when added times tie")
   void shouldShowOnlyPlayableMoviesWhenAddedTimesTie() {
-    var library =
+    var movieLibrary =
         LibraryFixtureCreator.buildFakeLibrary().toBuilder().id(UUID.randomUUID()).build();
     var first = new UUID(0, 1);
     var second = new UUID(0, 2);
@@ -58,7 +58,7 @@ class RecentlyAddedServiceTest {
       var movie =
           Movie.builder()
               .id(id)
-              .library(library)
+              .library(movieLibrary)
               .titleSort(id.equals(last) ? "Zulu" : "Apple")
               .addedAt(NOW)
               .build();
@@ -67,9 +67,13 @@ class RecentlyAddedServiceTest {
     }
 
     movies.save(
-        Movie.builder().titleSort("Absent").library(library).addedAt(NOW.plusSeconds(1)).build());
+        Movie.builder()
+            .titleSort("Absent")
+            .library(movieLibrary)
+            .addedAt(NOW.plusSeconds(1))
+            .build());
 
-    var cards = shelf.page(viewer, library, firstRows(3)).rows();
+    var cards = shelf.page(viewer, movieLibrary, firstRows(3)).rows();
 
     assertThat(cards).extracting(row -> row.item().id()).containsExactly(first, second, last);
     assertThat(cards)
