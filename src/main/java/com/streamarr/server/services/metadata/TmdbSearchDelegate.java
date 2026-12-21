@@ -4,6 +4,7 @@ import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.NotFound;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.TemporarilyUnavailable;
+import com.streamarr.server.services.metadata.TmdbSearchResultScorer.CandidateResult;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.metadata.tmdb.TmdbFindResults;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
@@ -11,6 +12,8 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import lombok.Builder;
+import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -32,6 +35,12 @@ public class TmdbSearchDelegate {
   public interface TextSearch<R> {
     List<R> search(VideoFileParserResult videoInfo) throws IOException, InterruptedException;
   }
+
+  @Builder
+  public record TextSearchSteps<R>(
+      @NonNull TextSearch<R> search,
+      @NonNull Function<R, CandidateResult> candidate,
+      @NonNull Function<R, RemoteSearchResult> result) {}
 
   public MetadataSearchOutcome search(
       VideoFileParserResult videoInformation,
@@ -61,12 +70,9 @@ public class TmdbSearchDelegate {
   }
 
   public <R> MetadataSearchOutcome searchByText(
-      VideoFileParserResult videoInformation,
-      TextSearch<R> textSearch,
-      Function<R, TmdbSearchResultScorer.CandidateResult> candidateMapper,
-      Function<R, RemoteSearchResult> resultMapper) {
+      VideoFileParserResult videoInformation, TextSearchSteps<R> steps) {
     try {
-      var results = textSearch.search(videoInformation);
+      var results = steps.search().search(videoInformation);
 
       if (results.isEmpty() && StringUtils.isNotBlank(videoInformation.year())) {
         var withoutYear =
@@ -75,14 +81,14 @@ public class TmdbSearchDelegate {
                 .externalId(videoInformation.externalId())
                 .externalSource(videoInformation.externalSource())
                 .build();
-        results = textSearch.search(withoutYear);
+        results = steps.search().search(withoutYear);
       }
 
       if (results.isEmpty()) {
         return new NotFound();
       }
 
-      var candidates = results.stream().map(candidateMapper).toList();
+      var candidates = results.stream().map(steps.candidate()).toList();
       var bestIndex =
           TmdbSearchResultScorer.selectBestMatch(
               videoInformation.title(), videoInformation.year(), candidates);
@@ -91,7 +97,7 @@ public class TmdbSearchDelegate {
         return new NotFound();
       }
 
-      return new Found(resultMapper.apply(results.get(bestIndex.getAsInt())));
+      return new Found(steps.result().apply(results.get(bestIndex.getAsInt())));
 
     } catch (IOException ex) {
       log.error("Failure requesting search results:", ex);

@@ -7,6 +7,7 @@ import com.streamarr.server.fakes.FakeTmdbHttpService;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.NotFound;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.TemporarilyUnavailable;
+import com.streamarr.server.services.metadata.TmdbSearchDelegate.TextSearchSteps;
 import com.streamarr.server.services.metadata.TmdbSearchResultScorer.CandidateResult;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.metadata.tmdb.TmdbFindResults;
@@ -154,9 +155,11 @@ class TmdbSearchDelegateTest {
     var outcome =
         searchDelegate.searchByText(
             videoInformation,
-            _ -> List.of(candidate),
-            _ -> new CandidateResult("Unrelated Documentary", null, null),
-            Function.identity());
+            TextSearchSteps.<RemoteSearchResult>builder()
+                .search(_ -> List.of(candidate))
+                .candidate(_ -> new CandidateResult("Unrelated Documentary", null, null))
+                .result(Function.identity())
+                .build());
 
     assertThat(outcome).isInstanceOf(NotFound.class);
   }
@@ -166,18 +169,20 @@ class TmdbSearchDelegateTest {
       "Should return temporarily unavailable and preserve interrupt status when text search is interrupted")
   void shouldReturnTemporarilyUnavailableAndPreserveInterruptStatusWhenTextSearchIsInterrupted() {
     var interruption = new InterruptedException("TMDB text search interrupted");
-    TmdbSearchDelegate.TextSearch<RemoteSearchResult> textSearch =
-        _ -> {
-          throw interruption;
-        };
+    var interruptedSearch =
+        TextSearchSteps.<RemoteSearchResult>builder()
+            .search(_ -> {
+              throw interruption;
+            })
+            .candidate(_ -> new CandidateResult("Unused", null, null))
+            .result(Function.identity())
+            .build();
 
     try {
       var outcome =
           searchDelegate.searchByText(
               VideoFileParserResult.builder().title("Interrupted Movie").build(),
-              textSearch,
-              _ -> new CandidateResult("Unused", null, null),
-              Function.identity());
+              interruptedSearch);
 
       assertThat(outcome)
           .isInstanceOfSatisfying(

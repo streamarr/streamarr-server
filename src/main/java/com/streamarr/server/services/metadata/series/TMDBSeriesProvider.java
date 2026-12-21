@@ -18,11 +18,13 @@ import com.streamarr.server.services.metadata.RemoteSearchResult;
 import com.streamarr.server.services.metadata.TheMovieDatabaseHttpService;
 import com.streamarr.server.services.metadata.TmdbMetadataMapper;
 import com.streamarr.server.services.metadata.TmdbSearchDelegate;
+import com.streamarr.server.services.metadata.TmdbSearchDelegate.TextSearchSteps;
 import com.streamarr.server.services.metadata.TmdbSearchResultScorer;
 import com.streamarr.server.services.metadata.tmdb.TmdbContentRatings;
 import com.streamarr.server.services.metadata.tmdb.TmdbCredits;
 import com.streamarr.server.services.metadata.tmdb.TmdbFindResults;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvEpisode;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResult;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeasonSummary;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeries;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
@@ -104,16 +106,18 @@ public class TMDBSeriesProvider implements SeriesMetadataProvider {
   private MetadataSearchOutcome searchByText(VideoFileParserResult videoInformation) {
     return searchDelegate.searchByText(
         videoInformation,
-        info -> theMovieDatabaseHttpService.searchForTvSeries(info).getResults(),
-        r ->
-            new TmdbSearchResultScorer.CandidateResult(
-                r.getName(), r.getOriginalName(), r.getFirstAirDate()),
-        r ->
-            RemoteSearchResult.builder()
-                .externalSourceType(ExternalSourceType.TMDB)
-                .externalId(String.valueOf(r.getId()))
-                .title(r.getName())
-                .build());
+        TextSearchSteps.<TmdbTvSearchResult>builder()
+            .search(info -> theMovieDatabaseHttpService.searchForTvSeries(info).getResults())
+            .candidate(r ->
+                new TmdbSearchResultScorer.CandidateResult(
+                    r.getName(), r.getOriginalName(), r.getFirstAirDate()))
+            .result(r ->
+                RemoteSearchResult.builder()
+                    .externalSourceType(ExternalSourceType.TMDB)
+                    .externalId(String.valueOf(r.getId()))
+                    .title(r.getName())
+                    .build())
+            .build());
   }
 
   public MetadataFetchOutcome<MetadataResult<Series>> getMetadata(
