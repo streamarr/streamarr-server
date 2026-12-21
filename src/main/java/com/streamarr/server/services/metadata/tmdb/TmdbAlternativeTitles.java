@@ -1,5 +1,7 @@
 package com.streamarr.server.services.metadata.tmdb;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -13,5 +15,7 @@ import lombok.NoArgsConstructor;
 public class TmdbAlternativeTitles {
 
   private Integer id;
+
+  @JsonSetter(contentNulls = Nulls.FAIL)
   private List<TmdbAlternativeTitle> titles;
 }

@@ -13,6 +13,7 @@ import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.ImageSource.TmdbImageSource;
 import com.streamarr.server.domain.media.ImageType;
+import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
@@ -314,30 +315,7 @@ class TMDBMovieProviderIT {
   @DisplayName(
       "Should match a movie by an alternative title when TMDB lists it under another title")
   void shouldMatchAMovieByAnAlternativeTitleWhenTmdbListsItUnderAnotherTitle() {
-    wireMock.stubFor(
-        get(urlPathEqualTo("/search/movie"))
-            .withQueryParam("query", equalTo("The Silent Harbor"))
-            .withQueryParam("year", equalTo("2019"))
-            .willReturn(
-                aResponse()
-                    .withStatus(200)
-                    .withHeader("Content-Type", "application/json")
-                    .withBody(
-                        """
-                        {
-                          "page": 1,
-                          "results": [
-                            {
-                              "id": 501,
-                              "title": "Moonlit Crossing",
-                              "original_title": "静かな港",
-                              "release_date": "2019-05-10"
-                            }
-                          ],
-                          "total_results": 1,
-                          "total_pages": 1
-                        }
-                        """)));
+    stubSearchListingRenamedMovie();
     wireMock.stubFor(
         get(urlPathEqualTo("/movie/501/alternative_titles"))
             .willReturn(
@@ -362,6 +340,63 @@ class TMDBMovieProviderIT {
     var found = requireFound(result);
     assertThat(found.externalId()).isEqualTo("501");
     assertThat(found.title()).isEqualTo("Moonlit Crossing");
+  }
+
+  @Test
+  @DisplayName("Should report a retryable failure when TMDB lists a null alternative title")
+  void shouldReportARetryableFailureWhenTmdbListsANullAlternativeTitle() {
+    stubSearchListingRenamedMovie();
+    wireMock.stubFor(
+        get(urlPathEqualTo("/movie/501/alternative_titles"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        { "id": 501, "titles": [null] }
+                        """)));
+
+    var result =
+        provider.search(
+            VideoFileParserResult.builder().title("The Silent Harbor").year("2019").build());
+
+    assertThat(result)
+        .isInstanceOfSatisfying(
+            TemporarilyUnavailable.class,
+            unavailable -> {
+              assertThat(unavailable.cause())
+                  .isInstanceOf(IOException.class)
+                  .hasMessageContaining("decode TMDB response body");
+              assertThat(unavailable.reason()).isEqualTo(ItemFailureReason.TEMPORARY);
+            });
+  }
+
+  private void stubSearchListingRenamedMovie() {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/movie"))
+            .withQueryParam("query", equalTo("The Silent Harbor"))
+            .withQueryParam("year", equalTo("2019"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {
+                          "page": 1,
+                          "results": [
+                            {
+                              "id": 501,
+                              "title": "Moonlit Crossing",
+                              "original_title": "静かな港",
+                              "release_date": "2019-05-10"
+                            }
+                          ],
+                          "total_results": 1,
+                          "total_pages": 1
+                        }
+                        """)));
   }
 
   @Test
