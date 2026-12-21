@@ -1,12 +1,20 @@
 package com.streamarr.server.services.streaming;
 
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.services.streaming.activestream.ActiveStreamService;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.directplay.DirectPlaySourceService;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
+import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.SessionMedia;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -27,20 +35,42 @@ class StreamingSessionArchitectureTest {
 
   private static final String ROOT = "com.streamarr.server.services.streaming";
 
+  private static final DescribedPredicate<JavaClass> SESSION_PACKAGES =
+      resideInAnyPackage(
+          ROOT,
+          ROOT + ".directplay..",
+          ROOT + ".activestream..",
+          ROOT + ".playbacksession..",
+          ROOT + ".streamsession..",
+          ROOT + ".probe..");
+
   @ArchTest
   static final ArchRule sessionsMustUseRootContracts =
       noClasses()
-          .that()
-          .resideInAnyPackage(
-              ROOT,
-              ROOT + ".directplay..",
-              ROOT + ".activestream..",
-              ROOT + ".playbacksession..",
-              ROOT + ".streamsession..",
-              ROOT + ".probe..")
+          .that(SESSION_PACKAGES)
           .should()
           .dependOnClassesThat()
           .resideInAnyPackage(ROOT + ".subtitle..", ROOT + ".delivery..");
+
+  @ParameterizedTest
+  @ValueSource(
+      classes = {
+        StreamingService.class,
+        DirectPlaySourceService.class,
+        ActiveStreamService.class,
+        PlaybackSessionService.class,
+        HlsStreamingService.class,
+        PlaybackProbeService.class
+      })
+  @DisplayName(
+      "Should apply the rule to a class when it is in the streaming root or a package split from it")
+  void shouldApplyTheRuleToAClassWhenItIsInTheStreamingRootOrAPackageSplitFromIt(Class<?> type) {
+    var imported = new ClassFileImporter().importClass(type);
+
+    assertThat(SESSION_PACKAGES.test(imported))
+        .as("the rule applies to %s", type.getName())
+        .isTrue();
+  }
 
   private record DirectChoice(SessionMediaChooser chooser) {}
 
