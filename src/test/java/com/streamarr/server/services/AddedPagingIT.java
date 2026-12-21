@@ -19,6 +19,7 @@ import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -113,5 +114,47 @@ class AddedPagingIT extends AbstractIntegrationTest {
           .extracting(row -> row.item().getId())
           .containsExactly(dated.getId(), alpha.getId());
     }
+  }
+
+  @Test
+  @DisplayName("Should page missing titles as empty when dated and undated series tie")
+  void shouldPageMissingTitlesAsEmptyWhenDatedAndUndatedSeriesTie() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var time = Instant.parse("2001-01-01T00:00:00Z");
+    var named =
+        series.saveAndFlush(
+            Series.builder().library(library).titleSort("Alpha").addedAt(time).build());
+    var dated = unnamedSeries(library, time);
+    var empty = unnamedSeries(library, null);
+    var last = series.saveAndFlush(Series.builder().library(library).titleSort("Beta").build());
+    for (var direction : SortDirection.values()) {
+      var filter =
+          MediaFilter.builder()
+              .libraryId(library.getId())
+              .sortBy(OrderMediaBy.ADDED)
+              .sortDirection(direction)
+              .build();
+      var first = seriesService.getSeriesWithFilter(filter, firstRows(1));
+      assertThat(first.rows()).extracting(Row::item).containsExactly(dated.getFirst());
+      var middle = seriesService.getSeriesWithFilter(filter, rowsAfter(3, first.rows().getFirst()));
+      assertThat(middle.rows())
+          .extracting(Row::item)
+          .containsExactly(dated.getLast(), named, empty.getFirst());
+      var end = seriesService.getSeriesWithFilter(filter, rowsAfter(2, middle.rows().getLast()));
+      assertThat(end.rows()).extracting(Row::item).containsExactly(empty.getLast(), last);
+      var before = seriesService.getSeriesWithFilter(filter, rowsBefore(4, end.rows().getFirst()));
+      assertThat(before.rows())
+          .extracting(Row::item)
+          .containsExactly(dated.getFirst(), dated.getLast(), named, empty.getFirst());
+    }
+  }
+
+  private List<Series> unnamedSeries(Library library, Instant added) {
+    return Stream.of(null, "")
+        .map(title ->
+            series.saveAndFlush(
+                Series.builder().library(library).titleSort(title).addedAt(added).build()))
+        .sorted(Comparator.comparing(show -> show.getId().toString()))
+        .toList();
   }
 }

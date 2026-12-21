@@ -3205,4 +3205,28 @@ class LibraryOperationExecutionTest {
         .extracting(Movie::getAddedAt)
         .containsExactly(modified);
   }
+
+  @Test
+  @DisplayName("Should date the movie at retry when the first scan finishes during an outage")
+  void shouldDateTheMovieAtRetryWhenTheFirstScanFinishesDuringAnOutage() throws IOException {
+    var path = createMovieFile(createRootLibraryDirectory(), "About Time", "About Time (2013).mkv");
+    Files.setLastModifiedTime(path, FileTime.from(Instant.parse("2015-04-01T12:00:00Z")));
+    tmdbMovieProvider.returnFromSearches(
+        new TemporarilyUnavailable(new HttpTimeoutException("search timed out")));
+
+    operations.scanLibrary(savedLibraryId);
+
+    assertThat(libraryStatus()).isEqualTo(LibraryStatus.HEALTHY);
+    assertThat(fakeMovieRepository.findAll()).isEmpty();
+    assertThat(fakeMediaFileRepository.findAll())
+        .extracting(MediaFile::getStatus)
+        .containsExactly(MediaFileStatus.METADATA_UNAVAILABLE);
+    probeClock.advance(Duration.ofHours(1));
+    var retry = probeClock.instant();
+    matchMovieWithPoster("About Time");
+
+    operations.scanLibrary(savedLibraryId);
+
+    assertThat(fakeMovieRepository.findAll()).extracting(Movie::getAddedAt).containsExactly(retry);
+  }
 }

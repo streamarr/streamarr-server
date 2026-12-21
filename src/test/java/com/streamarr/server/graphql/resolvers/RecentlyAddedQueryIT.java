@@ -165,6 +165,7 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
     var time = Instant.parse("2020-06-01T12:00:00Z");
     var show = newSeries(library, "Night", time);
     var episode = playableEpisode(newSeason(show, 1), 1, time);
+    addVersion(episode);
     try (var http =
         new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)))) {
       var result =
@@ -294,15 +295,19 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
                 .episodeNumber(number)
                 .addedAt(added)
                 .build());
+    addVersion(episode);
+    return episode;
+  }
+
+  private void addVersion(Episode episode) {
     files.saveAndFlush(
         MediaFile.builder()
-            .libraryId(season.getLibrary().getId())
+            .libraryId(episode.getLibrary().getId())
             .mediaId(episode.getId())
             .status(MediaFileStatus.MATCHED)
             .filename("episode.mkv")
             .filepathUri("file:///library/" + UUID.randomUUID() + "/episode.mkv")
             .build());
-    return episode;
   }
 
   @Test
