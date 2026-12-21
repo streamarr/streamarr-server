@@ -44,6 +44,7 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
 
   private static final CacheControl NO_STORE = CacheControl.newBuilder().noStore().build();
   private static final int ERROR_BODY_SNIPPET_LENGTH = 200;
+  private static final String MOVIE_PATH_PREFIX = "/movie/";
   // Original artwork is a few megabytes; the limit bounds what one download holds in memory.
   private static final int MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 
@@ -92,7 +93,7 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
   public TmdbMovie getMovieMetadata(String movieId) throws IOException, InterruptedException {
     var uri =
         baseUrl()
-            .path("/movie/")
+            .path(MOVIE_PATH_PREFIX)
             .path(movieId)
             .queryParam("append_to_response", "credits,release_dates")
             .build();
@@ -104,7 +105,7 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
 
   public TmdbCredits getMovieCreditsMetadata(String movieId)
       throws IOException, InterruptedException {
-    var uri = baseUrl().path("/movie/").path(movieId).path("/credits").build();
+    var uri = baseUrl().path(MOVIE_PATH_PREFIX).path(movieId).path("/credits").build();
 
     var request = authenticatedRequest(uri).GET().build();
 
@@ -113,7 +114,7 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
 
   public TmdbAlternativeTitles getMovieAlternativeTitles(String movieId)
       throws IOException, InterruptedException {
-    var uri = baseUrl().path("/movie/").path(movieId).path("/alternative_titles").build();
+    var uri = baseUrl().path(MOVIE_PATH_PREFIX).path(movieId).path("/alternative_titles").build();
 
     var request = authenticatedRequest(uri).GET().build();
 
