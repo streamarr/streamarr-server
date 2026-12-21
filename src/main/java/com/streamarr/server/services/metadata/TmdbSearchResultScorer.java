@@ -4,9 +4,12 @@ import java.text.Normalizer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.OptionalInt;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import lombok.NonNull;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.text.similarity.JaroWinklerSimilarity;
 
@@ -26,7 +29,21 @@ public final class TmdbSearchResultScorer {
   private static final double BIGRAM_DICE_WEIGHT = 0.35;
   private static final double BIGRAM_JACCARD_WEIGHT = 0.25;
 
-  public record CandidateResult(String title, String originalTitle, String year) {}
+  public record CandidateResult(@NonNull List<String> titles, String year) {
+
+    public CandidateResult {
+      titles = List.copyOf(titles);
+    }
+
+    public CandidateResult(String title, String originalTitle, String year) {
+      this(Stream.of(title, originalTitle).filter(Objects::nonNull).toList(), year);
+    }
+
+    public boolean isFromYear(String parsedYear) {
+      var candidateYear = extractYear(year);
+      return candidateYear.isPresent() && candidateYear.equals(extractYear(parsedYear));
+    }
+  }
 
   public static OptionalInt selectBestMatch(
       String parsedTitle, String parsedYear, List<CandidateResult> candidates) {
@@ -70,17 +87,12 @@ public final class TmdbSearchResultScorer {
   }
 
   private static double computeTitleSimilarity(String normalizedParsed, CandidateResult candidate) {
-    var normalizedTitle = normalizeTitle(candidate.title());
-    var normalizedOriginal = normalizeTitle(candidate.originalTitle());
-
-    var titleScore =
-        normalizedTitle.isEmpty() ? 0.0 : computeEnsembleScore(normalizedParsed, normalizedTitle);
-    var originalScore =
-        normalizedOriginal.isEmpty()
-            ? 0.0
-            : computeEnsembleScore(normalizedParsed, normalizedOriginal);
-
-    return Math.max(titleScore, originalScore);
+    return candidate.titles().stream()
+        .map(TmdbSearchResultScorer::normalizeTitle)
+        .filter(normalizedTitle -> !normalizedTitle.isEmpty())
+        .mapToDouble(normalizedTitle -> computeEnsembleScore(normalizedParsed, normalizedTitle))
+        .max()
+        .orElse(0.0);
   }
 
   private static double computeEnsembleScore(String a, String b) {
