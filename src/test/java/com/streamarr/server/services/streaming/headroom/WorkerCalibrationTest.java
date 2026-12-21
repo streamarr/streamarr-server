@@ -1301,6 +1301,38 @@ class WorkerCalibrationTest {
 
     @Test
     @DisplayName(
+        "Should count libsvtav1's preset 10 as validated when only its Automatic preset 9 has predictions")
+    void shouldCountLibsvtav1sPreset10AsValidatedWhenOnlyItsAutomaticPreset9HasPredictions() {
+      var libsvtav1 =
+          EncoderBackend.builder()
+              .codecFamily("av1")
+              .encoder("libsvtav1")
+              .kind(EncoderBackend.Kind.SOFTWARE)
+              .build();
+      // The preset scale of ADR 0098 maps fast to 9 and faster to 10.
+      var preset9 = new EncoderAndPreset(libsvtav1, EncoderPreset.FAST);
+      var preset10 = new EncoderAndPreset(libsvtav1, EncoderPreset.FASTER);
+      var calibration =
+          tenCoreCalibration()
+              .startingConstants(
+                  HeadroomConstants.builder()
+                      .cpuSecondsPerMegapixel(
+                          Map.of(preset9, 0.04, preset10, 0.03, SOFTWARE_H264, 0.01))
+                      .coresAlone(Map.of(preset9, 6.0, preset10, 6.0))
+                      .build())
+              .build();
+      var atPreset9 = libx264FasterLoad().encoderAndPreset(preset9);
+      for (var i = 0; i < 10; i++) {
+        calibration.fit(measuredAtCost(atPreset9.outputPixelRate(SMALL_OUTPUT).build(), 1.5, 2));
+        calibration.fit(measuredAtCost(atPreset9.outputPixelRate(LARGE_OUTPUT).build(), 2.5, 2));
+      }
+
+      var atPreset10 = libx264FasterLoad().encoderAndPreset(preset10).build();
+      assertThat(calibration.isValidatedFor(List.of(atPreset10))).isTrue();
+    }
+
+    @Test
+    @DisplayName(
         "Should move another preset's constant with the Automatic preset's constant at the benchmark's ratio when no measurement priced the other preset")
     void
         shouldMoveAnotherPresetsConstantWithTheAutomaticPresetsConstantAtTheBenchmarksRatioWhenNoMeasurementPricedTheOtherPreset() {
