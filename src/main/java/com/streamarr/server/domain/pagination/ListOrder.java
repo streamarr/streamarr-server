@@ -27,7 +27,9 @@ public record ListOrder(
       case SortValue.OfInstant _ -> valueKind == SortValueKind.INSTANT;
       case SortValue.OfDate _ -> valueKind == SortValueKind.DATE;
       case SortValue.OfNumber _ -> valueKind == SortValueKind.NUMBER;
-      case SortValue.Absent _ -> absentValues != AbsentValuePlacement.NOT_ALLOWED;
+      // Even an undated Added position carries its title.
+      case SortValue.Absent _ ->
+          valueKind != SortValueKind.ADDED && absentValues != AbsentValuePlacement.NOT_ALLOWED;
     };
   }
 }

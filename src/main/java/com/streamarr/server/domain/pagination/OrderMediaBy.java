@@ -10,7 +10,7 @@ import lombok.RequiredArgsConstructor;
 @Getter
 public enum OrderMediaBy {
   TITLE(SortValueKind.TEXT, AbsentValuePlacement.AS_LARGEST),
-  ADDED(SortValueKind.ADDED, AbsentValuePlacement.NOT_ALLOWED),
+  ADDED(SortValueKind.ADDED, AbsentValuePlacement.LAST),
   RELEASE_DATE(SortValueKind.DATE, AbsentValuePlacement.LAST),
   RUNTIME(SortValueKind.NUMBER, AbsentValuePlacement.LAST),
   LAST_WATCHED(SortValueKind.INSTANT, AbsentValuePlacement.LAST);

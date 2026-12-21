@@ -38,9 +38,7 @@ public final class MediaOrderKey {
       invert(payload);
     }
 
-    var nullsFirst =
-        order.direction() == SortDirection.DESC
-            && (order.by() == OrderMediaBy.TITLE || order.by() == OrderMediaBy.ADDED);
+    var nullsFirst = order.direction() == SortDirection.DESC && order.by() == OrderMediaBy.TITLE;
     var prefix = (order.value() == null) == nullsFirst ? "0" : "1";
     return "1:" + prefix + HexFormat.of().formatHex(payload);
   }

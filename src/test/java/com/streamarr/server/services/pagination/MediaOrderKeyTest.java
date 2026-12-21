@@ -15,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 @Tag("UnitTest")
+@DisplayName("Media Order Key Tests")
 class MediaOrderKeyTest {
   @Test
   @DisplayName("Should order prefixes, Unicode and ID ties when sorting in either direction")
@@ -62,8 +63,7 @@ class MediaOrderKeyTest {
           MediaOrderKey.encode(
               MediaOrder.builder().by(by).direction(direction).itemId(id).value(null).build());
       assertThat(first.compareTo(second) < 0).isEqualTo(direction == SortDirection.ASC);
-      assertThat(missing.compareTo(first) > 0)
-          .isEqualTo(by != OrderMediaBy.ADDED || direction == SortDirection.ASC);
+      assertThat(missing).isGreaterThan(first).isGreaterThan(second);
     }
   }
 }
