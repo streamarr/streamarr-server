@@ -400,6 +400,16 @@ Keep it exported for every Compose command, including rollback. In a new shell r
 `-p` with that exact project name and the corresponding `-f` options every time.
 Otherwise the directory name can select a new project with empty volumes.
 Use the same environment files as at startup to inspect the running images.
+Record the running server's actual media directory privately. A previous inline or exported
+`STREAMARR_MEDIA_PATH` can be missing from both the old and new configurations.
+
+[source,bash]
+----
+media_source=$(docker inspect --format '{{range .Mounts}}{{if and (eq .Type "bind") (eq .Destination "/media")}}{{.Source}}{{end}}{{end}}' "$SERVER_CONTAINER")
+printf 'Media directory %s\n' "${media_source:?Expected a bind mount at /media}"
+----
+
+Save this absolute path with the release settings. If the server is down, use the recorded path for that release.
 For a pre-web deployment inspect only `streamarr-server` and omit the web environment file.
 
 [source,bash]
@@ -420,11 +430,20 @@ For a pre-web deployment inspect only `streamarr-server` and omit the web enviro
 Use the configured digest if pinned. For an old tag, use the repository digest associated with the running image ID.
 Check that `docker image inspect --format '{{.Id}}' "$SERVER_IMAGE"` returns that same ID before a web-only change.
 A tag can now point to another image. If you cannot identify the running digest, stop before replacing it.
-Save both running references and revisions and the platform. Keep the working stable record as `images.json`
-and a copy of `target/web.env` as `web.env` together in a protected backup directory outside the checkout.
+Use a separate protected backup directory outside the checkout for each release pair. Save both running references,
+revisions and the platform. Keep the working stable record as `images.json` and a copy of `target/web.env` as `web.env`.
 Keep the previous checkout, worker pin, overrides and a protected copy of `.env`. Back up the database before a server change.
 
 ==== Prepare a combined upgrade
+
+If you edited tracked deployment files, preserve the original checkout and all local edits.
+First prepare a clean, separate checkout of the *running server's commit* using the copy step below.
+In that copy, express local Compose changes as root-level overrides such as <<_docker_compose_gpus,`site.yml` for GPU encoding>>.
+Add the files to `overrides` and `COMPOSE_FILE` in the intended order before checking the result.
+For example, with the bundled proxy followed by site settings, use `overrides=(deploy/compose/proxy.yml site.yml)`
+and `export COMPOSE_FILE=docker-compose.yml:deploy/compose/proxy.yml:site.yml`.
+Keep this clean copy for web-only changes and recovery at that commit. Carry its site settings forward to the new checkout.
+If you cannot reproduce a customization safely, stop before changing the installation.
 
 Check out the selected server release in a *separate*, clean directory. Set `RELEASE_DIR` to its absolute path.
 Keep the running checkout intact until rollback is no longer needed. From the live checkout, copy only site settings.
@@ -450,8 +469,12 @@ Change to `"$RELEASE_DIR"` only after copying succeeds. In the copies, replace r
 paths they resolved to in the old project. Check `STREAMARR_DATA_PATH`, `STREAMARR_MEDIA_PATH`, `STREAMARR_TLS_DIR`
 (including the default `./tls`) and any paths in overrides. Keep named volumes named.
 For example, if the first Compose file was in `/srv/streamarr/old`, change `./tls` to `/srv/streamarr/old/tls`.
-Compare `docker compose --env-file worker-image.env --env-file .env config` in both directories privately.
-Check the project, volume names, bind sources and site overrides before startup. The output can contain secrets.
+Review settings previously passed inline or exported. In each prepared `.env`, set `STREAMARR_MEDIA_PATH` to the
+recorded absolute directory, including for later restarts after a web-only change and for rollback.
+If the active checkout lacks these settings, use a separate copy of the same commit for a web-only change too.
+Check for an old `STREAMARR_WORKER_IMAGE` override. Remove it from the new copy to use the new release's worker pin,
+or explicitly verify the intended override. Preserve the previous worker selection for rollback.
+Move intended overrides into the protected copies before clearing the corresponding shell variables.
 Never source an environment file to transfer these settings.
 
 ==== Stage a pair
@@ -460,7 +483,7 @@ Use a clean checkout of the selected server release for its Compose file and wor
 Keep the same Compose project name and storage when changing checkout directories.
 For a new install, use the release's checked-in `web-image.json` and `export COMPOSE_FILE=docker-compose.yml`.
 Append any chosen overrides explicitly in startup order, separated by colons.
-For a web-only change, use the checkout of the running server and set `WEB_RELEASE` to the absolute path of the new or saved stable record.
+For a web-only change, use the prepared checkout of the running server commit and set `WEB_RELEASE` to the absolute path of the new or saved stable record.
 Unset `WEB_RELEASE` to return to the checked-in record.
 
 Set the Bash variable `SERVER_IMAGE` to the full distributable server reference pinned by digest.
@@ -520,9 +543,47 @@ Use the printed server digest and a copy of `$candidate/images.json`.
 Only after that suite succeeds for this pair, run `mv "$candidate/web.env" "$candidate/verified.env"`.
 If verification fails, leave the live settings unchanged and postpone startup or the upgrade.
 
+==== Check the prepared settings
+
+Before activation, including either rollback, compare the project, volumes, bind sources and device reservations
+with the settings saved for that deployment. Set `media_source` to the recorded absolute path (the intended directory
+for a new install). Keep the same project and ordered overrides. This check prints only deployment details.
+
+[source,bash]
+----
+unset STREAMARR_MEDIA_PATH STREAMARR_WORKER_IMAGE
+(
+  set -euo pipefail
+  docker compose --env-file worker-image.env --env-file .env --env-file "$candidate/verified.env" config --format json |
+    python3 -c '
+import json, sys
+config = json.load(sys.stdin)
+print("Project", config["name"])
+services = config["services"]
+for name in ("streamarr-server", "transcode-worker", "library-watcher"):
+    mounts = [m for m in services[name]["volumes"] if m["target"] == "/media"]
+    if len(mounts) != 1 or mounts[0]["type"] != "bind" or mounts[0]["source"] != sys.argv[1]:
+        sys.exit(f"Check the /media mount for {name}")
+for name, service in services.items():
+    for mount in service.get("volumes", []):
+        source = mount.get("source")
+        if mount["type"] == "volume" and source:
+            source = config["volumes"][source]["name"]
+        print(name, mount["target"], source)
+worker = services["transcode-worker"]
+print("Worker", worker["image"])
+for device in worker.get("deploy", {}).get("resources", {}).get("reservations", {}).get("devices", []):
+    print("Device", device.get("driver"), device.get("capabilities"))
+' "${media_source:?Specify the expected media directory}"
+)
+----
+
+If you use GPU encoding, expect the NVIDIA device and its video capability. Stop on a mismatch.
+Correct only the prepared settings and check again before switching.
+
 ==== Activate the verified pair
 
-Save a copy of `$candidate/images.json` outside the checkout alongside the server digest.
+Save a copy of `$candidate/images.json` alongside the server digest in the new pair's own backup directory.
 In the same shell, replace both pins together before running the startup or upgrade command.
 
 [source,bash]
@@ -664,8 +725,9 @@ docker compose --env-file worker-image.env --env-file .env --env-file target/web
 
 ==== Roll back either upgrade
 
-Before stopping anything or replacing pins, return to the previous server checkout with the original project name
-and overrides. For a web-only rollback, stay in the running server checkout.
+Before stopping anything or replacing pins, return to the clean checkout prepared for the previous server commit
+with its protected settings, original project name and ordered overrides. For a web-only rollback use the same
+server commit and recorded media path as the running server.
 Set `BACKUP_DIR` to the absolute backup directory, `SERVER_IMAGE` to the saved server digest reference
 and `WEB_RELEASE="$BACKUP_DIR/images.json"`. Do not source `web.env`.
 
@@ -676,6 +738,7 @@ Reuse a successful test only for the same server and web digests, revisions and 
 When using that recorded result instead of another disposable run, promote the matching candidate with
 `mv "$candidate/web.env" "$candidate/verified.env"` only if the hosted check has not already done so.
 
+Repeat <<_check_the_prepared_settings>> with the previous pair's saved media path.
 For rollback use this activation command. It requires both verified pins to match the backup exactly.
 
 [source,bash]
@@ -934,7 +997,10 @@ The worker uses `compute` and `video`. The `utility` capability adds `nvidia-smi
 
 === Docker Compose GPUs
 
-Add a GPU reservation to the `transcode-worker` service in your Compose file:
+Save this reservation in a private `site.yml` at the checkout root. Leave the tracked `docker-compose.yml` unchanged.
+Include `site.yml` in the ordered overrides for every command, including staging and rollback.
+For example, use `export COMPOSE_FILE=docker-compose.yml:site.yml` with direct HTTPS.
+If you already customized the tracked file, follow <<_prepare_a_combined_upgrade>> before staging.
 
 [source#compose-nvidia-gpu,yaml]
 ----
