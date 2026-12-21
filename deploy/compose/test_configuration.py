@@ -125,6 +125,62 @@ class ComposeConfigurationTests(unittest.TestCase):
             self.assertNotIn("private-probe", report + result.stdout + result.stderr)
             self.assertEqual(list(output.iterdir()), [output / "proxy.txt"])
 
+    def test_playback_failure_before_surefire_is_distinct_from_a_failed_test(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "evidence"
+            (Path(directory) / "maven.log").write_text(
+                "[FATAL] Non-resolvable parent POM private-probe: PKIX path building failed\n"
+            )
+            subprocess.run([sys.executable, "deploy/compose/evidence.py", "playback", "failed", directory, str(output)],
+                           check=True, timeout=5)
+            self.assertEqual((output / "playback.txt").read_text().splitlines(),
+                             ["playback failed", "No Surefire report. Check Maven and test startup.",
+                              "Maven parent resolution failed", "Certificate validation failed"])
+
+    def test_playback_report_identifies_failing_cases_without_disclosing_raw_diagnostics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "evidence"
+            with tempfile.TemporaryDirectory() as private:
+                work = Path(private)
+                (work / "compose.log").write_text(
+                    'web-1 | {"level":"error","msg":"https://example.org/?t=private-probe"}\n'
+                    'streamarr-server-1 | ERROR password=private-probe\n'
+                    'transcode-worker-1 | WARN private-probe\n'
+                )
+                (work / "TEST-com.streamarr.server.compose.NightlyComposeTest.xml").write_text("""
+                    <testsuite>
+                      <testcase name="shouldReturnTheRequestedSourceBytesWhenADirectPlayClientSeeks">
+                        <failure message="private-probe">Authorization: private-probe</failure>
+                      </testcase>
+                      <testcase name="private-probe"><error type="private-probe"/></testcase>
+                      <testcase name="initializationError"><failure>private-probe</failure></testcase>
+                      <testcase name="shouldAddTheMovieWithoutAScanWhenAFileAppearsInTheWatchedLibraryFolder"/>
+                      <system-out>Cookie: private-probe</system-out>
+                    </testsuite>
+                """)
+                result = subprocess.run(
+                    [sys.executable, "deploy/compose/evidence.py", "playback", "failed", private, str(output)],
+                    capture_output=True, text=True, check=True, timeout=5,
+                )
+            report = (output / "playback.txt").read_text()
+            for expected in ["playback failed", "web error 1", "streamarr-server error 1", "transcode-worker warn 1",
+                             "direct play failure", "other error", "library watcher passed",
+                             "deployment startup failure", "Surefire tests 4, failures 2, errors 1, skipped 0"]:
+                self.assertIn(expected, report)
+            self.assertNotIn("private-probe", report + result.stdout + result.stderr)
+            self.assertEqual(list(output.iterdir()), [output / "playback.txt"])
+
+    def test_playback_keeps_service_counts_when_the_test_report_is_incomplete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / "compose.log").write_text("streamarr-server-1 | ERROR private-probe\n")
+            (work / "TEST-com.streamarr.server.compose.NightlyComposeTest.xml").write_text("<testsuite>private-probe")
+            output = work / "evidence"
+            subprocess.run([sys.executable, "deploy/compose/evidence.py", "playback", "failed", directory, str(output)],
+                           check=True, timeout=5)
+            self.assertEqual((output / "playback.txt").read_text().splitlines(),
+                             ["playback failed", "Incomplete Surefire report", "streamarr-server error 1"])
+
     def test_worker_uses_the_checked_in_digest_and_never_defaults_to_a_floating_image(self):
         worker = config(release="worker-image.env")["transcode-worker"]["image"]
         self.assertEqual("STREAMARR_WORKER_IMAGE=" + worker, Path("worker-image.env").read_text().strip())

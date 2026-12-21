@@ -25,6 +25,18 @@ compose() {
 evidence() {
   local outcome=$1 dir=$work/$phase
   mkdir -p "$dir"
+  if [[ $phase == playback ]]; then
+    # Surefire starts its own project. Ignore files left by an earlier local run.
+    local file
+    for file in target/nightly-compose/compose.log target/surefire-reports/TEST-com.streamarr.server.compose.NightlyComposeTest.xml; do
+      if [[ $file -nt $work/ca.crt ]]; then
+        cp "$file" "$dir/"
+      fi
+    done
+    python3 deploy/compose/evidence.py "$phase" "$outcome" "$dir" target/compose-evidence &&
+      cat target/compose-evidence/playback.txt
+    return
+  fi
   if [[ $phase == web || $phase == proxy ]]; then
     compose cp streamarr-server:/tmp/browser-access.log "$dir/access.log" || true
     if [[ -d "$WEB_SOURCE/test-results" ]]; then
@@ -185,6 +197,12 @@ compose down --volumes
 phase=playback
 keytool -importcert -noprompt -alias nightly -file "$NODE_EXTRA_CA_CERTS" \
   -keystore "$work/trust" -storepass changeit
+# Maven still needs its normal trust roots to resolve dependencies on a fresh runner.
+# Only the forked Surefire JVM connects to the disposable HTTPS origin.
+printf 'javax.net.ssl.trustStore=%s\njavax.net.ssl.trustStorePassword=changeit\n' "$work/trust" > "$work/test.properties"
+mkdir -p "$work/playback"
+echo "Running NightlyComposeTest through HTTPS"
 ./mvnw --batch-mode test -Dsurefire.excludedGroups= -Dgroups=NightlyComposeTest \
   -Djacoco.skip=true -Dcheckstyle.skip=true -Dspotless.check.skip=true \
-  -Djavax.net.ssl.trustStore="$work/trust" -Djavax.net.ssl.trustStorePassword=changeit
+  -DfailIfNoTests=true -Dsurefire.systemPropertiesFile="$work/test.properties" >"$work/playback/maven.log" 2>&1
+evidence passed
