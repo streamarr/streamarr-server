@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.playlist;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.services.streaming.streamsession.AudioSessionRig.SEVEN_ONE;
@@ -22,7 +22,6 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
-import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.streamsession.AudioSessionRig;
 import java.time.Duration;
 import java.util.List;

@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.playlist;
 
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.concat;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.everySecond;
@@ -13,7 +13,6 @@ import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.stream.Stream;

@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.playlist;
 
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.concat;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.everySecond;
@@ -37,8 +37,6 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
-import com.streamarr.server.services.streaming.playlist.CopyMediaPlaylistFixture;
-import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.streamsession.AudioSessionRig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
