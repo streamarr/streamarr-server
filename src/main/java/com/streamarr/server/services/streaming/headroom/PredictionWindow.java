@@ -42,11 +42,8 @@ final class PredictionWindow {
   }
 
   /**
-   * Failed when the current constants miss the live predictions' measurements by a median above 10
-   * %, or when at least 5 live predictions have a median error above 10 %. Validated when 20 live
-   * predictions pass both checks, at least 5 of them ran beside other encodes, and two of their
-   * ratios of output to source differ by a factor of 2 or more. Otherwise the predictions are too
-   * little evidence either way.
+   * What the live predictions say, given how far the current constants miss each prediction's
+   * measurement. Current constants that miss fail the configuration even with few predictions.
    */
   Verdict verdict(Instant now, ToDoubleFunction<PredictionCheck> currentError) {
     var live = live(now);

@@ -32,8 +32,7 @@ import lombok.Singular;
 /**
  * One worker's calibration (ADR 0044): constants that the server fits continuously from the
  * production times the worker reports, and each encode configuration's latest predictions, which
- * tell whether that configuration is validated. The server predicts each measured speed before it
- * fits that measurement.
+ * tell whether that configuration is validated.
  */
 public final class WorkerCalibration {
 
@@ -164,11 +163,8 @@ public final class WorkerCalibration {
   }
 
   /**
-   * The margin by which a decision keeps these job attempts' predicted speeds above the speed
-   * floor, or empty while one of their encode configurations is not validated. An encode
-   * configuration's margin is the largest overprediction among its live predictions and, while it
-   * shares the validation of the configuration with its encoder's Automatic preset, that
-   * configuration's live predictions (ADR 0044).
+   * The margin by which a decision keeps these job attempts' predicted speeds above the speed floor
+   * (ADR 0044), or empty while one of their encode configurations is not validated.
    */
   public synchronized OptionalDouble overpredictionMarginFor(
       @NonNull Collection<JobAttemptLoad> loads) {

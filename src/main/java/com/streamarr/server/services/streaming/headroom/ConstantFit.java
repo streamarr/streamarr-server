@@ -20,11 +20,9 @@ import org.ojalgo.matrix.store.R064Store;
 import org.ojalgo.optimisation.convex.ConvexSolver;
 
 /**
- * A weighted least-squares fit of the headroom model's constants to measured costs, with a prior on
- * every constant and every constant kept positive. Each residual counts relative to its measured
- * cost, so a cheap 360p encode weighs as much as a costly 1080p encode. Older measurements fade,
- * and so does the pull of the starting constants, as if the starting constants were measurements
- * taken before the first one.
+ * A weighted least-squares fit of the headroom constants to measured costs. A prior on every
+ * constant makes the solution unique. Each residual counts relative to its measured cost, so a
+ * cheap 360p encode weighs as much as a costly 1080p encode.
  */
 final class ConstantFit {
 
@@ -37,10 +35,8 @@ final class ConstantFit {
   // measurement's own cost, not this guess, gives it its value.
   private static final double NEW_CONSTANT = 0.01;
   private static final double NEW_CONSTANT_WEIGHT = 1e-6;
-  // The measurements settle a new constant when the nominal value of every new constant could move
-  // it, through the whole fit, by at most this share of its value, or of the anchor floor for a
-  // smaller constant. Each nominal value may be off by up to the largest measured constant, in
-  // either direction.
+  // The measurements settle a new constant once the nominal values, each off by up to the largest
+  // measured constant, could move it by at most this share of its value or of the anchor floor.
   private static final double SETTLED_SHARE = 1e-3;
   private static final double NOMINAL_ERROR = 0.1;
   private static final double NOMINAL_PRECISION =
@@ -100,11 +96,8 @@ final class ConstantFit {
       }
     }
 
-    /**
-     * Pulls the constant toward the value. The pull counts relative to the value, except that a
-     * value below the anchor floor counts as if it were the floor, so a constant near zero can
-     * still grow.
-     */
+    // The pull counts relative to the value, or to the anchor floor for a smaller value, so that a
+    // constant near zero can still grow.
     private void pull(int row, double value, double weight) {
       var scale = Math.max(value, ANCHOR_FLOOR);
       normal[row][row] += weight / (scale * scale);
@@ -131,15 +124,9 @@ final class ConstantFit {
   }
 
   /**
-   * Solves for every constant that a measurement or a starting or current value names. A constant
-   * with a starting value pays for its relative change from that value, with a weight that fades as
-   * the measurements do. A constant with a current value also pays, lightly and without fading, for
-   * its relative change from that value, so a constant that the measurements no longer support
-   * keeps it. A new constant, with neither, pays very lightly for its change from a nominal value.
-   * Every constant therefore has a prior, so the solution is unique, and none comes out below the
-   * smallest constant. A new constant joins the solution only once the measurements settle it, so a
-   * split of one cost that only the nominal priors decide never becomes a constant. Empty only when
-   * the solver fails.
+   * Every anchored constant, and every new constant that the measurements settle. A split of one
+   * cost that only the nominal values decide gives no constant a value. Empty only when the solver
+   * fails.
    */
   Optional<Map<CostConstant, Double>> solve(Anchors anchors) {
     var index = new HashMap<CostConstant, Integer>();
@@ -183,13 +170,9 @@ final class ConstantFit {
   }
 
   /**
-   * For each constant, the most that the nominal values of the new constants can move it when each
-   * nominal value is off by up to the nominal error. The fit's solution moves piecewise linearly
-   * with the nominal values: while a set of constants sits at the floor, the others move by
-   * (N_FF)^-1 p times the nominal values' errors, where N_FF is the fit's normal matrix over the
-   * other constants and p the nominal precision. The pull is the largest such move over every set
-   * of constants that can reach the floor or leave it. When too many constants can, the pull is the
-   * coarser bound of every set at once.
+   * The most that the nominal values can move each constant. The solution moves linearly while one
+   * set of constants stays at the floor, so the pull is the largest move over every set that can
+   * reach or leave it. With too many such constants, the pull is the coarser move bound.
    */
   private static double[] nominalPull(double[][] normal, double[] values, Set<Integer> newRows) {
     var moveBound = moveBound(normal, newRows);
@@ -222,12 +205,9 @@ final class ConstantFit {
   }
 
   /**
-   * For each constant, a bound on how far the nominal values of the new constants can move it,
-   * whichever constants reach the floor. The fit's solution is the projection, in the norm of N, of
-   * the unbounded solution onto the constants at or above the floor, and that projection never
-   * lengthens a move in that norm. A change d of the nominal values moves the unbounded solution by
-   * N^-1 p d, and a move of length L in that norm moves a constant by at most L times the root of
-   * its diagonal entry of N^-1.
+   * A bound on each constant's move, whichever constants reach the floor. The floor projects the
+   * solution in the norm of N, which never lengthens a move, and a move of length L in that norm
+   * moves a constant by at most L times the root of its diagonal entry of N^-1.
    */
   private static double[] moveBound(double[][] normal, Set<Integer> newRows) {
     var inverse = inverseOver(normal, IntStream.range(0, normal.length).boxed().toList());

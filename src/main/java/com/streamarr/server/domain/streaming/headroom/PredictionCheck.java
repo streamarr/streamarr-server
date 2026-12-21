@@ -6,10 +6,8 @@ import lombok.NonNull;
 
 /**
  * How far one prediction missed the production speed that the worker then measured. The relative
- * error is the predicted speed divided by the measured speed, minus one, so an overprediction is
- * positive. The pixel rates and the measured cost let the server check later constants against the
- * same measurement. The measurement time tells when the prediction leaves its encode
- * configuration's window.
+ * error is positive when the server predicted too fast a speed. The pixel rates and the measured
+ * cost let the server check later constants against the same measurement.
  */
 @Builder(toBuilder = true)
 public record PredictionCheck(
