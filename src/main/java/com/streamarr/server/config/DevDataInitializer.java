@@ -27,9 +27,11 @@ import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -41,6 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Slf4j
 @Component
 @Profile("dev")
+@Builder
 @RequiredArgsConstructor
 public class DevDataInitializer {
 
@@ -54,6 +57,7 @@ public class DevDataInitializer {
   private final MediaFileRepository mediaFileRepository;
 
   private final TransactionTemplate transactionTemplate;
+  private final Clock clock;
 
   @EventListener(ApplicationReadyEvent.class)
   public void seed() {
@@ -102,9 +106,11 @@ public class DevDataInitializer {
 
     var thriller = genreRepository.save(Genre.builder().sourceId("53").name("Thriller").build());
 
+    var addedAt = clock.instant();
     var inception =
         movieRepository.save(
             Movie.builder()
+                .addedAt(addedAt)
                 .title("Inception")
                 .summary(
                     "A thief who steals corporate secrets through dream-sharing technology is given the inverse task of planting an idea into the mind of a C.E.O.")
@@ -131,6 +137,7 @@ public class DevDataInitializer {
     var sintel =
         movieRepository.save(
             Movie.builder()
+                .addedAt(addedAt)
                 .title("Sintel")
                 .summary("A young woman searches for the baby dragon she rescued and then lost.")
                 .releaseDate(LocalDate.of(2010, 9, 30))

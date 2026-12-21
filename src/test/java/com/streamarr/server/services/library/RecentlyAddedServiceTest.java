@@ -4,17 +4,29 @@ import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profile
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.config.DevDataInitializer;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.metadata.Review;
 import com.streamarr.server.fakes.FakeAuthorizationService;
+import com.streamarr.server.fakes.FakeCompanyRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
+import com.streamarr.server.fakes.FakeGenreRepository;
+import com.streamarr.server.fakes.FakeJpaRepository;
+import com.streamarr.server.fakes.FakeLibraryRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
+import com.streamarr.server.fakes.FakePersonRepository;
+import com.streamarr.server.fakes.FakeRatingRepository;
 import com.streamarr.server.fakes.FakeSeriesRepository;
+import com.streamarr.server.fakes.FakeTransactionManager;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.repositories.ReviewRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,6 +35,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("UnitTest")
 @DisplayName("Recently Added Service Tests")
@@ -139,5 +152,79 @@ class RecentlyAddedServiceTest {
     assertThat(card.id()).isEqualTo(show.getId());
     assertThat(card.target()).isEqualTo(show);
     assertThat(card.episodeCount()).isEqualTo(3);
+  }
+
+  @Test
+  @DisplayName("Should show both movies with dates when the development library is seeded")
+  void shouldShowBothMoviesWithDatesWhenTheDevelopmentLibraryIsSeeded() {
+    var libraries = new FakeLibraryRepository();
+    var files = new FakeMediaFileRepository();
+    var clock = new MutableClock();
+    var seed =
+        DevDataInitializer.builder()
+            .libraryRepository(libraries)
+            .movieRepository(movies)
+            .personRepository(new FakePersonRepository())
+            .companyRepository(new FakeCompanyRepository())
+            .genreRepository(new FakeGenreRepository())
+            .ratingRepository(new FakeRatingRepository())
+            .reviewRepository(new Reviews())
+            .mediaFileRepository(files)
+            .transactionTemplate(new TransactionTemplate(new FakeTransactionManager()))
+            .clock(clock)
+            .build();
+    seed.seed();
+    files.findAll().forEach(file -> movies.findById(file.getMediaId()).orElseThrow().addFile(file));
+
+    var cards = shelf.page(viewer, libraries.findAll().getFirst(), firstRows(2)).rows();
+
+    assertThat(cards)
+        .extracting(row -> row.item().target().getTitle())
+        .containsExactlyInAnyOrder("Sintel", "Inception");
+    assertThat(cards).extracting(row -> row.item().addedAt()).containsOnly(clock.instant());
+  }
+
+  private static class Reviews extends FakeJpaRepository<Review> implements ReviewRepository {
+    @Override
+    public List<Review> findByMovie_Id(UUID movieId) {
+      return findAll().stream()
+          .filter(review -> review.getMovie().getId().equals(movieId))
+          .toList();
+    }
+  }
+
+  @Test
+  @DisplayName("Should use each series’ own day when one page spans distant arrivals")
+  void shouldUseEachSeriesOwnDayWhenOnePageSpansDistantArrivals() {
+    var lastWeek = NOW.minus(Duration.ofDays(7));
+    var earlier =
+        series.save(
+            Series.builder().library(library).titleSort("Afternoon").addedAt(lastWeek).build());
+    var earlierSeason =
+        Season.builder().id(UUID.randomUUID()).series(earlier).seasonNumber(1).build();
+    arrival(earlierSeason, lastWeek.minus(Duration.ofDays(1)));
+    arrival(earlierSeason, lastWeek);
+    arrival(season, lastWeek);
+    var latest = arrival(season, NOW);
+
+    var rows = shelf.page(viewer, library, firstRows(2)).rows();
+
+    assertThat(rows)
+        .extracting(row -> row.item().target().getId())
+        .containsExactly(latest.getId(), earlierSeason.getId());
+    assertThat(rows).extracting(row -> row.item().episodeCount()).containsExactly(1, 2);
+  }
+
+  @Test
+  @DisplayName("Should return an empty shelf when no series has a playable episode")
+  void shouldReturnAnEmptyShelfWhenNoSeriesHasAPlayableEpisode() {
+    show.setAddedAt(null);
+    episodes.save(Episode.builder().season(season).addedAt(NOW).build());
+
+    var page = shelf.page(viewer, library, firstRows(1));
+
+    assertThat(page.rows()).isEmpty();
+    assertThat(page.hasPreviousPage()).isFalse();
+    assertThat(page.hasNextPage()).isFalse();
   }
 }
