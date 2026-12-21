@@ -235,13 +235,19 @@ class TMDBMovieProviderTest {
     @DisplayName(
         "Should not request alternative titles when a movie's title matches the folder title")
     void shouldNotRequestAlternativeTitlesWhenAMoviesTitleMatchesTheFolderTitle() {
+      var sameYearMiss =
+          TmdbSearchResult.builder().id(503).title("Night Ferry").releaseDate("2019-02-01").build();
       var matching =
           TmdbSearchResult.builder().id(501).title(FOLDER_TITLE).releaseDate("2019-05-10").build();
-      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(matching));
+      fakeTmdbHttpService.setMovieSearchResponse(
+          FOLDER_YEAR, searchResults(sameYearMiss, matching));
+      fakeTmdbHttpService.setMovieAlternativeTitles("503", alternativeTitles(FOLDER_TITLE));
 
       var outcome = provider.search(folder);
 
-      assertThat(outcome).isInstanceOf(Found.class);
+      assertThat(outcome)
+          .isInstanceOfSatisfying(
+              Found.class, found -> assertThat(found.result().externalId()).isEqualTo("501"));
       assertThat(fakeTmdbHttpService.getMovieAlternativeTitlesRequests()).isEmpty();
     }
 
