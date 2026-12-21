@@ -41,6 +41,11 @@ streaming:
   removed-media-file-sweep:
     enabled: false
 
+# A fixed count keeps the default, which follows the host's processors and heap, out of tests that
+# hold every CPU permit.
+cpu:
+  permits: 4
+
 # Tests never download artwork from the real image host: a refused local port fails each download
 # at once. Tests that need images stub them in WireMock.
 tmdb:
