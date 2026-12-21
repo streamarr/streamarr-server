@@ -69,13 +69,13 @@ import lombok.NonNull;
  * requested track in order. Declarations hold a stereo AAC entry, segments last 6 s, and the header
  * states each stream's end unless the request says a keyframe packet scan read the ends.
  */
-final class AudioSessionRig {
+public final class AudioSessionRig {
 
-  static final Duration SEGMENT_DURATION = Duration.ofSeconds(6);
+  public static final Duration SEGMENT_DURATION = Duration.ofSeconds(6);
   static final int SAMPLE_RATE = 48_000;
-  static final TrackLayout STEREO = new TrackLayout("stereo", 2);
-  static final TrackLayout SURROUND = new TrackLayout("5.1(side)", 6);
-  static final TrackLayout SEVEN_ONE = new TrackLayout("7.1", 8);
+  public static final TrackLayout STEREO = new TrackLayout("stereo", 2);
+  public static final TrackLayout SURROUND = new TrackLayout("5.1(side)", 6);
+  public static final TrackLayout SEVEN_ONE = new TrackLayout("7.1", 8);
   private static final SourceFileSnapshot SNAPSHOT =
       new SourceFileSnapshot(1_000_000, Instant.EPOCH);
 
@@ -90,11 +90,11 @@ final class AudioSessionRig {
   private final ProducerLifecycleService lifecycle;
   private final MediaFile file;
 
-  AudioSessionRig() {
+  public AudioSessionRig() {
     this(noLanguagePreferences(), (_, _) -> StreamSessionSubtitles.none());
   }
 
-  AudioSessionRig(
+  public AudioSessionRig(
       PlaybackLanguagePreferences languagePreferences, SubtitleRenditionSource subtitleRenditions) {
     var properties =
         StreamingProperties.builder()
@@ -141,7 +141,7 @@ final class AudioSessionRig {
                 .build());
   }
 
-  FakeTranscodeExecutor transcodeExecutor() {
+  public FakeTranscodeExecutor transcodeExecutor() {
     return transcodeExecutor;
   }
 
@@ -157,11 +157,11 @@ final class AudioSessionRig {
     return lifecycle;
   }
 
-  FakeMediaFileRepository mediaFiles() {
+  public FakeMediaFileRepository mediaFiles() {
     return mediaFiles;
   }
 
-  StreamSession createSession(SessionRequest.SessionRequestBuilder requestBuilder) {
+  public StreamSession createSession(SessionRequest.SessionRequestBuilder requestBuilder) {
     return accepted(requestSession(requestBuilder));
   }
 
@@ -191,12 +191,12 @@ final class AudioSessionRig {
   }
 
   /** The streaming service itself, for a playback session service that starts its sessions. */
-  StreamingService streamingService() {
+  public StreamingService streamingService() {
     return service;
   }
 
   /** Stores the probe of the request's file, and returns the file's id. */
-  UUID storeFile(SessionRequest request) {
+  public UUID storeFile(SessionRequest request) {
     var probe = request.probe();
     var video =
         ProbeFixture.videoStreamBuilder(probe.build())
@@ -277,17 +277,18 @@ final class AudioSessionRig {
             .build());
   }
 
-  static SessionRequest.SessionRequestBuilder sessionWith(StreamInfo.StreamInfoBuilder... tracks) {
+  public static SessionRequest.SessionRequestBuilder sessionWith(
+      StreamInfo.StreamInfoBuilder... tracks) {
     return sessionWith(List.of(tracks));
   }
 
-  static SessionRequest.SessionRequestBuilder sessionWith(
+  public static SessionRequest.SessionRequestBuilder sessionWith(
       List<StreamInfo.StreamInfoBuilder> tracks) {
     return SessionRequest.builder().tracks(tracks);
   }
 
   // The layout as probe version 7 stores it.
-  static StreamInfo.StreamInfoBuilder english(String codec, TrackLayout layout) {
+  public static StreamInfo.StreamInfoBuilder english(String codec, TrackLayout layout) {
     return ProbeFixture.audioStreamBuilder(codec)
         .language(Optional.of("eng"))
         .channels(OptionalInt.of(layout.channels()))
@@ -297,7 +298,7 @@ final class AudioSessionRig {
                 AudioStreamProperties.builder().channelLayout(Optional.of(layout.name())).build()));
   }
 
-  static ClientCapabilityDeclaration declaring(AudioCapabilityEntry... entries) {
+  public static ClientCapabilityDeclaration declaring(AudioCapabilityEntry... entries) {
     return defaultDeclarationBuilder()
         .audio(Stream.concat(Stream.of(aacEntryBuilder().build()), Stream.of(entries)).toList())
         .build();
@@ -316,14 +317,14 @@ final class AudioSessionRig {
         .videoPlaybackFacts(Optional.of(facts));
   }
 
-  static AudioCapabilityEntry upTo(AudioCodec codec, int maxChannels) {
+  public static AudioCapabilityEntry upTo(AudioCodec codec, int maxChannels) {
     return audioEntryBuilder(codec).maxChannels(maxChannels).build();
   }
 
-  record TrackLayout(@NonNull String name, int channels) {}
+  public record TrackLayout(@NonNull String name, int channels) {}
 
   @Builder
-  record SessionRequest(
+  public record SessionRequest(
       @NonNull MediaProbe.MediaProbeBuilder probe,
       @NonNull Optional<Boolean> streamTitlesOmitted,
       @NonNull Optional<Duration> videoEnd,
@@ -344,7 +345,7 @@ final class AudioSessionRig {
 
     // Lombok builder defaults — its generated setters assign them
     @SuppressWarnings("java:S1068")
-    static class SessionRequestBuilder {
+    public static class SessionRequestBuilder {
       private MediaProbe.MediaProbeBuilder probe = defaultProbeBuilder();
       private Optional<Boolean> streamTitlesOmitted = Optional.empty();
       private Optional<Duration> videoEnd = Optional.empty();

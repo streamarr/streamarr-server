@@ -4,8 +4,8 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServi
 
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
-import com.streamarr.server.services.streaming.RemovedMediaFileSessions;
 import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.playbacksession.RemovedMediaFileSessions;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import lombok.experimental.UtilityClass;
 

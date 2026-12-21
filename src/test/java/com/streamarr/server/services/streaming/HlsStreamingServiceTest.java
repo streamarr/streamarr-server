@@ -162,6 +162,17 @@ import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinat
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import com.streamarr.server.services.streaming.playbacksession.AudioTrackSwitchRejection;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatChange;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatFailure;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
+import com.streamarr.server.services.streaming.playbacksession.ReportPlaybackFormatFailureCommand;
+import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
+import com.streamarr.server.services.streaming.playbacksession.SwitchPlaybackAudioTrackCommand;
+import com.streamarr.server.services.streaming.playbacksession.SwitchedTrack;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.Counter;

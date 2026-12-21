@@ -30,7 +30,8 @@ class StreamingSessionArchitectureTest {
   static final ArchRule sessionsMustUseRootContracts =
       noClasses()
           .that()
-          .resideInAnyPackage(ROOT, ROOT + ".directplay..", ROOT + ".activestream..")
+          .resideInAnyPackage(
+              ROOT, ROOT + ".directplay..", ROOT + ".activestream..", ROOT + ".playbacksession..")
           .should()
           .dependOnClassesThat()
           .resideInAnyPackage(ROOT + ".subtitle..", ROOT + ".delivery..");

@@ -40,16 +40,16 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 /** Files with subtitle tracks, and worker encoders that burn in, for an {@link AudioSessionRig}. */
-final class ImageSubtitleSessions {
+public final class ImageSubtitleSessions {
 
-  static final Set<VideoEncodeFeature> EVERY_BURN_IN_FORMAT =
+  public static final Set<VideoEncodeFeature> EVERY_BURN_IN_FORMAT =
       Set.of(
           VideoEncodeFeature.BURN_IN_PGS,
           VideoEncodeFeature.BURN_IN_VOBSUB,
           VideoEncodeFeature.BURN_IN_DVB);
 
   // English stereo AAC at index 1, then each subtitle track from index 2.
-  static SessionRequest.SessionRequestBuilder fileWith(
+  public static SessionRequest.SessionRequestBuilder fileWith(
       StreamInfo.StreamInfoBuilder... subtitleTracks) {
     var tracks =
         Stream.concat(Stream.of(english("aac", STEREO).isDefault(true)), Stream.of(subtitleTracks))
@@ -57,7 +57,7 @@ final class ImageSubtitleSessions {
     return sessionWith(tracks).declaration(declaring());
   }
 
-  static SessionRequest.SessionRequestBuilder directPlayableFileWith(
+  public static SessionRequest.SessionRequestBuilder directPlayableFileWith(
       StreamInfo.StreamInfoBuilder... subtitleTracks) {
     var facts =
         VideoPlaybackFactsFixture.sdrH264FactsBuilder()
@@ -77,7 +77,7 @@ final class ImageSubtitleSessions {
 
   // HEVC Main 10 with a Dolby Vision profile 8.1 record on a PQ base, for a client whose HEVC entry
   // declares profile 8.1 and whose H.264 entry takes an encode.
-  static SessionRequest.SessionRequestBuilder dolbyVisionFileWith(
+  public static SessionRequest.SessionRequestBuilder dolbyVisionFileWith(
       StreamInfo.StreamInfoBuilder... subtitleTracks) {
     var dolbyVision =
         DolbyVisionConfiguration.builder()
@@ -132,7 +132,7 @@ final class ImageSubtitleSessions {
   }
 
   // H.264 and AAC entries that direct-play Matroska, from a player that selects its audio track.
-  static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
+  public static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
       directPlayDeclarationBuilder() {
     var matroska = List.of(SourceContainer.MATROSKA);
     return ClientCapabilityDeclaration.builder()
@@ -141,23 +141,24 @@ final class ImageSubtitleSessions {
         .selectsAudioTrackInDirectPlay(true);
   }
 
-  static ClientCapabilityDeclaration declaringALayerThatDraws(SubtitleLayerFormat... formats) {
+  public static ClientCapabilityDeclaration declaringALayerThatDraws(
+      SubtitleLayerFormat... formats) {
     return defaultDeclarationBuilder().subtitleLayerFormats(List.of(formats)).build();
   }
 
-  static StreamInfo.StreamInfoBuilder subtitleTrack(String codec) {
+  public static StreamInfo.StreamInfoBuilder subtitleTrack(String codec) {
     return StreamInfo.builder()
         .codecType("subtitle")
         .codec(Optional.of(codec))
         .language(Optional.of("eng"));
   }
 
-  static WorkerVerifiedEncoder libx264(Set<VideoEncodeFeature> features) {
+  public static WorkerVerifiedEncoder libx264(Set<VideoEncodeFeature> features) {
     return softwareEncoder(
         EncoderBackend.builder().codecFamily("h264").encoder("libx264"), features);
   }
 
-  static WorkerVerifiedEncoder nvenc(Set<VideoEncodeFeature> features) {
+  public static WorkerVerifiedEncoder nvenc(Set<VideoEncodeFeature> features) {
     return WorkerVerifiedEncoder.builder()
         .backend(
             EncoderBackend.builder()

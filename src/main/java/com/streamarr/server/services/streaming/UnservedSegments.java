@@ -50,7 +50,7 @@ public class UnservedSegments {
    * Call before the server's shutdown ends the stream sessions. From then on, a stream session that
    * ends is counted as removed by the shutdown.
    */
-  void serverShutdownBegins() {
+  public void serverShutdownBegins() {
     serverShuttingDown = true;
   }
 

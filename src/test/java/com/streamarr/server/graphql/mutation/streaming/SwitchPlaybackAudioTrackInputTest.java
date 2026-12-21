@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.streamarr.server.graphql.mutation.streaming.PlaybackSessionError.AudioRenditionNotFoundError;
 import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackAudioTrackInput.AudioTrackSelection;
-import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
+import com.streamarr.server.services.streaming.playbacksession.SwitchPlaybackAudioTrackCommand;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;

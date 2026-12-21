@@ -1,12 +1,12 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
-import com.streamarr.server.services.streaming.HeldPlaybackSession;
-import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
-import com.streamarr.server.services.streaming.PlaybackSessionChange;
-import com.streamarr.server.services.streaming.PlaybackSessionService;
-import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
+import com.streamarr.server.services.streaming.playbacksession.HeldPlaybackSession;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionChange;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import java.util.UUID;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;

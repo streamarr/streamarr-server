@@ -25,8 +25,8 @@ public final class ProtobufEnums {
    *
    * @throws IllegalArgumentException for a value that this server instance does not know
    */
-  static <P extends Enum<P> & ProtocolMessageEnum, E extends Enum<E>> Optional<E> fromProtobuf(
-      P value, Class<E> type) {
+  public static <P extends Enum<P> & ProtocolMessageEnum, E extends Enum<E>>
+      Optional<E> fromProtobuf(P value, Class<E> type) {
     var prefix = prefixOf(value);
     var constant =
         EnumSet.allOf(type).stream()

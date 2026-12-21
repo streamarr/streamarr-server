@@ -35,6 +35,8 @@ import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
+import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
+import com.streamarr.server.services.streaming.playbacksession.StreamingShutdownHook;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
