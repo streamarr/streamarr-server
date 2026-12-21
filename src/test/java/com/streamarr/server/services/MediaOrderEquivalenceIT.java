@@ -2,7 +2,6 @@ package com.streamarr.server.services;
 
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsAfter;
-import static com.streamarr.server.jooq.generated.tables.BaseCollectable.BASE_COLLECTABLE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -31,7 +30,6 @@ import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.MediaOrder;
 import com.streamarr.server.services.pagination.MediaOrderKeys;
 import com.streamarr.server.services.pagination.PageRequest;
-import com.streamarr.server.support.AuditColumnFixtures;
 import com.streamarr.server.support.AuthTestSupport;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
@@ -62,6 +60,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @Tag("IntegrationTest")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@DisplayName("Media Order Equivalence Tests")
 class MediaOrderEquivalenceIT extends AbstractIntegrationTest {
   private static final Instant WHOLE_MINUTE = Instant.parse("2026-10-19T15:07:00Z");
   @Autowired private LibraryRepository libraries;
@@ -74,7 +73,6 @@ class MediaOrderEquivalenceIT extends AbstractIntegrationTest {
   @Autowired private SeriesService seriesService;
   @Autowired private LibraryContentsService contents;
   @Autowired private MediaOrderKeys orderKeys;
-  @Autowired private AuditColumnFixtures auditColumns;
   @Autowired private AuthTestSupport auth;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private EntityManager entityManager;
@@ -216,6 +214,7 @@ class MediaOrderEquivalenceIT extends AbstractIntegrationTest {
                       .library(library)
                       .title(sample.label())
                       .titleSort(sample.title())
+                      .addedAt(sample.added())
                       .runtime(sample.runtime())
                       .releaseDate(sample.date())
                       .build());
@@ -225,13 +224,12 @@ class MediaOrderEquivalenceIT extends AbstractIntegrationTest {
                       .library(library)
                       .title(sample.label())
                       .titleSort(sample.title())
+                      .addedAt(sample.added())
                       .runtime(sample.runtime())
                       .firstAirDate(sample.date())
                       .build());
           default -> throw new IllegalArgumentException("Expected a Library item");
         };
-    auditColumns.overwriteCreatedOn(
-        BASE_COLLECTABLE, BASE_COLLECTABLE.ID.eq(item.getId()), sample.added());
     if (sample.watched() != null) {
       history.saveAndFlush(
           WatchHistory.builder()
