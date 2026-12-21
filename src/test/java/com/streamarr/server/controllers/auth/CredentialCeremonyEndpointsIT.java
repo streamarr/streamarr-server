@@ -58,6 +58,7 @@ import com.streamarr.server.services.auth.RedeemPasswordResetCommand;
 import com.streamarr.server.services.pagination.ListIdentity;
 import com.streamarr.server.services.pagination.ServerScope;
 import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.CredentialAttemptSource;
 import com.streamarr.server.support.HibernateWorkCounter;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
 import java.time.Duration;
@@ -133,8 +134,11 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
     serverAdmin = authTestSupport.createAdminIdentity();
   }
 
+  private final CredentialAttemptSource recoverySource = new CredentialAttemptSource();
+
   @AfterEach
   void tearDown() {
+    recoverySource.deleteAttempts(jdbcTemplate);
     managerInvitationRepository.deleteAll();
     invitationRepository.deleteAll();
     resetCodeRepository.deleteAll();
@@ -1516,8 +1520,9 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
                 .formatted(code, displayName));
   }
 
-  private static MockHttpServletRequestBuilder redeemRequest(String code) {
+  private MockHttpServletRequestBuilder redeemRequest(String code) {
     return post("/api/auth/password-reset/redeem")
+        .with(remoteAddr(recoverySource.address()))
         .contentType(MediaType.APPLICATION_JSON)
         .content(
             """
@@ -1777,7 +1782,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
           RedeemPasswordResetCommand.builder()
               .code(code)
               .newPassword("a brand new passphrase")
-              .ipAddress("192.0.2.89")
+              .ipAddress(recoverySource.address())
               .build();
 
       var discarded =
@@ -1787,6 +1792,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
             return proof;
           });
 
+      assertThat(redeemedResetsFor(target.account().getId())).isZero();
       mockMvc.perform(protectedLogin(email, discarded)).andExpect(status().isTooManyRequests());
       mockMvc
           .perform(
@@ -1799,8 +1805,19 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
                           .formatted(target.rawRefreshToken())))
           .andExpect(status().isOk());
       mockMvc.perform(redeemRequest(code)).andExpect(status().isOk());
+      assertThat(redeemedResetsFor(target.account().getId())).isOne();
     } finally {
       authTestSupport.deleteIdentity(target);
     }
+  }
+
+  private int redeemedResetsFor(UUID accountId) {
+    return dsl.fetchCount(
+        SECURITY_AUDIT_EVENT,
+        SECURITY_AUDIT_EVENT
+            .ACTOR_ACCOUNT_ID
+            .eq(accountId)
+            .and(SECURITY_AUDIT_EVENT.OPERATION.eq("redeemPasswordReset"))
+            .and(SECURITY_AUDIT_EVENT.OUTCOME.eq("SUCCESS")));
   }
 }

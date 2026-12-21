@@ -3,11 +3,13 @@ package com.streamarr.server.services.auth;
 import com.streamarr.server.domain.auth.CredentialAttemptMetadata;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.domain.auth.PasswordResetCode;
+import com.streamarr.server.domain.auth.SecurityAuditEntry;
 import com.streamarr.server.domain.auth.SessionRevocationReason;
 import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.properties.CredentialCodeProperties;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.PasswordResetCodeRepository;
+import com.streamarr.server.repositories.auth.SecurityAuditEventRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -31,6 +33,7 @@ public class PasswordResetService {
   private final AuthSessionRepository authSessionRepository;
   private final OpaqueOneTimeCodes opaqueCodes;
   private final RecoveryCodeIssuer recoveryCodes;
+  private final SecurityAuditEventRepository audit;
   private final CredentialAttemptGate credentialAttempts;
   private final PasswordEncoder passwordEncoder;
   private final TransactionTemplate transactionTemplate;
@@ -49,7 +52,14 @@ public class PasswordResetService {
         throw new InvalidOneTimeCodeException();
       }
 
-      return replacePassword(code.getAccountId(), newPasswordHash);
+      var proof = replacePassword(code.getAccountId(), newPasswordHash);
+      audit.append(
+          SecurityAuditEntry.builder()
+              .actorAccountId(code.getAccountId())
+              .operation("redeemPasswordReset")
+              .resource("accountId", code.getAccountId())
+              .build());
+      return proof;
     });
   }
 

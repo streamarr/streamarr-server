@@ -38,7 +38,9 @@ existing sessions and the Account's enabled state alone.
 
 All server instances share the Account's allowance. Pending checks hold capacity
 before password verification. Once the initial allowance is spent, only one public
-check can proceed after each wait. An abandoned reservation expires in five minutes.
+check can proceed after each wait. If only a pending check blocks login, the server
+returns `Retry-After: 1`. A retry after one second can still be refused while the
+check runs. An abandoned reservation expires in five minutes.
 A successful login clears earlier failures. A verified password change starts a
 new allowance, even if an old check finishes late. An automatic Argon2 parameter
 upgrade keeps the same password revision.
@@ -56,8 +58,11 @@ Unknown addresses get the same schedule under a pseudonymous target derived usin
 a server-specific key and the normalized email. The journal records no email.
 Each code has its own limit of five failures in 15 minutes followed by a 15-minute
 wait. A wrong secret counts only against its resolved code. An unknown code
-spends no other code's allowance. The security audit lists `issueRecoveryCode`
-and `recoverPassword` with Account identifiers only. A saved code contains a
+spends no other code's allowance. The security audit distinguishes saved code
+issuance (`issueRecoveryCode`) and recovery (`recoverPassword`) from
+ServerAdmin reset issuance (`issuePasswordReset`) and redemption
+(`redeemPasswordReset`). A successful redemption records only the recovered
+Account's identifier and the operation. A saved code contains a
 256-bit random secret. Only its digest and lookup identifiers are stored.
 Treat database restores carefully because restoring an old snapshot can restore
 a previously replaced code.

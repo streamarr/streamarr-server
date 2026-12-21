@@ -9,6 +9,7 @@ import com.streamarr.server.domain.auth.CredentialAttemptResult;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.domain.auth.PasswordResetCode;
 import com.streamarr.server.domain.auth.PasswordResetCodeStatus;
+import com.streamarr.server.domain.auth.SecurityAuditEntry;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
@@ -50,6 +51,8 @@ class PasswordResetServiceTest {
   private final FakeCredentialAttemptRepository credentialAttempts =
       new FakeCredentialAttemptRepository();
 
+  private final FakeSecurityAuditEventRepository audit = new FakeSecurityAuditEventRepository();
+  private final RecoveryCodeIssuer issuer = new RecoveryCodeIssuer(accounts, audit, opaqueCodes);
   private final PasswordResetService service = serviceUsing(accounts);
 
   private UserAccount account;
@@ -215,8 +218,8 @@ class PasswordResetServiceTest {
         accountRepository,
         sessions,
         opaqueCodes,
-        new RecoveryCodeIssuer(
-            accountRepository, new FakeSecurityAuditEventRepository(), opaqueCodes),
+        new RecoveryCodeIssuer(accountRepository, audit, opaqueCodes),
+        audit,
         credentialAttempts.gate(clock),
         new PlainPasswordEncoder(),
         new TransactionTemplate(new FakeTransactionManager()),
@@ -352,8 +355,6 @@ class PasswordResetServiceTest {
   @Test
   @DisplayName("Should isolate each saved code when an unknown or unrelated code is refused")
   void shouldIsolateEachSavedCodeWhenUnknownOrUnrelatedCodeIsRefused() {
-    var issuer =
-        new RecoveryCodeIssuer(accounts, new FakeSecurityAuditEventRepository(), opaqueCodes);
     var first = issuer.issue(account.getId(), "issueRecoveryCode");
     var other =
         accounts.save(AccountFixture.defaultAccountBuilder().email("other@example.com").build());
@@ -384,5 +385,59 @@ class PasswordResetServiceTest {
         .newPassword("replacement")
         .ipAddress("192.0.2.18")
         .build();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the Account disabled and create no session when its saved code is redeemed")
+  void shouldKeepAccountDisabledAndCreateNoSessionWhenItsSavedCodeIsRedeemed() {
+    var saved = issuer.issue(account.getId(), "issueRecoveryCode");
+    account.setEnabled(false);
+
+    service.recover(recovery(saved));
+
+    var recovered = accounts.findById(account.getId()).orElseThrow();
+    assertThat(recovered.getPasswordHash()).isEqualTo("hashed:replacement");
+    assertThat(recovered.isEnabled()).isFalse();
+    assertThat(sessions.findByAccountId(account.getId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should audit only the recovered Account when a ServerAdmin-issued reset is redeemed")
+  void shouldAuditOnlyRecoveredAccountWhenServerAdminIssuedResetIsRedeemed() {
+    var issued = pendingCode();
+
+    redeem(issued.code(), "a new password");
+
+    assertThat(audit.entries())
+        .containsExactly(
+            SecurityAuditEntry.builder()
+                .operation("redeemPasswordReset")
+                .actorAccountId(account.getId())
+                .resource("accountId", account.getId())
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should distinguish recovery from issuance in the audit when the saved code is redeemed")
+  void shouldDistinguishRecoveryFromIssuanceInAuditWhenSavedCodeIsRedeemed() {
+    var code = issuer.issue(account.getId(), "issueRecoveryCode");
+
+    service.recover(recovery(code));
+
+    assertThat(audit.entries())
+        .containsExactly(
+            SecurityAuditEntry.builder()
+                .operation("issueRecoveryCode")
+                .actorAccountId(account.getId())
+                .resource("accountId", account.getId())
+                .build(),
+            SecurityAuditEntry.builder()
+                .operation("recoverPassword")
+                .actorAccountId(account.getId())
+                .resource("accountId", account.getId())
+                .build());
   }
 }
