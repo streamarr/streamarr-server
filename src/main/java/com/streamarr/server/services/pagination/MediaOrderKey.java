@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.function.Function;
 
 public final class MediaOrderKey {
   private MediaOrderKey() {}
@@ -44,17 +45,16 @@ public final class MediaOrderKey {
   }
 
   private static byte[] valueBytes(MediaOrder order) {
-    if (order.value() == null) {
-      return new byte[0];
-    }
-
-    var value = order.value().toString();
-    return switch (order.by()) {
-      case TITLE -> terminatedTitle(value);
-      case RUNTIME -> number(Long.parseLong(value));
-      case RELEASE_DATE -> number(LocalDate.parse(value).toEpochDay());
-      case ADDED, LAST_WATCHED -> timestamp(Instant.parse(value));
-    };
+    Function<String, byte[]> encode =
+        switch (order.by()) {
+          case TITLE -> MediaOrderKey::terminatedTitle;
+          case RUNTIME -> value -> number(Long.parseLong(value));
+          case RELEASE_DATE -> value -> number(LocalDate.parse(value).toEpochDay());
+          case LAST_WATCHED -> value -> timestamp(Instant.parse(value));
+          case ADDED ->
+              throw new IllegalArgumentException("ADDED requires an added time and sort title");
+        };
+    return order.value() == null ? new byte[0] : encode.apply(order.value().toString());
   }
 
   private static byte[] terminatedTitle(String value) {
