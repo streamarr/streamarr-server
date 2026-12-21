@@ -241,6 +241,29 @@ public class SeriesService {
     return savedSeason;
   }
 
+  @Transactional
+  public void repairLegacyPlaceholders(Series series, int seasonNumber) {
+    var season = seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), seasonNumber);
+    if (season.isEmpty()) {
+      return;
+    }
+
+    var seasonId = season.get().getId();
+    episodeRepository.lockSeasonForRefresh(seasonId);
+    var placeholders =
+        episodeRepository.findBySeasonIdOrderByEpisodeNumber(seasonId).stream()
+            .filter(Episode::isLegacyPlaceholder)
+            .toList();
+    if (placeholders.isEmpty()) {
+      return;
+    }
+
+    placeholders.forEach(episode -> episode.setListing(EpisodeListing.NOT_LISTED));
+    episodeRepository.flush();
+    updateEpisodeFiles(placeholders);
+    events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(series, MediaType.SERIES));
+  }
+
   private void updateEpisodeFiles(List<Episode> stored) {
     var episodes = stored.stream().collect(Collectors.toMap(Episode::getId, episode -> episode));
     var files = mediaFileRepository.findByMediaIdIn(episodes.keySet());

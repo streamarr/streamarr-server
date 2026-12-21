@@ -86,7 +86,7 @@ public class SeriesFileProcessor {
         episodeRepository
             .findByLibrary_IdAndListingAndAirDateIsNullAndOverviewIsNullAndRuntimeIsNull(
                 library.getId(), EpisodeListing.UNCHECKED)) {
-      if (("Episode " + episode.getEpisodeNumber()).equals(episode.getTitle())) {
+      if (episode.isLegacyPlaceholder()) {
         seasons.put(episode.getId(), episode.getSeason());
       }
     }
@@ -518,20 +518,14 @@ public class SeriesFileProcessor {
         stored.flatMap(season ->
             episodeRepository.findBySeasonIdAndEpisodeNumber(season.getId(), target.number()));
     if (existing.isPresent()
-        && discovery.listings().legacySeason(existing.get().getId()).isEmpty()
+        && !existing.get().isLegacyPlaceholder()
         && (target.details() == null || existing.get().getListing() == EpisodeListing.LISTED)) {
       return new MetadataFetchOutcome.Found<>(existing.get());
     }
 
-    var listing = loadSeason(discovery, requested, stored, target);
-    if (listing instanceof MetadataFetchOutcome.NotFound<?>
-        && stored.isPresent()
-        && existing.isEmpty()) {
-      return new MetadataFetchOutcome.Found<>(
-          findOrCreateEpisode(stored.get(), discovery.library(), target));
-    }
-
-    return listing.map(season -> findOrCreateEpisode(season, discovery.library(), target));
+    var lookup = existing.isPresent() && target.details() == null ? null : target;
+    return loadSeason(discovery, requested, stored, lookup)
+        .map(season -> findOrCreateEpisode(season, discovery.library(), target));
   }
 
   private Episode findOrCreateEpisode(Season season, Library library, EpisodeToMatch requested) {
@@ -590,22 +584,28 @@ public class SeriesFileProcessor {
         .once(
             requested.series().getId(),
             requested.number(),
-            () ->
-                seasonDetails(discovery.library(), requested, target)
-                    .map(details -> {
-                      if (stored.isPresent() && unlistedWatcherFile(discovery, target, details)) {
-                        return stored.get();
-                      }
+            () -> {
+              var listing = seasonDetails(discovery.library(), requested, target);
+              if (listing instanceof MetadataFetchOutcome.NotFound<?> && stored.isPresent()) {
+                seriesService.repairLegacyPlaceholders(requested.series(), requested.number());
+                return new MetadataFetchOutcome.Found<>(stored.get());
+              }
 
-                      return saveSeason(
-                          SeasonWithEpisodesRequest.builder()
-                              .series(requested.series())
-                              .details(details)
-                              .library(discovery.library())
-                              .artworkRun(discovery.artworkRun())
-                              .build(),
-                          stored.isPresent());
-                    }));
+              return listing.map(details -> {
+                if (stored.isPresent() && unlistedWatcherFile(discovery, target, details)) {
+                  return stored.get();
+                }
+
+                return saveSeason(
+                    SeasonWithEpisodesRequest.builder()
+                        .series(requested.series())
+                        .details(details)
+                        .library(discovery.library())
+                        .artworkRun(discovery.artworkRun())
+                        .build(),
+                    stored.isPresent());
+              });
+            });
   }
 
   private MetadataFetchOutcome<SeasonDetails> seasonDetails(

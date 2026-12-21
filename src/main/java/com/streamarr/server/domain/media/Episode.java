@@ -59,6 +59,14 @@ public class Episode extends BaseCollectable<Episode> {
   @JoinColumn(name = "season_id")
   private Season season;
 
+  public boolean isLegacyPlaceholder() {
+    return listing == EpisodeListing.UNCHECKED
+        && airDate == null
+        && overview == null
+        && runtime == null
+        && ("Episode " + episodeNumber).equals(getTitle());
+  }
+
   public void attachFile(MediaFile file, String filenameTitle) {
     file.setMediaId(getId());
     file.setFailureReason(null);
