@@ -4,12 +4,14 @@ import com.github.mizosoft.methanol.CacheControl;
 import com.github.mizosoft.methanol.MutableRequest;
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.exceptions.ImageDownloadException;
+import com.streamarr.server.services.metadata.tmdb.TmdbAlternativeTitles;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.metadata.tmdb.TmdbCredits;
 import com.streamarr.server.services.metadata.tmdb.TmdbFailure;
 import com.streamarr.server.services.metadata.tmdb.TmdbFindResults;
 import com.streamarr.server.services.metadata.tmdb.TmdbMovie;
 import com.streamarr.server.services.metadata.tmdb.TmdbSearchResults;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvAlternativeTitles;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResults;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeason;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeries;
@@ -24,6 +26,7 @@ import java.net.http.HttpResponse;
 import java.text.Normalizer;
 import java.time.Clock;
 import java.util.Map;
+import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -88,12 +91,7 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
   }
 
   public TmdbMovie getMovieMetadata(String movieId) throws IOException, InterruptedException {
-    var uri =
-        baseUrl()
-            .path("/movie/")
-            .path(movieId)
-            .queryParam("append_to_response", "credits,release_dates")
-            .build();
+    var uri = movieUrl(movieId).queryParam("append_to_response", "credits,release_dates").build();
 
     var request = authenticatedRequest(uri).GET().build();
 
@@ -102,11 +100,20 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
 
   public TmdbCredits getMovieCreditsMetadata(String movieId)
       throws IOException, InterruptedException {
-    var uri = baseUrl().path("/movie/").path(movieId).path("/credits").build();
+    var uri = movieUrl(movieId).path("/credits").build();
 
     var request = authenticatedRequest(uri).GET().build();
 
     return send(request, TmdbCredits.class);
+  }
+
+  public TmdbAlternativeTitles getMovieAlternativeTitles(String movieId)
+      throws IOException, InterruptedException {
+    var uri = movieUrl(movieId).path("/alternative_titles").build();
+
+    var request = authenticatedRequest(uri).GET().build();
+
+    return send(request, TmdbAlternativeTitles.class);
   }
 
   public TmdbTvSearchResults searchForTvSeries(VideoFileParserResult parserResult)
@@ -151,6 +158,15 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
     var request = authenticatedRequest(uri).GET().build();
 
     return send(request, TmdbTvSeries.class);
+  }
+
+  public TmdbTvAlternativeTitles getTvSeriesAlternativeTitles(String seriesId)
+      throws IOException, InterruptedException {
+    var uri = baseUrl().path("/tv/").path(seriesId).path("/alternative_titles").build();
+
+    var request = authenticatedRequest(uri).GET().build();
+
+    return send(request, TmdbTvAlternativeTitles.class);
   }
 
   public byte[] downloadImage(String pathFragment) throws IOException, InterruptedException {
@@ -290,5 +306,9 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
 
   private UriBuilder baseUrl() {
     return UriComponentsBuilder.fromUriString(tmdbApiBaseUrl);
+  }
+
+  private UriBuilder movieUrl(@NonNull String movieId) {
+    return baseUrl().path("/movie/").path(movieId);
   }
 }
