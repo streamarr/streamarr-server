@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -59,7 +60,11 @@ class GraphQlRequestBodyLimitFilterTest {
     filter.doFilter(new UnknownLengthRequest(body), response, chain);
 
     var passedOn = chain.getRequest().getInputStream();
-    assertThat(passedOn.readAllBytes()).isEqualTo(body);
+    assertThat(passedOn.isFinished()).isFalse();
+    var replayed = new ByteArrayOutputStream();
+    replayed.write(passedOn.read());
+    replayed.writeBytes(passedOn.readAllBytes());
+    assertThat(replayed.toByteArray()).isEqualTo(body);
     assertThat(passedOn.isFinished()).isTrue();
   }
 

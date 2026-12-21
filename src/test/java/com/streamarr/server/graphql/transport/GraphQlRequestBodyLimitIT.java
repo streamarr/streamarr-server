@@ -74,6 +74,20 @@ class GraphQlRequestBodyLimitIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should refuse with HTTP 413 when a chunked query exceeds the limit in bytes but not in"
+          + " characters")
+  void shouldRefuseWith413WhenChunkedQueryExceedsLimitInBytesButNotInCharacters() {
+    var body = librariesQuery(GRAPHQL_REQUEST_BODY_LIMIT_BYTES + 1);
+    assertThat(new String(body, StandardCharsets.UTF_8))
+        .hasSizeLessThan(GRAPHQL_REQUEST_BODY_LIMIT_BYTES);
+
+    var response = post(chunked(body));
+
+    assertRefused(response);
+  }
+
+  @Test
   @DisplayName("Should execute a query when its declared body length equals the limit")
   void shouldExecuteQueryWhenDeclaredBodyLengthEqualsLimit() {
     var response =
@@ -129,9 +143,13 @@ class GraphQlRequestBodyLimitIT extends AbstractIntegrationTest {
     return (opening + "#".repeat(length - opening.length())).getBytes(StandardCharsets.UTF_8);
   }
 
+  // Valid JSON and GraphQL, padded to exactly the given bytes by a comment of two-byte
+  // characters, so it holds about half as many characters as bytes.
   private static byte[] librariesQuery(int length) {
-    var query = "\"query\":\"{ libraries { id } }\"}";
-    var padding = " ".repeat(length - 1 - query.length());
-    return ("{" + padding + query).getBytes(StandardCharsets.UTF_8);
+    var opening = "{\"query\":\"#";
+    var closing = "\\n{ libraries { id } }\"}";
+    var padding = length - opening.length() - closing.length();
+    return (opening + "#".repeat(padding % 2) + "é".repeat(padding / 2) + closing)
+        .getBytes(StandardCharsets.UTF_8);
   }
 }

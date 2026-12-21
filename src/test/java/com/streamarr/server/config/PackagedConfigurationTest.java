@@ -177,24 +177,28 @@ class PackagedConfigurationTest {
   @EnableConfigurationProperties(SubtitleExtractionProperties.class)
   static class SubtitleExtractionConfiguration {}
 
-  @Test
+  @ParameterizedTest
+  @CsvSource({"'', 256KB", "GRAPHQL_HTTP_REQUEST_BODY_LIMIT=512KB, 512KB"})
   @DisplayName(
-      "Should limit GraphQL request bodies to 256KB when packaged configuration loads without an"
-          + " override")
-  void shouldLimitGraphQlRequestBodiesTo256KbWhenPackagedConfigurationLoadsWithoutOverride() {
+      "Should limit GraphQL request bodies to the packaged or configured size when packaged"
+          + " configuration loads")
+  void shouldLimitGraphQlRequestBodiesToPackagedOrConfiguredSizeWhenPackagedConfigurationLoads(
+      String setting, String limit) {
     CONTEXT_RUNNER
         .withInitializer(PackagedConfigurationTest::withoutProcessOverrides)
         .withUserConfiguration(GraphQlHttpConfiguration.class)
+        .withPropertyValues(setting)
         .run(context ->
             assertThat(context.getBean(GraphQlHttpProperties.class).requestBodyLimit())
-                .isEqualTo(DataSize.ofKilobytes(256)));
+                .isEqualTo(DataSize.parse(limit)));
   }
 
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties(GraphQlHttpProperties.class)
   static class GraphQlHttpConfiguration {}
 
-  // Leaves only the packaged files, whatever the build's environment or system properties hold.
+  // Drops the build's environment and system properties: only the packaged files and the test's
+  // own setting remain.
   private static void withoutProcessOverrides(ConfigurableApplicationContext context) {
     var sources = context.getEnvironment().getPropertySources();
     sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
