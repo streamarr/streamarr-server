@@ -101,33 +101,31 @@ public final class WorkerCalibration {
     var terms = measurement.load().costTerms();
     constants
         .cpuSecondsPerMediaSecond(measurement.load())
-        .ifPresent(
-            cost -> {
-              var load = measurement.load();
-              windowOf(load.configuration())
-                  .keep(
-                      PredictionCheck.builder()
-                          .relativeError(share / cost / measuredSpeed - 1)
-                          .besideOtherEncodes(!measurement.otherEncodes().isEmpty())
-                          .outputPixelRate(load.outputPixelRate())
-                          .sourcePixelRate(load.sourcePixelRate())
-                          .measuredCpuSecondsPerMediaSecond(share / measuredSpeed)
-                          .measuredAt(clock.instant())
-                          .build());
-            });
+        .ifPresent(cost -> {
+          var load = measurement.load();
+          windowOf(load.configuration())
+              .keep(
+                  PredictionCheck.builder()
+                      .relativeError(share / cost / measuredSpeed - 1)
+                      .besideOtherEncodes(!measurement.otherEncodes().isEmpty())
+                      .outputPixelRate(load.outputPixelRate())
+                      .sourcePixelRate(load.sourcePixelRate())
+                      .measuredCpuSecondsPerMediaSecond(share / measuredSpeed)
+                      .measuredAt(clock.instant())
+                      .build());
+        });
     fit.add(terms, share / measuredSpeed);
     fit.solve(
             Map.copyOf(anchors),
             STARTING_WEIGHT,
             constants.cpuSecondsPerMegapixel(),
             CURRENT_WEIGHT)
-        .ifPresent(
-            solved ->
-                constants =
-                    HeadroomConstants.builder()
-                        .cpuSecondsPerMegapixel(withUnmeasuredPresetsFollowingAutomatic(solved))
-                        .coresAlone(startingConstants.coresAlone())
-                        .build());
+        .ifPresent(solved ->
+            constants =
+                HeadroomConstants.builder()
+                    .cpuSecondsPerMegapixel(withUnmeasuredPresetsFollowingAutomatic(solved))
+                    .coresAlone(startingConstants.coresAlone())
+                    .build());
   }
 
   public synchronized HeadroomConstants constants() {
@@ -309,22 +307,19 @@ public final class WorkerCalibration {
     var starting = startingConstants.cpuSecondsPerMegapixel();
     var measured = measuredConstants();
     var adjusted = new HashMap<>(solved);
-    starting.forEach(
-        (constant, startingValue) -> {
-          if (measured.contains(constant)
-              || !(constant instanceof EncoderAndPreset encoderAndPreset)) {
-            return;
-          }
+    starting.forEach((constant, startingValue) -> {
+      if (measured.contains(constant) || !(constant instanceof EncoderAndPreset encoderAndPreset)) {
+        return;
+      }
 
-          automaticPresetOf(encoderAndPreset)
-              .filter(automatic -> starting.containsKey(automatic) && solved.containsKey(automatic))
-              .ifPresent(
-                  automatic -> {
-                    var followed = startingValue * solved.get(automatic) / starting.get(automatic);
-                    adjusted.put(constant, followed);
-                    anchors.put(constant, followed);
-                  });
-        });
+      automaticPresetOf(encoderAndPreset)
+          .filter(automatic -> starting.containsKey(automatic) && solved.containsKey(automatic))
+          .ifPresent(automatic -> {
+            var followed = startingValue * solved.get(automatic) / starting.get(automatic);
+            adjusted.put(constant, followed);
+            anchors.put(constant, followed);
+          });
+    });
 
     return adjusted;
   }

@@ -76,11 +76,10 @@ final class RecordedCapacityRuns {
   static List<RecordedRun> load() {
     var runs = new LinkedHashMap<String, List<RecordedVariant>>();
     readRows()
-        .forEach(
-            row -> {
-              var columns = row.split(",");
-              runs.computeIfAbsent(columns[0], _ -> new ArrayList<>()).add(variant(columns));
-            });
+        .forEach(row -> {
+          var columns = row.split(",");
+          runs.computeIfAbsent(columns[0], _ -> new ArrayList<>()).add(variant(columns));
+        });
     return runs.entrySet().stream()
         .map(run -> new RecordedRun(run.getKey(), List.copyOf(run.getValue())))
         .toList();

@@ -117,12 +117,11 @@ class WorkerCalibrationTest {
 
       // 9 cores over three job attempts: 3 cores each, divided by each cost.
       assertThat(speeds)
-          .hasValueSatisfying(
-              predicted -> {
-                assertThat(predicted.get(small)).isCloseTo(3 / 1.5, within(1e-9));
-                assertThat(predicted.get(large)).isCloseTo(3 / 2.5, within(1e-9));
-                assertThat(predicted.get(other)).isCloseTo(3 / 1.5, within(1e-9));
-              });
+          .hasValueSatisfying(predicted -> {
+            assertThat(predicted.get(small)).isCloseTo(3 / 1.5, within(1e-9));
+            assertThat(predicted.get(large)).isCloseTo(3 / 2.5, within(1e-9));
+            assertThat(predicted.get(other)).isCloseTo(3 / 1.5, within(1e-9));
+          });
     }
 
     @Test
@@ -201,11 +200,10 @@ class WorkerCalibrationTest {
                         .collect(
                             Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().load())))
                 .orElseThrow();
-        loads.forEach(
-            (attempt, variant) ->
-                errors.add(
-                    Math.abs(predicted.get(attempt) - variant.productionSpeed())
-                        / variant.productionSpeed()));
+        loads.forEach((attempt, variant) ->
+            errors.add(
+                Math.abs(predicted.get(attempt) - variant.productionSpeed())
+                    / variant.productionSpeed()));
       }
 
       errors.sort(Comparator.naturalOrder());
@@ -230,11 +228,10 @@ class WorkerCalibrationTest {
           run.loadsBeside(variant).forEach(other -> running.put(UUID.randomUUID(), other));
           calibration
               .predictProductionSpeeds(running)
-              .ifPresent(
-                  speeds ->
-                      errors.add(
-                          Math.abs(speeds.get(attempt) - variant.productionSpeed())
-                              / variant.productionSpeed()));
+              .ifPresent(speeds ->
+                  errors.add(
+                      Math.abs(speeds.get(attempt) - variant.productionSpeed())
+                          / variant.productionSpeed()));
           calibration.fit(recordedMeasurement(run, variant));
         }
       }
@@ -409,12 +406,11 @@ class WorkerCalibrationTest {
 
       // 10 cores: the veryfast attempt uses at most 2 alone, so faster gets the other 8, not 5.
       assertThat(speeds)
-          .hasValueSatisfying(
-              predicted -> {
-                assertThat(predicted.get(fasterAttempt)).isCloseTo(8 / 1.5, within(1e-9));
-                assertThat(predicted.get(veryfastAttempt))
-                    .isCloseTo(2 / (0.002 * 25 + 0.5), within(1e-9));
-              });
+          .hasValueSatisfying(predicted -> {
+            assertThat(predicted.get(fasterAttempt)).isCloseTo(8 / 1.5, within(1e-9));
+            assertThat(predicted.get(veryfastAttempt))
+                .isCloseTo(2 / (0.002 * 25 + 0.5), within(1e-9));
+          });
     }
   }
 
@@ -1047,12 +1043,11 @@ class WorkerCalibrationTest {
       // The benchmark predicted 6 / 1.5 = 4.0, and the worker measured 6 / 3.0 = 2.0.
       assertThat(calibration.latestPredictions().get(load.configuration()))
           .singleElement()
-          .satisfies(
-              check -> {
-                assertThat(check.relativeError()).isCloseTo(1.0, within(1e-6));
-                assertThat(check.besideOtherEncodes()).isFalse();
-                assertThat(check.outputToSourceRatio()).isCloseTo(0.5, within(1e-12));
-              });
+          .satisfies(check -> {
+            assertThat(check.relativeError()).isCloseTo(1.0, within(1e-6));
+            assertThat(check.besideOtherEncodes()).isFalse();
+            assertThat(check.outputToSourceRatio()).isCloseTo(0.5, within(1e-12));
+          });
     }
 
     @Test

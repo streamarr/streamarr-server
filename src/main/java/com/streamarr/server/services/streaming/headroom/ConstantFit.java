@@ -119,38 +119,33 @@ final class ConstantFit {
         index.keySet().stream()
             .filter(constant -> !starting.containsKey(constant) && !current.containsKey(constant))
             .toList();
-    index.forEach(
-        (constant, row) -> {
-          var start = starting.get(constant);
-          if (start != null) {
-            anchor(normal, moments, row, start, startingWeight * startingFade);
-          }
+    index.forEach((constant, row) -> {
+      var start = starting.get(constant);
+      if (start != null) {
+        anchor(normal, moments, row, start, startingWeight * startingFade);
+      }
 
-          var now = current.get(constant);
-          if (now != null) {
-            anchor(normal, moments, row, now, currentWeight);
-          }
-        });
-    newConstants.forEach(
-        constant ->
-            anchor(normal, moments, index.get(constant), NEW_CONSTANT, NEW_CONSTANT_WEIGHT));
+      var now = current.get(constant);
+      if (now != null) {
+        anchor(normal, moments, row, now, currentWeight);
+      }
+    });
+    newConstants.forEach(constant ->
+        anchor(normal, moments, index.get(constant), NEW_CONSTANT, NEW_CONSTANT_WEIGHT));
 
     var newRows = newConstants.stream().map(index::get).collect(Collectors.toSet());
     return smallestPositiveSolution(normal, moments)
-        .map(
-            values -> {
-              var nominalPull = nominalPull(normal, values, newRows);
-              var solved = new HashMap<CostConstant, Double>();
-              index.forEach(
-                  (constant, row) -> {
-                    if (!newRows.contains(row)
-                        || nominalPull[row]
-                            <= SETTLED_SHARE * Math.max(values[row], ANCHOR_FLOOR)) {
-                      solved.put(constant, values[row]);
-                    }
-                  });
-              return solved;
-            });
+        .map(values -> {
+          var nominalPull = nominalPull(normal, values, newRows);
+          var solved = new HashMap<CostConstant, Double>();
+          index.forEach((constant, row) -> {
+            if (!newRows.contains(row)
+                || nominalPull[row] <= SETTLED_SHARE * Math.max(values[row], ANCHOR_FLOOR)) {
+              solved.put(constant, values[row]);
+            }
+          });
+          return solved;
+        });
   }
 
   /**
