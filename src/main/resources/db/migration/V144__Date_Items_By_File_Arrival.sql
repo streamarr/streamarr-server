@@ -39,6 +39,19 @@ CREATE TABLE departed_title (
 
 CREATE INDEX departed_title_left_at ON departed_title (left_at);
 
-CREATE INDEX idx_library_added_page ON base_collectable (
-    library_id, added_at DESC NULLS LAST, COALESCE(LOWER(title_sort COLLATE "C"), ''), id
+-- Both directions seek on an ascending tuple. Negate only the exact epoch seconds for newest first.
+-- Infinity sorts missing dates after every finite date while leaving the title and ID comparable.
+CREATE FUNCTION library_added_order(arrival TIMESTAMPTZ, newest_first BOOLEAN)
+RETURNS NUMERIC LANGUAGE SQL IMMUTABLE PARALLEL SAFE
+RETURN COALESCE(
+    EXTRACT(EPOCH FROM arrival AT TIME ZONE 'UTC') * CASE WHEN newest_first THEN -1 ELSE 1 END,
+    'Infinity'::NUMERIC
+);
+
+CREATE INDEX idx_library_added_newest ON base_collectable (
+    library_id, library_added_order(added_at, TRUE), COALESCE(LOWER(title_sort COLLATE "C"), ''), id
+);
+
+CREATE INDEX idx_library_added_oldest ON base_collectable (
+    library_id, library_added_order(added_at, FALSE), COALESCE(LOWER(title_sort COLLATE "C"), ''), id
 );

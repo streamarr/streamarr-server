@@ -1,5 +1,6 @@
 package com.streamarr.server.repositories;
 
+import static com.streamarr.server.jooq.generated.Routines.libraryAddedOrder;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.noCondition;
@@ -15,6 +16,8 @@ import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.domain.pagination.SortValue;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -128,11 +131,8 @@ public record Keyset<V>(
     var ascending = isAscending(order, direction);
     if (tieTitle != null) {
       var forward = direction == PaginationDirection.FORWARD;
-      var time = sort(sortValue, ascending);
       return List.of(
-          forward ? time.nullsLast() : time.nullsFirst(),
-          sort(tieTitle, forward),
-          sort(itemId, forward));
+          sort(addedOrder(order), forward), sort(tieTitle, forward), sort(itemId, forward));
     }
 
     if (order.absentValues() == AbsentValuePlacement.NOT_ALLOWED) {
@@ -263,21 +263,20 @@ public record Keyset<V>(
     };
   }
 
-  private Condition beyondAdded(Position position, Seek seek, SortValue.Added added) {
-    var title = added.title();
-    var time = added.time();
-    var later = isAscending(seek) ? Comparator.GREATER : Comparator.LESS;
-    var forward = seek.direction() == PaginationDirection.FORWARD;
-    var tie =
-        row(tieTitle, itemId)
-            .compare(beyondComparator(seek, forward), row(val(title, tieTitle), boundId(position)));
-    if (time == null) {
-      var amongUndated = sortValue.isNull().and(tie);
-      return forward ? amongUndated : sortValue.isNotNull().or(amongUndated);
-    }
+  private Field<BigDecimal> addedOrder(ListOrder order) {
+    return libraryAddedOrder(
+        sortValue.coerce(OffsetDateTime.class), inline(order.direction() == SortDirection.DESC));
+  }
 
-    var at = val(time.atOffset(ZoneOffset.UTC), sortValue);
-    var amongDated = sortValue.compare(later, at).or(sortValue.eq(at).and(tie));
-    return forward ? amongDated.or(sortValue.isNull()) : amongDated;
+  private Condition beyondAdded(Position position, Seek seek, SortValue.Added added) {
+    var time = added.time() == null ? null : added.time().atOffset(ZoneOffset.UTC);
+    var bound =
+        libraryAddedOrder(
+            val(time, SQLDataType.TIMESTAMPWITHTIMEZONE),
+            inline(seek.order().direction() == SortDirection.DESC));
+    return row(addedOrder(seek.order()), tieTitle, itemId)
+        .compare(
+            beyondComparator(seek, seek.direction() == PaginationDirection.FORWARD),
+            row(bound, val(added.title(), tieTitle), boundId(position)));
   }
 }

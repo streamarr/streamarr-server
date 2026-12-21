@@ -171,7 +171,10 @@ class AddedTimeMigrationIT extends AbstractIntegrationTest {
         orderColumns.add(indexes.getString(1));
       }
 
-      assertThat(orderColumns).contains("added_at").doesNotContain("created_on");
+      assertThat(orderColumns)
+          .hasSize(2)
+          .allSatisfy(
+              column -> assertThat(column).contains("added_at").doesNotContain("created_on"));
     }
   }
 }
