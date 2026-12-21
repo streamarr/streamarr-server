@@ -26,6 +26,7 @@ import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
 import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.pagination.LibraryItemPager;
 import com.streamarr.server.services.pagination.ListPage;
@@ -60,6 +61,7 @@ public class MovieService {
   private final RatingRepository ratingRepository;
   private final ReviewRepository reviewRepository;
   private final ApplicationEventPublisher events;
+  private final AddedTimes addedTimes;
 
   /**
    * Attaches the file to the movie with this TMDB id in the file's own library. Versions of a title
@@ -74,8 +76,17 @@ public class MovieService {
       return Optional.empty();
     }
 
-    movie.get().addFile(mediaFile);
+    var existing = movie.get();
+    var previous = existing.getAddedAt();
+    var absent = existing.getFiles().isEmpty();
+    addedTimes.arrive(existing, mediaFile);
+    existing.addFile(mediaFile);
     var saved = movieRepository.saveAndFlush(movie.get());
+    if (absent || !saved.getAddedAt().equals(previous)) {
+      events.publishEvent(
+          new RecentlyAddedCardChangedEvent(mediaFile.getLibraryId(), saved.getId()));
+    }
+
     events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(saved, MediaType.MOVIE));
     return Optional.of(saved);
   }
@@ -83,8 +94,9 @@ public class MovieService {
   @Transactional
   public boolean tryDeleteMovieById(UUID movieId) {
     return movieRepository
-        .findById(movieId)
+        .findForUpdateById(movieId)
         .map(movie -> {
+          addedTimes.remember(movie);
           deleteMovies(List.of(movie));
           events.publishEvent(LibraryItemRemovedEvent.of(movie, MediaType.MOVIE));
           return true;
@@ -108,11 +120,15 @@ public class MovieService {
 
   @Transactional
   public Movie saveMovieWithMediaFile(Movie movie, MediaFile mediaFile) {
+    addedTimes.arrive(movie, mediaFile);
     var savedMovie = movieRepository.saveAndFlush(movie);
 
     savedMovie.addFile(mediaFile);
 
-    return movieRepository.save(savedMovie);
+    var result = movieRepository.save(savedMovie);
+    events.publishEvent(
+        new RecentlyAddedCardChangedEvent(result.getLibrary().getId(), result.getId()));
+    return result;
   }
 
   @Transactional
@@ -136,7 +152,9 @@ public class MovieService {
 
   @Transactional
   public Movie refreshMovieMetadata(
-      Movie existing, MetadataResult<Movie> metadataResult, ArtworkRun artworkRun) {
+      Movie item, MetadataResult<Movie> metadataResult, ArtworkRun artworkRun) {
+    var existing = movieRepository.findForUpdateById(item.getId()).orElseThrow();
+    var previousTitle = existing.getTitleSort();
     var fresh = metadataResult.entity();
 
     existing.setTitle(fresh.getTitle());
@@ -154,6 +172,11 @@ public class MovieService {
         .copyTo(existing);
 
     var saved = movieRepository.saveAndFlush(existing);
+    if (AddedTimes.changesOrder(previousTitle, saved) && !saved.getFiles().isEmpty()) {
+      events.publishEvent(
+          new RecentlyAddedCardChangedEvent(saved.getLibrary().getId(), saved.getId()));
+    }
+
     requestPrimaryArtwork(saved.getId(), metadataResult.imageSources(), artworkRun);
     events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(saved, MediaType.MOVIE));
     return saved;

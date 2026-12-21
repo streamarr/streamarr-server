@@ -33,4 +33,7 @@ public interface MediaFileRepositoryCustom {
 
   /** Counts the listed media files that still exist by their matching status. */
   Map<MediaFileStatus, Long> countStatuses(Collection<UUID> mediaFileIds);
+
+  /** Serializes last-file removal with version attachment in the caller's transaction. */
+  void lockItemsForFileRemoval(Collection<UUID> itemIds);
 }

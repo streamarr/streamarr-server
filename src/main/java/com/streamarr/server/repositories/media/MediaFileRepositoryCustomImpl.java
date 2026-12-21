@@ -1,5 +1,6 @@
 package com.streamarr.server.repositories.media;
 
+import static com.streamarr.server.jooq.generated.tables.BaseCollectable.BASE_COLLECTABLE;
 import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 
 import com.streamarr.server.domain.media.MatchingFailure;
@@ -110,5 +111,15 @@ public class MediaFileRepositoryCustomImpl implements MediaFileRepositoryCustom 
   private static com.streamarr.server.jooq.generated.enums.MediaFileStatus toJooq(
       MediaFileStatus status) {
     return com.streamarr.server.jooq.generated.enums.MediaFileStatus.lookupLiteral(status.name());
+  }
+
+  @Override
+  public void lockItemsForFileRemoval(Collection<UUID> itemIds) {
+    dsl.select(BASE_COLLECTABLE.ID)
+        .from(BASE_COLLECTABLE)
+        .where(BASE_COLLECTABLE.ID.in(itemIds))
+        .orderBy(BASE_COLLECTABLE.ID)
+        .forNoKeyUpdate()
+        .fetch();
   }
 }

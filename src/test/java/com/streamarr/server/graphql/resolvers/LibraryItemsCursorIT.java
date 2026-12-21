@@ -1,6 +1,5 @@
 package com.streamarr.server.graphql.resolvers;
 
-import static com.streamarr.server.jooq.generated.tables.BaseCollectable.BASE_COLLECTABLE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -9,7 +8,6 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
-import com.streamarr.server.support.AuditColumnFixtures;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlHttpTestClient;
 import java.net.URI;
@@ -44,15 +42,16 @@ class LibraryItemsCursorIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport auth;
   @Autowired private LibraryRepository libraries;
   @Autowired private MovieRepository movies;
-  @Autowired private AuditColumnFixtures auditColumns;
 
   @ParameterizedTest(name = "{0} cursor holding {1} {2}")
   @CsvSource({
     "LAST_WATCHED, INSTANT, yesterday",
     "LAST_WATCHED, INSTANT, +294277-01-01T00:00:00Z",
-    "ADDED, INSTANT, yesterday",
-    "ADDED, INSTANT, -0001-01-01T00:00:00Z",
-    "ADDED, INSTANT, 1582-12-31T23:59:59Z",
+    "ADDED, ADDED, 2018-01-02T00:00:00Z",
+    "ADDED, ADDED, yesterday|alpha",
+    "ADDED, ADDED, 2018-01-01T00:00:00.000000001Z|alpha",
+    "ADDED, ADDED, -0001-01-01T00:00:00Z|alpha",
+    "ADDED, ADDED, 1582-12-31T23:59:59Z|alpha",
     "LAST_WATCHED, INSTANT, 0000-12-31T23:59:59Z",
     "RELEASE_DATE, DATE, someday",
     "RELEASE_DATE, DATE, +5874898-01-01",
@@ -187,12 +186,22 @@ class LibraryItemsCursorIT extends AbstractIntegrationTest {
   void shouldFollowAnAddedCursorToTheNextItemWhenItemsWereAddedAtAnyStoredTime(
       String earlier, String later) {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
-    var first = movies.saveAndFlush(Movie.builder().title("Alpha").library(library).build());
-    var next = movies.saveAndFlush(Movie.builder().title("Bravo").library(library).build());
-    auditColumns.overwriteCreatedOn(
-        BASE_COLLECTABLE, BASE_COLLECTABLE.ID.eq(first.getId()), Instant.parse(earlier));
-    auditColumns.overwriteCreatedOn(
-        BASE_COLLECTABLE, BASE_COLLECTABLE.ID.eq(next.getId()), Instant.parse(later));
+    var next =
+        movies.saveAndFlush(
+            Movie.builder()
+                .title("Alpha")
+                .titleSort("Alpha")
+                .addedAt(Instant.parse(later))
+                .library(library)
+                .build());
+    var first =
+        movies.saveAndFlush(
+            Movie.builder()
+                .title("Zulu")
+                .titleSort("Zulu | Late")
+                .addedAt(Instant.parse(earlier))
+                .library(library)
+                .build());
 
     readItems(
         library,
@@ -313,5 +322,11 @@ class LibraryItemsCursorIT extends AbstractIntegrationTest {
     return Base64.getUrlEncoder()
         .withoutPadding()
         .encodeToString(JSON.writeValueAsString(node).getBytes(StandardCharsets.UTF_8));
+  }
+
+  @Test
+  @DisplayName("Should reject the cursor when the Added title cannot be stored")
+  void shouldRejectTheCursorWhenTheAddedTitleCannotBeStored() {
+    assertForgedCursorIsInvalid("ADDED", cursor -> cursor.put("value", "|unreadable\0title"));
   }
 }

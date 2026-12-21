@@ -10,14 +10,17 @@ import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.fakes.FakeDepartureRepository;
 import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.SecurityExceptionFileSystem;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
+import com.streamarr.server.services.AddedTimes;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -40,24 +43,21 @@ class OrphanedMediaFileCleanupServiceTest {
   private final MediaFileRepository fakeMediaFileRepository = new FakeMediaFileRepository();
   private final MovieRepository fakeMovieRepository = new FakeMovieRepository();
   private final MovieService movieService =
-      new MovieService(
-          fakeMovieRepository,
-          null,
-          null,
-          null,
-          mock(ImageService.class),
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          _ -> {});
+      MovieService.builder()
+          .movieRepository(fakeMovieRepository)
+          .imageService(mock(ImageService.class))
+          .events(_ -> {})
+          .addedTimes(new AddedTimes(new FakeDepartureRepository(), new MutableClock()))
+          .build();
   private final FileSystem fileSystem = Jimfs.newFileSystem(Configuration.unix());
 
   private final OrphanedMediaFileCleanupService orphanedMediaFileCleanupService =
-      new OrphanedMediaFileCleanupService(
-          fakeMediaFileRepository, movieService, fileSystem, _ -> {});
+      OrphanedMediaFileCleanupService.builder()
+          .mediaFileRepository(fakeMediaFileRepository)
+          .movieService(movieService)
+          .fileSystem(fileSystem)
+          .events(_ -> {})
+          .build();
 
   private Library library;
 
@@ -233,11 +233,12 @@ class OrphanedMediaFileCleanupServiceTest {
                 .status(MediaFileStatus.MATCHED)
                 .build());
     var serviceWithDeniedAccess =
-        new OrphanedMediaFileCleanupService(
-            fakeMediaFileRepository,
-            movieService,
-            new SecurityExceptionFileSystem(fileSystem),
-            _ -> {});
+        OrphanedMediaFileCleanupService.builder()
+            .mediaFileRepository(fakeMediaFileRepository)
+            .movieService(movieService)
+            .fileSystem(new SecurityExceptionFileSystem(fileSystem))
+            .events(_ -> {})
+            .build();
 
     assertThatThrownBy(() -> removeMissingMediaFiles(serviceWithDeniedAccess))
         .isInstanceOf(SecurityException.class);

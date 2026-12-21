@@ -36,6 +36,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.exceptions.LibraryScanFailedException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CountingSleeper;
+import com.streamarr.server.fakes.FakeDepartureRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeItemResultRepository;
@@ -67,6 +68,7 @@ import com.streamarr.server.repositories.LibraryOperationRepository;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
+import com.streamarr.server.services.AddedTimes;
 import com.streamarr.server.services.CreditService;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.SeriesService;
@@ -113,6 +115,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.sql.SQLTransientConnectionException;
 import java.time.Clock;
 import java.time.Duration;
@@ -197,19 +200,13 @@ class LibraryOperationExecutionTest {
   private final ArtworkFixture artwork = artworkWith(fakeImageRepository);
   private final ArtworkRequestService artworkRequestService = artwork.artworkRequestService();
   private final MovieService movieService =
-      new MovieService(
-          fakeMovieRepository,
-          creditService,
-          null,
-          artworkRequestService,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          _ -> {});
+      MovieService.builder()
+          .movieRepository(fakeMovieRepository)
+          .creditService(creditService)
+          .artworkRequestService(artworkRequestService)
+          .events(_ -> {})
+          .addedTimes(new AddedTimes(new FakeDepartureRepository(), new MutableClock()))
+          .build();
   private final FileSystem fileSystem = Jimfs.newFileSystem(Configuration.unix());
 
   private final MovieFileProcessor movieFileProcessor =
@@ -221,33 +218,39 @@ class LibraryOperationExecutionTest {
           fakeMediaFileRepository);
 
   private final SeriesService seriesService =
-      new SeriesService(
-          new FakeSeriesRepository(),
-          creditService,
-          null,
-          artworkRequestService,
-          null,
-          new FakeSeasonRepository(),
-          new FakeEpisodeRepository(),
-          fakeMediaFileRepository,
-          null,
-          null,
-          null,
-          _ -> {});
+      SeriesService.builder()
+          .seriesRepository(new FakeSeriesRepository())
+          .creditService(creditService)
+          .artworkRequestService(artworkRequestService)
+          .seasonRepository(new FakeSeasonRepository())
+          .episodeRepository(new FakeEpisodeRepository())
+          .mediaFileRepository(fakeMediaFileRepository)
+          .events(_ -> {})
+          .addedTimes(new AddedTimes(new FakeDepartureRepository(), Clock.systemUTC()))
+          .build();
   private final SeriesMetadataProviderResolver seriesMetadataProviderResolver =
       new SeriesMetadataProviderResolver(List.of());
   private final SeriesFileProcessor seriesFileProcessor =
-      new SeriesFileProcessor(
-          new EpisodePathMetadataParser(new EpisodeRegexFixtures()),
-          new SeasonPathMetadataParser(),
-          new SeriesFolderNameParser(),
-          seriesMetadataProviderResolver,
-          new DateBasedEpisodeResolver(seriesMetadataProviderResolver),
-          seriesService,
-          fakeMediaFileRepository,
-          new FakeSeasonRepository(),
-          new FakeEpisodeRepository(),
-          _ -> {});
+      SeriesFileProcessor.builder()
+          .episodePathMetadataParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
+          .seasonPathMetadataParser(new SeasonPathMetadataParser())
+          .seriesFolderNameParser(new SeriesFolderNameParser())
+          .seriesMetadataProviderResolver(seriesMetadataProviderResolver)
+          .dateBasedEpisodeResolver(new DateBasedEpisodeResolver(seriesMetadataProviderResolver))
+          .seriesService(seriesService)
+          .mediaFileRepository(fakeMediaFileRepository)
+          .seasonRepository(new FakeSeasonRepository())
+          .episodeRepository(new FakeEpisodeRepository())
+          .events(_ -> {})
+          .arrivals(
+              EpisodeArrivals.builder()
+                  .addedTimes(new AddedTimes(new FakeDepartureRepository(), Clock.systemUTC()))
+                  .episodes(new FakeEpisodeRepository())
+                  .files(fakeMediaFileRepository)
+                  .events(capturingEventPublisher)
+                  .clock(Clock.systemUTC())
+                  .build())
+          .build();
 
   private final ScriptedLibraryRefreshService libraryRefreshService =
       new ScriptedLibraryRefreshService();
@@ -1853,19 +1856,13 @@ class LibraryOperationExecutionTest {
 
   private OperationRunner libraryManagementServiceWithArtwork(ArtworkFixture artwork) {
     var artworkMovieService =
-        new MovieService(
-            fakeMovieRepository,
-            creditService,
-            null,
-            artwork.artworkRequestService(),
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            _ -> {});
+        MovieService.builder()
+            .movieRepository(fakeMovieRepository)
+            .creditService(creditService)
+            .artworkRequestService(artwork.artworkRequestService())
+            .events(_ -> {})
+            .addedTimes(new AddedTimes(new FakeDepartureRepository(), new MutableClock()))
+            .build();
     var artworkFileDiscoveryRuns = fileDiscoveryRunsWith(artwork);
     return serviceBuilder()
         .libraryFileWalk(
@@ -3007,8 +3004,12 @@ class LibraryOperationExecutionTest {
                       .libraryRepository(fakeLibraryRepository)
                       .libraryFolderCheck(folderCheck)
                       .orphanedMediaFileCleanupService(
-                          new OrphanedMediaFileCleanupService(
-                              fakeMediaFileRepository, movieService, cleanupFileSystem, _ -> {}))
+                          OrphanedMediaFileCleanupService.builder()
+                              .mediaFileRepository(fakeMediaFileRepository)
+                              .movieService(movieService)
+                              .fileSystem(cleanupFileSystem)
+                              .events(_ -> {})
+                              .build())
                       .transactionManager(transactionManager)
                       .build())
               .eventPublisher(publisher)
@@ -3049,6 +3050,7 @@ class LibraryOperationExecutionTest {
 
   private LibraryFileWalk.LibraryFileWalkBuilder fileWalkBuilder() {
     return LibraryFileWalk.builder()
+        .clock(probeClock)
         .ignoredFileValidator(new IgnoredFileValidator(new LibraryScanProperties(null, null, null)))
         .videoExtensionValidator(new VideoExtensionValidator())
         .movieFileProcessor(movieFileProcessor)
@@ -3141,5 +3143,66 @@ class LibraryOperationExecutionTest {
     Files.createFile(movieFile);
 
     return movieFile;
+  }
+
+  @Test
+  @DisplayName("Should use the listed timestamp when the first scan resumes after failure")
+  void shouldUseTheListedTimestampWhenTheFirstScanResumesAfterFailure() throws IOException {
+    operations.scanLibrary(savedLibraryId);
+    assertThat(libraryStatus()).isEqualTo(LibraryStatus.UNHEALTHY);
+    var path = createMovieFile(createRootLibraryDirectory(), "About Time", "About Time (2013).mkv");
+    var listed = Instant.parse("2015-04-01T12:00:00Z");
+    Files.setLastModifiedTime(path, FileTime.from(listed));
+    matchMovieWithPoster("About Time");
+    beforeProbeSchedulingReadsMediaFile =
+        () -> {
+          try {
+            Files.setLastModifiedTime(path, FileTime.from(listed.plusSeconds(60)));
+          } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+          }
+        };
+
+    operations.scanLibrary(savedLibraryId);
+
+    assertThat(fakeMovieRepository.findAll()).extracting(Movie::getAddedAt).containsExactly(listed);
+  }
+
+  @Test
+  @DisplayName("Should date copied movies by discovery when a scan already finished")
+  void shouldDateCopiedMoviesByDiscoveryWhenAScanAlreadyFinished() throws IOException {
+    var root = createRootLibraryDirectory();
+    operations.scanLibrary(savedLibraryId);
+    var path = createMovieFile(root, "About Time", "About Time (2013).mkv");
+    Files.setLastModifiedTime(path, FileTime.from(Instant.parse("2015-04-01T12:00:00Z")));
+    matchMovieWithPoster("About Time");
+    var found = probeClock.instant();
+
+    operations.scanLibrary(savedLibraryId);
+
+    assertThat(fakeMovieRepository.findAll()).extracting(Movie::getAddedAt).containsExactly(found);
+  }
+
+  @Test
+  @DisplayName("Should keep file dates when a ServerAdmin stops the first scan")
+  void shouldKeepFileDatesWhenAServerAdminStopsTheFirstScan() throws IOException {
+    var path = createMovieFile(createRootLibraryDirectory(), "About Time", "About Time (2013).mkv");
+    var modified = Instant.parse("2014-12-03T00:00:00Z");
+    Files.setLastModifiedTime(path, FileTime.from(modified));
+    matchMovieWithPoster("About Time");
+    assertThat(operations.service().startLibraryScan(identity, savedLibraryId))
+        .isInstanceOf(Outcome.Accepted.class);
+    assertThat(operations.service().stopLibraryScan(identity, savedLibraryId))
+        .isInstanceOf(Outcome.Accepted.class);
+    operations
+        .execution()
+        .execute(operations.scheduling().scheduledExecutions().getLast(), NOT_SHUTTING_DOWN);
+    assertThat(fakeMovieRepository.findAll()).isEmpty();
+
+    operations.scanLibrary(savedLibraryId);
+
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(modified);
   }
 }

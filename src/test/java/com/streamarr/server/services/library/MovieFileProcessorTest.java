@@ -16,17 +16,20 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.metadata.Person;
+import com.streamarr.server.fakes.FakeDepartureRepository;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
 import com.streamarr.server.fakes.FakePersonRepository;
 import com.streamarr.server.fakes.FakeProbeTaskRequests;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.CreditServiceFixture;
 import com.streamarr.server.fixtures.FileDiscoveryRunsFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.MetadataFixture;
 import com.streamarr.server.repositories.PersonRepository;
+import com.streamarr.server.services.AddedTimes;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
@@ -321,19 +324,16 @@ class MovieFileProcessorTest {
 
   private MovieFileProcessor movieFileProcessorSavingPeopleIn(PersonRepository personRepository) {
     var movieService =
-        new MovieService(
-            fakeMovieRepository,
-            CreditServiceFixture.creditServiceBuilder().personRepository(personRepository).build(),
-            null,
-            artworkRequestService,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            _ -> {});
+        MovieService.builder()
+            .movieRepository(fakeMovieRepository)
+            .creditService(
+                CreditServiceFixture.creditServiceBuilder()
+                    .personRepository(personRepository)
+                    .build())
+            .artworkRequestService(artworkRequestService)
+            .events(_ -> {})
+            .addedTimes(new AddedTimes(new FakeDepartureRepository(), new MutableClock()))
+            .build();
 
     return new MovieFileProcessor(
         new DefaultVideoFileMetadataParser(),

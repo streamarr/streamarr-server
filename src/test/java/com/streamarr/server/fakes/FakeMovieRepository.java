@@ -11,6 +11,7 @@ import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.repositories.media.MovieRepository;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -34,20 +35,25 @@ public class FakeMovieRepository extends FakeJpaRepository<Movie> implements Mov
   }
 
   private Stream<Movie> listed(MediaFilter filter) {
-    return filterByStartLetter(filterByLibrary(filter), filter);
+    return filterByStartLetter(filterByLibrary(filter), filter)
+        .filter(movie -> !filter.isPlayableOnly() || !movie.getFiles().isEmpty());
   }
 
   private static Position positionOf(Movie movie, MediaFilter filter) {
     var value =
         switch (filter.getSortBy()) {
           case TITLE -> FakeFilterHelper.titleSortValue(movie.getTitleSort());
-          case ADDED -> movie.getCreatedOn();
+          case ADDED ->
+              new SortValue.Added(
+                  movie.getAddedAt(),
+                  FakeFilterHelper.titleSortValue(Objects.toString(movie.getTitleSort(), "")));
           case RELEASE_DATE -> movie.getReleaseDate();
           case RUNTIME -> movie.getRuntime();
           case LAST_WATCHED ->
               throw new UnsupportedOperationException("Last watched is tested against PostgreSQL");
         };
-    return new Position(SortValue.of(value), movie.getId());
+    return new Position(
+        value instanceof SortValue.Added added ? added : SortValue.of(value), movie.getId());
   }
 
   @Override
@@ -149,5 +155,10 @@ public class FakeMovieRepository extends FakeJpaRepository<Movie> implements Mov
   @Override
   public List<Movie> findWithExternalIdsByLibrary_Id(UUID libraryId) {
     return findByLibrary_Id(libraryId);
+  }
+
+  @Override
+  public Optional<Movie> findForUpdateById(UUID id) {
+    return findById(id);
   }
 }

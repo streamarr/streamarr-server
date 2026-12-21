@@ -28,6 +28,7 @@ import com.streamarr.server.repositories.PersonRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.utils.TitleSortUtil;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -94,9 +95,19 @@ class MovieServiceIT extends AbstractIntegrationTest {
         Movie.builder().title("Gamma").titleSort("Gamma").library(savedLibraryB).build());
 
     movieRepository.saveAndFlush(
-        Movie.builder().title("First").titleSort("First").library(savedLibraryC).build());
+        Movie.builder()
+            .title("Second")
+            .titleSort("Second")
+            .addedAt(Instant.parse("2018-01-02T00:00:00Z"))
+            .library(savedLibraryC)
+            .build());
     movieRepository.saveAndFlush(
-        Movie.builder().title("Second").titleSort("Second").library(savedLibraryC).build());
+        Movie.builder()
+            .title("First")
+            .titleSort("First")
+            .addedAt(Instant.parse("2018-01-01T00:00:00Z"))
+            .library(savedLibraryC)
+            .build());
 
     movieRepository.saveAndFlush(
         Movie.builder().title("Alpha").titleSort("Alpha").library(savedLibraryD).build());
@@ -304,8 +315,8 @@ class MovieServiceIT extends AbstractIntegrationTest {
   class SortOrders {
 
     @Test
-    @DisplayName("Should return movies in createdOn descending order when given ADDED DESC sort")
-    void shouldReturnMoviesInCreatedOnDescOrderWhenGivenAddedDescSort() {
+    @DisplayName("Should return newer movie arrivals first when sorting by Added descending")
+    void shouldReturnNewerMovieArrivalsFirstWhenSortingByAddedDescending() {
 
       var filter =
           MediaFilter.builder()

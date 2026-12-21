@@ -8,6 +8,8 @@ import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.domain.pagination.SortValue;
+import com.streamarr.server.domain.pagination.SortValueKind;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -43,9 +45,23 @@ public final class InMemoryKeyset {
   public static <T> List<Row<T>> rowsBeyond(Collection<Row<T>> rows, Seek seek) {
     var absence = isAbsentAscending(seek) ? PRESENT_FIRST : PRESENT_FIRST.reversed();
     var order = absence.thenComparing(isAscending(seek) ? ASCENDING : ASCENDING.reversed());
+    if (seek.order().valueKind() == SortValueKind.ADDED) {
+      var added =
+          Comparator.comparing(
+                  (Position p) -> ((SortValue.Added) p.value()).time(),
+                  Comparator.nullsLast(
+                      seek.order().direction() == SortDirection.ASC
+                          ? Comparator.<Instant>naturalOrder()
+                          : Comparator.<Instant>reverseOrder()))
+              .thenComparing(p -> ((SortValue.Added) p.value()).title())
+              .thenComparing(p -> p.itemId().toString());
+      order = seek.direction() == PaginationDirection.FORWARD ? added : added.reversed();
+    }
+
+    var reading = order;
     return rows.stream()
-        .filter(row -> isBeyond(row.position(), seek, order))
-        .sorted(Comparator.comparing(Row::position, order))
+        .filter(row -> isBeyond(row.position(), seek, reading))
+        .sorted(Comparator.comparing(Row::position, reading))
         .limit(seek.limit())
         .toList();
   }
@@ -78,6 +94,7 @@ public final class InMemoryKeyset {
 
   private static int compareValues(SortValue left, SortValue right) {
     return switch (left) {
+      case SortValue.Added _ -> throw new IllegalStateException("Added uses a compound order");
       case SortValue.OfText(var text) -> text.compareTo(((SortValue.OfText) right).value());
       case SortValue.OfInstant(var instant) ->
           instant.compareTo(((SortValue.OfInstant) right).value());

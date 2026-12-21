@@ -9,6 +9,7 @@ import jakarta.persistence.InheritanceType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
 import lombok.AccessLevel;
@@ -28,6 +29,10 @@ import lombok.experimental.SuperBuilder;
 @Inheritance(strategy = InheritanceType.JOINED)
 public abstract class BaseCollectable<T extends BaseCollectable<T>> extends BaseAuditableEntity<T>
     implements Collectable {
+
+  private Instant addedAt;
+
+  private Instant leftAt;
 
   private String title;
 

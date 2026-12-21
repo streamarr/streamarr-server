@@ -29,9 +29,11 @@ import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.PaginationDirection;
 import com.streamarr.server.domain.pagination.SortDirection;
+import com.streamarr.server.fakes.FakeDepartureRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
 import com.streamarr.server.fakes.FakeTmdbHttpService;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.CreditServiceFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -84,19 +86,15 @@ class MovieServiceTest {
     var imageService =
         imageServiceBuilder().imageRepository(imageRepository).fileSystem(fileSystem).build();
     movieService =
-        new MovieService(
-            movieRepository,
-            CreditServiceFixture.creditServiceBuilder().build(),
-            new LibraryMoviesList(movieRepository),
-            artworkRequestService,
-            imageService,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            _ -> {});
+        MovieService.builder()
+            .movieRepository(movieRepository)
+            .creditService(CreditServiceFixture.creditServiceBuilder().build())
+            .libraryMoviesList(new LibraryMoviesList(movieRepository))
+            .artworkRequestService(artworkRequestService)
+            .imageService(imageService)
+            .events(_ -> {})
+            .addedTimes(new AddedTimes(new FakeDepartureRepository(), new MutableClock()))
+            .build();
   }
 
   @AfterEach

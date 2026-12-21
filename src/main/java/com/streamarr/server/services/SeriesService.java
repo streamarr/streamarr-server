@@ -25,6 +25,7 @@ import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
 import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.pagination.LibraryItemPager;
 import com.streamarr.server.services.pagination.ListPage;
@@ -35,12 +36,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Builder
 @RequiredArgsConstructor
 public class SeriesService {
 
@@ -56,6 +59,7 @@ public class SeriesService {
   private final GenreRepository genreRepository;
   private final CompanyRepository companyRepository;
   private final ApplicationEventPublisher events;
+  private final AddedTimes addedTimes;
 
   @Transactional
   public Series saveSeriesWithMediaFile(Series series, MediaFile mediaFile) {
@@ -147,7 +151,9 @@ public class SeriesService {
 
   @Transactional
   public Series refreshSeriesMetadata(
-      Series existing, MetadataResult<Series> metadataResult, ArtworkRun artworkRun) {
+      Series item, MetadataResult<Series> metadataResult, ArtworkRun artworkRun) {
+    var existing = seriesRepository.findForUpdateById(item.getId()).orElseThrow();
+    var previousTitle = existing.getTitleSort();
     var fresh = metadataResult.entity();
 
     existing.setTitle(fresh.getTitle());
@@ -165,6 +171,11 @@ public class SeriesService {
         .copyTo(existing);
 
     var saved = seriesRepository.saveAndFlush(existing);
+    if (AddedTimes.changesOrder(previousTitle, saved)) {
+      events.publishEvent(
+          new RecentlyAddedCardChangedEvent(saved.getLibrary().getId(), saved.getId()));
+    }
+
     artworkRequestService.requestPrimaryArtwork(
         artworkRun,
         ArtworkSources.builder()
@@ -178,7 +189,7 @@ public class SeriesService {
 
   @Transactional
   public Season refreshSeasonWithEpisodes(SeasonWithEpisodesRequest request) {
-    var series = request.series();
+    var series = seriesRepository.findForUpdateById(request.series().getId()).orElseThrow();
     var details = request.details();
     var library = request.library();
     var season =
@@ -260,8 +271,17 @@ public class SeriesService {
   @Transactional
   public void deleteSeriesById(UUID seriesId) {
     seriesRepository
-        .findById(seriesId)
+        .findForUpdateById(seriesId)
         .ifPresent(series -> {
+          var seasons = seasonRepository.findBySeriesIdOrderBySeasonNumber(seriesId);
+          var episodes =
+              seasons.stream()
+                  .flatMap(season ->
+                      episodeRepository.findBySeasonIdOrderByEpisodeNumber(season.getId()).stream())
+                  .toList();
+          episodes.forEach(addedTimes::remember);
+          episodeRepository.deleteAll(episodes);
+          seasonRepository.deleteAll(seasons);
           deleteSeries(List.of(series));
           events.publishEvent(LibraryItemRemovedEvent.of(series, MediaType.SERIES));
         });

@@ -16,6 +16,7 @@ message LibraryEvent {
     LibraryItemUpdated library_item_updated = 6;
     LibraryItemRemoved library_item_removed = 7;
     LibraryItemCountChanged library_item_count_changed = 8;
+    RecentlyAddedCardChanged recently_added_card_changed = 9;
   }
 }
 
@@ -58,4 +59,9 @@ message LibraryItemRemoved {
 
 message LibraryItemCountChanged {
   string library_id = 1;
+}
+
+message RecentlyAddedCardChanged {
+  string library_id = 1;
+  string item_id = 2;
 }

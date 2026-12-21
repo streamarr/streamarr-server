@@ -73,6 +73,7 @@ public class SeriesRepositoryCustomImpl implements SeriesRepositoryCustom {
     return JooqQueryHelper.libraryCondition(filter.getLibraryId())
         .and(
             JooqQueryHelper.startLetterFilterCondition(filter.getStartLetter(), filter.getSortBy()))
+        .and(filter.isPlayableOnly() ? BASE_COLLECTABLE.ADDED_AT.isNotNull() : noCondition())
         .and(filterConditions(filter));
   }
 
@@ -217,7 +218,7 @@ public class SeriesRepositoryCustomImpl implements SeriesRepositoryCustom {
   private Keyset<?> keysetOf(MediaFilter filter) {
     return switch (filter.getSortBy()) {
       case TITLE -> LibraryItemRows.keyset(JooqQueryHelper.titleSortField(), BASE_COLLECTABLE.ID);
-      case ADDED -> LibraryItemRows.keyset(BASE_COLLECTABLE.CREATED_ON, BASE_COLLECTABLE.ID);
+      case ADDED -> LibraryItemRows.added();
       case RELEASE_DATE -> LibraryItemRows.keyset(SERIES.FIRST_AIR_DATE, SERIES.ID);
       case RUNTIME -> LibraryItemRows.keyset(SERIES.RUNTIME, SERIES.ID);
       case LAST_WATCHED -> LibraryItemRows.keyset(lastWatchedAt(filter), BASE_COLLECTABLE.ID);

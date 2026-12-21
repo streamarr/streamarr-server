@@ -17,7 +17,10 @@ import com.streamarr.library.v1.LibraryItemUpdated;
 import com.streamarr.library.v1.LibraryRemoved;
 import com.streamarr.library.v1.LibraryStatusChanged;
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
+import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -25,6 +28,7 @@ import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.graphql.dto.RemovedLibrary;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAudience;
@@ -33,6 +37,7 @@ import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
 import com.streamarr.server.services.library.LibraryAdministrationService;
 import com.streamarr.server.services.library.LibraryQueryService;
 import com.streamarr.server.services.mutation.Outcome;
@@ -48,6 +53,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.nats.client.Connection;
 import io.nats.client.Subscription;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -463,5 +469,55 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
     subscribers.add(subscriber);
     registration.subscribe(subscriber);
     return subscriber;
+  }
+
+  @Autowired private MovieRepository movies;
+
+  @Test
+  @DisplayName("Should push the current card when another instance publishes an arrival")
+  void shouldPushTheCurrentCardWhenAnotherInstancePublishesAnArrival() {
+    var viewer = auth.createIdentity();
+    identities.add(viewer);
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    libraryIds.add(library.getId());
+    var movie =
+        movies.saveAndFlush(
+            Movie.builder()
+                .library(library)
+                .title("Sunrise")
+                .addedAt(Instant.parse("2018-01-01T00:00:00Z"))
+                .build());
+    mediaFiles.saveAndFlush(
+        MediaFile.builder()
+            .mediaId(movie.getId())
+            .libraryId(library.getId())
+            .filepathUri("file:///" + UUID.randomUUID() + "/Sunrise.mkv")
+            .filename("Sunrise.mkv")
+            .status(MediaFileStatus.MATCHED)
+            .build());
+    var active = new ActiveSubscriptions(meterRegistry);
+    try (var socket =
+        GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer))) {
+      socket.subscribe(
+          "arrival",
+          """
+          subscription { recentlyAddedCardChanged(libraryId:"%s"){itemId card {target {... on Movie {title}}} edge {node {id} } } }
+          """
+              .formatted(library.getId()));
+      active.awaitCount("recentlyAddedCardChanged", 1);
+      otherInstance
+          .getBridge()
+          .onCardChanged(new RecentlyAddedCardChangedEvent(library.getId(), movie.getId()));
+      var message = socket.nextMessageFor("arrival").path("payload");
+      assertThat(message.has("errors")).as(message.toPrettyString()).isFalse();
+      var change = message.at("/data/recentlyAddedCardChanged");
+      assertThat(change.path("itemId").asString()).isEqualTo(movie.getId().toString());
+      assertThat(change.at("/card/target/title").asString()).isEqualTo("Sunrise");
+      assertThat(change.at("/edge/node/id").asString()).isEqualTo(movie.getId().toString());
+    } finally {
+      movies.deleteById(movie.getId());
+    }
+
+    active.awaitNoneActive();
   }
 }

@@ -43,6 +43,7 @@ import com.streamarr.server.domain.metadata.Person;
 import com.streamarr.server.exceptions.LibraryRefreshFailedException;
 import com.streamarr.server.exceptions.UnsupportedMediaTypeException;
 import com.streamarr.server.fakes.CountingSleeper;
+import com.streamarr.server.fakes.FakeDepartureRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeItemResultRepository;
@@ -57,6 +58,7 @@ import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.CreditServiceFixture;
 import com.streamarr.server.fixtures.LibraryOperationFixture;
 import com.streamarr.server.fixtures.MetadataFixture;
+import com.streamarr.server.services.AddedTimes;
 import com.streamarr.server.services.LibraryMoviesList;
 import com.streamarr.server.services.LibrarySeriesList;
 import com.streamarr.server.services.MovieService;
@@ -74,6 +76,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.sql.SQLTransientConnectionException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
@@ -146,34 +149,28 @@ class LibraryRefreshServiceTest {
         imageServiceBuilder().imageRepository(imageRepository).fileSystem(fileSystem).build();
 
     var seriesService =
-        new SeriesService(
-            seriesRepository,
-            creditService,
-            new LibrarySeriesList(seriesRepository),
-            artworkRequestService,
-            imageService,
-            seasonRepository,
-            episodeRepository,
-            null,
-            null,
-            null,
-            null,
-            _ -> {});
+        SeriesService.builder()
+            .seriesRepository(seriesRepository)
+            .creditService(creditService)
+            .librarySeriesList(new LibrarySeriesList(seriesRepository))
+            .artworkRequestService(artworkRequestService)
+            .imageService(imageService)
+            .seasonRepository(seasonRepository)
+            .episodeRepository(episodeRepository)
+            .events(_ -> {})
+            .addedTimes(new AddedTimes(new FakeDepartureRepository(), Clock.systemUTC()))
+            .build();
 
     var movieService =
-        new MovieService(
-            movieRepository,
-            creditService,
-            new LibraryMoviesList(movieRepository),
-            artworkRequestService,
-            imageService,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            _ -> {});
+        MovieService.builder()
+            .movieRepository(movieRepository)
+            .creditService(creditService)
+            .libraryMoviesList(new LibraryMoviesList(movieRepository))
+            .artworkRequestService(artworkRequestService)
+            .imageService(imageService)
+            .events(_ -> {})
+            .addedTimes(new AddedTimes(new FakeDepartureRepository(), new MutableClock()))
+            .build();
 
     return LibraryRefreshService.builder()
         .seriesRepository(seriesRepository)

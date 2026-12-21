@@ -2,6 +2,7 @@ package com.streamarr.server.services.library;
 
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.events.library.CollectablesChangedEvent;
@@ -16,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Gatherers;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Service;
 
 @Slf4j
 @Service
+@Builder
 @RequiredArgsConstructor
 public class OrphanedMediaFileCleanupService {
 
@@ -33,6 +36,7 @@ public class OrphanedMediaFileCleanupService {
   private final MovieService movieService;
   private final FileSystem fileSystem;
   private final ApplicationEventPublisher events;
+  private final EpisodeArrivals episodeArrivals;
 
   /**
    * Returns the ids of the library's media files that no longer exist on disk. A media file whose
@@ -60,15 +64,22 @@ public class OrphanedMediaFileCleanupService {
       return;
     }
 
-    var affectedMovieIds =
+    var affectedIds =
         orphanedFiles.stream()
             .map(MediaFile::getMediaId)
             .filter(Objects::nonNull)
             .collect(Collectors.toSet());
 
-    mediaFileRepository.deleteAll(orphanedFiles);
+    Set<UUID> changedItemIds;
+    if (library.getType() == MediaType.SERIES) {
+      episodeArrivals.remove(orphanedFiles, affectedIds);
+      changedItemIds = affectedIds;
+    } else {
+      mediaFileRepository.lockItemsForFileRemoval(affectedIds);
+      mediaFileRepository.deleteAll(orphanedFiles);
+      changedItemIds = deleteMoviesWithNoRemainingFiles(affectedIds);
+    }
 
-    var changedItemIds = deleteMoviesWithNoRemainingFiles(affectedMovieIds);
     if (!changedItemIds.isEmpty()) {
       events.publishEvent(new CollectablesChangedEvent(changedItemIds));
     }

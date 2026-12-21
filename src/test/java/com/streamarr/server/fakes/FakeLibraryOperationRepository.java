@@ -179,6 +179,11 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
       library.setScanCompletedOn(end.endedAt());
     }
 
+    if (operation.kind() == LibraryOperationKind.SCAN
+        && conclusion == LibraryOperationConclusion.FINISHED) {
+      library.setFirstScanComplete(true);
+    }
+
     libraries.save(library);
     return Optional.of(conclusion);
   }

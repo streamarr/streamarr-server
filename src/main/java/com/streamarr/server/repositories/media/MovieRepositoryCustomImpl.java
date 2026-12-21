@@ -20,6 +20,7 @@ import com.streamarr.server.jooq.generated.enums.ExternalSourceType;
 import com.streamarr.server.repositories.JooqQueryHelper;
 import com.streamarr.server.repositories.Keyset;
 import com.streamarr.server.repositories.LastWatchedExpression;
+import com.streamarr.server.repositories.MediaFileConditions;
 import com.streamarr.server.repositories.WatchStateConditions;
 import jakarta.persistence.EntityManager;
 import java.time.OffsetDateTime;
@@ -64,6 +65,7 @@ public class MovieRepositoryCustomImpl implements MovieRepositoryCustom {
     return JooqQueryHelper.libraryCondition(filter.getLibraryId())
         .and(
             JooqQueryHelper.startLetterFilterCondition(filter.getStartLetter(), filter.getSortBy()))
+        .and(filter.isPlayableOnly() ? MediaFileConditions.hasFiles(MOVIE.ID) : noCondition())
         .and(filterConditions(filter));
   }
 
@@ -82,7 +84,9 @@ public class MovieRepositoryCustomImpl implements MovieRepositoryCustom {
                     .eq(inline(ExternalSourceType.TMDB))
                     .and(EXTERNAL_IDENTIFIER.EXTERNAL_ID.eq(tmdbId))
                     .and(BASE_COLLECTABLE.LIBRARY_ID.eq(libraryId)))
-            .limit(1);
+            .limit(1)
+            .forNoKeyUpdate()
+            .of(BASE_COLLECTABLE);
 
     var results = JooqQueryHelper.nativeQuery(entityManager, query, Movie.class);
 
@@ -181,7 +185,7 @@ public class MovieRepositoryCustomImpl implements MovieRepositoryCustom {
   private Keyset<?> keysetOf(MediaFilter filter) {
     return switch (filter.getSortBy()) {
       case TITLE -> LibraryItemRows.keyset(JooqQueryHelper.titleSortField(), BASE_COLLECTABLE.ID);
-      case ADDED -> LibraryItemRows.keyset(BASE_COLLECTABLE.CREATED_ON, BASE_COLLECTABLE.ID);
+      case ADDED -> LibraryItemRows.added();
       case RELEASE_DATE -> LibraryItemRows.keyset(MOVIE.RELEASE_DATE, MOVIE.ID);
       case RUNTIME -> LibraryItemRows.keyset(MOVIE.RUNTIME, MOVIE.ID);
       case LAST_WATCHED -> LibraryItemRows.keyset(lastWatchedAt(filter), BASE_COLLECTABLE.ID);

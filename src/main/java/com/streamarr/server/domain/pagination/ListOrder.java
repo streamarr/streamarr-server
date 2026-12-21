@@ -4,7 +4,7 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * How a list orders its rows: by one sort value, then by item ID, both in one direction. Items
+ * How a list orders its rows: by sort value and ID. Added ties use ascending title and ID. Items
  * without a value sit where {@code absentValues} places them.
  */
 @Builder
@@ -22,6 +22,7 @@ public record ListOrder(
   /** Whether a row of this list can sort by {@code value}. */
   public boolean admits(SortValue value) {
     return switch (value) {
+      case SortValue.Added _ -> valueKind == SortValueKind.ADDED;
       case SortValue.OfText _ -> valueKind == SortValueKind.TEXT;
       case SortValue.OfInstant _ -> valueKind == SortValueKind.INSTANT;
       case SortValue.OfDate _ -> valueKind == SortValueKind.DATE;

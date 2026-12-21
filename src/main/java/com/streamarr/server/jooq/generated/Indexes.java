@@ -9,6 +9,7 @@ import com.streamarr.server.jooq.generated.tables.ArtworkRequest;
 import com.streamarr.server.jooq.generated.tables.AuthSession;
 import com.streamarr.server.jooq.generated.tables.BaseCollectable;
 import com.streamarr.server.jooq.generated.tables.CredentialAttempt;
+import com.streamarr.server.jooq.generated.tables.DepartedTitle;
 import com.streamarr.server.jooq.generated.tables.DeviceAuthorization;
 import com.streamarr.server.jooq.generated.tables.DeviceRegistration;
 import com.streamarr.server.jooq.generated.tables.Episode;
@@ -65,6 +66,7 @@ public class Indexes {
     public static final Index ARTWORK_REQUEST_PERSON_ID_IDX = Internal.createIndex(DSL.name("artwork_request_person_id_idx"), ArtworkRequest.ARTWORK_REQUEST, new OrderField[] { ArtworkRequest.ARTWORK_REQUEST.PERSON_ID }, false);
     public static final Index ARTWORK_REQUEST_SEASON_ID_IDX = Internal.createIndex(DSL.name("artwork_request_season_id_idx"), ArtworkRequest.ARTWORK_REQUEST, new OrderField[] { ArtworkRequest.ARTWORK_REQUEST.SEASON_ID }, false);
     public static final Index ARTWORK_REQUEST_SERIES_ID_IDX = Internal.createIndex(DSL.name("artwork_request_series_id_idx"), ArtworkRequest.ARTWORK_REQUEST, new OrderField[] { ArtworkRequest.ARTWORK_REQUEST.SERIES_ID }, false);
+    public static final Index DEPARTED_TITLE_LEFT_AT = Internal.createIndex(DSL.name("departed_title_left_at"), DepartedTitle.DEPARTED_TITLE, new OrderField[] { DepartedTitle.DEPARTED_TITLE.LEFT_AT }, false);
     public static final Index EXTERNAL_IDENTIFIER_ID_IDX = Internal.createIndex(DSL.name("external_identifier_id_idx"), ExternalIdentifier.EXTERNAL_IDENTIFIER, new OrderField[] { ExternalIdentifier.EXTERNAL_IDENTIFIER.ID }, true);
     public static final Index EXTERNAL_IDENTIFIER_LIBRARY_TMDB_ID_KEY = Internal.createIndex(DSL.name("external_identifier_library_tmdb_id_key"), ExternalIdentifier.EXTERNAL_IDENTIFIER, new OrderField[] { ExternalIdentifier.EXTERNAL_IDENTIFIER.LIBRARY_ID, ExternalIdentifier.EXTERNAL_IDENTIFIER.EXTERNAL_ID }, true);
     public static final Index FILE_PROCESSING_TASK_CLAIMABLE_IDX = Internal.createIndex(DSL.name("file_processing_task_claimable_idx"), FileProcessingTask.FILE_PROCESSING_TASK, new OrderField[] { FileProcessingTask.FILE_PROCESSING_TASK.STATUS }, false);

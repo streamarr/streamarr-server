@@ -2,6 +2,7 @@ package com.streamarr.server.services.pagination;
 
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.SortDirection;
+import com.streamarr.server.domain.pagination.SortValue;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -15,17 +16,26 @@ public final class MediaOrderKey {
 
   public static String encode(MediaOrder order) {
     var bytes = new ByteArrayOutputStream();
-    bytes.writeBytes(valueBytes(order));
+    if (order.value() instanceof SortValue.Added(var time, var title)) {
+      bytes.write(time == null ? 1 : 0);
+      bytes.writeBytes(addedTime(time, order.direction()));
+      bytes.writeBytes(terminatedTitle(title));
+    } else {
+      bytes.writeBytes(valueBytes(order));
+    }
+
     bytes.writeBytes(
         ByteBuffer.allocate(16)
             .putLong(order.itemId().getMostSignificantBits())
             .putLong(order.itemId().getLeastSignificantBits())
             .array());
     var payload = bytes.toByteArray();
+    if (order.value() instanceof SortValue.Added) {
+      return "2:" + HexFormat.of().formatHex(payload);
+    }
+
     if (order.direction() == SortDirection.DESC) {
-      for (int i = 0; i < payload.length; i++) {
-        payload[i] = (byte) ~payload[i];
-      }
+      invert(payload);
     }
 
     var nullsFirst =
@@ -63,5 +73,24 @@ public final class MediaOrderKey {
         .putLong(value.getEpochSecond() ^ Long.MIN_VALUE)
         .putInt(value.getNano())
         .array();
+  }
+
+  private static void invert(byte[] bytes) {
+    for (int i = 0; i < bytes.length; i++) {
+      bytes[i] = (byte) ~bytes[i];
+    }
+  }
+
+  private static byte[] addedTime(Instant time, SortDirection direction) {
+    if (time == null) {
+      return new byte[0];
+    }
+
+    var stamp = timestamp(time);
+    if (direction == SortDirection.DESC) {
+      invert(stamp);
+    }
+
+    return stamp;
   }
 }

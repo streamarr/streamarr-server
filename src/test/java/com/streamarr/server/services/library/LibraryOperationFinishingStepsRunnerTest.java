@@ -15,16 +15,19 @@ import com.streamarr.server.domain.NewLibraryOperation;
 import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.fakes.FakeDepartureRepository;
 import com.streamarr.server.fakes.FakeLibraryOperationRepository;
 import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
 import com.streamarr.server.fakes.FakeTransactionManager;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.repositories.LibraryOperationRepository.StoreOutcome;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.services.AddedTimes;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -64,19 +67,12 @@ class LibraryOperationFinishingStepsRunnerTest {
       new FakeLibraryOperationRepository(libraries);
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final MovieService movieService =
-      new MovieService(
-          new FakeMovieRepository(),
-          null,
-          null,
-          null,
-          mock(ImageService.class),
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          _ -> {});
+      MovieService.builder()
+          .movieRepository(new FakeMovieRepository())
+          .imageService(mock(ImageService.class))
+          .events(_ -> {})
+          .addedTimes(new AddedTimes(new FakeDepartureRepository(), new MutableClock()))
+          .build();
   private final FileSystem fileSystem = Jimfs.newFileSystem(Configuration.unix());
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final LibraryOperationFinishingStepsRunner runner = runnerWith(mediaFiles);
@@ -409,8 +405,12 @@ class LibraryOperationFinishingStepsRunnerTest {
             });
     return runnerBuilder(mediaFiles)
         .orphanedMediaFileCleanupService(
-            new OrphanedMediaFileCleanupService(
-                mediaFiles, movieService, sweepFileSystem, _ -> {}));
+            OrphanedMediaFileCleanupService.builder()
+                .mediaFileRepository(mediaFiles)
+                .movieService(movieService)
+                .fileSystem(sweepFileSystem)
+                .events(_ -> {})
+                .build());
   }
 
   private static void deleteFile(Path path) {
@@ -448,8 +448,12 @@ class LibraryOperationFinishingStepsRunnerTest {
                         fileSystem, new RemoteTranscodeProperties(UUID.randomUUID(), "/media")))
                 .build())
         .orphanedMediaFileCleanupService(
-            new OrphanedMediaFileCleanupService(
-                mediaFileRepository, movieService, fileSystem, _ -> {}))
+            OrphanedMediaFileCleanupService.builder()
+                .mediaFileRepository(mediaFileRepository)
+                .movieService(movieService)
+                .fileSystem(fileSystem)
+                .events(_ -> {})
+                .build())
         .transactionManager(new FakeTransactionManager());
   }
 

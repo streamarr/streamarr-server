@@ -85,10 +85,13 @@ clients do not reconstruct filters from a partially selected entity.
   `Élite` sorts and counts as `Elite`; leading `{`, `|`, `}` and `~` are removed; and a
   leading article moves to the end when it is written without diacritics, so `À bout de
   souffle` stays under A. Text in other scripts is left exactly as written
-  and sorts above `z`. RELEASE_DATE,
-  RUNTIME and LAST_WATCHED keep nulls last in either direction. TITLE and ADDED retain
-  SQL's ascending-null-last and descending-null-first ordering; the added time is never
-  null. Backward seeks reverse the physical null order too.
+  and sorts above `z`. RELEASE_DATE, RUNTIME and LAST_WATCHED keep nulls last in
+  either direction. TITLE retains SQL's ascending-null-last and descending-null-first
+  ordering. Backward seeks reverse the physical null order too.
+- ADDED uses the movie's arrival or the newest playable episode's arrival. A series
+  without a playable episode sorts last in both directions. Ties, including missing
+  dates, use the normalized top-level sort title A to Z and then ascending item ID.
+  Backward seeks reverse all three comparisons.
 - TITLE `startLetter` remains a seek anchor under ADR 0023. It is not a membership
   restriction for the landing page, event placement or cursor pages. Every landing page
   is one contiguous run of the ordering. Descending HASH lands on the titles that sort

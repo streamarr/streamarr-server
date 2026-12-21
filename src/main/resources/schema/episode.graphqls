@@ -1,5 +1,6 @@
 type Episode {
     id: ID!
+    addedAt: String
     title: String
     episodeNumber: Int!
     overview: String

@@ -8,6 +8,7 @@ import com.streamarr.library.v1.LibraryItemRemoved;
 import com.streamarr.library.v1.LibraryItemUpdated;
 import com.streamarr.library.v1.LibraryRemoved;
 import com.streamarr.library.v1.LibraryStatusChanged;
+import com.streamarr.library.v1.RecentlyAddedCardChanged;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
@@ -18,6 +19,7 @@ import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
 import com.streamarr.server.services.library.ScanStopListener;
 import com.streamarr.server.services.nats.ConditionalOnNats;
 import com.streamarr.server.services.nats.NatsMessaging;
@@ -104,6 +106,15 @@ public class LibraryEventBridge {
     publish(LibraryEvent.newBuilder().setLibraryItemCountChanged(changed));
   }
 
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  public void onCardChanged(RecentlyAddedCardChangedEvent event) {
+    var changed =
+        RecentlyAddedCardChanged.newBuilder()
+            .setLibraryId(event.libraryId().toString())
+            .setItemId(event.itemId().toString());
+    publish(LibraryEvent.newBuilder().setRecentlyAddedCardChanged(changed));
+  }
+
   private void publish(LibraryEvent.Builder event) {
     event.setServerInstanceId(serverInstance.id().toString());
     nats.publish(NatsSubject.LIBRARY_EVENTS, event.build());
@@ -127,6 +138,12 @@ public class LibraryEventBridge {
           libraryContents.onItemUpdated(itemUpdated(event.getLibraryItemUpdated()));
       case LIBRARY_ITEM_REMOVED ->
           libraryContents.onItemRemoved(itemRemoved(event.getLibraryItemRemoved()));
+      case RECENTLY_ADDED_CARD_CHANGED -> {
+        var change = event.getRecentlyAddedCardChanged();
+        libraryContents.onCardChanged(
+            new RecentlyAddedCardChangedEvent(id(change.getLibraryId()), id(change.getItemId())));
+      }
+
       case LIBRARY_ITEM_COUNT_CHANGED ->
           libraryContents.onItemCountChanged(
               new LibraryItemCountChangedEvent(

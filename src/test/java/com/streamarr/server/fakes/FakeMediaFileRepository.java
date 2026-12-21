@@ -135,4 +135,7 @@ public class FakeMediaFileRepository extends FakeJpaRepository<MediaFile>
         .forEach(mediaFile -> counts.merge(mediaFile.getStatus(), 1L, Long::sum));
     return counts;
   }
+
+  @Override
+  public void lockItemsForFileRemoval(Collection<UUID> itemIds) {}
 }

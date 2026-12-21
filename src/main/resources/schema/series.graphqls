@@ -1,5 +1,6 @@
 type Series implements BaseCollectable {
     id: ID!
+    addedAt: String
     createdBy: String
     createdOn: String!
     lastModifiedBy: String

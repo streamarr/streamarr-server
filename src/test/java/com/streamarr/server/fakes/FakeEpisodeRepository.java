@@ -4,13 +4,18 @@ import static java.util.Comparator.comparingInt;
 
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.repositories.media.EpisodeRepository;
+import com.streamarr.server.repositories.media.MediaFileRepository;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 
+@RequiredArgsConstructor
+@NoArgsConstructor(force = true)
 public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements EpisodeRepository {
 
   private static boolean inSeasons(Episode episode, Collection<UUID> seasonIds) {
@@ -50,4 +55,18 @@ public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements
             inSeasons(episode, List.of(seasonId)) && episode.getEpisodeNumber() == episodeNumber)
         .findFirst();
   }
+
+  private final MediaFileRepository files;
+
+  @Override
+  public List<Episode> findBySeasonSeriesIdInAndFilesIsNotEmpty(Collection<UUID> seriesIds) {
+    return database.values().stream()
+        .filter(e -> seriesIds.contains(e.getSeason().getSeries().getId()))
+        .filter(e ->
+            files == null ? !e.getFiles().isEmpty() : !files.findByMediaId(e.getId()).isEmpty())
+        .toList();
+  }
+
+  @Override
+  public void lockSeriesOf(Collection<UUID> episodeIds) {}
 }

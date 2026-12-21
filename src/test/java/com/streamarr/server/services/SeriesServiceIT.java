@@ -30,6 +30,7 @@ import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.metadata.MetadataResult;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -90,14 +91,16 @@ class SeriesServiceIT extends AbstractIntegrationTest {
 
     seriesRepository.saveAndFlush(
         Series.builder()
-            .title("First Show")
-            .titleSort("First Show")
+            .title("Second Show")
+            .titleSort("Second Show")
+            .addedAt(Instant.parse("2018-01-02T00:00:00Z"))
             .library(savedLibraryC)
             .build());
     seriesRepository.saveAndFlush(
         Series.builder()
-            .title("Second Show")
-            .titleSort("Second Show")
+            .title("First Show")
+            .titleSort("First Show")
+            .addedAt(Instant.parse("2018-01-01T00:00:00Z"))
             .library(savedLibraryC)
             .build());
 
@@ -532,8 +535,8 @@ class SeriesServiceIT extends AbstractIntegrationTest {
   class SortOrders {
 
     @Test
-    @DisplayName("Should return series sorted by date added descending")
-    void shouldReturnSeriesSortedByDateAddedDescending() {
+    @DisplayName("Should return newer series arrivals first when sorting by Added descending")
+    void shouldReturnNewerSeriesArrivalsFirstWhenSortingByAddedDescending() {
       var filter =
           MediaFilter.builder()
               .sortBy(OrderMediaBy.ADDED)

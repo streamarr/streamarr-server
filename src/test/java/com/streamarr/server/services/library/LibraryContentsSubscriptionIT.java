@@ -31,6 +31,7 @@ import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.SeasonWithEpisodesRequest;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
+import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.mutation.Outcome;
@@ -60,6 +61,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -687,11 +689,13 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     identities.add(identity);
     var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(identity));
     sockets.add(socket);
+    var cards = subscribeToCards(library, identity);
     socket.subscribe(
         "episodes",
         """
         subscription { libraryItemUpdated(libraryId: "%s") {
           itemId item { ... on Series { seasons { episodes { id files { id } } } } }
+          edge(sort:{by:ADDED,direction:DESC}) {orderKey node {... on Series {addedAt}}}
         } }
         """
             .formatted(library.getId()));
@@ -709,10 +713,23 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     assertThat(added.at("/payload/data/libraryItemUpdated/item/seasons/0/episodes/0/files"))
         .hasSize(1);
 
+    var card = cards.nextMessageFor("cards").at("/payload/data/recentlyAddedCardChanged");
+    assertThat(card.at("/card/id").asString()).isEqualTo(series.getId().toString());
+    assertThat(card.at("/card/target/__typename").asString()).isEqualTo("Episode");
+    var edge = added.at("/payload/data/libraryItemUpdated/edge");
+    assertThat(edge.at("/node/addedAt").asString()).isEqualTo(card.at("/card/addedAt").asString());
+    assertThat(edge.path("orderKey").asString()).isEqualTo(card.at("/edge/orderKey").asString());
     Files.delete(file);
     operations.scanToEnd(library.getId());
 
+    var lost = cards.nextMessageFor("cards").path("payload");
+    assertThat(lost.has("errors")).as(lost.toPrettyString()).isFalse();
+    var change = lost.at("/data/recentlyAddedCardChanged");
+    assertThat(change.path("itemId").asString()).isEqualTo(series.getId().toString());
+    assertThat(change.path("card").isNull()).isTrue();
+    assertThat(change.path("edge").isNull()).isTrue();
     var removed = socket.nextMessageFor("episodes");
+    assertThat(removed.at("/payload/data/libraryItemUpdated/edge/node/addedAt").isNull()).isTrue();
     assertThat(removed.at("/payload/data/libraryItemUpdated/itemId").asString())
         .isEqualTo(series.getId().toString());
     assertThat(removed.at("/payload/data/libraryItemUpdated/item/seasons")).isEmpty();
@@ -813,6 +830,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             "libraryItemAdded",
             "libraryItemUpdated",
             "libraryItemRemoved",
+            "recentlyAddedCardChanged",
             "libraryItemCountChanged")) {
       var selection = field.equals("libraryItemCountChanged") ? "id" : "itemId";
       socket.subscribe(
@@ -842,6 +860,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             "libraryItemAdded",
             "libraryItemUpdated",
             "libraryItemRemoved",
+            "recentlyAddedCardChanged",
             "libraryItemCountChanged")) {
       var selection = field.equals("libraryItemCountChanged") ? "id" : "itemId";
       socket.subscribe(
@@ -912,5 +931,93 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
                      "genres":[],"production_companies":[],
                      "credits":{"id":329865,"cast":[],"crew":[]},"release_dates":{"results":[]}}
                     """)));
+  }
+
+  @Autowired private ApplicationEventPublisher publisher;
+
+  @Test
+  @DisplayName("Should deliver only committed cards when a movie arrives")
+  void shouldDeliverOnlyCommittedCardsWhenAMovieArrives() throws Exception {
+    Files.createFile(directory.resolve("Arrival (2016).mkv"));
+    var library =
+        libraries.saveAndFlush(
+            LibraryFixtureCreator.buildFakeLibrary().toBuilder()
+                .filepathUri(FilepathCodec.encode(directory))
+                .build());
+    var identity = auth.createIdentity();
+    identities.add(identity);
+    var socket = subscribeToCards(library, identity);
+    transactions.executeWithoutResult(status -> {
+      publisher.publishEvent(new RecentlyAddedCardChangedEvent(library.getId(), UUID.randomUUID()));
+      status.setRollbackOnly();
+    });
+    transactions.executeWithoutResult(_ ->
+        publisher.publishEvent(
+            new RecentlyAddedCardChangedEvent(UUID.randomUUID(), UUID.randomUUID())));
+    stubMovie();
+    startProbeScheduler();
+    operations.scanToEnd(library.getId());
+
+    var message = socket.nextMessageFor("cards");
+    assertThat(message.path("payload").has("errors")).as(message.toPrettyString()).isFalse();
+    var change = message.at("/payload/data/recentlyAddedCardChanged");
+    var movie = movies.findByLibrary_Id(library.getId()).getFirst();
+    assertThat(change.path("itemId").asString()).isEqualTo(movie.getId().toString());
+    assertThat(change.at("/card/id").asString()).isEqualTo(movie.getId().toString());
+    assertThat(change.at("/card/target/__typename").asString()).isEqualTo("Movie");
+    try (var http =
+        new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)))) {
+      var result =
+          http.execute(
+              auth.profileBearer(identity),
+              """
+              { library(id:"%s"){recentlyAdded(first:1){edges{cursor orderKey node{id addedAt} }}}}
+              """
+                  .formatted(library.getId()));
+      assertThat(result.has("errors")).as(result.toPrettyString()).isFalse();
+      assertThat(change.path("edge")).isEqualTo(result.at("/data/library/recentlyAdded/edges/0"));
+    }
+  }
+
+  private GraphQlTransportWsTestClient subscribeToCards(
+      Library library, AuthTestSupport.TestIdentity identity) {
+    var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(identity));
+    sockets.add(socket);
+    socket.subscribe(
+        "cards",
+        """
+        subscription {recentlyAddedCardChanged(libraryId:"%s") {
+          itemId card {id addedAt episodeCount target {__typename}}
+          edge {cursor orderKey node {id addedAt}}
+        }}
+        """
+            .formatted(library.getId()));
+    new ActiveSubscriptions(metrics).awaitCount("recentlyAddedCardChanged", 1);
+    return socket;
+  }
+
+  @Test
+  @DisplayName("Should withhold card data when permission is revoked after subscribing")
+  void shouldWithholdCardDataWhenPermissionIsRevokedAfterSubscribing() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var viewer = auth.createIdentity();
+    identities.add(viewer);
+    var socket = subscribeToCards(library, viewer);
+    var account = accounts.findById(viewer.account().getId()).orElseThrow();
+    account.setEnabled(false);
+    accounts.saveAndFlush(account);
+    transactions.executeWithoutResult(_ ->
+        publisher.publishEvent(
+            new RecentlyAddedCardChangedEvent(library.getId(), UUID.randomUUID())));
+
+    var refusal = socket.nextMessageFor("cards");
+    assertThat(refusal.at("/payload/data/recentlyAddedCardChanged").isObject())
+        .as(refusal.toPrettyString())
+        .isFalse();
+    assertThat(refusal.path("type").asString()).isEqualTo("error");
+    assertThat(refusal.at("/payload/0/extensions/code").asString())
+        .as(refusal.toPrettyString())
+        .isEqualTo("FORBIDDEN");
+    new ActiveSubscriptions(metrics).awaitNoneActive();
   }
 }

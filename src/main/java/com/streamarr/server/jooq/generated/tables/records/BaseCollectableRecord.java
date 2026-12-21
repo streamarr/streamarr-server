@@ -147,6 +147,34 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
         return (String) get(8);
     }
 
+    /**
+     * Setter for <code>public.base_collectable.added_at</code>.
+     */
+    public void setAddedAt(OffsetDateTime value) {
+        set(9, value);
+    }
+
+    /**
+     * Getter for <code>public.base_collectable.added_at</code>.
+     */
+    public OffsetDateTime getAddedAt() {
+        return (OffsetDateTime) get(9);
+    }
+
+    /**
+     * Setter for <code>public.base_collectable.left_at</code>.
+     */
+    public void setLeftAt(OffsetDateTime value) {
+        set(10, value);
+    }
+
+    /**
+     * Getter for <code>public.base_collectable.left_at</code>.
+     */
+    public OffsetDateTime getLeftAt() {
+        return (OffsetDateTime) get(10);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -170,7 +198,7 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
     /**
      * Create a detached, initialised BaseCollectableRecord
      */
-    public BaseCollectableRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String title, UUID libraryId, String originalTitle, String titleSort) {
+    public BaseCollectableRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String title, UUID libraryId, String originalTitle, String titleSort, OffsetDateTime addedAt, OffsetDateTime leftAt) {
         super(BaseCollectable.BASE_COLLECTABLE);
 
         setId(id);
@@ -182,6 +210,8 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
         setLibraryId(libraryId);
         setOriginalTitle(originalTitle);
         setTitleSort(titleSort);
+        setAddedAt(addedAt);
+        setLeftAt(leftAt);
         resetTouchedOnNotNull();
     }
 }

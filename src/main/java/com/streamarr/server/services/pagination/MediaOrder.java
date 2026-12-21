@@ -26,6 +26,7 @@ public record MediaOrder(
 
   private static Object valueOf(SortValue value) {
     return switch (value) {
+      case SortValue.Added added -> added;
       case SortValue.OfText(var text) -> text;
       case SortValue.OfInstant(var instant) -> instant;
       case SortValue.OfDate(var date) -> date;

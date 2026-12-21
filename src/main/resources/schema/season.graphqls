@@ -1,5 +1,6 @@
 type Season {
     id: ID!
+    addedAt: String
     title: String
     seasonNumber: Int!
     overview: String

@@ -21,6 +21,7 @@ public class MediaFilter {
   @Builder.Default private final OrderMediaBy sortBy = OrderMediaBy.TITLE;
   @Builder.Default private final SortDirection sortDirection = SortDirection.ASC;
 
+  private boolean playableOnly;
   private UUID libraryId;
   private UUID profileId;
   private AlphabetLetter startLetter;

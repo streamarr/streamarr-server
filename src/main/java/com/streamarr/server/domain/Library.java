@@ -29,6 +29,8 @@ public class Library extends BaseAuditableEntity<Library> {
 
   private String name;
 
+  private boolean firstScanComplete;
+
   private Instant scanStartedOn;
 
   private Instant scanCompletedOn;

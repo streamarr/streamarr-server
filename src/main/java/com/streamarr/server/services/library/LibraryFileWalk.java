@@ -25,10 +25,12 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Consumer;
 import lombok.Builder;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FilenameUtils;
@@ -42,6 +44,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class LibraryFileWalk {
 
+  private final Clock clock;
   private final IgnoredFileValidator ignoredFileValidator;
   private final VideoExtensionValidator videoExtensionValidator;
   private final MovieFileProcessor movieFileProcessor;
@@ -55,6 +58,7 @@ public class LibraryFileWalk {
 
   @Builder
   public LibraryFileWalk(
+      Clock clock,
       IgnoredFileValidator ignoredFileValidator,
       VideoExtensionValidator videoExtensionValidator,
       MovieFileProcessor movieFileProcessor,
@@ -65,6 +69,7 @@ public class LibraryFileWalk {
       LibraryOperationAdmissions libraryOperationAdmissions,
       ArtworkRunWaiter artworkRunWaiter,
       SkippedFileRepository skippedFileRepository) {
+    this.clock = clock;
     this.ignoredFileValidator = ignoredFileValidator;
     this.videoExtensionValidator = videoExtensionValidator;
     this.movieFileProcessor = movieFileProcessor;
@@ -123,7 +128,7 @@ public class LibraryFileWalk {
     }
 
     try (var discovery = fileDiscoveryRuns.open("file discovery in", library)) {
-      processFile(discovery, path, discovery.probeRun()::request);
+      processFile(discovery, path, Optional.empty());
     }
   }
 
@@ -253,10 +258,7 @@ public class LibraryFileWalk {
   // The probe is requested with the snapshot the listing observed, so a source that becomes
   // unreadable afterwards fails its probe attempt rather than the scan.
   private MatchingOutcome processListedFile(FileDiscovery discovery, ListedFile listed) {
-    return processFile(
-        discovery,
-        listed.path(),
-        mediaFileId -> discovery.probeRun().request(mediaFileId, listed.snapshot()));
+    return processFile(discovery, listed.path(), Optional.of(listed.snapshot()));
   }
 
   private record ListedFile(Path path, SourceFileSnapshot snapshot) {}
@@ -273,7 +275,7 @@ public class LibraryFileWalk {
   }
 
   private MatchingOutcome processFile(
-      FileDiscovery discovery, Path path, Consumer<UUID> requestProbe) {
+      FileDiscovery discovery, Path path, Optional<SourceFileSnapshot> listed) {
     var library = discovery.library();
     var libraryMediaFile = findOrCreateLibraryMediaFile(library, path);
 
@@ -282,7 +284,16 @@ public class LibraryFileWalk {
     }
 
     var mediaFile = libraryMediaFile.get();
-    requestProbe.accept(mediaFile.getId());
+    var found = clock.instant();
+    if (!isAlreadyMatched(mediaFile)) {
+      mediaFile.setDiscoveredAt(found);
+      mediaFile.setModifiedAt(
+          library.isFirstScanComplete() ? null : initialArrival(path, listed, found));
+    }
+
+    listed.ifPresentOrElse(
+        snapshot -> discovery.probeRun().request(mediaFile.getId(), snapshot),
+        () -> discovery.probeRun().request(mediaFile.getId()));
 
     if (isAlreadyMatched(mediaFile)) {
       return new MatchingOutcome.SkippedAsMatched();
@@ -362,5 +373,20 @@ public class LibraryFileWalk {
 
   private boolean isAlreadyMatched(MediaFile file) {
     return file.getStatus().equals(MediaFileStatus.MATCHED);
+  }
+
+  private static Instant initialArrival(
+      Path path, Optional<SourceFileSnapshot> listed, Instant found) {
+    try {
+      var modified =
+          listed.isPresent()
+              ? listed.get().modifiedAt()
+              : Optional.ofNullable(Files.getLastModifiedTime(path))
+                  .map(FileTime::toInstant)
+                  .orElse(found);
+      return modified.isAfter(Instant.EPOCH) && modified.isBefore(found) ? modified : found;
+    } catch (IOException | SecurityException _) {
+      return found;
+    }
   }
 }

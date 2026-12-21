@@ -57,11 +57,21 @@ public class JooqQueryHelper {
     result.addEntity(type);
     result.addScalar(
         Keyset.SELECTED_SORT_VALUE, directJdbcType(keyset.sortValue().getType(), typesOf(em)));
+    if (keyset.tieTitle() != null) {
+      result.addScalar(Keyset.SELECTED_TITLE, String.class);
+    }
+
     bindParameters(em, result, query);
     return result.getResultList().stream()
         .map(columns -> {
           var entity = type.cast(columns[0]);
-          return new Row<>(entity, new Position(SortValue.of(columns[1]), entity.getId()));
+          var value = SortValue.of(columns[1]);
+          if (keyset.tieTitle() != null) {
+            var time = value instanceof SortValue.OfInstant(var instant) ? instant : null;
+            value = new SortValue.Added(time, (String) columns[2]);
+          }
+
+          return new Row<>(entity, new Position(value, entity.getId()));
         })
         .toList();
   }

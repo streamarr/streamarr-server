@@ -17,6 +17,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.fakes.FakeDepartureRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -25,6 +26,7 @@ import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.FileDiscoveryRunsFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.services.AddedTimes;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.events.library.CollectablesChangedEvent;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
@@ -42,6 +44,7 @@ import com.streamarr.server.services.parsers.show.regex.EpisodeRegexFixtures;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
 import java.io.IOException;
 import java.nio.file.FileSystems;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -68,17 +71,26 @@ class SeriesFileProcessorTest {
   private final FakeSeasonRepository fakeSeasonRepository = new FakeSeasonRepository();
   private final FakeEpisodeRepository fakeEpisodeRepository = new FakeEpisodeRepository();
   private final SeriesFileProcessor seriesFileProcessor =
-      new SeriesFileProcessor(
-          new EpisodePathMetadataParser(new EpisodeRegexFixtures()),
-          new SeasonPathMetadataParser(),
-          new SeriesFolderNameParser(),
-          seriesMetadataProviderResolver,
-          new DateBasedEpisodeResolver(seriesMetadataProviderResolver),
-          seriesService,
-          fakeMediaFileRepository,
-          fakeSeasonRepository,
-          fakeEpisodeRepository,
-          _ -> {});
+      SeriesFileProcessor.builder()
+          .episodePathMetadataParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
+          .seasonPathMetadataParser(new SeasonPathMetadataParser())
+          .seriesFolderNameParser(new SeriesFolderNameParser())
+          .seriesMetadataProviderResolver(seriesMetadataProviderResolver)
+          .dateBasedEpisodeResolver(new DateBasedEpisodeResolver(seriesMetadataProviderResolver))
+          .seriesService(seriesService)
+          .mediaFileRepository(fakeMediaFileRepository)
+          .seasonRepository(fakeSeasonRepository)
+          .episodeRepository(fakeEpisodeRepository)
+          .events(_ -> {})
+          .arrivals(
+              EpisodeArrivals.builder()
+                  .addedTimes(new AddedTimes(new FakeDepartureRepository(), Clock.systemUTC()))
+                  .episodes(fakeEpisodeRepository)
+                  .files(fakeMediaFileRepository)
+                  .events(_ -> {})
+                  .clock(Clock.systemUTC())
+                  .build())
+          .build();
 
   @Test
   @DisplayName("Should mark ENRICHMENT_FAILED when series metadata fetch fails")
@@ -413,17 +425,26 @@ class SeriesFileProcessorTest {
         .thenReturn(Optional.of(series));
     var events = new ArrayList<Object>();
     var processor =
-        new SeriesFileProcessor(
-            new EpisodePathMetadataParser(new EpisodeRegexFixtures()),
-            new SeasonPathMetadataParser(),
-            new SeriesFolderNameParser(),
-            seriesMetadataProviderResolver,
-            new DateBasedEpisodeResolver(seriesMetadataProviderResolver),
-            seriesService,
-            files,
-            fakeSeasonRepository,
-            fakeEpisodeRepository,
-            events::add);
+        SeriesFileProcessor.builder()
+            .episodePathMetadataParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
+            .seasonPathMetadataParser(new SeasonPathMetadataParser())
+            .seriesFolderNameParser(new SeriesFolderNameParser())
+            .seriesMetadataProviderResolver(seriesMetadataProviderResolver)
+            .dateBasedEpisodeResolver(new DateBasedEpisodeResolver(seriesMetadataProviderResolver))
+            .seriesService(seriesService)
+            .mediaFileRepository(files)
+            .seasonRepository(fakeSeasonRepository)
+            .episodeRepository(fakeEpisodeRepository)
+            .events(events::add)
+            .arrivals(
+                EpisodeArrivals.builder()
+                    .addedTimes(new AddedTimes(new FakeDepartureRepository(), Clock.systemUTC()))
+                    .episodes(fakeEpisodeRepository)
+                    .files(files)
+                    .events(events::add)
+                    .clock(Clock.systemUTC())
+                    .build())
+            .build();
 
     processor.process(discoveryOf(library), file);
 

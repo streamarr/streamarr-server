@@ -1,0 +1,37 @@
+type RecentlyAddedConnection {
+    edges: [RecentlyAddedEdge]
+    pageInfo: PageInfo!
+}
+
+type RecentlyAddedEdge implements OrderedEdge {
+    cursor: String!
+    orderKey: String!
+    node: RecentlyAddedCard
+}
+
+type RecentlyAddedCard {
+    "The movie or series id, independent of the current target."
+    id: ID!
+    addedAt: String!
+    target: RecentlyAddedTarget
+    episodeCount: Int
+}
+
+union RecentlyAddedTarget = Movie | Series | Season | Episode
+
+type RecentlyAddedCardChange {
+    libraryId: ID!
+    itemId: ID!
+    card: RecentlyAddedCard
+    """
+    The current query edge. An explicit null edge without errors removes only shelf
+    membership. Preserve cached state on field errors. Only libraryItemRemoved
+    evicts the item. The item id stays stable when the target changes.
+    """
+    edge: RecentlyAddedEdge
+}
+
+extend type Subscription {
+    "Committed changes for a selected Profile with ViewProfileActivity. Library removal completes the operation."
+    recentlyAddedCardChanged(libraryId: ID!): RecentlyAddedCardChange
+}

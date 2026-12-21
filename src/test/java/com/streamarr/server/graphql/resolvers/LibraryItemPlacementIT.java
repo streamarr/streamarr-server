@@ -1,6 +1,5 @@
 package com.streamarr.server.graphql.resolvers;
 
-import static com.streamarr.server.jooq.generated.tables.BaseCollectable.BASE_COLLECTABLE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -33,7 +32,6 @@ import com.streamarr.server.services.events.library.LibraryItemAudience;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.library.LibraryContentsService;
 import com.streamarr.server.support.ActiveSubscriptions;
-import com.streamarr.server.support.AuditColumnFixtures;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlHttpTestClient;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
@@ -60,6 +58,7 @@ import tools.jackson.databind.JsonNode;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Tag("IntegrationTest")
+@DisplayName("Library Item Placement Tests")
 class LibraryItemPlacementIT extends AbstractIntegrationTest {
   @LocalServerPort private int port;
   @Autowired private AuthTestSupport auth;
@@ -71,7 +70,6 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
   @Autowired private MovieService movieService;
   @Autowired private ArtworkRequestService artwork;
   @Autowired private MeterRegistry metrics;
-  @Autowired private AuditColumnFixtures auditColumns;
   @Autowired private WatchHistoryRepository history;
   @Autowired private ApplicationEventPublisher events;
   @Autowired private TransactionTemplate transactions;
@@ -155,7 +153,10 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
               .sortBy(by)
               .build();
       assertThat(contents.findMatchingRow(change, filter).orElseThrow().position().value())
-          .isEqualTo(new SortValue.OfInstant(WHOLE_MINUTE));
+          .isEqualTo(
+              by == OrderMediaBy.ADDED
+                  ? new SortValue.Added(WHOLE_MINUTE, "whole minute")
+                  : new SortValue.OfInstant(WHOLE_MINUTE));
     } finally {
       auth.deleteIdentity(identity);
     }
@@ -272,10 +273,20 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
     return switch (kind) {
       case MOVIE ->
           movies.saveAndFlush(
-              Movie.builder().title(title).titleSort(title).library(library).build());
+              Movie.builder()
+                  .title(title)
+                  .titleSort(title)
+                  .library(library)
+                  .addedAt(WHOLE_MINUTE)
+                  .build());
       case SERIES ->
           seriesRepository.saveAndFlush(
-              Series.builder().title(title).titleSort(title).library(library).build());
+              Series.builder()
+                  .title(title)
+                  .titleSort(title)
+                  .library(library)
+                  .addedAt(WHOLE_MINUTE)
+                  .build());
       default -> throw new IllegalArgumentException("Expected a Library item");
     };
   }
@@ -324,8 +335,6 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
             .collectableId(watchedId)
             .watchedAt(WHOLE_MINUTE)
             .build());
-    auditColumns.overwriteCreatedOn(
-        BASE_COLLECTABLE, BASE_COLLECTABLE.ID.eq(item.getId()), WHOLE_MINUTE);
     return LibraryItemUpdatedEvent.builder()
         .audience(LibraryItemAudience.everyProfile())
         .libraryId(library.getId())

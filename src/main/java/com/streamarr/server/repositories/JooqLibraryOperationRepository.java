@@ -250,6 +250,11 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
       update = update.set(LIBRARY.SCAN_COMPLETED_ON, end.endedAt().atOffset(ZoneOffset.UTC));
     }
 
+    if (operation.kind() == LibraryOperationKind.SCAN
+        && conclusion == LibraryOperationConclusion.FINISHED) {
+      update = update.set(LIBRARY.FIRST_SCAN_COMPLETE, true);
+    }
+
     update.where(LIBRARY.ID.eq(libraryId.get())).execute();
     return Optional.of(conclusion);
   }

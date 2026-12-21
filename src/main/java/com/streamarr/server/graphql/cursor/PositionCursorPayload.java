@@ -17,6 +17,7 @@ record PositionCursorPayload(
     @NonNull UUID item) {
 
   enum ValueType {
+    ADDED,
     TEXT,
     INSTANT,
     DATE,
@@ -26,6 +27,14 @@ record PositionCursorPayload(
 
   static PositionCursorPayload of(int version, String list, String scope, Position position) {
     return switch (position.value()) {
+      case SortValue.Added(var time, var title) ->
+          new PositionCursorPayload(
+              version,
+              list,
+              scope,
+              ValueType.ADDED,
+              (time == null ? "" : time) + "|" + title,
+              position.itemId());
       case SortValue.OfText(var text) ->
           new PositionCursorPayload(version, list, scope, ValueType.TEXT, text, position.itemId());
       case SortValue.OfInstant(var instant) ->
@@ -50,6 +59,17 @@ record PositionCursorPayload(
   Position position() {
     var sortValue =
         switch (type) {
+          case ADDED -> {
+            var separator = value.indexOf('|');
+            if (separator < 0 || value.indexOf('\0') >= 0) {
+              throw new IllegalArgumentException("The Added cursor is missing a valid sort title.");
+            }
+
+            yield new SortValue.Added(
+                separator == 0 ? null : CursorSortValues.readInstant(value.substring(0, separator)),
+                value.substring(separator + 1));
+          }
+
           case TEXT -> new SortValue.OfText(value);
           case INSTANT -> new SortValue.OfInstant(CursorSortValues.readInstant(value));
           case DATE -> new SortValue.OfDate(CursorSortValues.readDate(value));

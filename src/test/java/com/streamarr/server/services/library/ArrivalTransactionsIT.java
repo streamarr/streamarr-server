@@ -1,0 +1,510 @@
+package com.streamarr.server.services.library;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.ExternalIdentifier;
+import com.streamarr.server.domain.ExternalSourceType;
+import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.media.Departure;
+import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.ImageRefreshMode;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.domain.media.Season;
+import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.MetadataFixture;
+import com.streamarr.server.repositories.DepartureRepository;
+import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.media.EpisodeRepository;
+import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.repositories.media.SeasonRepository;
+import com.streamarr.server.repositories.media.SeriesRepository;
+import com.streamarr.server.services.AddedTimes;
+import com.streamarr.server.services.MovieService;
+import com.streamarr.server.services.SeasonWithEpisodesRequest;
+import com.streamarr.server.services.SeriesService;
+import com.streamarr.server.services.artwork.ArtworkRequestService;
+import com.streamarr.server.services.audit.SystemWork;
+import com.streamarr.server.services.metadata.series.SeasonDetails;
+import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.PostgresLockTestSupport;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Tag("IntegrationTest")
+@DisplayName("Arrival Transaction Tests")
+class ArrivalTransactionsIT extends AbstractIntegrationTest {
+  @Autowired private LibraryRepository libraries;
+  @Autowired private SeriesRepository series;
+  @Autowired private SeasonRepository seasons;
+  @Autowired private EpisodeRepository episodes;
+  @Autowired private MediaFileRepository files;
+  @Autowired private EpisodeArrivals arrivals;
+  @Autowired private TransactionTemplate transactions;
+  @Autowired private JdbcTemplate jdbc;
+  @Autowired private DepartureRepository departures;
+  @Autowired private MovieService movieService;
+  @Autowired private SeriesService seriesService;
+  @Autowired private ArtworkRequestService artwork;
+  @Autowired private OrphanedMediaFileCleanupService cleanup;
+
+  @Test
+  @DisplayName("Should keep the newest date when episodes arrive concurrently")
+  void shouldKeepTheNewestDateWhenEpisodesArriveConcurrently() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var show = series.saveAndFlush(Series.builder().library(library).title("Night").build());
+    var season =
+        seasons.saveAndFlush(
+            Season.builder().library(library).series(show).seasonNumber(1).build());
+    var first =
+        episodes.saveAndFlush(
+            Episode.builder().season(season).library(library).episodeNumber(1).build());
+    var second =
+        episodes.saveAndFlush(
+            Episode.builder().season(season).library(library).episodeNumber(2).build());
+    var latest = Instant.parse("2020-06-01T12:00:00Z");
+    var newer = file(library, latest);
+    var older = file(library, latest.minusSeconds(1));
+
+    try (var writer =
+        transactions.execute(status -> {
+          arrivals.attach(first.getId(), newer);
+          episodes.flush();
+          var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+          var other =
+              BoundedTask.start(
+                  () -> SystemWork.runAsSystemActor(() -> arrivals.attach(second.getId(), older)));
+          PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
+          return other;
+        })) {
+      writer.await(Duration.ofSeconds(10));
+    }
+
+    assertThat(episodes.findById(second.getId()).orElseThrow().getAddedAt())
+        .isEqualTo(latest.minusSeconds(1));
+    assertThat(seasons.findById(season.getId()).orElseThrow().getAddedAt()).isEqualTo(latest);
+    assertThat(series.findById(show.getId()).orElseThrow().getAddedAt()).isEqualTo(latest);
+  }
+
+  private MediaFile file(Library library, Instant modified) {
+    var file =
+        files.saveAndFlush(
+            MediaFile.builder()
+                .libraryId(library.getId())
+                .status(MediaFileStatus.UNMATCHED)
+                .filename("episode.mkv")
+                .filepathUri("file:///library/" + UUID.randomUUID() + "/episode.mkv")
+                .build());
+    file.setModifiedAt(modified);
+    return file;
+  }
+
+  @Test
+  @DisplayName("Should only purge expired departures when the first scan is complete")
+  void shouldOnlyPurgeExpiredDeparturesWhenTheFirstScanIsComplete() {
+    var clock = new MutableClock();
+    var complete =
+        libraries.saveAndFlush(
+            LibraryFixtureCreator.buildFakeLibrary().toBuilder().firstScanComplete(true).build());
+    var scanning = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var boundary = clock.instant().minus(Duration.ofDays(1));
+    var expired = boundary.minusNanos(1000);
+    var old = new Departure.Key(complete.getId(), "42");
+    var pending = new Departure.Key(scanning.getId(), "42");
+    var recent = new Departure.Key(complete.getId(), "43");
+    transactions.executeWithoutResult(status -> {
+      departures.remember(new Departure(old, Instant.EPOCH, expired));
+      departures.remember(new Departure(pending, Instant.EPOCH, expired));
+      departures.remember(new Departure(recent, Instant.EPOCH, boundary));
+      new AddedTimes(departures, clock).purgeExpiredDepartures();
+
+      assertThat(departures.take(old)).isEmpty();
+      assertThat(departures.take(recent)).contains(new Departure(recent, Instant.EPOCH, boundary));
+      assertThat(departures.take(pending)).contains(new Departure(pending, Instant.EPOCH, expired));
+      status.setRollbackOnly();
+    });
+
+    assertThat(departures.take(recent)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should preserve the earliest date when movie versions race")
+  void shouldPreserveTheEarliestDateWhenMovieVersionsRace() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var earliest = Instant.parse("2014-05-01T12:00:00Z");
+    var title =
+        Movie.builder()
+            .library(library)
+            .title("Light")
+            .externalIds(
+                Set.of(
+                    ExternalIdentifier.builder()
+                        .externalSourceType(ExternalSourceType.TMDB)
+                        .externalId("717")
+                        .build()))
+            .build();
+    var movie = movieService.saveMovieWithMediaFile(title, file(library, earliest.plusSeconds(60)));
+    var older = file(library, earliest);
+    var later = file(library, earliest.plusSeconds(30));
+
+    try (var writer =
+        transactions.execute(status -> {
+          movieService.addMediaFileToMovieByTmdbId("717", older).orElseThrow();
+          var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+          var other =
+              BoundedTask.start(() ->
+                  SystemWork.runAsSystemActor(() -> {
+                    movieService.addMediaFileToMovieByTmdbId("717", later).orElseThrow();
+                  }));
+          PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
+          return other;
+        })) {
+      writer.await(Duration.ofSeconds(10));
+    }
+
+    assertThat(movieService.findById(movie.getId()).orElseThrow().getAddedAt()).isEqualTo(earliest);
+    assertThat(movieService.findMediaFiles(movie.getId())).hasSize(3);
+  }
+
+  @Test
+  @DisplayName("Should keep the new episode date when metadata was fetched before attachment")
+  void shouldKeepTheNewEpisodeDateWhenMetadataWasFetchedBeforeAttachment() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var show = series.saveAndFlush(Series.builder().library(library).title("Night").build());
+    var season =
+        seasons.saveAndFlush(
+            Season.builder().series(show).library(library).seasonNumber(1).build());
+    var episode =
+        episodes.saveAndFlush(
+            Episode.builder().episodeNumber(1).library(library).season(season).build());
+    var stale = seriesService.findById(show.getId()).orElseThrow();
+    var date = Instant.parse("2018-01-01T00:00:00Z");
+    arrivals.attach(episode.getId(), file(library, date));
+
+    try (var run = artwork.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+      seriesService.refreshSeriesMetadata(
+          stale,
+          MetadataFixture.<Series>metadataResultBuilder()
+              .entity(Series.builder().title("Midnight").titleSort("Midnight").build())
+              .build(),
+          run);
+    }
+
+    var updated = seriesService.findById(show.getId()).orElseThrow();
+    assertThat(updated.getTitle()).isEqualTo("Midnight");
+    assertThat(updated.getAddedAt()).isEqualTo(date);
+  }
+
+  @Test
+  @DisplayName("Should keep the earlier version date when a refresh started before it arrived")
+  void shouldKeepTheEarlierVersionDateWhenARefreshStartedBeforeItArrived() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var original = Instant.parse("2016-05-01T12:00:00Z");
+    var earlier = original.minusSeconds(60);
+    var title =
+        Movie.builder()
+            .library(library)
+            .title("Morning")
+            .externalIds(
+                Set.of(
+                    ExternalIdentifier.builder()
+                        .externalSourceType(ExternalSourceType.TMDB)
+                        .externalId("87")
+                        .build()))
+            .build();
+    var stale = movieService.saveMovieWithMediaFile(title, file(library, original));
+    movieService.addMediaFileToMovieByTmdbId("87", file(library, earlier)).orElseThrow();
+
+    try (var run = artwork.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+      movieService.refreshMovieMetadata(
+          stale,
+          MetadataFixture.<Movie>metadataResultBuilder()
+              .entity(Movie.builder().title("Dawn").titleSort("Dawn").build())
+              .build(),
+          run);
+    }
+
+    var current = movieService.findById(stale.getId()).orElseThrow();
+    assertThat(current.getTitle()).isEqualTo("Dawn");
+    assertThat(current.getAddedAt()).isEqualTo(earlier);
+    assertThat(movieService.findMediaFiles(current.getId())).hasSize(2);
+  }
+
+  @Test
+  @DisplayName("Should restore only the committed library record when a return rolls back")
+  void shouldRestoreOnlyTheCommittedLibraryRecordWhenAReturnRollsBack() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var other = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var now = Instant.parse("2020-02-01T00:00:00Z");
+    var record =
+        new Departure(new Departure.Key(library.getId(), "12"), now.minusSeconds(120), now);
+    var independent =
+        new Departure(new Departure.Key(other.getId(), "12"), now.minusSeconds(60), now);
+    transactions.executeWithoutResult(_ -> {
+      departures.remember(record);
+      departures.remember(independent);
+    });
+
+    transactions.executeWithoutResult(status -> {
+      assertThat(departures.take(record.key())).contains(record);
+      assertThat(departures.take(record.key())).isEmpty();
+      status.setRollbackOnly();
+    });
+
+    transactions.executeWithoutResult(_ -> {
+      assertThat(departures.take(record.key())).contains(record);
+      departures.remember(record);
+      libraries.deleteById(library.getId());
+      libraries.flush();
+      assertThat(departures.take(record.key())).isEmpty();
+      assertThat(departures.take(independent.key())).contains(independent);
+    });
+  }
+
+  @Test
+  @DisplayName("Should date a migrated episode by the clock when it regains a file")
+  void shouldDateAMigratedEpisodeByTheClockWhenItRegainsAFile() {
+    var library =
+        libraries.saveAndFlush(
+            LibraryFixtureCreator.buildFakeSeriesLibrary().toBuilder()
+                .firstScanComplete(true)
+                .build());
+    var show = series.saveAndFlush(Series.builder().library(library).title("North").build());
+    var season =
+        seasons.saveAndFlush(
+            Season.builder().series(show).library(library).seasonNumber(1).build());
+    var old = Instant.parse("2011-12-12T00:00:00Z");
+    var episode =
+        episodes.saveAndFlush(
+            Episode.builder()
+                .library(library)
+                .season(season)
+                .episodeNumber(1)
+                .addedAt(old)
+                .build());
+    var clock = new MutableClock();
+    var service =
+        EpisodeArrivals.builder()
+            .episodes(episodes)
+            .files(files)
+            .events(new CapturingEventPublisher())
+            .addedTimes(new AddedTimes(departures, clock))
+            .clock(clock)
+            .build();
+    var version = file(library, old);
+    transactions.executeWithoutResult(_ -> {
+      jdbc.update("UPDATE base_collectable SET left_at='-infinity' WHERE id=?", episode.getId());
+      service.attach(episode.getId(), version);
+    });
+
+    var restored = episodes.findById(episode.getId()).orElseThrow();
+    assertThat(restored.getAddedAt()).isEqualTo(clock.instant());
+    assertThat(restored.getLeftAt()).isNull();
+    assertThat(series.findById(show.getId()).orElseThrow().getAddedAt()).isEqualTo(clock.instant());
+  }
+
+  @Test
+  @DisplayName("Should keep the title when a version arrives during missing file cleanup")
+  void shouldKeepTheTitleWhenAVersionArrivesDuringMissingFileCleanup() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var original = Instant.parse("2014-05-01T12:00:00Z");
+    var title =
+        Movie.builder()
+            .library(library)
+            .title("Nightfall")
+            .externalIds(
+                Set.of(
+                    ExternalIdentifier.builder()
+                        .externalSourceType(ExternalSourceType.TMDB)
+                        .externalId("81")
+                        .build()))
+            .build();
+    var missing = file(library, original);
+    var movie = movieService.saveMovieWithMediaFile(title, missing);
+    var upgrade = file(library, original.plusSeconds(60));
+
+    try (var sweep =
+        transactions.execute(status -> {
+          movieService.addMediaFileToMovieByTmdbId("81", upgrade).orElseThrow();
+          var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+          var other =
+              BoundedTask.start(() ->
+                  SystemWork.runAsSystemActor(() ->
+                      transactions.executeWithoutResult(_ ->
+                          cleanup.removeMissingMediaFiles(library, List.of(missing.getId())))));
+          PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
+          return other;
+        })) {
+      sweep.await(Duration.ofSeconds(10));
+    }
+
+    assertThat(movieService.findById(movie.getId()).orElseThrow().getAddedAt()).isEqualTo(original);
+    assertThat(movieService.findMediaFiles(movie.getId()))
+        .extracting(MediaFile::getId)
+        .containsExactly(upgrade.getId());
+  }
+
+  @Test
+  @DisplayName("Should preserve season and episode dates when refresh overlaps attachment")
+  void shouldPreserveSeasonAndEpisodeDatesWhenRefreshOverlapsAttachment() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var show = series.saveAndFlush(Series.builder().library(library).title("Zenith").build());
+    var season =
+        seasons.saveAndFlush(
+            Season.builder().series(show).library(library).seasonNumber(2).build());
+    var episode =
+        episodes.saveAndFlush(
+            Episode.builder().episodeNumber(3).library(library).season(season).build());
+    var time = Instant.parse("2016-02-01T00:00:00Z");
+    var version = file(library, time);
+    var details =
+        SeasonDetails.builder()
+            .seasonNumber(2)
+            .name("Winter")
+            .imageSources(List.of())
+            .episodes(
+                List.of(
+                    SeasonDetails.EpisodeDetails.builder()
+                        .episodeNumber(3)
+                        .name("Ice")
+                        .imageSources(List.of())
+                        .build()))
+            .build();
+
+    try (var refresh =
+        transactions.execute(status -> {
+          arrivals.attach(episode.getId(), version);
+          episodes.flush();
+          var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+          var other =
+              BoundedTask.start(() ->
+                  SystemWork.runAsSystemActor(() -> {
+                    try (var run = artwork.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+                      seriesService.refreshSeasonWithEpisodes(
+                          SeasonWithEpisodesRequest.builder()
+                              .library(library)
+                              .series(show)
+                              .details(details)
+                              .artworkRun(run)
+                              .build());
+                    }
+                  }));
+          PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
+          return other;
+        })) {
+      refresh.await(Duration.ofSeconds(10));
+    }
+
+    assertThat(episodes.findById(episode.getId()).orElseThrow().getTitle()).isEqualTo("Ice");
+    assertThat(seasons.findById(season.getId()).orElseThrow().getAddedAt()).isEqualTo(time);
+    assertThat(episodes.findById(episode.getId()).orElseThrow().getAddedAt()).isEqualTo(time);
+  }
+
+  @Test
+  @DisplayName("Should restore the committed date when series deletion overlaps attachment")
+  void shouldRestoreTheCommittedDateWhenSeriesDeletionOverlapsAttachment() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var original = matchedEpisode(library);
+    var showId = original.getSeason().getSeries().getId();
+    var first = Instant.parse("2016-02-01T00:00:00Z");
+    var version = file(library, first);
+
+    try (var deletion =
+        transactions.execute(_ -> {
+          arrivals.attach(original.getId(), version);
+          episodes.flush();
+          var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+          var other =
+              BoundedTask.start(
+                  () -> SystemWork.runAsSystemActor(() -> seriesService.deleteSeriesById(showId)));
+          PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
+          return other;
+        })) {
+      deletion.await(Duration.ofSeconds(10));
+    }
+
+    assertThat(series.findById(showId)).isEmpty();
+    var returned = matchedEpisode(library);
+    arrivals.attach(returned.getId(), file(library, first.plusSeconds(600)));
+    assertThat(episodes.findById(returned.getId()).orElseThrow().getAddedAt()).isEqualTo(first);
+  }
+
+  private Episode matchedEpisode(Library library) {
+    var show =
+        series.saveAndFlush(
+            Series.builder()
+                .library(library)
+                .title("Zenith")
+                .externalIds(
+                    Set.of(
+                        ExternalIdentifier.builder()
+                            .externalSourceType(ExternalSourceType.TMDB)
+                            .externalId("914")
+                            .build()))
+                .build());
+    var season =
+        seasons.saveAndFlush(
+            Season.builder().series(show).library(library).seasonNumber(2).build());
+    return episodes.saveAndFlush(
+        Episode.builder().episodeNumber(3).library(library).season(season).build());
+  }
+
+  @Test
+  @DisplayName("Should restore the earliest date when movie deletion overlaps an upgrade")
+  void shouldRestoreTheEarliestDateWhenMovieDeletionOverlapsAnUpgrade() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var first = Instant.parse("2016-02-01T00:00:00Z");
+    var original =
+        movieService.saveMovieWithMediaFile(
+            matchedMovie(library), file(library, first.plusSeconds(60)));
+    var version = file(library, first);
+
+    try (var deletion =
+        transactions.execute(_ -> {
+          movieService.addMediaFileToMovieByTmdbId("914", version).orElseThrow();
+          var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+          var other =
+              BoundedTask.start(() ->
+                  SystemWork.runAsSystemActor(() -> {
+                    movieService.tryDeleteMovieById(original.getId());
+                  }));
+          PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
+          return other;
+        })) {
+      deletion.await(Duration.ofSeconds(10));
+    }
+
+    assertThat(movieService.findById(original.getId())).isEmpty();
+    var returned =
+        movieService.saveMovieWithMediaFile(
+            matchedMovie(library), file(library, first.plusSeconds(600)));
+    assertThat(returned.getAddedAt()).isEqualTo(first);
+  }
+
+  private Movie matchedMovie(Library library) {
+    return Movie.builder()
+        .library(library)
+        .title("Zenith")
+        .externalIds(
+            Set.of(
+                ExternalIdentifier.builder()
+                    .externalSourceType(ExternalSourceType.TMDB)
+                    .externalId("914")
+                    .build()))
+        .build();
+  }
+}

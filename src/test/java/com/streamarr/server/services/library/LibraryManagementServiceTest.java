@@ -4,6 +4,7 @@ import static com.streamarr.server.fakes.TestImages.createTestImage;
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.defaultIdentityBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -30,12 +31,14 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.exceptions.LibraryNotFoundException;
 import com.streamarr.server.exceptions.LibraryOperationNotScheduledException;
 import com.streamarr.server.exceptions.LibraryOperationNotStartedException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CountingSleeper;
+import com.streamarr.server.fakes.FakeDepartureRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeLibraryMetadataRepository;
@@ -59,6 +62,7 @@ import com.streamarr.server.fakes.SecurityExceptionFileSystem;
 import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.CreditServiceFixture;
 import com.streamarr.server.fixtures.FileDiscoveryRunsFixture;
+import com.streamarr.server.fixtures.ImageServiceFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.MetadataFixture;
 import com.streamarr.server.properties.LibraryScanProperties;
@@ -66,6 +70,7 @@ import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
+import com.streamarr.server.services.AddedTimes;
 import com.streamarr.server.services.CreditService;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.SeriesService;
@@ -74,8 +79,10 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.concurrency.AdaptiveAdmissions;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
+import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
 import com.streamarr.server.services.metadata.MetadataProvider;
@@ -116,10 +123,12 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.spi.FileSystemProvider;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -131,7 +140,6 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
-import lombok.Builder;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -204,21 +212,23 @@ class LibraryManagementServiceTest {
   private final FakeImageRepository fakeImageRepository = new FakeImageRepository();
   private final ArtworkFixture artwork = artworkWith(fakeImageRepository);
   private final ArtworkRequestService artworkRequestService = artwork.artworkRequestService();
-  private final MovieService movieService =
-      new MovieService(
-          fakeMovieRepository,
-          creditService,
-          null,
-          artworkRequestService,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          _ -> {});
   private final FileSystem fileSystem = Jimfs.newFileSystem(Configuration.unix());
+  private final MutableClock probeClock = new MutableClock();
+  private final AddedTimes addedTimes =
+      new AddedTimes(new FakeDepartureRepository(fakeLibraryRepository), probeClock);
+  private final MovieService movieService =
+      MovieService.builder()
+          .movieRepository(fakeMovieRepository)
+          .creditService(creditService)
+          .artworkRequestService(artworkRequestService)
+          .imageService(
+              ImageServiceFixture.imageServiceBuilder()
+                  .fileSystem(fileSystem)
+                  .imageRepository(fakeImageRepository)
+                  .build())
+          .events(capturingEventPublisher)
+          .addedTimes(addedTimes)
+          .build();
 
   private final MovieFileProcessor movieFileProcessor =
       new MovieFileProcessor(
@@ -232,12 +242,13 @@ class LibraryManagementServiceTest {
   private final SeriesService seriesService = mock(SeriesService.class);
   private final FakeSeriesRepository matchedSeries = new FakeSeriesRepository();
   private final FakeSeasonRepository matchedSeasons = new FakeSeasonRepository();
-  private final FakeEpisodeRepository matchedEpisodes = new FakeEpisodeRepository();
+  private final FakeEpisodeRepository matchedEpisodes =
+      new FakeEpisodeRepository(fakeMediaFileRepository);
 
   private final FakeMediaFileContainerInfoRepository probeOutcomes =
       new FakeMediaFileContainerInfoRepository();
   private final FakeProbeTaskRequests probeTaskRequests = succeedingProbeRequests(probeOutcomes);
-  private final MutableClock probeClock = new MutableClock();
+
   private final CountingSleeper probeCheckSleeper = new CountingSleeper(probeClock);
   private final FileDiscoveryRuns fileDiscoveryRuns = fileDiscoveryRunsWith(artwork);
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
@@ -679,32 +690,7 @@ class LibraryManagementServiceTest {
     var folder = Files.createDirectories(root.resolve("Amber Harbor (2001)"));
     var first = Files.createFile(folder.resolve("Amber Harbor (2001) 1080p.mkv"));
     var second = Files.createFile(folder.resolve("Amber Harbor (2001) 2160p.mkv"));
-    var provider = new RecordingMetadataProvider<Movie>();
-    provider.willReturnSearchResultFor(
-        VideoFileParserResult.builder().title("Amber Harbor").year("2001").build(),
-        RemoteSearchResult.builder()
-            .title("Amber Harbor")
-            .externalId("7001")
-            .externalSourceType(ExternalSourceType.TMDB)
-            .build());
-    provider.willReturnMetadataFor(
-        "7001",
-        () ->
-            MetadataFixture.<Movie>metadataResultBuilder()
-                .entity(
-                    Movie.builder()
-                        .title("Amber Harbor")
-                        .library(library)
-                        .externalIds(
-                            Set.of(
-                                ExternalIdentifier.builder()
-                                    .externalId("7001")
-                                    .externalSourceType(ExternalSourceType.TMDB)
-                                    .build()))
-                        .build())
-                .build());
-    var service =
-        libraryManagementServiceWith(movieFileProcessorWith(provider), seriesFileProcessor);
+    var service = amberHarborService();
 
     service.processDiscoveredFile(savedLibraryId, first);
     service.processDiscoveredFile(savedLibraryId, second);
@@ -931,6 +917,37 @@ class LibraryManagementServiceTest {
   @Nested
   @DisplayName("Add Library Tests")
   class AddLibraryTests {
+    @Test
+    @DisplayName("Should start the first scan again when the same library folder is added back")
+    void shouldStartTheFirstScanAgainWhenTheSameLibraryFolderIsAddedBack() throws IOException {
+      var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
+      var root = placeTheLibraryIn(Files.createDirectories(fileSystem.getPath("/media/harbor")));
+      var original = Instant.parse("2012-05-12T00:00:00Z");
+      var file = harborVersion(root, "1080p", original);
+      amberHarborService().processDiscoveredFile(savedLibraryId, file);
+      library.setFirstScanComplete(true);
+      removeFile(library, file);
+      assertThat(libraryManagementService.removeLibrary(identity, savedLibraryId))
+          .isEqualTo(Outcome.accepted(savedLibraryId));
+
+      var added =
+          accepted(
+              libraryManagementService.addLibrary(
+                  identity,
+                  LibraryFixtureCreator.unsavedLibraryBuilder()
+                      .name("Returned")
+                      .filepathUri(root.toString())
+                      .build()));
+      assertThat(added.getId()).isNotEqualTo(savedLibraryId);
+      savedLibraryId = added.getId();
+      var modified = original.plusSeconds(120);
+      amberHarborService()
+          .processDiscoveredFile(savedLibraryId, harborVersion(root, "720p", modified));
+
+      assertThat(fakeMovieRepository.findAll())
+          .extracting(Movie::getAddedAt)
+          .containsExactly(modified);
+    }
 
     @Test
     @DisplayName("Should reject with PathRequired when filepath is null")
@@ -1979,36 +1996,44 @@ class LibraryManagementServiceTest {
 
   private SeriesFileProcessor seriesFileProcessorWith(SeriesMetadataProvider metadataProvider) {
     var metadataProviderResolver = new SeriesMetadataProviderResolver(List.of(metadataProvider));
-    return new SeriesFileProcessor(
-        new EpisodePathMetadataParser(new EpisodeRegexFixtures()),
-        new SeasonPathMetadataParser(),
-        new SeriesFolderNameParser(),
-        metadataProviderResolver,
-        new DateBasedEpisodeResolver(metadataProviderResolver),
-        matchingSeriesServiceBuilder()
-            .series(matchedSeries)
-            .seasons(matchedSeasons)
-            .episodes(matchedEpisodes)
-            .files(fakeMediaFileRepository)
-            .credits(creditService)
-            .artwork(artworkRequestService)
-            .build(),
-        fakeMediaFileRepository,
-        matchedSeasons,
-        matchedEpisodes,
-        _ -> {});
+    return SeriesFileProcessor.builder()
+        .episodePathMetadataParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
+        .seasonPathMetadataParser(new SeasonPathMetadataParser())
+        .seriesFolderNameParser(new SeriesFolderNameParser())
+        .seriesMetadataProviderResolver(metadataProviderResolver)
+        .dateBasedEpisodeResolver(new DateBasedEpisodeResolver(metadataProviderResolver))
+        .seriesService(matchingSeriesService())
+        .mediaFileRepository(fakeMediaFileRepository)
+        .seasonRepository(matchedSeasons)
+        .episodeRepository(matchedEpisodes)
+        .events(_ -> {})
+        .arrivals(
+            EpisodeArrivals.builder()
+                .episodes(matchedEpisodes)
+                .files(fakeMediaFileRepository)
+                .events(capturingEventPublisher)
+                .clock(probeClock)
+                .addedTimes(addedTimes)
+                .build())
+        .build();
   }
 
-  @Builder(builderMethodName = "matchingSeriesServiceBuilder")
-  private static SeriesService matchingSeriesService(
-      FakeSeriesRepository series,
-      FakeSeasonRepository seasons,
-      FakeEpisodeRepository episodes,
-      MediaFileRepository files,
-      CreditService credits,
-      ArtworkRequestService artwork) {
-    return new SeriesService(
-        series, credits, null, artwork, null, seasons, episodes, files, null, null, null, _ -> {});
+  private SeriesService matchingSeriesService() {
+    return SeriesService.builder()
+        .seriesRepository(matchedSeries)
+        .creditService(creditService)
+        .artworkRequestService(artworkRequestService)
+        .imageService(
+            ImageServiceFixture.imageServiceBuilder()
+                .fileSystem(fileSystem)
+                .imageRepository(fakeImageRepository)
+                .build())
+        .seasonRepository(matchedSeasons)
+        .episodeRepository(matchedEpisodes)
+        .mediaFileRepository(fakeMediaFileRepository)
+        .events(capturingEventPublisher)
+        .addedTimes(addedTimes)
+        .build();
   }
 
   private LibraryManagementService.LibraryManagementServiceBuilder serviceBuilder() {
@@ -2030,6 +2055,7 @@ class LibraryManagementServiceTest {
 
   private LibraryFileWalk.LibraryFileWalkBuilder fileWalkBuilder() {
     return LibraryFileWalk.builder()
+        .clock(probeClock)
         .ignoredFileValidator(new IgnoredFileValidator(new LibraryScanProperties(null, null, null)))
         .videoExtensionValidator(new VideoExtensionValidator())
         .movieFileProcessor(movieFileProcessor)
@@ -2108,5 +2134,493 @@ class LibraryManagementServiceTest {
     Files.createFile(movieFile);
 
     return movieFile;
+  }
+
+  @Test
+  @DisplayName("Should use the modified time when the watcher finds a movie during the first scan")
+  void shouldUseTheModifiedTimeWhenTheWatcherFindsAMovieDuringTheFirstScan() throws IOException {
+    var path =
+        createMovieFile(createRootLibraryDirectory(), "Amber Harbor", "Amber Harbor (2001).mkv");
+    var arrival = Instant.parse("2015-01-01T00:00:00Z");
+    Files.setLastModifiedTime(path, FileTime.from(arrival));
+
+    amberHarborService().processDiscoveredFile(savedLibraryId, path);
+
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(arrival);
+  }
+
+  private LibraryManagementService amberHarborService() {
+    var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
+    var provider = new RecordingMetadataProvider<Movie>();
+    provider.willReturnSearchResultFor(
+        VideoFileParserResult.builder().title("Amber Harbor").year("2001").build(),
+        RemoteSearchResult.builder()
+            .title("Amber Harbor")
+            .externalId("7001")
+            .externalSourceType(ExternalSourceType.TMDB)
+            .build());
+    provider.willReturnMetadataFor(
+        "7001",
+        () ->
+            MetadataFixture.<Movie>metadataResultBuilder()
+                .entity(
+                    Movie.builder()
+                        .title("Amber Harbor")
+                        .library(library)
+                        .externalIds(
+                            Set.of(
+                                ExternalIdentifier.builder()
+                                    .externalId("7001")
+                                    .externalSourceType(ExternalSourceType.TMDB)
+                                    .build()))
+                        .build())
+                .build());
+    return libraryManagementServiceWith(movieFileProcessorWith(provider), seriesFileProcessor);
+  }
+
+  @Test
+  @DisplayName("Should use discovery time when the modification time is unusable")
+  void shouldUseDiscoveryTimeWhenTheModificationTimeIsUnusable() throws IOException {
+    var path =
+        createMovieFile(createRootLibraryDirectory(), "Amber Harbor", "Amber Harbor (2001).mkv");
+    Files.setLastModifiedTime(path, FileTime.from(probeClock.instant().plusSeconds(1)));
+
+    amberHarborService().processDiscoveredFile(savedLibraryId, path);
+
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(probeClock.instant());
+  }
+
+  @Test
+  @DisplayName("Should use discovery time when the file has no usable timestamp")
+  void shouldUseDiscoveryTimeWhenTheFileHasNoUsableTimestamp() throws IOException {
+    var path =
+        createMovieFile(createRootLibraryDirectory(), "Amber Harbor", "Amber Harbor (2001).mkv");
+    Files.setLastModifiedTime(path, FileTime.from(Instant.EPOCH));
+
+    amberHarborService().processDiscoveredFile(savedLibraryId, path);
+
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(probeClock.instant());
+  }
+
+  @Test
+  @DisplayName("Should keep the earliest version when files arrive across the first scan")
+  void shouldKeepTheEarliestVersionWhenFilesArriveAcrossTheFirstScan() throws IOException {
+    var service = amberHarborService();
+    var root = createRootLibraryDirectory();
+    var earliest = Instant.parse("2015-01-01T00:00:00Z");
+    var first = harborVersion(root, "1080p", earliest.plusSeconds(60));
+    service.processDiscoveredFile(savedLibraryId, first);
+    service.processDiscoveredFile(savedLibraryId, harborVersion(root, "2160p", earliest));
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(earliest);
+
+    fakeLibraryRepository.findById(savedLibraryId).orElseThrow().setFirstScanComplete(true);
+    Files.setLastModifiedTime(first, FileTime.from(earliest.minusSeconds(5)));
+    service.processDiscoveredFile(savedLibraryId, first);
+    service.processDiscoveredFile(
+        savedLibraryId, harborVersion(root, "720p", earliest.minusSeconds(60)));
+
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(earliest);
+  }
+
+  private Path harborVersion(Path root, String version, Instant modified) throws IOException {
+    var path =
+        Files.createFile(
+            Files.createDirectories(root.resolve("Amber Harbor"))
+                .resolve("Amber Harbor (2001) " + version + ".mkv"));
+    return Files.setLastModifiedTime(path, FileTime.from(modified));
+  }
+
+  @Test
+  @DisplayName("Should date parents by the newest playable episode when versions arrive")
+  void shouldDateParentsByTheNewestPlayableEpisodeWhenVersionsArrive() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var tmdb = new FakeTmdbHttpService();
+    listHarborRelaySeasonsOnTmdb(tmdb, 1, 2);
+    var service = serviceMatchingSeriesOn(tmdb, probeClock);
+    var first = Instant.parse("2017-01-01T00:00:00Z");
+    var newest = first.plusSeconds(60);
+    service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01", first));
+    service.processDiscoveredFile(
+        library.getId(), relayFile(library, "S02E01", newest.plusSeconds(120)));
+    service.processDiscoveredFile(library.getId(), relayFile(library, "S02E01.2160p", newest));
+
+    assertThat(matchedEpisodes.findAll())
+        .extracting(Episode::getAddedAt)
+        .containsExactlyInAnyOrder(first, newest);
+    assertThat(matchedSeasons.findAll())
+        .extracting(Season::getAddedAt)
+        .containsExactlyInAnyOrder(first, newest);
+    assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(newest);
+  }
+
+  private Path relayFile(Library library, String numbers, Instant modified) throws IOException {
+    var path =
+        Files.createFile(
+            Files.createDirectories(harborRelayFolderIn(library))
+                .resolve("Harbor.Relay." + numbers + ".mkv"));
+    return Files.setLastModifiedTime(path, FileTime.from(modified));
+  }
+
+  @Test
+  @DisplayName("Should fall back when the newest episode loses its last file")
+  void shouldFallBackWhenTheNewestEpisodeLosesItsLastFile() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var service = relayService();
+    var older = Instant.parse("2017-01-01T00:00:00Z");
+    var newest = older.plus(Duration.ofDays(2));
+    service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01", older));
+    var second = relayFile(library, "S01E02", newest);
+    service.processDiscoveredFile(library.getId(), second);
+
+    removeFile(library, second);
+
+    assertThat(matchedSeasons.findAll()).extracting(Season::getAddedAt).containsExactly(older);
+    assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(older);
+  }
+
+  private LibraryManagementService relayService() {
+    var tmdb = new FakeTmdbHttpService();
+    listHarborRelaySeasonsOnTmdb(tmdb, 1, 2);
+    return serviceMatchingSeriesOn(tmdb, probeClock);
+  }
+
+  private void removeFile(Library library, Path file) throws IOException {
+    Files.delete(file);
+    var cleanup =
+        OrphanedMediaFileCleanupService.builder()
+            .mediaFileRepository(fakeMediaFileRepository)
+            .movieService(movieService)
+            .fileSystem(fileSystem)
+            .events(capturingEventPublisher)
+            .episodeArrivals(
+                EpisodeArrivals.builder()
+                    .episodes(matchedEpisodes)
+                    .files(fakeMediaFileRepository)
+                    .events(capturingEventPublisher)
+                    .clock(probeClock)
+                    .addedTimes(addedTimes)
+                    .build())
+            .build();
+    cleanup.removeMissingMediaFiles(library, cleanup.findMissingMediaFileIds(library));
+  }
+
+  @Test
+  @DisplayName("Should keep the episode date only when it returns within one day")
+  void shouldKeepTheEpisodeDateOnlyWhenItReturnsWithinOneDay() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var service = relayService();
+    var original = Instant.parse("2017-01-01T00:00:00Z");
+    var first = relayFile(library, "S01E01", original);
+    service.processDiscoveredFile(library.getId(), first);
+    library.setFirstScanComplete(true);
+    removeFile(library, first);
+
+    probeClock.advance(Duration.ofDays(1));
+    var upgrade = relayFile(library, "S01E01.2160p", original);
+    service.processDiscoveredFile(library.getId(), upgrade);
+    assertThat(matchedEpisodes.findAll()).extracting(Episode::getAddedAt).containsExactly(original);
+    removeFile(library, upgrade);
+    probeClock.advance(Duration.ofDays(1).plusNanos(1000));
+    service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01", original));
+
+    assertThat(matchedEpisodes.findAll())
+        .extracting(Episode::getAddedAt)
+        .containsExactly(probeClock.instant());
+    assertThat(matchedSeries.findAll())
+        .extracting(Series::getAddedAt)
+        .containsExactly(probeClock.instant());
+  }
+
+  @Test
+  @DisplayName("Should restore only the same library’s movie when it returns within a day")
+  void shouldRestoreOnlyTheSameLibrarysMovieWhenItReturnsWithinADay() throws IOException {
+    var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
+    var root = createRootLibraryDirectory();
+    var original = Instant.parse("2018-05-03T00:00:00Z");
+    var first = harborVersion(root, "1080p", original);
+    var service = amberHarborService();
+    service.processDiscoveredFile(savedLibraryId, first);
+    library.setFirstScanComplete(true);
+    removeFile(library, first);
+    assertThat(fakeMovieRepository.findAll()).isEmpty();
+
+    probeClock.advance(Duration.ofDays(1));
+    var replacement = harborVersion(root, "2160p", original);
+    service.processDiscoveredFile(savedLibraryId, replacement);
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(original);
+    removeFile(library, replacement);
+    probeClock.advance(Duration.ofDays(1).plusNanos(1000));
+    service.processDiscoveredFile(savedLibraryId, harborVersion(root, "720p", original));
+
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(probeClock.instant());
+  }
+
+  @Test
+  @DisplayName("Should use discovery time when a migrated movie has no known departure")
+  void shouldUseDiscoveryTimeWhenAMigratedMovieHasNoKnownDeparture() throws IOException {
+    var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
+    library.setFirstScanComplete(true);
+    var original = Instant.parse("2018-05-03T00:00:00Z");
+    var movie =
+        fakeMovieRepository.save(
+            Movie.builder()
+                .title("Amber Harbor")
+                .library(library)
+                .externalIds(
+                    Set.of(
+                        ExternalIdentifier.builder()
+                            .externalId("7001")
+                            .externalSourceType(ExternalSourceType.TMDB)
+                            .build()))
+                .addedAt(original)
+                .leftAt(Instant.MIN)
+                .build());
+
+    amberHarborService()
+        .processDiscoveredFile(
+            savedLibraryId, harborVersion(createRootLibraryDirectory(), "720p", original));
+
+    assertThat(movie.getAddedAt()).isEqualTo(probeClock.instant());
+    assertThat(movie.getLeftAt()).isNull();
+  }
+
+  @Test
+  @DisplayName("Should publish only new shelf positions when movie versions arrive")
+  void shouldPublishOnlyNewShelfPositionsWhenMovieVersionsArrive() throws IOException {
+    var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
+    var root = createRootLibraryDirectory();
+    var original = Instant.parse("2018-05-03T00:00:00Z");
+    var service = amberHarborService();
+    var first = harborVersion(root, "1080p", original);
+    service.processDiscoveredFile(savedLibraryId, first);
+    var id = fakeMovieRepository.findAll().getFirst().getId();
+    var event = new RecentlyAddedCardChangedEvent(savedLibraryId, id);
+
+    assertThat(cardChanges()).containsExactly(event);
+    var second = harborVersion(root, "720p", original.minusSeconds(1));
+    service.processDiscoveredFile(savedLibraryId, second);
+    assertThat(cardChanges()).containsExactly(event, event);
+    library.setFirstScanComplete(true);
+    var last = harborVersion(root, "2160p", original.minusSeconds(2));
+    service.processDiscoveredFile(savedLibraryId, last);
+    removeFile(library, first);
+    removeFile(library, second);
+    assertThat(cardChanges()).containsExactly(event, event);
+    assertThat(capturingEventPublisher.getEventsOfType(LibraryItemRemovedEvent.class)).isEmpty();
+
+    removeFile(library, last);
+    assertThat(capturingEventPublisher.getEventsOfType(LibraryItemRemovedEvent.class))
+        .extracting(LibraryItemRemovedEvent::itemId)
+        .containsExactly(id);
+    assertThat(cardChanges()).containsExactly(event, event);
+  }
+
+  private List<RecentlyAddedCardChangedEvent> cardChanges() {
+    return capturingEventPublisher.getEventsOfType(RecentlyAddedCardChangedEvent.class);
+  }
+
+  @Test
+  @DisplayName("Should publish only changed cards when episodes arrive and leave")
+  void shouldPublishOnlyChangedCardsWhenEpisodesArriveAndLeave() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var service = relayService();
+    var newest = Instant.parse("2017-01-03T00:00:00Z");
+    var first = relayFile(library, "S01E01", newest);
+    service.processDiscoveredFile(library.getId(), first);
+    var series = matchedSeries.findAll().getFirst();
+    var event = new RecentlyAddedCardChangedEvent(library.getId(), series.getId());
+    assertThat(cardChanges()).containsExactly(event);
+
+    var old = relayFile(library, "S02E01", newest.minus(Duration.ofDays(2)));
+    service.processDiscoveredFile(library.getId(), old);
+    assertThat(cardChanges()).containsExactly(event);
+    var next = relayFile(library, "S01E02", newest);
+    service.processDiscoveredFile(library.getId(), next);
+    assertThat(cardChanges()).containsExactly(event, event);
+
+    capturingEventPublisher.clear();
+    removeFile(library, next);
+    assertThat(cardChanges()).containsExactly(event);
+    removeFile(library, first);
+    assertThat(cardChanges()).containsExactly(event, event);
+    assertThat(series.getAddedAt()).isEqualTo(newest.minus(Duration.ofDays(2)));
+    removeFile(library, old);
+    assertThat(series.getAddedAt()).isNull();
+    assertThat(matchedSeasons.findAll()).extracting(Season::getAddedAt).containsOnlyNulls();
+    assertThat(cardChanges()).containsExactly(event, event, event);
+    assertThat(capturingEventPublisher.getEventsOfType(LibraryItemRemovedEvent.class)).isEmpty();
+
+    service.processDiscoveredFile(library.getId(), relayFile(library, "S02E01", newest));
+    assertThat(cardChanges()).containsExactly(event, event, event, event);
+  }
+
+  @Test
+  @DisplayName("Should restore each episode independently when a deleted series returns")
+  void shouldRestoreEachEpisodeIndependentlyWhenADeletedSeriesReturns() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var service = relayService();
+    var first = Instant.parse("2016-05-01T00:00:00Z");
+    var second = first.plusSeconds(120);
+    service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01", first));
+    service.processDiscoveredFile(library.getId(), relayFile(library, "S02E01", second));
+    library.setFirstScanComplete(true);
+    var id = matchedSeries.findAll().getFirst().getId();
+    capturingEventPublisher.clear();
+
+    matchingSeriesService().deleteSeriesById(id);
+    assertThat(cardChanges()).isEmpty();
+    assertThat(capturingEventPublisher.getEventsOfType(LibraryItemRemovedEvent.class))
+        .extracting(LibraryItemRemovedEvent::itemId)
+        .containsExactly(id);
+    probeClock.advance(Duration.ofDays(1));
+    service.processDiscoveredFile(library.getId(), relayFile(library, "S02E01.2160p", first));
+    service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01.2160p", second));
+
+    assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(second);
+    assertThat(matchedEpisodes.findAll())
+        .extracting(e -> e.getSeason().getSeasonNumber(), Episode::getAddedAt)
+        .containsExactlyInAnyOrder(tuple(1, first), tuple(2, second));
+  }
+
+  @Test
+  @DisplayName(
+      "Should move the card without redating when refresh changes only the movie sort title")
+  void shouldMoveTheCardWithoutRedatingWhenRefreshChangesOnlyTheMovieSortTitle()
+      throws IOException {
+    var first = Instant.parse("2016-01-02T00:00:00Z");
+    amberHarborService()
+        .processDiscoveredFile(
+            savedLibraryId, harborVersion(createRootLibraryDirectory(), "1080p", first));
+    var movie = fakeMovieRepository.findAll().getFirst();
+    capturingEventPublisher.clear();
+    try (var run = artworkRequestService.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+      for (var title : List.of("Harbor", "HARBOR")) {
+        var fresh = Movie.builder().title("Amber Harbor").titleSort(title).summary(title).build();
+        movieService.refreshMovieMetadata(
+            movie, MetadataFixture.<Movie>metadataResultBuilder().entity(fresh).build(), run);
+      }
+    }
+
+    assertThat(movie.getAddedAt()).isEqualTo(first);
+    assertThat(cardChanges())
+        .containsExactly(new RecentlyAddedCardChangedEvent(savedLibraryId, movie.getId()));
+  }
+
+  @Test
+  @DisplayName("Should move only a playable series when its sort title changes")
+  void shouldMoveOnlyAPlayableSeriesWhenItsSortTitleChanges() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var first = Instant.parse("2018-01-01T00:00:00Z");
+    var file = relayFile(library, "S01E01", first);
+    relayService().processDiscoveredFile(library.getId(), file);
+    var show = matchedSeries.findAll().getFirst();
+    var service = matchingSeriesService();
+    capturingEventPublisher.clear();
+
+    try (var run = artworkRequestService.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+      var metadata =
+          MetadataFixture.<Series>metadataResultBuilder()
+              .entity(Series.builder().titleSort("Relay").build())
+              .build();
+      service.refreshSeriesMetadata(show, metadata, run);
+      assertThat(show.getAddedAt()).isEqualTo(first);
+      assertThat(cardChanges())
+          .containsExactly(new RecentlyAddedCardChangedEvent(library.getId(), show.getId()));
+
+      removeFile(library, file);
+      capturingEventPublisher.clear();
+      service.refreshSeriesMetadata(
+          show,
+          MetadataFixture.<Series>metadataResultBuilder()
+              .entity(Series.builder().titleSort("Harbor Relay").build())
+              .build(),
+          run);
+      assertThat(cardChanges()).isEmpty();
+      assertThat(show.getAddedAt()).isNull();
+    }
+  }
+
+  @Test
+  @DisplayName("Should date unmatched movies afresh when a title returns after deletion")
+  void shouldDateUnmatchedMoviesAfreshWhenATitleReturnsAfterDeletion() {
+    var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
+    var original = Instant.parse("2015-01-01T00:00:00Z");
+    var first =
+        movieService.saveMovieWithMediaFile(
+            Movie.builder().library(library).title("Unknown").build(),
+            MediaFile.builder()
+                .libraryId(savedLibraryId)
+                .filepathUri("file:///library/unknown.mkv")
+                .modifiedAt(original)
+                .build());
+    assertThat(movieService.tryDeleteMovieById(first.getId())).isTrue();
+    library.setFirstScanComplete(true);
+
+    var returned =
+        movieService.saveMovieWithMediaFile(
+            Movie.builder().library(library).title("Unknown").build(),
+            MediaFile.builder()
+                .libraryId(savedLibraryId)
+                .filepathUri("file:///library/unknown.mkv")
+                .build());
+
+    assertThat(returned.getAddedAt()).isEqualTo(probeClock.instant());
+    assertThat(returned.getId()).isNotEqualTo(first.getId());
+  }
+
+  @Test
+  @DisplayName("Should use the clock after expiry when the first scan has not finished")
+  void shouldUseTheClockAfterExpiryWhenTheFirstScanHasNotFinished() throws IOException {
+    var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
+    var root = createRootLibraryDirectory();
+    var original = Instant.parse("2015-03-02T00:00:00Z");
+    var first = harborVersion(root, "1080p", original);
+    var service = amberHarborService();
+    service.processDiscoveredFile(savedLibraryId, first);
+    removeFile(library, first);
+    probeClock.advance(Duration.ofDays(1).plusSeconds(1));
+    addedTimes.purgeExpiredDepartures();
+
+    service.processDiscoveredFile(
+        savedLibraryId, harborVersion(root, "720p", original.minusSeconds(5)));
+
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(probeClock.instant());
+  }
+
+  @Test
+  @DisplayName("Should preserve the date when probing pushes an on-time return past the deadline")
+  void shouldPreserveTheDateWhenProbingPushesAnOnTimeReturnPastTheDeadline() throws IOException {
+    var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
+    var root = createRootLibraryDirectory();
+    var added = Instant.parse("2014-12-02T00:00:00Z");
+    var first = harborVersion(root, "1080p", added);
+    var service = amberHarborService();
+    service.processDiscoveredFile(savedLibraryId, first);
+    removeFile(library, first);
+    probeClock.advance(Duration.ofDays(1));
+    var deadline = probeClock.instant();
+    beforeProbeSchedulingReadsMediaFile = () -> probeClock.advance(Duration.ofSeconds(5));
+
+    service.processDiscoveredFile(
+        savedLibraryId, harborVersion(root, "2160p", added.plusSeconds(60)));
+
+    assertThat(probeClock.instant()).isAfter(deadline);
+    assertThat(fakeMovieRepository.findAll()).extracting(Movie::getAddedAt).containsExactly(added);
   }
 }

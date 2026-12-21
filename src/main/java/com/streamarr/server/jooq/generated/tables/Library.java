@@ -12,6 +12,7 @@ import com.streamarr.server.jooq.generated.enums.LibraryBackend;
 import com.streamarr.server.jooq.generated.enums.LibraryStatus;
 import com.streamarr.server.jooq.generated.enums.MediaType;
 import com.streamarr.server.jooq.generated.tables.BaseCollectable.BaseCollectablePath;
+import com.streamarr.server.jooq.generated.tables.DepartedTitle.DepartedTitlePath;
 import com.streamarr.server.jooq.generated.tables.FileProcessingTask.FileProcessingTaskPath;
 import com.streamarr.server.jooq.generated.tables.LibraryMetadata.LibraryMetadataPath;
 import com.streamarr.server.jooq.generated.tables.LibraryOperation.LibraryOperationPath;
@@ -136,6 +137,11 @@ public class Library extends TableImpl<LibraryRecord> {
      */
     public final TableField<LibraryRecord, ExternalAgentStrategy> EXTERNAL_AGENT_STRATEGY = createField(DSL.name("external_agent_strategy"), SQLDataType.VARCHAR.nullable(false).defaultValue(DSL.field(DSL.raw("'TMDB'::external_agent_strategy"), SQLDataType.VARCHAR)).asEnumDataType(ExternalAgentStrategy.class), this, "");
 
+    /**
+     * The column <code>public.library.first_scan_complete</code>.
+     */
+    public final TableField<LibraryRecord, Boolean> FIRST_SCAN_COMPLETE = createField(DSL.name("first_scan_complete"), SQLDataType.BOOLEAN.nullable(false).defaultValue(DSL.field(DSL.raw("false"), SQLDataType.BOOLEAN)), this, "");
+
     private Library(Name alias, Table<LibraryRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -211,6 +217,19 @@ public class Library extends TableImpl<LibraryRecord> {
     @Override
     public UniqueKey<LibraryRecord> getPrimaryKey() {
         return Keys.LIBRARY_PKEY;
+    }
+
+    private transient DepartedTitlePath _departedTitle;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.departed_title</code> table
+     */
+    public DepartedTitlePath departedTitle() {
+        if (_departedTitle == null)
+            _departedTitle = new DepartedTitlePath(this, null, Keys.DEPARTED_TITLE__DEPARTED_TITLE_LIBRARY_ID_FKEY.getInverseKey());
+
+        return _departedTitle;
     }
 
     private transient BaseCollectablePath _baseCollectable;

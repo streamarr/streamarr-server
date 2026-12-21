@@ -29,6 +29,7 @@ import com.streamarr.server.services.parsers.video.VideoFileParserResult;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import lombok.Builder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -47,7 +48,9 @@ public class SeriesFileProcessor {
   private final SeasonRepository seasonRepository;
   private final EpisodeRepository episodeRepository;
   private final ApplicationEventPublisher events;
+  private final EpisodeArrivals arrivals;
 
+  @Builder
   public SeriesFileProcessor(
       EpisodePathMetadataParser episodePathMetadataParser,
       SeasonPathMetadataParser seasonPathMetadataParser,
@@ -58,7 +61,9 @@ public class SeriesFileProcessor {
       MediaFileRepository mediaFileRepository,
       SeasonRepository seasonRepository,
       EpisodeRepository episodeRepository,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      EpisodeArrivals arrivals) {
+    this.arrivals = arrivals;
     this.episodePathMetadataParser = episodePathMetadataParser;
     this.seasonPathMetadataParser = seasonPathMetadataParser;
     this.seriesFolderNameParser = seriesFolderNameParser;
@@ -294,9 +299,7 @@ public class SeriesFileProcessor {
 
       var episode = findOrCreateEpisode(season, discovery.library(), episodeNumber);
 
-      mediaFile.setMediaId(episode.getId());
-      markAsMatched(mediaFile);
-      events.publishEvent(new CollectablesChangedEvent(Set.of(episode.getId())));
+      arrivals.attach(episode.getId(), mediaFile);
       return new MatchingOutcome.Matched();
     } catch (Exception ex) {
       log.error("Failure enriching series metadata for MediaFile id: {}", mediaFile.getId(), ex);
@@ -399,12 +402,6 @@ public class SeriesFileProcessor {
 
   private boolean isDateOnlyEpisode(EpisodePathResult result) {
     return result.isOnlyDate() && result.getDate() != null;
-  }
-
-  private void markAsMatched(MediaFile mediaFile) {
-    mediaFile.setStatus(MediaFileStatus.MATCHED);
-    mediaFile.setFailureReason(null);
-    mediaFileRepository.save(mediaFile);
   }
 
   private MatchingOutcome markIfNotMatched(MediaFile mediaFile, MatchingOutcome outcome) {

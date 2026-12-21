@@ -113,6 +113,16 @@ public class BaseCollectable extends TableImpl<BaseCollectableRecord> {
      */
     public final TableField<BaseCollectableRecord, String> TITLE_SORT = createField(DSL.name("title_sort"), SQLDataType.CLOB, this, "");
 
+    /**
+     * The column <code>public.base_collectable.added_at</code>.
+     */
+    public final TableField<BaseCollectableRecord, OffsetDateTime> ADDED_AT = createField(DSL.name("added_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
+
+    /**
+     * The column <code>public.base_collectable.left_at</code>.
+     */
+    public final TableField<BaseCollectableRecord, OffsetDateTime> LEFT_AT = createField(DSL.name("left_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
+
     private BaseCollectable(Name alias, Table<BaseCollectableRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
