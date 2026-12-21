@@ -5,7 +5,7 @@ import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VariantEncoder;
-import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
+import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;

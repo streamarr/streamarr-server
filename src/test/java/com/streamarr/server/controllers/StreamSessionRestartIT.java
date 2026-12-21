@@ -54,7 +54,7 @@ import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;

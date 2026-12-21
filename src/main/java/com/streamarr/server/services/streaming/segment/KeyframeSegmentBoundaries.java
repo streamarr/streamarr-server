@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.segment;
 
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;

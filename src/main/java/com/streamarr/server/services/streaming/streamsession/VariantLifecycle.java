@@ -13,7 +13,7 @@ import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;

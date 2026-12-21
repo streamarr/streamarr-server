@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.segment;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import java.util.OptionalInt;

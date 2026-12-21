@@ -20,7 +20,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
+import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;

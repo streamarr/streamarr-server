@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.segment;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.DecimalSeconds;
@@ -15,7 +15,7 @@ import lombok.NonNull;
  * target-duration segment: its bitrate plus its framing on average, and at its peak one more frame
  * than the segment holds, each the encoder's largest frame plus its framing.
  */
-record UnmeasuredLosslessCount(long average, long peak) {
+public record UnmeasuredLosslessCount(long average, long peak) {
 
   /**
    * The count of the session's audio when it is a lossless encode, or empty for any other audio.

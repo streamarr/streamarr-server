@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.segment;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -11,7 +11,7 @@ import java.util.List;
  * RFC 8216 §4.1's peak segment bit rate: the largest bit rate of any run of consecutive media
  * segments whose EXTINF durations sum to between 0.5 and 1.5 times the target duration.
  */
-final class PeakSegmentBitRate {
+public final class PeakSegmentBitRate {
 
   private static final BigDecimal SHORTEST_RUN_TARGETS = new BigDecimal("0.5");
   private static final BigDecimal LONGEST_RUN_TARGETS = new BigDecimal("1.5");
@@ -23,14 +23,14 @@ final class PeakSegmentBitRate {
    * The bytes that a media segment delivers for one track, its EXTINF duration, and the samples of
    * the track that it holds.
    */
-  record SegmentSize(BigDecimal bytes, BigDecimal extinfSeconds, BigInteger samples) {}
+  public record SegmentSize(BigDecimal bytes, BigDecimal extinfSeconds, BigInteger samples) {}
 
   /**
    * The peak in bits per second, rounded up and at most {@link Long#MAX_VALUE}, of segments whose
    * EXTINF durations sum to more than zero, under the EXT-X-TARGETDURATION that their media
    * playlist writes.
    */
-  static long of(List<SegmentSize> segments, int targetDurationSeconds) {
+  public static long of(List<SegmentSize> segments, int targetDurationSeconds) {
     return runBitRates(segments, targetDurationSeconds).stream()
         .max(Comparator.naturalOrder())
         .orElseGet(() -> wholePlaylistBitRate(segments))

@@ -9,7 +9,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
-import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
+import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;

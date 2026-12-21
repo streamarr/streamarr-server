@@ -45,8 +45,8 @@ import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import com.streamarr.server.services.streaming.decision.ViewerLimits;
-import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
+import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;

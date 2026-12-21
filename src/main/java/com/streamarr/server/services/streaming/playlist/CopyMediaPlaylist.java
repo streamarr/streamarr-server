@@ -5,6 +5,8 @@ import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.segment.ExtinfDurations;
+import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;

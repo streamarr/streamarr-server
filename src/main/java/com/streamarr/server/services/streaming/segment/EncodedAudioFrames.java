@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.segment;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.WrittenSamples;
@@ -14,7 +14,7 @@ import java.util.OptionalInt;
  * The frames that a session's audio encoder writes: frames of {@code frameSamples} at {@code
  * sampleRate}, after {@code primingSamples} of priming at the start of the stream.
  */
-record EncodedAudioFrames(long frameSamples, long primingSamples, int sampleRate) {
+public record EncodedAudioFrames(long frameSamples, long primingSamples, int sampleRate) {
 
   private static final int NANOSECOND_DIGITS = 9;
 
@@ -39,7 +39,7 @@ record EncodedAudioFrames(long frameSamples, long primingSamples, int sampleRate
    * audio stream, or at a FLAC or ALAC encode's written rate. Empty for an encoder whose framing is
    * not known.
    */
-  static Optional<EncodedAudioFrames> of(AudioDecision audio, OptionalInt sourceSampleRate) {
+  public static Optional<EncodedAudioFrames> of(AudioDecision audio, OptionalInt sourceSampleRate) {
     var written = audio.writtenSamples();
     if (written.isPresent()) {
       return Optional.of(losslessFrames(audio.codec(), written.get()));
@@ -70,7 +70,7 @@ record EncodedAudioFrames(long frameSamples, long primingSamples, int sampleRate
   }
 
   /** The frames that cover this many seconds, with the priming samples when the stream starts. */
-  BigInteger over(BigDecimal seconds, boolean startsTheStream) {
+  public BigInteger over(BigDecimal seconds, boolean startsTheStream) {
     var samples = seconds.multiply(BigDecimal.valueOf(sampleRate));
     if (startsTheStream) {
       samples = samples.add(BigDecimal.valueOf(primingSamples));
@@ -82,7 +82,7 @@ record EncodedAudioFrames(long frameSamples, long primingSamples, int sampleRate
   }
 
   /** How long this many frames play, in seconds, rounded up to nanoseconds. */
-  BigDecimal secondsOf(BigInteger frames) {
+  public BigDecimal secondsOf(BigInteger frames) {
     return new BigDecimal(frames.multiply(BigInteger.valueOf(frameSamples)))
         .divide(BigDecimal.valueOf(sampleRate), NANOSECOND_DIGITS, RoundingMode.CEILING);
   }

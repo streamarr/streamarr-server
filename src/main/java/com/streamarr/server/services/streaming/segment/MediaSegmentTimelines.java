@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.segment;
 
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.DemuxerSeekTime;
@@ -53,7 +53,7 @@ public final class MediaSegmentTimelines {
   }
 
   /** The plain grid ending at the session's media end, on which an encode lists its segments. */
-  static MediaSegmentTimeline.PlainGrid gridOf(
+  public static MediaSegmentTimeline.PlainGrid gridOf(
       StreamSession session, StreamingProperties properties) {
     return gridEndingAt(session.getMediaEnd(), properties);
   }
@@ -169,7 +169,7 @@ public final class MediaSegmentTimelines {
    * The segments of a stream copy of the source, which open at its keyframes, or empty when the
    * keyframes are not known or the server cannot place them.
    */
-  static Optional<MediaSegmentTimeline.StreamCopy> streamCopyOf(
+  public static Optional<MediaSegmentTimeline.StreamCopy> streamCopyOf(
       MediaProbe probe, StreamingProperties properties) {
     return streamCopyIn(probe, of(probe, properties));
   }

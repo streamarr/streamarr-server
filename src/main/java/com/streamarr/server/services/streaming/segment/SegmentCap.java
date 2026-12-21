@@ -1,6 +1,6 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.segment;
 
-import com.streamarr.server.services.streaming.playlist.PeakSegmentBitRate.SegmentSize;
+import com.streamarr.server.services.streaming.segment.PeakSegmentBitRate.SegmentSize;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;
@@ -24,7 +24,7 @@ public final class SegmentCap {
    * video and audio segments together, with framing and samples' heap cost. {@code audio} holds a
    * size per video segment, or none when no copied audio can be bounded.
    */
-  static boolean isExceededBy(List<SegmentSize> video, List<SegmentSize> audio) {
+  public static boolean isExceededBy(List<SegmentSize> video, List<SegmentSize> audio) {
     var cap = BigDecimal.valueOf(BYTES);
     return IntStream.range(0, video.size())
         .mapToObj(segment -> intervalCost(video, audio, segment))
