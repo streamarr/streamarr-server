@@ -171,7 +171,7 @@ class TMDBMovieProviderTest {
     void shouldMatchTheMovieWithTheClosestAlternativeTitleWhenSeveralTitlesPassTheThreshold() {
       var nearFirst =
           TmdbSearchResult.builder().id(503).title("Night Ferry").releaseDate("2019-02-01").build();
-      var exactMiddle =
+      var closestMiddle =
           TmdbSearchResult.builder()
               .id(501)
               .title("Moonlit Crossing")
@@ -184,10 +184,13 @@ class TMDBMovieProviderTest {
               .releaseDate("2019-09-30")
               .build();
       fakeTmdbHttpService.setMovieSearchResponse(
-          FOLDER_YEAR, searchResults(nearFirst, exactMiddle, nearLast));
-      fakeTmdbHttpService.setMovieAlternativeTitles("503", alternativeTitles("Silent Harbour"));
-      fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles(FOLDER_TITLE));
-      fakeTmdbHttpService.setMovieAlternativeTitles("504", alternativeTitles("Silent Harbors"));
+          FOLDER_YEAR, searchResults(nearFirst, closestMiddle, nearLast));
+      fakeTmdbHttpService.setMovieAlternativeTitles(
+          "503", alternativeTitles("Silent Harbor Lights"));
+      fakeTmdbHttpService.setMovieAlternativeTitles(
+          "501", alternativeTitles("Midnight Boat", "Silent Harbour", "Ferry at Dawn"));
+      fakeTmdbHttpService.setMovieAlternativeTitles(
+          "504", alternativeTitles("The Silent Harbor Story"));
 
       assertThat(provider.search(folder))
           .isInstanceOfSatisfying(
