@@ -207,7 +207,9 @@ public class SeriesService {
             .sources(details.imageSources())
             .build());
 
-    if (!details.episodes().isEmpty()) {
+    if (details.episodes().isEmpty()) {
+      markLegacyPlaceholdersUnlisted(savedSeason.getId());
+    } else {
       refreshEpisodes(savedSeason, request);
     }
 
@@ -261,18 +263,24 @@ public class SeriesService {
 
     var seasonId = season.get().getId();
     episodeRepository.lockSeasonForRefresh(seasonId);
+    if (markLegacyPlaceholdersUnlisted(seasonId)) {
+      events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(series, MediaType.SERIES));
+    }
+  }
+
+  private boolean markLegacyPlaceholdersUnlisted(UUID seasonId) {
     var placeholders =
         episodeRepository.findBySeasonIdOrderByEpisodeNumber(seasonId).stream()
             .filter(Episode::isLegacyPlaceholder)
             .toList();
     if (placeholders.isEmpty()) {
-      return;
+      return false;
     }
 
     placeholders.forEach(episode -> episode.setListing(EpisodeListing.NOT_LISTED));
     episodeRepository.flush();
     updateEpisodeFiles(placeholders);
-    events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(series, MediaType.SERIES));
+    return true;
   }
 
   private void updateEpisodeFiles(List<Episode> stored) {

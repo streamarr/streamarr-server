@@ -534,6 +534,38 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     assertThat(fileOf(first).getStatus()).isEqualTo(MediaFileStatus.MATCHED);
   }
 
+  private enum LegacyCheck {
+    SCAN,
+    REFRESH,
+    WATCHER
+  }
+
+  @ParameterizedTest
+  @EnumSource(LegacyCheck.class)
+  @DisplayName("Should repair only legacy placeholders when TMDB lists a season without episodes")
+  void shouldRepairOnlyLegacyPlaceholdersWhenTmdbListsASeasonWithoutEpisodes(LegacyCheck check)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var original = legacyFile(library);
+    var pilot = createSeriesFile("Breaking Bad", "Season 01", "S01E01.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), pilot);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 0));
+
+    switch (check) {
+      case SCAN -> scanEachToEnd(library);
+      case REFRESH -> libraryOperationDriver.refreshToEnd(library.getId());
+      case WATCHER -> {
+        var version = createSeriesFile("Breaking Bad", "Season 01", "S01E10.1080p.mkv");
+        libraryManagementService.processDiscoveredFile(library.getId(), version);
+        assertThat(fileOf(version).getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+        assertThat(fileOf(version).getMediaId()).isEqualTo(fileOf(original).getMediaId());
+      }
+    }
+
+    assertThat(fileOf(original).getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+    assertThat(fileOf(pilot).getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+  }
+
   @ParameterizedTest
   @CsvSource({"SCAN, false", "REFRESH, false", "REFRESH, true"})
   @DisplayName(
@@ -541,16 +573,8 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
   void shouldRepairTheLegacyFileAndAttachAnotherVersionWhenTmdbRemovesTheSeason(
       LibraryOperationKind operation, boolean omittedFromSummary) throws IOException {
     var library = createSeriesLibrary();
-    var original = createSeriesFile("Breaking Bad", "Season 01", "S01E10.mkv");
-    stubFirstSeasonSummary(1);
-    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
-    libraryManagementService.processDiscoveredFile(library.getId(), original);
-    var stored = fileOf(original);
-    var episode = episodeRepository.findById(stored.getMediaId()).orElseThrow();
-    episode.setListing(EpisodeListing.UNCHECKED);
-    episodeRepository.saveAndFlush(episode);
-    stored.setStatus(MediaFileStatus.MATCHED);
-    mediaFileRepository.saveAndFlush(stored);
+    var original = legacyFile(library);
+    var episode = episodeRepository.findById(fileOf(original).getMediaId()).orElseThrow();
     if (omittedFromSummary) {
       stubTmdbSeriesMetadataWithSeasons("1396", "Breaking Bad", "[]");
     } else {
@@ -708,16 +732,8 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
   @DisplayName("Should repair a legacy placeholder when its file was renamed before the scan")
   void shouldRepairALegacyPlaceholderWhenItsFileWasRenamedBeforeTheScan() throws IOException {
     var library = createSeriesLibrary();
-    var original = createSeriesFile("Breaking Bad", "Season 01", "S01E10.mkv");
-    stubFirstSeasonSummary(1);
-    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
-    libraryManagementService.processDiscoveredFile(library.getId(), original);
-    var file = fileOf(original);
-    var legacy = episodeRepository.findById(file.getMediaId()).orElseThrow();
-    legacy.setListing(EpisodeListing.UNCHECKED);
-    episodeRepository.saveAndFlush(legacy);
-    file.setStatus(MediaFileStatus.MATCHED);
-    mediaFileRepository.saveAndFlush(file);
+    var original = legacyFile(library);
+    var legacy = episodeRepository.findById(fileOf(original).getMediaId()).orElseThrow();
     var renamed = Files.move(original, original.resolveSibling("S01E10 - The Crossing.mkv"));
 
     scanEachToEnd(library);
@@ -1432,6 +1448,20 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
                         }
                         """
                             .formatted(tmdbId, name, name, seasonsJson, tmdbId))));
+  }
+
+  private Path legacyFile(Library library) throws IOException {
+    var original = createSeriesFile("Breaking Bad", "Season 01", "S01E10.mkv");
+    stubFirstSeasonSummary(1);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    libraryManagementService.processDiscoveredFile(library.getId(), original);
+    var stored = fileOf(original);
+    var episode = episodeRepository.findById(stored.getMediaId()).orElseThrow();
+    episode.setListing(EpisodeListing.UNCHECKED);
+    episodeRepository.saveAndFlush(episode);
+    stored.setStatus(MediaFileStatus.MATCHED);
+    mediaFileRepository.saveAndFlush(stored);
+    return original;
   }
 
   private double scanReports(String report) {
