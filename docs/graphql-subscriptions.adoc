@@ -17,6 +17,9 @@ The server refuses an operation on the wrong transport before it executes:
 * A request that asks for `text/event-stream` gets HTTP 406 and the error code `WEBSOCKET_REQUIRED`.
 * A query or mutation sent over the WebSocket gets the error code `HTTP_REQUIRED`.
 
+The server answers a request body longer than `GRAPHQL_HTTP_REQUEST_BODY_LIMIT` with HTTP 413 and the error code `REQUEST_TOO_LARGE`, before it parses the body.
+A body sent in chunks counts the same as one with a declared length.
+
 == Authentication
 
 The opening HTTP handshake carries the credential.
@@ -326,6 +329,10 @@ The operation continues in every case, and the client recovers as <<Field errors
 |===
 |Variable |Default |Meaning
 
+|`GRAPHQL_HTTP_REQUEST_BODY_LIMIT`
+|`256KB`
+|The longest request body on `/graphql`. Queries and mutations from Streamarr's clients take a few kilobytes.
+
 |`GRAPHQL_WEBSOCKET_CONNECTION_INIT_TIMEOUT`
 |`10s`
 |How long the server waits for `connection_init`.
@@ -352,6 +359,7 @@ The operation continues in every case, and the client recovers as <<Field errors
 |===
 
 The server refuses to start when a subscription limit or the delivery fetch timeout is missing, zero, or negative.
+It also refuses to start when the request body limit is missing, zero, negative, or 2GB or more.
 Tomcat ends a socket write that stalls for 20 seconds.
 
 == Metrics

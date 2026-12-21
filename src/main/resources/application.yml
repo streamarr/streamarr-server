@@ -64,6 +64,10 @@ spring:
       keep-alive: ${GRAPHQL_WEBSOCKET_KEEP_ALIVE:20s}
 
 graphql:
+  http:
+    # The longest request body on /graphql. A longer one gets HTTP 413 before the server parses it.
+    # Queries and mutations from Streamarr's clients take a few kilobytes.
+    request-body-limit: ${GRAPHQL_HTTP_REQUEST_BODY_LIMIT:256KB}
   subscriptions:
     operation-buffer: ${GRAPHQL_SUBSCRIPTION_OPERATION_BUFFER:64}
     max-operations-per-connection: ${GRAPHQL_SUBSCRIPTION_MAX_OPERATIONS_PER_CONNECTION:32}
