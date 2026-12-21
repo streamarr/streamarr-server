@@ -45,6 +45,15 @@ import lombok.Builder;
 import lombok.NonNull;
 
 class PlaybackSession {
+  private enum Status {
+    // A stream request started it again. It shows no activity until its stream session starts, so
+    // a refused start leaves nothing in the active-streams view.
+    WAITS_FOR_ITS_STREAM_SESSION,
+    OPEN,
+    // Once the service discards the playback session, every later event changes nothing.
+    CLOSED
+  }
+
   private final UUID id;
   // Empty once a stream request started the playback session again (ADR 0119): it holds no
   // capability declaration or streaming options, so it decides no other stream session.
@@ -101,11 +110,7 @@ class PlaybackSession {
   // Each starting stream session whose hardware encoder failed before the playback session adopted
   // it. Its encode continues in software once the playback session adopts it (ADR 0100).
   private final Set<UUID> hardwareEncoderFailedAsItStarted = new HashSet<>();
-  // Once the service discards the playback session, every later event changes nothing.
-  private boolean closed;
-  // A playback session that a stream request started again shows no activity until its stream
-  // session starts, so a refused start leaves nothing in the active-streams view.
-  private boolean awaitingItsStreamSession;
+  private Status status = Status.OPEN;
   private final ReentrantLock lock = new ReentrantLock();
 
   /** A playback session whose first format attempt, {@code first}, is pending. */
@@ -171,7 +176,7 @@ class PlaybackSession {
     streamIds.add(playing.getSessionId());
     offeredChoices = List.of(VideoQuality.ORIGINAL, VideoQuality.AUTO);
     imageSubtitleTracks = ImageSubtitleTrack.allOf(playing.getMediaProbe());
-    awaitingItsStreamSession = true;
+    status = Status.WAITS_FOR_ITS_STREAM_SESSION;
     adopt(playing, choice);
   }
 
@@ -185,9 +190,16 @@ class PlaybackSession {
     return command.isEmpty();
   }
 
-  /** Shows the activity of a playback session started again once its stream session started. */
+  /**
+   * Shows the activity of a playback session started again once its stream session started. One
+   * that closed meanwhile stays closed.
+   */
   void streamSessionStartedAgain() {
-    runLocked(() -> awaitingItsStreamSession = false);
+    runLocked(() -> {
+      if (status == Status.WAITS_FOR_ITS_STREAM_SESSION) {
+        status = Status.OPEN;
+      }
+    });
   }
 
   private <T> T locked(Supplier<T> action) {
@@ -347,7 +359,7 @@ class PlaybackSession {
   }
 
   private boolean pending(UUID childId) {
-    return !closed
+    return !isClosed()
         && current instanceof PlaybackFormatAttempt.Pending(var currentId)
         && currentId.equals(childId);
   }
@@ -566,12 +578,12 @@ class PlaybackSession {
 
   /** Subscription deliveries leave the viewer's last access time alone. */
   Optional<PlaybackSessionSnapshot> observedState() {
-    return locked(() -> closed ? Optional.empty() : Optional.of(currentState()));
+    return locked(() -> isClosed() ? Optional.empty() : Optional.of(currentState()));
   }
 
   OptionalInt chosenAudioFor(StreamSession session) {
     return locked(() -> {
-      if (!closed
+      if (!isClosed()
           && current instanceof PlaybackFormatAttempt.Ready(var playing)
           && playing == session) {
         return viewerChoices.audioTrackPosition();
@@ -590,7 +602,11 @@ class PlaybackSession {
   }
 
   boolean isOpen() {
-    return locked(() -> !closed);
+    return locked(() -> !isClosed());
+  }
+
+  private boolean isClosed() {
+    return status == Status.CLOSED;
   }
 
   boolean playsToNormalEnd(UUID streamSessionId) {
@@ -603,7 +619,7 @@ class PlaybackSession {
    */
   Optional<PlaybackSessionActivity> activity() {
     return locked(() -> {
-      if (closed || awaitingItsStreamSession) {
+      if (status != Status.OPEN) {
         return Optional.empty();
       }
 
@@ -638,7 +654,7 @@ class PlaybackSession {
   // A decision that already shows the fetched track stays as it is, so fetching the same track
   // twice announces the change once.
   private boolean replaceDecisionForFetchedTrack(UUID streamSessionId, int streamIndex) {
-    if (closed) {
+    if (isClosed()) {
       return false;
     }
 
@@ -717,11 +733,11 @@ class PlaybackSession {
   }
 
   private Set<UUID> closeNow() {
-    if (closed) {
+    if (isClosed()) {
       return Set.of();
     }
 
-    closed = true;
+    status = Status.CLOSED;
     streamIds.forEach(streamId -> streamOwners.remove(streamId, this));
     retiredStreamSessions.keySet().forEach(streamId -> streamOwners.removeRetired(streamId, this));
     return Set.copyOf(streamIds);
@@ -855,7 +871,7 @@ class PlaybackSession {
   }
 
   private boolean failsReplacementStarting(UUID failedId) {
-    return !closed
+    return !isClosed()
         && trackSwitches
             .besideOn(failedId)
             .flatMap(OpenTrackSwitch::beside)
@@ -1346,7 +1362,7 @@ class PlaybackSession {
   }
 
   private boolean isCurrentAttempt(UUID streamId) {
-    return !closed
+    return !isClosed()
         && current.streamSessionId().equals(streamId)
         && !(current instanceof PlaybackFormatAttempt.Failed);
   }
@@ -1554,7 +1570,7 @@ class PlaybackSession {
   // lack the track that the viewer named. The encode has ended, so that stream session plays on,
   // and later format attempts keep the earlier choice unless the viewer chose since.
   private boolean returnsToTheEarlierChoiceWithoutTheTrack(OpenTrackSwitch trackSwitch) {
-    if (closed
+    if (isClosed()
         || !(current instanceof PlaybackFormatAttempt.Ready(var session))
         || !trackSwitch.formatAttemptStreamSessionId().equals(Optional.of(session.getSessionId()))
         || serves(session, trackSwitch.track())) {
@@ -1892,7 +1908,7 @@ class PlaybackSession {
   }
 
   private Optional<OpenTrackSwitch> takeReplacement(TrackSwitchId id) {
-    if (closed) {
+    if (isClosed()) {
       return Optional.empty();
     }
 
@@ -1930,7 +1946,7 @@ class PlaybackSession {
   }
 
   private Optional<ReplacementFailure> failureThatEndedPlayback() {
-    if (!closed && current instanceof PlaybackFormatAttempt.Failed(var _, var reason)) {
+    if (!isClosed() && current instanceof PlaybackFormatAttempt.Failed(var _, var reason)) {
       return Optional.of(new ReplacementFailure.PlaybackSessionFailed(reason));
     }
 
@@ -1938,7 +1954,7 @@ class PlaybackSession {
   }
 
   private Optional<PlaybackSessionSnapshot> snapshotWhileOpen() {
-    if (closed) {
+    if (isClosed()) {
       return Optional.empty();
     }
 

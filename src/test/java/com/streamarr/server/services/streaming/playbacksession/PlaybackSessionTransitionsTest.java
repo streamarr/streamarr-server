@@ -244,6 +244,21 @@ class PlaybackSessionTransitionsTest {
 
   @Test
   @DisplayName(
+      "Should stay closed when its stream session starts again after the playback session closed")
+  void shouldStayClosedWhenItsStreamSessionStartsAgainAfterThePlaybackSessionClosed() {
+    var playing = directPlayOf(UUID.randomUUID());
+    var startedAgain = startedAgainOn(playing);
+    assertThat(startedAgain.close()).containsExactly(playing.getSessionId());
+
+    startedAgain.streamSessionStartedAgain();
+
+    assertThat(startedAgain.isOpen()).isFalse();
+    assertThat(startedAgain.observedState()).isEmpty();
+    assertThat(startedAgain.activity()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
       "Should close only while the stream session that closes its owner is the current one")
   void shouldCloseOnlyWhileTheStreamSessionThatClosesItsOwnerIsTheCurrentOne() {
     assertThat(playback.closeIfCurrent(UUID.randomUUID())).isEmpty();
@@ -519,6 +534,18 @@ class PlaybackSessionTransitionsTest {
         .recoveryPolicy(new FormatRecoveryPolicy(3))
         .streamingService(new FakeStreamingService())
         .streamOwners(owners)
+        .build();
+  }
+
+  private static PlaybackSession startedAgainOn(StreamSession playing) {
+    return PlaybackSession.startedAgainBuilder()
+        .id(START.playbackSessionId())
+        .identity(START.identity())
+        .playing(playing)
+        .clock(Clock.fixed(STARTED_AT, ZoneOffset.UTC))
+        .recoveryPolicy(new FormatRecoveryPolicy(3))
+        .streamingService(new FakeStreamingService())
+        .streamOwners(new StreamSessionOwners())
         .build();
   }
 
