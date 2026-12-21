@@ -4,6 +4,7 @@ import com.streamarr.server.domain.language.SubtitlePreferenceMode;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;

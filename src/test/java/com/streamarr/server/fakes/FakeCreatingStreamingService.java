@@ -6,13 +6,13 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;

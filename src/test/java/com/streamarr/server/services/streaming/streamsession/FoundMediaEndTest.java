@@ -9,7 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.StreamInfo;
-import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
+import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;

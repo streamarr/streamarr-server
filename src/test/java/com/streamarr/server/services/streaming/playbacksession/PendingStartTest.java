@@ -3,8 +3,8 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
-import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
 import java.util.Optional;
 import java.util.UUID;
