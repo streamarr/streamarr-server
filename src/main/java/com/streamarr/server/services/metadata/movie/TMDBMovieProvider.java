@@ -84,6 +84,11 @@ public class TMDBMovieProvider implements MetadataProvider<Movie> {
             .candidate(r ->
                 new TmdbSearchResultScorer.CandidateResult(
                     r.getTitle(), r.getOriginalTitle(), r.getReleaseDate()))
+            .alternativeTitles(r ->
+                TmdbMetadataMapper.mapAlternativeTitles(
+                    theMovieDatabaseHttpService
+                        .getMovieAlternativeTitles(String.valueOf(r.getId()))
+                        .getTitles()))
             .result(r ->
                 RemoteSearchResult.builder()
                     .externalSourceType(ExternalSourceType.TMDB)

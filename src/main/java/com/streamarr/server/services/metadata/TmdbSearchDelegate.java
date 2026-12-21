@@ -9,6 +9,7 @@ import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.metadata.tmdb.TmdbFindResults;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -36,10 +37,16 @@ public class TmdbSearchDelegate {
     List<R> search(VideoFileParserResult videoInfo) throws IOException, InterruptedException;
   }
 
+  @FunctionalInterface
+  public interface AlternativeTitleLookup<R> {
+    List<String> lookup(R result) throws IOException, InterruptedException;
+  }
+
   @Builder
   public record TextSearchSteps<R>(
       @NonNull TextSearch<R> search,
       @NonNull Function<R, CandidateResult> candidate,
+      @NonNull AlternativeTitleLookup<R> alternativeTitles,
       @NonNull Function<R, RemoteSearchResult> result) {}
 
   public MetadataSearchOutcome search(
@@ -89,15 +96,16 @@ public class TmdbSearchDelegate {
       }
 
       var candidates = results.stream().map(steps.candidate()).toList();
-      var bestIndex =
-          TmdbSearchResultScorer.selectBestMatch(
-              videoInformation.title(), videoInformation.year(), candidates);
+      var match = bestMatch(videoInformation, results, candidates);
+      if (match.isEmpty()) {
+        match = bestMatchByAlternativeTitles(videoInformation, results, steps);
+      }
 
-      if (bestIndex.isEmpty()) {
+      if (match.isEmpty()) {
         return new NotFound();
       }
 
-      return new Found(steps.result().apply(results.get(bestIndex.getAsInt())));
+      return new Found(steps.result().apply(match.get()));
 
     } catch (IOException ex) {
       log.error("Failure requesting search results:", ex);
@@ -107,6 +115,36 @@ public class TmdbSearchDelegate {
       log.error("Search interrupted:", ex);
       return new TemporarilyUnavailable(ex);
     }
+  }
+
+  private static <R> Optional<R> bestMatchByAlternativeTitles(
+      VideoFileParserResult videoInformation, List<R> results, TextSearchSteps<R> steps)
+      throws IOException, InterruptedException {
+    var sameYearResults =
+        results.stream()
+            .filter(result -> steps.candidate().apply(result).isFromYear(videoInformation.year()))
+            .toList();
+
+    var candidates = new ArrayList<CandidateResult>();
+    for (var result : sameYearResults) {
+      var alternativeTitles = steps.alternativeTitles().lookup(result);
+      candidates.add(
+          new CandidateResult(alternativeTitles, steps.candidate().apply(result).year()));
+    }
+
+    return bestMatch(videoInformation, sameYearResults, candidates);
+  }
+
+  private static <R> Optional<R> bestMatch(
+      VideoFileParserResult videoInformation, List<R> results, List<CandidateResult> candidates) {
+    var bestIndex =
+        TmdbSearchResultScorer.selectBestMatch(
+            videoInformation.title(), videoInformation.year(), candidates);
+    if (bestIndex.isEmpty()) {
+      return Optional.empty();
+    }
+
+    return Optional.of(results.get(bestIndex.getAsInt()));
   }
 
   private MetadataSearchOutcome searchByExternalId(

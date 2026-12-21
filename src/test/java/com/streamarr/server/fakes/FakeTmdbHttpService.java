@@ -2,6 +2,7 @@ package com.streamarr.server.fakes;
 
 import com.streamarr.server.services.metadata.TheMovieDatabaseHttpService;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
+import com.streamarr.server.services.metadata.tmdb.TmdbAlternativeTitles;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.metadata.tmdb.TmdbSearchResults;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResults;
@@ -12,8 +13,10 @@ import java.io.IOException;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 
@@ -35,6 +38,11 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
 
   // --- TV search: year (null key = no year) → results ---
   private final Map<String, TmdbTvSearchResults> tvSearchResponses = new HashMap<>();
+
+  // --- Movie alternative titles: movieId → titles, failures and the requests TMDB received ---
+  private final Map<String, TmdbAlternativeTitles> movieAlternativeTitles = new HashMap<>();
+  private final Map<String, IOException> movieAlternativeTitlesFailures = new HashMap<>();
+  private final List<String> movieAlternativeTitlesRequests = new CopyOnWriteArrayList<>();
 
   // --- TV series metadata: seriesId → metadata ---
   private final Map<String, TmdbTvSeries> tvSeriesMetadata = new HashMap<>();
@@ -99,6 +107,20 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
 
   public void setTvSearchResponse(String year, TmdbTvSearchResults results) {
     tvSearchResponses.put(year, results);
+  }
+
+  // --- Alternative title setters ---
+
+  public void setMovieAlternativeTitles(String movieId, TmdbAlternativeTitles titles) {
+    movieAlternativeTitles.put(movieId, titles);
+  }
+
+  public void setMovieAlternativeTitlesFailure(String movieId, IOException failure) {
+    movieAlternativeTitlesFailures.put(movieId, failure);
+  }
+
+  public List<String> getMovieAlternativeTitlesRequests() {
+    return List.copyOf(movieAlternativeTitlesRequests);
   }
 
   // --- Metadata setters ---
@@ -172,6 +194,18 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
   @Override
   public TmdbTvSearchResults searchForTvSeries(VideoFileParserResult parserResult) {
     return tvSearchResponses.get(parserResult.year());
+  }
+
+  @Override
+  public TmdbAlternativeTitles getMovieAlternativeTitles(String movieId) throws IOException {
+    movieAlternativeTitlesRequests.add(movieId);
+    var failure = movieAlternativeTitlesFailures.get(movieId);
+    if (failure != null) {
+      throw failure;
+    }
+
+    return movieAlternativeTitles.getOrDefault(
+        movieId, TmdbAlternativeTitles.builder().titles(List.of()).build());
   }
 
   @Override

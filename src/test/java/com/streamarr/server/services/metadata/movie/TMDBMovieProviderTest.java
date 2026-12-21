@@ -3,19 +3,31 @@ package com.streamarr.server.services.metadata.movie;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.ExternalSourceType;
+import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.fakes.FakeTmdbHttpService;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
+import com.streamarr.server.services.metadata.MetadataSearchOutcome.NotFound;
+import com.streamarr.server.services.metadata.MetadataSearchOutcome.TemporarilyUnavailable;
 import com.streamarr.server.services.metadata.TmdbSearchDelegate;
+import com.streamarr.server.services.metadata.tmdb.TmdbAlternativeTitle;
+import com.streamarr.server.services.metadata.tmdb.TmdbAlternativeTitles;
 import com.streamarr.server.services.metadata.tmdb.TmdbSearchResult;
 import com.streamarr.server.services.metadata.tmdb.TmdbSearchResults;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
+import java.io.IOException;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("TMDB Movie Provider Tests")
@@ -79,5 +91,184 @@ class TMDBMovieProviderTest {
               assertThat(found.result().externalId()).isEqualTo("329865");
               assertThat(found.result().externalSourceType()).isEqualTo(ExternalSourceType.TMDB);
             });
+  }
+
+  @Nested
+  @DisplayName("Alternative title matching")
+  class AlternativeTitleMatchingTests {
+
+    private static final String FOLDER_TITLE = "The Silent Harbor";
+    private static final String FOLDER_YEAR = "2019";
+
+    private final VideoFileParserResult folder =
+        VideoFileParserResult.builder().title(FOLDER_TITLE).year(FOLDER_YEAR).build();
+
+    @Test
+    @DisplayName(
+        "Should match a movie by alternative title when its title and original title differ from the folder")
+    void shouldMatchAMovieByAlternativeTitleWhenItsTitleAndOriginalTitleDifferFromTheFolder() {
+      var rereleased =
+          TmdbSearchResult.builder()
+              .id(501)
+              .title("Moonlit Crossing")
+              .originalTitle("静かな港")
+              .releaseDate("2019-05-10")
+              .build();
+      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(rereleased));
+      fakeTmdbHttpService.setMovieAlternativeTitles(
+          "501", alternativeTitles("Le Port silencieux", FOLDER_TITLE));
+
+      assertThat(provider.search(folder))
+          .isInstanceOfSatisfying(
+              Found.class, found -> assertThat(found.result().externalId()).isEqualTo("501"));
+    }
+
+    @Test
+    @DisplayName(
+        "Should match the same-year movie whose alternative title matches when several movies share the year")
+    void shouldMatchTheSameYearMovieWhoseAlternativeTitleMatchesWhenSeveralMoviesShareTheYear() {
+      var unrelated =
+          TmdbSearchResult.builder().id(503).title("Night Ferry").releaseDate("2019-02-01").build();
+      var rereleased =
+          TmdbSearchResult.builder()
+              .id(501)
+              .title("Moonlit Crossing")
+              .releaseDate("2019-05-10")
+              .build();
+      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(unrelated, rereleased));
+      fakeTmdbHttpService.setMovieAlternativeTitles("503", alternativeTitles("Midnight Boat"));
+      fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles(FOLDER_TITLE));
+
+      assertThat(provider.search(folder))
+          .isInstanceOfSatisfying(
+              Found.class, found -> assertThat(found.result().externalId()).isEqualTo("501"));
+    }
+
+    @Test
+    @DisplayName(
+        "Should not request alternative titles when a movie's title matches the folder title")
+    void shouldNotRequestAlternativeTitlesWhenAMoviesTitleMatchesTheFolderTitle() {
+      var matching =
+          TmdbSearchResult.builder().id(501).title(FOLDER_TITLE).releaseDate("2019-05-10").build();
+      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(matching));
+
+      var outcome = provider.search(folder);
+
+      assertThat(outcome).isInstanceOf(Found.class);
+      assertThat(fakeTmdbHttpService.getMovieAlternativeTitlesRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should neither request nor match alternative titles when the movie was released in another year")
+    void shouldNeitherRequestNorMatchAlternativeTitlesWhenTheMovieWasReleasedInAnotherYear() {
+      var previousYear =
+          TmdbSearchResult.builder()
+              .id(502)
+              .title("Moonlit Crossing")
+              .releaseDate("2018-11-02")
+              .build();
+      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(previousYear));
+      fakeTmdbHttpService.setMovieAlternativeTitles("502", alternativeTitles(FOLDER_TITLE));
+
+      var outcome = provider.search(folder);
+
+      assertThat(outcome).isInstanceOf(NotFound.class);
+      assertThat(fakeTmdbHttpService.getMovieAlternativeTitlesRequests()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "2019-05-10")
+    @DisplayName("Should not request alternative titles when the folder name has no year")
+    void shouldNotRequestAlternativeTitlesWhenTheFolderNameHasNoYear(String releaseDate) {
+      var rereleased =
+          TmdbSearchResult.builder()
+              .id(501)
+              .title("Moonlit Crossing")
+              .releaseDate(releaseDate)
+              .build();
+      fakeTmdbHttpService.setMovieSearchResponse(null, searchResults(rereleased));
+      fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles(FOLDER_TITLE));
+
+      var outcome = provider.search(VideoFileParserResult.builder().title(FOLDER_TITLE).build());
+
+      assertThat(outcome).isInstanceOf(NotFound.class);
+      assertThat(fakeTmdbHttpService.getMovieAlternativeTitlesRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should report no match when no alternative title resembles the folder title")
+    void shouldReportNoMatchWhenNoAlternativeTitleResemblesTheFolderTitle() {
+      var unrelated =
+          TmdbSearchResult.builder()
+              .id(501)
+              .title("Moonlit Crossing")
+              .releaseDate("2019-05-10")
+              .build();
+      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(unrelated));
+      fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles("Midnight Boat"));
+
+      assertThat(provider.search(folder)).isInstanceOf(NotFound.class);
+    }
+
+    @ParameterizedTest
+    @MethodSource("unnamedAlternativeTitles")
+    @DisplayName("Should report no match when TMDB returns no named alternative titles")
+    void shouldReportNoMatchWhenTmdbReturnsNoNamedAlternativeTitles(TmdbAlternativeTitles titles) {
+      var rereleased =
+          TmdbSearchResult.builder()
+              .id(501)
+              .title("Moonlit Crossing")
+              .releaseDate("2019-05-10")
+              .build();
+      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(rereleased));
+      fakeTmdbHttpService.setMovieAlternativeTitles("501", titles);
+
+      assertThat(provider.search(folder)).isInstanceOf(NotFound.class);
+    }
+
+    static Stream<TmdbAlternativeTitles> unnamedAlternativeTitles() {
+      return Stream.of(
+          TmdbAlternativeTitles.builder().build(),
+          TmdbAlternativeTitles.builder()
+              .titles(List.of(TmdbAlternativeTitle.builder().iso31661("US").build()))
+              .build());
+    }
+
+    @Test
+    @DisplayName("Should report a retryable failure when the alternative titles request fails")
+    void shouldReportARetryableFailureWhenTheAlternativeTitlesRequestFails() {
+      var rereleased =
+          TmdbSearchResult.builder()
+              .id(501)
+              .title("Moonlit Crossing")
+              .releaseDate("2019-05-10")
+              .build();
+      var timeout = new IOException("TMDB alternative titles request timed out");
+      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(rereleased));
+      fakeTmdbHttpService.setMovieAlternativeTitlesFailure("501", timeout);
+
+      assertThat(provider.search(folder))
+          .isInstanceOfSatisfying(
+              TemporarilyUnavailable.class,
+              unavailable -> {
+                assertThat(unavailable.cause()).isSameAs(timeout);
+                assertThat(unavailable.reason()).isEqualTo(ItemFailureReason.TEMPORARY);
+              });
+    }
+  }
+
+  private static TmdbSearchResults searchResults(TmdbSearchResult... results) {
+    return TmdbSearchResults.builder().results(List.of(results)).build();
+  }
+
+  private static TmdbAlternativeTitles alternativeTitles(String... titles) {
+    return TmdbAlternativeTitles.builder()
+        .titles(
+            Arrays.stream(titles)
+                .map(title -> TmdbAlternativeTitle.builder().title(title).build())
+                .toList())
+        .build();
   }
 }

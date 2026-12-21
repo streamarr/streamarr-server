@@ -311,6 +311,60 @@ class TMDBMovieProviderIT {
   }
 
   @Test
+  @DisplayName(
+      "Should match a movie by an alternative title when TMDB lists it under another title")
+  void shouldMatchAMovieByAnAlternativeTitleWhenTmdbListsItUnderAnotherTitle() {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/movie"))
+            .withQueryParam("query", equalTo("The Silent Harbor"))
+            .withQueryParam("year", equalTo("2019"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {
+                          "page": 1,
+                          "results": [
+                            {
+                              "id": 501,
+                              "title": "Moonlit Crossing",
+                              "original_title": "静かな港",
+                              "release_date": "2019-05-10"
+                            }
+                          ],
+                          "total_results": 1,
+                          "total_pages": 1
+                        }
+                        """)));
+    wireMock.stubFor(
+        get(urlPathEqualTo("/movie/501/alternative_titles"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {
+                          "id": 501,
+                          "titles": [
+                            { "iso_3166_1": "FR", "title": "Le Port silencieux", "type": "" },
+                            { "iso_3166_1": "US", "title": "The Silent Harbor", "type": "" }
+                          ]
+                        }
+                        """)));
+
+    var result =
+        provider.search(
+            VideoFileParserResult.builder().title("The Silent Harbor").year("2019").build());
+
+    var found = requireFound(result);
+    assertThat(found.externalId()).isEqualTo("501");
+    assertThat(found.title()).isEqualTo("Moonlit Crossing");
+  }
+
+  @Test
   @DisplayName("Should find movie by IMDB external ID when external ID provided")
   void shouldFindMovieByImdbExternalIdWhenExternalIdProvided() {
     wireMock.stubFor(

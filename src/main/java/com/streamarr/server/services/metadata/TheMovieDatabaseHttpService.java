@@ -4,6 +4,7 @@ import com.github.mizosoft.methanol.CacheControl;
 import com.github.mizosoft.methanol.MutableRequest;
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.exceptions.ImageDownloadException;
+import com.streamarr.server.services.metadata.tmdb.TmdbAlternativeTitles;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.metadata.tmdb.TmdbCredits;
 import com.streamarr.server.services.metadata.tmdb.TmdbFailure;
@@ -107,6 +108,15 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
     var request = authenticatedRequest(uri).GET().build();
 
     return send(request, TmdbCredits.class);
+  }
+
+  public TmdbAlternativeTitles getMovieAlternativeTitles(String movieId)
+      throws IOException, InterruptedException {
+    var uri = baseUrl().path("/movie/").path(movieId).path("/alternative_titles").build();
+
+    var request = authenticatedRequest(uri).GET().build();
+
+    return send(request, TmdbAlternativeTitles.class);
   }
 
   public TmdbTvSearchResults searchForTvSeries(VideoFileParserResult parserResult)

@@ -38,6 +38,11 @@ public final class TmdbSearchResultScorer {
     public CandidateResult(String title, String originalTitle, String year) {
       this(Stream.of(title, originalTitle).filter(Objects::nonNull).toList(), year);
     }
+
+    public boolean isFromYear(String parsedYear) {
+      var candidateYear = extractYear(year);
+      return candidateYear.isPresent() && candidateYear.equals(extractYear(parsedYear));
+    }
   }
 
   public static OptionalInt selectBestMatch(

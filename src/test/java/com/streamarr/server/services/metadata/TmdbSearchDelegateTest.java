@@ -158,6 +158,7 @@ class TmdbSearchDelegateTest {
             TextSearchSteps.<RemoteSearchResult>builder()
                 .search(_ -> List.of(candidate))
                 .candidate(_ -> new CandidateResult("Unrelated Documentary", null, null))
+                .alternativeTitles(_ -> List.of())
                 .result(Function.identity())
                 .build());
 
@@ -175,6 +176,7 @@ class TmdbSearchDelegateTest {
               throw interruption;
             })
             .candidate(_ -> new CandidateResult("Unused", null, null))
+            .alternativeTitles(_ -> List.of())
             .result(Function.identity())
             .build();
 
