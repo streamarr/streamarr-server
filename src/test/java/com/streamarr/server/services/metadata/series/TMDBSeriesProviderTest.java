@@ -37,6 +37,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @Tag("UnitTest")
 @DisplayName("TMDB Series Provider Tests")
@@ -499,6 +501,38 @@ class TMDBSeriesProviderTest {
       assertThat(provider.search(folder))
           .isInstanceOfSatisfying(
               Found.class, found -> assertThat(found.result().externalId()).isEqualTo("601"));
+    }
+
+    @Test
+    @DisplayName("Should match a series when only case, accents, spacing and punctuation differ")
+    void shouldMatchASeriesWhenOnlyCaseAccentsSpacingAndPunctuationDiffer() {
+      var video = VideoFileParserResult.builder().title("Λύρα  紺").year(FOLDER_YEAR).build();
+      var series =
+          TmdbTvSearchResult.builder()
+              .id(618)
+              .name("Cinder Tapestry")
+              .firstAirDate("2019-07-23")
+              .build();
+      fakeTmdbHttpService.setTvSearchResponse(FOLDER_YEAR, tvSearchResults(series));
+      fakeTmdbHttpService.setTvAlternativeTitles("618", tvAlternativeTitles("ΛΥΡΑ-紺!"));
+
+      assertThat(provider.search(video))
+          .isInstanceOfSatisfying(
+              Found.class, found -> assertThat(found.result().externalId()).isEqualTo("618"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"621, 622", "622, 621"})
+    @DisplayName("Should report no match when two same-year series share an alternative title")
+    void shouldReportNoMatchWhenTwoSameYearSeriesShareAnAlternativeTitle(
+        int firstId, int secondId) {
+      var series = TmdbTvSearchResult.builder().name("Clay Spindle").firstAirDate("2019-03-11");
+      fakeTmdbHttpService.setTvSearchResponse(
+          FOLDER_YEAR, tvSearchResults(series.id(firstId).build(), series.id(secondId).build()));
+      fakeTmdbHttpService.setTvAlternativeTitles("621", tvAlternativeTitles(FOLDER_TITLE));
+      fakeTmdbHttpService.setTvAlternativeTitles("622", tvAlternativeTitles("THE SILENT-HÁRBOR"));
+
+      assertThat(provider.search(folder)).isInstanceOf(NotFound.class);
     }
 
     @Test

@@ -158,27 +158,33 @@ class TMDBMovieProviderTest {
               Found.class, found -> assertThat(found.result().externalId()).isEqualTo("501"));
     }
 
-    @Test
-    @DisplayName(
-        "Should match the movie with the closest alternative title when several titles pass the threshold")
-    void shouldMatchTheMovieWithTheClosestAlternativeTitleWhenSeveralTitlesPassTheThreshold() {
-      var nearFirst =
-          TmdbSearchResult.builder().id(503).title("Night Ferry").releaseDate("2019-02-01").build();
-      var closestMiddle = moonlitCrossingBuilder().build();
-      var nearLast =
-          TmdbSearchResult.builder()
-              .id(504)
-              .title("Quiet Waters")
-              .releaseDate("2019-09-30")
-              .build();
+    @ParameterizedTest
+    @CsvSource({
+      "The Brindle Loom, The Brindle Bloom",
+      "The Brindle Loom, Brindle Loom",
+      "Brindle Loom 2, Brindle Loom 3",
+      "Brindle Loom Ⅱ, Brindle Loom Ⅲ",
+      "Brindle Loom 青, Brindle Loom 紫"
+    })
+    @DisplayName("Should report no match when the only movie has a similar alternative title")
+    void shouldReportNoMatchWhenTheOnlyMovieHasASimilarAlternativeTitle(
+        String title, String alternativeTitle) {
+      var video = VideoFileParserResult.builder().title(title).year(FOLDER_YEAR).build();
       fakeTmdbHttpService.setMovieSearchResponse(
-          FOLDER_YEAR, searchResults(nearFirst, closestMiddle, nearLast));
+          FOLDER_YEAR, searchResults(moonlitCrossingBuilder().build()));
+      fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles(alternativeTitle));
+
+      assertThat(provider.search(video)).isInstanceOf(NotFound.class);
+    }
+
+    @Test
+    @DisplayName("Should match one movie when its TMDB id and alternative title repeat")
+    void shouldMatchOneMovieWhenItsTmdbIdAndAlternativeTitleRepeat() {
+      var first = moonlitCrossingBuilder().build();
+      var second = moonlitCrossingBuilder().title("Garnet Viaduct").build();
+      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(first, second));
       fakeTmdbHttpService.setMovieAlternativeTitles(
-          "503", alternativeTitles("Silent Harbor Lights"));
-      fakeTmdbHttpService.setMovieAlternativeTitles(
-          "501", alternativeTitles("Midnight Boat", "Silent Harbour", "Ferry at Dawn"));
-      fakeTmdbHttpService.setMovieAlternativeTitles(
-          "504", alternativeTitles("The Silent Harbor Story"));
+          "501", alternativeTitles(FOLDER_TITLE, "The Silent-Harbor"));
 
       assertThat(provider.search(folder))
           .isInstanceOfSatisfying(
@@ -274,6 +280,17 @@ class TMDBMovieProviderTest {
       fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles("Midnight Boat"));
 
       assertThat(provider.search(folder)).isInstanceOf(NotFound.class);
+    }
+
+    @Test
+    @DisplayName("Should report no match when both titles contain only punctuation")
+    void shouldReportNoMatchWhenBothTitlesContainOnlyPunctuation() {
+      var video = VideoFileParserResult.builder().title("...").year(FOLDER_YEAR).build();
+      fakeTmdbHttpService.setMovieSearchResponse(
+          FOLDER_YEAR, searchResults(moonlitCrossingBuilder().build()));
+      fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles("?!"));
+
+      assertThat(provider.search(video)).isInstanceOf(NotFound.class);
     }
 
     @ParameterizedTest

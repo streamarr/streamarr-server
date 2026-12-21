@@ -9,8 +9,10 @@ import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.metadata.tmdb.TmdbFindResults;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
 import java.io.IOException;
-import java.util.ArrayList;
+import java.text.Normalizer;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
 import lombok.Builder;
@@ -49,12 +51,7 @@ public class TmdbSearchDelegate {
       @NonNull AlternativeTitleLookup<R> alternativeTitles,
       @NonNull Function<R, RemoteSearchResult> result) {}
 
-  private record Candidate<R>(@NonNull R result, @NonNull CandidateResult scoring) {
-
-    Candidate<R> withTitles(List<String> titles) {
-      return new Candidate<>(result, new CandidateResult(titles, scoring.year()));
-    }
-  }
+  private record Candidate<R>(@NonNull R result, @NonNull CandidateResult scoring) {}
 
   public MetadataSearchOutcome search(
       VideoFileParserResult videoInformation,
@@ -106,17 +103,16 @@ public class TmdbSearchDelegate {
           results.stream()
               .map(result -> new Candidate<>(result, steps.candidate().apply(result)))
               .toList();
-      var match = bestMatch(videoInformation, candidates);
+      var match = bestMatch(videoInformation, candidates).map(steps.result());
       if (match.isEmpty()) {
-        match =
-            bestMatchByAlternativeTitles(videoInformation, candidates, steps.alternativeTitles());
+        match = bestMatchByAlternativeTitles(videoInformation, candidates, steps);
       }
 
       if (match.isEmpty()) {
         return new NotFound();
       }
 
-      return new Found(steps.result().apply(match.get()));
+      return new Found(match.get());
 
     } catch (IOException ex) {
       log.error("Failure requesting search results:", ex);
@@ -128,22 +124,36 @@ public class TmdbSearchDelegate {
     }
   }
 
-  private static <R> Optional<R> bestMatchByAlternativeTitles(
+  private static <R> Optional<RemoteSearchResult> bestMatchByAlternativeTitles(
       VideoFileParserResult videoInformation,
       List<Candidate<R>> candidates,
-      AlternativeTitleLookup<R> alternativeTitles)
+      TextSearchSteps<R> steps)
       throws IOException, InterruptedException {
     var sameYearCandidates =
         candidates.stream()
             .filter(candidate -> candidate.scoring().isFromYear(videoInformation.year()))
             .toList();
 
-    var byAlternativeTitles = new ArrayList<Candidate<R>>();
+    var titleKey = alternativeTitleKey(videoInformation.title());
+    var matches = new HashMap<String, RemoteSearchResult>();
     for (var candidate : sameYearCandidates) {
-      byAlternativeTitles.add(candidate.withTitles(alternativeTitles.lookup(candidate.result())));
+      var titles = steps.alternativeTitles().lookup(candidate.result());
+      if (!titleKey.isEmpty()
+          && titles.stream()
+              .map(TmdbSearchDelegate::alternativeTitleKey)
+              .anyMatch(titleKey::equals)) {
+        var result = steps.result().apply(candidate.result());
+        matches.putIfAbsent(result.externalId(), result);
+      }
     }
 
-    return bestMatch(videoInformation, byAlternativeTitles);
+    return matches.size() == 1 ? matches.values().stream().findFirst() : Optional.empty();
+  }
+
+  private static String alternativeTitleKey(String title) {
+    return Normalizer.normalize(StringUtils.defaultString(title), Normalizer.Form.NFD)
+        .toLowerCase(Locale.ROOT)
+        .replaceAll("[^\\p{L}\\p{N}]", "");
   }
 
   private static <R> Optional<R> bestMatch(
