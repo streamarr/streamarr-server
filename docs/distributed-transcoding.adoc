@@ -477,30 +477,70 @@ A stable Git tag `vX.Y.Z` corresponds to the Docker tag `X.Y.Z`. Tags, previews 
 Select the production server image separately.
 To select another release, replace that record as a whole in your deployment checkout. Retain the previous record for rollback.
 Set `SERVER_IMAGE` to the full digest reference of the server image you plan to deploy.
-Run these checks from the server checkout with Bash, Python 3, jq and Docker with a running daemon.
-They generate the Helm values and check the image labels, which Helm cannot read.
+Use a clean checkout of that server commit with Bash, Python 3, jq, Git and Docker.
+The function below checks the revision labels and prepares the Helm values. It allows a separate stable `web-image.json`.
 
-[source,bash]
+For the disposable kind test only, prepare an isolated Linux amd64 runner with Docker's classic image store *before any pulls, tags or cluster startup*.
+Follow the link:../deploy/kubernetes/test/README.md#nightly-kubernetes-suite[runner instructions].
+The hosted setup helper changes daemon settings and restarts Docker. Never run it on a shared or production host.
+Production clusters have no such store requirement.
+
+[source#kubernetes-release,bash]
 ----
-unset WEB_VALUES STREAMARR_TEST_WEB_IMAGE STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION
-label='{{index .Config.Labels "org.opencontainers.image.revision"}}'
-values=$(python3 deploy/kubernetes/web-release.py) &&
-web_image=$(jq -er .web.image <<< "$values") &&
-web_revision=$(jq -er .web.revision <<< "$values") &&
-contract_revision=$(jq -er .serverRevision web-image.json) &&
-docker pull "$web_image" &&
-image_revision=$(docker image inspect "$web_image" --format "$label") &&
-test "$image_revision" = "$web_revision" &&
-docker pull "$SERVER_IMAGE" &&
-server_revision=$(docker image inspect "$SERVER_IMAGE" --format "$label") &&
-[[ $server_revision =~ ^[0-9a-f]{40}$ ]] &&
-printf 'Selected server %s, server tested by the web release %s\n' "$server_revision" "$contract_revision" &&
-WEB_VALUES=$(mktemp) &&
-printf '%s\n' "$values" > "$WEB_VALUES" &&
-export STREAMARR_WEB_IMAGE="$web_image" STREAMARR_WEB_REVISION="$web_revision"
+check_helm_release() {
+  unset WEB_VALUES STREAMARR_TEST_WEB_IMAGE STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION
+  local status label values file web_image web_revision contract_revision image_revision server_revision checkout changes
+  case ${1:-} in
+    kind)
+      status=$(docker info --format '{{json .DriverStatus}}') &&
+        jq -e 'type == "array" and (tostring | contains("io.containerd.snapshotter") | not)' \
+          <<< "$status" >/dev/null || {
+            echo "Use an isolated Linux amd64 runner with the classic Docker image store" >&2
+            return 1
+          } ;;
+    install) ;;
+    *) echo "Choose install or kind" >&2; return 1 ;;
+  esac
+
+  [[ ${SERVER_IMAGE:-} =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]] || {
+    echo "Pin SERVER_IMAGE by digest" >&2
+    return 1
+  }
+  label='{{index .Config.Labels "org.opencontainers.image.revision"}}'
+  values=$(python3 deploy/kubernetes/web-release.py) &&
+  web_image=$(jq -er .web.image <<< "$values") &&
+  web_revision=$(jq -er .web.revision <<< "$values") &&
+  contract_revision=$(jq -er .serverRevision web-image.json) &&
+  docker pull "$web_image" &&
+  image_revision=$(docker image inspect "$web_image" --format "$label") &&
+  test "$image_revision" = "$web_revision" &&
+  docker pull "$SERVER_IMAGE" &&
+  server_revision=$(docker image inspect "$SERVER_IMAGE" --format "$label") &&
+  [[ $server_revision =~ ^[0-9a-f]{40}$ ]] || {
+    echo "Check the release record, image pulls and revision labels" >&2
+    return 1
+  }
+  checkout=$(git rev-parse HEAD) &&
+  test "$checkout" = "$server_revision" &&
+  changes=$(git status --porcelain -- deploy/kubernetes) &&
+  test -z "$changes" || {
+    echo "Use a clean chart checkout at $server_revision" >&2
+    return 1
+  }
+  printf 'Selected server %s, server tested by the web release %s\n' "$server_revision" "$contract_revision"
+  file=$(mktemp) && printf '%s\n' "$values" > "$file" || {
+    echo "Cannot write Helm values" >&2
+    return 1
+  }
+  WEB_VALUES=$file
+  export STREAMARR_WEB_IMAGE="$web_image" STREAMARR_WEB_REVISION="$web_revision"
+}
 ----
 
-Stop if selection, either pull or either label check fails. Correct the input and rerun the checks before continuing.
+For an installation, run `check_helm_release install`. On a disposable test runner use `check_helm_release kind` instead.
+The latter checks the store with a read-only `docker info` before pulling either image.
+If the command fails, stop and correct the input before creating Secrets, running tests or installing the chart.
+In strict scripts run the check as a separate command so a failure stops the script.
 The server commit that includes the web record normally comes after the contract commit. Comparing those commits cannot establish whether the deployment pair works.
 Look for a successful https://github.com/streamarr/streamarr-server/actions/workflows/nightly-kubernetes.yml[Nightly Kubernetes run] at the printed server release commit.
 Compare `web-image.json` at that commit with the stable release's `images.json` and your selected record. All four fields must match.
@@ -509,12 +549,12 @@ Release maintainers should run the suite at that exact server release commit and
 The daily schedule can miss a release commit.
 
 If that evidence is missing, run the link:../deploy/kubernetes/test/README.md#nightly-kubernetes-suite[full HTTPS suite] before rollout.
-Use a disposable Linux amd64 runner with Git and the documented tools on `PATH`. The separate arm64 job checks static serving only.
-Run the release checks above on that runner from the selected server checkout and continue in the same shell.
+On the prepared classic-store runner, put the documented tools on `PATH`, define the function above and run `check_helm_release kind`.
+Only after it succeeds, prepare the local tags and continue in the same shell. The separate arm64 job checks static serving only.
 Export `STREAMARR_WEB_DIR` with the path to a clean, built checkout of `STREAMARR_WEB_REVISION`.
 Export `STREAMARR_SERVER_IMAGE`, `STREAMARR_WORKER_IMAGE` and `STREAMARR_LIBRARY_WATCHER_IMAGE` with local tags for the selected server and its matching worker and watcher.
 
-[source,bash]
+[source#kubernetes-release-fallback,bash]
 ----
 (
   set -u
@@ -524,7 +564,10 @@ Export `STREAMARR_SERVER_IMAGE`, `STREAMARR_WORKER_IMAGE` and `STREAMARR_LIBRARY
   server_id=$(docker image inspect "$SERVER_IMAGE" --format '{{.Id}}') &&
   local_id=$(docker image inspect "$STREAMARR_SERVER_IMAGE" --format '{{.Id}}') &&
   test "$local_id" = "$server_id" &&
-  bash deploy/kubernetes/test/run-nightly-suite.sh
+  bash deploy/kubernetes/test/run-nightly-suite.sh || {
+    echo "Check the selected checkout, local server tag and HTTPS suite result" >&2
+    false
+  }
 )
 ----
 

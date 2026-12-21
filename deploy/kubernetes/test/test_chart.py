@@ -906,6 +906,75 @@ class NightlyValuesTests(unittest.TestCase):
         self.assertNotEqual(one_short.returncode, 0, f"{needed - 1} connections are one too few")
 
 
+class ReleaseGuideTests(unittest.TestCase):
+    def select(self, scenario):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "deploy").symlink_to(REPOSITORY / "deploy")
+            (root / "web-image.json").write_text(json.dumps({
+                "webImage": WEB_IMAGE, "webRevision": WEB_REVISION,
+                "serverRevision": "c" * 40, "serverManifest": "sha256:" + "d" * 64,
+            }))
+            fixture = """set -euo pipefail
+git() {
+  if [[ $1 == rev-parse ]]; then echo "$fixture_checkout"; fi
+  if [[ $1 == status && $scenario == modified-chart ]]; then echo " M deploy/kubernetes/streamarr/values.yaml"; fi
+}
+docker() {
+  case "$1" in
+    info)
+      if [[ $scenario == containerd ]]; then echo '[["driver-type","io.containerd.snapshotter.v1"]]'; else echo '[]'; fi ;;
+    pull) touch pulled; [[ $scenario != failed-pull ]] ;;
+    image)
+      if [[ $3 == "$SERVER_IMAGE" ]]; then echo "$server"; else echo "$web"; fi ;;
+    *) return 1 ;;
+  esac
+}
+"""
+            script = fixture + guide_listing("kubernetes-release") + """
+check_helm_release kind
+touch activated
+test -s "$WEB_VALUES"
+test "$STREAMARR_WEB_IMAGE" = "$index"
+test "$STREAMARR_WEB_REVISION" = "$expected"
+"""
+            env = dict(os.environ, TMPDIR=folder, scenario=scenario, server="e" * 40, fixture_checkout="e" * 40,
+                       index=WEB_IMAGE, web=WEB_REVISION, expected=WEB_REVISION,
+                       SERVER_IMAGE="example/server@sha256:" + "f" * 64)
+            if scenario == "wrong-checkout":
+                env["fixture_checkout"] = "c" * 40
+            if scenario == "moving-tag":
+                env["SERVER_IMAGE"] = "example/server:latest"
+            if scenario == "wrong-web":
+                env["web"] = "0" * 40
+            result = subprocess.run(["bash", "-c", script], cwd=root, env=env, capture_output=True, text=True,
+                                    timeout=10, check=False)
+            self.assertEqual(result.returncode == 0, (root / "activated").exists(),
+                             "Only successful selection should reach activation. " + result.stderr)
+            return result, (root / "pulled").exists()
+
+    def test_kind_stops_before_pulls_when_docker_uses_the_containerd_store(self):
+        result, pulled = self.select("containerd")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(pulled)
+        self.assertIn("classic", result.stderr)
+
+    def test_kind_selects_the_web_release_for_a_later_server_on_the_classic_store(self):
+        result, pulled = self.select("classic")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(pulled)
+
+    def test_failed_release_checks_stop_a_strict_script_before_activation(self):
+        for scenario in ("moving-tag", "wrong-checkout", "modified-chart", "failed-pull", "wrong-web"):
+            with self.subTest(scenario=scenario):
+                result, _ = self.select(scenario)
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(result.stderr.strip())
+
+
 class GpuGuideTests(unittest.TestCase):
     def test_gpu_patch_adds_a_gpu_and_the_nvenc_driver_capabilities_to_the_chart_worker(self):
         patch = yaml.safe_load(guide_listing("kubernetes-nvidia-gpu"))

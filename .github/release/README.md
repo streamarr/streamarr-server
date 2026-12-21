@@ -17,6 +17,13 @@ Release Please then tags the merged revision and creates a draft GitHub release 
 Release Please also prepares the next Maven snapshot PR for auto-merge after its required checks pass.
 Each release records a fixed version and source revision; later commits belong to subsequent release PRs and do not move its tag.
 
+For the Kubernetes deployment, check that `web-image.json` at the server release commit is the complete stable web release's `images.json`.
+Find a successful [Nightly Kubernetes](../workflows/nightly-kubernetes.yml) run on that exact commit with that record.
+The schedule can miss a release commit. If there is no matching run, use the GitHub CLI with the actual release tag in place of `vX.Y.Z` and run `gh workflow run nightly-kubernetes.yml --repo streamarr/streamarr-server --ref vX.Y.Z`.
+Verify the run's commit and check that both jobs passed. Record the result, run link, server commit, web index digest and web revision in the draft release notes.
+This tests the server built from source on Linux amd64 and static web serving on arm64.
+After the server images are published, verify the image pair separately using the [Helm guide](../../docs/distributed-transcoding.adoc#_kubernetes).
+
 Open the draft on GitHub's **Releases** page and curate its description. Use a release-wide summary and sections such as Features, Bug Fixes, and Housekeeping, as in [v0.0.10](https://github.com/streamarr/streamarr-server/releases/tag/v0.0.10).
 Edit the draft GitHub release, not the generated release PR or `CHANGELOG.md`. Normal Release Please runs have already processed the merged PR and leave the draft's edited notes intact. The generated changelog remains the commit-level record; curated notes are not copied back into it.
 Keep the draft's generated tag and stable-release classification. When the notes are ready, check that the draft's tag exists at the release PR's merge commit, then click **Publish release**.

@@ -77,6 +77,32 @@ Other ports inherit their existing authentication and authorization policies.
 
 # Nightly Kubernetes suite
 
+Use an isolated, disposable Linux amd64 runner with Docker's **classic image store**.
+Prepare it before any pulls, builds, tags or cluster startup. This is a kind test prerequisite only.
+Fresh [Docker Engine 29 installs](https://docs.docker.com/engine/storage/containerd/) default to the containerd store.
+For the server, worker and watcher, kind 0.33.0 [saves the tagged images](https://github.com/kubernetes-sigs/kind/blob/v0.33.0/pkg/cmd/kind/load/docker-image/docker-image.go)
+and [imports all platforms](https://github.com/kubernetes-sigs/kind/blob/v0.33.0/pkg/cluster/nodeutils/util.go).
+An index with only the local platform cached can leave that import missing content.
+
+Start with a prepared runner or provision a fresh disposable VM following the
+[hosted setup](../../../.github/actions/pack-build/action.yml).
+Its [helper](../../../.github/actions/pack-build/use-classic-image-store.sh) edits the daemon configuration
+and restarts Docker. Switching stores hides existing images and containers.
+**Never run the helper on a shared or production host.** Check the runner read-only with Bash and jq.
+If this check fails, stop and use a prepared runner.
+
+```bash
+status=$(docker info --format '{{json .DriverStatus}}') &&
+  jq -e 'type == "array" and (tostring | contains("io.containerd.snapshotter") | not)' \
+    <<< "$status" >/dev/null || {
+      echo "Use a runner with the classic Docker image store" >&2
+      false
+    }
+```
+
+For a stable deployment pair, follow the [Helm release checks](../../../docs/distributed-transcoding.adoc#_kubernetes)
+and run `check_helm_release kind` before preparing the local tags.
+
 The workflow reads [web-image.json](../../../web-image.json) from the same commit as the chart.
 A stable release record is the complete Streamarr-web `images.json` with `webImage`, `webRevision`,
 `serverRevision` and `serverManifest`. Use the Docker Hub index `streamarr/streamarr-web@sha256:…` for
@@ -92,14 +118,18 @@ that exact source as a local test image and imports it into the temporary node b
 A missing, malformed or mixed record fails. Replace the entire file with the published record
 when moving to the first stable release. No repository variables or image publication are needed.
 
-For a local browser run, export the settings from the server checkout in Bash.
+For a local development run, export the settings from the server checkout in Bash.
+Skip this block for a release pair and keep the settings from `check_helm_release kind`.
 Stop if selection fails. Use the same shell for the suite.
 
 ```bash
-unset STREAMARR_WEB_IMAGE STREAMARR_TEST_WEB_IMAGE STREAMARR_WEB_REVISION STREAMARR_WEB_DIR
+unset WEB_VALUES STREAMARR_WEB_IMAGE STREAMARR_TEST_WEB_IMAGE STREAMARR_WEB_REVISION STREAMARR_WEB_DIR
 settings=$(python3 deploy/kubernetes/web-release.py --nightly) &&
   while IFS= read -r setting; do export "$setting"; done <<< "$settings" &&
-  export STREAMARR_WEB_DIR=/absolute/path/to/streamarr-web
+  export STREAMARR_WEB_DIR=/absolute/path/to/streamarr-web || {
+    echo "Cannot select the web client for the browser suite" >&2
+    false
+  }
 ```
 
 Use a clean web checkout at `STREAMARR_WEB_REVISION`, Node 24, OpenSSL, Chromium and NSS tools.
