@@ -323,8 +323,8 @@ public final class WorkerCalibration {
   }
 
   /**
-   * A hardware encode or decode runs on a GPU's engines, whose costs the fit takes from their busy
-   * times rather than from a share of the cores (ADR 0044); this model does not price them yet.
+   * A hardware encode or decode counts against a shared GPU engine, not against a share of the
+   * cores (ADR 0044). This model does not price GPU engines yet.
    */
   private static boolean usesGpuEngines(JobAttemptLoad load) {
     return load.encoderAndPreset().backend().kind() == EncoderBackend.Kind.HARDWARE
