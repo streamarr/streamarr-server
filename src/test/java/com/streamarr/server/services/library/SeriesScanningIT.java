@@ -534,6 +534,27 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     assertThat(fileOf(first).getStatus()).isEqualTo(MediaFileStatus.MATCHED);
   }
 
+  @Test
+  @DisplayName("Should skip the legacy check when the series has no TMDB identifier")
+  void shouldSkipTheLegacyCheckWhenTheSeriesHasNoTmdbIdentifier() throws IOException {
+    var library = createSeriesLibrary();
+    var original = legacyFile(library);
+    var series = seriesRepository.findWithExternalIdsByLibrary_Id(library.getId()).getFirst();
+    series.getExternalIds().stream()
+        .filter(id -> id.getExternalSourceType() == ExternalSourceType.TMDB)
+        .findFirst()
+        .orElseThrow()
+        .setExternalSourceType(ExternalSourceType.TVDB);
+    seriesRepository.saveAndFlush(series);
+    var ignored = scanReports("ignored");
+
+    scanEachToEnd(library);
+
+    assertThat(scanReports("ignored") - ignored).isEqualTo(1);
+    assertThat(episodeRepository.findById(fileOf(original).getMediaId()).orElseThrow().getListing())
+        .isEqualTo(EpisodeListing.UNCHECKED);
+  }
+
   private enum LegacyCheck {
     SCAN,
     REFRESH,
@@ -706,16 +727,7 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     var legacy = episodeRepository.findById(fileOf(path).getMediaId()).orElseThrow();
     legacy.setListing(EpisodeListing.UNCHECKED);
     episodeRepository.saveAndFlush(legacy);
-    wireMock.stubFor(
-        get(urlPathEqualTo("/tv/1396/season/1"))
-            .willReturn(
-                aResponse()
-                    .withStatus(responseStatus)
-                    .withHeader("Content-Type", "application/json")
-                    .withBody(
-                        """
-                        {"id": 3572, "season_number": 1, "name": "Season 1", "air_date": "invalid"}
-                        """)));
+    stubFailedSeasonCheck(responseStatus);
     var drops = scanReports("drop");
 
     scanEachToEnd(library);
@@ -725,6 +737,24 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
         .isEqualTo(LibraryStatus.HEALTHY);
     assertThat(fileOf(path).getMediaId()).isEqualTo(legacy.getId());
     assertThat(episodeRepository.findById(legacy.getId()).orElseThrow().getListing())
+        .isEqualTo(EpisodeListing.UNCHECKED);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {200, 503})
+  @DisplayName("Should keep another version playable when the legacy season check fails")
+  void shouldKeepAnotherVersionPlayableWhenTheLegacySeasonCheckFails(int responseStatus)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var original = legacyFile(library);
+    var episodeId = fileOf(original).getMediaId();
+    stubFailedSeasonCheck(responseStatus);
+    var version = createSeriesFile("Breaking Bad", "Season 01", "S01E10.1080p.mkv");
+
+    libraryManagementService.processDiscoveredFile(library.getId(), version);
+
+    assertThat(fileOf(version).getMediaId()).isEqualTo(episodeId);
+    assertThat(episodeRepository.findById(episodeId).orElseThrow().getListing())
         .isEqualTo(EpisodeListing.UNCHECKED);
   }
 
@@ -1448,6 +1478,19 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
                         }
                         """
                             .formatted(tmdbId, name, name, seasonsJson, tmdbId))));
+  }
+
+  private void stubFailedSeasonCheck(int responseStatus) {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/tv/1396/season/1"))
+            .willReturn(
+                aResponse()
+                    .withStatus(responseStatus)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"id": 3572, "season_number": 1, "name": "Season 1", "air_date": "invalid"}
+                        """)));
   }
 
   private Path legacyFile(Library library) throws IOException {

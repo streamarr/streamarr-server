@@ -96,22 +96,25 @@ public class SeriesFileProcessor {
   }
 
   MatchingOutcome checkLegacySeason(FileDiscovery discovery, Season season) {
-    try {
-      var series = season.getSeries();
-      var tmdb =
-          series.getExternalIds().stream()
-              .filter(id -> id.getExternalSourceType() == ExternalSourceType.TMDB)
-              .findFirst();
-      if (tmdb.isEmpty()) {
-        return new MatchingOutcome.SkippedAsMatched();
-      }
+    var series = season.getSeries();
+    var tmdb =
+        series.getExternalIds().stream()
+            .filter(id -> id.getExternalSourceType() == ExternalSourceType.TMDB)
+            .findFirst();
+    if (tmdb.isEmpty()) {
+      return new MatchingOutcome.SkippedAsMatched();
+    }
 
-      var lookup =
-          loadSeason(
-              discovery,
-              new RequestedSeason(series, tmdb.get().getExternalId(), season.getSeasonNumber()),
-              Optional.of(season),
-              null);
+    return checkStoredSeason(
+        discovery,
+        new RequestedSeason(series, tmdb.get().getExternalId(), season.getSeasonNumber()),
+        season);
+  }
+
+  private MatchingOutcome checkStoredSeason(
+      FileDiscovery discovery, RequestedSeason requested, Season season) {
+    try {
+      var lookup = loadSeason(discovery, requested, Optional.of(season), null);
       if (!lookup.loaded()) {
         return new MatchingOutcome.SkippedAsMatched();
       }
@@ -493,16 +496,26 @@ public class SeriesFileProcessor {
         return new MatchingOutcome.NotMatched(matchingFailureOf(mediaFile, outcome));
       }
 
-      var status = mediaFileRepository.attachToEpisode(mediaFile, episode, episodeToMatch.title());
-      events.publishEvent(new CollectablesChangedEvent(Set.of(episode.getId())));
-      return status == MediaFileStatus.MATCHED
-          ? new MatchingOutcome.Matched()
-          : new MatchingOutcome.NotMatched(MatchingFailure.of(status));
+      if (episode.isLegacyPlaceholder()) {
+        var check = checkStoredSeason(discovery, requested, episode.getSeason());
+        var attached = attachFile(mediaFile, episode, episodeToMatch.title());
+        return check instanceof MatchingOutcome.CheckedSeason ? check : attached;
+      }
+
+      return attachFile(mediaFile, episode, episodeToMatch.title());
     } catch (Exception ex) {
       log.error("Failure enriching series metadata for MediaFile id: {}", mediaFile.getId(), ex);
       return new MatchingOutcome.NotMatched(
           new MatchingFailure(MediaFileStatus.ENRICHMENT_FAILED, ItemFailureReason.TEMPORARY));
     }
+  }
+
+  private MatchingOutcome attachFile(MediaFile mediaFile, Episode episode, String title) {
+    var status = mediaFileRepository.attachToEpisode(mediaFile, episode, title);
+    events.publishEvent(new CollectablesChangedEvent(Set.of(episode.getId())));
+    return status == MediaFileStatus.MATCHED
+        ? new MatchingOutcome.Matched()
+        : new MatchingOutcome.NotMatched(MatchingFailure.of(status));
   }
 
   private MetadataFetchOutcome<Integer> resolveEffectiveSeasonNumber(
@@ -534,13 +547,11 @@ public class SeriesFileProcessor {
         stored.flatMap(season ->
             episodeRepository.findBySeasonIdAndEpisodeNumber(season.getId(), target.number()));
     if (existing.isPresent()
-        && !existing.get().isLegacyPlaceholder()
         && (target.details() == null || existing.get().getListing() == EpisodeListing.LISTED)) {
       return new MetadataFetchOutcome.Found<>(existing.get());
     }
 
-    var lookup = existing.isPresent() && target.details() == null ? null : target;
-    return loadSeason(discovery, requested, stored, lookup)
+    return loadSeason(discovery, requested, stored, target)
         .outcome()
         .map(season -> findOrCreateEpisode(season, discovery.library(), target));
   }
