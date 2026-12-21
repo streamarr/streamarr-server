@@ -2,6 +2,7 @@ package com.streamarr.server.services;
 
 import com.streamarr.server.domain.media.ArtworkSources;
 import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.domain.media.ImageEntityType;
 import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.domain.media.MediaFile;
@@ -134,7 +135,7 @@ public class SeriesService {
                 Episode.builder()
                     .title(ep.name())
                     .episodeNumber(ep.episodeNumber())
-                    .listedByProvider(true)
+                    .listing(EpisodeListing.LISTED)
                     .overview(ep.overview())
                     .airDate(ep.airDate())
                     .runtime(ep.runtime())
@@ -215,7 +216,7 @@ public class SeriesService {
                   Optional.ofNullable(remaining.remove(epDetails.episodeNumber()))
                       .orElseGet(
                           () -> Episode.builder().season(savedSeason).library(library).build());
-              episode.setListedByProvider(true);
+              episode.setListing(EpisodeListing.LISTED);
               episode.setTitle(epDetails.name());
               episode.setEpisodeNumber(epDetails.episodeNumber());
               episode.setOverview(epDetails.overview());
@@ -228,7 +229,7 @@ public class SeriesService {
     remaining
         .values()
         .forEach(episode -> {
-          episode.setListedByProvider(false);
+          episode.setListing(EpisodeListing.NOT_LISTED);
           episode.setTitle("Episode " + episode.getEpisodeNumber());
         });
     var savedEpisodes = episodeRepository.saveAllAndFlush(episodes);
@@ -245,7 +246,7 @@ public class SeriesService {
     for (var file : files) {
       var episode = episodes.get(file.getMediaId());
       var title =
-          Boolean.FALSE.equals(episode.getListedByProvider())
+          episode.getListing() == EpisodeListing.NOT_LISTED
               ? episodeParser
                   .parse(FilepathCodec.pathOf(file.getFilepathUri()))
                   .map(EpisodePathResult::getEpisodeTitle)

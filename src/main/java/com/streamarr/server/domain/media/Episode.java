@@ -2,6 +2,8 @@ package com.streamarr.server.domain.media;
 
 import com.streamarr.server.domain.BaseCollectable;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
@@ -10,11 +12,14 @@ import jakarta.persistence.NamedEntityGraph;
 import jakarta.persistence.NamedSubgraph;
 import java.time.LocalDate;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.apache.commons.lang3.StringUtils;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @NamedEntityGraph(
@@ -35,8 +40,10 @@ public class Episode extends BaseCollectable<Episode> {
 
   private int episodeNumber;
 
-  // Null until a scan or refresh checks an episode saved before listing status was tracked.
-  private Boolean listedByProvider;
+  @Builder.Default
+  @Enumerated(EnumType.STRING)
+  @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+  private EpisodeListing listing = EpisodeListing.UNCHECKED;
 
   private String overview;
 
@@ -51,14 +58,18 @@ public class Episode extends BaseCollectable<Episode> {
   public void attachFile(MediaFile file, String filenameTitle) {
     file.setMediaId(getId());
     file.setFailureReason(null);
-    if (!Boolean.FALSE.equals(listedByProvider)) {
-      file.setStatus(MediaFileStatus.MATCHED);
-      return;
+    file.setStatus(listing.matchStatus());
+    if (listing == EpisodeListing.NOT_LISTED) {
+      setTitle(preferredTitle(getTitle(), filenameTitle));
+    }
+  }
+
+  public String preferredTitle(String current, String candidate) {
+    var fallback = "Episode " + episodeNumber;
+    if (StringUtils.isBlank(candidate) || fallback.equals(candidate)) {
+      return current;
     }
 
-    file.setStatus(MediaFileStatus.EPISODE_NOT_LISTED);
-    if (("Episode " + episodeNumber).equals(getTitle()) && StringUtils.isNotBlank(filenameTitle)) {
-      setTitle(filenameTitle);
-    }
+    return fallback.equals(current) || candidate.compareTo(current) < 0 ? candidate : current;
   }
 }

@@ -10,6 +10,7 @@ import com.streamarr.server.services.artwork.ArtworkRunWaiter;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.validation.IgnoredFileValidator;
 import com.streamarr.server.services.validation.VideoExtensionValidator;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import lombok.Builder;
@@ -54,7 +55,7 @@ public class FileDiscoveryRuns {
         .artworkRun(artworkRun)
         .probeRun(probeRuns.open())
         .seriesFolders(new SeriesFolderEvidence(ignoredFiles, videoExtensions))
-        .listings(FileDiscovery.EpisodeListingCheck.NONE)
+        .listings(new SeasonListings(Map.of()))
         .build();
   }
 

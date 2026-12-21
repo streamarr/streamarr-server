@@ -4,6 +4,7 @@
 package com.streamarr.server.jooq.generated.tables.records;
 
 
+import com.streamarr.server.jooq.generated.enums.EpisodeListing;
 import com.streamarr.server.jooq.generated.tables.Episode;
 
 import java.time.LocalDate;
@@ -106,17 +107,17 @@ public class EpisodeRecord extends UpdatableRecordImpl<EpisodeRecord> {
     }
 
     /**
-     * Setter for <code>public.episode.listed_by_provider</code>.
+     * Setter for <code>public.episode.listing</code>.
      */
-    public void setListedByProvider(Boolean value) {
+    public void setListing(EpisodeListing value) {
         set(6, value);
     }
 
     /**
-     * Getter for <code>public.episode.listed_by_provider</code>.
+     * Getter for <code>public.episode.listing</code>.
      */
-    public Boolean getListedByProvider() {
-        return (Boolean) get(6);
+    public EpisodeListing getListing() {
+        return (EpisodeListing) get(6);
     }
 
     // -------------------------------------------------------------------------
@@ -142,7 +143,7 @@ public class EpisodeRecord extends UpdatableRecordImpl<EpisodeRecord> {
     /**
      * Create a detached, initialised EpisodeRecord
      */
-    public EpisodeRecord(UUID id, UUID seasonId, Integer episodeNumber, String overview, LocalDate airDate, Integer runtime, Boolean listedByProvider) {
+    public EpisodeRecord(UUID id, UUID seasonId, Integer episodeNumber, String overview, LocalDate airDate, Integer runtime, EpisodeListing listing) {
         super(Episode.EPISODE);
 
         setId(id);
@@ -151,7 +152,7 @@ public class EpisodeRecord extends UpdatableRecordImpl<EpisodeRecord> {
         setOverview(overview);
         setAirDate(airDate);
         setRuntime(runtime);
-        setListedByProvider(listedByProvider);
+        setListing(listing);
         resetTouchedOnNotNull();
     }
 }

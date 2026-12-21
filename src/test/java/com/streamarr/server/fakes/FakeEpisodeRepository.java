@@ -3,6 +3,7 @@ package com.streamarr.server.fakes;
 import static java.util.Comparator.comparingInt;
 
 import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import java.util.Collection;
 import java.util.List;
@@ -18,13 +19,12 @@ public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements
   }
 
   @Override
-  public List<Episode>
-      findByLibrary_IdAndListedByProviderIsNullAndAirDateIsNullAndOverviewIsNullAndRuntimeIsNull(
-          UUID libraryId) {
+  public List<Episode> findByLibrary_IdAndListingAndAirDateIsNullAndOverviewIsNullAndRuntimeIsNull(
+      UUID libraryId, EpisodeListing listing) {
     return database.values().stream()
         .filter(episode -> episode.getLibrary().getId().equals(libraryId))
         .filter(episode ->
-            episode.getListedByProvider() == null
+            episode.getListing() == listing
                 && episode.getOverview() == null
                 && episode.getRuntime() == null
                 && episode.getAirDate() == null)

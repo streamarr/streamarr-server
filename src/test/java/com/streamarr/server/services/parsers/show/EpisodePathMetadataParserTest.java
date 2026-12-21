@@ -14,6 +14,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Episode Path Metadata Parsing Tests")
@@ -22,6 +25,44 @@ class EpisodePathMetadataParserTest {
   private final EpisodeRegexFixtures episodeRegexFixtures = new EpisodeRegexFixtures();
   private final MetadataParser<EpisodePathResult> episodePathExtractionService =
       new EpisodePathMetadataParser(episodeRegexFixtures);
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        ".WEB.h264-GRP.mkv",
+        ".AMZN.WEB-DL.DDP5.1.H.264-GRP.mkv",
+        ".REPACK.1080p.mkv",
+        ".PROPER.720p.HDTV.mkv",
+        ".HEVC.x265-GRP.mkv",
+        ".FRENCH.1080p.mkv",
+        ".NF.WEBRip.mkv",
+        ".DVDRip.XviD-GRP.avi",
+        "-GRP.mkv"
+      })
+  @DisplayName("Should leave the title blank when only release tags follow the episode number")
+  void shouldLeaveTheTitleBlankWhenOnlyReleaseTagsFollowTheEpisodeNumber(String suffix) {
+    var episode = episodePathExtractionService.parse("/media/Harbor.Relay.S01E10" + suffix);
+
+    assertThat(episode.orElseThrow().getEpisodeTitle()).isBlank();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "S01E10 - The Crossing WEBDL-1080p.mkv, The Crossing",
+    "S01E10 - The Crossing SDTV.mkv, The Crossing",
+    "S01E10E11.The.Crossing.mkv, The Crossing",
+    "S01E10-E11 - The Crossing.mkv, The Crossing",
+    "S01E10 - Mr. Robot.mkv, Mr Robot",
+    "S01E10 - The Web.mkv, The Web",
+    "S01E10.French.Connection.1080p.mkv, French Connection"
+  })
+  @DisplayName("Should keep the title when release tags or additional episode numbers are present")
+  void shouldKeepTheTitleWhenReleaseTagsOrAdditionalEpisodeNumbersArePresent(
+      String name, String expected) {
+    var episode = episodePathExtractionService.parse("/media/Harbor Relay - " + name);
+
+    assertThat(episode.orElseThrow().getEpisodeTitle()).isEqualTo(expected);
+  }
 
   @Nested
   @DisplayName("Complete Episode Metadata Extraction Tests")

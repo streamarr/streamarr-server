@@ -25,9 +25,14 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
   // TV broadcast was in 1928, so anything below that in the ambiguous range is rejected.
   public static final int EARLIEST_TV_BROADCAST_YEAR = 1928;
 
+  private static final String ENDING_EPISODE_NUMBER = "endingepnumber";
+  private static final Pattern EXTRA_EPISODE = Pattern.compile("(?i)^-?e\\d+");
+  private static final Pattern RELEASE_GROUP = Pattern.compile("^-[A-Z0-9]{2,}$");
   private static final Pattern RELEASE_TAG =
       Pattern.compile(
-          "(?i)(?:^|[ ._-])(?:\\[|\\{|(?:\\d{3,4}[pi]|4k|web-dl|webrip|bluray|hdtv|[xh]26[45])\\b)");
+          "(?i)\\b(?:\\d{3,4}[pi]|4k|web-?dl|webrip|blu-?ray|[hs]dtv|[xh]\\.?26[45]|hevc|xvid|dvdrip|b[rd]rip|hdr)\\b|[\\[{]");
+  private static final Pattern RELEASE_QUALIFIER =
+      Pattern.compile("(?i)\\b(?:amzn|nf|web|repack|proper|french|german|multi)[ .-]*$");
 
   private final EpisodeRegexFixtures episodeRegexFixtures;
 
@@ -114,7 +119,7 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
     var seasonNumber = getIntFromGroup(match, "seasonnumber");
     var endingEpisodeNumber = getAndValidateEndingEpisodeNumber(filename, episodeNumber, match);
     var seriesName = getSeriesName(match);
-    var lastNumber = endingEpisodeNumber.isPresent() ? "endingepnumber" : "epnumber";
+    var lastNumber = endingEpisodeNumber.isPresent() ? ENDING_EPISODE_NUMBER : "epnumber";
 
     return Optional.of(
         EpisodePathResult.builder()
@@ -148,15 +153,23 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
   }
 
   private static String episodeTitle(String filename, int start) {
-    var suffix = FilenameUtils.removeExtension(filename.substring(start));
+    var suffix = FilenameUtils.removeExtension(filename.substring(start)).replace('_', ' ');
+    suffix = EXTRA_EPISODE.matcher(suffix).replaceFirst("");
+    if (RELEASE_GROUP.matcher(suffix).matches()) {
+      return "";
+    }
+
     var tag = RELEASE_TAG.matcher(suffix);
-    var title = tag.find() ? suffix.substring(0, tag.start()) : suffix;
-    return StringUtils.strip(title.replace('.', ' ').replace('_', ' '), " -");
+    if (tag.find()) {
+      suffix = RELEASE_QUALIFIER.matcher(suffix.substring(0, tag.start())).replaceFirst("");
+    }
+
+    return StringUtils.normalizeSpace(StringUtils.strip(suffix.replace('.', ' '), " -"));
   }
 
   private OptionalInt getAndValidateEndingEpisodeNumber(
       String filename, OptionalInt episodeNumber, Matcher match) {
-    var endingEpisodeNumber = getIntFromGroup(match, "endingepnumber");
+    var endingEpisodeNumber = getIntFromGroup(match, ENDING_EPISODE_NUMBER);
 
     if (endingEpisodeNumber.isEmpty()) {
       return endingEpisodeNumber;
@@ -166,7 +179,7 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
       return OptionalInt.empty();
     }
 
-    var endingNumberGroupEndIndex = match.end("endingepnumber");
+    var endingNumberGroupEndIndex = match.end(ENDING_EPISODE_NUMBER);
 
     // An ending number followed by digits, 'p' or 'i' is a resolution, so "s09e14-1080p.mkv" is not
     // a multi-episode from E14 to E108.

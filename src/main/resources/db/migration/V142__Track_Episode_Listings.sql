@@ -1,3 +1,5 @@
 ALTER TYPE media_file_status ADD VALUE 'EPISODE_NOT_LISTED';
 
-ALTER TABLE episode ADD COLUMN listed_by_provider boolean;
+CREATE TYPE episode_listing AS ENUM ('UNCHECKED', 'LISTED', 'NOT_LISTED');
+
+ALTER TABLE episode ADD COLUMN listing episode_listing NOT NULL DEFAULT 'UNCHECKED';

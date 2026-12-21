@@ -7,6 +7,7 @@ package com.streamarr.server.jooq.generated.tables;
 import com.streamarr.server.jooq.generated.Indexes;
 import com.streamarr.server.jooq.generated.Keys;
 import com.streamarr.server.jooq.generated.Public;
+import com.streamarr.server.jooq.generated.enums.EpisodeListing;
 import com.streamarr.server.jooq.generated.tables.ArtworkRequest.ArtworkRequestPath;
 import com.streamarr.server.jooq.generated.tables.BaseCollectable.BaseCollectablePath;
 import com.streamarr.server.jooq.generated.tables.Image.ImagePath;
@@ -98,9 +99,9 @@ public class Episode extends TableImpl<EpisodeRecord> {
     public final TableField<EpisodeRecord, Integer> RUNTIME = createField(DSL.name("runtime"), SQLDataType.INTEGER, this, "");
 
     /**
-     * The column <code>public.episode.listed_by_provider</code>.
+     * The column <code>public.episode.listing</code>.
      */
-    public final TableField<EpisodeRecord, Boolean> LISTED_BY_PROVIDER = createField(DSL.name("listed_by_provider"), SQLDataType.BOOLEAN, this, "");
+    public final TableField<EpisodeRecord, EpisodeListing> LISTING = createField(DSL.name("listing"), SQLDataType.VARCHAR.nullable(false).defaultValue(DSL.field(DSL.raw("'UNCHECKED'::episode_listing"), SQLDataType.VARCHAR)).asEnumDataType(EpisodeListing.class), this, "");
 
     private Episode(Name alias, Table<EpisodeRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

@@ -103,7 +103,7 @@ public class LibraryFileWalk {
       var listings =
           library.getType() == MediaType.SERIES
               ? seriesFileProcessor.legacyListings(library)
-              : FileDiscovery.EpisodeListingCheck.NONE;
+              : discovery.listings();
       var failures =
           admission.forkAdmittedTasks(
               walk.untilReached(files),
@@ -239,7 +239,7 @@ public class LibraryFileWalk {
   // The task keeps its admission until the primary artwork it requested has recorded results, so
   // its latency includes that artwork.
   private AdmittedTaskReport processAdmittedFile(
-      FileDiscovery discovery, ListedFile listed, FileDiscovery.EpisodeListingCheck listings)
+      FileDiscovery discovery, ListedFile listed, SeasonListings listings)
       throws InterruptedException {
     var taskDiscovery =
         discovery.toBuilder()
@@ -297,7 +297,10 @@ public class LibraryFileWalk {
     }
 
     if (isAlreadyMatched(mediaFile)) {
-      discovery.checkEpisodeListing(mediaFile.getMediaId());
+      discovery
+          .listings()
+          .legacySeason(mediaFile.getMediaId())
+          .ifPresent(season -> seriesFileProcessor.checkLegacySeason(discovery, season));
       return new MatchingOutcome.SkippedAsMatched();
     }
 

@@ -25,6 +25,7 @@ import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fixtures.ArtworkFixture;
 import com.streamarr.server.fixtures.FileDiscoveryRunsFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.services.SeasonWithEpisodesRequest;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.events.library.CollectablesChangedEvent;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
@@ -32,6 +33,7 @@ import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.NotFound;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.TemporarilyUnavailable;
 import com.streamarr.server.services.metadata.RemoteSearchResult;
+import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProvider;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProviderResolver;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
@@ -421,6 +423,12 @@ class SeriesFileProcessorTest {
     stubSearchFound("Breaking Bad", "1396");
     when(seriesService.findInLibraryByTmdbId(library.getId(), "1396"))
         .thenReturn(Optional.of(series));
+    when(seriesMetadataProvider.getSeasonDetails(isNull(), eq("1396"), eq(1)))
+        .thenReturn(
+            new MetadataFetchOutcome.Found<>(
+                SeasonDetails.builder().seasonNumber(1).episodes(List.of()).build()));
+    when(seriesService.refreshSeasonWithEpisodes(any(SeasonWithEpisodesRequest.class)))
+        .thenReturn(season);
     var events = new ArrayList<Object>();
     var processor =
         new SeriesFileProcessor(

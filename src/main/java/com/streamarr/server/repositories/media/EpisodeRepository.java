@@ -1,6 +1,7 @@
 package com.streamarr.server.repositories.media;
 
 import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.EpisodeListing;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,9 +13,8 @@ import org.springframework.stereotype.Repository;
 public interface EpisodeRepository extends JpaRepository<Episode, UUID>, EpisodeRepositoryCustom {
 
   @EntityGraph("Episode.seriesExternalIds")
-  List<Episode>
-      findByLibrary_IdAndListedByProviderIsNullAndAirDateIsNullAndOverviewIsNullAndRuntimeIsNull(
-          UUID libraryId);
+  List<Episode> findByLibrary_IdAndListingAndAirDateIsNullAndOverviewIsNullAndRuntimeIsNull(
+      UUID libraryId, EpisodeListing listing);
 
   List<Episode> findBySeasonIdOrderByEpisodeNumber(UUID seasonId);
 

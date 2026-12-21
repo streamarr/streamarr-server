@@ -276,6 +276,7 @@ class LibraryAdministrationServiceTest {
   @Test
   @DisplayName("Should refuse unlisted episode files when library administration is denied")
   void shouldRefuseUnlistedEpisodeFilesWhenLibraryAdministrationIsDenied() {
+    var libraryId = UUID.randomUUID();
     var page =
         PageRequest.builder()
             .position(Optional.empty())
@@ -284,8 +285,8 @@ class LibraryAdministrationServiceTest {
             .build();
     authorizationService.denyAll();
 
-    assertThatThrownBy(() ->
-            libraryAdministrationService.unlistedEpisodeFiles(identity, UUID.randomUUID(), page))
+    assertThatThrownBy(
+            () -> libraryAdministrationService.unlistedEpisodeFiles(identity, libraryId, page))
         .isInstanceOf(AccessDeniedException.class);
   }
 

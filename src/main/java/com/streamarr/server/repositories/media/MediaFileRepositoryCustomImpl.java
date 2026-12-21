@@ -1,8 +1,11 @@
 package com.streamarr.server.repositories.media;
 
+import static com.streamarr.server.jooq.generated.tables.BaseCollectable.BASE_COLLECTABLE;
+import static com.streamarr.server.jooq.generated.tables.Episode.EPISODE;
 import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 
 import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.domain.media.MatchingFailure;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -12,7 +15,6 @@ import com.streamarr.server.jooq.generated.enums.ItemResultFailureReason;
 import com.streamarr.server.repositories.JooqQueryHelper;
 import com.streamarr.server.repositories.Keyset;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -123,10 +125,39 @@ public class MediaFileRepositoryCustomImpl implements MediaFileRepositoryCustom 
   @Transactional
   public MediaFileStatus attachToEpisode(MediaFile file, Episode episode, String filenameTitle) {
     var current =
-        entityManager.find(Episode.class, episode.getId(), LockModeType.PESSIMISTIC_WRITE);
-    var stored = entityManager.find(MediaFile.class, file.getId());
-    current.attachFile(stored, filenameTitle);
-    return stored.getStatus();
+        dsl.select(EPISODE.LISTING, BASE_COLLECTABLE.TITLE)
+            .from(BASE_COLLECTABLE)
+            .join(EPISODE)
+            .on(EPISODE.ID.eq(BASE_COLLECTABLE.ID))
+            .where(EPISODE.ID.eq(episode.getId()))
+            .forUpdate()
+            .fetchSingle();
+    var listing = EpisodeListing.valueOf(current.get(EPISODE.LISTING).name());
+    if (listing == EpisodeListing.NOT_LISTED) {
+      updateUnlistedTitle(episode, current.get(BASE_COLLECTABLE.TITLE), filenameTitle);
+    }
+
+    var status = listing.matchStatus();
+    dsl.update(MEDIA_FILE)
+        .set(MEDIA_FILE.MEDIA_ID, episode.getId())
+        .set(MEDIA_FILE.STATUS, toJooq(status))
+        .setNull(MEDIA_FILE.FAILURE_REASON)
+        .where(MEDIA_FILE.ID.eq(file.getId()))
+        .returningResult(MEDIA_FILE.ID)
+        .fetchSingle();
+    return status;
+  }
+
+  private void updateUnlistedTitle(Episode episode, String current, String filenameTitle) {
+    var title = episode.preferredTitle(current, filenameTitle);
+    if (title.equals(current)) {
+      return;
+    }
+
+    dsl.update(BASE_COLLECTABLE)
+        .set(BASE_COLLECTABLE.TITLE, title)
+        .where(BASE_COLLECTABLE.ID.eq(episode.getId()))
+        .execute();
   }
 
   @Override

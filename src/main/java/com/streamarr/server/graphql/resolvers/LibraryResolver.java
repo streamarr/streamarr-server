@@ -63,6 +63,7 @@ public class LibraryResolver {
   private static final int ITEMS_PAGE_SIZE = 100;
 
   private static final int SKIPPED_FILES_PAGE_SIZE = 100;
+  private static final int UNLISTED_EPISODE_FILES_PAGE_SIZE = 100;
 
   private final LibraryQueryService libraryQueries;
   private final AuthorizationService authorizationService;
@@ -251,7 +252,9 @@ public class LibraryResolver {
     var list = new ListIdentity("unlisted-episode-files", library.getId());
     var request =
         positionCursors.pageRequest(
-            list, ConnectionArguments.paginationOptions(paginationService, dfe, 100));
+            list,
+            ConnectionArguments.paginationOptions(
+                paginationService, dfe, UNLISTED_EPISODE_FILES_PAGE_SIZE));
     var page =
         libraryAdministrationService.unlistedEpisodeFiles(
             authorizationService.currentIdentity(), library.getId(), request);

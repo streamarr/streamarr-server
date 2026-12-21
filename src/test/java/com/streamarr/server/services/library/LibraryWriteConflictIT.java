@@ -285,8 +285,7 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
     var version = createFile("Breaking Bad/Season 01/breaking.bad.s01e99.1080p.mkv");
 
     try (var refresh =
-            openHeldTransaction(
-                "UPDATE episode SET listed_by_provider = true WHERE id = ?", episodeId);
+            openHeldTransaction("UPDATE episode SET listing = 'LISTED' WHERE id = ?", episodeId);
         var discovery = discover(library, version)) {
       refresh.commitOnceWaiting("%", 1);
       discovery.await(BOUND);
