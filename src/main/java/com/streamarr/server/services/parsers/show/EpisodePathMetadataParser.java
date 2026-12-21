@@ -28,7 +28,9 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
   public static final int EARLIEST_TV_BROADCAST_YEAR = 1928;
 
   private static final String ENDING_EPISODE_NUMBER = "endingepnumber";
-  private static final Pattern EXTRA_EPISODE = Pattern.compile("(?i)^-?e\\d+");
+  private static final Pattern EXTRA_EPISODE =
+      Pattern.compile("(?i)\\G(?:-?(?:s\\d+)?e\\d+|-\\d{1,3}(?:x\\d{1,3})?\\b|v\\d+\\b)");
+  private static final Pattern YEAR_ONLY = Pattern.compile("\\(\\d{4}\\)");
   private static final Pattern RELEASE_GROUP = Pattern.compile("^-[A-Z0-9]{2}[a-zA-Z0-9]*$");
   private static final List<Pattern> RELEASE_TAGS =
       List.of(
@@ -186,8 +188,12 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
   }
 
   private static String episodeTitle(String filename, int start) {
+    if (start <= FilenameUtils.indexOfLastSeparator(filename)) {
+      return "";
+    }
+
     var suffix = FilenameUtils.removeExtension(filename.substring(start)).replace('_', ' ');
-    suffix = EXTRA_EPISODE.matcher(suffix).replaceFirst("");
+    suffix = EXTRA_EPISODE.matcher(suffix).replaceAll("");
     if (RELEASE_GROUP.matcher(suffix).matches()) {
       return "";
     }
@@ -205,17 +211,28 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
       title = stripReleaseQualifiers(title);
     }
 
-    return StringUtils.normalizeSpace(StringUtils.strip(title.replace('.', ' '), " -"));
+    var cleaned = StringUtils.normalizeSpace(StringUtils.strip(title.replace('.', ' '), " -"));
+    if (YEAR_ONLY.matcher(cleaned).matches()
+        || cleaned.codePoints().noneMatch(Character::isLetterOrDigit)) {
+      return "";
+    }
+
+    return cleaned;
   }
 
   private static String stripReleaseQualifiers(String title) {
+    int opening = title.lastIndexOf('(');
+    if (opening > title.lastIndexOf(')')) {
+      title = title.substring(0, opening);
+    }
+
     var word = LAST_WORD.matcher(title.replace('.', ' '));
     while (word.find() && RELEASE_QUALIFIERS.contains(word.group(1).toLowerCase(Locale.ROOT))) {
       word.region(0, word.start());
     }
 
     var prefix = title.substring(0, word.regionEnd());
-    return prefix.isBlank() || prefix.endsWith(".") ? prefix : title;
+    return StringUtils.strip(prefix, " -").isEmpty() || prefix.endsWith(".") ? prefix : title;
   }
 
   private OptionalInt getAndValidateEndingEpisodeNumber(

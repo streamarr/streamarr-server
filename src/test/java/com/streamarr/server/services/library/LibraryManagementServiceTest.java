@@ -1254,6 +1254,7 @@ class LibraryManagementServiceTest {
   @ValueSource(
       strings = {
         "Harbor Relay - S01E10 - The Crossing [1080p].mkv",
+        "Harbor Relay - S01E10 - The Crossing (1080p BluRay x265 GRP).mkv",
         "Harbor.Relay.S01E10.The.Crossing.2160p.WEB-DL.mkv",
         "1x10 - The Crossing.mp4"
       })
