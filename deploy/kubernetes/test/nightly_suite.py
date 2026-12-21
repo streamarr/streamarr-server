@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 import select
 import socket
+import ssl
 import sys
 import time
 from urllib.parse import parse_qs, urljoin, urlsplit
@@ -32,6 +33,7 @@ CAPABILITIES = """{video: [{codecFamily: H264, codecProfiles: [{profile: H264_HI
     dolbyVisionProfiles: [], hdr10Plus: false, hls: true}],
     audio: [{codec: AAC, maxChannels: 2, hls: true}], selectsAudioTrackInDirectPlay: false}"""
 ALLOWED_FAILURES = {"connection error", "empty 503"}
+SIGNED_JWT = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]+")
 TOKEN_PARAMETER = re.compile(r"([?&]t=)[^&\s\"']+")
 
 
@@ -48,7 +50,8 @@ class Response:
 def request(method, url, body=None, headers=None, timeout=30):
     """Send one request. A connection error raises OSError or http.client.HTTPException."""
     parts = urlsplit(url)
-    connection = http.client.HTTPConnection(parts.hostname, parts.port, timeout=timeout)
+    transport = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+    connection = transport(parts.hostname, parts.port, timeout=timeout)
     try:
         target = parts.path + (f"?{parts.query}" if parts.query else "")
         connection.request(method, target, body=body, headers=headers or {})
@@ -356,6 +359,8 @@ class WebSocket:
         parts = urlsplit(url)
         self.buffer = bytearray()
         self.connection = socket.create_connection((parts.hostname, parts.port), timeout=timeout)
+        if parts.scheme == "https":
+            self.connection = ssl.create_default_context().wrap_socket(self.connection, server_hostname=parts.hostname)
         key = base64.b64encode(os.urandom(16)).decode()
         target = parts.path + (f"?{parts.query}" if parts.query else "")
         self.connection.sendall((f"GET {target} HTTP/1.1\r\nHost: {parts.netloc}\r\nUpgrade: websocket\r\n"
@@ -393,7 +398,8 @@ class WebSocket:
     def fill(self, deadline):
         """Add the bytes that arrive before the deadline to the buffer. Return False when none arrived."""
         remaining = deadline - time.monotonic()
-        if remaining <= 0 or not select.select([self.connection], [], [], remaining)[0]:
+        buffered = isinstance(self.connection, ssl.SSLSocket) and self.connection.pending()
+        if remaining <= 0 or (not buffered and not select.select([self.connection], [], [], remaining)[0]):
             return False
         received = self.connection.recv(65536)
         if not received:
@@ -473,8 +479,8 @@ def classify(response):
 
 
 def redact(text):
-    """Replace the playback token in every URL of the text, and keep the URL's other parts."""
-    return TOKEN_PARAMETER.sub(r"\1REDACTED", text)
+    """Keep ps and routing evidence without saving playback tokens or signed decisions."""
+    return SIGNED_JWT.sub("REDACTED", TOKEN_PARAMETER.sub(r"\1REDACTED", text))
 
 
 def unexpected_outcomes(lines):
@@ -801,4 +807,4 @@ if __name__ == "__main__":
     try:
         run(parse(sys.argv[1:]))
     except Failure as failure:
-        sys.exit(f"FAILED: {failure}")
+        sys.exit(redact(f"FAILED: {failure}"))

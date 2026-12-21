@@ -1,6 +1,6 @@
 apiVersion: v2
 name: streamarr
-description: Streamarr server instances, transcode workers, the library watcher and NATS behind the Istio ingress gateway
+description: Streamarr-web, server instances, transcode workers, the library watcher and NATS behind the Istio ingress gateway
 type: application
 version: 0.0.12-SNAPSHOT # x-release-please-version
 appVersion: 0.0.12-SNAPSHOT # x-release-please-version

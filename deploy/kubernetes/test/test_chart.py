@@ -18,13 +18,19 @@ SERVER = "streamarr-server"
 WORKER = "streamarr-transcode-worker"
 WATCHER = "streamarr-library-watcher"
 WORKER_SESSIONS = "streamarr-worker-sessions"
-CONTAINERS = {SERVER: "server", WORKER: "worker", WATCHER: "library-watcher"}
+WEB = "streamarr-web"
+WEB_IMAGE = "ghcr.io/streamarr/streamarr-web@sha256:" + "a" * 64
+WEB_REVISION = "b" * 40
+BROWSER = ("--set-string", "web.image=" + WEB_IMAGE, "--set-string", "web.revision=" + WEB_REVISION,
+           "--set-string", "publicUrl=https://streamarr.example.org",
+           "--set-string", "gateway.hosts={streamarr.example.org}", "--set-string", "gateway.credentialName=streamarr-tls")
+CONTAINERS = {WEB: "web", SERVER: "server", WORKER: "worker", WATCHER: "library-watcher"}
 # A name override changes the NATS pods' name label, so the policies must still select them.
 NATS_RENDERS = ((), ("--set", "nats.nameOverride=broker"))
 # PostgreSQL runs outside the chart, so every installation names it.
 POSTGRESQL = ("--set", "postgresql.url=jdbc:postgresql://postgresql:5432/streamarr")
 NIGHTLY = REPOSITORY / "deploy/kubernetes/test"
-# run-nightly-suite.sh passes the values file and the images under test, and nothing else.
+# The HTTP-only nightly passes the values file and the three images under test.
 NIGHTLY_INSTALL = ("--values", str(NIGHTLY / "nightly-values.yaml"),
                    "--set-string", "server.image=streamarr-server:nightly",
                    "--set-string", "worker.image=streamarr-transcode-worker:nightly",
@@ -42,14 +48,14 @@ def setUpModule():
         raise RuntimeError("helm dependency update failed: " + result.stderr)
 
 
-def template(*settings, namespace=NAMESPACE, postgresql=POSTGRESQL):
+def template(*settings, namespace=NAMESPACE, postgresql=POSTGRESQL, browser=BROWSER):
     return subprocess.run(["helm", "template", "streamarr", str(CHART), "--namespace", namespace, *postgresql,
-                           *settings],
+                           *browser, *settings],
                           capture_output=True, text=True, timeout=60, check=False)
 
 
-def render(*settings, namespace=NAMESPACE, postgresql=POSTGRESQL):
-    result = template(*settings, namespace=namespace, postgresql=postgresql)
+def render(*settings, namespace=NAMESPACE, postgresql=POSTGRESQL, browser=BROWSER):
+    result = template(*settings, namespace=namespace, postgresql=postgresql, browser=browser)
     if result.returncode != 0:
         raise AssertionError("helm template failed: " + result.stderr)
     return Resources([document for document in yaml.safe_load_all(result.stdout) if document])
@@ -180,6 +186,99 @@ def seconds(duration):
 
 
 class RoutingTests(unittest.TestCase):
+    def test_gateway_serves_the_static_web_release_by_default(self):
+        resources = render()
+        fallback = resources.get("VirtualService", SERVER)["spec"]["http"][-1]
+
+        self.assertEqual(fallback, {"route": [{"destination": {"host": WEB, "port": {"number": 8080}}}]})
+        service = resources.get("Service", WEB)["spec"]
+        self.assertTrue(selects(service["selector"], pod_labels(resources, WEB)))
+        self.assertFalse(selects(service["selector"], pod_labels(resources, SERVER)))
+        self.assertEqual(service["ports"], [{"name": "http", "port": 8080, "targetPort": "http"}])
+        web = resources.container(WEB)
+        self.assertEqual(web["image"], WEB_IMAGE)
+        self.assertEqual(resources.values(WEB), {"WEB_MODE": "static"})
+        self.assertIn({"name": "http", "containerPort": 8080}, web["ports"])
+        self.assertEqual(pod_labels(resources, WEB)["app.kubernetes.io/version"], WEB_REVISION)
+
+    def test_web_runs_restricted_without_server_credentials_or_media(self):
+        resources = render()
+        pod = resources.pod(WEB)
+        web = resources.container(WEB)
+
+        self.assertEqual(pod.get("nodeSelector"), {"kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"})
+        self.assertEqual(pod["serviceAccountName"], WEB)
+        self.assertEqual(resources.get("ServiceAccount", WEB)["metadata"]["namespace"], NAMESPACE)
+        self.assertFalse(pod.get("volumes"))
+        self.assertIs(pod.get("automountServiceAccountToken"), False)
+        self.assertEqual(web["securityContext"], {
+            "runAsNonRoot": True, "runAsUser": 1000, "runAsGroup": 1000, "readOnlyRootFilesystem": True,
+            "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]},
+            "seccompProfile": {"type": "RuntimeDefault"},
+        })
+        self.assertTrue({"cpu", "memory"} <= web["resources"]["requests"].keys())
+        self.assertEqual(web["readinessProbe"]["httpGet"], {"path": "/", "port": "http"})
+
+    def test_gateway_requires_a_single_https_origin_and_a_tls_secret(self):
+        for key, value in (
+            ("publicUrl", ""), ("publicUrl", "http://streamarr.example.org"),
+            ("publicUrl", "https://streamarr.example.org/path"), ("publicUrl", "https://streamarr.example.org/"),
+            ("publicUrl", "https://streamarr.example.org?query"), ("publicUrl", "https://user@streamarr.example.org"),
+            ("publicUrl", "https://streamarr.example.org:0"), ("publicUrl", "https://streamarr.example.org:65536"),
+            ("publicUrl", "https://streamarr.example.org:08443"),
+            ("gateway.hosts", "{elsewhere.example.org}"), ("gateway.hosts", "{*}"),
+            ("gateway.hosts", "{streamarr.example.org,*}"), ("gateway.hosts", "{}"),
+            ("gateway.credentialName", ""), ("gateway.credentialName", "a." * 128 + "a"),
+            ("gateway.credentialName", "bad name"),
+        ):
+            with self.subTest(key=key, value=value):
+                result = template("--set-string", f"{key}={value}")
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(key, result.stderr)
+
+    def test_gateway_rejects_an_invalid_hostname_even_when_both_values_match(self):
+        for host in ("*", "*.example.org", "localhost", "127.0.0.1", "-bad.example.org", "bad..org",
+                     "a" * 64 + ".org", ("a" * 63 + ".") * 4 + "org"):
+            with self.subTest(host=host):
+                result = template("--set-string", f"publicUrl=https://{host}",
+                                  "--set-string", f"gateway.hosts={{{host}}}")
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("publicUrl", result.stderr)
+
+    def test_every_server_instance_uses_the_public_origin_with_only_nonstandard_ports(self):
+        for port, expected in (("", ""), (":443", ""), (":8443", ":8443")):
+            with self.subTest(port=port):
+                resources = render("--set-string", "publicUrl=https://streamarr.example.org" + port)
+
+                self.assertEqual(resources.values(SERVER).get("STREAMARR_BASE_URL"),
+                                 "https://streamarr.example.org" + expected)
+
+    def test_web_requires_a_registry_digest_and_its_full_source_revision(self):
+        for key, value in (
+            ("web.image", ""), ("web.image", "ghcr.io/streamarr/streamarr-web:latest"),
+            ("web.image", WEB_IMAGE[:-1]), ("web.image", "sha256:" + "a" * 64),
+            ("web.image", WEB_IMAGE.replace("ghcr.io", "registry-example")),
+            ("web.image", WEB_IMAGE.replace("streamarr-web", "another")),
+            ("web.image", "https://" + WEB_IMAGE), ("web.image", WEB_IMAGE + "junk"),
+            ("web.revision", ""), ("web.revision", "main"), ("web.revision", "z" * 40),
+            ("web.revision", WEB_REVISION[:-1]), ("web.revision", WEB_REVISION + "a"),
+        ):
+            with self.subTest(key=key, value=value):
+                result = template("--set-string", f"{key}={value}")
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(key, result.stderr)
+
+    def test_chart_does_not_silently_disable_the_web_client(self):
+        for settings in ((), ("--set", "web.enabled=null"), ("--set", "web.enabled=0")):
+            with self.subTest(settings=settings):
+                result = template(*settings, browser=())
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("web.", result.stderr)
+
     def test_gateway_hashes_ps_to_send_one_playback_session_to_one_server_instance(self):
         resources = render()
 
@@ -191,16 +290,39 @@ class RoutingTests(unittest.TestCase):
         })
         self.assertEqual(len(resources.of_kind("DestinationRule")), 1)
 
+    def test_gateway_reserves_server_namespaces_before_the_web_fallback(self):
+        spec = render().get("VirtualService", SERVER)["spec"]
+        self.assertEqual(len(spec["http"]), 3, "Expected API, reserved namespaces and web fallback")
+        api, private, _ = spec["http"]
+
+        self.assertEqual(spec["gateways"], ["streamarr"])
+        self.assertEqual(api, {
+            "match": [{"uri": match} for match in (
+                {"exact": "/api"}, {"prefix": "/api/"}, {"exact": "/graphql"},
+                {"exact": "/.well-known/jwks.json"}, {"exact": "/actuator/health"}, {"prefix": "/actuator/health/"},
+            )],
+            "route": [{"destination": {"host": SERVER, "port": {"number": 8080}}}],
+        }, "Forward directly with Istio's default retries, no rewrite, redirect, timeout or CORS policy")
+        self.assertEqual(private, {
+            "match": [{"uri": match} for match in (
+                {"prefix": "/graphql/"}, {"exact": "/.well-known"}, {"prefix": "/.well-known/"},
+                {"exact": "/actuator"}, {"prefix": "/actuator/"},
+            )],
+            "directResponse": {"status": 404},
+        })
+
     def test_gateway_keeps_istio_default_retries_and_sets_no_response_timeout(self):
-        service = render().get("VirtualService", SERVER)
+        service = render(browser=("--set", "web.enabled=false")).get("VirtualService", SERVER)
 
         routes = service["spec"]["http"]
 
         self.assertEqual(service["spec"]["gateways"], ["streamarr"])
         self.assertEqual(routes, [{"route": [{"destination": {"host": SERVER, "port": {"number": 8080}}}]}])
 
-    def test_gateway_serves_http_for_any_host_when_no_credential_is_set(self):
-        resources = render()
+    def test_gateway_serves_http_without_web_for_the_non_browser_nightly_install(self):
+        resources = render(*NIGHTLY_INSTALL, browser=(), postgresql=())
+        self.assertNotIn("STREAMARR_BASE_URL", resources.values(SERVER))
+        self.assertFalse([r for r in resources.documents if r["metadata"]["name"] == WEB])
 
         gateway = resources.get("Gateway", "streamarr")
 
@@ -211,8 +333,7 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(resources.get("VirtualService", SERVER)["spec"]["hosts"], ["*"])
 
     def test_gateway_serves_https_with_the_credential_when_one_is_set(self):
-        resources = render("--set", "gateway.credentialName=streamarr-tls",
-                           "--set", "gateway.hosts={streamarr.example.org}")
+        resources = render()
 
         gateway = resources.get("Gateway", "streamarr")
 

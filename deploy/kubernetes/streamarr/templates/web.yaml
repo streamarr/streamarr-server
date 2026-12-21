@@ -1,0 +1,91 @@
+{{- if not (kindIs "bool" .Values.web.enabled) }}
+{{- fail "web.enabled must be true or false" }}
+{{- end }}
+{{- if .Values.web.enabled }}
+{{- $label := "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" }}
+{{- $dns := printf "(%s[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?" $label }}
+{{- $image := .Values.web.image | default "" }}
+{{- $reference := printf "^%s/streamarr/streamarr-web@sha256:[0-9a-f]{64}$" $dns }}
+{{- if not (regexMatch $reference $image) }}
+{{- fail "Set web.image to the registry reference pinned by webImage in images.json" }}
+{{- end }}
+{{- if not (regexMatch "^[0-9a-f]{40}$" (.Values.web.revision | default "")) }}
+{{- fail "Set web.revision to the matching webRevision from images.json" }}
+{{- end }}
+
+{{- $url := .Values.publicUrl | default "" }}
+{{- $origin := printf "^https://%s(:[1-9][0-9]{0,4})?$" $dns }}
+{{- if not (regexMatch $origin $url) }}
+{{- fail "Set publicUrl to an HTTPS origin with a lowercase DNS hostname and optional port, without a path or trailing slash" }}
+{{- end }}
+{{- $address := splitList ":" (trimPrefix "https://" $url) }}
+{{- $host := first $address }}
+{{- if or (gt (len $host) 253) (and (eq (len $address) 2) (gt (atoi (last $address)) 65535)) }}
+{{- fail "publicUrl must have a hostname of at most 253 characters and a port between 1 and 65535" }}
+{{- end }}
+{{- if not (deepEqual .Values.gateway.hosts (list $host)) }}
+{{- fail "Set gateway.hosts to the single hostname in publicUrl" }}
+{{- end }}
+{{- $secret := .Values.gateway.credentialName | default "" }}
+{{- if or (gt (len $secret) 253) (not (regexMatch (printf "^%s([.]%s)*$" $label $label) $secret)) }}
+{{- fail "Set gateway.credentialName to the name of the gateway TLS Secret" }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: streamarr-web
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: streamarr-web
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: streamarr-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: streamarr-web
+        app.kubernetes.io/version: {{ .Values.web.revision | quote }}
+    spec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        kubernetes.io/arch: amd64
+      serviceAccountName: streamarr-web
+      automountServiceAccountToken: false
+      containers:
+        - name: web
+          image: {{ .Values.web.image | quote }}
+          {{- include "streamarr.restrictedContainer" . | nindent 10 }}
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+          env:
+            - name: WEB_MODE
+              value: static
+          ports:
+            - name: http
+              containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: streamarr-web
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: streamarr-web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+{{- end }}

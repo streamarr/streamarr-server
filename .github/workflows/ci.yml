@@ -107,7 +107,7 @@ jobs:
       - name: Lint the Helm chart
         run: |
           helm dependency update deploy/kubernetes/streamarr
-          helm lint --strict deploy/kubernetes/streamarr --set postgresql.url=jdbc:postgresql://postgresql:5432/streamarr
+          helm lint --strict deploy/kubernetes/streamarr --set web.enabled=false --set postgresql.url=jdbc:postgresql://postgresql:5432/streamarr
 
       - name: Verify deployment image configuration
         run: python3 -m unittest discover -s deploy/kubernetes/test -p 'test_*.py'

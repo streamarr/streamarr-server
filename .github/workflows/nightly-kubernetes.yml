@@ -17,6 +17,9 @@ env:
   WORKER_IMAGE: streamarr/streamarr-transcode-worker:0.1.0@sha256:3e1db18cddbe69eb9e3b46d51d345bd602a8581023419f4703794f2bd541cb7c
   LIBRARY_WATCHER_IMAGE: streamarr/streamarr-library-watcher:0.1.0@sha256:0ae9b7c11fc0e9233cc61c198b21c56de78b4b62c443896248f71fccc4ec5e74
 
+  STREAMARR_WEB_IMAGE: ${{ vars.STREAMARR_WEB_IMAGE }}
+  STREAMARR_WEB_REVISION: ${{ vars.STREAMARR_WEB_REVISION }}
+
 jobs:
   suite:
     name: Run the nightly Kubernetes suite
@@ -54,6 +57,40 @@ jobs:
           docker tag "${WORKER_IMAGE}" streamarr-transcode-worker:nightly
           docker tag "${LIBRARY_WATCHER_IMAGE}" streamarr-library-watcher:nightly
 
+      - name: Select the release pair or the reviewed pre-release fixture
+        run: |
+          if [[ -z "$STREAMARR_WEB_IMAGE" && -z "$STREAMARR_WEB_REVISION" ]]; then
+            echo "STREAMARR_WEB_REVISION=7e80a2382d8a3b41e3fe5f346f056782deff75e2" >> "$GITHUB_ENV"
+            echo "STREAMARR_TEST_WEB_IMAGE=streamarr-web:nightly-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+          else
+            [[ "$STREAMARR_WEB_IMAGE" =~ ^ghcr\.io/streamarr/streamarr-web@sha256:[0-9a-f]{64}$ ]]
+            [[ "$STREAMARR_WEB_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: streamarr/streamarr-web
+          ref: ${{ env.STREAMARR_WEB_REVISION }}
+          path: web
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      - name: Build the matching policy and prepare Chromium
+        working-directory: web
+        run: |
+          test "$(git rev-parse HEAD)" = "$STREAMARR_WEB_REVISION"
+          npm ci --ignore-scripts
+          npm run build
+          node_modules/.bin/playwright install --with-deps chromium
+          sudo apt-get install --yes --no-install-recommends libnss3-tools
+          if [[ -n "${STREAMARR_TEST_WEB_IMAGE:-}" ]]; then
+            docker build --label "org.opencontainers.image.revision=$STREAMARR_WEB_REVISION" \
+              -t "$STREAMARR_TEST_WEB_IMAGE" .
+          fi
+
       - name: Install kind, istioctl and Helm
         run: |
           tools="${RUNNER_TEMP}/tools"
@@ -78,6 +115,7 @@ jobs:
 
       - name: Run the nightly Kubernetes suite
         env:
+          STREAMARR_WEB_DIR: ${{ github.workspace }}/web
           STREAMARR_SERVER_IMAGE: streamarr-server:nightly
           STREAMARR_WORKER_IMAGE: streamarr-transcode-worker:nightly
           STREAMARR_LIBRARY_WATCHER_IMAGE: streamarr-library-watcher:nightly

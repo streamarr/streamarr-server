@@ -16,7 +16,7 @@ spec:
         {{- toYaml .Values.gateway.hosts | nindent 8 }}
       tls:
         mode: SIMPLE
-        credentialName: {{ .Values.gateway.credentialName }}
+        credentialName: {{ .Values.gateway.credentialName | quote }}
     {{- else }}
     - port:
         number: 80
@@ -38,11 +38,50 @@ spec:
   gateways:
     - streamarr
   http:
+    {{- if .Values.web.enabled }}
+    - match:
+        - uri:
+            exact: /api
+        - uri:
+            prefix: /api/
+        - uri:
+            exact: /graphql
+        - uri:
+            exact: /.well-known/jwks.json
+        - uri:
+            exact: /actuator/health
+        - uri:
+            prefix: /actuator/health/
+      route:
+        - destination:
+            host: streamarr-server
+            port:
+              number: 8080
+    - match:
+        - uri:
+            prefix: /graphql/
+        - uri:
+            exact: /.well-known
+        - uri:
+            prefix: /.well-known/
+        - uri:
+            exact: /actuator
+        - uri:
+            prefix: /actuator/
+      directResponse:
+        status: 404
+    - route:
+        - destination:
+            host: streamarr-web
+            port:
+              number: 8080
+    {{- else }}
     - route:
         - destination:
             host: streamarr-server
             port:
               number: 8080
+    {{- end }}
 ---
 # Ring hash on ps sends every request of one playback session to one server instance.
 apiVersion: networking.istio.io/v1

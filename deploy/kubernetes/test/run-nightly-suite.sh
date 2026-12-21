@@ -13,12 +13,16 @@ gateway_port=${STREAMARR_GATEWAY_PORT:-18080}
 runtime=${STREAMARR_EVIDENCE_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/streamarr-nightly.XXXXXX")}
 # The client's tokens stay here, outside the evidence directory, and go with the cluster.
 client=$(mktemp -d "${TMPDIR:-/tmp}/streamarr-nightly-client.XXXXXX")
-cluster="streamarr-nightly-$$"
+cluster="streamarr-nightly-$(openssl rand -hex 6)"
 node="$cluster-control-plane"
 gateway="http://127.0.0.1:$gateway_port"
 python_image=python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
-export KUBECONFIG="$runtime/kubeconfig"
+export KUBECONFIG="$client/kubeconfig"
 mkdir -p "$runtime"
+gateway_service_port=80
+web_settings=()
+web_image=${STREAMARR_WEB_IMAGE:-}
+test_image=${STREAMARR_TEST_WEB_IMAGE:-}
 
 cleanup() {
   local result=$?
@@ -170,6 +174,59 @@ nats_client() {
     < deploy/kubernetes/test/nightly_suite.py
 }
 
+configure_web() {
+  : "${STREAMARR_WEB_DIR:?Set STREAMARR_WEB_DIR to the matching built web checkout}"
+  : "${STREAMARR_WEB_REVISION:?Set STREAMARR_WEB_REVISION from images.json}"
+  if [[ ! $STREAMARR_WEB_REVISION =~ ^[0-9a-f]{40}$ || ! -f $STREAMARR_WEB_DIR/dist/_headers ]]; then
+    echo "Build the exact webRevision before running the browser suite" >&2
+    return 1
+  fi
+  if [[ -n $web_image ]]; then
+    if [[ -n $test_image || ! $web_image =~ ^ghcr\.io/streamarr/streamarr-web@sha256:[0-9a-f]{64}$ ]]; then
+      echo "Set only STREAMARR_WEB_IMAGE from images.json or STREAMARR_TEST_WEB_IMAGE" >&2
+      return 1
+    fi
+    docker pull --quiet "$web_image"
+  else
+    : "${test_image:?Set STREAMARR_WEB_IMAGE or a local STREAMARR_TEST_WEB_IMAGE}"
+  fi
+  if [[ $(docker image inspect "${web_image:-$test_image}" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') != "$STREAMARR_WEB_REVISION" ]]; then
+    echo "Web image revision does not match STREAMARR_WEB_REVISION" >&2
+    return 1
+  fi
+  gateway_service_port=443
+  gateway="https://streamarr.localhost:$gateway_port"
+  export DEPLOYMENT_ORIGIN="$gateway"
+}
+
+install_web_credential() (
+  cd "$client"
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 1 -subj /CN=Streamarr-Test-CA \
+    -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
+    -addext subjectKeyIdentifier=hash 2>/dev/null
+  openssl req -newkey rsa:2048 -nodes -keyout tls.key -out tls.csr -subj /CN=streamarr.localhost 2>/dev/null
+  openssl x509 -req -in tls.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out tls.crt -days 1 \
+    -extfile <(printf '%s\n' subjectAltName=DNS:streamarr.localhost authorityKeyIdentifier=keyid \
+      basicConstraints=CA:FALSE extendedKeyUsage=serverAuth)
+  kubectl -n istio-system create secret tls streamarr-tls --key=tls.key --cert=tls.crt
+)
+
+prepare_web() {
+  install_web_credential
+  if [[ -n $test_image ]]; then
+    # Resolve the imported manifest inside this node. This digest name exists only in the test cluster.
+    local ref digest
+    "$kind_bin" load docker-image "$test_image" --name "$cluster" >> "$runtime/images.log" 2>&1
+    ref=$(docker exec "$node" crictl inspecti "$test_image" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"]["repoTags"][0])')
+    digest=$(docker exec "$node" ctr -n k8s.io images ls | awk -v ref="$ref" '$1 == ref {print $3}')
+    web_image="registry.test/streamarr/streamarr-web@$digest"
+    docker exec "$node" ctr -n k8s.io images tag "$ref" "$web_image" >> "$runtime/images.log"
+  fi
+  web_settings=(--set web.enabled=true --set-string web.image="$web_image"
+    --set-string web.revision="$STREAMARR_WEB_REVISION" --set-string publicUrl="$gateway"
+    --set-string 'gateway.hosts={streamarr.localhost}' --set-string gateway.credentialName=streamarr-tls)
+}
+
 create_cluster() {
   step "Creating the kind cluster with Istio's ingress gateway on $gateway"
   cat > "$runtime/kind.yaml" <<EOF
@@ -195,9 +252,12 @@ EOF
     --set components.ingressGateways[0].k8s.service.type=NodePort \
     --skip-confirmation > "$runtime/istio-install.log" 2>&1
   kubectl -n istio-system patch service istio-ingressgateway \
-    -p '{"spec":{"ports":[{"name":"http2","port":80,"nodePort":30080}]}}' > /dev/null
+    -p "{\"spec\":{\"ports\":[{\"port\":$gateway_service_port,\"nodePort\":30080}]}}" > /dev/null
   docker exec "$node" sh -c \
     'mkdir -p /var/local/streamarr/media /var/local/streamarr/data && chown 1000:1000 /var/local/streamarr/*'
+  if [[ $gateway_service_port == 443 ]]; then
+    prepare_web
+  fi
   for image in "$server_image" "$worker_image" "$watcher_image"; do
     "$kind_bin" load docker-image "$image" --name "$cluster" >> "$runtime/images.log" 2>&1
   done
@@ -225,11 +285,10 @@ install_fixtures() {
 
 install_chart() {
   step "Installing the chart with three server instances, two workers, the library watcher and NATS"
-  "$helm_bin" dependency update deploy/kubernetes/streamarr > "$runtime/helm.log" 2>&1
   "$helm_bin" template streamarr deploy/kubernetes/streamarr --namespace streamarr \
     --values deploy/kubernetes/test/nightly-values.yaml \
     --set-string server.image="$server_image" --set-string worker.image="$worker_image" \
-    --set-string libraryWatcher.image="$watcher_image" > "$runtime/chart.yaml"
+    --set-string libraryWatcher.image="$watcher_image" "${web_settings[@]}" > "$runtime/chart.yaml"
   # The NATS chart's resources name no namespace.
   kubectl create --dry-run=client -n streamarr -f "$runtime/chart.yaml" -o json > "$runtime/chart-rendered.json"
   python3 deploy/kubernetes/test/prepare-nightly.py chart "$runtime"
@@ -240,9 +299,38 @@ install_chart() {
   kubectl -n streamarr rollout status deployment/streamarr-library-watcher --timeout=300s
 }
 
+scenario_web() {
+  step "Serving first-run setup, pairing and subscriptions through the HTTPS gateway"
+  docker exec "$node" mkdir -p /var/local/streamarr/media/test
+  kubectl -n streamarr scale deployment/streamarr-transcode-worker --replicas=0
+  kubectl -n streamarr wait --for=delete pods -l app.kubernetes.io/name=streamarr-transcode-worker --timeout=180s
+  # The playback suite already created its ServerAdmin. Start the browser on a fresh database.
+  kubectl -n streamarr exec deployment/postgresql -- createdb -U streamarr browser
+  kubectl -n streamarr set env deployment/streamarr-server AUTH_ACCESS_TOKEN_TTL=45s \
+    SPRING_DATASOURCE_URL=jdbc:postgresql://postgresql:5432/browser
+  kubectl -n streamarr rollout status deployment/streamarr-server --timeout=600s
+  kubectl -n streamarr rollout status deployment/streamarr-web --timeout=180s
+  python3 deploy/kubernetes/test/gateway_suite.py -v WebTests ApiTests
+  (
+    cd "$STREAMARR_WEB_DIR"
+    NODE_EXTRA_CA_CERTS="$client/ca.pem" DEPLOYMENT_LIBRARY=/media/test bash e2e/image/deployment.sh
+  )
+  passed "browser setup, security, subscriptions and device pairing"
+
+  step "Checking the API while the web container is unavailable"
+  kubectl -n streamarr scale deployment/streamarr-web --replicas=0
+  kubectl -n streamarr wait --for=delete pods -l app.kubernetes.io/name=streamarr-web --timeout=120s
+  python3 deploy/kubernetes/test/gateway_suite.py -v OutageTests
+  kubectl -n streamarr scale deployment/streamarr-web --replicas=1
+  kubectl -n streamarr rollout status deployment/streamarr-web --timeout=180s
+  python3 deploy/kubernetes/test/gateway_suite.py -v WebTests
+  passed "independent API routing and web recovery"
+}
+
 scenario_one_instance_per_playback_session() {
   step "Scenario 1: a playback session's GraphQL and stream requests reach one server instance"
   start_viewer one-instance
+  STREAMARR_VIEWER_DIR="$client/viewers/one-instance" python3 deploy/kubernetes/test/gateway_suite.py -v StreamTests
   stop_viewer one-instance
   gateway_log > "$client/gateway.log"
   local upstream
@@ -381,9 +469,16 @@ scenario_file_changes() {
 
 cd "$repository"
 started=$SECONDS
+if [[ -n $web_image$test_image${STREAMARR_WEB_REVISION:-}${STREAMARR_WEB_DIR:-} ]]; then
+  configure_web
+fi
+"$helm_bin" dependency update deploy/kubernetes/streamarr > "$runtime/helm.log" 2>&1
 create_cluster
 install_fixtures
 install_chart
+if [[ $gateway_service_port == 443 ]]; then
+  export SSL_CERT_FILE="$client/ca.pem"
+fi
 nightly bootstrap --gateway "$gateway" --state "$client/state.json"
 passed "setup: the cluster, the chart and the library are ready"
 scenario_one_instance_per_playback_session
@@ -392,4 +487,7 @@ scenario_rolling_update
 scenario_server_instance_fails
 scenario_controls_after_move
 scenario_file_changes
+if [[ $gateway_service_port == 443 ]]; then
+  scenario_web
+fi
 echo "GREEN: the nightly Kubernetes suite passed in $SECONDS s"

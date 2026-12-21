@@ -77,6 +77,38 @@ Other ports inherit their existing authentication and authorization policies.
 
 # Nightly Kubernetes suite
 
+The workflow tests a TLS browser deployment by default. The repository variables
+`STREAMARR_WEB_IMAGE` and `STREAMARR_WEB_REVISION` select `webImage` and `webRevision` from
+one published Streamarr-web `images.json`. Set both together. Until publication, leaving both
+unset builds the reviewed commit pinned in the workflow for this test only. A partial pair fails.
+The script checks the image revision label. A local image is imported into the temporary kind
+node under its own content digest. Nothing is pushed.
+
+Use a clean checkout at that exact revision, Node 24, OpenSSL, Chromium and NSS tools.
+In the web checkout run `npm ci --ignore-scripts`, `npm run build` and
+`node_modules/.bin/playwright install --with-deps chromium`.
+In the server checkout export the three variables below before running the suite.
+For a local test use `STREAMARR_TEST_WEB_IMAGE` with the preloaded, revision-labelled tag
+in place of `STREAMARR_WEB_IMAGE`.
+
+```sh
+export STREAMARR_WEB_DIR=/absolute/path/to/streamarr-web
+export STREAMARR_WEB_REVISION="$(jq -er .webRevision images.json)"
+export STREAMARR_WEB_IMAGE="$(jq -er .webImage images.json)"
+```
+
+The host must resolve `streamarr.localhost` to loopback. Choose an unused
+`STREAMARR_GATEWAY_PORT` (default 18080). The suite generates a private test CA and an Istio
+gateway TLS Secret. It exercises playback over HTTPS and WSS. After playback it stops all workers,
+points every server instance at a fresh database and runs the matching web deployment suite
+against the same origin. It checks health and discovery, API errors, reserved paths, CSP, setup,
+renewal, subscription delivery, Origin and CSRF rejection and device pairing. While the web service
+is scaled to zero it checks that only the web app is unavailable. After recovery it checks the policy
+against the release build. The private client directory holds the CA key, kubeconfig and client state
+and is deleted on exit.
+
+For the non-browser HTTP run leave all web variables unset.
+
 `run-nightly-suite.sh` installs the chart on a disposable kind cluster with three server instances,
 two standalone workers, the library watcher and the NATS subchart. The harness runs one PostgreSQL Pod
 and a TMDB stub as fixtures. `nightly-values.yaml` holds the chart values, and the script adds the images.
@@ -84,7 +116,7 @@ The PostgreSQL Pod allows 160 connections, and the values pass the same limit to
 needs 128 for three server pods and the rolling update's new pod, and the rest covers a replaced pod
 that still holds its pool. `test_chart.py` keeps the two limits equal. A Job writes the library with the worker image's FFmpeg: a ten-minute film
 with two audio tracks and a text subtitle track. Every GraphQL and HLS request goes through the Istio
-ingress gateway, which kind maps to `127.0.0.1:18080`.
+ingress gateway, which kind maps to a loopback port.
 
 The `Nightly Kubernetes` workflow runs the suite every night and on demand. To run it locally, pass the
 three images by local tags and the same tool binaries as the mesh validation:
@@ -99,7 +131,7 @@ STREAMARR_SERVER_IMAGE=streamarr-server:nightly \
   bash deploy/kubernetes/test/run-nightly-suite.sh
 ```
 
-The suite checks these scenarios one after another on one cluster:
+Both modes check these playback and mesh scenarios on one cluster:
 
 1. A viewer plays. Its playback GraphQL requests and its stream requests carry one `ps`, and the gateway
    access log shows one upstream host for all of them.
@@ -126,5 +158,4 @@ failure fails the suite. Each wait has a bound, and the suite repeats no scenari
 
 The script prints the evidence directory. It holds `results.txt` with each scenario's result and run
 time, each viewer's requests, the gateway access log, the job attempts and every Pod's logs. The client's
-tokens stay in a separate directory that the script deletes, and the saved logs show each URL without its
-playback token.
+tokens stay in a separate directory that the script deletes, and the saved logs omit playback tokens and signed decisions.

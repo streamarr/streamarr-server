@@ -36,6 +36,14 @@ postgresql:
   # Pods still shutting down in a rolling update are not counted and keep their connections until exit.
   maxConnections: 100
 
+# One HTTPS origin, including any nonstandard public port. Required when serving Streamarr-web.
+publicUrl: ""
+web:
+  enabled: true
+  # Use webImage and webRevision from the same Streamarr-web release record (images.json).
+  image: ""
+  revision: ""
+
 gateway:
   hosts:
     - "*"

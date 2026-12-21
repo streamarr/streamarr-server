@@ -1,4 +1,8 @@
 # The nightly suite's chart values. run-nightly-suite.sh adds the images under test.
+# The non-browser suite uses HTTP. The TLS suite supplies the release and public origin explicitly.
+web:
+  enabled: false
+
 postgresql:
   url: jdbc:postgresql://postgresql:5432/streamarr
   # The fixture's max_connections. The chart needs 128, and the rest covers a replaced pod that
