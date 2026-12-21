@@ -41,6 +41,7 @@ public class AddedTimes {
     var discovered = Optional.ofNullable(file.getDiscoveredAt()).orElseGet(clock::instant);
     if (item.getLeftAt() != null) {
       item.setAddedAt(restored(item.getLeftAt(), item.getAddedAt(), discovered));
+      item.setReturned(true);
       item.setLeftAt(null);
       return;
     }
@@ -50,10 +51,11 @@ public class AddedTimes {
       return;
     }
 
+    var departure = key(item).flatMap(departures::take);
+    item.setReturned(departure.isPresent());
     item.setAddedAt(
-        key(item)
-            .flatMap(departures::take)
-            .map(departure -> restored(departure.leftAt(), departure.addedAt(), discovered))
+        departure
+            .map(previous -> restored(previous.leftAt(), previous.addedAt(), discovered))
             .orElse(file.getModifiedAt() == null ? discovered : file.getModifiedAt()));
   }
 
@@ -89,6 +91,7 @@ public class AddedTimes {
 
   private static void includeVersion(BaseCollectable<?> item, Instant modified) {
     if (modified != null
+        && !item.isReturned()
         && !item.getLibrary().isFirstScanComplete()
         && modified.isBefore(item.getAddedAt())) {
       item.setAddedAt(modified);

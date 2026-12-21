@@ -5,7 +5,10 @@ ALTER TABLE library ALTER COLUMN first_scan_complete SET DEFAULT FALSE;
 
 DROP INDEX idx_base_collectable_library_created_id;
 
-ALTER TABLE base_collectable ADD COLUMN added_at TIMESTAMPTZ, ADD COLUMN left_at TIMESTAMPTZ;
+ALTER TABLE base_collectable
+    ADD COLUMN added_at TIMESTAMPTZ,
+    ADD COLUMN left_at TIMESTAMPTZ,
+    ADD COLUMN returned BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- Unknown departures predate the grace window. Use a finite timestamp that Hibernate can bind on refresh.
 UPDATE base_collectable item

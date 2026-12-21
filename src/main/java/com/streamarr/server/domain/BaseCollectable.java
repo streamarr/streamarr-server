@@ -34,6 +34,8 @@ public abstract class BaseCollectable<T extends BaseCollectable<T>> extends Base
 
   private Instant leftAt;
 
+  private boolean returned;
+
   private String title;
 
   private String originalTitle;

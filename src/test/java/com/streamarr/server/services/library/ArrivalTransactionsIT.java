@@ -45,6 +45,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -668,5 +670,59 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     assertThat(files.findById(missing.getId())).isPresent();
     assertThat(series.findById(episode.getSeason().getSeries().getId()).orElseThrow().getAddedAt())
         .isEqualTo(added);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "PT24H, 2015-01-01T00:00:00Z, 2020-01-01T00:00:00Z, 2021-02-01T00:00:00Z",
+    "PT24H, 2020-01-01T00:00:00Z, 2015-01-01T00:00:00Z, 2021-02-01T00:00:00Z",
+    "PT24H0.000001S, 2015-01-01T00:00:00Z, 2020-01-01T00:00:00Z, 2026-01-02T00:00:00.000001Z",
+    "PT24H0.000001S, 2020-01-01T00:00:00Z, 2015-01-01T00:00:00Z, 2026-01-02T00:00:00.000001Z"
+  })
+  @DisplayName(
+      "Should preserve the return date when movie versions arrive in separate transactions")
+  void shouldPreserveTheReturnDateWhenMovieVersionsArriveInSeparateTransactions(
+      Duration absence, Instant first, Instant second, Instant expected) {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var left = Instant.parse("2026-01-01T00:00:00Z");
+    var deleted =
+        new Departure(
+            new Departure.Key(library.getId(), "914"), Instant.parse("2021-02-01T00:00:00Z"), left);
+    transactions.executeWithoutResult(_ -> departures.remember(deleted));
+    var replacement = file(library, first);
+    replacement.setDiscoveredAt(left.plus(absence));
+    var returned = movieService.saveMovieWithMediaFile(matchedMovie(library), replacement);
+
+    movieService.addMediaFileToMovieByTmdbId("914", file(library, second)).orElseThrow();
+
+    assertThat(movieService.findById(returned.getId()).orElseThrow().getAddedAt())
+        .isEqualTo(expected);
+  }
+
+  @Test
+  @DisplayName(
+      "Should preserve the restored parent dates when another transaction adds an episode version")
+  void shouldPreserveTheRestoredParentDatesWhenAnotherTransactionAddsAnEpisodeVersion() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var episode = matchedEpisode(library);
+    var season = episode.getSeason();
+    var original = Instant.parse("2016-02-01T00:00:00Z");
+    var first = file(library, original);
+    arrivals.attach(episode.getId(), first);
+    transactions.executeWithoutResult(
+        _ -> cleanup.removeMissingMediaFiles(library, List.of(first.getId())));
+    assertThat(series.findById(season.getSeries().getId()).orElseThrow().getAddedAt()).isNull();
+
+    var departed = episodes.findById(episode.getId()).orElseThrow();
+    assertThat(departed.getLeftAt()).isNotNull();
+    var returned = file(library, original.minusSeconds(10));
+    returned.setDiscoveredAt(departed.getLeftAt().plus(Duration.ofDays(1)));
+    arrivals.attach(episode.getId(), returned);
+    arrivals.attach(episode.getId(), file(library, original.minusSeconds(20)));
+
+    assertThat(episodes.findById(episode.getId()).orElseThrow().getAddedAt()).isEqualTo(original);
+    assertThat(seasons.findById(season.getId()).orElseThrow().getAddedAt()).isEqualTo(original);
+    assertThat(series.findById(season.getSeries().getId()).orElseThrow().getAddedAt())
+        .isEqualTo(original);
   }
 }

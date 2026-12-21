@@ -175,6 +175,20 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
         return (OffsetDateTime) get(10);
     }
 
+    /**
+     * Setter for <code>public.base_collectable.returned</code>.
+     */
+    public void setReturned(Boolean value) {
+        set(11, value);
+    }
+
+    /**
+     * Getter for <code>public.base_collectable.returned</code>.
+     */
+    public Boolean getReturned() {
+        return (Boolean) get(11);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -198,7 +212,7 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
     /**
      * Create a detached, initialised BaseCollectableRecord
      */
-    public BaseCollectableRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String title, UUID libraryId, String originalTitle, String titleSort, OffsetDateTime addedAt, OffsetDateTime leftAt) {
+    public BaseCollectableRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String title, UUID libraryId, String originalTitle, String titleSort, OffsetDateTime addedAt, OffsetDateTime leftAt, Boolean returned) {
         super(BaseCollectable.BASE_COLLECTABLE);
 
         setId(id);
@@ -212,6 +226,7 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
         setTitleSort(titleSort);
         setAddedAt(addedAt);
         setLeftAt(leftAt);
+        setReturned(returned);
         resetTouchedOnNotNull();
     }
 }

@@ -153,8 +153,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -2211,15 +2213,19 @@ class LibraryManagementServiceTest {
         .containsExactly(probeClock.instant());
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
   @DisplayName("Should keep the earliest version when files arrive across the first scan")
-  void shouldKeepTheEarliestVersionWhenFilesArriveAcrossTheFirstScan() throws IOException {
+  void shouldKeepTheEarliestVersionWhenFilesArriveAcrossTheFirstScan(boolean earliestFirst)
+      throws IOException {
     var service = amberHarborService();
     var root = createRootLibraryDirectory();
     var earliest = Instant.parse("2015-01-01T00:00:00Z");
-    var first = harborVersion(root, "1080p", earliest.plusSeconds(60));
+    var later = earliest.plusSeconds(60);
+    var first = harborVersion(root, "1080p", earliestFirst ? earliest : later);
     service.processDiscoveredFile(savedLibraryId, first);
-    service.processDiscoveredFile(savedLibraryId, harborVersion(root, "2160p", earliest));
+    service.processDiscoveredFile(
+        savedLibraryId, harborVersion(root, "2160p", earliestFirst ? later : earliest));
     assertThat(fakeMovieRepository.findAll())
         .extracting(Movie::getAddedAt)
         .containsExactly(earliest);
@@ -2567,9 +2573,10 @@ class LibraryManagementServiceTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
   @DisplayName("Should date unmatched movies afresh when a title returns after deletion")
-  void shouldDateUnmatchedMoviesAfreshWhenATitleReturnsAfterDeletion() {
+  void shouldDateUnmatchedMoviesAfreshWhenATitleReturnsAfterDeletion(boolean completed) {
     var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
     var original = Instant.parse("2015-01-01T00:00:00Z");
     var first =
@@ -2581,7 +2588,8 @@ class LibraryManagementServiceTest {
                 .modifiedAt(original)
                 .build());
     assertThat(movieService.tryDeleteMovieById(first.getId())).isTrue();
-    library.setFirstScanComplete(true);
+    library.setFirstScanComplete(completed);
+    var discovered = original.plusSeconds(60);
 
     var returned =
         movieService.saveMovieWithMediaFile(
@@ -2589,9 +2597,10 @@ class LibraryManagementServiceTest {
             MediaFile.builder()
                 .libraryId(savedLibraryId)
                 .filepathUri("file:///library/unknown.mkv")
+                .modifiedAt(completed ? null : discovered)
                 .build());
 
-    assertThat(returned.getAddedAt()).isEqualTo(probeClock.instant());
+    assertThat(returned.getAddedAt()).isEqualTo(completed ? probeClock.instant() : discovered);
     assertThat(returned.getId()).isNotEqualTo(first.getId());
   }
 
@@ -2697,5 +2706,112 @@ class LibraryManagementServiceTest {
     assertThat(fakeMovieRepository.findAll())
         .extracting(Movie::getAddedAt)
         .containsExactly(probeClock.instant());
+  }
+
+  @Test
+  @DisplayName("Should keep the restored date when a deleted movie returns with two older versions")
+  void shouldKeepTheRestoredDateWhenADeletedMovieReturnsWithTwoOlderVersions() throws IOException {
+    var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
+    var root = createRootLibraryDirectory();
+    var service = amberHarborService();
+    var original = Instant.parse("2021-02-01T00:00:00Z");
+    var first = harborVersion(root, "1080p", original);
+    service.processDiscoveredFile(savedLibraryId, first);
+    removeFile(library, first);
+    probeClock.advance(Duration.ofDays(1));
+
+    service.processDiscoveredFile(
+        savedLibraryId, harborVersion(root, "2160p", original.minusSeconds(10)));
+    service.processDiscoveredFile(
+        savedLibraryId, harborVersion(root, "720p", original.minusSeconds(20)));
+
+    assertThat(fakeMovieRepository.findAll())
+        .extracting(Movie::getAddedAt)
+        .containsExactly(original);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"PT24H,true", "PT24H,false", "PT24H0.000001S,true", "PT24H0.000001S,false"})
+  @DisplayName("Should keep the return date when a retained episode gets another version")
+  void shouldKeepTheReturnDateWhenARetainedEpisodeGetsAnotherVersion(
+      Duration absence, boolean oldestFirst) throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var service = relayService();
+    var old = Instant.parse("2017-01-01T00:00:00Z");
+    var first = relayFile(library, "S01E01", old);
+    service.processDiscoveredFile(library.getId(), first);
+    removeFile(library, first);
+    probeClock.advance(absence);
+    var expected = absence.equals(Duration.ofDays(1)) ? old : probeClock.instant();
+    var earlier = old.minusSeconds(60);
+    var later = old.minusSeconds(30);
+    service.processDiscoveredFile(
+        library.getId(), relayFile(library, "S01E01.2160p", oldestFirst ? earlier : later));
+    probeClock.advance(Duration.ofMinutes(2));
+    capturingEventPublisher.clear();
+
+    service.processDiscoveredFile(
+        library.getId(), relayFile(library, "S01E01.720p", oldestFirst ? later : earlier));
+
+    assertThat(matchedEpisodes.findAll()).extracting(Episode::getAddedAt).containsExactly(expected);
+    assertThat(matchedSeasons.findAll()).extracting(Season::getAddedAt).containsExactly(expected);
+    assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(expected);
+    assertThat(cardChanges()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should leave episodes without files undated when cataloguing a season")
+  void shouldLeaveEpisodesWithoutFilesUndatedWhenCataloguingASeason() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var search =
+        RemoteSearchResult.builder()
+            .title("Harbor Relay")
+            .externalId("2001")
+            .externalSourceType(ExternalSourceType.TMDB)
+            .build();
+    var details =
+        seasonDetailsBuilder()
+            .seasonNumber(1)
+            .episodes(
+                List.of(
+                    episodeDetailsBuilder().episodeNumber(1).build(),
+                    episodeDetailsBuilder().episodeNumber(2).build()))
+            .build();
+    var provider = seriesMetadataProvider(library, search, details);
+    var service =
+        libraryManagementServiceWith(movieFileProcessor, seriesFileProcessorWith(provider));
+    var first = Instant.parse("2017-01-01T00:00:00Z");
+
+    service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01", first));
+
+    assertThat(matchedEpisodes.findAll())
+        .extracting(Episode::getEpisodeNumber, Episode::getAddedAt)
+        .containsExactlyInAnyOrder(tuple(1, first), tuple(2, null));
+  }
+
+  @Test
+  @DisplayName("Should keep an episode in its first scan when one version remains playable")
+  void shouldKeepAnEpisodeInItsFirstScanWhenOneVersionRemainsPlayable() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var service = relayService();
+    var first = Instant.parse("2017-01-01T00:00:00Z");
+    var removed = relayFile(library, "S01E01", first);
+    service.processDiscoveredFile(library.getId(), removed);
+    service.processDiscoveredFile(
+        library.getId(), relayFile(library, "S01E01.2160p", first.plusSeconds(60)));
+    capturingEventPublisher.clear();
+
+    removeFile(library, removed);
+
+    assertThat(cardChanges()).isEmpty();
+    assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(first);
+
+    probeClock.advance(Duration.ofDays(2));
+    var older = first.minusSeconds(60);
+    service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01.720p", older));
+
+    assertThat(matchedEpisodes.findAll()).extracting(Episode::getAddedAt).containsExactly(older);
+    assertThat(matchedSeasons.findAll()).extracting(Season::getAddedAt).containsExactly(older);
+    assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(older);
   }
 }

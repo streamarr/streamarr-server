@@ -123,6 +123,11 @@ public class BaseCollectable extends TableImpl<BaseCollectableRecord> {
      */
     public final TableField<BaseCollectableRecord, OffsetDateTime> LEFT_AT = createField(DSL.name("left_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
 
+    /**
+     * The column <code>public.base_collectable.returned</code>.
+     */
+    public final TableField<BaseCollectableRecord, Boolean> RETURNED = createField(DSL.name("returned"), SQLDataType.BOOLEAN.nullable(false).defaultValue(DSL.field(DSL.raw("false"), SQLDataType.BOOLEAN)), this, "");
+
     private BaseCollectable(Name alias, Table<BaseCollectableRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
