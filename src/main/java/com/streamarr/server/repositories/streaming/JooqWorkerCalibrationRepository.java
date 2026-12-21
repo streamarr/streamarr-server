@@ -67,9 +67,8 @@ public class JooqWorkerCalibrationRepository implements WorkerCalibrationReposit
     return dsl.select(WORKER_CALIBRATION.CALIBRATION, WORKER_CALIBRATION.KEPT_AT_EPOCH_NANOS)
         .from(WORKER_CALIBRATION)
         .where(matches(key))
-        .fetchOptional(
-            row ->
-                codec.decode(row.value1().data()).key(key).keptAt(instantOf(row.value2())).build());
+        .fetchOptional(row ->
+            codec.decode(row.value1().data()).key(key).keptAt(instantOf(row.value2())).build());
   }
 
   private static Condition matches(CalibrationKey key) {

@@ -44,13 +44,12 @@ final class CalibrationDocumentCodec {
                 .map(CalibrationDocumentCodec::constantJson)
                 .toList(),
             calibration.latestPredictions().entrySet().stream()
-                .map(
-                    entry ->
-                        new ConfigurationPredictions(
-                            constantJson(entry.getKey().encoderAndPreset()),
-                            constantJson(entry.getKey().sourceDecoder()),
-                            entry.getKey().toneMapping().name(),
-                            entry.getValue().stream().map(Check::of).toList()))
+                .map(entry ->
+                    new ConfigurationPredictions(
+                        constantJson(entry.getKey().encoderAndPreset()),
+                        constantJson(entry.getKey().sourceDecoder()),
+                        entry.getKey().toneMapping().name(),
+                        entry.getValue().stream().map(Check::of).toList()))
                 .toList());
     return mapper.writeValueAsString(document);
   }
@@ -62,10 +61,9 @@ final class CalibrationDocumentCodec {
       var cpuSecondsPerMegapixel = new HashMap<CostConstant, Double>();
       document
           .constants()
-          .forEach(
-              value ->
-                  cpuSecondsPerMegapixel.put(
-                      constant(value.constant()), value.cpuSecondsPerMegapixel()));
+          .forEach(value ->
+              cpuSecondsPerMegapixel.put(
+                  constant(value.constant()), value.cpuSecondsPerMegapixel()));
       var coresAlone = new HashMap<EncoderAndPreset, Double>();
       document
           .coresAlone()

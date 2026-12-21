@@ -142,10 +142,9 @@ class WorkerCalibrationRepositoryIT extends AbstractIntegrationTest {
     repository.keep(fasterAt(0.04).keptAt(KEPT_AT.plusNanos(100)).build());
 
     assertThat(repository.findByKey(tenCoreWorker().build()))
-        .hasValueSatisfying(
-            kept ->
-                assertThat(kept.constants().cpuSecondsPerMegapixel())
-                    .containsEntry(LIBX264_FASTER, 0.05));
+        .hasValueSatisfying(kept ->
+            assertThat(kept.constants().cpuSecondsPerMegapixel())
+                .containsEntry(LIBX264_FASTER, 0.05));
   }
 
   @Test
