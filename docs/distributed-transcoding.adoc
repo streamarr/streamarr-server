@@ -472,7 +472,7 @@ Use the checked-in link:../web-image.json[`web-image.json`] from the server rele
 `webImage` pins the Docker Hub index as `streamarr/streamarr-web@sha256:<64 lowercase hexadecimal digits>`.
 Kubernetes selects the Linux amd64 or arm64 image for each node. Keep the index digest even when all your nodes have the same architecture.
 A stable Git tag `vX.Y.Z` corresponds to the Docker tag `X.Y.Z`. Tags, previews and snapshots cannot serve as release pins.
-`webRevision` and `serverRevision` are the full source commits tested together.
+`webRevision` identifies the web source. `serverRevision` identifies the earlier server contract commit used to test that web release.
 `serverManifest` records the tested server manifest digest (amd64 when platform manifests differ). Use the release artifacts for other platforms.
 Select the production server image separately.
 To select another release, replace that record as a whole in your deployment checkout. Retain the previous record for rollback.
@@ -482,33 +482,53 @@ They generate the Helm values and check the image labels, which Helm cannot read
 
 [source,bash]
 ----
-unset STREAMARR_TEST_WEB_IMAGE STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION
+unset WEB_VALUES STREAMARR_TEST_WEB_IMAGE STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION
+label='{{index .Config.Labels "org.opencontainers.image.revision"}}'
+values=$(python3 deploy/kubernetes/web-release.py) &&
+web_image=$(jq -er .web.image <<< "$values") &&
+web_revision=$(jq -er .web.revision <<< "$values") &&
+contract_revision=$(jq -er .serverRevision web-image.json) &&
+docker pull "$web_image" &&
+image_revision=$(docker image inspect "$web_image" --format "$label") &&
+test "$image_revision" = "$web_revision" &&
+docker pull "$SERVER_IMAGE" &&
+server_revision=$(docker image inspect "$SERVER_IMAGE" --format "$label") &&
+[[ $server_revision =~ ^[0-9a-f]{40}$ ]] &&
+printf 'Selected server %s, server tested by the web release %s\n' "$server_revision" "$contract_revision" &&
 WEB_VALUES=$(mktemp) &&
-python3 deploy/kubernetes/web-release.py > "$WEB_VALUES" &&
-STREAMARR_WEB_IMAGE=$(jq -er .web.image "$WEB_VALUES") &&
-STREAMARR_WEB_REVISION=$(jq -er .web.revision "$WEB_VALUES") &&
-export STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION &&
+printf '%s\n' "$values" > "$WEB_VALUES" &&
+export STREAMARR_WEB_IMAGE="$web_image" STREAMARR_WEB_REVISION="$web_revision"
+----
+
+Stop if selection, either pull or either label check fails. Correct the input and rerun the checks before continuing.
+The server commit that includes the web record normally comes after the contract commit. Comparing those commits cannot establish whether the deployment pair works.
+Look for a successful https://github.com/streamarr/streamarr-server/actions/workflows/nightly-kubernetes.yml[Nightly Kubernetes run] at the printed server release commit.
+Compare `web-image.json` at that commit with the stable release's `images.json` and your selected record. All four fields must match.
+The hosted suite builds the server from that commit on Linux amd64. It leaves the published server digest and a full arm64 deployment unverified.
+Release maintainers should run the suite at that exact server release commit and record the result and run link with the release.
+The daily schedule can miss a release commit.
+
+If that evidence is missing, run the link:../deploy/kubernetes/test/README.md#nightly-kubernetes-suite[full HTTPS suite] before rollout.
+Use a disposable Linux amd64 runner with Git and the documented tools on `PATH`. The separate arm64 job checks static serving only.
+Run the release checks above on that runner from the selected server checkout and continue in the same shell.
+Export `STREAMARR_WEB_DIR` with the path to a clean, built checkout of `STREAMARR_WEB_REVISION`.
+Export `STREAMARR_SERVER_IMAGE`, `STREAMARR_WORKER_IMAGE` and `STREAMARR_LIBRARY_WATCHER_IMAGE` with local tags for the selected server and its matching worker and watcher.
+
+[source,bash]
+----
 (
-  set -eu
-  docker pull "$STREAMARR_WEB_IMAGE"
-  label='{{index .Config.Labels "org.opencontainers.image.revision"}}'
-  web_revision=$(docker image inspect "$STREAMARR_WEB_IMAGE" --format "$label")
-  test "$web_revision" = "$STREAMARR_WEB_REVISION"
-  docker pull "$SERVER_IMAGE"
-  server_revision=$(docker image inspect "$SERVER_IMAGE" --format "$label")
-  tested_revision=$(jq -er .serverRevision web-image.json)
-  printf 'Server revision %s, tested revision %s\n' "$server_revision" "$tested_revision"
-  test "$server_revision" = "$tested_revision"
+  set -u
+  : "${STREAMARR_WEB_IMAGE:?Run the release checks first}"
+  checkout=$(git -C "$STREAMARR_WEB_DIR" rev-parse HEAD) &&
+  test "$checkout" = "$STREAMARR_WEB_REVISION" &&
+  server_id=$(docker image inspect "$SERVER_IMAGE" --format '{{.Id}}') &&
+  local_id=$(docker image inspect "$STREAMARR_SERVER_IMAGE" --format '{{.Id}}') &&
+  test "$local_id" = "$server_id" &&
+  bash deploy/kubernetes/test/run-nightly-suite.sh
 )
 ----
 
-Stop if the release record, either image pull or the web revision check fails.
-A matching server revision identifies the API source tested by the web release.
-If the server revision differs, look for a successful https://github.com/streamarr/streamarr-server/actions/workflows/nightly-kubernetes.yml[Nightly Kubernetes run] at that server revision.
-Check that its `web-image.json` contains the same web index digest and web revision.
-If you lack evidence for that pair, run the link:../deploy/kubernetes/test/README.md#nightly-kubernetes-suite[full HTTPS suite] on a disposable cluster before rollout.
-In the same shell, export `STREAMARR_SERVER_IMAGE` with a local tag for the exact server image and `STREAMARR_WEB_DIR` with the path to a built checkout of `STREAMARR_WEB_REVISION`.
-The commands above already export the web settings. Check first-run setup, subscriptions, device pairing and playback, then discard the database.
+Require a pass for playback, first-run setup, renewal, subscriptions and device pairing. Discard the test database afterwards.
 
 For a registry mirror, keep the release record unchanged.
 Verify the mirror serves the same index digest and revision, then add `--set-string web.image="mirror.example/$STREAMARR_WEB_IMAGE"` to the Helm command.
