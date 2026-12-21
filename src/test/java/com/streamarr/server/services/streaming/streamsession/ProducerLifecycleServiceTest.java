@@ -1268,7 +1268,7 @@ class ProducerLifecycleServiceTest {
   void shouldStopProducersAndMarkActiveHandlesSuspendedWhenSuspending() {
     var session = startedSession();
 
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    assertThat(lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX)).isTrue();
 
     assertThat(transcodeExecutor.getStopped()).contains(session.getSessionId());
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SUSPENDED);
@@ -1294,7 +1294,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.removeSession(sessionId);
 
     // The reaper iterates a snapshot, so it can still hold a reference to a destroyed session.
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    assertThat(lifecycle.suspendIfLastAccessedBefore(sessionId, Instant.MAX)).isFalse();
 
     assertThat(runtimeRegistry.findById(sessionId)).isEmpty();
   }

@@ -496,8 +496,10 @@ class SessionReaperTest {
   void shouldKeepTheJobAttemptRunningWhenARequestArrivesAfterTheSweepFoundTheStreamSessionIdle() {
     var registry = new FakeRuntimeStreamSessionRegistry();
     streamingService = new FakeCreatingStreamingService(registry);
-    var session = buildSession(clock.instant().minusSeconds(120));
+    var session = StreamSessionFixture.defaultSessionBuilder().build();
+    var sessionId = session.getSessionId();
     streamingService.addSession(session);
+    var beforeTheNextLock = new AtomicReference<Runnable>(() -> {});
     producerLifecycle =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(executor)
@@ -507,25 +509,31 @@ class SessionReaperTest {
             .sessionMutex(
                 new MutexFactory<>() {
                   @Override
-                  public ReentrantLock getMutex(UUID sessionId) {
-                    // The sweep found the stream session idle and has yet to take its mutex.
-                    registry.touch(sessionId, clock.instant());
-                    return super.getMutex(sessionId);
+                  public ReentrantLock getMutex(UUID lockedSessionId) {
+                    beforeTheNextLock.getAndSet(() -> {}).run();
+                    return super.getMutex(lockedSessionId);
                   }
                 })
             .build()
             .lifecycle();
+    producerLifecycle.startFirstListedVariant(session);
+    var runningAttempt = session.getHandle().orElseThrow().attemptId();
+    session.setLastAccessedAt(clock.instant().minusSeconds(120));
+    // The sweep found the stream session idle and has yet to take its mutex.
+    beforeTheNextLock.set(() -> registry.touch(sessionId, clock.instant()));
 
     reaperBuilder().build().reapSessions();
 
     assertThat(executor.getStopped()).isEmpty();
+    assertThat(executor.isRunning(sessionId, StreamSession.defaultVariant())).isTrue();
+    assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(runningAttempt);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
   }
 
   @Test
   @DisplayName(
-      "Should deliver from a resumed job attempt when a request arrives while the sweep stops the idle one")
-  void shouldDeliverFromAResumedJobAttemptWhenARequestArrivesWhileTheSweepStopsTheIdleOne()
+      "Should deliver from a new job attempt when a request arrives while the sweep suspends the stream session")
+  void shouldDeliverFromANewJobAttemptWhenARequestArrivesWhileTheSweepSuspendsTheStreamSession()
       throws Exception {
     var registry = new FakeRuntimeStreamSessionRegistry();
     streamingService = new FakeCreatingStreamingService(registry);
@@ -564,6 +572,7 @@ class SessionReaperTest {
             .build();
     producerLifecycle = rig.lifecycle();
     producerLifecycle.startFirstListedVariant(session);
+    var stoppedAttempt = session.getHandle().orElseThrow().attemptId();
     session.setLastAccessedAt(clock.instant().minusSeconds(120));
 
     try (var request =
@@ -580,6 +589,7 @@ class SessionReaperTest {
 
     assertThat(executor.getStopped()).containsExactly(session.getSessionId());
     assertThat(executor.isRunning(session.getSessionId(), StreamSession.defaultVariant())).isTrue();
+    assertThat(session.getHandle().orElseThrow().attemptId()).isNotEqualTo(stoppedAttempt);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
   }
 

@@ -633,7 +633,7 @@ public class ProducerLifecycleService {
    * request that arrives after the check waits for the session mutex before it looks for a job
    * attempt, so it finds the session suspended and resumes it.
    */
-  public boolean suspendIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+  public boolean suspendIfLastAccessedBefore(@NonNull UUID sessionId, @NonNull Instant cutoff) {
     return withSessionLock(sessionId, () -> doSuspend(sessionId, cutoff));
   }
 
