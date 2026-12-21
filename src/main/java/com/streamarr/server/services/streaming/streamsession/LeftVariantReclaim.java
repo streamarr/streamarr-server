@@ -5,33 +5,48 @@ import java.util.Optional;
 import lombok.NonNull;
 
 // What one recovery pass may do about another stream session's left variant. The first pass may
-// ask for room; the pass after the caller's stop may not.
-record LeftVariantReclaim(
-    boolean mayAskForRoom, boolean madeRoom, @NonNull Optional<ExecutionTargetId> retryTarget) {
+// ask for room, and a pass after the caller's stop knows what that stop freed.
+sealed interface LeftVariantReclaim {
 
-  static final LeftVariantReclaim FIRST_PASS =
-      new LeftVariantReclaim(true, false, Optional.empty());
+  record MayAskForRoom() implements LeftVariantReclaim {}
 
-  private static final LeftVariantReclaim SPENT =
-      new LeftVariantReclaim(false, false, Optional.empty());
+  record NothingStopped() implements LeftVariantReclaim {}
 
-  // A stop freed a job slot on a worker that refused as full, so every full worker gets its try.
-  private static final LeftVariantReclaim FREED_JOB_SLOT =
-      new LeftVariantReclaim(false, true, Optional.empty());
+  // The stop freed a job slot on a worker that refused as full, so every full worker gets its try.
+  record FreedAJobSlot() implements LeftVariantReclaim {}
 
-  // After a left copy stopped on the refusing worker, the next replacement attempt tries that
-  // worker once more, even when recovery has already tried it. A copy place shortage names only
-  // the refusing worker.
+  // A left copy stopped on the worker that refused, so the next replacement attempt tries that
+  // worker once more, even when recovery has already tried it.
+  record FreedACopyPlace(@NonNull ExecutionTargetId refusingWorker) implements LeftVariantReclaim {}
+
   static LeftVariantReclaim afterStop(VariantLifecycle.NeedsRoom needsRoom, boolean stopped) {
     if (!stopped) {
-      return SPENT;
+      return new NothingStopped();
     }
 
     if (needsRoom.copyClaim().isEmpty()) {
-      return FREED_JOB_SLOT;
+      return new FreedAJobSlot();
     }
 
-    return new LeftVariantReclaim(
-        false, true, Optional.of(needsRoom.shortage().usableTargets().iterator().next()));
+    // A copy place shortage names only the refusing worker.
+    return new FreedACopyPlace(needsRoom.shortage().usableTargets().iterator().next());
+  }
+
+  default boolean mayAskForRoom() {
+    return this instanceof MayAskForRoom;
+  }
+
+  default boolean madeRoom() {
+    return switch (this) {
+      case FreedAJobSlot _, FreedACopyPlace _ -> true;
+      case MayAskForRoom _, NothingStopped _ -> false;
+    };
+  }
+
+  default Optional<ExecutionTargetId> retryTarget() {
+    return switch (this) {
+      case FreedACopyPlace(var refusingWorker) -> Optional.of(refusingWorker);
+      case MayAskForRoom _, NothingStopped _, FreedAJobSlot _ -> Optional.empty();
+    };
   }
 }

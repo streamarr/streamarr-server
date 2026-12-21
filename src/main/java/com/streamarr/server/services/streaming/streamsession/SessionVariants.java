@@ -257,7 +257,7 @@ final class SessionVariants {
       return settled;
     }
 
-    var afterStop = LeftVariantReclaim.afterStop(needsRoom, true);
-    return variant.recover(media, new RecoveryRequest(request, switches, afterStop));
+    var freed = new LeftVariantReclaim.FreedAJobSlot();
+    return variant.recover(media, new RecoveryRequest(request, switches, freed));
   }
 }
