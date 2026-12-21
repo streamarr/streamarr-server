@@ -116,6 +116,28 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should keep earlier failures when a saved recovery code check is cancelled")
+  void shouldKeepEarlierFailuresWhenASavedRecoveryCodeCheckIsCancelled() {
+    var target =
+        CredentialAttemptMetadata.builder()
+            .kind(CredentialKind.RECOVERY_CODE)
+            .credentialId(UUID.randomUUID())
+            .ipAddress(IP_ADDRESS)
+            .build();
+    var policy = new StandardCredentialAttemptPolicyProvider().policyFor(target.kind());
+    completeFailures(target, NOW, 4);
+    var cancelledAt = NOW.plusSeconds(4);
+    completeAt(reserve(target, cancelledAt), CredentialAttemptResult.CANCELLED, cancelledAt);
+
+    var fifthFailureAt = NOW.plusSeconds(5);
+    var retry = reserve(target, fifthFailureAt);
+    completeAt(retry, CredentialAttemptResult.FAILED, fifthFailureAt);
+
+    assertThat(admit(target, policy, fifthFailureAt))
+        .isEqualTo(new CredentialAttemptAdmission.Blocked(Duration.ofMinutes(15)));
+  }
+
+  @Test
   @DisplayName("Should admit attempt when completed lockout expires")
   void shouldAdmitAttemptWhenCompletedLockoutExpires() {
     var metadata = resolvedTarget();
