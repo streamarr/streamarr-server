@@ -24,6 +24,9 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.graphql.server.WebGraphQlHandler;
 import org.springframework.graphql.server.webmvc.GraphQlWebSocketHandler;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.util.unit.DataSize;
 import reactor.core.publisher.Mono;
@@ -34,6 +37,8 @@ import tools.jackson.databind.json.JsonMapper;
 class GraphQlTransportConfigurationTest {
 
   private static final String KEEP_ALIVE = "spring.graphql.websocket.keep-alive";
+  // Far below the 256KB default, so a registration that ignored the setting would show.
+  private static final int LIMIT_BYTES = 8;
 
   private final ApplicationContextRunner contextRunner =
       new ApplicationContextRunner()
@@ -53,7 +58,7 @@ class GraphQlTransportConfigurationTest {
           .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
           .withBean(
               GraphQlHttpProperties.class,
-              () -> new GraphQlHttpProperties(DataSize.ofKilobytes(256)));
+              () -> new GraphQlHttpProperties(DataSize.ofBytes(LIMIT_BYTES)));
 
   @Test
   @DisplayName("Should create the WebSocket handler when a keep-alive is configured")
@@ -89,8 +94,26 @@ class GraphQlTransportConfigurationTest {
   }
 
   @Test
-  @DisplayName("Should limit request bodies before the first filter that may read a body")
-  void shouldLimitRequestBodiesBeforeFirstFilterThatMayReadBody() {
+  @DisplayName("Should refuse a body over the configured limit when the limit is below the default")
+  void shouldRefuseBodyOverConfiguredLimitWhenLimitIsBelowDefault() {
+    contextRunner
+        .withPropertyValues(KEEP_ALIVE + "=20s")
+        .run(context -> {
+          var request = new MockHttpServletRequest("POST", "/graphql");
+          request.setContent(new byte[LIMIT_BYTES + 1]);
+          var response = new MockHttpServletResponse();
+
+          requestBodyLimit(context).getFilter().doFilter(request, response, new MockFilterChain());
+
+          assertThat(response.getStatus()).isEqualTo(413);
+        });
+  }
+
+  @Test
+  @DisplayName(
+      "Should limit a request body before the form content filter may read it when the filter is"
+          + " registered")
+  void shouldLimitRequestBodyBeforeFormContentFilterMayReadItWhenFilterIsRegistered() {
     contextRunner
         .withPropertyValues(KEEP_ALIVE + "=20s")
         .run(context ->

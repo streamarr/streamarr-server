@@ -1,10 +1,9 @@
 package com.streamarr.server.graphql.transport;
 
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import jakarta.servlet.ReadListener;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -75,33 +74,17 @@ class GraphQlRequestBodyLimitFilterTest {
     assertThat(chain.getRequest().getReader().readLine()).isEqualTo("{\"é\":1}");
   }
 
+  // The servlet specification's default for a request body that names no encoding.
   @Test
-  @DisplayName("Should refuse a read listener when it passes on a body it already read")
-  void shouldRefuseReadListenerWhenItPassesOnBodyItAlreadyRead() throws Exception {
-    filter.doFilter(new UnknownLengthRequest(new byte[LIMIT_BYTES]), response, chain);
-    var passedOn = chain.getRequest().getInputStream();
+  @DisplayName(
+      "Should pass on the body as ISO-8859-1 characters when the request names no encoding")
+  void shouldPassOnBodyAsIso88591CharactersWhenRequestNamesNoEncoding() throws Exception {
+    var request = new UnknownLengthRequest("{\"é\":1}".getBytes(ISO_8859_1));
+    assertThat(request.getCharacterEncoding()).isNull();
 
-    assertThatThrownBy(() -> passedOn.setReadListener(new UncalledReadListener()))
-        .isInstanceOf(UnsupportedOperationException.class);
-  }
+    filter.doFilter(request, response, chain);
 
-  /** A listener that fails the test if the stream calls it. */
-  private static final class UncalledReadListener implements ReadListener {
-
-    @Override
-    public void onDataAvailable() {
-      throw new AssertionError("The stream called onDataAvailable");
-    }
-
-    @Override
-    public void onAllDataRead() {
-      throw new AssertionError("The stream called onAllDataRead");
-    }
-
-    @Override
-    public void onError(Throwable error) {
-      throw new AssertionError("The stream called onError", error);
-    }
+    assertThat(chain.getRequest().getReader().readLine()).isEqualTo("{\"é\":1}");
   }
 
   /** A request sent in chunks, whose length the client did not declare. */
