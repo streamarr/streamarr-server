@@ -89,7 +89,7 @@ public class ActiveStreamService {
   }
 
   /** The active streams that this server instance plays, as its snapshot carries them. */
-  public List<ActiveStreamState> localActiveStreams() {
+  List<ActiveStreamState> localActiveStreams() {
     return localActivity().stream().map(this::stateOf).toList();
   }
 

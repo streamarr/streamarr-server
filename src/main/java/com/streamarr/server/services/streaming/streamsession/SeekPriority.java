@@ -141,7 +141,7 @@ public class SeekPriority {
    * replaces a seek that the variant still waited on. The seek's worker learns what to pause once
    * {@link #variantChanged} finds the seek's job attempt running.
    */
-  public synchronized void seekStarted(
+  synchronized void seekStarted(
       @NonNull StreamSession session, @NonNull String variantLabel, int segmentIndex) {
     var sessionId = session.getSessionId();
     // The seek's own request, noted before the relocation, places the viewer until the next one.
@@ -169,7 +169,7 @@ public class SeekPriority {
    * A segment request of the variant waits for its segment, so the variant's job attempt stops
    * yielding at once.
    */
-  public synchronized void segmentRequestWaits(
+  synchronized void segmentRequestWaits(
       @NonNull StreamSession session, @NonNull String variantLabel) {
     reconsiderHoldBacks(session.getSessionId());
     var attempt = session.getVariantHandle(variantLabel).map(TranscodeHandle::attemptId);
@@ -190,8 +190,7 @@ public class SeekPriority {
    * stored media can move the viewer past the lead of a job attempt that a yield named, so the
    * yield is sent again without it.
    */
-  public synchronized void mediaSegmentRequested(
-      @NonNull UUID sessionId, int segmentIndex, long arrival) {
+  synchronized void mediaSegmentRequested(@NonNull UUID sessionId, int segmentIndex, long arrival) {
     highestRequestedSegments.merge(sessionId, segmentIndex, Math::max);
     var newest = newestArrivals.get(sessionId);
     if (newest == null || arrival > newest) {
@@ -216,7 +215,7 @@ public class SeekPriority {
    * The server delivered the segment to a player. The seek's first segment ends the seek, and so
    * does a later segment of a request that arrived after the seek.
    */
-  public synchronized void segmentDelivered(
+  synchronized void segmentDelivered(
       @NonNull UUID sessionId,
       @NonNull String variantLabel,
       @NonNull String segmentName,
@@ -237,7 +236,7 @@ public class SeekPriority {
    * variant follows its running job attempt to that job attempt's worker, which then pauses what
    * the seek needs, and ends when its job attempt stops.
    */
-  public void variantChanged(@NonNull StreamSession session, @NonNull String variantLabel) {
+  void variantChanged(@NonNull StreamSession session, @NonNull String variantLabel) {
     // Learned before this monitor: the lookup can wait behind a stop that waits for a segment
     // publication's file I/O, and no other stream session's request may wait with it.
     var running =
@@ -310,7 +309,7 @@ public class SeekPriority {
    * The job attempt started. A relocation, a recovery replacement or an on-demand start can begin
    * before media that the variant already stored, which the job attempt reproduces first.
    */
-  public synchronized void jobAttemptStarted(
+  synchronized void jobAttemptStarted(
       @NonNull StreamSession session,
       @NonNull String variantLabel,
       @NonNull TranscodeHandle handle) {
@@ -320,7 +319,7 @@ public class SeekPriority {
   }
 
   /** A job attempt's upload stored the media segment, which counts as that job attempt's output. */
-  public synchronized void mediaSegmentPublished(@NonNull MediaSegmentPublishedEvent published) {
+  synchronized void mediaSegmentPublished(@NonNull MediaSegmentPublishedEvent published) {
     ownOutputs.computeIfPresent(
         new VariantKey(published.streamSessionId(), published.variantLabel()),
         (_, output) -> output.storedBy(published));
@@ -332,7 +331,7 @@ public class SeekPriority {
    * its first segment; a segment only another attempt stored says nothing of its progress (ADR
    * 0019).
    */
-  public synchronized boolean runningJobAttemptHasStored(
+  synchronized boolean runningJobAttemptHasStored(
       @NonNull StreamSession session, @NonNull String variantLabel, int segmentIndex) {
     return session
         .getVariantHandle(variantLabel)
@@ -427,7 +426,7 @@ public class SeekPriority {
   }
 
   /** The stream session ended, so its seeks wait for nothing. */
-  public synchronized void forgetSession(@NonNull UUID sessionId) {
+  synchronized void forgetSession(@NonNull UUID sessionId) {
     holdBack.forget(sessionId);
     highestRequestedSegments.remove(sessionId);
     newestRequestedSegments.remove(sessionId);

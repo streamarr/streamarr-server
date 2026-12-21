@@ -203,7 +203,7 @@ public class ProducerLifecycleService {
    * attempt's output advanced (ADR 0037), even before any request has needed recovery. Progress of
    * any other job attempt changes nothing.
    */
-  public void restartStallClock(UUID sessionId, String variantLabel, UUID attemptId) {
+  void restartStallClock(UUID sessionId, String variantLabel, UUID attemptId) {
     runWithSessionVariants(
         sessionId,
         lookup -> {
@@ -527,7 +527,7 @@ public class ProducerLifecycleService {
    * decision, as a left variant never keeps a session from playing (ADR 0089). The caller holds no
    * session mutex. Answers whether it stopped one.
    */
-  public boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
+  boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
     return stopLeftVariantOfAnotherStreamSession(
         sessionId, dispatch.shortage(VariantRequirements.initial(decision)));
   }
@@ -659,7 +659,7 @@ public class ProducerLifecycleService {
   }
 
   /** {@link #removeSession}, but only when no request reached the session since the cutoff. */
-  public boolean removeSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+  boolean removeSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
     return withSessionLock(
         sessionId,
         () -> retire(sessionId, runtimeRegistry.removeIfLastAccessedBefore(sessionId, cutoff)));

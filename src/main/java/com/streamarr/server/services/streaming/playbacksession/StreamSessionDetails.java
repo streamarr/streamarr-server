@@ -48,7 +48,7 @@ public record StreamSessionDetails(
     }
   }
 
-  public static StreamSessionDetails of(
+  static StreamSessionDetails of(
       @NonNull StreamSession session,
       @NonNull String signedDecisions,
       @NonNull OptionalInt chosenAudioTrackPosition) {

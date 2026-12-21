@@ -26,7 +26,7 @@ import org.springframework.stereotype.Component;
 public class ActiveStreamSnapshots {
 
   /** How often each server instance publishes its snapshot while nothing changes. */
-  public static final String INTERVAL = "PT5S";
+  static final String INTERVAL = "PT5S";
 
   private static final Duration EXPIRY = Duration.parse(INTERVAL).multipliedBy(3);
 
@@ -58,18 +58,18 @@ public class ActiveStreamSnapshots {
     byPlaybackSession.values().forEach(stream -> announceStream(shown, stream));
   }
 
-  public List<ActiveStreamState> activeStreams() {
+  List<ActiveStreamState> activeStreams() {
     return current().flatMap(kept -> kept.streams().values().stream()).toList();
   }
 
-  public Optional<ActiveStreamState> activeStream(@NonNull UUID playbackSessionId) {
+  Optional<ActiveStreamState> activeStream(@NonNull UUID playbackSessionId) {
     return current()
         .flatMap(kept -> Optional.ofNullable(kept.streams().get(playbackSessionId)).stream())
         .findFirst();
   }
 
   /** Drops every expired snapshot and announces the end of each of its streams. */
-  public void dropExpired() {
+  void dropExpired() {
     var now = clock.instant();
     byServerInstance.forEach((serverInstanceId, kept) -> {
       if (!kept.isCurrentAt(now) && byServerInstance.remove(serverInstanceId, kept)) {

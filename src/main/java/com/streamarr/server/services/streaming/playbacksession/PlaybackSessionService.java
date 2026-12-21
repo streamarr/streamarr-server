@@ -669,7 +669,7 @@ public class PlaybackSessionService implements AutoCloseable {
     discardEach(playback -> playback.closeIfInactive(now, retention));
   }
 
-  public void closeAll() {
+  void closeAll() {
     synchronized (registration) {
       closed = true;
     }
