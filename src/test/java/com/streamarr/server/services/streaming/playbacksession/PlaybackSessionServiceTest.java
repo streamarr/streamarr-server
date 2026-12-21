@@ -2195,6 +2195,39 @@ class PlaybackSessionServiceTest {
     assertThat(pqAgain.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
   }
 
+  // ADR 0106: neither switch played, so the first one's PQ is no HDR that a later SDR encode loses.
+  @Test
+  @DisplayName(
+      "Should name no HDR_NOT_KEPT when SDR plays again after a switch's PQ encode and a later"
+          + " switch's SDR encode both failed before their first media segments")
+  void shouldNameNoHdrNotKeptWhenSdrPlaysAgainAfterAPqSwitchAndAnSdrSwitchNeverPlayed() {
+    streams.sourceProbe = pqSourceWithTwoAudioTracks();
+    streams.copiesTheSource = false;
+    var command = startCommand().build();
+    playEnglishAudioIn(EncodeFormat.SDR_8_BIT);
+    var sdr = accepted(service.start(command));
+    playFrenchAudioIn(EncodeFormat.hdr(VideoRange.PQ));
+    service.switchAudioTrack(audioSwitch(sdr, command, 1));
+    var unplayedPq = service.access(request(sdr, command)).orElseThrow();
+    playEnglishAudioIn(EncodeFormat.SDR_8_BIT);
+    service.reportFormatFailure(report(unplayedPq, command).build());
+    var returned = service.access(request(sdr, command)).orElseThrow();
+    playFrenchAudioIn(EncodeFormat.SDR_8_BIT);
+    service.switchAudioTrack(audioSwitch(returned, command, 1));
+    var unplayedSdr = service.access(request(sdr, command)).orElseThrow();
+    playEnglishAudioIn(EncodeFormat.SDR_8_BIT);
+
+    service.reportFormatFailure(report(unplayedSdr, command).build());
+
+    var returnedAgain = service.access(request(sdr, command)).orElseThrow();
+    assertThat(unplayedPq.decisions().getLast().video().output().videoRange())
+        .isEqualTo(VideoRange.PQ);
+    assertThat(returnedAgain.currentFormatAttempt())
+        .isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(returnedAgain.decisions()).hasSize(5);
+    assertThat(returnedAgain.formatChange()).isEmpty();
+  }
+
   private void playEnglishAudioIn(EncodeFormat format) {
     streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
     streams.encodeFormat = format;
