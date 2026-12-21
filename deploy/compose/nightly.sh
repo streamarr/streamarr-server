@@ -84,10 +84,11 @@ fixture_image() {
   shift
   docker build -q -t "$repository:$tag" "$@" >&2 || return 1
   docker push -q "$repository:$tag" >&2 || return 1
-  digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$repository:$tag")
-  [[ $digest == "$repository@sha256:"* ]] || return 1
-  docker pull -q "$digest" >&2 || return 1
-  printf '%s\n' "$digest"
+  # Cached images can carry digests from other projects. Resolve this registry's tag.
+  digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$repository:$tag") || return 1
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Missing fixture digest' >&2; return 1; }
+  docker pull -q "$repository@$digest" >&2 || return 1
+  printf '%s@%s\n' "$repository" "$digest"
 }
 
 unset NIGHTLY_WEB_REPOSITORY
