@@ -49,6 +49,13 @@ public class TmdbSearchDelegate {
       @NonNull AlternativeTitleLookup<R> alternativeTitles,
       @NonNull Function<R, RemoteSearchResult> result) {}
 
+  private record Candidate<R>(R result, CandidateResult scoring) {
+
+    Candidate<R> withTitles(List<String> titles) {
+      return new Candidate<>(result, new CandidateResult(titles, scoring.year()));
+    }
+  }
+
   public MetadataSearchOutcome search(
       VideoFileParserResult videoInformation,
       Function<TmdbFindResults, Optional<RemoteSearchResult>> findResultExtractor,
@@ -95,10 +102,14 @@ public class TmdbSearchDelegate {
         return new NotFound();
       }
 
-      var candidates = results.stream().map(steps.candidate()).toList();
-      var match = bestMatch(videoInformation, results, candidates);
+      var candidates =
+          results.stream()
+              .map(result -> new Candidate<>(result, steps.candidate().apply(result)))
+              .toList();
+      var match = bestMatch(videoInformation, candidates);
       if (match.isEmpty()) {
-        match = bestMatchByAlternativeTitles(videoInformation, results, steps);
+        match =
+            bestMatchByAlternativeTitles(videoInformation, candidates, steps.alternativeTitles());
       }
 
       if (match.isEmpty()) {
@@ -118,33 +129,35 @@ public class TmdbSearchDelegate {
   }
 
   private static <R> Optional<R> bestMatchByAlternativeTitles(
-      VideoFileParserResult videoInformation, List<R> results, TextSearchSteps<R> steps)
+      VideoFileParserResult videoInformation,
+      List<Candidate<R>> candidates,
+      AlternativeTitleLookup<R> alternativeTitles)
       throws IOException, InterruptedException {
-    var sameYearResults =
-        results.stream()
-            .filter(result -> steps.candidate().apply(result).isFromYear(videoInformation.year()))
+    var sameYearCandidates =
+        candidates.stream()
+            .filter(candidate -> candidate.scoring().isFromYear(videoInformation.year()))
             .toList();
 
-    var candidates = new ArrayList<CandidateResult>();
-    for (var result : sameYearResults) {
-      var alternativeTitles = steps.alternativeTitles().lookup(result);
-      candidates.add(
-          new CandidateResult(alternativeTitles, steps.candidate().apply(result).year()));
+    var byAlternativeTitles = new ArrayList<Candidate<R>>();
+    for (var candidate : sameYearCandidates) {
+      byAlternativeTitles.add(candidate.withTitles(alternativeTitles.lookup(candidate.result())));
     }
 
-    return bestMatch(videoInformation, sameYearResults, candidates);
+    return bestMatch(videoInformation, byAlternativeTitles);
   }
 
   private static <R> Optional<R> bestMatch(
-      VideoFileParserResult videoInformation, List<R> results, List<CandidateResult> candidates) {
+      VideoFileParserResult videoInformation, List<Candidate<R>> candidates) {
     var bestIndex =
         TmdbSearchResultScorer.selectBestMatch(
-            videoInformation.title(), videoInformation.year(), candidates);
+            videoInformation.title(),
+            videoInformation.year(),
+            candidates.stream().map(Candidate::scoring).toList());
     if (bestIndex.isEmpty()) {
       return Optional.empty();
     }
 
-    return Optional.of(results.get(bestIndex.getAsInt()));
+    return Optional.of(candidates.get(bestIndex.getAsInt()).result());
   }
 
   private MetadataSearchOutcome searchByExternalId(
