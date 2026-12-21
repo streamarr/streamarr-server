@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.activestream;
 
 import com.streamarr.server.services.streaming.events.ActiveStreamSnapshotChangedEvent;
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;

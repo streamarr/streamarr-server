@@ -1,7 +1,7 @@
 package com.streamarr.server.graphql.dto;
 
 import com.streamarr.server.domain.BaseCollectable;
-import com.streamarr.server.services.streaming.ActiveStream;
+import com.streamarr.server.services.streaming.activestream.ActiveStream;
 import java.util.List;
 import lombok.Builder;
 

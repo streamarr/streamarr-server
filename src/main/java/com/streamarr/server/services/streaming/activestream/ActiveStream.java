@@ -1,8 +1,9 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.activestream;
 
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.PlaybackState;
+import com.streamarr.server.services.streaming.PlaybackDecision;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;

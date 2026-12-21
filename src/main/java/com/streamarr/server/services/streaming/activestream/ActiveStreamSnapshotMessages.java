@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.activestream;
 
 import static com.streamarr.server.services.streaming.ProtobufEnums.requiredFromProtobuf;
 import static com.streamarr.server.services.streaming.ProtobufEnums.toProtobuf;
@@ -7,6 +7,7 @@ import com.streamarr.identity.v1.Passport;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.PlaybackState;
+import com.streamarr.server.services.streaming.PlaybackDecisionMessages;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;

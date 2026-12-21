@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.activestream;
 
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
@@ -20,6 +20,7 @@ import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.events.ActiveStreamSnapshotChangedEvent;
 import io.nats.client.Connection;
 import java.time.Duration;
