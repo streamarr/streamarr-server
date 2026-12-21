@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -25,10 +26,15 @@ import com.streamarr.server.fixtures.PlaybackSessionFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
+import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -38,7 +44,10 @@ import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -479,6 +488,131 @@ class SessionReaperTest {
     assertThatNoException().isThrownBy(reaper::reapSessions);
 
     assertThat(streamingService.accessSession(playbackRequest(expired))).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the job attempt running when a request arrives after the sweep found the stream session idle")
+  void shouldKeepTheJobAttemptRunningWhenARequestArrivesAfterTheSweepFoundTheStreamSessionIdle() {
+    var registry = new FakeRuntimeStreamSessionRegistry();
+    streamingService = new FakeCreatingStreamingService(registry);
+    var session = buildSession(clock.instant().minusSeconds(120));
+    streamingService.addSession(session);
+    producerLifecycle =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(executor)
+            .segmentStore(new FakeSegmentStore())
+            .properties(properties)
+            .runtimeRegistry(registry)
+            .sessionMutex(
+                new MutexFactory<>() {
+                  @Override
+                  public ReentrantLock getMutex(UUID sessionId) {
+                    // The sweep found the stream session idle and has yet to take its mutex.
+                    registry.touch(sessionId, clock.instant());
+                    return super.getMutex(sessionId);
+                  }
+                })
+            .build()
+            .lifecycle();
+
+    reaperBuilder().build().reapSessions();
+
+    assertThat(executor.getStopped()).isEmpty();
+    assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver from a resumed job attempt when a request arrives while the sweep stops the idle one")
+  void shouldDeliverFromAResumedJobAttemptWhenARequestArrivesWhileTheSweepStopsTheIdleOne()
+      throws Exception {
+    var registry = new FakeRuntimeStreamSessionRegistry();
+    streamingService = new FakeCreatingStreamingService(registry);
+    var session = StreamSessionFixture.defaultSessionBuilder().build();
+    streamingService.addSession(session);
+    var store = new FakeSegmentStore();
+    var heldRequests = new HeldSegmentRequests(meters);
+    var sweepStopsTheJobAttempt = new CountDownLatch(1);
+    var sessionMutex = new ContendedMutexFactory();
+    executor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public void stop(UUID sessionId) {
+            sweepStopsTheJobAttempt.countDown();
+            awaitWithinBound(sessionMutex.contended);
+            super.stop(sessionId);
+          }
+
+          @Override
+          public TranscodeHandle start(TranscodeRequest request) {
+            var handle = super.start(request);
+            var firstSegment = SegmentNames.mediaSegmentName(request.startSequenceNumber());
+            store.addSegment(request.sessionId(), firstSegment, new byte[] {1});
+            heldRequests.wakeVariant(request.sessionId(), request.variantLabel());
+            return handle;
+          }
+        };
+    var rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(executor)
+            .segmentStore(store)
+            .properties(properties)
+            .runtimeRegistry(registry)
+            .heldRequests(heldRequests)
+            .sessionMutex(sessionMutex)
+            .build();
+    producerLifecycle = rig.lifecycle();
+    producerLifecycle.startFirstListedVariant(session);
+    session.setLastAccessedAt(clock.instant().minusSeconds(120));
+
+    try (var request =
+        BoundedTask.start(() -> {
+          awaitWithinBound(sweepStopsTheJobAttempt);
+          registry.touch(session.getSessionId(), clock.instant());
+          return rig.coordinator()
+              .deliver(session.getSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
+        })) {
+      reaperBuilder().build().reapSessions();
+
+      assertThat(request.await(Duration.ofSeconds(5))).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+
+    assertThat(executor.getStopped()).containsExactly(session.getSessionId());
+    assertThat(executor.isRunning(session.getSessionId(), StreamSession.defaultVariant())).isTrue();
+    assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
+  }
+
+  /** Its one mutex reports the first thread that finds it held, just before that thread waits. */
+  private static final class ContendedMutexFactory extends MutexFactory<UUID> {
+
+    private final CountDownLatch contended = new CountDownLatch(1);
+    private final ReentrantLock mutex =
+        new ReentrantLock() {
+          @Override
+          public void lock() {
+            if (tryLock()) {
+              return;
+            }
+
+            contended.countDown();
+            super.lock();
+          }
+        };
+
+    @Override
+    public ReentrantLock getMutex(UUID sessionId) {
+      return mutex;
+    }
+  }
+
+  private static void awaitWithinBound(CountDownLatch latch) {
+    try {
+      assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError("Interrupted at the race point", interrupted);
+    }
   }
 
   private SessionReaper.SessionReaperBuilder reaperBuilder() {
