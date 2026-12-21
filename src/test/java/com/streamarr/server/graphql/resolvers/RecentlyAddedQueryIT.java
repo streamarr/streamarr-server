@@ -3,6 +3,7 @@ package com.streamarr.server.graphql.resolvers;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -19,7 +20,10 @@ import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlHttpTestClient;
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -95,6 +99,7 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
   @DisplayName("Should return a movie card and a scoped edge when a Profile reads Recently added")
   void shouldReturnAMovieCardAndAScopedEdgeWhenAProfileReadsRecentlyAdded() {
     var identity = auth.createIdentity();
+    var otherViewer = auth.createIdentity();
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var time = Instant.parse("2019-02-03T00:00:00Z");
     var movie =
@@ -140,7 +145,14 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
       var other = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
       var rejected = http.execute(bearer, query.formatted(other.getId(), edge.path("cursor")));
       assertThat(rejected.at("/errors/0/extensions/code").asString()).isEqualTo("INVALID_CURSOR");
+      var foreign =
+          http.execute(
+              auth.profileBearer(otherViewer),
+              query.formatted(library.getId(), edge.path("cursor")));
+      assertThat(foreign.at("/errors/0/extensions/code").asString()).isEqualTo("INVALID_CURSOR");
+      assertThat(foreign.at("/data/library/recentlyAdded").isNull()).isTrue();
     } finally {
+      auth.deleteIdentity(otherViewer);
       auth.deleteIdentity(identity);
     }
   }
@@ -151,27 +163,8 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
     var identity = auth.createIdentity();
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var time = Instant.parse("2020-06-01T12:00:00Z");
-    var show =
-        series.saveAndFlush(Series.builder().library(library).title("Night").addedAt(time).build());
-    var season =
-        seasons.saveAndFlush(
-            Season.builder().library(library).series(show).seasonNumber(1).addedAt(time).build());
-    var episode =
-        episodes.saveAndFlush(
-            Episode.builder()
-                .season(season)
-                .library(library)
-                .episodeNumber(1)
-                .addedAt(time)
-                .build());
-    files.saveAndFlush(
-        MediaFile.builder()
-            .libraryId(library.getId())
-            .mediaId(episode.getId())
-            .status(MediaFileStatus.MATCHED)
-            .filename("episode.mkv")
-            .filepathUri("file:///library/" + UUID.randomUUID() + "/episode.mkv")
-            .build());
+    var show = newSeries(library, "Night", time);
+    var episode = playableEpisode(newSeason(show, 1), 1, time);
     try (var http =
         new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)))) {
       var result =
@@ -191,6 +184,138 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
       for (var parent : List.of("", "/target", "/target/season", "/target/season/series")) {
         assertThat(card.at(parent + "/addedAt").asString()).as(parent).isEqualTo(time.toString());
       }
+    } finally {
+      auth.deleteIdentity(identity);
+    }
+  }
+
+  @Test
+  @DisplayName("Should refuse Recently added when no Profile is selected")
+  void shouldRefuseRecentlyAddedWhenNoProfileIsSelected() {
+    var identity = auth.createIdentity();
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    try (var http =
+        new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)))) {
+      var result = http.execute(auth.accountBearer(identity), shelfQuery(library.getId()));
+
+      assertThat(result.at("/errors/0/extensions/code").asString()).isEqualTo("PROFILE_REQUIRED");
+      assertThat(result.at("/data/library/recentlyAdded").isMissingNode()).isTrue();
+    } finally {
+      auth.deleteIdentity(identity);
+    }
+  }
+
+  private String shelfQuery(UUID libraryId) {
+    return """
+    {library(id:"%s"){ recentlyAdded(first:1) {edges { node {id}}} }}
+    """
+        .formatted(libraryId);
+  }
+
+  @Test
+  @DisplayName("Should page Season and Series targets by title and ID when arrival times tie")
+  void shouldPageSeasonAndSeriesTargetsByTitleAndIdWhenArrivalTimesTie() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var time = Instant.parse("2020-06-01T12:00:00Z");
+    var last = newSeries(library, "Zulu", time);
+    playableEpisode(newSeason(last, 1), 1, time);
+    playableEpisode(newSeason(last, 2), 1, time);
+    var tied = new ArrayList<Season>();
+    for (var title : List.of("apple", "Apple")) {
+      var season = newSeason(newSeries(library, title, time), 1);
+      playableEpisode(season, 1, time.minus(Duration.ofDays(1)).minusSeconds(1));
+      playableEpisode(season, 2, time.minus(Duration.ofDays(1)));
+      playableEpisode(season, 3, time);
+      tied.add(season);
+    }
+
+    tied.sort(Comparator.comparing(season -> season.getSeries().getId().toString()));
+    var expected = List.of(tied.getFirst(), tied.getLast(), last);
+    var identity = auth.createIdentity();
+    try (var http =
+        new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)))) {
+      var bearer = auth.profileBearer(identity);
+      var query =
+          """
+          { library(id:"%s") { recentlyAdded(first:1, after:%s) {
+            edges { cursor orderKey node { id episodeCount target {
+              __typename ... on Season {id} ... on Series {id}
+            } } }
+            pageInfo { hasNextPage }
+          } } }
+          """;
+      var after = "null";
+      var keys = new ArrayList<String>();
+      for (var target : expected) {
+        var result = http.execute(bearer, query.formatted(library.getId(), after));
+        assertThat(result.has("errors")).as(result.toPrettyString()).isFalse();
+        var page = result.at("/data/library/recentlyAdded");
+        assertThat(page.path("edges")).hasSize(1);
+        var edge = page.at("/edges/0");
+        var show = target instanceof Season season ? season.getSeries() : last;
+        assertThat(edge.at("/node/id").asString()).isEqualTo(show.getId().toString());
+        assertThat(edge.at("/node/episodeCount").asInt()).isEqualTo(2);
+        assertThat(edge.at("/node/target/__typename").asString())
+            .isEqualTo(target instanceof Season ? "Season" : "Series");
+        assertThat(edge.at("/node/target/id").asString()).isEqualTo(target.getId().toString());
+        assertThat(page.at("/pageInfo/hasNextPage").asBoolean())
+            .isEqualTo(!target.equals(expected.getLast()));
+        keys.add(edge.path("orderKey").asString());
+        after = edge.path("cursor").toString();
+      }
+
+      assertThat(keys).isSorted().doesNotHaveDuplicates();
+    } finally {
+      auth.deleteIdentity(identity);
+    }
+  }
+
+  private Series newSeries(Library library, String title, Instant added) {
+    return series.saveAndFlush(
+        Series.builder().library(library).title(title).titleSort(title).addedAt(added).build());
+  }
+
+  private Season newSeason(Series show, int number) {
+    return seasons.saveAndFlush(
+        Season.builder()
+            .library(show.getLibrary())
+            .series(show)
+            .seasonNumber(number)
+            .addedAt(show.getAddedAt())
+            .build());
+  }
+
+  private Episode playableEpisode(Season season, int number, Instant added) {
+    var episode =
+        episodes.saveAndFlush(
+            Episode.builder()
+                .season(season)
+                .library(season.getLibrary())
+                .episodeNumber(number)
+                .addedAt(added)
+                .build());
+    files.saveAndFlush(
+        MediaFile.builder()
+            .libraryId(season.getLibrary().getId())
+            .mediaId(episode.getId())
+            .status(MediaFileStatus.MATCHED)
+            .filename("episode.mkv")
+            .filepathUri("file:///library/" + UUID.randomUUID() + "/episode.mkv")
+            .build());
+    return episode;
+  }
+
+  @Test
+  @DisplayName("Should refuse Recently added when the Profile token has expired")
+  void shouldRefuseRecentlyAddedWhenTheProfileTokenHasExpired() {
+    var identity = auth.createIdentity();
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    try (var http =
+        new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)))) {
+      var result = http.execute(auth.expiredProfileBearer(identity), shelfQuery(library.getId()));
+
+      assertThat(result.path("code").asString()).isEqualTo("EXPIRED_TOKEN");
+      assertThat(result.has("data")).isFalse();
     } finally {
       auth.deleteIdentity(identity);
     }

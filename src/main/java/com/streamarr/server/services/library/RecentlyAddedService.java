@@ -1,11 +1,14 @@
 package com.streamarr.server.services.library;
 
 import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.MediaType;
+import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.SortDirection;
+import com.streamarr.server.exceptions.LibraryNotFoundException;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
@@ -19,6 +22,7 @@ import com.streamarr.server.services.pagination.LibraryItemPager;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -44,15 +48,25 @@ public class RecentlyAddedService {
     var filter = filter(library.getId(), authorization.requireProfile(identity));
     if (library.getType() == MediaType.SERIES) {
       var page = LibraryItemPager.page(new LibrarySeriesList(series), filter, request);
-      var ids = page.rows().stream().map(row -> row.item().getId()).toList();
-      var bySeries =
-          episodes.findBySeasonSeriesIdInAndFilesIsNotEmpty(ids).stream()
-              .collect(Collectors.groupingBy(e -> e.getSeason().getSeries().getId()));
+      var bySeries = arrivals(page.rows());
       return page.map(show -> RecentlyAddedCard.series(show, bySeries.get(show.getId())));
     }
 
     return LibraryItemPager.page(new LibraryMoviesList(movies), filter, request)
         .map(RecentlyAddedCard::movie);
+  }
+
+  private Map<UUID, List<Episode>> arrivals(List<Row<Series>> rows) {
+    if (rows.isEmpty()) {
+      return Map.of();
+    }
+
+    var ids = rows.stream().map(row -> row.item().getId()).toList();
+    var earliest = RecentlyAddedCard.groupStart(rows.getLast().item());
+    return episodes
+        .findBySeasonSeriesIdInAndFilesIsNotEmptyAndAddedAtGreaterThanEqual(ids, earliest)
+        .stream()
+        .collect(Collectors.groupingBy(episode -> episode.getSeason().getSeries().getId()));
   }
 
   private static MediaFilter filter(UUID libraryId, UUID profileId) {
@@ -71,14 +85,16 @@ public class RecentlyAddedService {
     var scope =
         filter(change.libraryId(), authorization.requireViewProfileActivity(identity)).listScope();
     var id = change.itemId();
-    if (libraries.findById(change.libraryId()).map(Library::getType).orElseThrow()
-        == MediaType.SERIES) {
+    var library =
+        libraries
+            .findById(change.libraryId())
+            .orElseThrow(() -> new LibraryNotFoundException(change.libraryId()));
+    if (library.getType() == MediaType.SERIES) {
       return series
           .rowInLibrary(id, scope)
           .map(row ->
               new Row<>(
-                  RecentlyAddedCard.series(
-                      row.item(), episodes.findBySeasonSeriesIdInAndFilesIsNotEmpty(List.of(id))),
+                  RecentlyAddedCard.series(row.item(), arrivals(List.of(row)).get(id)),
                   row.position()));
     }
 

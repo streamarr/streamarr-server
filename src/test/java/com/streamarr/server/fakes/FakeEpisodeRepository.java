@@ -5,6 +5,7 @@ import static java.util.Comparator.comparingInt;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -70,5 +71,13 @@ public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements
   @Override
   public void lockSeriesOf(Collection<UUID> episodeIds) {
     // ArrivalTransactionsIT proves the series lock against PostgreSQL.
+  }
+
+  @Override
+  public List<Episode> findBySeasonSeriesIdInAndFilesIsNotEmptyAndAddedAtGreaterThanEqual(
+      Collection<UUID> seriesIds, Instant start) {
+    return findBySeasonSeriesIdInAndFilesIsNotEmpty(seriesIds).stream()
+        .filter(episode -> !episode.getAddedAt().isBefore(start))
+        .toList();
   }
 }

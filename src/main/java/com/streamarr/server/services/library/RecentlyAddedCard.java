@@ -21,13 +21,16 @@ public record RecentlyAddedCard(
     return builder().id(movie.getId()).addedAt(movie.getAddedAt()).target(movie).build();
   }
 
+  static Instant groupStart(Series series) {
+    return series.getAddedAt().minus(Duration.ofDays(1));
+  }
+
   static RecentlyAddedCard series(Series series, List<Episode> playable) {
-    var newest = series.getAddedAt();
-    var start = newest.minus(Duration.ofDays(1));
+    var start = groupStart(series);
     var group = playable.stream().filter(episode -> !episode.getAddedAt().isBefore(start)).toList();
     return builder()
         .id(series.getId())
-        .addedAt(newest)
+        .addedAt(series.getAddedAt())
         .target(target(series, group))
         .episodeCount(group.size())
         .build();

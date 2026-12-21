@@ -39,7 +39,7 @@ public class EpisodeArrivals {
     episodes.lockSeriesOf(Set.of(episodeId));
     var episode = episodes.findById(episodeId).orElseThrow();
     var series = episode.getSeason().getSeries();
-    var before = card(series, playable(series));
+    var before = currentCard(series);
     addedTimes.arrive(episode, file);
 
     file.setMediaId(episodeId);
@@ -57,8 +57,7 @@ public class EpisodeArrivals {
         episodes.findAllById(itemIds).stream()
             .collect(Collectors.groupingBy(episode -> episode.getSeason().getSeries()));
     var before =
-        affected.keySet().stream()
-            .collect(Collectors.toMap(series -> series, series -> card(series, playable(series))));
+        affected.keySet().stream().collect(Collectors.toMap(series -> series, this::currentCard));
 
     files.deleteAll(missing);
     files.flush();
@@ -73,8 +72,15 @@ public class EpisodeArrivals {
     });
   }
 
-  private List<Episode> playable(Series series) {
-    return episodes.findBySeasonSeriesIdInAndFilesIsNotEmpty(Set.of(series.getId()));
+  private Optional<RecentlyAddedCard> currentCard(Series series) {
+    if (series.getAddedAt() == null) {
+      return Optional.empty();
+    }
+
+    var arrivals =
+        episodes.findBySeasonSeriesIdInAndFilesIsNotEmptyAndAddedAtGreaterThanEqual(
+            Set.of(series.getId()), RecentlyAddedCard.groupStart(series));
+    return card(series, arrivals);
   }
 
   private static Optional<RecentlyAddedCard> card(Series series, List<Episode> playable) {
@@ -85,7 +91,7 @@ public class EpisodeArrivals {
 
   private void updateParents(List<Episode> changed, Optional<RecentlyAddedCard> before) {
     var series = changed.getFirst().getSeason().getSeries();
-    var playable = playable(series);
+    var playable = episodes.findBySeasonSeriesIdInAndFilesIsNotEmpty(Set.of(series.getId()));
     series.setAddedAt(newest(playable.stream()));
     var bySeason = playable.stream().collect(Collectors.groupingBy(e -> e.getSeason().getId()));
     changed.stream()

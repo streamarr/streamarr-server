@@ -12,7 +12,8 @@ import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.SortDirection;
-import com.streamarr.server.exceptions.InvalidIdException;
+import com.streamarr.server.exceptions.LibraryNotFoundException;
+import com.streamarr.server.graphql.Ids;
 import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
@@ -74,12 +75,7 @@ public class RecentlyAddedResolver {
   public Publisher<CardChange> recentlyAddedCardChanged(@InputArgument String libraryId) {
     var identity = authorization.currentIdentity();
     var profile = contents.requireSubscriptionProfile(identity);
-    UUID id;
-    try {
-      id = UUID.fromString(libraryId);
-    } catch (IllegalArgumentException _) {
-      throw new InvalidIdException(libraryId);
-    }
+    var id = Ids.parseUuid(libraryId);
 
     var list = listOf(id, profile);
     return broadcasters
@@ -96,7 +92,8 @@ public class RecentlyAddedResolver {
                           position ->
                               MediaOrder.at(OrderMediaBy.ADDED, SortDirection.DESC, position)));
           return new CardChange(id, change.itemId(), edge.orElse(null));
-        });
+        })
+        .onErrorComplete(LibraryNotFoundException.class);
   }
 
   public record CardChange(UUID libraryId, UUID itemId, OrderedEdge<RecentlyAddedCard> edge) {

@@ -447,6 +447,8 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             "itemId",
             "libraryItemRemoved",
             "itemId",
+            "recentlyAddedCardChanged",
+            "itemId",
             "libraryItemCountChanged",
             "id");
     fields.forEach((field, selection) -> {
@@ -1018,6 +1020,46 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     assertThat(refusal.at("/payload/0/extensions/code").asString())
         .as(refusal.toPrettyString())
         .isEqualTo("FORBIDDEN");
+    new ActiveSubscriptions(metrics).awaitNoneActive();
+  }
+
+  @Test
+  @DisplayName("Should complete without a card when the library disappears before delivery")
+  void shouldCompleteWithoutACardWhenTheLibraryDisappearsBeforeDelivery() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var viewer = auth.createIdentity();
+    identities.add(viewer);
+    var socket = subscribeToCards(library, viewer);
+    var inFlight = new RecentlyAddedCardChangedEvent(library.getId(), UUID.randomUUID());
+
+    libraries.deleteById(library.getId());
+    transactions.executeWithoutResult(_ -> publisher.publishEvent(inFlight));
+
+    var response = socket.nextMessageFor("cards");
+    assertThat(response.path("type").asString())
+        .as(response.toPrettyString())
+        .isEqualTo("complete");
+    new ActiveSubscriptions(metrics).awaitNoneActive();
+  }
+
+  @Test
+  @DisplayName("Should refuse card changes when the library ID is invalid")
+  void shouldRefuseCardChangesWhenTheLibraryIdIsInvalid() {
+    var identity = auth.createIdentity();
+    identities.add(identity);
+    var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(identity));
+    sockets.add(socket);
+
+    socket.subscribe(
+        "invalid",
+        """
+        subscription { recentlyAddedCardChanged(libraryId: "not-a-uuid") { itemId } }
+        """);
+
+    var refusal = socket.nextMessageFor("invalid");
+    assertThat(refusal.at("/payload/errors/0/extensions/code").asString())
+        .isEqualTo("INVALID_INPUT");
+    assertThat(socket.nextMessageFor("invalid").path("type").asString()).isEqualTo("complete");
     new ActiveSubscriptions(metrics).awaitNoneActive();
   }
 }
