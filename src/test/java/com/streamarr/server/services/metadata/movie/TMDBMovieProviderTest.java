@@ -167,6 +167,69 @@ class TMDBMovieProviderTest {
 
     @Test
     @DisplayName(
+        "Should match the movie with the closest alternative title when several titles pass the threshold")
+    void shouldMatchTheMovieWithTheClosestAlternativeTitleWhenSeveralTitlesPassTheThreshold() {
+      var nearFirst =
+          TmdbSearchResult.builder().id(503).title("Night Ferry").releaseDate("2019-02-01").build();
+      var exactMiddle =
+          TmdbSearchResult.builder()
+              .id(501)
+              .title("Moonlit Crossing")
+              .releaseDate("2019-05-10")
+              .build();
+      var nearLast =
+          TmdbSearchResult.builder()
+              .id(504)
+              .title("Quiet Waters")
+              .releaseDate("2019-09-30")
+              .build();
+      fakeTmdbHttpService.setMovieSearchResponse(
+          FOLDER_YEAR, searchResults(nearFirst, exactMiddle, nearLast));
+      fakeTmdbHttpService.setMovieAlternativeTitles("503", alternativeTitles("Silent Harbour"));
+      fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles(FOLDER_TITLE));
+      fakeTmdbHttpService.setMovieAlternativeTitles("504", alternativeTitles("Silent Harbors"));
+
+      assertThat(provider.search(folder))
+          .isInstanceOfSatisfying(
+              Found.class, found -> assertThat(found.result().externalId()).isEqualTo("501"));
+    }
+
+    @Test
+    @DisplayName(
+        "Should request and match only the same-year movie when the results span several years")
+    void shouldRequestAndMatchOnlyTheSameYearMovieWhenTheResultsSpanSeveralYears() {
+      var previousYear =
+          TmdbSearchResult.builder()
+              .id(502)
+              .title("Moonlit Crossing")
+              .releaseDate("2018-11-02")
+              .build();
+      var sameYear =
+          TmdbSearchResult.builder()
+              .id(501)
+              .title("Moonlit Crossing")
+              .releaseDate("2019-05-10")
+              .build();
+      var nextYear =
+          TmdbSearchResult.builder()
+              .id(504)
+              .title("Moonlit Crossing")
+              .releaseDate("2020-03-15")
+              .build();
+      fakeTmdbHttpService.setMovieSearchResponse(
+          FOLDER_YEAR, searchResults(previousYear, sameYear, nextYear));
+      fakeTmdbHttpService.setMovieAlternativeTitles("502", alternativeTitles(FOLDER_TITLE));
+      fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles(FOLDER_TITLE));
+      fakeTmdbHttpService.setMovieAlternativeTitles("504", alternativeTitles(FOLDER_TITLE));
+
+      assertThat(provider.search(folder))
+          .isInstanceOfSatisfying(
+              Found.class, found -> assertThat(found.result().externalId()).isEqualTo("501"));
+      assertThat(fakeTmdbHttpService.getMovieAlternativeTitlesRequests()).containsExactly("501");
+    }
+
+    @Test
+    @DisplayName(
         "Should not request alternative titles when a movie's title matches the folder title")
     void shouldNotRequestAlternativeTitlesWhenAMoviesTitleMatchesTheFolderTitle() {
       var matching =
@@ -176,6 +239,25 @@ class TMDBMovieProviderTest {
       var outcome = provider.search(folder);
 
       assertThat(outcome).isInstanceOf(Found.class);
+      assertThat(fakeTmdbHttpService.getMovieAlternativeTitlesRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should not request alternative titles when a movie's original title matches the folder title")
+    void shouldNotRequestAlternativeTitlesWhenAMoviesOriginalTitleMatchesTheFolderTitle() {
+      var localized =
+          TmdbSearchResult.builder()
+              .id(501)
+              .title("Moonlit Crossing")
+              .originalTitle(FOLDER_TITLE)
+              .releaseDate("2019-05-10")
+              .build();
+      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(localized));
+
+      assertThat(provider.search(folder))
+          .isInstanceOfSatisfying(
+              Found.class, found -> assertThat(found.result().externalId()).isEqualTo("501"));
       assertThat(fakeTmdbHttpService.getMovieAlternativeTitlesRequests()).isEmpty();
     }
 
@@ -277,6 +359,29 @@ class TMDBMovieProviderTest {
                 assertThat(unavailable.cause()).isSameAs(timeout);
                 assertThat(unavailable.reason()).isEqualTo(ItemFailureReason.TEMPORARY);
               });
+    }
+
+    @Test
+    @DisplayName(
+        "Should report a retryable failure when a later lookup fails after an earlier movie matched")
+    void shouldReportARetryableFailureWhenALaterLookupFailsAfterAnEarlierMovieMatched() {
+      var matching =
+          TmdbSearchResult.builder()
+              .id(501)
+              .title("Moonlit Crossing")
+              .releaseDate("2019-05-10")
+              .build();
+      var failing =
+          TmdbSearchResult.builder().id(503).title("Night Ferry").releaseDate("2019-02-01").build();
+      var timeout = new IOException("TMDB alternative titles request timed out");
+      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(matching, failing));
+      fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles(FOLDER_TITLE));
+      fakeTmdbHttpService.setMovieAlternativeTitlesFailure("503", timeout);
+
+      assertThat(provider.search(folder))
+          .isInstanceOfSatisfying(
+              TemporarilyUnavailable.class,
+              unavailable -> assertThat(unavailable.cause()).isSameAs(timeout));
     }
 
     @Test

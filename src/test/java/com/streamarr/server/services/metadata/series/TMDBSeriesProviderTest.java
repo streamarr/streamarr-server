@@ -521,6 +521,25 @@ class TMDBSeriesProviderTest {
 
     @Test
     @DisplayName(
+        "Should not request alternative titles when a series original name matches the folder title")
+    void shouldNotRequestAlternativeTitlesWhenASeriesOriginalNameMatchesTheFolderTitle() {
+      var localized =
+          TmdbTvSearchResult.builder()
+              .id(601)
+              .name("Moonlit Crossing")
+              .originalName(FOLDER_TITLE)
+              .firstAirDate("2019-04-07")
+              .build();
+      fakeTmdbHttpService.setTvSearchResponse(FOLDER_YEAR, tvSearchResults(localized));
+
+      assertThat(provider.search(folder))
+          .isInstanceOfSatisfying(
+              Found.class, found -> assertThat(found.result().externalId()).isEqualTo("601"));
+      assertThat(fakeTmdbHttpService.getTvAlternativeTitlesRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
         "Should neither request nor match alternative titles when the series first aired in another year")
     void shouldNeitherRequestNorMatchAlternativeTitlesWhenTheSeriesFirstAiredInAnotherYear() {
       var previousYear =
