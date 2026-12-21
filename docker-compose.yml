@@ -6,6 +6,7 @@ services:
     # The temporary database used for initialization accepts Unix sockets before TCP is ready.
     healthcheck:
       test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      start_period: 60s
       interval: 2s
       timeout: 3s
       retries: 30
@@ -32,8 +33,11 @@ services:
       - |
         fail() { echo "$$1" >&2; exit 1; }
         matches() { printf '%s' "$$1" | tr '\n' ' ' | grep -Eq "$$2"; }
-        matches "$$STREAMARR_BASE_URL" '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[1-9][0-9]{0,4})?$$' ||
-          fail 'Set STREAMARR_BASE_URL to an HTTPS origin with a hostname and no path'
+        matches "$$STREAMARR_BASE_URL" '^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[1-9][0-9]{0,4})?$$' ||
+          fail 'Set STREAMARR_BASE_URL to an HTTPS origin with a lowercase DNS hostname and no path'
+        host=$${STREAMARR_BASE_URL#https://}
+        host=$${host%%:*}
+        [ "$${#host}" -le 253 ] || fail 'STREAMARR_BASE_URL hostname exceeds 253 characters'
         case "$$STREAMARR_BASE_URL" in
           *:443) fail 'STREAMARR_BASE_URL must omit :443' ;;
           *://*:*) [ "$${STREAMARR_BASE_URL##*:}" -le 65535 ] || fail 'Invalid STREAMARR_BASE_URL port' ;;

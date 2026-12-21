@@ -115,6 +115,9 @@ jobs:
       - name: Verify native image publication
         run: python3 -m unittest discover -s .github/actions/pack-build/test -p 'test_*.py'
 
+      - name: Verify Compose configuration and release selection
+        run: python3 deploy/compose/test_configuration.py -v
+
   seed_maven:
     name: Seed Maven dependencies
     runs-on: ubuntu-latest

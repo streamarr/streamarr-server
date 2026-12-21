@@ -8,6 +8,7 @@ services:
     tmpfs:
       - /data:uid=1000,gid=1000,mode=0700
     depends_on: [web]
+    networks: [proxy]
     ports:
       - "${STREAMARR_HTTPS_PORT}:8443"
     volumes:

@@ -22,7 +22,7 @@ class ComposeWebTests(unittest.TestCase):
             client.close()
 
     def test_pages_and_workers_match_the_selected_release_and_policy(self):
-        dist = Path(os.environ["WEB_SOURCE"]) / "dist"
+        dist = Path(os.environ["EXPECTED_WEB_FILES"])
         for path, file in [("/", "index.html"), ("/link", "index.html"),
                            ("/sw.js", "sw.js"), ("/renewal-worker.js", "renewal-worker.js")]:
             with self.subTest(path=path):

@@ -43,6 +43,11 @@
   `./mvnw test -Dsurefire.excludedGroups= -Dgroups=SmokeTest`.
   For the worker image pin and local build overrides see
   [Running Tests](../dev-setup.adoc#_running_tests).
-- Nightly Compose — follow the [workflow](../../.github/workflows/nightly-compose.yml)
-  to build the server image and set `STREAMARR_SERVER_IMAGE` before running the
-  `NightlyComposeTest` group.
+- Nightly Compose — on Linux with Bash 4+, GNU sed, Docker Compose, OpenSSL, NSS
+  tools and Java 25, follow the [workflow](../../.github/workflows/nightly-compose.yml).
+  Build the server as `STREAMARR_SERVER_IMAGE`, select the web revision with
+  `python3 deploy/compose/web-release.py --nightly < web-image.json` and export its output.
+  Set `WEB_SOURCE` to the absolute path of the matching built web checkout with Chromium
+  installed. Run `bash deploy/compose/nightly.sh` for disposable origins, certificates,
+  trust stores, browser checks and the `NightlyComposeTest` group. Only a record containing
+  solely `testWebRevision` allows this suite to build a local fixture.

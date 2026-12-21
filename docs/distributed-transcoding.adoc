@@ -339,6 +339,9 @@ The worker treats the key as literal filename text and never percent-decodes it,
 
 === One HTTPS address
 
+IMPORTANT: Existing installations should keep their current working deployment until the server includes a verified, published web release.
+Do not switch clients or remove the existing entry point before confirming the new release is available.
+
 Use Docker Compose 2.24.4 or newer.
 The web container serves Streamarr-web and Caddy forwards API and playback requests to `streamarr-server:8080` on the Compose network.
 Only the web container publishes the application port.
@@ -352,31 +355,39 @@ STREAMARR_BASE_URL=https://media.example.org
 STREAMARR_TLS_DIR=/etc/streamarr/tls
 ----
 
-Use an HTTPS origin with a specific hostname, no path or trailing slash and no explicit `:443`.
+Use an HTTPS origin with a specific lowercase DNS hostname, no path or trailing slash and no explicit `:443`.
 To publish on another port, set both `STREAMARR_HTTPS_PORT=9443` and `STREAMARR_BASE_URL=https://media.example.org:9443`.
 Caddy listens on TCP 8443 in the container.
 Place the PEM certificate chain in `tls.crt` and its matching unencrypted PEM private key in `tls.key` under `STREAMARR_TLS_DIR`.
-Compose mounts both files read-only. Restrict the directory and key to the administrator and the container's group, for example root and GID 1000 with directory mode 0750 and file mode 0640.
+Compose mounts both files read-only. The image runs as UID and GID 1000.
+Keep the directory and key owned by root with modes 0750 and 0640 respectively.
+Use a dedicated TLS group and add its numeric GID to `web.group_add` in a local Compose override.
+For example, use `group_add: ["12345"]` if 12345 is that group's GID and include the override on every Compose command.
+Using GID 1000 on the host may let a local user read the private key.
 After renewal, restore those permissions and run `up -d --no-deps --force-recreate web` with the same Compose options so that even atomically replaced files are mounted again.
 Missing certificates never enable plain HTTP.
 
 === Select a release
 
-Use the same stable https://github.com/streamarr/streamarr-web/releases[Streamarr-web release] as the Helm installation.
-Check its `serverRevision` for compatibility with your server build.
-The first deployment requires a published `images.json` and a public, pullable Linux amd64 image.
-Until the first stable release supplies them, leave the web service stopped.
-The link:dev-setup.adoc#_running_postgresql[database-only developer setup] works without them.
+The server's `web-image.json` selects the same web release for Compose and Helm.
+Before deploying, compare that file with `images.json` from the matching https://github.com/streamarr/streamarr-web/releases[stable web release].
+Require a publicly pullable Linux amd64 image. If the file lacks a complete published release, stop here.
+The link:dev-setup.adoc#_running_postgresql[database-only developer setup] remains available.
 
-Download that release's `images.json` into a separate directory and keep the previous record.
-From the server repository root, use Python 3 and Docker to pull the digest and check the source commit on the image.
-The command produces `STREAMARR_WEB_IMAGE` from `webImage` and `STREAMARR_WEB_REVISION` from `webRevision`.
-Keep both settings together. Remove any shell overrides before selecting a release.
+Compare the full source commit used to build your server image with `serverRevision` in the record.
+A match identifies the server revision tested by the web release.
+For a different commit, require a passing Compose nightly on that server commit with that exact release record before rollout.
+Save the previous record outside the checkout.
+
+From the server repository root, use Python 3 and Docker to pull `webImage` by digest and check its revision label against `webRevision`.
+The command writes both settings to a generated file. Regenerate it after cleaning the build directory.
+Remove shell overrides before selecting or starting a release. Stop if the check fails.
 
 [source,bash]
 ----
 unset STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION
-python3 deploy/compose/web-release.py < images.json > web.env.new && mv web.env.new web.env
+mkdir -p target
+python3 deploy/compose/web-release.py < web-image.json > target/web.env.new && mv target/web.env.new target/web.env
 ----
 
 === Storage and worker
@@ -393,7 +404,7 @@ Deleting the volume invalidates the tokens signed with its key unless `AUTH_TOKE
 `AUTH_TOKEN_SIGNING_KEY` in `.env` overrides the file.
 Run `chmod 600 .env` before putting a private key there: a copy of `.env.example` is usually readable by every local user.
 To change the key without invalidating tokens, follow the link:architecture.adoc#token-signing-key-rotation[rotation procedure] with its `AUTH_TOKEN_SIGNING_KEY` and `AUTH_TOKEN_VERIFICATION_KEYS` values in `.env`.
-After each edit, run `docker compose --env-file worker-image.env --env-file .env --env-file web.env up -d`; `docker compose restart` keeps the old values.
+After each edit, run `docker compose --env-file worker-image.env --env-file .env --env-file target/web.env up -d`; `docker compose restart` keeps the old values.
 
 To choose another disk, set `STREAMARR_DATA_PATH=/srv/streamarr` in `.env` with an absolute path on that disk.
 Compose uses the same four names as subfolders there. PostgreSQL manages `postgres-data`, and NATS manages `nats-data`.
@@ -421,9 +432,13 @@ The server, the worker and the library watcher mount the media directory read-on
 [source,bash]
 ----
 STREAMARR_MEDIA_PATH=/absolute/path/to/media docker compose \
-  --env-file worker-image.env --env-file .env --env-file web.env up -d
+  --env-file worker-image.env --env-file .env --env-file target/web.env up -d
 ----
 
+Detached startup can return before Caddy is ready.
+Use `docker compose ps` and `docker compose logs web` with the same environment files and overrides to diagnose a restarting container.
+A missing `scratch` image means the worker or web image setting is absent. Check the environment files and the release validation step.
+If startup fails, verify the origin, certificate chain, key match and read permissions.
 Open the public root to set up the first ServerAdmin. Device pairing uses `/link` on the same origin.
 Check `https://media.example.org/actuator/health/readiness` and `/actuator/health/transcoding` there.
 Health responses use JSON, including media types ending in `+json`. With no worker connected, transcoding health returns HTTP 503 and `DOWN`.
@@ -467,9 +482,13 @@ It replaces each dot in a metric name with an underscore and adds the unit and t
 Keep `STREAMARR_BASE_URL` set to the external HTTPS origin, including a nonstandard public port.
 Add `-f docker-compose.yml -f deploy/compose/proxy.yml` to every Compose command, including updates.
 The override removes both TLS mounts and the web port mapping. Only the proxy needs the certificate.
-Join the proxy to the project's private network and send every path to `http://web:8080`.
+Join the proxy to the dedicated `<project>_proxy` network and send every path to `http://web:8080`.
+Keep the proxy off `<project>_default`, which carries backend connections.
+For a proxy running on the host, add a final local override with `ports: ["127.0.0.1:18080:8080"]` under `services.web` and forward to `http://127.0.0.1:18080`.
+Never publish this HTTP listener on all interfaces.
+In both modes the server records the web container as the peer in the credential-attempt journal. It ignores forwarded client IP headers.
 Preserve the public Host with its port, Origin, cookies, authorization, WebSocket upgrades, paths, query strings and Range requests.
-Disable response buffering for streaming. See link:graphql-subscriptions.adoc#_reverse_proxies[subscriptions].
+Disable response buffering for streaming. See link:graphql-subscriptions.adoc#_docker_compose[subscriptions].
 Caddy uses the release's Content Security Policy. Leave that policy unchanged and keep cross-origin access disabled.
 Caddy suppresses request logs. Disable or redact access and error logs at the outer proxy because stream URLs contain playback tokens.
 
@@ -482,13 +501,15 @@ The internal server and worker connections and Prometheus endpoint stay the same
 To reverse that migration, take down the new stack with `down` without `-v`, restore the previous files and images and, if required by a database migration, the matching backup.
 Restore the old clients and monitor settings and restrict the old plain HTTP listener to trusted networks before starting it.
 
-For a web-only upgrade, repeat the release selection with the new record and run the command below.
-For rollback, repeat it with the saved record and run the same command.
+For a web-only upgrade, validate the new published record against the current server as above.
+Regenerate `target/web.env` from that record, then run the command below.
+For rollback, use the saved record as the input to `web-release.py`, replace `target/web.env` only on success and run the same command.
+Check the public page and health endpoints after each change.
 This replaces the client, both worker scripts and their policy together. Open tabs may need a reload and active connections can briefly drop.
 
 [source,bash]
 ----
-docker compose --env-file worker-image.env --env-file .env --env-file web.env up -d --no-deps web
+docker compose --env-file worker-image.env --env-file .env --env-file target/web.env up -d --no-deps web
 ----
 
 == Kubernetes

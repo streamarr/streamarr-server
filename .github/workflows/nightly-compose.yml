@@ -17,9 +17,6 @@ jobs:
     name: Run the nightly Docker Compose suite
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    env:
-      STREAMARR_WEB_IMAGE: ${{ vars.STREAMARR_WEB_IMAGE }}
-      STREAMARR_WEB_REVISION: ${{ vars.STREAMARR_WEB_REVISION }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -43,10 +40,8 @@ jobs:
         with:
           image-version: ${{ steps.image.outputs.version }}
 
-      - name: Check the web release from images.json
-        run: |
-          jq -n '{webImage: env.STREAMARR_WEB_IMAGE, webRevision: env.STREAMARR_WEB_REVISION}' |
-            python3 deploy/compose/web-release.py
+      - name: Select the web release or the reviewed nightly fixture
+        run: python3 deploy/compose/web-release.py --nightly < web-image.json >> "$GITHUB_ENV"
 
       - name: Check out the deployment suite paired with the image
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -56,9 +51,10 @@ jobs:
           path: target/web
           persist-credentials: false
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: target/web/.nvmrc
+          package-manager-cache: false
 
       - name: Build the expected policy and install Chromium
         working-directory: target/web
@@ -75,13 +71,11 @@ jobs:
           WEB_SOURCE: ${{ github.workspace }}/target/web
         run: bash deploy/compose/nightly.sh
 
-      - name: Upload the container logs
-        if: failure()
+      - name: Retain sanitized Compose diagnostics
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: nightly-compose-logs
-          path: |
-            target/nightly-compose/compose.log
-            target/surefire-reports/
+          name: nightly-compose-evidence
+          path: target/compose-evidence/*.txt
           if-no-files-found: ignore
           retention-days: 14

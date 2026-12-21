@@ -3,11 +3,7 @@ set -euo pipefail
 
 : "${WEB_SOURCE:?Set WEB_SOURCE to the absolute path of the built web revision}"
 : "${STREAMARR_SERVER_IMAGE:?Build the server under test first}"
-: "${STREAMARR_WEB_IMAGE:?Set STREAMARR_WEB_IMAGE from images.json}"
-: "${STREAMARR_WEB_REVISION:?Set STREAMARR_WEB_REVISION from images.json}"
-
-label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$STREAMARR_WEB_IMAGE")
-[[ $label == "$STREAMARR_WEB_REVISION" ]] || { echo 'Wrong web image revision' >&2; exit 1; }
+: "${STREAMARR_WEB_REVISION:?Select a web revision first}"
 
 work=$(mktemp -d)
 export STREAMARR_TLS_DIR=$work STREAMARR_MEDIA_PATH=$work/media STREAMARR_DATA_PATH=
@@ -19,26 +15,92 @@ export STREAMARR_HTTPS_PORT=127.0.0.1:$port STREAMARR_BASE_URL=https://localhost
 
 project=nightly-${work##*.}
 project=${project,,}
-fixture="streamarr-compose-test:$project"
+phase=startup
+registry=
+repository=
 files=(-f docker-compose.yml -f deploy/compose/browser.yml)
 compose() {
   docker compose -p "$project" --env-file worker-image.env --env-file .env.example "${files[@]}" "$@"
 }
+evidence() {
+  local outcome=$1 dir=$work/$phase
+  mkdir -p "$dir"
+  if [[ $phase == web || $phase == proxy ]]; then
+    compose cp streamarr-server:/tmp/browser-access.log "$dir/access.log" || true
+    if [[ -d "$WEB_SOURCE/test-results" ]]; then
+      find "$WEB_SOURCE/test-results" -name error-context.md -type f -exec mv {} "$dir/error-context.md" \;
+    fi
+  fi
+  compose logs --no-color | python3 deploy/compose/evidence.py "$phase" "$outcome" "$dir" target/compose-evidence
+}
+
 cleanup() {
+  local result=$?
+  set +e
+  if (( result != 0 )); then
+    evidence failed
+  fi
   compose down --volumes
-  if docker image inspect "$fixture" >/dev/null 2>&1; then
-    docker image rm "$fixture"
+  if [[ -n $registry ]]; then
+    docker stop "$registry"
+  fi
+  if [[ -n $repository ]]; then
+    for tag in original alternate; do
+      if docker image inspect "$repository:$tag" >/dev/null 2>&1; then
+        docker image rm "$repository:$tag"
+      fi
+    done
+  fi
+  if docker network inspect "$project-registry" >/dev/null 2>&1; then
+    docker network rm "$project-registry"
   fi
   rm -rf "$work"
 }
 trap cleanup EXIT
+
+# The hosted build uses Docker's classic image store. A local build has no pullable manifest
+# digest there. Use a disposable registry on loopback for the two test-only images.
+docker network create "$project-registry" >/dev/null
+registry=$(docker run --rm -d --network "$project-registry" -p 127.0.0.1::5000 \
+  registry:3@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a)
+address=$(docker port "$registry" 5000/tcp)
+[[ $address =~ ^127\.0\.0\.1:[0-9]+$ ]]
+repository="$address/$project"
+
+fixture_image() {
+  local tag=$1 digest
+  shift
+  docker build -q -t "$repository:$tag" "$@" >&2 || return 1
+  docker push -q "$repository:$tag" >&2 || return 1
+  digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$repository:$tag")
+  [[ $digest == "$repository@sha256:"* ]] || return 1
+  docker pull -q "$digest" >&2 || return 1
+  printf '%s\n' "$digest"
+}
+
+if [[ ${STREAMARR_BUILD_TEST_WEB:-} == true ]]; then
+  [[ -z ${STREAMARR_WEB_IMAGE:-} ]] || { echo 'Cannot replace a selected release' >&2; exit 1; }
+  STREAMARR_WEB_IMAGE=$(fixture_image original --label "org.opencontainers.image.revision=$STREAMARR_WEB_REVISION" "$WEB_SOURCE")
+  export STREAMARR_WEB_IMAGE
+fi
+: "${STREAMARR_WEB_IMAGE:?Set STREAMARR_WEB_IMAGE from images.json}"
+label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$STREAMARR_WEB_IMAGE")
+[[ $label == "$STREAMARR_WEB_REVISION" ]] || { echo 'Wrong web image revision' >&2; exit 1; }
 
 ready() {
   curl --silent --show-error --fail --retry 60 --retry-delay 1 --retry-all-errors \
     --retry-max-time 120 --max-time 5 --cacert "$NODE_EXTRA_CA_CERTS" "$STREAMARR_BASE_URL/api/auth/status" -o /dev/null
 }
 
+replace_web() (
+  printf 'STREAMARR_WEB_IMAGE=%s\nSTREAMARR_WEB_REVISION=%s\n' "$1" "$STREAMARR_WEB_REVISION" > "$work/web.env"
+  unset STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION
+  compose --env-file "$work/web.env" up -d --no-deps web
+)
+
 browser() {
+  phase=$1
+  mkdir -p "$work/$phase"
   compose up -d "$1"
   ready
   python3 deploy/compose/test_web.py -v
@@ -51,7 +113,9 @@ browser() {
     exit 1
   fi
   (cd "$WEB_SOURCE" && DEPLOYMENT_ORIGIN=$STREAMARR_BASE_URL DEPLOYMENT_LIBRARY=/media/test \
-    bash e2e/image/deployment.sh)
+    bash e2e/image/deployment.sh) >"$work/$phase/playwright.log" 2>&1
+  evidence passed
+  echo "Deployment suite passed through $phase"
 }
 
 reject() {
@@ -70,7 +134,10 @@ python3 deploy/compose/test_configuration.py -v
 )
 STREAMARR_BASE_URL=https://localhost compose run --no-deps --rm -T web caddy version
 STREAMARR_BASE_URL=https://localhost:443 reject 'omit :443'
-for origin in '' http://localhost https://localhost/app https://localhost:65536; do
+long_label=$(printf '%064d' 0)
+long_name=$(printf 'a%.0s' {1..63})
+for origin in '' http://localhost https://localhost/app https://localhost:65536 https://Example.org \
+    "https://$long_label.example" "https://$long_name.$long_name.$long_name.$long_name"; do
   STREAMARR_BASE_URL=$origin reject 'STREAMARR_BASE_URL'
 done
 STREAMARR_TLS_DIR="$work/missing" reject 'tls.'
@@ -78,9 +145,20 @@ STREAMARR_WEB_IMAGE= reject 'scratch'
 STREAMARR_WEB_REVISION= reject 'STREAMARR_WEB_REVISION'
 STREAMARR_WEB_REVISION=invalid reject 'STREAMARR_WEB_REVISION'
 
+# Verify the served bytes against the selected image even if rebuilding the web bundle
+# on a different machine generates different asset names.
+export EXPECTED_WEB_FILES=$work/release
+mkdir "$EXPECTED_WEB_FILES"
+for file in index.html sw.js renewal-worker.js; do
+  docker run --rm --network none --read-only --cap-drop ALL --entrypoint /bin/cat \
+    "$STREAMARR_WEB_IMAGE" "/srv/$file" > "$EXPECTED_WEB_FILES/$file"
+done
+cp "$WEB_SOURCE/dist/_headers" "$EXPECTED_WEB_FILES/_headers"
+
 browser web
 
-# A distinguishable second release built only for this project, never pushed.
+# A distinguishable second release confined to this project.
+phase=upgrade
 alternate=$work/alternate
 mkdir "$alternate"
 cp -R "$WEB_SOURCE"/{dist,Dockerfile,deploy} "$alternate"
@@ -89,13 +167,13 @@ for script in sw.js renewal-worker.js; do
   printf '\n// upgrade fixture\n' >> "$alternate/dist/$script"
 done
 sed -i '/Content-Security-Policy:/s/$/; report-to upgrade/' "$alternate/dist/_headers"
-docker build -q -t "$fixture" "$alternate"
-STREAMARR_WEB_IMAGE=$fixture reject 'Pin STREAMARR_WEB_IMAGE'
-printf 'services:\n  web:\n    image: %s\n' "$fixture" > "$work/fixture.yml"
-compose -f "$work/fixture.yml" up -d --no-deps web
+upgrade=$(fixture_image alternate "$alternate")
+STREAMARR_WEB_IMAGE=$repository:alternate reject 'Pin STREAMARR_WEB_IMAGE'
+replace_web "$upgrade"
 ready
-WEB_SOURCE=$alternate python3 deploy/compose/test_web.py -v
-compose up -d --no-deps web
+EXPECTED_WEB_FILES=$alternate/dist python3 deploy/compose/test_web.py -v
+phase=rollback
+replace_web "$STREAMARR_WEB_IMAGE"
 ready
 python3 deploy/compose/test_web.py -v
 compose down --volumes
@@ -104,6 +182,7 @@ files+=(-f deploy/compose/proxy.yml -f deploy/compose/test-proxy.yml)
 browser proxy
 compose down --volumes
 
+phase=playback
 keytool -importcert -noprompt -alias nightly -file "$NODE_EXTRA_CA_CERTS" \
   -keystore "$work/trust" -storepass changeit
 ./mvnw --batch-mode test -Dsurefire.excludedGroups= -Dgroups=NightlyComposeTest \
