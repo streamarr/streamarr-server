@@ -134,16 +134,16 @@ class CpuPermitSizingTest {
     }
 
     @Test
-    @DisplayName("Should use the configured count when it is below one permit per processor")
-    void shouldUseTheConfiguredCountWhenItIsBelowOnePermitPerProcessor() {
+    @DisplayName("Should use a configured count of one when the default would give two permits")
+    void shouldUseAConfiguredCountOfOneWhenTheDefaultWouldGiveTwoPermits() {
       var sizing =
           CpuPermitSizing.builder()
-              .configuredPermits(4)
+              .configuredPermits(1)
               .availableProcessors(16)
-              .maxHeap(DataSize.ofGigabytes(16))
+              .maxHeap(DataSize.ofGigabytes(1))
               .build();
 
-      assertThat(sizing.count()).isEqualTo(new CpuPermitCount(4, DecidedBy.SETTING));
+      assertThat(sizing.count()).isEqualTo(new CpuPermitCount(1, DecidedBy.SETTING));
     }
 
     @Test
