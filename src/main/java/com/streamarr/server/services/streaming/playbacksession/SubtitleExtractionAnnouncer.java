@@ -76,7 +76,7 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
   }
 
   @Builder
-  public SubtitleExtractionAnnouncer(
+  SubtitleExtractionAnnouncer(
       @NonNull PlaybackSessionService playbackSessions,
       @NonNull ReplacementSubtitleTracks replacementTracks,
       @NonNull ApplicationEventPublisher eventPublisher,

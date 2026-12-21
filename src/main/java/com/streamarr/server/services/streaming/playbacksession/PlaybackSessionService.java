@@ -71,7 +71,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private boolean closed;
 
   @Builder
-  public PlaybackSessionService(
+  PlaybackSessionService(
       @NonNull StreamingService streamingService,
       StreamUrlLimit streamUrlLimit,
       @NonNull PlaybackAuthorityGate authorityGate,
