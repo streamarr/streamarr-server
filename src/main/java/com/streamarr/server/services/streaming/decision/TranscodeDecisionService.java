@@ -199,24 +199,33 @@ public class TranscodeDecisionService {
    * the codec whose entry fits the fastest frame rate, preference breaking ties (ADR 0009, 0049).
    */
   public Optional<TranscodeDecision> decide(@NonNull TranscodeDecisionRequest request) {
-    return decide(request, true);
+    var sessionAudio = sessionAudio(request);
+    var videoCopy = videoCopy(request, sessionAudio.decision());
+    if (videoCopy instanceof VideoCopyChoice.Refused(_, var counted)) {
+      counted.ifPresent(this::countStreamCopyRefusal);
+    }
+
+    return decision(request, sessionAudio, videoCopy);
   }
 
   // A preview reserves no stream session, so it counts no refusal of a video copy.
   public Optional<TranscodeDecision> preview(TranscodeDecisionRequest request) {
-    return decide(request, false);
+    var sessionAudio = sessionAudio(request);
+    return decision(request, sessionAudio, videoCopy(request, sessionAudio.decision()));
   }
 
-  private Optional<TranscodeDecision> decide(
-      TranscodeDecisionRequest request, boolean countsRefusals) {
+  private SessionAudio sessionAudio(TranscodeDecisionRequest request) {
+    return request
+        .chosenRendition()
+        .map(rendition -> new SessionAudio(rendition.decision(), Optional.empty()))
+        .orElseGet(() ->
+            decideAudio(
+                request.source(), request.capabilityDeclaration(), request.streamsEndingEarly()));
+  }
+
+  private Optional<TranscodeDecision> decision(
+      TranscodeDecisionRequest request, SessionAudio sessionAudio, VideoCopyChoice videoCopy) {
     var source = request.source();
-    var declaration = request.capabilityDeclaration();
-    var sessionAudio =
-        request
-            .chosenRendition()
-            .map(rendition -> new SessionAudio(rendition.decision(), Optional.empty()))
-            .orElseGet(() -> decideAudio(source, declaration, request.streamsEndingEarly()));
-    var videoCopy = videoCopy(request, sessionAudio.decision(), countsRefusals);
     var copy =
         switch (videoCopy) {
           case VideoCopyChoice.Copied copied -> Optional.of(copied);
@@ -400,7 +409,7 @@ public class TranscodeDecisionService {
   }
 
   // An encoded video meets the maximum bitrate by lowering its picture before its audio, so only a
-  // copy steps the audio here. The check counts no copy refusal: the session's own decision does.
+  // copy steps the audio here.
   private AudioDecision deliveredAudio(TranscodeDecisionRequest request) {
     var audio =
         decideAudio(request.source(), request.capabilityDeclaration(), request.streamsEndingEarly())
@@ -409,7 +418,7 @@ public class TranscodeDecisionService {
       return audio;
     }
 
-    return switch (copyChoice(request, audio, false)) {
+    return switch (copyChoice(request, audio)) {
       case VideoCopyChoice.Copied copied -> copied.audio().audio();
       case VideoCopyChoice.Refused _ -> audio;
     };
@@ -493,7 +502,22 @@ public class TranscodeDecisionService {
     record Copied(SteppedAudio audio, CopyPlan plan, List<DecisionReason> reasons)
         implements VideoCopyChoice {}
 
-    record Refused(List<DecisionReason> reasons) implements VideoCopyChoice {}
+    // The metric counts a refusal only when the session's own decision makes it.
+    record Refused(List<DecisionReason> reasons, Optional<StreamCopyRefusal> counted)
+        implements VideoCopyChoice {
+
+      static Refused because(DecisionReason reason) {
+        return uncounted(List.of(reason));
+      }
+
+      static Refused uncounted(List<DecisionReason> reasons) {
+        return new Refused(reasons, Optional.empty());
+      }
+
+      static Refused counted(StreamCopyRefusal refusal) {
+        return new Refused(List.of(refusal.reason()), Optional.of(refusal));
+      }
+    }
   }
 
   // The bitstream rewrites of a copy, and its Dolby Vision when the playlist describes the copy as
@@ -506,28 +530,25 @@ public class TranscodeDecisionService {
 
   // A copy needs a source within the viewer's limits beside the first audio step that fits the
   // maximum bitrate (ADR 0050), unless no encode can play it: then it takes that step or keeps the
-  // session's audio. A format attempt that must encode names no reason; the session names it.
-  private VideoCopyChoice videoCopy(
-      TranscodeDecisionRequest request, AudioDecision sessionAudio, boolean countsRefusals) {
-    var encodeOnly = request.videoFormatConstraint() == VideoFormatConstraint.ENCODE_ONLY;
-    var choice = copyChoice(request, sessionAudio, countsRefusals && !encodeOnly);
-    if (!encodeOnly) {
+  // session's audio.
+  private VideoCopyChoice videoCopy(TranscodeDecisionRequest request, AudioDecision sessionAudio) {
+    var choice = copyChoice(request, sessionAudio);
+    if (request.videoFormatConstraint() != VideoFormatConstraint.ENCODE_ONLY) {
       return choice;
     }
 
+    // A format attempt that must encode checks the copy only to name why it was refused, so the
+    // refusal is not counted. The session names why a copy that nothing refuses is encoded.
     return switch (choice) {
-      case VideoCopyChoice.Refused refused -> refused;
-      case VideoCopyChoice.Copied _ -> new VideoCopyChoice.Refused(List.of());
+      case VideoCopyChoice.Refused(var reasons, _) -> VideoCopyChoice.Refused.uncounted(reasons);
+      case VideoCopyChoice.Copied _ -> VideoCopyChoice.Refused.uncounted(List.of());
     };
   }
 
-  // Only a decision that may copy counts its keyframe refusals: an encode-only decision checks
-  // the copy again only to name why it was refused.
-  private VideoCopyChoice copyChoice(
-      TranscodeDecisionRequest request, AudioDecision sessionAudio, boolean countsRefusals) {
+  private VideoCopyChoice copyChoice(TranscodeDecisionRequest request, AudioDecision sessionAudio) {
     // Only an encode draws on the picture, and a copy would play without the selected subtitle.
     if (burnedInSubtitle(request.selectedSubtitle(), request.capabilityDeclaration()).isPresent()) {
-      return new VideoCopyChoice.Refused(List.of(DecisionReason.IMAGE_SUBTITLE_BURNED_IN));
+      return VideoCopyChoice.Refused.because(DecisionReason.IMAGE_SUBTITLE_BURNED_IN);
     }
 
     var source = request.source();
@@ -535,7 +556,7 @@ public class TranscodeDecisionService {
     // A copy keeps the source's range, so SDR for an HDR source needs an encode, and without one
     // the session finds no video format rather than playing HDR (ADR 0013).
     if (!limits.allowsCopyRangeOf(source)) {
-      return new VideoCopyChoice.Refused(List.of(DecisionReason.VIEWER_CHOSE_SDR));
+      return VideoCopyChoice.Refused.because(DecisionReason.VIEWER_CHOSE_SDR);
     }
 
     var stepTrack = stepTrack(request, sessionAudio, TranscodeMode.of(true, sessionAudio.mode()));
@@ -546,21 +567,22 @@ public class TranscodeDecisionService {
     var stepWithinMaximum = limits.audioStepBesideCopyOf(stepTrack.steps(), copyCost);
     var limitRefusals = viewerLimitRefusals(limits.allowsCopyPictureOf(source), stepWithinMaximum);
     if (!limitRefusals.isEmpty() && hasVerifiedEncodeThatTheClientPlays(request)) {
-      return new VideoCopyChoice.Refused(beforeViewerLimits(request, limitRefusals));
+      return VideoCopyChoice.Refused.uncounted(beforeViewerLimits(request, limitRefusals));
     }
 
     var stepped = stepTrack.under(stepWithinMaximum.orElse(stepTrack.steps().sessionAudio()));
     var countedRenditions = countedRenditions(request, stepped);
-    return switch (acceptedVideoCopyPlan(request, countsRefusals)) {
-      case PlanChoice.Refused(var reasons) -> new VideoCopyChoice.Refused(reasons);
+    return switch (acceptedVideoCopyPlan(request)) {
+      case PlanChoice.Refused(var reasons, var counted) ->
+          new VideoCopyChoice.Refused(reasons, counted);
       case PlanChoice.Accepted(var plan, _) when !hasWorkerThatDeliversTheCopy(request, plan) ->
-          new VideoCopyChoice.Refused(List.of(DecisionReason.NO_WORKER_DELIVERS_COPY));
+          VideoCopyChoice.Refused.because(DecisionReason.NO_WORKER_DELIVERS_COPY);
       case PlanChoice.Accepted _
           when VideoCopyBandwidth.exceedsSegmentCap(source, countedRenditions, playlist) ->
-          segmentCapRefusal(StreamCopyRefusal.EXCEEDS_SEGMENT_CAP, countsRefusals);
+          VideoCopyChoice.Refused.counted(StreamCopyRefusal.EXCEEDS_SEGMENT_CAP);
       case PlanChoice.Accepted _
           when VideoCopyBandwidth.estimateExceedsSegmentCap(source, countedRenditions, playlist) ->
-          segmentCapRefusal(StreamCopyRefusal.ESTIMATE_EXCEEDS_SEGMENT_CAP, countsRefusals);
+          VideoCopyChoice.Refused.counted(StreamCopyRefusal.ESTIMATE_EXCEEDS_SEGMENT_CAP);
       case PlanChoice.Accepted(var plan, var reasons) ->
           new VideoCopyChoice.Copied(
               stepped, withAssumedMatrixWhenSupported(request, plan), reasons);
@@ -581,22 +603,13 @@ public class TranscodeDecisionService {
     return hasWorkerThatDeliversTheCopy(request, named) ? named : plan;
   }
 
-  private VideoCopyChoice segmentCapRefusal(StreamCopyRefusal refusal, boolean countsRefusals) {
-    if (countsRefusals) {
-      countStreamCopyRefusal(refusal);
-    }
-
-    return new VideoCopyChoice.Refused(List.of(refusal.reason()));
-  }
-
   // A copy that the viewer's limits refuse may also be one that the source or the declaration
   // refuses, which a higher limit would not change, so those reasons come first. The stream-copy
   // refusal metric counts only the copies that the limits let through.
   private List<DecisionReason> beforeViewerLimits(
       TranscodeDecisionRequest request, List<DecisionReason> limitRefusals) {
     var reasons = new ArrayList<DecisionReason>();
-    var plan = acceptedVideoCopyPlan(request, false);
-    if (plan instanceof PlanChoice.Refused(var refused)) {
+    if (acceptedVideoCopyPlan(request) instanceof PlanChoice.Refused(var refused, _)) {
       reasons.addAll(refused);
     }
 
@@ -649,8 +662,7 @@ public class TranscodeDecisionService {
                 .anyMatch(variantRequest -> declaration.fitHlsEncode(variantRequest).isPresent()));
   }
 
-  private PlanChoice acceptedVideoCopyPlan(
-      TranscodeDecisionRequest request, boolean countsRefusals) {
+  private PlanChoice acceptedVideoCopyPlan(TranscodeDecisionRequest request) {
     var source = request.source();
     var choice =
         copyPlanBeforeTheKeyframeCheck(
@@ -663,19 +675,10 @@ public class TranscodeDecisionService {
     // encode holds the last frame up to that end (ADR 0037, early ends).
     if (source.videoEndsEarly(properties.targetSegmentDuration())
         || holdsPictureForRendition(request)) {
-      return new PlanChoice.Refused(List.of(DecisionReason.VIDEO_ENDS_EARLY));
+      return PlanChoice.Refused.because(DecisionReason.VIDEO_ENDS_EARLY);
     }
 
-    var refusal = streamCopyRefusal(source);
-    if (refusal.isEmpty()) {
-      return choice;
-    }
-
-    if (countsRefusals) {
-      countStreamCopyRefusal(refusal.get());
-    }
-
-    return new PlanChoice.Refused(List.of(refusal.get().reason()));
+    return streamCopyRefusal(source).<PlanChoice>map(PlanChoice.Refused::counted).orElse(choice);
   }
 
   // An earlier default can have audio beyond the last picture. The confirmed rendition keeps
@@ -694,7 +697,21 @@ public class TranscodeDecisionService {
   private sealed interface PlanChoice {
     record Accepted(CopyPlan plan, List<DecisionReason> reasons) implements PlanChoice {}
 
-    record Refused(List<DecisionReason> reasons) implements PlanChoice {}
+    record Refused(List<DecisionReason> reasons, Optional<StreamCopyRefusal> counted)
+        implements PlanChoice {
+
+      static Refused because(DecisionReason reason) {
+        return uncounted(List.of(reason));
+      }
+
+      static Refused uncounted(List<DecisionReason> reasons) {
+        return new Refused(reasons, Optional.empty());
+      }
+
+      static Refused counted(StreamCopyRefusal refusal) {
+        return new Refused(List.of(refusal.reason()), Optional.of(refusal));
+      }
+    }
   }
 
   /**
@@ -715,22 +732,22 @@ public class TranscodeDecisionService {
       ClientCapabilityDeclaration declaration,
       VideoFormatConstraint constraint) {
     if (source.videoCodec() == null) {
-      return new PlanChoice.Refused(List.of(DecisionReason.VIDEO_CODEC_UNKNOWN));
+      return PlanChoice.Refused.because(DecisionReason.VIDEO_CODEC_UNKNOWN);
     }
 
     var copy = VideoStreamCopy.of(source);
     var facts = source.videoPlaybackFacts();
     if (copy.isEmpty() || facts.isEmpty()) {
-      return new PlanChoice.Refused(List.of(DecisionReason.VIDEO_SOURCE_NOT_COPYABLE));
+      return PlanChoice.Refused.because(DecisionReason.VIDEO_SOURCE_NOT_COPYABLE);
     }
 
     if (source.isInterlaced()) {
-      return new PlanChoice.Refused(List.of(DecisionReason.SOURCE_INTERLACED));
+      return PlanChoice.Refused.because(DecisionReason.SOURCE_INTERLACED);
     }
 
     var ruleRefusal = InterimVideoCopyRule.copyRefusal(source.videoCodec(), facts.get());
     if (ruleRefusal.isPresent()) {
-      return new PlanChoice.Refused(List.of(ruleRefusal.get()));
+      return PlanChoice.Refused.because(ruleRefusal.get());
     }
 
     var plans =
@@ -749,8 +766,8 @@ public class TranscodeDecisionService {
         .findFirst()
         .map(best -> copy.get().afterRewrites(best.bitstreamRewrites()))
         .map(declaration::hlsCopyRefusals)
-        .map(PlanChoice.Refused::new)
-        .orElse(new PlanChoice.Refused(List.of()));
+        .map(PlanChoice.Refused::uncounted)
+        .orElse(PlanChoice.Refused.uncounted(List.of()));
   }
 
   // A plan that keeps Dolby Vision strips HDR10+ whatever the client declares (ADR 0036). Every
