@@ -33,6 +33,8 @@ import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.metadata.series.SeasonDetails;
+import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.PostgresLockTestSupport;
 import java.io.IOException;
@@ -57,6 +59,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DisplayName("Arrival Transaction Tests")
 class ArrivalTransactionsIT extends AbstractIntegrationTest {
   @Autowired private LibraryRepository libraries;
+  @Autowired private LibraryManagementService management;
+  @Autowired private AuthTestSupport auth;
   @Autowired private SeriesRepository series;
   @Autowired private SeasonRepository seasons;
   @Autowired private EpisodeRepository episodes;
@@ -251,37 +255,6 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     assertThat(current.getTitle()).isEqualTo("Dawn");
     assertThat(current.getAddedAt()).isEqualTo(earlier);
     assertThat(movieService.findMediaFiles(current.getId())).hasSize(2);
-  }
-
-  @Test
-  @DisplayName("Should restore only the committed library record when a return rolls back")
-  void shouldRestoreOnlyTheCommittedLibraryRecordWhenAReturnRollsBack() {
-    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
-    var other = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
-    var now = Instant.parse("2020-02-01T00:00:00Z");
-    var departure =
-        new Departure(new Departure.Key(library.getId(), "12"), now.minusSeconds(120), now);
-    var independent =
-        new Departure(new Departure.Key(other.getId(), "12"), now.minusSeconds(60), now);
-    transactions.executeWithoutResult(_ -> {
-      departures.remember(departure);
-      departures.remember(independent);
-    });
-
-    transactions.executeWithoutResult(status -> {
-      assertThat(departures.take(departure.key())).contains(departure);
-      assertThat(departures.take(departure.key())).isEmpty();
-      status.setRollbackOnly();
-    });
-
-    transactions.executeWithoutResult(_ -> {
-      assertThat(departures.take(departure.key())).contains(departure);
-      departures.remember(departure);
-      libraries.deleteById(library.getId());
-      libraries.flush();
-      assertThat(departures.take(departure.key())).isEmpty();
-      assertThat(departures.take(independent.key())).contains(independent);
-    });
   }
 
   @Test
@@ -724,5 +697,164 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     assertThat(seasons.findById(season.getId()).orElseThrow().getAddedAt()).isEqualTo(original);
     assertThat(series.findById(season.getSeries().getId()).orElseThrow().getAddedAt())
         .isEqualTo(original);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the arriving episode's date when cleanup removes the newest episode's file concurrently")
+  void shouldKeepTheArrivingEpisodesDateWhenCleanupRemovesTheNewestEpisodesFileConcurrently()
+      throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var leaving = matchedEpisode(library);
+    var season = leaving.getSeason();
+    var arriving =
+        episodes.saveAndFlush(
+            Episode.builder().season(season).library(library).episodeNumber(4).build());
+    var date = Instant.parse("2020-06-01T12:00:00Z");
+    var missing = file(library, date.plusSeconds(60));
+    arrivals.attach(leaving.getId(), missing);
+    var version = file(library, date);
+
+    overlapArrival(
+        () -> arrivals.attach(arriving.getId(), version),
+        () ->
+            transactions.executeWithoutResult(
+                _ -> cleanup.removeMissingMediaFiles(library, List.of(missing.getId()))));
+
+    assertThat(seriesService.findSeasonById(season.getId()).orElseThrow().getAddedAt())
+        .isEqualTo(date);
+    assertThat(seriesService.findById(season.getSeries().getId()).orElseThrow().getAddedAt())
+        .isEqualTo(date);
+  }
+
+  private void overlapArrival(Runnable arrival, Runnable concurrentWork) throws Exception {
+    try (var task =
+        transactions.execute(_ -> {
+          arrival.run();
+          episodes.flush();
+          var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+          var other = BoundedTask.start(() -> SystemWork.runAsSystemActor(concurrentWork));
+          PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
+          return other;
+        })) {
+      task.await(Duration.ofSeconds(10));
+    }
+  }
+
+  @Test
+  @DisplayName("Should keep the earlier version date when a movie refresh overlaps its arrival")
+  void shouldKeepTheEarlierVersionDateWhenAMovieRefreshOverlapsItsArrival() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var earlier = Instant.parse("2016-02-01T00:00:00Z");
+    var movie =
+        movieService.saveMovieWithMediaFile(
+            matchedMovie(library), file(library, earlier.plusSeconds(60)));
+    var version = file(library, earlier);
+    var metadata =
+        MetadataFixture.<Movie>metadataResultBuilder()
+            .entity(Movie.builder().title("Dawn").titleSort("Dawn").build())
+            .build();
+
+    overlapArrival(
+        () -> movieService.addMediaFileToMovieByTmdbId("914", version).orElseThrow(),
+        () -> {
+          try (var run = artwork.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+            movieService.refreshMovieMetadata(movie, metadata, run);
+          }
+        });
+
+    var updated = movieService.findById(movie.getId()).orElseThrow();
+    assertThat(updated.getTitle()).isEqualTo("Dawn");
+    assertThat(updated.getAddedAt()).isEqualTo(earlier);
+  }
+
+  @Test
+  @DisplayName("Should keep the newest episode date when a series refresh overlaps its arrival")
+  void shouldKeepTheNewestEpisodeDateWhenASeriesRefreshOverlapsItsArrival() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var episode = matchedEpisode(library);
+    var show = episode.getSeason().getSeries();
+    var newest = Instant.parse("2016-02-01T00:00:00Z");
+    var version = file(library, newest);
+    var metadata =
+        MetadataFixture.<Series>metadataResultBuilder()
+            .entity(Series.builder().title("Midnight").titleSort("Midnight").build())
+            .build();
+
+    overlapArrival(
+        () -> arrivals.attach(episode.getId(), version),
+        () -> {
+          try (var run = artwork.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+            seriesService.refreshSeriesMetadata(show, metadata, run);
+          }
+        });
+
+    var updated = seriesService.findById(show.getId()).orElseThrow();
+    assertThat(updated.getTitle()).isEqualTo("Midnight");
+    assertThat(updated.getAddedAt()).isEqualTo(newest);
+  }
+
+  @Test
+  @DisplayName("Should restore the original movie date when an earlier return rolled back")
+  void shouldRestoreTheOriginalMovieDateWhenAnEarlierReturnRolledBack() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var original = Instant.parse("2016-02-01T00:00:00Z");
+    removeMatchedMovie(library, original);
+    var replacement = file(library, original.plusSeconds(60));
+
+    var attempted =
+        transactions.execute(status -> {
+          var movie = movieService.saveMovieWithMediaFile(matchedMovie(library), replacement);
+          status.setRollbackOnly();
+          return movie;
+        });
+    assertThat(attempted.getAddedAt()).isEqualTo(original);
+    assertThat(movieService.findById(attempted.getId())).isEmpty();
+
+    var returned =
+        movieService.saveMovieWithMediaFile(
+            matchedMovie(library), file(library, original.plusSeconds(120)));
+
+    assertThat(returned.getAddedAt()).isEqualTo(original);
+    assertNoDepartures(library);
+  }
+
+  private void assertNoDepartures(Library library) {
+    assertThat(
+            jdbc.queryForList(
+                "SELECT provider_id FROM departed_title WHERE library_id = ?",
+                String.class,
+                library.getId()))
+        .isEmpty();
+  }
+
+  private void removeMatchedMovie(Library library, Instant added) {
+    var movie = movieService.saveMovieWithMediaFile(matchedMovie(library), file(library, added));
+    assertThat(movieService.tryDeleteMovieById(movie.getId())).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should clear only that library's departures when a library is removed")
+  void shouldClearOnlyThatLibrarysDeparturesWhenALibraryIsRemoved() {
+    var removed = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var kept = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var original = Instant.parse("2016-02-01T00:00:00Z");
+    removeMatchedMovie(removed, original.minusSeconds(60));
+    removeMatchedMovie(kept, original);
+
+    var admin = auth.createAdminIdentity();
+    try {
+      var removal = management.removeLibrary(auth.identityOf(admin), removed.getId());
+      assertThat(removal).isEqualTo(new Outcome.Accepted<>(removed.getId()));
+    } finally {
+      auth.deleteIdentity(admin);
+    }
+
+    assertThat(libraries.findById(removed.getId())).isEmpty();
+    assertNoDepartures(removed);
+    var returned =
+        movieService.saveMovieWithMediaFile(
+            matchedMovie(kept), file(kept, original.plusSeconds(120)));
+    assertThat(returned.getAddedAt()).isEqualTo(original);
   }
 }
