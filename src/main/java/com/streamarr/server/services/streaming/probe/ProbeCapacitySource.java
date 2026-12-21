@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.probe;
 
 /** Reads the probe capacity of the connected workers. */
 @FunctionalInterface

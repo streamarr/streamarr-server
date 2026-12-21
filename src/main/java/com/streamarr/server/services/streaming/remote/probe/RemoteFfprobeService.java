@@ -13,7 +13,7 @@ import com.streamarr.server.exceptions.ProbeCancelledException;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.exceptions.ProbeTimedOutException;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
-import com.streamarr.server.services.streaming.FfprobeService;
+import com.streamarr.server.services.streaming.probe.FfprobeService;
 import com.streamarr.server.services.streaming.remote.ProbeDispatch;
 import com.streamarr.server.services.streaming.remote.ProbeRefusal;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
@@ -47,14 +47,14 @@ public final class RemoteFfprobeService implements FfprobeService {
         resultMapper::map);
   }
 
-  /** Serves {@link com.streamarr.server.services.streaming.ProbeWorkers}. */
+  /** Serves {@link com.streamarr.server.services.streaming.probe.ProbeWorkers}. */
   public boolean hasCompatibleWorker(int probeVersion) {
     return sessions.hasProbeWorker(sourceNamespaceId, probeVersion);
   }
 
   /**
-   * Serves {@link com.streamarr.server.services.streaming.KeyframePacketScanner}. A scan is never a
-   * playback probe, so it always goes as a background probe.
+   * Serves {@link com.streamarr.server.services.streaming.probe.KeyframePacketScanner}. A scan is
+   * never a playback probe, so it always goes as a background probe.
    */
   public ProbeOutcome scanKeyframePackets(ProbeExecutionRequest request) {
     return dispatch(
@@ -65,7 +65,7 @@ public final class RemoteFfprobeService implements FfprobeService {
         resultMapper::map);
   }
 
-  /** Serves {@link com.streamarr.server.services.streaming.BitrateScanner}. */
+  /** Serves {@link com.streamarr.server.services.streaming.probe.BitrateScanner}. */
   public BitrateScanChunkOutcome scanBitrateScanChunk(BitrateScanChunkRequest request) {
     var chunk = chunkMapper.chunk(request);
     return dispatch(

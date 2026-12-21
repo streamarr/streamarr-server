@@ -12,7 +12,7 @@ import com.streamarr.server.services.library.ProbeRuns;
 import com.streamarr.server.services.library.ScanProbesWaiting;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.ProbeAttemptEnds;
-import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.services.streaming.probe.ProbeCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.FileSystem;
 import java.time.Clock;

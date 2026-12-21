@@ -36,7 +36,8 @@ class StreamingSessionArchitectureTest {
               ROOT + ".directplay..",
               ROOT + ".activestream..",
               ROOT + ".playbacksession..",
-              ROOT + ".streamsession..")
+              ROOT + ".streamsession..",
+              ROOT + ".probe..")
           .should()
           .dependOnClassesThat()
           .resideInAnyPackage(ROOT + ".subtitle..", ROOT + ".delivery..");
