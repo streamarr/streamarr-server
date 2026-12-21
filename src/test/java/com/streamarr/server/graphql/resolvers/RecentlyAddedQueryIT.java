@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import tools.jackson.databind.JsonNode;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Tag("IntegrationTest")
@@ -324,5 +325,71 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
     } finally {
       auth.deleteIdentity(identity);
     }
+  }
+
+  @Test
+  @DisplayName("Should count each series' own day when one page spans a week")
+  void shouldCountEachSeriesOwnDayWhenOnePageSpansAWeek() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var monday = Instant.parse("2020-06-01T12:00:00Z");
+    var nextMonday = monday.plus(Duration.ofDays(7));
+    var earlier = newSeason(newSeries(library, "Earlier", monday), 1);
+    var later = newSeason(newSeries(library, "Later", nextMonday), 1);
+    playableEpisode(earlier, 1, monday.minus(Duration.ofDays(2)));
+    var first = playableEpisode(earlier, 2, monday);
+    playableEpisode(later, 1, monday);
+    var second = playableEpisode(later, 2, nextMonday);
+
+    var edges = shelfEdges(library);
+
+    assertThat(edges.valueStream().map(edge -> edge.at("/node/target/id").asString()))
+        .containsExactly(second.getId().toString(), first.getId().toString());
+    assertThat(edges.valueStream().map(edge -> edge.at("/node/episodeCount").asInt()))
+        .containsExactly(1, 1);
+  }
+
+  private JsonNode shelfEdges(Library library) {
+    var identity = auth.createIdentity();
+    try (var http =
+        new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)))) {
+      var result =
+          http.execute(
+              auth.profileBearer(identity),
+              """
+              { library(id:"%s") { recentlyAdded(first:2) {
+                edges { node { episodeCount target {
+                  ... on Episode { id } ... on Season { id } ... on Series { id }
+                } } }
+              } } }
+              """
+                  .formatted(library.getId()));
+      assertThat(result.has("errors")).as(result.toPrettyString()).isFalse();
+      return result.at("/data/library/recentlyAdded/edges");
+    } finally {
+      auth.deleteIdentity(identity);
+    }
+  }
+
+  @Test
+  @DisplayName("Should target the only playable episode when its neighbor lost its last file")
+  void shouldTargetTheOnlyPlayableEpisodeWhenItsNeighborLostItsLastFile() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var time = Instant.parse("2020-06-01T12:00:00Z");
+    var season = newSeason(newSeries(library, "Night", time), 1);
+    var playable = playableEpisode(season, 1, time);
+    episodes.saveAndFlush(
+        Episode.builder()
+            .library(library)
+            .season(season)
+            .episodeNumber(2)
+            .addedAt(time.minusSeconds(60))
+            .leftAt(time.plusSeconds(60))
+            .build());
+
+    var edges = shelfEdges(library);
+
+    assertThat(edges.size()).isOne();
+    assertThat(edges.at("/0/node/episodeCount").asInt()).isOne();
+    assertThat(edges.at("/0/node/target/id").asString()).isEqualTo(playable.getId().toString());
   }
 }

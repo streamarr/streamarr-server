@@ -13,10 +13,8 @@ import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
-import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.SortDirection;
-import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.domain.streaming.WatchHistory;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.MetadataFixture;
@@ -30,7 +28,6 @@ import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.events.library.LibraryItemAudience;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
-import com.streamarr.server.services.library.LibraryContentsService;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlHttpTestClient;
@@ -73,7 +70,6 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
   @Autowired private WatchHistoryRepository history;
   @Autowired private ApplicationEventPublisher events;
   @Autowired private TransactionTemplate transactions;
-  @Autowired private LibraryContentsService contents;
 
   private static final Instant WHOLE_MINUTE = Instant.parse("2026-10-19T15:07:00Z");
 
@@ -114,23 +110,7 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
                   .formatted(change.libraryId(), arguments));
       assertThat(query.has("errors")).as(query.toPrettyString()).isFalse();
       assertThat(query.at("/data/library/items/edges").size()).isEqualTo(1);
-      socket.subscribe(
-          "minute",
-          """
-          subscription { libraryItemUpdated(libraryId: "%s") {
-            itemId edge(%s) { cursor orderKey node { ... on Movie { id } ... on Series { id } } }
-          } }
-          """
-              .formatted(change.libraryId(), arguments));
-      new ActiveSubscriptions(metrics).awaitCount("libraryItemUpdated", 1);
-      transactions.executeWithoutResult(_ -> events.publishEvent(change));
-      var message = socket.nextMessageFor("minute");
-      assertThat(message.at("/payload").has("errors")).as(message.toPrettyString()).isFalse();
-      assertThat(message.at("/payload/data/libraryItemUpdated/itemId").asString())
-          .isEqualTo(change.itemId().toString());
-      assertThat(message.at("/payload/data/libraryItemUpdated/edge/node/id").asString())
-          .isEqualTo(change.itemId().toString());
-      assertThat(message.at("/payload/data/libraryItemUpdated/edge"))
+      assertThat(liveEdge(socket, change, arguments))
           .isEqualTo(query.at("/data/library/items/edges/0"));
     } finally {
       new ActiveSubscriptions(metrics).awaitNoneActive();
@@ -138,27 +118,114 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
     }
   }
 
+  private JsonNode liveEdge(
+      GraphQlTransportWsTestClient socket, LibraryItemUpdatedEvent change, String arguments) {
+    socket.subscribe(
+        "minute",
+        """
+        subscription { libraryItemUpdated(libraryId: "%s") {
+          itemId edge(%s) { cursor orderKey node { ... on Movie { id } ... on Series { id } } }
+        } }
+        """
+            .formatted(change.libraryId(), arguments));
+    new ActiveSubscriptions(metrics).awaitCount("libraryItemUpdated", 1);
+    transactions.executeWithoutResult(_ -> events.publishEvent(change));
+    var message = socket.nextMessageFor("minute");
+    assertThat(message.at("/payload").has("errors")).as(message.toPrettyString()).isFalse();
+    assertThat(message.at("/payload/data/libraryItemUpdated/itemId").asString())
+        .isEqualTo(change.itemId().toString());
+    assertThat(message.at("/payload/data/libraryItemUpdated/edge/node/id").asString())
+        .isEqualTo(change.itemId().toString());
+    return message.at("/payload/data/libraryItemUpdated/edge");
+  }
+
   @ParameterizedTest
-  @CsvSource({"MOVIE,ADDED", "MOVIE,LAST_WATCHED", "SERIES,ADDED", "SERIES,LAST_WATCHED"})
-  @DisplayName("Should expose Instants when locating timestamp-sorted Library items")
-  void shouldExposeInstantsWhenLocatingTimestampSortedLibraryItems(
-      MediaType kind, OrderMediaBy by) {
+  @EnumSource(
+      value = MediaType.class,
+      names = {"MOVIE", "SERIES"})
+  @DisplayName("Should page by title around the live edge when added times tie")
+  void shouldPageByTitleAroundTheLiveEdgeWhenAddedTimesTie(MediaType kind) {
     var identity = auth.createIdentity();
     try {
       var change = timestampItem(kind, identity.profile().getId());
-      var filter =
-          MediaFilter.builder()
-              .libraryId(change.libraryId())
-              .profileId(identity.profile().getId())
-              .sortBy(by)
-              .build();
-      assertThat(contents.findMatchingRow(change, filter).orElseThrow().position().value())
-          .isEqualTo(
-              by == OrderMediaBy.ADDED
-                  ? new SortValue.Added(WHOLE_MINUTE, "whole minute")
-                  : new SortValue.OfInstant(WHOLE_MINUTE));
+      var library = libraries.findById(change.libraryId()).orElseThrow();
+      var first = saveTitledItem(library, kind, "Alpha");
+      var last = saveTitledItem(library, kind, "Zulu");
+
+      var edges = pageAroundLiveEdge(auth.profileBearer(identity), change, OrderMediaBy.ADDED);
+
+      assertThat(edges)
+          .extracting(edge -> edge.at("/node/id").asString())
+          .containsExactly(
+              first.getId().toString(), change.itemId().toString(), last.getId().toString());
+      assertThat(edges)
+          .extracting(edge -> edge.path("orderKey").asString())
+          .isSorted()
+          .doesNotHaveDuplicates();
     } finally {
       auth.deleteIdentity(identity);
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = MediaType.class,
+      names = {"MOVIE", "SERIES"})
+  @DisplayName(
+      "Should page from newer watches to unwatched items when using the last-watched live edge")
+  void shouldPageFromNewerWatchesToUnwatchedItemsWhenUsingTheLastWatchedLiveEdge(MediaType kind) {
+    var identity = auth.createIdentity();
+    try {
+      var profile = identity.profile().getId();
+      var change = timestampItem(kind, profile);
+      var library = libraries.findById(change.libraryId()).orElseThrow();
+      var newer = saveTitledItem(library, kind, "Zulu");
+      watchAt(newer, profile, WHOLE_MINUTE.plusSeconds(1));
+      var unwatched = saveTitledItem(library, kind, "Alpha");
+
+      var edges =
+          pageAroundLiveEdge(auth.profileBearer(identity), change, OrderMediaBy.LAST_WATCHED);
+
+      assertThat(edges)
+          .extracting(edge -> edge.at("/node/id").asString())
+          .containsExactly(
+              newer.getId().toString(), change.itemId().toString(), unwatched.getId().toString());
+      assertThat(edges)
+          .extracting(edge -> edge.path("orderKey").asString())
+          .isSorted()
+          .doesNotHaveDuplicates();
+    } finally {
+      auth.deleteIdentity(identity);
+    }
+  }
+
+  private List<JsonNode> pageAroundLiveEdge(
+      String bearer, LibraryItemUpdatedEvent change, OrderMediaBy by) {
+    var arguments = "sort: {by: %s, direction: DESC}, filter: {unmatched: true}".formatted(by);
+    try (var http =
+            new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)));
+        var socket = GraphQlTransportWsTestClient.connectWithBearer(port, bearer)) {
+      var edge = liveEdge(socket, change, arguments);
+      var cursor = edge.path("cursor");
+      var pages =
+          http.execute(
+              bearer,
+              """
+              { library(id: "%1$s") {
+                previous: items(last: 1, before: %2$s, %3$s) {
+                  edges { orderKey node { ... on Movie { id } ... on Series { id } } }
+                }
+                next: items(first: 1, after: %2$s, %3$s) {
+                  edges { orderKey node { ... on Movie { id } ... on Series { id } } }
+                }
+              } }
+              """
+                  .formatted(change.libraryId(), cursor, arguments));
+      assertThat(pages.has("errors")).as(pages.toPrettyString()).isFalse();
+      return List.of(
+          pages.at("/data/library/previous/edges/0"), edge, pages.at("/data/library/next/edges/0"));
+    } finally {
+      new ActiveSubscriptions(metrics).awaitNoneActive();
     }
   }
 
@@ -300,6 +367,17 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
         libraries.saveAndFlush(
             LibraryFixtureCreator.buildFakeLibrary().toBuilder().type(kind).build());
     var item = saveTitledItem(library, kind, "Whole minute");
+    watchAt(item, profileId, WHOLE_MINUTE);
+    return LibraryItemUpdatedEvent.builder()
+        .audience(LibraryItemAudience.everyProfile())
+        .libraryId(library.getId())
+        .itemId(item.getId())
+        .kind(kind)
+        .build();
+  }
+
+  private void watchAt(BaseCollectable<?> item, UUID profileId, Instant watchedAt) {
+    var library = item.getLibrary();
     var watchedId =
         switch (item) {
           case Movie movie -> movie.getId();
@@ -333,14 +411,8 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
         WatchHistory.builder()
             .profileId(profileId)
             .collectableId(watchedId)
-            .watchedAt(WHOLE_MINUTE)
+            .watchedAt(watchedAt)
             .build());
-    return LibraryItemUpdatedEvent.builder()
-        .audience(LibraryItemAudience.everyProfile())
-        .libraryId(library.getId())
-        .itemId(item.getId())
-        .kind(kind)
-        .build();
   }
 
   @Test
