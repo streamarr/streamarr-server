@@ -46,6 +46,8 @@ import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.directplay.DirectPlayMetrics;
+import com.streamarr.server.services.streaming.directplay.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;

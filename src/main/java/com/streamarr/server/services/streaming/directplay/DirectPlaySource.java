@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.directplay;
 
 import com.streamarr.server.domain.streaming.SourceContainer;
 import java.io.IOException;
