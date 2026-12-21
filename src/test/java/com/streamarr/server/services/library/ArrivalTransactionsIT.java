@@ -1,6 +1,7 @@
 package com.streamarr.server.services.library;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.ExternalIdentifier;
@@ -22,6 +23,7 @@ import com.streamarr.server.repositories.DepartureRepository;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.services.AddedTimes;
@@ -33,6 +35,8 @@ import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.PostgresLockTestSupport;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -42,7 +46,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
@@ -58,6 +64,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private DepartureRepository departures;
   @Autowired private MovieService movieService;
+  @Autowired private MovieRepository movies;
   @Autowired private SeriesService seriesService;
   @Autowired private ArtworkRequestService artwork;
   @Autowired private OrphanedMediaFileCleanupService cleanup;
@@ -277,7 +284,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName("Should date a migrated episode by the clock when it regains a file")
-  void shouldDateAMigratedEpisodeByTheClockWhenItRegainsAFile() {
+  void shouldDateAMigratedEpisodeByTheClockWhenItRegainsAFile() throws IOException {
     var library =
         libraries.saveAndFlush(
             LibraryFixtureCreator.buildFakeSeriesLibrary().toBuilder()
@@ -290,12 +297,8 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     var old = Instant.parse("2011-12-12T00:00:00Z");
     var episode =
         episodes.saveAndFlush(
-            Episode.builder()
-                .library(library)
-                .season(season)
-                .episodeNumber(1)
-                .addedAt(old)
-                .build());
+            Episode.builder().library(library).season(season).episodeNumber(1).build());
+    upgradeFilelessItem(episode.getId());
     var clock = new MutableClock();
     var service =
         EpisodeArrivals.builder()
@@ -306,10 +309,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
             .clock(clock)
             .build();
     var version = file(library, old);
-    transactions.executeWithoutResult(_ -> {
-      jdbc.update("UPDATE base_collectable SET left_at='-infinity' WHERE id=?", episode.getId());
-      service.attach(episode.getId(), version);
-    });
+    transactions.executeWithoutResult(_ -> service.attach(episode.getId(), version));
 
     var restored = episodes.findById(episode.getId()).orElseThrow();
     assertThat(restored.getAddedAt()).isEqualTo(clock.instant());
@@ -506,5 +506,167 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
                     .externalId("914")
                     .build()))
         .build();
+  }
+
+  @Test
+  @DisplayName("Should keep the audit date when refreshing a migrated fileless episode")
+  void shouldKeepTheAuditDateWhenRefreshingAMigratedFilelessEpisode() throws IOException {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var original = matchedEpisode(library);
+    var show = original.getSeason().getSeries();
+    upgradeFilelessItem(original.getId());
+    var details =
+        SeasonDetails.builder()
+            .seasonNumber(2)
+            .name("Winter")
+            .imageSources(List.of())
+            .episodes(
+                List.of(
+                    SeasonDetails.EpisodeDetails.builder()
+                        .episodeNumber(3)
+                        .name("Ice")
+                        .imageSources(List.of())
+                        .build()))
+            .build();
+
+    try (var run = artwork.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+      seriesService.refreshSeasonWithEpisodes(
+          SeasonWithEpisodesRequest.builder()
+              .series(show)
+              .library(library)
+              .details(details)
+              .artworkRun(run)
+              .build());
+    }
+
+    var updated = episodes.findById(original.getId()).orElseThrow();
+    assertThat(updated.getTitle()).isEqualTo("Ice");
+    assertThat(updated.getAddedAt()).isEqualTo(updated.getCreatedOn());
+    assertThat(series.findById(show.getId()).orElseThrow().getAddedAt()).isNull();
+  }
+
+  // Run V144 over the stored pre-upgrade row and keep the result in PostgreSQL until JPA reads it.
+  private void upgradeFilelessItem(UUID item) throws IOException {
+    var upgrade =
+        new ClassPathResource("db/migration/V144__Date_Items_By_File_Arrival.sql")
+            .getContentAsString(StandardCharsets.UTF_8);
+    transactions.executeWithoutResult(_ -> {
+      jdbc.execute(
+          """
+          CREATE SCHEMA arrival_upgrade;
+          SET LOCAL search_path TO arrival_upgrade, public;
+          CREATE TABLE library (id UUID PRIMARY KEY);
+          CREATE VIEW movie AS SELECT id FROM public.movie;
+          CREATE VIEW episode AS SELECT id, season_id FROM public.episode;
+          CREATE VIEW season AS SELECT id, series_id FROM public.season;
+          CREATE VIEW media_file AS SELECT media_id FROM public.media_file;
+          """);
+      jdbc.update(
+          """
+          CREATE TABLE base_collectable AS
+          SELECT id, library_id, title_sort, created_by, created_on, last_modified_by, last_modified_on
+          FROM public.base_collectable WHERE id = ?
+          """,
+          item);
+      jdbc.execute(
+          """
+          CREATE INDEX idx_base_collectable_library_created_id ON base_collectable (library_id, created_on, id);
+          CREATE TRIGGER fill_audit_columns BEFORE UPDATE ON base_collectable
+          FOR EACH ROW EXECUTE FUNCTION public.fill_audit_columns();
+          SELECT set_config('streamarr.actor_id', '', true);
+          """);
+      jdbc.execute(upgrade);
+      jdbc.execute(
+          """
+          SET LOCAL search_path TO public;
+          UPDATE public.base_collectable item SET added_at = upgraded.added_at, left_at = upgraded.left_at
+          FROM arrival_upgrade.base_collectable upgraded WHERE item.id = upgraded.id;
+          DROP SCHEMA arrival_upgrade CASCADE;
+          """);
+    });
+  }
+
+  @Test
+  @DisplayName("Should use the clock when a migrated fileless movie returns after refresh")
+  void shouldUseTheClockWhenAMigratedFilelessMovieReturnsAfterRefresh() throws IOException {
+    var library =
+        libraries.saveAndFlush(
+            LibraryFixtureCreator.buildFakeLibrary().toBuilder().firstScanComplete(true).build());
+    var movie = movies.saveAndFlush(matchedMovie(library));
+    upgradeFilelessItem(movie.getId());
+
+    try (var run = artwork.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+      movieService.refreshMovieMetadata(
+          movie,
+          MetadataFixture.<Movie>metadataResultBuilder()
+              .entity(Movie.builder().title("Horizon").titleSort("Horizon").build())
+              .build(),
+          run);
+    }
+
+    var refreshed = movieService.findById(movie.getId()).orElseThrow();
+    assertThat(refreshed.getTitle()).isEqualTo("Horizon");
+    assertThat(refreshed.getAddedAt()).isEqualTo(refreshed.getCreatedOn());
+    var discovered = refreshed.getCreatedOn().plusSeconds(60);
+    var replacement = file(library, null);
+    replacement.setDiscoveredAt(discovered);
+
+    var returned = movieService.addMediaFileToMovieByTmdbId("914", replacement).orElseThrow();
+    assertThat(returned.getAddedAt()).isEqualTo(discovered);
+    assertThat(returned.getLeftAt()).isNull();
+  }
+
+  @Test
+  @DisplayName("Should leave an unknown departure expired when deleting a migrated movie")
+  void shouldLeaveAnUnknownDepartureExpiredWhenDeletingAMigratedMovie() throws IOException {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var movie = movies.saveAndFlush(matchedMovie(library));
+    upgradeFilelessItem(movie.getId());
+    var original = movieService.findById(movie.getId()).orElseThrow().getAddedAt();
+
+    assertThat(movieService.tryDeleteMovieById(movie.getId())).isTrue();
+
+    var replacement = file(library, original.minusSeconds(10));
+    var discovered = original.plusSeconds(60);
+    replacement.setDiscoveredAt(discovered);
+    var returned = movieService.saveMovieWithMediaFile(matchedMovie(library), replacement);
+    assertThat(returned.getAddedAt()).isEqualTo(discovered);
+  }
+
+  @Test
+  @DisplayName("Should leave an unknown departure expired when deleting a migrated series")
+  void shouldLeaveAnUnknownDepartureExpiredWhenDeletingAMigratedSeries() throws IOException {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var episode = matchedEpisode(library);
+    upgradeFilelessItem(episode.getId());
+    var original = episodes.findById(episode.getId()).orElseThrow().getAddedAt();
+
+    seriesService.deleteSeriesById(episode.getSeason().getSeries().getId());
+
+    var returned = matchedEpisode(library);
+    var replacement = file(library, original.minusSeconds(10));
+    var discovered = original.plusSeconds(60);
+    replacement.setDiscoveredAt(discovered);
+    arrivals.attach(returned.getId(), replacement);
+    assertThat(episodes.findById(returned.getId()).orElseThrow().getAddedAt())
+        .isEqualTo(discovered);
+  }
+
+  @Test
+  @DisplayName("Should reject episode cleanup when there is no transaction")
+  void shouldRejectEpisodeCleanupWhenThereIsNoTransaction() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var episode = matchedEpisode(library);
+    var added = Instant.parse("2016-02-01T00:00:00Z");
+    var missing = file(library, added);
+    arrivals.attach(episode.getId(), missing);
+    var ids = List.of(missing.getId());
+
+    assertThatThrownBy(() -> cleanup.removeMissingMediaFiles(library, ids))
+        .isInstanceOf(IllegalTransactionStateException.class);
+
+    assertThat(files.findById(missing.getId())).isPresent();
+    assertThat(series.findById(episode.getSeason().getSeries().getId()).orElseThrow().getAddedAt())
+        .isEqualTo(added);
   }
 }

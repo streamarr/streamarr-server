@@ -21,6 +21,7 @@ import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -49,6 +50,7 @@ public class EpisodeArrivals {
     events.publishEvent(new CollectablesChangedEvent(Set.of(episodeId)));
   }
 
+  @Transactional(propagation = Propagation.MANDATORY)
   public void remove(List<MediaFile> missing, Set<UUID> itemIds) {
     episodes.lockSeriesOf(itemIds);
     var affected =

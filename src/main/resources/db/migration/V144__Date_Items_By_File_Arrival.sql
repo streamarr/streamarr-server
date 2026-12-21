@@ -3,13 +3,15 @@ SELECT set_config('streamarr.actor_id', 'b634c755-3c6a-4ff1-a0a7-3e812d0ed1b9', 
 ALTER TABLE library ADD COLUMN first_scan_complete BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE library ALTER COLUMN first_scan_complete SET DEFAULT FALSE;
 
+DROP INDEX idx_base_collectable_library_created_id;
+
 ALTER TABLE base_collectable ADD COLUMN added_at TIMESTAMPTZ, ADD COLUMN left_at TIMESTAMPTZ;
 
--- An unknown departure predates any grace window, even on the day of the upgrade.
+-- Unknown departures predate the grace window. Use a finite timestamp that Hibernate can bind on refresh.
 UPDATE base_collectable item
 SET added_at = created_on,
     left_at = CASE WHEN NOT EXISTS (SELECT FROM media_file WHERE media_id = item.id)
-                   THEN '-infinity'::timestamptz END
+                   THEN TIMESTAMPTZ '0001-01-01 00:00:00+00' END
 WHERE id IN (SELECT id FROM movie UNION ALL SELECT id FROM episode);
 
 WITH arrivals AS (

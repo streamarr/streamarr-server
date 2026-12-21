@@ -3,11 +3,20 @@ package com.streamarr.server.repositories;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.auth.SystemActor;
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.jooq.DSLContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -20,65 +29,149 @@ class AddedTimeMigrationIT extends AbstractIntegrationTest {
   @Autowired private Flyway flyway;
   @Autowired private DSLContext dsl;
 
+  private final String schema = "added_" + UUID.randomUUID().toString().replace("-", "");
+
   @Test
   @DisplayName("Should date existing libraries from stored arrivals when upgrading")
   void shouldDateExistingLibrariesFromStoredArrivalsWhenUpgrading() throws SQLException {
-    afterMigration(
-        "SELECT string_agg(extract(year from added_at)::text, ',' ORDER BY id) FROM base_collectable WHERE (SELECT first_scan_complete FROM library)",
-        "2018,2022,2022,2021,2022,2023");
+    try (var db = connection();
+        var sql = db.createStatement()) {
+      try (var libraries = sql.executeQuery("SELECT first_scan_complete FROM library")) {
+        assertThat(libraries.next()).isTrue();
+        assertThat(libraries.getBoolean(1)).isTrue();
+      }
+
+      try (var items =
+          sql.executeQuery(
+              "SELECT title_sort, added_at, last_modified_by, created_on FROM base_collectable")) {
+        var dates = new HashMap<String, Instant>();
+        while (items.next()) {
+          var title = items.getString("title_sort");
+          var added = items.getObject("added_at", OffsetDateTime.class).toInstant();
+          dates.put(title, added);
+          assertThat(items.getObject("last_modified_by", UUID.class))
+              .as(title)
+              .isEqualTo(SystemActor.ID);
+          if (!Set.of("Series", "Season").contains(title)) {
+            assertThat(added)
+                .as(title)
+                .isEqualTo(items.getObject("created_on", OffsetDateTime.class).toInstant());
+          }
+        }
+
+        assertThat(dates)
+            .hasSize(6)
+            .containsEntry("Movie", Instant.parse("2018-01-01T00:00:00Z"))
+            .containsEntry("Older", Instant.parse("2021-01-01T00:00:00Z"))
+            .containsEntry("Latest playable", Instant.parse("2022-01-01T00:00:00Z"))
+            .containsEntry("Fileless episode", Instant.parse("2023-01-01T00:00:00Z"))
+            .containsEntry("Series", Instant.parse("2022-01-01T00:00:00Z"))
+            .containsEntry("Season", Instant.parse("2022-01-01T00:00:00Z"));
+      }
+    }
   }
 
   @Test
   @DisplayName("Should expire unknown departures when existing items are fileless")
   void shouldExpireUnknownDeparturesWhenExistingItemsAreFileless() throws SQLException {
-    afterMigration(
-        "SELECT string_agg(id::text, ',' ORDER BY id) FROM base_collectable WHERE left_at = '-infinity'",
-        "1,6");
+    try (var db = connection();
+        var sql = db.createStatement();
+        var items =
+            sql.executeQuery(
+                "SELECT title_sort, left_at < now() - interval '24 hours' AS expired FROM base_collectable WHERE left_at IS NOT NULL")) {
+      var departed = new HashSet<String>();
+      while (items.next()) {
+        var title = items.getString("title_sort");
+        assertThat(items.getBoolean("expired")).as(title).isTrue();
+        departed.add(title);
+      }
+
+      assertThat(departed).containsExactlyInAnyOrder("Movie", "Fileless episode");
+    }
   }
 
-  private void afterMigration(String query, String expected) throws SQLException {
-    var schema = "added_" + UUID.randomUUID().toString().replace("-", "");
+  @BeforeEach
+  void upgradeLibrary() throws SQLException {
     dsl.createSchema(schema).execute();
-    try (var connection = dataSource.getConnection();
-        var sql = connection.createStatement()) {
-      sql.execute("SET search_path = " + schema + ", public");
+    try (var db = connection();
+        var sql = db.createStatement()) {
       sql.execute(
           """
           CREATE TABLE library (id UUID PRIMARY KEY DEFAULT gen_random_uuid());
-          CREATE TABLE base_collectable (id INT PRIMARY KEY, created_on TIMESTAMPTZ, title_sort TEXT, library_id UUID);
+          CREATE TABLE base_collectable (id INT PRIMARY KEY, created_on TIMESTAMPTZ, title_sort TEXT, library_id UUID, created_by UUID, last_modified_by UUID, last_modified_on TIMESTAMPTZ);
           CREATE TABLE movie (id INT PRIMARY KEY);
           CREATE TABLE series (id INT PRIMARY KEY);
           CREATE TABLE season (id INT PRIMARY KEY, series_id INT);
           CREATE TABLE episode (id INT PRIMARY KEY, season_id INT);
           CREATE TABLE media_file (media_id INT);
           INSERT INTO library DEFAULT VALUES;
-          INSERT INTO base_collectable (id, created_on) VALUES
-            (1,'2018-01-01'),(2,'2019-01-01'),(3,'2020-01-01'),
-            (4,'2021-01-01'),(5,'2022-01-01'),(6,'2023-01-01');
+          INSERT INTO base_collectable (id, created_on, title_sort) VALUES
+            (1,'2018-01-01 00:00:00+00','Movie'),(2,'2019-01-01 00:00:00+00','Series'),
+            (3,'2020-01-01 00:00:00+00','Season'),(4,'2021-01-01 00:00:00+00','Older'),
+            (5,'2022-01-01 00:00:00+00','Latest playable'),(6,'2023-01-01 00:00:00+00','Fileless episode');
+          CREATE INDEX idx_base_collectable_library_created_id ON base_collectable (library_id, created_on, id);
+          CREATE TRIGGER fill_audit_columns BEFORE UPDATE ON base_collectable
+              FOR EACH ROW EXECUTE FUNCTION public.fill_audit_columns();
           INSERT INTO movie VALUES (1);
           INSERT INTO series VALUES (2);
           INSERT INTO season VALUES (3,2);
           INSERT INTO episode VALUES (4,3),(5,3),(6,3);
           INSERT INTO media_file VALUES (4),(5);
           """);
-      Flyway.configure()
-          .configuration(flyway.getConfiguration())
-          .schemas(schema)
-          .defaultSchema(schema)
-          .baselineVersion("143")
-          .baselineOnMigrate(true)
-          .target("144")
-          .load()
-          .migrate();
+      db.commit();
+    }
 
-      try (var rows = sql.executeQuery(query)) {
-        assertThat(rows.next()).isTrue();
-        assertThat(rows.getString(1)).isEqualTo(expected);
+    Flyway.configure()
+        .configuration(flyway.getConfiguration())
+        .schemas(schema)
+        .defaultSchema(schema)
+        .baselineVersion("143")
+        .baselineOnMigrate(true)
+        .target("144")
+        .load()
+        .migrate();
+  }
+
+  @AfterEach
+  void removeLibrarySchema() {
+    dsl.dropSchema(schema).cascade().execute();
+  }
+
+  private Connection connection() throws SQLException {
+    var db = dataSource.getConnection();
+    try {
+      db.setAutoCommit(false);
+      try (var path = db.prepareStatement("SELECT set_config('search_path', ?, true)")) {
+        path.setString(1, schema + ", public");
+        path.execute();
       }
 
-      sql.execute("RESET search_path");
-    } finally {
-      dsl.dropSchema(schema).cascade().execute();
+      return db;
+    } catch (SQLException failure) {
+      db.close();
+      throw failure;
+    }
+  }
+
+  @Test
+  @DisplayName("Should replace the audit order index when upgrading the Added sort")
+  void shouldReplaceTheAuditOrderIndexWhenUpgradingTheAddedSort() throws SQLException {
+    try (var db = connection();
+        var sql = db.createStatement();
+        var indexes =
+            sql.executeQuery(
+                """
+                SELECT pg_get_indexdef(indexrelid, 2, true)
+                FROM pg_index
+                WHERE indrelid = 'base_collectable'::regclass
+                  AND pg_get_indexdef(indexrelid, 1, true) = 'library_id'
+                """)) {
+      var orderColumns = new HashSet<String>();
+      while (indexes.next()) {
+        orderColumns.add(indexes.getString(1));
+      }
+
+      assertThat(orderColumns).contains("added_at").doesNotContain("created_on");
     }
   }
 }
