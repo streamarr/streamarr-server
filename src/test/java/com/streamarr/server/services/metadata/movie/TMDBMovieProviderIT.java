@@ -41,6 +41,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.exc.InvalidNullException;
 
 @Tag("IntegrationTest")
 @DisplayName("TMDB Movie Provider Integration Tests")
@@ -367,7 +368,7 @@ class TMDBMovieProviderIT {
             unavailable -> {
               assertThat(unavailable.cause())
                   .isInstanceOf(IOException.class)
-                  .hasMessageContaining("decode TMDB response body");
+                  .hasCauseInstanceOf(InvalidNullException.class);
               assertThat(unavailable.reason()).isEqualTo(ItemFailureReason.TEMPORARY);
             });
   }

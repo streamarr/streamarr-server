@@ -41,6 +41,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.exc.InvalidNullException;
 
 @Tag("IntegrationTest")
 @DisplayName("TMDB Series Provider Integration Tests")
@@ -179,7 +180,7 @@ class TMDBSeriesProviderIT {
             unavailable -> {
               assertThat(unavailable.cause())
                   .isInstanceOf(IOException.class)
-                  .hasMessageContaining("decode TMDB response body");
+                  .hasCauseInstanceOf(InvalidNullException.class);
               assertThat(unavailable.reason()).isEqualTo(ItemFailureReason.TEMPORARY);
             });
   }

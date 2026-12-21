@@ -8,8 +8,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.exc.InvalidNullException;
 
 @Tag("UnitTest")
 @DisplayName("TMDB Deserialization Tests")
@@ -49,7 +49,7 @@ class TmdbDeserializationTest {
         """;
 
     assertThatThrownBy(() -> objectMapper.readValue(json, TmdbAlternativeTitles.class))
-        .isInstanceOf(JacksonException.class);
+        .isInstanceOf(InvalidNullException.class);
   }
 
   @Test
@@ -61,7 +61,7 @@ class TmdbDeserializationTest {
         """;
 
     assertThatThrownBy(() -> objectMapper.readValue(json, TmdbTvAlternativeTitles.class))
-        .isInstanceOf(JacksonException.class);
+        .isInstanceOf(InvalidNullException.class);
   }
 
   @ParameterizedTest
