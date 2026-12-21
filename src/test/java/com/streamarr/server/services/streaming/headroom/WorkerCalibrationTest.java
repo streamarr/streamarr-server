@@ -207,8 +207,8 @@ class WorkerCalibrationTest {
       }
 
       errors.sort(Comparator.naturalOrder());
-      // ADR 0044's evidence: equal parts of the cores predict these runs with a median error of
-      // 5 % and a largest error of 21 %.
+      // Equal parts of the cores predict these runs with a median error of about 5 % and a largest
+      // error of about 21 %.
       assertThat(errors).hasSize(180);
       assertThat(errors.get(errors.size() / 2)).as("median relative error").isLessThan(0.10);
       assertThat(errors.getLast()).as("largest relative error").isLessThan(0.25);

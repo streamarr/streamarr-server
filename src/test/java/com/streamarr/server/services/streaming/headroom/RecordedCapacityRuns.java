@@ -25,8 +25,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * The libx264 capacity runs behind ADR 0044's evidence: each run encoded several variants at once
- * on a 10-core host, and each row holds one variant's production time for a 6 s segment.
+ * Recorded libx264 capacity runs: each run encoded several variants at once on a 10-core host, and
+ * each row holds one variant's production time for a 6 s segment.
  */
 final class RecordedCapacityRuns {
 

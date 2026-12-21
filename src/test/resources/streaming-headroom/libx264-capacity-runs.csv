@@ -1,4 +1,4 @@
-# Production times of the clean libx264 capacity runs behind ADR 0044's evidence.
+# Production times of clean libx264 capacity runs.
 # Host: 10-core arm64, pinned worker image (FFmpeg 8.1.2, x264 core 165), CPU limit 10 cores.
 # Source: a 1920x1080 H.264 film at 24000/1001 fps, decoded in software. Ladder: 1080p, 720p, 480p and 360p at
 # the source's frame rate. Every variant of a run encoded at once, after a seek, with 6 s segments.
