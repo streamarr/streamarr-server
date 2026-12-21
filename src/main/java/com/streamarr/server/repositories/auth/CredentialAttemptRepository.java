@@ -13,9 +13,6 @@ import java.util.function.Supplier;
 public interface CredentialAttemptRepository {
 
   CredentialAttemptAdmission reserve(
-      CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy);
-
-  CredentialAttemptAdmission reserve(
       CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy, byte[] loginProofDigest);
 
   void protectLogin(UUID accountId, byte[] digest, Duration lifetime);

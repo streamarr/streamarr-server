@@ -47,13 +47,6 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
   private final CredentialAttemptClock clock;
 
   @Override
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
-  public CredentialAttemptAdmission reserve(
-      CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy) {
-    return admit(metadata, policy, null);
-  }
-
-  @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void protectLogin(UUID accountId, byte[] digest, Duration lifetime) {
     dsl.update(USER_ACCOUNT)
@@ -67,11 +60,6 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
   @Override
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public CredentialAttemptAdmission reserve(
-      CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy, byte[] loginProofDigest) {
-    return admit(metadata, policy, loginProofDigest);
-  }
-
-  private CredentialAttemptAdmission admit(
       CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy, byte[] loginProofDigest) {
     if (!(policy instanceof CredentialAttemptPolicy.Limited limited) || !metadata.isResolved()) {
       transactionLocks.limitLockWait(LOCK_TIMEOUT);

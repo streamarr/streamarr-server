@@ -346,9 +346,9 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
     var policy = new StandardCredentialAttemptPolicyProvider().policyFor(kind);
     transactionTemplate.executeWithoutResult(_ -> {
       var journal = new JooqCredentialAttemptRepository(recording, transactionLocks, journalClock);
-      journal.reserve(metadata, policy);
+      journal.reserve(metadata, policy, null);
       if (kind == CredentialKind.ACCOUNT_LOGIN) {
-        journal.reserve(revisedPassword(), policy);
+        journal.reserve(revisedPassword(), policy, null);
       }
     });
 
@@ -449,7 +449,7 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   private CredentialAttemptAdmission admit(
       CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy, Instant attemptedAt) {
     journalClock.set(attemptedAt);
-    return repository.reserve(metadata, policy);
+    return repository.reserve(metadata, policy, null);
   }
 
   private void completeAt(

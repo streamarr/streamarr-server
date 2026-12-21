@@ -38,12 +38,6 @@ public class FakeCredentialAttemptRepository implements CredentialAttemptReposit
   private Duration rejection;
   private RuntimeException failure;
 
-  @Override
-  public CredentialAttemptAdmission reserve(
-      CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy) {
-    return reserve(metadata, policy, null);
-  }
-
   private final Map<UUID, Proof> proofs = new LinkedHashMap<>();
 
   private record Proof(byte[] digest, Instant expiresAt) {}
