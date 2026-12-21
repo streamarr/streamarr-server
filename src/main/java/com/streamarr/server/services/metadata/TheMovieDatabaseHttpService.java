@@ -11,6 +11,7 @@ import com.streamarr.server.services.metadata.tmdb.TmdbFailure;
 import com.streamarr.server.services.metadata.tmdb.TmdbFindResults;
 import com.streamarr.server.services.metadata.tmdb.TmdbMovie;
 import com.streamarr.server.services.metadata.tmdb.TmdbSearchResults;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvAlternativeTitles;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResults;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeason;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeries;
@@ -161,6 +162,15 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
     var request = authenticatedRequest(uri).GET().build();
 
     return send(request, TmdbTvSeries.class);
+  }
+
+  public TmdbTvAlternativeTitles getTvSeriesAlternativeTitles(String seriesId)
+      throws IOException, InterruptedException {
+    var uri = baseUrl().path("/tv/").path(seriesId).path("/alternative_titles").build();
+
+    var request = authenticatedRequest(uri).GET().build();
+
+    return send(request, TmdbTvAlternativeTitles.class);
   }
 
   public byte[] downloadImage(String pathFragment) throws IOException, InterruptedException {

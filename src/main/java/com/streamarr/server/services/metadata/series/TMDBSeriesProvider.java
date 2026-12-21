@@ -111,7 +111,11 @@ public class TMDBSeriesProvider implements SeriesMetadataProvider {
             .candidate(r ->
                 new TmdbSearchResultScorer.CandidateResult(
                     r.getName(), r.getOriginalName(), r.getFirstAirDate()))
-            .alternativeTitles(_ -> List.of())
+            .alternativeTitles(r ->
+                TmdbMetadataMapper.mapAlternativeTitles(
+                    theMovieDatabaseHttpService
+                        .getTvSeriesAlternativeTitles(String.valueOf(r.getId()))
+                        .getResults()))
             .result(r ->
                 RemoteSearchResult.builder()
                     .externalSourceType(ExternalSourceType.TMDB)

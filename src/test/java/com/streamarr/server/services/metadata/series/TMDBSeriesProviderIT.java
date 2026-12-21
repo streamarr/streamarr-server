@@ -122,6 +122,60 @@ class TMDBSeriesProviderIT {
   }
 
   @Test
+  @DisplayName(
+      "Should match a series by an alternative title when TMDB lists it under another name")
+  void shouldMatchASeriesByAnAlternativeTitleWhenTmdbListsItUnderAnotherName() {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/tv"))
+            .withQueryParam("query", equalTo("The Silent Harbor"))
+            .withQueryParam("first_air_date_year", equalTo("2019"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {
+                          "page": 1,
+                          "results": [
+                            {
+                              "id": 601,
+                              "name": "Moonlit Crossing",
+                              "original_name": "静かな港",
+                              "first_air_date": "2019-04-07"
+                            }
+                          ],
+                          "total_results": 1,
+                          "total_pages": 1
+                        }
+                        """)));
+    wireMock.stubFor(
+        get(urlPathEqualTo("/tv/601/alternative_titles"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {
+                          "id": 601,
+                          "results": [
+                            { "iso_3166_1": "FR", "title": "Le Port silencieux", "type": "" },
+                            { "iso_3166_1": "US", "title": "The Silent Harbor", "type": "" }
+                          ]
+                        }
+                        """)));
+
+    var result =
+        provider.search(
+            VideoFileParserResult.builder().title("The Silent Harbor").year("2019").build());
+
+    var found = requireFound(result);
+    assertThat(found.externalId()).isEqualTo("601");
+    assertThat(found.title()).isEqualTo("Moonlit Crossing");
+  }
+
+  @Test
   @DisplayName("Should return not found when TMDB returns no TV results")
   void shouldReturnNotFoundWhenTmdbReturnsTvNoResults() {
     wireMock.stubFor(
