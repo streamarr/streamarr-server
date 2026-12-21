@@ -124,17 +124,15 @@ class TMDBMovieProviderTest {
     private final VideoFileParserResult folder =
         VideoFileParserResult.builder().title(FOLDER_TITLE).year(FOLDER_YEAR).build();
 
+    private static TmdbSearchResult.TmdbSearchResultBuilder moonlitCrossingBuilder() {
+      return TmdbSearchResult.builder().id(501).title("Moonlit Crossing").releaseDate("2019-05-10");
+    }
+
     @Test
     @DisplayName(
         "Should match a movie by alternative title when its title and original title differ from the folder")
     void shouldMatchAMovieByAlternativeTitleWhenItsTitleAndOriginalTitleDifferFromTheFolder() {
-      var rereleased =
-          TmdbSearchResult.builder()
-              .id(501)
-              .title("Moonlit Crossing")
-              .originalTitle("静かな港")
-              .releaseDate("2019-05-10")
-              .build();
+      var rereleased = moonlitCrossingBuilder().originalTitle("静かな港").build();
       fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(rereleased));
       fakeTmdbHttpService.setMovieAlternativeTitles(
           "501", alternativeTitles("Le Port silencieux", FOLDER_TITLE));
@@ -150,12 +148,7 @@ class TMDBMovieProviderTest {
     void shouldMatchTheSameYearMovieWhoseAlternativeTitleMatchesWhenSeveralMoviesShareTheYear() {
       var unrelated =
           TmdbSearchResult.builder().id(503).title("Night Ferry").releaseDate("2019-02-01").build();
-      var rereleased =
-          TmdbSearchResult.builder()
-              .id(501)
-              .title("Moonlit Crossing")
-              .releaseDate("2019-05-10")
-              .build();
+      var rereleased = moonlitCrossingBuilder().build();
       fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(unrelated, rereleased));
       fakeTmdbHttpService.setMovieAlternativeTitles("503", alternativeTitles("Midnight Boat"));
       fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles(FOLDER_TITLE));
@@ -171,12 +164,7 @@ class TMDBMovieProviderTest {
     void shouldMatchTheMovieWithTheClosestAlternativeTitleWhenSeveralTitlesPassTheThreshold() {
       var nearFirst =
           TmdbSearchResult.builder().id(503).title("Night Ferry").releaseDate("2019-02-01").build();
-      var closestMiddle =
-          TmdbSearchResult.builder()
-              .id(501)
-              .title("Moonlit Crossing")
-              .releaseDate("2019-05-10")
-              .build();
+      var closestMiddle = moonlitCrossingBuilder().build();
       var nearLast =
           TmdbSearchResult.builder()
               .id(504)
@@ -201,24 +189,9 @@ class TMDBMovieProviderTest {
     @DisplayName(
         "Should request and match only the same-year movie when the results span several years")
     void shouldRequestAndMatchOnlyTheSameYearMovieWhenTheResultsSpanSeveralYears() {
-      var previousYear =
-          TmdbSearchResult.builder()
-              .id(502)
-              .title("Moonlit Crossing")
-              .releaseDate("2018-11-02")
-              .build();
-      var sameYear =
-          TmdbSearchResult.builder()
-              .id(501)
-              .title("Moonlit Crossing")
-              .releaseDate("2019-05-10")
-              .build();
-      var nextYear =
-          TmdbSearchResult.builder()
-              .id(504)
-              .title("Moonlit Crossing")
-              .releaseDate("2020-03-15")
-              .build();
+      var previousYear = moonlitCrossingBuilder().id(502).releaseDate("2018-11-02").build();
+      var sameYear = moonlitCrossingBuilder().build();
+      var nextYear = moonlitCrossingBuilder().id(504).releaseDate("2020-03-15").build();
       fakeTmdbHttpService.setMovieSearchResponse(
           FOLDER_YEAR, searchResults(previousYear, sameYear, nextYear));
       fakeTmdbHttpService.setMovieAlternativeTitles("502", alternativeTitles(FOLDER_TITLE));
@@ -255,13 +228,7 @@ class TMDBMovieProviderTest {
     @DisplayName(
         "Should not request alternative titles when a movie's original title matches the folder title")
     void shouldNotRequestAlternativeTitlesWhenAMoviesOriginalTitleMatchesTheFolderTitle() {
-      var localized =
-          TmdbSearchResult.builder()
-              .id(501)
-              .title("Moonlit Crossing")
-              .originalTitle(FOLDER_TITLE)
-              .releaseDate("2019-05-10")
-              .build();
+      var localized = moonlitCrossingBuilder().originalTitle(FOLDER_TITLE).build();
       fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(localized));
 
       assertThat(provider.search(folder))
@@ -274,12 +241,7 @@ class TMDBMovieProviderTest {
     @DisplayName(
         "Should neither request nor match alternative titles when the movie was released in another year")
     void shouldNeitherRequestNorMatchAlternativeTitlesWhenTheMovieWasReleasedInAnotherYear() {
-      var previousYear =
-          TmdbSearchResult.builder()
-              .id(502)
-              .title("Moonlit Crossing")
-              .releaseDate("2018-11-02")
-              .build();
+      var previousYear = moonlitCrossingBuilder().id(502).releaseDate("2018-11-02").build();
       fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(previousYear));
       fakeTmdbHttpService.setMovieAlternativeTitles("502", alternativeTitles(FOLDER_TITLE));
 
@@ -294,12 +256,7 @@ class TMDBMovieProviderTest {
     @ValueSource(strings = "2019-05-10")
     @DisplayName("Should not request alternative titles when the folder name has no year")
     void shouldNotRequestAlternativeTitlesWhenTheFolderNameHasNoYear(String releaseDate) {
-      var rereleased =
-          TmdbSearchResult.builder()
-              .id(501)
-              .title("Moonlit Crossing")
-              .releaseDate(releaseDate)
-              .build();
+      var rereleased = moonlitCrossingBuilder().releaseDate(releaseDate).build();
       fakeTmdbHttpService.setMovieSearchResponse(null, searchResults(rereleased));
       fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles(FOLDER_TITLE));
 
@@ -312,12 +269,7 @@ class TMDBMovieProviderTest {
     @Test
     @DisplayName("Should report no match when no alternative title resembles the folder title")
     void shouldReportNoMatchWhenNoAlternativeTitleResemblesTheFolderTitle() {
-      var unrelated =
-          TmdbSearchResult.builder()
-              .id(501)
-              .title("Moonlit Crossing")
-              .releaseDate("2019-05-10")
-              .build();
+      var unrelated = moonlitCrossingBuilder().build();
       fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(unrelated));
       fakeTmdbHttpService.setMovieAlternativeTitles("501", alternativeTitles("Midnight Boat"));
 
@@ -328,12 +280,7 @@ class TMDBMovieProviderTest {
     @MethodSource("unnamedAlternativeTitles")
     @DisplayName("Should report no match when TMDB returns no named alternative titles")
     void shouldReportNoMatchWhenTmdbReturnsNoNamedAlternativeTitles(TmdbAlternativeTitles titles) {
-      var rereleased =
-          TmdbSearchResult.builder()
-              .id(501)
-              .title("Moonlit Crossing")
-              .releaseDate("2019-05-10")
-              .build();
+      var rereleased = moonlitCrossingBuilder().build();
       fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(rereleased));
       fakeTmdbHttpService.setMovieAlternativeTitles("501", titles);
 
@@ -351,12 +298,7 @@ class TMDBMovieProviderTest {
     @Test
     @DisplayName("Should report a retryable failure when the alternative titles request fails")
     void shouldReportARetryableFailureWhenTheAlternativeTitlesRequestFails() {
-      var rereleased =
-          TmdbSearchResult.builder()
-              .id(501)
-              .title("Moonlit Crossing")
-              .releaseDate("2019-05-10")
-              .build();
+      var rereleased = moonlitCrossingBuilder().build();
       var timeout = new IOException("TMDB alternative titles request timed out");
       fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(rereleased));
       fakeTmdbHttpService.setMovieAlternativeTitlesFailure("501", timeout);
@@ -374,12 +316,7 @@ class TMDBMovieProviderTest {
     @DisplayName(
         "Should report a retryable failure when a later lookup fails after an earlier movie matched")
     void shouldReportARetryableFailureWhenALaterLookupFailsAfterAnEarlierMovieMatched() {
-      var matching =
-          TmdbSearchResult.builder()
-              .id(501)
-              .title("Moonlit Crossing")
-              .releaseDate("2019-05-10")
-              .build();
+      var matching = moonlitCrossingBuilder().build();
       var failing =
           TmdbSearchResult.builder().id(503).title("Night Ferry").releaseDate("2019-02-01").build();
       var timeout = new IOException("TMDB alternative titles request timed out");
@@ -397,12 +334,7 @@ class TMDBMovieProviderTest {
     @DisplayName(
         "Should return unavailable and keep interrupt status when the lookup is interrupted")
     void shouldReturnUnavailableAndKeepInterruptStatusWhenTheLookupIsInterrupted() {
-      var rereleased =
-          TmdbSearchResult.builder()
-              .id(501)
-              .title("Moonlit Crossing")
-              .releaseDate("2019-05-10")
-              .build();
+      var rereleased = moonlitCrossingBuilder().build();
       var interruption = new InterruptedException("TMDB alternative titles lookup interrupted");
       fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(rereleased));
       fakeTmdbHttpService.setMovieAlternativeTitlesInterruption("501", interruption);
