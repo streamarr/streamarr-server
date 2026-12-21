@@ -907,7 +907,7 @@ class NightlyValuesTests(unittest.TestCase):
 
 
 class ReleaseGuideTests(unittest.TestCase):
-    def select(self, scenario):
+    def select(self, scenario, *, mode="kind"):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "deploy").symlink_to(REPOSITORY / "deploy")
@@ -932,13 +932,13 @@ docker() {
 }
 """
             script = fixture + guide_listing("kubernetes-release") + """
-check_helm_release kind
+check_helm_release "$mode"
 touch activated
 test -s "$WEB_VALUES"
 test "$STREAMARR_WEB_IMAGE" = "$index"
 test "$STREAMARR_WEB_REVISION" = "$expected"
 """
-            env = dict(os.environ, TMPDIR=folder, scenario=scenario, server="e" * 40, fixture_checkout="e" * 40,
+            env = dict(os.environ, TMPDIR=folder, scenario=scenario, mode=mode, server="e" * 40, fixture_checkout="e" * 40,
                        index=WEB_IMAGE, web=WEB_REVISION, expected=WEB_REVISION,
                        SERVER_IMAGE="example/server@sha256:" + "f" * 64)
             if scenario == "wrong-checkout":
@@ -962,6 +962,12 @@ test "$STREAMARR_WEB_REVISION" = "$expected"
 
     def test_kind_selects_the_web_release_for_a_later_server_on_the_classic_store(self):
         result, pulled = self.select("classic")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(pulled)
+
+    def test_install_accepts_the_release_on_a_containerd_host(self):
+        result, pulled = self.select("containerd", mode="install")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(pulled)

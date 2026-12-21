@@ -416,8 +416,10 @@ It replaces each dot in a metric name with an underscore and adds the unit and t
 == Kubernetes
 
 link:../deploy/kubernetes/streamarr[The Helm chart] runs Streamarr-web, several server instances, two transcode workers, one library watcher and NATS behind the Istio ingress gateway.
-The chart needs Helm 4.
-It creates the namespace you install it into, with sidecar injection enabled, and one ServiceAccount each for the web container, the server, the worker and the library watcher.
+The chart creates the namespace you install it into, with sidecar injection enabled, and one ServiceAccount each for the web container, the server, the worker and the library watcher.
+Use Helm 4 from a Git checkout of the server release.
+The install and upgrade commands download the NATS version pinned in `Chart.yaml` and stop if `Chart.lock` differs from the release.
+They work without a configured NATS chart repository.
 For a browser installation, prepare the following.
 
 * an installed Istio sidecar control plane with the `cluster.local` trust domain and an ingress gateway labeled `istio: ingressgateway`
@@ -438,9 +440,13 @@ Replace the example host and Secret name with the existing ones.
 
 [source,bash]
 ----
-helm dependency update deploy/kubernetes/streamarr
+helm dependency update deploy/kubernetes/streamarr &&
+git diff --exit-code HEAD -- deploy/kubernetes/streamarr/Chart.lock &&
 helm upgrade streamarr deploy/kubernetes/streamarr -n streamarr -f site.yaml \
-  --set web.enabled=false --set 'gateway.hosts={api.example.org}' --set gateway.credentialName=existing-tls
+  --set web.enabled=false --set 'gateway.hosts={api.example.org}' --set gateway.credentialName=existing-tls || {
+    echo "Check the chart dependencies and API-only upgrade" >&2
+    false
+  }
 ----
 
 With `web.enabled=false`, the gateway keeps routing directly to the server.
@@ -552,7 +558,10 @@ If that evidence is missing, run the link:../deploy/kubernetes/test/README.md#ni
 On the prepared classic-store runner, put the documented tools on `PATH`, define the function above and run `check_helm_release kind`.
 Only after it succeeds, prepare the local tags and continue in the same shell. The separate arm64 job checks static serving only.
 Export `STREAMARR_WEB_DIR` with the path to a clean, built checkout of `STREAMARR_WEB_REVISION`.
-Export `STREAMARR_SERVER_IMAGE`, `STREAMARR_WORKER_IMAGE` and `STREAMARR_LIBRARY_WATCHER_IMAGE` with local tags for the selected server and its matching worker and watcher.
+Pull the worker and watcher by digest from the selected server release.
+Use `STREAMARR_WORKER_IMAGE` from link:../worker-image.env[`worker-image.env`] and `LIBRARY_WATCHER_IMAGE` from link:../.github/workflows/nightly-kubernetes.yml[`nightly-kubernetes.yml`].
+Tag those exact images and the selected server locally. Stop if any pull or tag fails.
+Export `STREAMARR_SERVER_IMAGE`, `STREAMARR_WORKER_IMAGE` and `STREAMARR_LIBRARY_WATCHER_IMAGE` with the new local tags.
 
 [source#kubernetes-release-fallback,bash]
 ----
@@ -592,24 +601,28 @@ Then check that the library claim is `Bound`. A storage class with `WaitForFirst
 
 [source,bash]
 ----
-kubectl -n istio-system create secret tls streamarr-tls --cert=fullchain.pem --key=privkey.pem
+helm dependency update deploy/kubernetes/streamarr &&
+git diff --exit-code HEAD -- deploy/kubernetes/streamarr/Chart.lock &&
+kubectl -n istio-system create secret tls streamarr-tls --cert=fullchain.pem --key=privkey.pem &&
 kubectl -n streamarr create secret generic streamarr-postgresql \
-  --from-literal=username="$POSTGRES_USER" --from-literal=password="$POSTGRES_PASSWORD"
+  --from-literal=username="$POSTGRES_USER" --from-literal=password="$POSTGRES_PASSWORD" &&
 kubectl -n streamarr create secret generic streamarr-token-signing-key \
   --from-literal=token-signing-key="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
-    | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)"
-helm dependency update deploy/kubernetes/streamarr
+    | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)" &&
 helm install streamarr deploy/kubernetes/streamarr --namespace streamarr --take-ownership \
   --set postgresql.url=jdbc:postgresql://postgresql.example:5432/streamarr \
   --set-string server.image="$SERVER_IMAGE" --set-string publicUrl=https://streamarr.example.com \
   -f "$WEB_VALUES" \
   --set 'gateway.hosts={streamarr.example.com}' --set gateway.credentialName=streamarr-tls \
   --set sharedStorage.storageClassName=nfs-client \
-  --set nats.config.jetstream.fileStore.pvc.storageClassName=standard
-kubectl -n streamarr rollout status deployment/streamarr-server --timeout=10m
-kubectl -n streamarr rollout status deployment/streamarr-web
-curl --fail https://streamarr.example.com/actuator/health/readiness
-kubectl -n streamarr get pvc streamarr-media
+  --set nats.config.jetstream.fileStore.pvc.storageClassName=standard &&
+kubectl -n streamarr rollout status deployment/streamarr-server --timeout=10m &&
+kubectl -n streamarr rollout status deployment/streamarr-web &&
+curl --fail https://streamarr.example.com/actuator/health/readiness &&
+kubectl -n streamarr get pvc streamarr-media || {
+  echo "Check the chart dependencies, installation and readiness" >&2
+  false
+}
 ----
 
 For an existing installation, create or check the gateway Secret and keep the application Secrets, storage and signing key.
@@ -618,12 +631,17 @@ Review `helm history streamarr -n streamarr` before upgrading.
 
 [source,bash]
 ----
+helm dependency update deploy/kubernetes/streamarr &&
+git diff --exit-code HEAD -- deploy/kubernetes/streamarr/Chart.lock &&
 helm upgrade streamarr deploy/kubernetes/streamarr -n streamarr -f site.yaml \
   --set-string server.image="$SERVER_IMAGE" --set web.enabled=true --set-string publicUrl=https://streamarr.example.com \
   --set 'gateway.hosts={streamarr.example.com}' --set gateway.credentialName=streamarr-tls \
-  -f "$WEB_VALUES"
-kubectl -n streamarr rollout status deployment/streamarr-web
-kubectl -n streamarr rollout status deployment/streamarr-server --timeout=10m
+  -f "$WEB_VALUES" &&
+kubectl -n streamarr rollout status deployment/streamarr-web &&
+kubectl -n streamarr rollout status deployment/streamarr-server --timeout=10m || {
+  echo "Check the chart dependencies, upgrade and rollout status" >&2
+  false
+}
 ----
 
 Open `https://streamarr.example.com/` for setup and check a direct visit to `/link`.

@@ -12,13 +12,14 @@ Only development snapshot PRs use GitHub auto-merge, under the same required che
 ## Cut and publish a release
 
 Review the maintained release PR's version, included changes, and required checks when ready to cut a release.
+For Kubernetes, run `python3 deploy/kubernetes/web-release.py` from the release PR checkout and compare all four fields in `web-image.json` with the approved stable web release's `images.json`.
+Resolve any failed selection or mismatch before merging.
 Squash-merge that PR with its generated `chore(main): release X` title and an empty commit body.
 Release Please then tags the merged revision and creates a draft GitHub release with generated notes. The tag is visible immediately; the GitHub release and stable image tags remain unpublished.
 Release Please also prepares the next Maven snapshot PR for auto-merge after its required checks pass.
 Each release records a fixed version and source revision; later commits belong to subsequent release PRs and do not move its tag.
 
-For the Kubernetes deployment, check that `web-image.json` at the server release commit is the complete stable web release's `images.json`.
-Find a successful [Nightly Kubernetes](../workflows/nightly-kubernetes.yml) run on that exact commit with that record.
+After tagging, find a successful [Nightly Kubernetes](../workflows/nightly-kubernetes.yml) run on that exact server release commit with the verified web record.
 The schedule can miss a release commit. If there is no matching run, use the GitHub CLI with the actual release tag in place of `vX.Y.Z` and run `gh workflow run nightly-kubernetes.yml --repo streamarr/streamarr-server --ref vX.Y.Z`.
 Verify the run's commit and check that both jobs passed. Record the result, run link, server commit, web index digest and web revision in the draft release notes.
 This tests the server built from source on Linux amd64 and static web serving on arm64.
