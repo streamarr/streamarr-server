@@ -53,6 +53,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -272,6 +273,7 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
                     .withBody(createTestImage(600, 900))));
     var backlog = List.of(savePerson(), savePerson());
     var completions = new CopyOnWriteArrayList<String>();
+    var requestedTargets = new AtomicInteger();
     var releases = new ArrayList<CountDownLatch>();
     var holders = new ArrayList<BoundedTask<Void>>();
     artworkPrioritySchedulers.stop();
@@ -296,11 +298,13 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
           requestBacklogArtwork(backlog.get(index), index);
         }
       });
+      requestedTargets.addAndGet(backlog.size());
       await().atMost(Duration.ofSeconds(BOUND_SECONDS)).until(() -> backgroundWaiters() == 3);
       var artworkRun =
           artworkRequestService.openLibraryOperationRun(
               "scan", ImageRefreshMode.PRESERVE, UUID.randomUUID());
       movieService.createMovieWithAssociations(movieMetadata(), mediaFile(), artworkRun);
+      requestedTargets.incrementAndGet();
       await().atMost(Duration.ofSeconds(BOUND_SECONDS)).until(() -> primaryWaiters() == 1);
 
       releases.getFirst().countDown();
@@ -315,11 +319,12 @@ class RequiredArtworkIT extends AbstractWireMockIntegrationTest {
           holder.await(Duration.ofSeconds(BOUND_SECONDS));
         }
 
-        // Stopping a scheduler waits only briefly for running steps, so every step finishes first
-        // rather than running on into the shared schedulers and the next test's rows.
+        // Stopping a scheduler waits only briefly for running steps, so every requested step ends
+        // first rather than running on into the shared schedulers and the next test's rows. Only
+        // requested targets are awaited, so a failure before any request stays the reported one.
         await()
             .atMost(Duration.ofSeconds(BOUND_SECONDS))
-            .until(() -> completions.size() >= backlog.size() + 1);
+            .until(() -> completions.size() >= requestedTargets.get());
       } finally {
         primaryScheduler.stop();
         backgroundScheduler.stop();
