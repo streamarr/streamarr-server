@@ -35,9 +35,31 @@ record OpenTrackSwitch(
   record StartingBeside(
       @NonNull FailedFormatAttempt.StreamSessionOutput replacedOutput,
       @NonNull Optional<StreamSessionFailure> heldBackFailure,
-      boolean failed,
-      boolean storedFirstMediaSegment)
-      implements Stage {}
+      @NonNull StreamSessionStatus streamSessionStatus)
+      implements Stage {
+
+    boolean failed() {
+      return streamSessionStatus == StreamSessionStatus.FAILED;
+    }
+
+    private StartingBeside afterItsFirstMediaSegment() {
+      if (failed()) {
+        return this;
+      }
+
+      return toBuilder()
+          .streamSessionStatus(StreamSessionStatus.FIRST_MEDIA_SEGMENT_STORED)
+          .build();
+    }
+  }
+
+  /** How the switch's stream session does beside the replaced one. */
+  enum StreamSessionStatus {
+    STARTING,
+    FIRST_MEDIA_SEGMENT_STORED,
+    /** A worker failed it. It stays failed, so its switch never completes. */
+    FAILED
+  }
 
   /** Its stream session is the current format attempt and stored no media segment yet. */
   record Starting() implements Stage {}
@@ -119,7 +141,7 @@ record OpenTrackSwitch(
       return this;
     }
 
-    return in(beside.toBuilder().failed(true).build());
+    return in(beside.toBuilder().streamSessionStatus(StreamSessionStatus.FAILED).build());
   }
 
   OpenTrackSwitch afterTheFirstMediaSegmentOf(UUID streamSessionId) {
@@ -128,7 +150,7 @@ record OpenTrackSwitch(
     }
 
     return switch (stage) {
-      case StartingBeside beside -> in(beside.toBuilder().storedFirstMediaSegment(true).build());
+      case StartingBeside beside -> in(beside.afterItsFirstMediaSegment());
       case Starting _ -> in(new Started());
       case Started _, Returned _, Refused _, Abandoned _, GaveWayToTheRecovery _ -> this;
     };
@@ -179,11 +201,11 @@ record OpenTrackSwitch(
       return this;
     }
 
-    if (beside.storedFirstMediaSegment()) {
-      return in(new Started());
-    }
-
-    return in(new Starting());
+    return switch (beside.streamSessionStatus()) {
+      case STARTING -> in(new Starting());
+      case FIRST_MEDIA_SEGMENT_STORED -> in(new Started());
+      case FAILED -> this;
+    };
   }
 
   OpenTrackSwitch returnedTo(UUID returnStreamSessionId) {

@@ -1742,6 +1742,7 @@ class PlaybackSession {
                 OpenTrackSwitch.StartingBeside.builder()
                     .replacedOutput(outputOf(replaced))
                     .heldBackFailure(Optional.empty())
+                    .streamSessionStatus(OpenTrackSwitch.StreamSessionStatus.STARTING)
                     .build())
             .build();
     streamIds.add(planned.streamSessionId());

@@ -187,6 +187,7 @@ class OpenTrackSwitchesTest {
             OpenTrackSwitch.StartingBeside.builder()
                 .replacedOutput(new FailedFormatAttempt.Copy())
                 .heldBackFailure(Optional.empty())
+                .streamSessionStatus(OpenTrackSwitch.StreamSessionStatus.STARTING)
                 .build())
         .build();
   }
