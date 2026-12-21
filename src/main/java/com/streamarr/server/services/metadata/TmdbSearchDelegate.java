@@ -49,7 +49,7 @@ public class TmdbSearchDelegate {
       @NonNull AlternativeTitleLookup<R> alternativeTitles,
       @NonNull Function<R, RemoteSearchResult> result) {}
 
-  private record Candidate<R>(R result, CandidateResult scoring) {
+  private record Candidate<R>(@NonNull R result, @NonNull CandidateResult scoring) {
 
     Candidate<R> withTitles(List<String> titles) {
       return new Candidate<>(result, new CandidateResult(titles, scoring.year()));
