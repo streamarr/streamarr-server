@@ -12,6 +12,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import lombok.Builder;
+import lombok.NonNull;
 import org.ojalgo.matrix.decomposition.Cholesky;
 import org.ojalgo.matrix.store.MatrixStore;
 import org.ojalgo.matrix.store.R064Store;
@@ -60,6 +62,56 @@ final class ConstantFit {
     }
   }
 
+  /** The values that constants pull toward, and how strongly each set of values pulls. */
+  @Builder
+  record Anchors(
+      @NonNull Map<CostConstant, Double> starting,
+      double startingWeight,
+      @NonNull Map<CostConstant, Double> current,
+      double currentWeight) {
+
+    private Set<CostConstant> constants() {
+      var constants = new LinkedHashSet<>(starting.keySet());
+      constants.addAll(current.keySet());
+      return constants;
+    }
+  }
+
+  /** The fit minimises x'Nx/2 - m'x, where N is the normal matrix and m the moments. */
+  private static final class NormalEquations {
+
+    private final double[][] normal;
+    private final double[] moments;
+
+    private NormalEquations(int size) {
+      normal = new double[size][size];
+      moments = new double[size];
+    }
+
+    private void add(Measured measurement, Map<CostConstant, Integer> index) {
+      var weight = measurement.weight();
+      for (var term : measurement.terms()) {
+        var row = index.get(term.constant());
+        moments[row] += weight * term.megapixelsPerSecond() * measurement.measuredCost();
+        for (var other : measurement.terms()) {
+          normal[row][index.get(other.constant())] +=
+              weight * term.megapixelsPerSecond() * other.megapixelsPerSecond();
+        }
+      }
+    }
+
+    /**
+     * Pulls the constant toward the value. The pull counts relative to the value, except that a
+     * value below the anchor floor counts as if it were the floor, so a constant near zero can
+     * still grow.
+     */
+    private void pull(int row, double value, double weight) {
+      var scale = Math.max(value, ANCHOR_FLOOR);
+      normal[row][row] += weight / (scale * scale);
+      moments[row] += weight * value / (scale * scale);
+    }
+  }
+
   ConstantFit(double forgetting) {
     this.forgetting = forgetting;
   }
@@ -89,63 +141,45 @@ final class ConstantFit {
    * split of one cost that only the nominal priors decide never becomes a constant. Empty only when
    * the solver fails.
    */
-  Optional<Map<CostConstant, Double>> solve(
-      Map<CostConstant, Double> starting,
-      double startingWeight,
-      Map<CostConstant, Double> current,
-      double currentWeight) {
-    var unknowns = new LinkedHashSet<>(starting.keySet());
-    unknowns.addAll(current.keySet());
-    measurements.forEach(m -> m.terms().forEach(term -> unknowns.add(term.constant())));
+  Optional<Map<CostConstant, Double>> solve(Anchors anchors) {
     var index = new HashMap<CostConstant, Integer>();
-    unknowns.forEach(constant -> index.put(constant, index.size()));
-
-    var size = unknowns.size();
-    var normal = new double[size][size];
-    var moments = new double[size];
-    for (var measurement : measurements) {
-      var weight = measurement.weight();
-      for (var term : measurement.terms()) {
-        var row = index.get(term.constant());
-        moments[row] += weight * term.megapixelsPerSecond() * measurement.measuredCost();
-        for (var other : measurement.terms()) {
-          normal[row][index.get(other.constant())] +=
-              weight * term.megapixelsPerSecond() * other.megapixelsPerSecond();
-        }
-      }
-    }
-
+    anchors.constants().forEach(constant -> index.put(constant, index.size()));
     var newConstants =
-        index.keySet().stream()
-            .filter(constant -> !starting.containsKey(constant) && !current.containsKey(constant))
-            .toList();
-    index.forEach((constant, row) -> {
-      var start = starting.get(constant);
-      if (start != null) {
-        anchor(normal, moments, row, start, startingWeight * startingFade);
-      }
+        measurements.stream()
+            .flatMap(measurement -> measurement.terms().stream())
+            .map(CostTerm::constant)
+            .filter(constant -> !index.containsKey(constant))
+            .collect(Collectors.toSet());
+    newConstants.forEach(constant -> index.put(constant, index.size()));
 
-      var now = current.get(constant);
-      if (now != null) {
-        anchor(normal, moments, row, now, currentWeight);
-      }
-    });
-    newConstants.forEach(constant ->
-        anchor(normal, moments, index.get(constant), NEW_CONSTANT, NEW_CONSTANT_WEIGHT));
-
+    var equations = new NormalEquations(index.size());
+    measurements.forEach(measurement -> equations.add(measurement, index));
+    var startingWeight = anchors.startingWeight() * startingFade;
+    anchors
+        .starting()
+        .forEach((constant, value) -> equations.pull(index.get(constant), value, startingWeight));
+    anchors
+        .current()
+        .forEach((constant, value) ->
+            equations.pull(index.get(constant), value, anchors.currentWeight()));
     var newRows = newConstants.stream().map(index::get).collect(Collectors.toSet());
-    return smallestPositiveSolution(normal, moments)
+    newRows.forEach(row -> equations.pull(row, NEW_CONSTANT, NEW_CONSTANT_WEIGHT));
+
+    return smallestPositiveSolution(equations)
         .map(values -> {
-          var nominalPull = nominalPull(normal, values, newRows);
+          var nominalPull = nominalPull(equations.normal, values, newRows);
           var solved = new HashMap<CostConstant, Double>();
           index.forEach((constant, row) -> {
-            if (!newRows.contains(row)
-                || nominalPull[row] <= SETTLED_SHARE * Math.max(values[row], ANCHOR_FLOOR)) {
+            if (!newConstants.contains(constant) || isSettled(values[row], nominalPull[row])) {
               solved.put(constant, values[row]);
             }
           });
           return solved;
         });
+  }
+
+  private static boolean isSettled(double value, double nominalPull) {
+    return nominalPull <= SETTLED_SHARE * Math.max(value, ANCHOR_FLOOR);
   }
 
   /**
@@ -178,7 +212,10 @@ final class ConstantFit {
       }
 
       var moving = IntStream.range(0, values.length).filter(row -> !heldRows.contains(row));
-      raiseToNominalPull(pull, normal, moving.boxed().toList(), newRows);
+      var moves = nominalMoves(normal, moving.boxed().toList(), newRows);
+      for (var row = 0; row < pull.length; row++) {
+        pull[row] = Math.max(pull[row], moves[row]);
+      }
     }
 
     return pull;
@@ -210,23 +247,25 @@ final class ConstantFit {
     return bound;
   }
 
-  private static void raiseToNominalPull(
-      double[] pull, double[][] normal, List<Integer> moving, Set<Integer> newRows) {
+  /** How far the nominal values can move each constant while only these rows move. */
+  private static double[] nominalMoves(
+      double[][] normal, List<Integer> moving, Set<Integer> newRows) {
+    var moves = new double[normal.length];
     if (moving.isEmpty()) {
-      return;
+      return moves;
     }
 
     var inverse = inverseOver(normal, moving);
     for (var row = 0; row < moving.size(); row++) {
-      var move = 0.0;
       for (var column = 0; column < moving.size(); column++) {
         if (newRows.contains(moving.get(column))) {
-          move += NOMINAL_ERROR * NOMINAL_PRECISION * Math.abs(inverse.doubleValue(row, column));
+          moves[moving.get(row)] +=
+              NOMINAL_ERROR * NOMINAL_PRECISION * Math.abs(inverse.doubleValue(row, column));
         }
       }
-
-      pull[moving.get(row)] = Math.max(pull[moving.get(row)], move);
     }
+
+    return moves;
   }
 
   private static MatrixStore<Double> inverseOver(double[][] normal, List<Integer> rows) {
@@ -243,27 +282,16 @@ final class ConstantFit {
   }
 
   /**
-   * Pulls the constant toward the value. The pull counts relative to the value, except that a value
-   * below the anchor floor counts as if it were the floor, so a constant near zero can still grow.
-   */
-  private static void anchor(
-      double[][] normal, double[] moments, int row, double value, double weight) {
-    var scale = Math.max(value, ANCHOR_FLOOR);
-    normal[row][row] += weight / (scale * scale);
-    moments[row] += weight * value / (scale * scale);
-  }
-
-  /**
    * Minimises x'Nx/2 - m'x with every x at least the smallest constant. A prior on every constant
    * keeps N positive definite, so the minimum is unique.
    */
-  private static Optional<double[]> smallestPositiveSolution(double[][] normal, double[] moments) {
-    var size = moments.length;
+  private static Optional<double[]> smallestPositiveSolution(NormalEquations equations) {
+    var size = equations.moments.length;
     var problem = ConvexSolver.newBuilder(size);
     for (var row = 0; row < size; row++) {
-      problem.objective(row, moments[row]);
+      problem.objective(row, equations.moments[row]);
       for (var column = 0; column < size; column++) {
-        problem.objective(row, column, normal[row][column]);
+        problem.objective(row, column, equations.normal[row][column]);
       }
 
       var atLeastSmallest = new double[size];

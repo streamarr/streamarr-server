@@ -116,10 +116,12 @@ public final class WorkerCalibration {
         });
     fit.add(terms, share / measuredSpeed);
     fit.solve(
-            Map.copyOf(anchors),
-            STARTING_WEIGHT,
-            constants.cpuSecondsPerMegapixel(),
-            CURRENT_WEIGHT)
+            ConstantFit.Anchors.builder()
+                .starting(Map.copyOf(anchors))
+                .startingWeight(STARTING_WEIGHT)
+                .current(constants.cpuSecondsPerMegapixel())
+                .currentWeight(CURRENT_WEIGHT)
+                .build())
         .ifPresent(solved ->
             constants =
                 HeadroomConstants.builder()
