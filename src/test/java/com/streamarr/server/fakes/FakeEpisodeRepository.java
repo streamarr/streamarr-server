@@ -15,10 +15,14 @@ import java.util.stream.Collectors;
 public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements EpisodeRepository {
 
   @Override
-  public void lockSeasonForRefresh(UUID seasonId) {}
+  public void lockSeasonForRefresh(UUID seasonId) {
+    // LibraryWriteConflictIT exercises the refresh lock against a competing PostgreSQL insert.
+  }
 
   @Override
-  public void lockSeasonForEpisodeInsert(UUID seasonId) {}
+  public void lockSeasonForEpisodeInsert(UUID seasonId) {
+    // The fake has no foreign key locks. LibraryWriteConflictIT checks their acquisition order.
+  }
 
   private static boolean inSeasons(Episode episode, Collection<UUID> seasonIds) {
     return episode.getSeason() != null && seasonIds.contains(episode.getSeason().getId());

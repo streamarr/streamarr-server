@@ -388,6 +388,51 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
     assertThat(episodeRepository.findById(third).orElseThrow().getTitle()).isEqualTo("Three");
   }
 
+  @Test
+  @DisplayName("Should use the listed episode when refresh and the watcher insert the same number")
+  void shouldUseTheListedEpisodeWhenRefreshAndTheWatcherInsertTheSameNumber() throws Exception {
+    var library = createLibrary(MediaType.SERIES);
+    stubSeriesSearch();
+    wireMock.stubFor(seriesMetadata());
+    wireMock.stubFor(seasonDetails(1));
+    var pilot = createFile("Breaking Bad/Season 01/Breaking.Bad.S01E01.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), pilot);
+    var series = onlySeriesIn(library);
+    var season = seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), 1).orElseThrow();
+    var third = createFile("Breaking Bad/Season 01/Breaking.Bad.S01E03.mkv");
+    var listed = UUID.randomUUID();
+
+    try (var refresh =
+            openHeldTransaction("SELECT id FROM season WHERE id = ? FOR UPDATE", season.getId());
+        var watcher = discover(library, third)) {
+      refresh.awaitWaiters("%", 1);
+      try (var insert =
+          refresh
+              .connection()
+              .prepareStatement(
+                  """
+                  WITH item AS (
+                    INSERT INTO base_collectable (id, library_id, title)
+                    VALUES (?, ?, 'Three') RETURNING id
+                  )
+                  INSERT INTO episode (id, season_id, episode_number, listing)
+                  SELECT id, ?, 3, 'LISTED' FROM item
+                  """)) {
+        insert.setObject(1, listed);
+        insert.setObject(2, library.getId());
+        insert.setObject(3, season.getId());
+        insert.execute();
+      }
+
+      refresh.connection().commit();
+      watcher.await(BOUND);
+    }
+
+    assertThat(matchedItemIds(library))
+        .containsExactlyInAnyOrder(episodeIdOf(series, 1, 1), listed);
+    assertThat(episodeIdOf(series, 1, 3)).isEqualTo(listed);
+  }
+
   // --- Helpers ---
 
   // Each writer is a file discovery on its own thread, so neither waits for the other. Either
