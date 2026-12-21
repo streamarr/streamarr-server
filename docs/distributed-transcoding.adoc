@@ -422,7 +422,7 @@ For a browser installation, prepare the following.
 
 * an installed Istio sidecar control plane with the `cluster.local` trust domain and an ingress gateway labeled `istio: ingressgateway`
 * a public DNS name and a trusted TLS certificate for it
-* the `images.json` asset of a compatible https://github.com/streamarr/streamarr-web/releases[stable Streamarr-web release] and a Linux amd64 node for that image
+* a Linux amd64 or arm64 node for Streamarr-web and the server release's `web-image.json`, a copy of the `images.json` asset from a compatible https://github.com/streamarr/streamarr-web/releases[stable Streamarr-web release]
 * a PostgreSQL database outside the chart
 * a PersistentVolumeClaim named `streamarr-media` for the media library, which pods on every node can mount read-only
 * a storage class that provisions `ReadWriteMany` volumes that the server's group (`1000`) can write
@@ -469,7 +469,12 @@ kubectl -n streamarr get pvc streamarr-media
 ----
 
 Use the checked-in link:../web-image.json[`web-image.json`] from the server release.
-It must contain the complete `images.json` from a stable Streamarr-web release.
+`webImage` pins the Docker Hub index as `streamarr/streamarr-web@sha256:<64 lowercase hexadecimal digits>`.
+Kubernetes selects the Linux amd64 or arm64 image for each node. Keep the index digest even when all your nodes have the same architecture.
+A stable Git tag `vX.Y.Z` corresponds to the Docker tag `X.Y.Z`. Tags, previews and snapshots cannot serve as release pins.
+`webRevision` and `serverRevision` are the full source commits tested together.
+`serverManifest` records the tested server manifest digest (amd64 when platform manifests differ). Use the release artifacts for other platforms.
+Select the production server image separately.
 To select another release, replace that record as a whole in your deployment checkout. Retain the previous record for rollback.
 Set `SERVER_IMAGE` to the full digest reference of the server image you plan to deploy.
 Run these checks from the server checkout with Bash, Python 3, jq and Docker with a running daemon.
@@ -477,13 +482,15 @@ They generate the Helm values and check the image labels, which Helm cannot read
 
 [source,bash]
 ----
+unset STREAMARR_TEST_WEB_IMAGE STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION
 WEB_VALUES=$(mktemp) &&
 python3 deploy/kubernetes/web-release.py > "$WEB_VALUES" &&
 STREAMARR_WEB_IMAGE=$(jq -er .web.image "$WEB_VALUES") &&
 STREAMARR_WEB_REVISION=$(jq -er .web.revision "$WEB_VALUES") &&
+export STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION &&
 (
   set -eu
-  docker pull --platform linux/amd64 "$STREAMARR_WEB_IMAGE"
+  docker pull "$STREAMARR_WEB_IMAGE"
   label='{{index .Config.Labels "org.opencontainers.image.revision"}}'
   web_revision=$(docker image inspect "$STREAMARR_WEB_IMAGE" --format "$label")
   test "$web_revision" = "$STREAMARR_WEB_REVISION"
@@ -497,9 +504,15 @@ STREAMARR_WEB_REVISION=$(jq -er .web.revision "$WEB_VALUES") &&
 
 Stop if the release record, either image pull or the web revision check fails.
 A matching server revision identifies the API source tested by the web release.
-If the server revision differs, check the pair before rollout with the link:../deploy/kubernetes/test/README.md#nightly-kubernetes-suite[nightly Kubernetes suite] on a disposable cluster.
-Use a local tag of that exact server image for `STREAMARR_SERVER_IMAGE`, the release's `STREAMARR_WEB_IMAGE` and `STREAMARR_WEB_REVISION`, and a built web checkout at that revision for `STREAMARR_WEB_DIR`.
-Run the full HTTPS suite, including first-run setup, subscriptions, device pairing and playback. Discard its database afterwards.
+If the server revision differs, look for a successful https://github.com/streamarr/streamarr-server/actions/workflows/nightly-kubernetes.yml[Nightly Kubernetes run] at that server revision.
+Check that its `web-image.json` contains the same web index digest and web revision.
+If you lack evidence for that pair, run the link:../deploy/kubernetes/test/README.md#nightly-kubernetes-suite[full HTTPS suite] on a disposable cluster before rollout.
+In the same shell, export `STREAMARR_SERVER_IMAGE` with a local tag for the exact server image and `STREAMARR_WEB_DIR` with the path to a built checkout of `STREAMARR_WEB_REVISION`.
+The commands above already export the web settings. Check first-run setup, subscriptions, device pairing and playback, then discard the database.
+
+For a registry mirror, keep the release record unchanged.
+Verify the mirror serves the same index digest and revision, then add `--set-string web.image="mirror.example/$STREAMARR_WEB_IMAGE"` to the Helm command.
+The chart accepts a DNS registry name before the same repository path and digest. The release selector and nightly suite require the unprefixed Docker Hub reference.
 
 Use a single public HTTPS origin with a lower-case DNS hostname and no path or trailing slash.
 The gateway listens on port 443. If the public port is 8443, forward it to 443 and set `publicUrl=https://streamarr.example.com:8443`.

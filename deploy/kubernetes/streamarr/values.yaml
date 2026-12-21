@@ -40,7 +40,7 @@ postgresql:
 publicUrl: ""
 web:
   enabled: true
-  # Use webImage and webRevision from the same Streamarr-web release record (images.json).
+  # Use the Docker Hub index and source revision from one images.json. A DNS mirror may prefix the same digest reference.
   image: ""
   revision: ""
 

@@ -19,8 +19,18 @@ env:
 
 jobs:
   suite:
-    name: Run the nightly Kubernetes suite
-    runs-on: ubuntu-latest
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-latest
+            check: Run the nightly Kubernetes suite
+          - architecture: arm64
+            runner: ubuntu-26.04-arm
+            check: Check the static web image on Linux arm64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -31,15 +41,18 @@ jobs:
         run: python3 deploy/kubernetes/web-release.py --nightly >> "$GITHUB_ENV"
 
       - name: Read Maven image version
+        if: matrix.architecture == 'amd64'
         id: version
         run: |
           version=$(python3 -c 'import xml.etree.ElementTree as E; print(E.parse("pom.xml").find("{*}version").text)')
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
       - name: Restore Maven dependencies for the image build
+        if: matrix.architecture == 'amd64'
         uses: streamarr/streamarr-workflows/.github/actions/setup-maven@0773f7db3c57053b3c50dd92d633ed49b837e29e # main
 
       - name: Build the server image
+        if: matrix.architecture == 'amd64'
         id: server
         uses: $/.github/actions/pack-build
         with:
@@ -47,6 +60,7 @@ jobs:
 
       # kind loads images by tag, not by digest.
       - name: Tag the images under test
+        if: matrix.architecture == 'amd64'
         env:
           SERVER_IMAGE: ${{ steps.server.outputs.image }}
         run: |
@@ -69,20 +83,40 @@ jobs:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Build the matching policy and prepare Chromium
+      - name: Build the matching policy and local test image
         working-directory: web
         run: |
           test "$(git rev-parse HEAD)" = "$STREAMARR_WEB_REVISION"
           npm ci --ignore-scripts
           npm run build
-          node_modules/.bin/playwright install --with-deps chromium
-          sudo apt-get install --yes --no-install-recommends libnss3-tools
           if [[ -n "${STREAMARR_TEST_WEB_IMAGE:-}" ]]; then
             docker build --label "org.opencontainers.image.revision=$STREAMARR_WEB_REVISION" \
               -t "$STREAMARR_TEST_WEB_IMAGE" .
           fi
 
+      - name: Check static serving on native arm64
+        id: arm64-web
+        if: matrix.architecture == 'arm64'
+        working-directory: web
+        run: |
+          image=${STREAMARR_TEST_WEB_IMAGE:-}
+          if [[ -z "$image" ]]; then
+            image=${STREAMARR_WEB_IMAGE:?Missing web index}
+            docker pull --platform linux/arm64 "$image"
+          fi
+          metadata='{{.Os}}/{{.Architecture}}:{{index .Config.Labels "org.opencontainers.image.revision"}}'
+          test "$(docker image inspect "$image" --format "$metadata")" = "linux/arm64:$STREAMARR_WEB_REVISION"
+          WEB_IMAGE="$image" node --test e2e/image/serving.test.mjs
+
+      - name: Prepare Chromium for the gateway suite
+        if: matrix.architecture == 'amd64'
+        working-directory: web
+        run: |
+          node_modules/.bin/playwright install --with-deps chromium
+          sudo apt-get install --yes --no-install-recommends libnss3-tools
+
       - name: Install kind, istioctl and Helm
+        if: matrix.architecture == 'amd64'
         run: |
           tools="${RUNNER_TEMP}/tools"
           mkdir -p "${tools}"
@@ -100,11 +134,13 @@ jobs:
           tar -xzf helm.tar.gz --strip-components=1 linux-amd64/helm
 
       - name: Set up Python
+        if: matrix.architecture == 'amd64'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
 
       - name: Run the nightly Kubernetes suite
+        if: matrix.architecture == 'amd64'
         env:
           STREAMARR_WEB_DIR: ${{ github.workspace }}/web
           STREAMARR_SERVER_IMAGE: streamarr-server:nightly
@@ -116,7 +152,7 @@ jobs:
             HELM_BIN="${RUNNER_TEMP}/tools/helm" bash deploy/kubernetes/test/run-nightly-suite.sh
 
       - name: Keep the evidence
-        if: always()
+        if: always() && matrix.architecture == 'amd64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-kubernetes-evidence

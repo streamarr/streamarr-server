@@ -9,7 +9,7 @@ import sys
 REVISION = r"[0-9a-f]{40}"
 DIGEST = r"sha256:[0-9a-f]{64}"
 RELEASE = {
-    "webImage": r"ghcr\.io/streamarr/streamarr-web@" + DIGEST,
+    "webImage": "streamarr/streamarr-web@" + DIGEST,
     "webRevision": REVISION,
     "serverRevision": REVISION,
     "serverManifest": DIGEST,

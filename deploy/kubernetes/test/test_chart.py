@@ -19,7 +19,7 @@ WORKER = "streamarr-transcode-worker"
 WATCHER = "streamarr-library-watcher"
 WORKER_SESSIONS = "streamarr-worker-sessions"
 WEB = "streamarr-web"
-WEB_IMAGE = "ghcr.io/streamarr/streamarr-web@sha256:" + "a" * 64
+WEB_IMAGE = "streamarr/streamarr-web@sha256:" + "a" * 64
 WEB_REVISION = "b" * 40
 BROWSER = ("--set-string", "web.image=" + WEB_IMAGE, "--set-string", "web.revision=" + WEB_REVISION,
            "--set-string", "publicUrl=https://streamarr.example.org",
@@ -207,12 +207,21 @@ class RoutingTests(unittest.TestCase):
         self.assertIn({"name": "http", "containerPort": 8080}, web["ports"])
         self.assertEqual(pod_labels(resources, WEB)["app.kubernetes.io/version"], WEB_REVISION)
 
+    def test_web_index_allows_linux_nodes_of_either_architecture(self):
+        for prefix in ("", "mirror.example/"):
+            with self.subTest(prefix=prefix):
+                resources = render("--set-string", "web.image=" + prefix + WEB_IMAGE)
+                self.assertEqual(resources.container(WEB)["image"], prefix + WEB_IMAGE)
+                selector = resources.pod(WEB).get("nodeSelector", {})
+                for arch in ("amd64", "arm64"):
+                    labels = {"kubernetes.io/os": "linux", "kubernetes.io/arch": arch}
+                    self.assertTrue(selects(selector, labels), arch)
+
     def test_web_runs_restricted_without_server_credentials_or_media(self):
         resources = render()
         pod = resources.pod(WEB)
         web = resources.container(WEB)
 
-        self.assertEqual(pod.get("nodeSelector"), {"kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"})
         self.assertEqual(pod["serviceAccountName"], WEB)
         self.assertEqual(resources.get("ServiceAccount", WEB)["metadata"]["namespace"], NAMESPACE)
         self.assertFalse(pod.get("volumes"))
@@ -263,9 +272,10 @@ class RoutingTests(unittest.TestCase):
 
     def test_web_requires_a_registry_digest_and_its_full_source_revision(self):
         for key, value in (
-            ("web.image", ""), ("web.image", "ghcr.io/streamarr/streamarr-web:latest"),
+            ("web.image", ""), ("web.image", "streamarr/streamarr-web:latest"),
+            ("web.image", "mirror.example/streamarr/streamarr-web:stable"),
             ("web.image", WEB_IMAGE[:-1]), ("web.image", "sha256:" + "a" * 64),
-            ("web.image", WEB_IMAGE.replace("ghcr.io", "registry-example")),
+            ("web.image", "registry-example/" + WEB_IMAGE),
             ("web.image", WEB_IMAGE.replace("streamarr-web", "another")),
             ("web.image", "https://" + WEB_IMAGE), ("web.image", WEB_IMAGE + "junk"),
             ("web.revision", ""), ("web.revision", "main"), ("web.revision", "z" * 40),

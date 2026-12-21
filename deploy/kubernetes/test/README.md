@@ -79,20 +79,27 @@ Other ports inherit their existing authentication and authorization policies.
 
 The workflow reads [web-image.json](../../../web-image.json) from the same commit as the chart.
 A stable release record is the complete Streamarr-web `images.json` with `webImage`, `webRevision`,
-`serverRevision` and `serverManifest`. The workflow pulls that digest, checks its revision label
-and runs the browser tests from that exact web commit.
+`serverRevision` and `serverManifest`. Use the Docker Hub index `streamarr/streamarr-web@sha256:…` for
+`webImage`. The Linux amd64 runner uses the pinned amd64 tools for the full kind suite. The node
+pulls the index directly through its container runtime. The suite checks both Linux platform
+descriptors, the index and native manifest digests, the imported configuration and its revision
+label. It deploys the index reference and runs the browser tests from the matching web commit.
+A separate Linux arm64 runner checks the native image and revision and runs the web static serving
+tests. The chart leaves the choice of architecture to Kubernetes.
 
 Only the nightly selector accepts a record containing just `testWebRevision`. The workflow builds
 that exact source as a local test image and imports it into the temporary node by digest.
 A missing, malformed or mixed record fails. Replace the entire file with the published record
 when moving to the first stable release. No repository variables or image publication are needed.
 
-For a local browser run, print the two image settings in the server checkout and export them
-in the shell running the suite.
+For a local browser run, export the settings from the server checkout in Bash.
+Stop if selection fails. Use the same shell for the suite.
 
-```sh
-python3 deploy/kubernetes/web-release.py --nightly
-export STREAMARR_WEB_DIR=/absolute/path/to/streamarr-web
+```bash
+unset STREAMARR_WEB_IMAGE STREAMARR_TEST_WEB_IMAGE STREAMARR_WEB_REVISION STREAMARR_WEB_DIR
+settings=$(python3 deploy/kubernetes/web-release.py --nightly) &&
+  while IFS= read -r setting; do export "$setting"; done <<< "$settings" &&
+  export STREAMARR_WEB_DIR=/absolute/path/to/streamarr-web
 ```
 
 Use a clean web checkout at `STREAMARR_WEB_REVISION`, Node 24, OpenSSL, Chromium and NSS tools.
@@ -123,7 +130,8 @@ with two audio tracks and a text subtitle track. Every GraphQL and HLS request g
 ingress gateway, which kind maps to a loopback port.
 
 The `Nightly Kubernetes` workflow runs the suite every night and on demand. To run it locally, pass the
-three images by local tags and the same tool binaries as the mesh validation:
+three images by local tags and the same tool binaries as the mesh validation. Replace the example
+tags with those of the images you are checking.
 
 ```sh
 STREAMARR_SERVER_IMAGE=streamarr-server:nightly \

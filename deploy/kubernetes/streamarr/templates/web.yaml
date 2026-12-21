@@ -5,9 +5,9 @@
 {{- $label := "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" }}
 {{- $dns := printf "(%s[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?" $label }}
 {{- $image := .Values.web.image | default "" }}
-{{- $reference := printf "^%s/streamarr/streamarr-web@sha256:[0-9a-f]{64}$" $dns }}
+{{- $reference := printf "^(%s/)?streamarr/streamarr-web@sha256:[0-9a-f]{64}$" $dns }}
 {{- if not (regexMatch $reference $image) }}
-{{- fail "Set web.image to the registry reference pinned by webImage in images.json" }}
+{{- fail "Set web.image to the Docker Hub index pinned by webImage in images.json or its digest-preserving mirror" }}
 {{- end }}
 {{- if not (regexMatch "^[0-9a-f]{40}$" (.Values.web.revision | default "")) }}
 {{- fail "Set web.revision to the matching webRevision from images.json" }}
@@ -51,9 +51,6 @@ spec:
         app.kubernetes.io/name: streamarr-web
         app.kubernetes.io/version: {{ .Values.web.revision | quote }}
     spec:
-      nodeSelector:
-        kubernetes.io/os: linux
-        kubernetes.io/arch: amd64
       serviceAccountName: streamarr-web
       automountServiceAccountToken: false
       containers:

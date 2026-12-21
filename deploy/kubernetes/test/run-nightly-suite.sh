@@ -182,17 +182,16 @@ configure_web() {
     return 1
   fi
   if [[ -n $web_image ]]; then
-    if [[ -n $test_image || ! $web_image =~ ^ghcr\.io/streamarr/streamarr-web@sha256:[0-9a-f]{64}$ ]]; then
+    if [[ -n $test_image || ! $web_image =~ ^streamarr/streamarr-web@sha256:[0-9a-f]{64}$ ]]; then
       echo "Set only STREAMARR_WEB_IMAGE from images.json or STREAMARR_TEST_WEB_IMAGE" >&2
       return 1
     fi
-    docker pull --quiet "$web_image"
   else
     : "${test_image:?Set STREAMARR_WEB_IMAGE or a local STREAMARR_TEST_WEB_IMAGE}"
-  fi
-  if [[ $(docker image inspect "${web_image:-$test_image}" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') != "$STREAMARR_WEB_REVISION" ]]; then
-    echo "Web image revision does not match STREAMARR_WEB_REVISION" >&2
-    return 1
+    if [[ $(docker image inspect "$test_image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') != "$STREAMARR_WEB_REVISION" ]]; then
+      echo "Web image revision does not match STREAMARR_WEB_REVISION" >&2
+      return 1
+    fi
   fi
   gateway_service_port=443
   gateway="https://streamarr.localhost:$gateway_port"
@@ -221,6 +220,8 @@ prepare_web() {
     digest=$(docker exec "$node" ctr -n k8s.io images ls | awk -v ref="$ref" '$1 == ref {print $3}')
     web_image="registry.test/streamarr/streamarr-web@$digest"
     docker exec "$node" ctr -n k8s.io images tag "$ref" "$web_image" >> "$runtime/images.log"
+  else
+    web_image=$(python3 deploy/kubernetes/test/import-web-image.py "$node")
   fi
   web_settings=(--set web.enabled=true --set-string web.image="$web_image"
     --set-string web.revision="$STREAMARR_WEB_REVISION" --set-string publicUrl="$gateway"
