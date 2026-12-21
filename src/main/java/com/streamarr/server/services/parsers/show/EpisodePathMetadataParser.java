@@ -28,8 +28,9 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
   public static final int EARLIEST_TV_BROADCAST_YEAR = 1928;
 
   private static final String ENDING_EPISODE_NUMBER = "endingepnumber";
-  private static final Pattern EXTRA_EPISODE =
-      Pattern.compile("(?i)\\G(?:-?(?:s\\d+)?e\\d+|-\\d{1,3}(?:x\\d{1,3})?\\b|v\\d+\\b)");
+  private static final Pattern EXTRA_EPISODE = Pattern.compile("(?i)\\G(?: *- *)?(?:s\\d+)?e\\d+");
+  private static final Pattern RANGE_OR_VERSION =
+      Pattern.compile("(?i)\\G(?:-\\d{1,3}(?:x\\d{1,3})?|v\\d+)\\b");
   private static final Pattern YEAR_ONLY = Pattern.compile("\\(\\d{4}\\)");
   private static final Pattern RELEASE_GROUP = Pattern.compile("^-[A-Z0-9]{2}[a-zA-Z0-9]*$");
   private static final List<Pattern> RELEASE_TAGS =
@@ -39,7 +40,7 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
           Pattern.compile("(?i)\\b(?:web-?dl|webrip|blu-?ray|dvdrip|b[rd]rip)\\b"),
           Pattern.compile("(?i)\\b(?:[xh]\\.?26[45]|hevc|xvid|aac\\d*)\\b"),
           Pattern.compile("(?i)\\b(?:ddp\\d+|hdr10)\\b"),
-          Pattern.compile("(?i)\\b(?:[hs]dtv|dvd|raw-hd)(?=$|-)"));
+          Pattern.compile("(?i)\\b(?:[hs]dtv|dvd|raw-hd)(?=$|[-)])"));
   private static final Pattern LAST_WORD =
       Pattern.compile("(?i)\\b(dolby vision|[a-z0-9]+)[ .-]*$");
   private static final Set<String> RELEASE_QUALIFIERS =
@@ -194,6 +195,7 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
 
     var suffix = FilenameUtils.removeExtension(filename.substring(start)).replace('_', ' ');
     suffix = EXTRA_EPISODE.matcher(suffix).replaceAll("");
+    suffix = RANGE_OR_VERSION.matcher(suffix).replaceAll("");
     if (RELEASE_GROUP.matcher(suffix).matches()) {
       return "";
     }

@@ -30,6 +30,7 @@ class EpisodePathMetadataParserTest {
   @ValueSource(
       strings = {
         " (1080p).mkv",
+        " (HDTV).mkv",
         " (2010).mkv",
         "v2.1080p.mkv",
         " - REPACK WEBDL-1080p.mkv",
@@ -74,6 +75,9 @@ class EpisodePathMetadataParserTest {
     "S01E10 - The Crossing (1080p BluRay x265 GRP).mkv, The Crossing",
     "S01E10 - The Crossing (Part One) (1080p).mkv, The Crossing (Part One)",
     "S01E10-S01E11 - The Crossing.mkv, The Crossing",
+    "S01E10 - S01E11 - The Crossing.mkv, The Crossing",
+    "S01E10 - E11 - The Crossing.mkv, The Crossing",
+    "S01E10 - The Crossing (HDTV).mkv, The Crossing",
     "S01E10-12 - The Crossing.mkv, The Crossing",
     "1x10-1x11 - The Crossing.mkv, The Crossing",
     "S01E10E11E12.The.Crossing.mkv, The Crossing",
