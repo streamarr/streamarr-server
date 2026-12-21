@@ -13,6 +13,7 @@ import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.playlist.architecturefixture.PlaylistFixture;
 import com.streamarr.server.services.streaming.remote.architecturefixture.AllowedWorkerProtocolFixture;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
+import com.streamarr.server.services.streaming.streamcopy.VideoCopyBandwidth;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
@@ -36,9 +37,10 @@ class StreamingPlanningArchitectureTest {
   private static final String DECISION = "com.streamarr.server.services.streaming.decision..";
   private static final String PLAYLIST = "com.streamarr.server.services.streaming.playlist..";
   private static final String SEGMENT = "com.streamarr.server.services.streaming.segment..";
+  private static final String STREAM_COPY = "com.streamarr.server.services.streaming.streamcopy..";
 
   private static final DescribedPredicate<JavaClass> BELOW_DECISIONS =
-      resideInAnyPackage(PLAYLIST, SEGMENT);
+      resideInAnyPackage(PLAYLIST, SEGMENT, STREAM_COPY);
   private static final DescribedPredicate<JavaClass> PLANNING_PACKAGES =
       BELOW_DECISIONS.or(resideInAPackage(DECISION));
 
@@ -59,7 +61,8 @@ class StreamingPlanningArchitectureTest {
       classes = {
         TranscodeDecisionService.class,
         HlsPlaylistService.class,
-        MediaSegmentTimelines.class
+        MediaSegmentTimelines.class,
+        VideoCopyBandwidth.class
       })
   @DisplayName("Should apply the remote worker rule to a class when it plans a stream session")
   void shouldApplyTheRemoteWorkerRuleToAClassWhenItPlansAStreamSession(Class<?> type) {
@@ -69,7 +72,8 @@ class StreamingPlanningArchitectureTest {
   }
 
   @ParameterizedTest
-  @ValueSource(classes = {HlsPlaylistService.class, MediaSegmentTimelines.class})
+  @ValueSource(
+      classes = {HlsPlaylistService.class, MediaSegmentTimelines.class, VideoCopyBandwidth.class})
   @DisplayName("Should apply the decision rule to a class when it holds playlist calculations")
   void shouldApplyTheDecisionRuleToAClassWhenItHoldsPlaylistCalculations(Class<?> type) {
     assertThat(BELOW_DECISIONS.test(new ClassFileImporter().importClass(type)))

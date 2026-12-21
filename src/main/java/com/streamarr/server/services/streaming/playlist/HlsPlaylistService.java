@@ -22,6 +22,8 @@ import com.streamarr.server.services.streaming.segment.CountedAudioRendition;
 import com.streamarr.server.services.streaming.segment.ExtinfDurations;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
+import com.streamarr.server.services.streaming.streamcopy.CopyMediaPlaylist;
+import com.streamarr.server.services.streaming.streamcopy.VideoCopyBandwidth;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Arrays;

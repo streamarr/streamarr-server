@@ -37,6 +37,7 @@ import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.streamcopy.CopyMediaPlaylistFixture;
 import com.streamarr.server.services.streaming.streamsession.AudioSessionRig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;

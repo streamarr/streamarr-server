@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.streamcopy;
 
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.KeyframePositions;
@@ -80,7 +80,7 @@ public record CopyMediaPlaylist(
    * The media playlist of a copied track beside an encode of the source: the encode's segments on
    * the plain grid, each opening in the keyframe interval that holds its start.
    */
-  static CopyMediaPlaylist ofEncode(
+  public static CopyMediaPlaylist ofEncode(
       @NonNull MediaProbe source, @NonNull MediaSegmentTimeline.PlainGrid grid) {
     return source
         .keyframes()
