@@ -5,6 +5,8 @@ from itertools import product
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -72,6 +74,130 @@ esac
             "NATIVE": native, "AVAILABLE": "yes" if available else "no",
             "AMD_LABEL": revisions.get("amd64", ""), "ARM_LABEL": revisions.get("arm64", ""),
         })
+
+
+def guide_command(heading):
+    guide = Path("docs/distributed-transcoding.adoc").read_text()
+    section = guide.partition("\n" + heading + "\n")[2].split("\n==", 1)[0]
+    block = re.search(r"\[source,bash\]\n----\n(.*?)\n----", section, re.S)
+    if not block:
+        raise AssertionError(f"Missing Bash example in {heading}")
+    return block.group(1)
+
+
+class ComposeGuideTests(unittest.TestCase):
+    def test_combined_upgrade_keeps_the_running_project_and_protected_site_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            live = Path(directory).resolve()
+            release = live / "new-checkout"
+            release.mkdir()
+            for name in ("docker-compose.yml", "worker-image.env"):
+                shutil.copy(name, release)
+            (live / ".env").write_text(Path(".env.example").read_text()
+                                       + f"\nSTREAMARR_MEDIA_PATH={live}/library\nSTREAMARR_TLS_DIR={live}/tls\n")
+            (live / "site.yml").write_text('services:\n  web:\n    group_add: ["45678"]\n')
+            command = """
+set -eu
+docker() {
+  if [[ $1 == inspect && ${!#} == running ]]; then echo existing-site; else return 1; fi
+}
+overrides=(site.yml)
+""" + guide_command("=== Select a release") + "\n" + guide_command("==== Prepare a combined upgrade") + """
+cd "$RELEASE_DIR"
+command docker compose --env-file worker-image.env --env-file .env config --format json
+"""
+            env = {"PATH": os.environ["PATH"], "HOME": directory, "SERVER_CONTAINER": "running",
+                   "RELEASE_DIR": str(release)}
+            rendered = json.loads(subprocess.check_output(
+                ["bash", "-c", command], cwd=live, text=True, timeout=15, env=env))
+            self.assertEqual(rendered["volumes"]["postgres-data"]["name"], "existing-site_postgres-data")
+            self.assertEqual(rendered["services"]["web"]["group_add"], ["45678"])
+            for file in (".env", "site.yml"):
+                self.assertEqual((release / file).read_bytes(), (live / file).read_bytes())
+                self.assertEqual((release / file).stat().st_mode & 0o777, 0o600)
+            for service, target, source in [("web", "/tls/tls.key", "tls/tls.key"),
+                                            ("streamarr-server", "/media", "library")]:
+                mounts = rendered["services"][service]["volumes"]
+                self.assertEqual(next(m["source"] for m in mounts if m["target"] == target), str(live / source))
+
+    def stage_saved_pair(self, root, *, changed=None, available=True):
+        record = release_record()
+        (root / "target").mkdir()
+        (root / "target/web.env").write_text("current settings\n")
+        (root / "deploy/compose").mkdir(parents=True)
+        shutil.copy("deploy/compose/web-release.py", root / "deploy/compose")
+        (root / "web-image.json").write_text(json.dumps(record))
+        (root / "worker-image.env").write_bytes(Path("worker-image.env").read_bytes())
+        env = {"HOME": str(root), "PATH": f"{root}:{os.environ['PATH']}",
+               "SERVER_IMAGE": "streamarr/streamarr-server@sha256:" + "b" * 64,
+               "WEB_RELEASE": str(root / "saved.json"), "WEB": record["webImage"],
+               "LABEL": record["webRevision"], "AVAILABLE": "yes" if available else "no"}
+        for args in (["init", "-q"], ["add", "."],
+                     ["-c", "user.name=Fixture", "-c", "user.email=test@example.org", "commit", "-qm", "release"]):
+            subprocess.run(["git", *args], cwd=root, env=env, check=True, timeout=5)
+        shutil.copy(root / "web-image.json", root / "saved.json")
+        if changed:
+            (root / changed).write_text("local edit\n")
+        (root / "gh").write_text("#!/bin/sh\necho https://example.org/passing-run\n")
+        (root / "docker").write_text("""#!/bin/sh
+set -eu
+for ref do :; done
+if [ "$ref" = "$SERVER_IMAGE" ]; then
+  case "$*" in
+    *Architecture*) echo linux/amd64 ;;
+    *revision*) git rev-parse HEAD ;;
+  esac
+else
+  test "$ref" = "$WEB"
+  case "$1" in
+    buildx) echo '{"manifests":[{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"linux","architecture":"arm64"}}]}' ;;
+    pull) test "$AVAILABLE" = yes && echo "$LABEL" > local-web ;;
+    image) cat local-web ;;
+  esac
+fi
+""")
+        for tool in ("gh", "docker"):
+            (root / tool).chmod(0o700)
+        return subprocess.run(["bash", "-c", guide_command("==== Stage a pair")], cwd=root, env=env,
+                              text=True, capture_output=True, timeout=10)
+
+    def test_modified_worker_pin_cannot_use_hosted_release_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.stage_saved_pair(root, changed="worker-image.env")
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(list(root.glob("target/*/verified.env")), [])
+            self.assertEqual((root / "target/web.env").read_text(), "current settings\n")
+
+    def test_rollback_fetches_the_absent_web_image_before_restoring_the_saved_pair(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            record = release_record()
+            pins = (f"STREAMARR_WEB_IMAGE={record['webImage']}\nSTREAMARR_WEB_REVISION={record['webRevision']}\n"
+                    + "STREAMARR_SERVER_IMAGE=streamarr/streamarr-server@sha256:" + "b" * 64 + "\n")
+            result = self.stage_saved_pair(root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / "local-web").read_text().strip(), record["webRevision"])
+            self.assertEqual((root / "target/web.env").read_text(), "current settings\n")
+            candidate, = root.glob("target/pair.*")
+            command = guide_command("==== Roll back either upgrade")
+            env = {"candidate": str(candidate), "BACKUP_DIR": directory, "PATH": f"{root}:{os.environ['PATH']}"}
+            (root / "web.env").write_text(pins.replace("b" * 64, "c" * 64))
+            wrong = subprocess.run(["bash", "-c", command], cwd=root, env=env, capture_output=True, timeout=5)
+            self.assertNotEqual(wrong.returncode, 0)
+            self.assertEqual((root / "target/web.env").read_text(), "current settings\n")
+            (root / "web.env").write_text(pins)
+            subprocess.run(["bash", "-c", command], cwd=root, env=env, check=True, timeout=5)
+            self.assertEqual((root / "target/web.env").read_text(), pins)
+
+    def test_rollback_keeps_current_pins_when_the_saved_image_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.stage_saved_pair(root, available=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((root / "local-web").exists())
+            self.assertEqual(list(root.glob("target/*/verified.env")), [])
+            self.assertEqual((root / "target/web.env").read_text(), "current settings\n")
 
 
 class ComposeConfigurationTests(unittest.TestCase):

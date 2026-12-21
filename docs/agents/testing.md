@@ -102,6 +102,6 @@ source fixtures even if the checked-out server still carries one.
 ```
 
 Require a successful exit including both browser modes, web replacement and rollback,
-and the Java playback tests. Record the tested server and web digests and revisions
+and the Java playback tests. Record the platform, server and web digests and revisions
 with the result, then discard the host. A failed or incomplete run leaves the pair
 unverified. Keep the current installation running or postpone initial startup.

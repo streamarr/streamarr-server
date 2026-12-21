@@ -376,8 +376,30 @@ Use the exact `webImage` from that record on both platforms. Never substitute a 
 If the file lacks a complete published release, stop here.
 The link:dev-setup.adoc#_running_postgresql[database-only developer setup] remains available.
 
-For an existing installation, inspect the running containers from the current project first.
-Use the same project name, environment files and overrides you used at startup.
+For an existing installation, start in the live checkout in Bash.
+Use `docker ps --filter label=com.docker.compose.service=streamarr-server` to identify your running server.
+Set `SERVER_CONTAINER` to its ID. List the overrides in startup order, for example `overrides=(site.yml)`,
+`overrides=(deploy/compose/proxy.yml site.yml)` for a private proxy or `overrides=()` for none.
+Include any automatically loaded override. Use the same shell throughout and stop on any error.
+
+[source,bash]
+----
+unset COMPOSE_PROJECT_NAME
+project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "${SERVER_CONTAINER:?Choose the running server}") &&
+  [[ $project =~ ^[a-z0-9][a-z0-9_-]*$ ]] &&
+  export COMPOSE_PROJECT_NAME="$project"
+: "${COMPOSE_PROJECT_NAME:?Could not identify the current project}"
+export COMPOSE_FILE=docker-compose.yml
+for file in "${overrides[@]}"; do
+  COMPOSE_FILE+=":$file"
+done
+----
+
+Check `echo "$COMPOSE_PROJECT_NAME"` against the current project before continuing.
+Keep it exported for every Compose command, including rollback. In a new shell restore it and the file list, or pass
+`-p` with that exact project name and the corresponding `-f` options every time.
+Otherwise the directory name can select a new project with empty volumes.
+Use the same environment files as at startup to inspect the running images.
 For a pre-web deployment inspect only `streamarr-server` and omit the web environment file.
 
 [source,bash]
@@ -398,14 +420,46 @@ For a pre-web deployment inspect only `streamarr-server` and omit the web enviro
 Use the configured digest if pinned. For an old tag, use the repository digest associated with the running image ID.
 Check that `docker image inspect --format '{{.Id}}' "$SERVER_IMAGE"` returns that same ID before a web-only change.
 A tag can now point to another image. If you cannot identify the running digest, stop before replacing it.
-Save both running references and revisions, the working stable web record and `target/web.env` outside the checkout.
+Save both running references and revisions and the platform. Keep the working stable record as `images.json`
+and a copy of `target/web.env` as `web.env` together in a protected backup directory outside the checkout.
 Keep the previous checkout, worker pin, overrides and a protected copy of `.env`. Back up the database before a server change.
+
+==== Prepare a combined upgrade
+
+Check out the selected server release in a *separate*, clean directory. Set `RELEASE_DIR` to its absolute path.
+Keep the running checkout intact until rollback is no longer needed. From the live checkout, copy only site settings.
+This example uses private override files in the repository root. Keep them out of Git.
+Use the new release's Compose file, bundled proxy override and worker pin.
+The copy requires GNU `install`. Do not copy the old `target` directory.
+
+[source,bash]
+----
+(
+  set -euo pipefail
+  : "${COMPOSE_PROJECT_NAME:?Identify the current project}" "${RELEASE_DIR:?Select a separate release directory}"
+  for file in .env "${overrides[@]}"; do
+    [[ $file == deploy/compose/proxy.yml ]] && continue
+    [[ $file != */* && ! -e "$RELEASE_DIR/$file" && ! -L "$RELEASE_DIR/$file" ]] ||
+      { echo "Check the destination for $file before copying"; exit 1; }
+    install -m 600 -- "$file" "$RELEASE_DIR/$file"
+  done
+)
+----
+
+Change to `"$RELEASE_DIR"` only after copying succeeds. In the copies, replace relative host paths with the absolute
+paths they resolved to in the old project. Check `STREAMARR_DATA_PATH`, `STREAMARR_MEDIA_PATH`, `STREAMARR_TLS_DIR`
+(including the default `./tls`) and any paths in overrides. Keep named volumes named.
+For example, if the first Compose file was in `/srv/streamarr/old`, change `./tls` to `/srv/streamarr/old/tls`.
+Compare `docker compose --env-file worker-image.env --env-file .env config` in both directories privately.
+Check the project, volume names, bind sources and site overrides before startup. The output can contain secrets.
+Never source an environment file to transfer these settings.
 
 ==== Stage a pair
 
 Use a clean checkout of the selected server release for its Compose file and worker pin.
 Keep the same Compose project name and storage when changing checkout directories.
-For a new install, use the release's checked-in `web-image.json`.
+For a new install, use the release's checked-in `web-image.json` and `export COMPOSE_FILE=docker-compose.yml`.
+Append any chosen overrides explicitly in startup order, separated by colons.
 For a web-only change, use the checkout of the running server and set `WEB_RELEASE` to the absolute path of the new or saved stable record.
 Unset `WEB_RELEASE` to return to the checked-in record.
 
@@ -420,8 +474,10 @@ The server release carrying that record normally has a different commit.
 Neither field selects a distributable server image.
 
 Run the following in Bash from the selected server checkout with Python 3, Git, `cmp` and Docker.
+Sign in to the GitHub CLI (`gh`) for the hosted evidence lookup.
 The GitHub CLI looks for a successful https://github.com/streamarr/streamarr-server/actions/workflows/nightly-compose.yml[Compose nightly] at the image's source commit with the identical stable web record.
 The hosted run builds the server from that commit on Linux amd64. It does not test a published server digest or an arm64 deployment.
+Use unmodified release files. Check site-specific overrides separately before rollout. A hosted run covers only the supplied configuration.
 
 [source,bash]
 ----
@@ -433,6 +489,7 @@ mkdir -p target && candidate=$(mktemp -d target/pair.XXXXXXXX) && (
   revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$SERVER_IMAGE")
   [[ $revision =~ ^[0-9a-f]{40}$ ]] || { echo 'Missing server source revision'; exit 1; }
   [[ $(git rev-parse HEAD) = "$revision" ]] || { echo "Use a clean checkout of $revision"; exit 1; }
+  git diff --quiet HEAD -- || { echo 'Use an unmodified release checkout'; exit 1; }
   platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$SERVER_IMAGE")
   cp "${WEB_RELEASE:-web-image.json}" "$candidate/images.json"
   python3 deploy/compose/web-release.py < "$candidate/images.json" > "$candidate/staging.env"
@@ -445,7 +502,9 @@ mkdir -p target && candidate=$(mktemp -d target/pair.XXXXXXXX) && (
   elif ! git show "${revision}:web-image.json" | cmp -s - "$candidate/images.json"; then
     echo 'The nightly record differs from the selected release'
   elif ! run=$(gh run list --repo streamarr/streamarr-server --workflow nightly-compose.yml \
-      --commit "$revision" --status success --limit 1 --json url --jq '.[0].url // empty') || [[ -z $run ]]; then
+      --commit "$revision" --status success --limit 1 --json url --jq '.[0].url // empty'); then
+    echo 'Could not check hosted evidence. Check gh auth status and network access.'
+  elif [[ -z $run ]]; then
     echo "No successful Compose nightly found for $revision"
   else
     printf 'Matching Compose nightly for %s at %s\n' "$revision" "$run"
@@ -471,7 +530,8 @@ In the same shell, replace both pins together before running the startup or upgr
 mv "${candidate:?Stage a pair first}/verified.env" target/web.env
 ----
 
-If this fails, stop. Keep a protected copy of the verified `target/web.env` outside the checkout so you can restore it after cleaning the build directory.
+If this fails, stop. Keep a protected copy of the verified `target/web.env` and its record outside the checkout.
+If you clean the build directory, follow <<_roll_back_either_upgrade>> to recover the same pair before restarting.
 
 === Storage and worker
 
@@ -515,8 +575,7 @@ The server, the worker and the library watcher mount the media directory read-on
 
 [source,bash]
 ----
-STREAMARR_MEDIA_PATH=/absolute/path/to/media docker compose \
-  --env-file worker-image.env --env-file .env --env-file target/web.env up -d
+docker compose --env-file worker-image.env --env-file .env --env-file target/web.env up -d
 ----
 
 Detached startup can return before Caddy is ready.
@@ -564,7 +623,9 @@ It replaces each dot in a metric name with an underscore and adds the unit and t
 === Existing HTTPS proxy
 
 Keep `STREAMARR_BASE_URL` set to the external HTTPS origin, including a nonstandard public port.
-Add `-f docker-compose.yml -f deploy/compose/proxy.yml` to every Compose command, including updates.
+Include `deploy/compose/proxy.yml` after `docker-compose.yml` in `COMPOSE_FILE` for every command, including updates.
+Alternatively pass `-f docker-compose.yml -f deploy/compose/proxy.yml` and any subsequent site files explicitly.
+Using `-f` replaces the file list from `COMPOSE_FILE`.
 The override removes both TLS mounts and the web port mapping. Only the proxy needs the certificate.
 Join the proxy to the dedicated `<project>_proxy` network and send every path to `http://web:8080`.
 Keep the proxy off `<project>_default`, which carries backend connections.
@@ -587,15 +648,12 @@ The internal server and worker connections and Prometheus endpoint stay the same
 To reverse that migration, take down the new stack with `down` without `-v`, restore the previous files and images and, if required by a database migration, the matching backup.
 Restore the old clients and monitor settings and restrict the old plain HTTP listener to trusted networks before starting it.
 
-For a combined upgrade, stage and verify the new server and web images together, then run the full startup command.
-If startup or the health checks fail, stop the new stack without deleting volumes.
-Return to the previous checkout and project. Restore its settings, saved web record and `target/web.env` with both previous pins.
-Restore the matching database backup if a migration prevents the previous server from starting. Run the previous full startup command and check health.
+For a combined upgrade, follow <<_select_a_release>> including the separate checkout.
+Activate the verified pair there, then run the full startup command with the original project name and the copied settings.
+Check the public page and health endpoints. Keep the previous checkout and backup.
 
 For a web-only upgrade, repeat <<_select_a_release>> with the running server digest and the new published record.
-For rollback, repeat it with that server and the saved record. Reuse a previous passing result only for the same pair.
-After verifying the pair and replacing `target/web.env`, run the same command in either direction.
-If the new client fails, restore the saved `target/web.env` for the same server and rerun this command to roll back.
+After activating the verified pair, run the following command.
 Check the public page and health endpoints after each change.
 This replaces the client, both worker scripts and their policy together. Open tabs may need a reload and active connections can briefly drop.
 
@@ -603,6 +661,33 @@ This replaces the client, both worker scripts and their policy together. Open ta
 ----
 docker compose --env-file worker-image.env --env-file .env --env-file target/web.env up -d --no-deps web
 ----
+
+==== Roll back either upgrade
+
+Before stopping anything or replacing pins, return to the previous server checkout with the original project name
+and overrides. For a web-only rollback, stay in the running server checkout.
+Set `BACKUP_DIR` to the absolute backup directory, `SERVER_IMAGE` to the saved server digest reference
+and `WEB_RELEASE="$BACKUP_DIR/images.json"`. Do not source `web.env`.
+
+Repeat <<_stage_a_pair>> even if you still have the saved pins. The web service uses `pull_policy: never`.
+Staging pulls the pinned server and web images, restores a missing digest and verifies the web index and revision label.
+Keep any cached images. If a pull or verification fails, stop the rollback and leave the current deployment untouched.
+Reuse a successful test only for the same server and web digests, revisions and platform.
+When using that recorded result instead of another disposable run, promote the matching candidate with
+`mv "$candidate/web.env" "$candidate/verified.env"` only if the hosted check has not already done so.
+
+For rollback use this activation command. It requires both verified pins to match the backup exactly.
+
+[source,bash]
+----
+cmp "${BACKUP_DIR:?Select the backup}/web.env" "${candidate:?Stage the saved pair first}/verified.env" &&
+  mv "$candidate/verified.env" target/web.env
+----
+
+If either command fails, stop. For a web-only rollback, rerun the web-only command above.
+For a combined rollback, stop the newer stack from its checkout without deleting volumes.
+Restore the matching database backup if required by a migration. Run the full startup command from the previous
+checkout with its protected settings, overrides and the same project name. Check the public page and health again.
 
 == Kubernetes
 
