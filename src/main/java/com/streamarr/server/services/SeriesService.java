@@ -198,6 +198,7 @@ public class SeriesService {
     season.setAirDate(details.airDate());
 
     var savedSeason = seasonRepository.saveAndFlush(season);
+    episodeRepository.lockSeasonForRefresh(savedSeason.getId());
     artworkRequestService.requestPrimaryArtwork(
         request.artworkRun(),
         ArtworkSources.builder()

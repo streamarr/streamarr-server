@@ -17,14 +17,17 @@ import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryBackend;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.auth.SystemActor;
+import com.streamarr.server.domain.media.ImageEntityType;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.fixtures.ImageFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.EpisodeRepository;
+import com.streamarr.server.repositories.media.ImageRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
@@ -71,6 +74,7 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
   @Autowired private SeriesRepository seriesRepository;
   @Autowired private SeasonRepository seasonRepository;
   @Autowired private EpisodeRepository episodeRepository;
+  @Autowired private ImageRepository imageRepository;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private DataSource dataSource;
 
@@ -324,6 +328,64 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
           assertThat(file.getMediaId()).isEqualTo(episodeId);
           assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
         });
+  }
+
+  @Test
+  @DisplayName("Should match every new file when another writer adds an episode during a scan")
+  void shouldMatchEveryNewFileWhenAnotherWriterAddsAnEpisodeDuringAScan() throws Exception {
+    var library = createLibrary(MediaType.SERIES);
+    stubSeriesSearch();
+    wireMock.stubFor(seriesMetadata());
+    wireMock.stubFor(seasonDetails(1));
+    var pilot = createFile("Breaking Bad/Season 01/Breaking.Bad.S01E01.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), pilot);
+    var series = onlySeriesIn(library);
+    var season = seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), 1).orElseThrow();
+    imageRepository.saveAndFlush(
+        ImageFixture.imageBuilder(season.getId())
+            .entityType(ImageEntityType.SEASON)
+            .path("season/poster.jpg")
+            .key("/poster.jpg")
+            .build());
+    wireMock.stubFor(
+        held(
+            get(urlPathEqualTo("/tv/1396/season/1"))
+                .willReturn(
+                    okJson(
+                        """
+                        {"id": 1, "name": "Season 1", "season_number": 1, "episodes": [
+                          {"episode_number": 1, "name": "One"}, {"episode_number": 2, "name": "Two"},
+                          {"episode_number": 3, "name": "Three"}, {"episode_number": 4, "name": "Four"}]}
+                        """))));
+    createFile("Breaking Bad/Season 01/Breaking.Bad.S01E03.mkv");
+    createFile("Breaking Bad/Season 01/Breaking.Bad.S01E04.mkv");
+    startProbeScheduler();
+
+    var third = UUID.randomUUID();
+    try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
+      heldResponses.awaitHeldResponses(1, BOUND);
+      try (var writer =
+          openHeldTransaction(
+              """
+              WITH item AS (
+                INSERT INTO base_collectable (id, library_id, title)
+                VALUES (?, ?, 'Episode 3') RETURNING id
+              )
+              INSERT INTO episode (id, season_id, episode_number) SELECT id, ?, 3 FROM item
+              """,
+              third,
+              library.getId(),
+              season.getId())) {
+        heldResponses.release();
+        writer.commitOnceWaiting("%", 1);
+      }
+
+      scan.await(BOUND);
+    }
+
+    assertThat(matchedItemIds(library))
+        .containsExactlyInAnyOrder(episodeIdOf(series, 1, 1), third, episodeIdOf(series, 1, 4));
+    assertThat(episodeRepository.findById(third).orElseThrow().getTitle()).isEqualTo("Three");
   }
 
   // --- Helpers ---

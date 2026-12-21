@@ -547,7 +547,7 @@ public class SeriesFileProcessor {
 
   private Episode createEpisode(Season season, Library library, EpisodeToMatch requested) {
     var episode =
-        episodeRepository.saveAndFlush(
+        episodeRepository.insertPlaceholder(
             Episode.builder()
                 .title(
                     StringUtils.defaultIfBlank(requested.title(), "Episode " + requested.number()))

@@ -14,6 +14,12 @@ import java.util.stream.Collectors;
 
 public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements EpisodeRepository {
 
+  @Override
+  public void lockSeasonForRefresh(UUID seasonId) {}
+
+  @Override
+  public void lockSeasonForEpisodeInsert(UUID seasonId) {}
+
   private static boolean inSeasons(Episode episode, Collection<UUID> seasonIds) {
     return episode.getSeason() != null && seasonIds.contains(episode.getSeason().getId());
   }
