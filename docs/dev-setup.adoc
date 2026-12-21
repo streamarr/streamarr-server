@@ -117,12 +117,13 @@ Release Please rewrites that default, marked `x-release-please-version`, in ever
 The snapshot tag moves with each `main` build, but Compose only pulls an image it does not have.
 
 Run `docker compose --env-file worker-image.env --env-file .env pull streamarr-server` to fetch the newest snapshot.
-To keep one build, set `STREAMARR_SERVER_IMAGE` in `.env` to a `sha-<commit>` tag or a digest, for example `streamarr/streamarr-server:X.Y.Z-SNAPSHOT@sha256:<digest>`.
+For a development server alone, set `STREAMARR_SERVER_IMAGE` in `.env` to a `sha-<commit>` tag or a digest, for example `streamarr/streamarr-server:X.Y.Z-SNAPSHOT@sha256:<digest>`.
 `docker buildx imagetools inspect streamarr/streamarr-server:X.Y.Z-SNAPSHOT` prints the current digest.
 
 The full Compose stack requires a published `streamarr/streamarr-web` Docker Hub index in `web-image.json`.
 Use the same index digest on Linux amd64 and arm64.
-Follow link:distributed-transcoding.adoc#_select_a_release[Select a release] to check the local image's revision and prepare `target/web.env`.
+Follow link:distributed-transcoding.adoc#_select_a_release[Select a release] to verify the server and web images together.
+The full stack keeps both pins in `target/web.env`. Leave the current settings in place until the new pair passes verification.
 The <<_running_postgresql,PostgreSQL-only setup>> works without a web release.
 
 Compose also runs the https://github.com/streamarr/streamarr-library-watcher[library watcher], which reports file changes under the library folders to the server through NATS.

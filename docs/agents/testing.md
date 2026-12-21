@@ -56,7 +56,7 @@
 
 ## Verify a Compose release pair
 
-Use a disposable Linux host with no existing installation, operator environment files,
+Use a disposable Linux host matching the deployment's architecture, with no existing installation, operator environment files,
 real media or concurrent Docker network changes. Install Bash 4.4+, Git, Python 3,
 GNU sed, curl, OpenSSL, NSS tools (`certutil`), JDK 25, Docker with Compose 2.24.4+
 and Buildx, and the Chromium system dependencies. Use Node.js and npm matching the
@@ -74,11 +74,12 @@ source fixtures even if the checked-out server still carries one.
   set -euo pipefail
   unset STREAMARR_BUILD_TEST_WEB STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION
   unset STREAMARR_WORKER_IMAGE DOCKER_DEFAULT_PLATFORM
-  [[ $WEB_RELEASE = /* && $STREAMARR_SERVER_IMAGE =~ @sha256:[0-9a-f]{64}$ ]]
+  [[ ${WEB_RELEASE:-} = /* && -f $WEB_RELEASE ]] || { echo 'Set WEB_RELEASE to an absolute release file path'; exit 1; }
+  [[ ${STREAMARR_SERVER_IMAGE:-} =~ @sha256:[0-9a-f]{64}$ ]] || { echo 'Pin STREAMARR_SERVER_IMAGE by digest'; exit 1; }
   export STREAMARR_SERVER_IMAGE
   docker pull "$STREAMARR_SERVER_IMAGE"
   revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$STREAMARR_SERVER_IMAGE")
-  [[ $revision =~ ^[0-9a-f]{40}$ ]]
+  [[ $revision =~ ^[0-9a-f]{40}$ ]] || { echo 'Missing server source revision'; exit 1; }
   work=$(mktemp -d)
   git clone --no-checkout https://github.com/streamarr/streamarr-server.git "$work/server"
   cd "$work/server"
