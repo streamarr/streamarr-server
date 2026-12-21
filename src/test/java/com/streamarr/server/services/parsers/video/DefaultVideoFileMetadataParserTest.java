@@ -50,6 +50,26 @@ class DefaultVideoFileMetadataParserTest {
   }
 
   @Test
+  @DisplayName("Should keep the title and release year when a provider id looks like a later year")
+  void shouldKeepTitleAndReleaseYearWhenProviderIdLooksLikeALaterYear() {
+    var result =
+        defaultVideoFileMetadataParser.parse("Lantern Quorum (1987) {tmdb-2024}").orElseThrow();
+
+    assertThat(result)
+        .extracting(VideoFileParserResult::title, VideoFileParserResult::year)
+        .containsExactly("Lantern Quorum", "1987");
+  }
+
+  @Test
+  @DisplayName("Should keep a numeric title without a year when only the provider id follows it")
+  void shouldKeepNumericTitleWithoutYearWhenOnlyProviderIdFollowsIt() {
+    var result = defaultVideoFileMetadataParser.parse("2043 {TMDBid-1997}").orElseThrow();
+
+    assertThat(result.title()).isEqualTo("2043");
+    assertThat(result.year()).isNull();
+  }
+
+  @Test
   @DisplayName("Should return empty when a year has only whitespace before it")
   void shouldReturnEmptyWhenYearHasOnlyWhitespaceBeforeIt() {
     assertThat(defaultVideoFileMetadataParser.parse("  2012")).isEmpty();

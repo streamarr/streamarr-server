@@ -1,5 +1,7 @@
 package com.streamarr.server.services.parsers.video;
 
+import static com.streamarr.server.services.parsers.ParserPatterns.EXTERNAL_ID_TAG;
+
 import com.streamarr.server.services.parsers.MetadataParser;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -33,13 +35,14 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
       return Optional.empty();
     }
 
-    var extractedMetadata = extractTitleAndYear(filename);
+    var filenameWithoutIds = EXTERNAL_ID_TAG.matcher(filename).replaceAll("");
+    var extractedMetadata = extractTitleAndYear(filenameWithoutIds);
 
     if (extractedMetadata.isPresent()) {
       return resultFromTitleAndYear(extractedMetadata.orElseThrow());
     }
 
-    return resultFromFilenameAsTitle(filename);
+    return resultFromFilenameAsTitle(filenameWithoutIds);
   }
 
   private Optional<VideoFileParserResult> resultFromTitleAndYear(ExtractedMetadata metadata) {

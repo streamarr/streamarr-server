@@ -3,7 +3,9 @@ package com.streamarr.server.services.library;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.jooq.generated.tables.BaseCollectable.BASE_COLLECTABLE;
 import static com.streamarr.server.jooq.generated.tables.Library.LIBRARY;
 import static com.streamarr.server.jooq.generated.tables.Movie.MOVIE;
@@ -22,12 +24,14 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.fakes.AdvanceableSystemClock;
 import com.streamarr.server.fixtures.SessionProgressFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.streaming.SessionProgressRepository;
+import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.ArtworkSchedulerStarter;
@@ -71,6 +75,7 @@ class MovieScanningIT extends AbstractScanningIntegrationTest {
   @Autowired private LibraryOperationDriver libraryOperationDriver;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private MovieRepository movieRepository;
+  @Autowired private MovieService movieService;
   @Autowired private MediaFileRepository mediaFileRepository;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private AuditColumnFixtures auditColumns;
@@ -222,6 +227,48 @@ class MovieScanningIT extends AbstractScanningIntegrationTest {
           assertThat(movie.getSummary()).isEqualTo("A thief returns for one last job.");
           assertThat(movie.getLastModifiedBy()).isEqualTo(SystemActor.ID);
         });
+  }
+
+  @Test
+  @DisplayName("Should match by title and release year when a year-like TMDB id has no match")
+  void shouldMatchByTitleAndReleaseYearWhenYearLikeTmdbIdHasNoMatch() throws IOException {
+    var library = createMovieLibrary();
+    createMovieFile("Movies", "Lantern Quorum (1987) {tmdb-2024}.mkv");
+    wireMock.stubFor(get(urlPathEqualTo("/movie/2024")).willReturn(aResponse().withStatus(404)));
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/movie"))
+            .atPriority(10)
+            .willReturn(
+                okJson(
+                    """
+                    {"page": 1, "results": [], "total_results": 0, "total_pages": 0}
+                    """)));
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/movie"))
+            .withQueryParam("query", equalTo("Lantern Quorum"))
+            .withQueryParam("year", equalTo("1987"))
+            .willReturn(
+                okJson(
+                    """
+                    {"page": 1, "results": [{"id": 89123456, "title": "Lantern Quorum",
+                      "release_date": "1987-04-17"}], "total_results": 1, "total_pages": 1}
+                    """)));
+    wireMock.stubFor(
+        get(urlPathEqualTo("/movie/89123456"))
+            .willReturn(
+                okJson(
+                    """
+                    {"id": 89123456, "title": "Lantern Quorum", "release_date": "1987-04-17"}
+                    """)));
+    startProbeScheduler();
+
+    libraryOperationDriver.scanToEnd(library.getId());
+
+    var filter = MediaFilter.builder().libraryId(library.getId()).build();
+    var movies = movieService.getMoviesWithFilter(filter, firstRows(10));
+    assertThat(movies.rows())
+        .extracting(row -> row.item().getTitle())
+        .containsExactly("Lantern Quorum");
   }
 
   @Test
