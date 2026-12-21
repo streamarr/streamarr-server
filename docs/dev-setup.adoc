@@ -129,18 +129,20 @@ The command is case-sensitive. GitHub must identify the commenter as an owner, m
 Fork pull requests cannot publish previews.
 
 The link:../.github/workflows/preview.yml[Preview Image workflow] asks the https://github.com/streamarr/streamarr-workflows#migrate-server-and-web-previews[shared authorization workflow] for the current PR head commit before checkout.
-The read-only build checks out that exact commit without persisting credentials.
+The read-only build has a 30-minute limit and checks out that exact commit without persisting credentials.
 It runs the server's Pack action from the workflow revision, verifies the image and uploads `preview-image.tar` in the `preview-image` artifact.
 The build executes PR code in the default branch's workflow context, so request previews only for changes you trust.
 Keep Docker Hub credentials, Actions cache reads and writes, and actions loaded from the PR checkout out of this job.
 
-The shared publisher reacts to the comment with a rocket and checks that the Linux amd64 image's revision label matches the open PR's head.
+After the build succeeds, the shared publisher reauthorizes the request and reacts to the comment with a rocket.
+It checks that the Linux amd64 image's revision label matches the open PR's head.
 It checks the PR again before registry login.
-After a successful push, it posts the pull command, for example `docker pull streamarr/streamarr-server:pr-42` for PR 42.
+After a successful push, it posts the checked commit SHA and the pull command, for example `docker pull streamarr/streamarr-server:pr-42` for PR 42.
 If the head moves, post the command again. When retrying a failed run, rerun all jobs so the build and publisher use the same run attempt.
 
 Closing or merging a same-repository PR triggers link:../.github/workflows/preview-cleanup.yml[Preview Image Cleanup].
 Cleanup needs a Docker Hub token with delete access. It removes only that PR's tag and succeeds if the tag is already absent.
+If deletion returns HTTP 403, cleanup fails and the tag remains. Check the token's delete permission for the repository before retrying.
 Fork closures skip cleanup.
 
 == Protobuf Contracts

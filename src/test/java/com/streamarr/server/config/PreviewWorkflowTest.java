@@ -29,6 +29,23 @@ class PreviewWorkflowTest {
           "dockerhub-token", "${{ secrets.DOCKERHUB_TOKEN }}");
 
   @Test
+  @DisplayName("Should use one pinned revision when calling the shared preview workflows")
+  void shouldUseOnePinnedRevisionWhenCallingTheSharedPreviewWorkflows() throws IOException {
+    var preview = map(yaml(".github/workflows/preview.yml").get("jobs"));
+    var cleanup = map(yaml(".github/workflows/preview-cleanup.yml").get("jobs"));
+    var authorization = map(preview.get("authorize_preview")).get("uses").toString();
+    var revision = authorization.substring(authorization.lastIndexOf('@') + 1);
+    var workflows = "streamarr/streamarr-workflows/.github/workflows/";
+
+    assertThat(revision).matches("[a-f0-9]{40}");
+    assertThat(authorization).isEqualTo(workflows + "authorize-preview.yml@" + revision);
+    assertThat(map(preview.get("publish_preview")))
+        .containsEntry("uses", workflows + "publish-preview.yml@" + revision);
+    assertThat(map(cleanup.get("delete_preview_tag")))
+        .containsEntry("uses", workflows + "preview-cleanup.yml@" + revision);
+  }
+
+  @Test
   @DisplayName("Should require shared authorization when a trusted PR comment requests a preview")
   void shouldRequireSharedAuthorizationWhenATrustedPrCommentRequestsAPreview() throws IOException {
     var workflow = yaml(".github/workflows/preview.yml");
@@ -37,12 +54,11 @@ class PreviewWorkflowTest {
     var authorize = map(jobs.get("authorize_preview"));
 
     // SnakeYAML interprets the unquoted "on" key as true.
-    assertThat(workflow.get(true))
-        .isEqualTo(Map.of("issue_comment", Map.of("types", List.of("created"))));
+    assertThat(workflow)
+        .containsEntry(true, Map.of("issue_comment", Map.of("types", List.of("created"))));
     assertThat(authorize)
         .containsOnlyKeys("if", "permissions", "uses")
         .containsEntry("permissions", Map.of("pull-requests", "read"));
-    assertPinnedWorkflow(authorize, "authorize-preview");
     assertThat(authorize.get("if").toString())
         .isEqualToNormalizingWhitespace(
             """
@@ -50,6 +66,13 @@ class PreviewWorkflowTest {
             && github.event.comment.body == '/deploy-preview'
             && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
             """);
+  }
+
+  @Test
+  @DisplayName("Should limit the build to thirty minutes when preparing a preview image")
+  void shouldLimitTheBuildToThirtyMinutesWhenPreparingAPreviewImage() throws IOException {
+    var jobs = map(yaml(".github/workflows/preview.yml").get("jobs"));
+    assertThat(map(jobs.get("build_preview"))).containsEntry("timeout-minutes", 30);
   }
 
   @Test
@@ -138,7 +161,6 @@ class PreviewWorkflowTest {
         .containsEntry("needs", "build_preview")
         .containsEntry("secrets", DOCKER_HUB_SECRETS);
     assertThat(map(publish.get("permissions"))).containsOnly(Map.entry("pull-requests", "write"));
-    assertPinnedWorkflow(publish, "publish-preview");
   }
 
   @Test
@@ -147,9 +169,9 @@ class PreviewWorkflowTest {
     var workflow = yaml(".github/workflows/preview-cleanup.yml");
     var jobs = map(workflow.get("jobs"));
 
-    assertThat(workflow.get(true))
-        .isEqualTo(Map.of("pull_request", Map.of("types", List.of("closed"))));
-    assertThat(workflow).doesNotContainKey("concurrency");
+    assertThat(workflow)
+        .containsEntry(true, Map.of("pull_request", Map.of("types", List.of("closed"))))
+        .doesNotContainKey("concurrency");
     assertThat(map(workflow.get("permissions"))).isEmpty();
     assertThat(jobs).hasSize(1);
     var cleanup = map(jobs.values().iterator().next());
@@ -157,7 +179,6 @@ class PreviewWorkflowTest {
         .containsOnlyKeys("if", "uses", "secrets")
         .containsEntry("if", "github.event.pull_request.head.repo.full_name == github.repository")
         .containsEntry("secrets", DOCKER_HUB_SECRETS);
-    assertPinnedWorkflow(cleanup, "preview-cleanup");
   }
 
   @Test
@@ -207,14 +228,6 @@ class PreviewWorkflowTest {
 
     assertThat(result).isNotZero();
     assertThat(directory.resolve("preview-image.tar")).doesNotExist();
-  }
-
-  private static void assertPinnedWorkflow(Map<String, Object> job, String workflow) {
-    assertThat(job.get("uses").toString())
-        .matches(
-            "streamarr/streamarr-workflows/\\.github/workflows/"
-                + workflow
-                + "\\.yml@[a-f0-9]{40}");
   }
 
   private static List<String> actionReferences(List<Map<String, Object>> steps) {
