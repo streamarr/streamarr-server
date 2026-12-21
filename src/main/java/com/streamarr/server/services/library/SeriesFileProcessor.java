@@ -5,6 +5,7 @@ import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.domain.media.ItemFailureReason;
+import com.streamarr.server.domain.media.ItemOutcome;
 import com.streamarr.server.domain.media.MatchingFailure;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -94,20 +95,35 @@ public class SeriesFileProcessor {
     return new SeasonListings(seasons);
   }
 
-  void checkLegacySeason(FileDiscovery discovery, Season season) {
+  MatchingOutcome checkLegacySeason(FileDiscovery discovery, Season season) {
     try {
       var series = season.getSeries();
-      series.getExternalIds().stream()
-          .filter(id -> id.getExternalSourceType() == ExternalSourceType.TMDB)
-          .findFirst()
-          .ifPresent(id ->
-              loadSeason(
-                  discovery,
-                  new RequestedSeason(series, id.getExternalId(), season.getSeasonNumber()),
-                  Optional.of(season),
-                  null));
+      var tmdb =
+          series.getExternalIds().stream()
+              .filter(id -> id.getExternalSourceType() == ExternalSourceType.TMDB)
+              .findFirst();
+      if (tmdb.isEmpty()) {
+        return new MatchingOutcome.SkippedAsMatched();
+      }
+
+      var lookup =
+          loadSeason(
+              discovery,
+              new RequestedSeason(series, tmdb.get().getExternalId(), season.getSeasonNumber()),
+              Optional.of(season),
+              null);
+      if (!lookup.loaded()) {
+        return new MatchingOutcome.SkippedAsMatched();
+      }
+
+      return new MatchingOutcome.CheckedSeason(
+          lookup.outcome() instanceof MetadataFetchOutcome.Failed<?> failed
+              ? failed.toItemOutcome()
+              : new ItemOutcome.Succeeded());
     } catch (RuntimeException failure) {
       log.warn("Could not check legacy episode listings for season {}", season.getId(), failure);
+      return new MatchingOutcome.CheckedSeason(
+          ItemOutcome.Failed.of(ItemFailureReason.TEMPORARY, failure));
     }
   }
 
@@ -525,6 +541,7 @@ public class SeriesFileProcessor {
 
     var lookup = existing.isPresent() && target.details() == null ? null : target;
     return loadSeason(discovery, requested, stored, lookup)
+        .outcome()
         .map(season -> findOrCreateEpisode(season, discovery.library(), target));
   }
 
@@ -574,7 +591,7 @@ public class SeriesFileProcessor {
                         discovery.library().getId(), searchResult.externalId())));
   }
 
-  private MetadataFetchOutcome<Season> loadSeason(
+  private SeasonListings.Lookup loadSeason(
       FileDiscovery discovery,
       RequestedSeason requested,
       Optional<Season> stored,

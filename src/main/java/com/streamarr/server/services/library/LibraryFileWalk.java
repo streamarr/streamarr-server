@@ -297,11 +297,11 @@ public class LibraryFileWalk {
     }
 
     if (isAlreadyMatched(mediaFile)) {
-      discovery
+      return discovery
           .listings()
           .legacySeason(mediaFile.getMediaId())
-          .ifPresent(season -> seriesFileProcessor.checkLegacySeason(discovery, season));
-      return new MatchingOutcome.SkippedAsMatched();
+          .map(season -> seriesFileProcessor.checkLegacySeason(discovery, season))
+          .orElseGet(MatchingOutcome.SkippedAsMatched::new);
     }
 
     return switch (library.getType()) {

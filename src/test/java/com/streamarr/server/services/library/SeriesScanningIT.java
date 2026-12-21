@@ -33,6 +33,8 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.LibraryOperationDriver;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -65,6 +67,7 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
   @Autowired private LibraryOperationDriver libraryOperationDriver;
   @Autowired private SessionProgressRepository sessionProgressRepository;
   @Autowired private AuthTestSupport authTestSupport;
+  @Autowired private MeterRegistry meterRegistry;
 
   @TempDir Path tempDir;
 
@@ -643,7 +646,13 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
             .build());
 
     switch (operation) {
-      case SCAN -> scanEachToEnd(library);
+      case SCAN -> {
+        var latency = scanReports("latency");
+        var ignored = scanReports("ignored");
+        scanEachToEnd(library);
+        assertThat(scanReports("latency") - latency).isEqualTo(1);
+        assertThat(scanReports("ignored") - ignored).isEqualTo(1);
+      }
       case REFRESH -> libraryOperationDriver.refreshToEnd(library.getId());
     }
 
@@ -655,9 +664,10 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     assertThat(fileOf(listed).getStatus()).isEqualTo(MediaFileStatus.MATCHED);
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(ints = {200, 503})
   @DisplayName("Should finish the scan when a legacy episode check fails")
-  void shouldFinishTheScanWhenALegacyEpisodeCheckFails() throws IOException {
+  void shouldFinishTheScanWhenALegacyEpisodeCheckFails(int responseStatus) throws IOException {
     var library = createSeriesLibrary();
     var path = createSeriesFile("Breaking Bad", "Season 01", "S01E01.mkv");
     stubFirstSeasonSummary(1);
@@ -672,15 +682,21 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     var legacy = episodeRepository.findById(fileOf(path).getMediaId()).orElseThrow();
     legacy.setListing(EpisodeListing.UNCHECKED);
     episodeRepository.saveAndFlush(legacy);
-    stubTmdbSeasonDetails(
-        "1396",
-        1,
-        """
-        {"id": 3572, "season_number": 1, "name": "Season 1", "air_date": "invalid"}
-        """);
+    wireMock.stubFor(
+        get(urlPathEqualTo("/tv/1396/season/1"))
+            .willReturn(
+                aResponse()
+                    .withStatus(responseStatus)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"id": 3572, "season_number": 1, "name": "Season 1", "air_date": "invalid"}
+                        """)));
+    var drops = scanReports("drop");
 
     scanEachToEnd(library);
 
+    assertThat(scanReports("drop") - drops).isEqualTo(1);
     assertThat(libraryRepository.findById(library.getId()).orElseThrow().getStatus())
         .isEqualTo(LibraryStatus.HEALTHY);
     assertThat(fileOf(path).getMediaId()).isEqualTo(legacy.getId());
@@ -1416,6 +1432,16 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
                         }
                         """
                             .formatted(tmdbId, name, name, seasonsJson, tmdbId))));
+  }
+
+  private double scanReports(String report) {
+    return meterRegistry
+        .find("streamarr.library.admission.reports")
+        .tags("operation", "scan", "report", report)
+        .counters()
+        .stream()
+        .mapToDouble(Counter::count)
+        .sum();
   }
 
   private void stubFirstSeasonSummary(int episodeCount) {

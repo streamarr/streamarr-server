@@ -23,13 +23,14 @@ public final class SeasonListings {
     return Optional.ofNullable(episodeId).map(legacySeasons::get);
   }
 
-  MetadataFetchOutcome<Season> once(
-      UUID seriesId, int number, Supplier<MetadataFetchOutcome<Season>> load) {
+  record Lookup(MetadataFetchOutcome<Season> outcome, boolean loaded) {}
+
+  Lookup once(UUID seriesId, int number, Supplier<MetadataFetchOutcome<Season>> load) {
     var key = new Key(seriesId, number);
     var pending = new CompletableFuture<MetadataFetchOutcome<Season>>();
     var existing = checked.putIfAbsent(key, pending);
     if (existing != null) {
-      return existing.join();
+      return new Lookup(existing.join(), false);
     }
 
     try {
@@ -39,7 +40,7 @@ public final class SeasonListings {
         checked.remove(key, pending);
       }
 
-      return result;
+      return new Lookup(result, true);
     } finally {
       if (!pending.isDone()) {
         checked.remove(key, pending);
