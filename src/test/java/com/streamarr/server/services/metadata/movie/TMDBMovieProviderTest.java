@@ -93,6 +93,27 @@ class TMDBMovieProviderTest {
             });
   }
 
+  @Test
+  @DisplayName(
+      "Should return unavailable and keep interrupt status when the movie search is interrupted")
+  void shouldReturnUnavailableAndKeepInterruptStatusWhenTheMovieSearchIsInterrupted() {
+    var interruption = new InterruptedException("TMDB movie search interrupted");
+    fakeTmdbHttpService.setMovieSearchInterruption(interruption);
+
+    try {
+      var outcome =
+          provider.search(VideoFileParserResult.builder().title("Arrival").year("2016").build());
+
+      assertThat(outcome)
+          .isInstanceOfSatisfying(
+              TemporarilyUnavailable.class,
+              unavailable -> assertThat(unavailable.cause()).isSameAs(interruption));
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
   @Nested
   @DisplayName("Alternative title matching")
   class AlternativeTitleMatchingTests {
@@ -256,6 +277,33 @@ class TMDBMovieProviderTest {
                 assertThat(unavailable.cause()).isSameAs(timeout);
                 assertThat(unavailable.reason()).isEqualTo(ItemFailureReason.TEMPORARY);
               });
+    }
+
+    @Test
+    @DisplayName(
+        "Should return unavailable and keep interrupt status when the lookup is interrupted")
+    void shouldReturnUnavailableAndKeepInterruptStatusWhenTheLookupIsInterrupted() {
+      var rereleased =
+          TmdbSearchResult.builder()
+              .id(501)
+              .title("Moonlit Crossing")
+              .releaseDate("2019-05-10")
+              .build();
+      var interruption = new InterruptedException("TMDB alternative titles lookup interrupted");
+      fakeTmdbHttpService.setMovieSearchResponse(FOLDER_YEAR, searchResults(rereleased));
+      fakeTmdbHttpService.setMovieAlternativeTitlesInterruption("501", interruption);
+
+      try {
+        var outcome = provider.search(folder);
+
+        assertThat(outcome)
+            .isInstanceOfSatisfying(
+                TemporarilyUnavailable.class,
+                unavailable -> assertThat(unavailable.cause()).isSameAs(interruption));
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
     }
   }
 

@@ -7,8 +7,6 @@ import com.streamarr.server.fakes.FakeTmdbHttpService;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.NotFound;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.TemporarilyUnavailable;
-import com.streamarr.server.services.metadata.TmdbSearchDelegate.TextSearchSteps;
-import com.streamarr.server.services.metadata.TmdbSearchResultScorer.CandidateResult;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.metadata.tmdb.TmdbFindResults;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
@@ -138,99 +136,6 @@ class TmdbSearchDelegateTest {
             _ -> new NotFound());
 
     assertThat(outcome).isInstanceOf(NotFound.class);
-  }
-
-  @Test
-  @DisplayName(
-      "Should return not found when text search candidates do not meet the match threshold")
-  void shouldReturnNotFoundWhenTextSearchCandidatesDoNotMeetMatchThreshold() {
-    var videoInformation = VideoFileParserResult.builder().title("Inception").build();
-    var candidate =
-        RemoteSearchResult.builder()
-            .title("Unrelated Documentary")
-            .externalId("12345")
-            .externalSourceType(ExternalSourceType.TMDB)
-            .build();
-
-    var outcome =
-        searchDelegate.searchByText(
-            videoInformation,
-            TextSearchSteps.<RemoteSearchResult>builder()
-                .search(_ -> List.of(candidate))
-                .candidate(_ -> new CandidateResult("Unrelated Documentary", null, null))
-                .alternativeTitles(_ -> List.of())
-                .result(Function.identity())
-                .build());
-
-    assertThat(outcome).isInstanceOf(NotFound.class);
-  }
-
-  @Test
-  @DisplayName(
-      "Should return temporarily unavailable and preserve interrupt status when text search is interrupted")
-  void shouldReturnTemporarilyUnavailableAndPreserveInterruptStatusWhenTextSearchIsInterrupted() {
-    var interruption = new InterruptedException("TMDB text search interrupted");
-    var interruptedSearch =
-        TextSearchSteps.<RemoteSearchResult>builder()
-            .search(_ -> {
-              throw interruption;
-            })
-            .candidate(_ -> new CandidateResult("Unused", null, null))
-            .alternativeTitles(_ -> List.of())
-            .result(Function.identity())
-            .build();
-
-    try {
-      var outcome =
-          searchDelegate.searchByText(
-              VideoFileParserResult.builder().title("Interrupted Movie").build(),
-              interruptedSearch);
-
-      assertThat(outcome)
-          .isInstanceOfSatisfying(
-              TemporarilyUnavailable.class,
-              unavailable -> assertThat(unavailable.cause()).isSameAs(interruption));
-      assertThat(Thread.currentThread().isInterrupted()).isTrue();
-    } finally {
-      Thread.interrupted();
-    }
-  }
-
-  @Test
-  @DisplayName(
-      "Should return unavailable and keep interrupt status when alternative titles lookup is interrupted")
-  void shouldReturnUnavailableAndKeepInterruptStatusWhenAlternativeTitlesLookupIsInterrupted() {
-    var interruption = new InterruptedException("TMDB alternative titles lookup interrupted");
-    var renamed =
-        RemoteSearchResult.builder()
-            .title("Moonlit Crossing")
-            .externalId("501")
-            .externalSourceType(ExternalSourceType.TMDB)
-            .build();
-    var interruptedLookup =
-        TextSearchSteps.<RemoteSearchResult>builder()
-            .search(_ -> List.of(renamed))
-            .candidate(_ -> new CandidateResult("Moonlit Crossing", null, "2019-05-10"))
-            .alternativeTitles(_ -> {
-              throw interruption;
-            })
-            .result(Function.identity())
-            .build();
-
-    try {
-      var outcome =
-          searchDelegate.searchByText(
-              VideoFileParserResult.builder().title("The Silent Harbor").year("2019").build(),
-              interruptedLookup);
-
-      assertThat(outcome)
-          .isInstanceOfSatisfying(
-              TemporarilyUnavailable.class,
-              unavailable -> assertThat(unavailable.cause()).isSameAs(interruption));
-      assertThat(Thread.currentThread().isInterrupted()).isTrue();
-    } finally {
-      Thread.interrupted();
-    }
   }
 
   @Test
