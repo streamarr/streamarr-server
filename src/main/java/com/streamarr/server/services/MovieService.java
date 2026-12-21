@@ -169,7 +169,7 @@ public class MovieService {
         .getOrCreateCredits(
             MediaTitleCreditsRequest.fromMetadataResult(
                 metadataResult, artworkRun.imageRefreshMode(), artworkRun))
-        .copyTo(existing);
+        .refresh(existing);
 
     var saved = movieRepository.saveAndFlush(existing);
     if (AddedTimes.changesOrder(previousTitle, saved) && !saved.getFiles().isEmpty()) {

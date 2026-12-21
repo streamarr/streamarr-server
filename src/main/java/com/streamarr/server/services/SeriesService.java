@@ -168,7 +168,7 @@ public class SeriesService {
         .getOrCreateCredits(
             MediaTitleCreditsRequest.fromMetadataResult(
                 metadataResult, artworkRun.imageRefreshMode(), artworkRun))
-        .copyTo(existing);
+        .refresh(existing);
 
     var saved = seriesRepository.saveAndFlush(existing);
     if (AddedTimes.changesOrder(previousTitle, saved)) {
