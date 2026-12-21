@@ -9,7 +9,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -37,6 +36,7 @@ import com.streamarr.server.services.auth.TokenClaims;
 import com.streamarr.server.services.auth.TokenContext;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupportConfig;
+import com.streamarr.server.support.CredentialAttemptSource;
 import com.streamarr.server.web.AuthCookies;
 import jakarta.servlet.http.Cookie;
 import java.time.Clock;
@@ -61,6 +61,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
@@ -96,6 +97,7 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   @Autowired private PasswordEncoder passwordEncoder;
 
   @Autowired private DSLContext dsl;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   @Autowired private ObjectMapper objectMapper;
 
@@ -123,8 +125,11 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   private String setupEmail;
   private UserAccount emailAccount;
 
+  private final CredentialAttemptSource recoverySource = new CredentialAttemptSource();
+
   @AfterEach
   void deleteIdentityGraph() {
+    recoverySource.deleteAttempts(jdbcTemplate);
     dsl.deleteFrom(SERVER_BOOTSTRAP).execute();
     if (setupEmail != null) {
       userAccountRepository
@@ -1783,11 +1788,15 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   }
 
   private String setupBody(String email) {
+    return setupBody(email, false);
+  }
+
+  private String setupBody(String email, boolean cookieMode) {
     return """
     {"email": "%s", "displayName": "Admin", "password": "%s", \
-    "householdName": "Home", "profileName": "Andrew", "cookieMode": false}
+    "householdName": "Home", "profileName": "Andrew", "cookieMode": %s}
     """
-        .formatted(email, SETUP_PASSWORD);
+        .formatted(email, SETUP_PASSWORD, cookieMode);
   }
 
   private String loginAndReturnRefreshToken() throws Exception {
@@ -1995,14 +2004,19 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
         .andExpect(status().isOk());
   }
 
-  private static MockHttpServletRequestBuilder recover(String code) {
+  private MockHttpServletRequestBuilder recover(String code) {
+    return recover(code, false);
+  }
+
+  private MockHttpServletRequestBuilder recover(String code, boolean cookieMode) {
     return post("/api/auth/recovery-code/redeem")
+        .with(remoteAddr(recoverySource.address()))
         .contentType(MediaType.APPLICATION_JSON)
         .content(
             """
-            {"code":"%s","newPassword":"recovered password"}
+            {"code":"%s","newPassword":"recovered password","cookieMode":%s}
             """
-                .formatted(code));
+                .formatted(code, cookieMode));
   }
 
   @Test
@@ -2051,9 +2065,9 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
     return objectMapper.readTree(response.getContentAsString()).path("recoveryCode").asString();
   }
 
-  private static MockHttpServletRequestBuilder issueRecoveryCode(
-      String bearer, String currentPassword) {
+  private MockHttpServletRequestBuilder issueRecoveryCode(String bearer, String currentPassword) {
     return post("/api/auth/recovery-code")
+        .with(remoteAddr(recoverySource.address()))
         .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
         .contentType(MediaType.APPLICATION_JSON)
         .content(
@@ -2071,6 +2085,7 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
       mockMvc
           .perform(
               post("/api/auth/login")
+                  .with(remoteAddr(recoverySource.address()))
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(loginBody(email, "wrong")))
           .andExpect(status().isUnauthorized())
@@ -2080,10 +2095,101 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
     mockMvc
         .perform(
             post("/api/auth/login")
+                .with(remoteAddr(recoverySource.address()))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(loginBody(email.toUpperCase(Locale.ROOT), "wrong")))
         .andExpect(status().isTooManyRequests())
         .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"))
-        .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+        .andExpect(result ->
+            assertThat(Integer.parseInt(result.getResponse().getHeader(HttpHeaders.RETRY_AFTER)))
+                .isBetween(1, 30));
+  }
+
+  @Test
+  @DisplayName("Should disclose the saved code only once when a browser completes setup")
+  void shouldDiscloseSavedCodeOnlyOnceWhenBrowserCompletesSetup() throws Exception {
+    setupEmail = "browser-" + UUID.randomUUID() + "@example.com";
+    var response =
+        mockMvc
+            .perform(
+                post("/api/auth/setup")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(setupBody(setupEmail, true)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.recoveryCode").isNotEmpty())
+            .andExpect(jsonPath("$.loginProof").doesNotExist())
+            .andExpect(jsonPath("$.accessToken").doesNotExist())
+            .andExpect(jsonPath("$.refreshToken").doesNotExist())
+            .andExpect(cookie().exists(AuthCookies.ACCESS_COOKIE))
+            .andExpect(cookie().exists(AuthCookies.REFRESH_COOKIE))
+            .andExpect(cookie().doesNotExist(AuthCookies.LOGIN_PROOF_COOKIE))
+            .andReturn()
+            .getResponse();
+    assertUncacheable(response);
+
+    var csrf = response.getCookie(AuthCookies.CSRF_COOKIE);
+    mockMvc
+        .perform(
+            post("/api/auth/refresh")
+                .cookie(response.getCookie(AuthCookies.REFRESH_COOKIE), csrf)
+                .header(AuthCookies.CSRF_HEADER, csrf.getValue()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.recoveryCode").doesNotExist());
+  }
+
+  @Test
+  @DisplayName(
+      "Should require CSRF and return only a proof cookie and a new code when a browser recovers")
+  void shouldRequireCsrfAndReturnOnlyProofCookieAndNewCodeWhenBrowserRecovers() throws Exception {
+    seedSingleProfileIdentity();
+    var code = replaceCode(authTestSupport.accountBearer(identity));
+    var csrf = cookieModeLogin().getCookie(AuthCookies.CSRF_COOKIE);
+    mockMvc
+        .perform(recover(code, true).cookie(csrf))
+        .andExpect(status().isForbidden())
+        .andExpect(cookie().doesNotExist(AuthCookies.LOGIN_PROOF_COOKIE));
+
+    var response =
+        mockMvc
+            .perform(
+                recover(code, true).cookie(csrf).header(AuthCookies.CSRF_HEADER, csrf.getValue()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.recoveryCode").isNotEmpty())
+            .andExpect(jsonPath("$.loginProof").doesNotExist())
+            .andExpect(jsonPath("$.accessToken").doesNotExist())
+            .andExpect(jsonPath("$.refreshToken").doesNotExist())
+            .andExpect(cookie().doesNotExist(AuthCookies.ACCESS_COOKIE))
+            .andExpect(cookie().doesNotExist(AuthCookies.REFRESH_COOKIE))
+            .andExpect(cookie().httpOnly(AuthCookies.LOGIN_PROOF_COOKIE, true))
+            .andExpect(cookie().secure(AuthCookies.LOGIN_PROOF_COOKIE, true))
+            .andExpect(cookie().path(AuthCookies.LOGIN_PROOF_COOKIE, "/api/auth/login"))
+            .andExpect(cookie().maxAge(AuthCookies.LOGIN_PROOF_COOKIE, 300))
+            .andReturn()
+            .getResponse();
+    assertUncacheable(response);
+    var proof = response.getCookie(AuthCookies.LOGIN_PROOF_COOKIE);
+    assertThat(sameSiteOf(proof)).isEqualTo("Strict");
+    assertThat(proof.getValue().isBlank()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should accept the saved code and the new password when public login is throttled")
+  void shouldAcceptSavedCodeAndNewPasswordWhenPublicLoginIsThrottled() throws Exception {
+    seedSingleProfileIdentity();
+    var code = replaceCode(authTestSupport.accountBearer(identity));
+    for (var i = 0; i < 5; i++) {
+      mockMvc.perform(publicLogin("wrong")).andExpect(status().isUnauthorized());
+    }
+
+    mockMvc.perform(publicLogin(password)).andExpect(status().isTooManyRequests());
+    mockMvc.perform(recover(code)).andExpect(status().isOk());
+    mockMvc.perform(publicLogin("recovered password")).andExpect(status().isOk());
+  }
+
+  private MockHttpServletRequestBuilder publicLogin(String suppliedPassword) {
+    return post("/api/auth/login")
+        .with(remoteAddr(recoverySource.address()))
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(loginBody(account.getEmail(), suppliedPassword));
   }
 }

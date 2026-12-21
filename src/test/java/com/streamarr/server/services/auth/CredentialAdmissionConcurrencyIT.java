@@ -15,8 +15,10 @@ import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.CredentialAttemptRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.CredentialAttemptSource;
 import com.streamarr.server.support.TestFixtureWork;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -50,8 +52,11 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
   @Autowired private JdbcTemplate jdbc;
   private UserAccount account;
 
+  private final CredentialAttemptSource recoverySource = new CredentialAttemptSource();
+
   @AfterEach
   void deleteAccount() {
+    recoverySource.deleteAttempts(jdbc);
     if (account != null) {
       jdbc.update("DELETE FROM credential_attempt WHERE account_id = ?", account.getId());
       fixtures.deleteAccount(account.getId());
@@ -199,14 +204,14 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
             fixtures.identityOf(identity),
             ReauthenticationCommand.builder()
                 .password(fixtures.password())
-                .ipAddress("192.0.2.91")
+                .ipAddress(recoverySource.address())
                 .build());
     var result =
         resets.recover(
             RedeemPasswordResetCommand.builder()
                 .code(code)
                 .newPassword("new password")
-                .ipAddress("192.0.2.91")
+                .ipAddress(recoverySource.address())
                 .build());
     var wrong = command("wrong");
     for (var i = 0; i < 5; i++) {
@@ -218,7 +223,7 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
             .email(account.getEmail())
             .password("new password")
             .loginProof(result.loginProof())
-            .ipAddress("192.0.2.91")
+            .ipAddress(recoverySource.address())
             .build();
     var admittedOrBlocked = new CountDownLatch(2);
     var release = new CountDownLatch(1);
@@ -234,7 +239,9 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
         release.countDown();
       }
 
-      assertThat(one.get(10, TimeUnit.SECONDS)).isNotEqualTo(two.get(10, TimeUnit.SECONDS));
+      assertThat(List.of(one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS)))
+          .as("one protected login succeeds and the other is throttled")
+          .containsExactlyInAnyOrder(true, false);
     }
   }
 }
