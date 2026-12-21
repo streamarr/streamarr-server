@@ -25,16 +25,15 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * A request body on /graphql may hold at most 256 KB, the documented default. The server answers a
- * larger body with HTTP 413 before it parses it, whether the client declares the body's length or
- * sends it in chunks.
+ * A request body on /graphql may hold at most the configured limit, which AbstractIntegrationTest
+ * pins. The server answers a larger body with HTTP 413 before it parses it, whether the client
+ * declares the body's length or sends it in chunks.
  */
 @Tag("IntegrationTest")
 @DisplayName("GraphQL Request Body Limit Integration Tests")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class GraphQlRequestBodyLimitIT extends AbstractIntegrationTest {
 
-  private static final int DEFAULT_LIMIT_BYTES = 256 * 1024;
   private static final ObjectMapper JSON = new ObjectMapper();
 
   @LocalServerPort private int port;
@@ -60,25 +59,25 @@ class GraphQlRequestBodyLimitIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should refuse with HTTP 413 before parsing when the declared body length exceeds the limit")
   void shouldRefuseWith413BeforeParsingWhenDeclaredBodyLengthExceedsLimit() {
-    var response = post(BodyPublishers.ofByteArray(malformedBody(DEFAULT_LIMIT_BYTES + 1)));
+    var response =
+        post(BodyPublishers.ofByteArray(malformedBody(GRAPHQL_REQUEST_BODY_LIMIT_BYTES + 1)));
 
-    assertThat(response.statusCode()).isEqualTo(413);
-    assertThat(firstErrorCode(JSON.readTree(response.body()))).isEqualTo("REQUEST_TOO_LARGE");
+    assertRefused(response);
   }
 
   @Test
   @DisplayName("Should refuse with HTTP 413 before parsing when a chunked body exceeds the limit")
   void shouldRefuseWith413BeforeParsingWhenChunkedBodyExceedsLimit() {
-    var response = post(chunked(malformedBody(DEFAULT_LIMIT_BYTES + 1)));
+    var response = post(chunked(malformedBody(GRAPHQL_REQUEST_BODY_LIMIT_BYTES + 1)));
 
-    assertThat(response.statusCode()).isEqualTo(413);
-    assertThat(firstErrorCode(JSON.readTree(response.body()))).isEqualTo("REQUEST_TOO_LARGE");
+    assertRefused(response);
   }
 
   @Test
   @DisplayName("Should execute a query when its declared body length equals the limit")
   void shouldExecuteQueryWhenDeclaredBodyLengthEqualsLimit() {
-    var response = post(BodyPublishers.ofByteArray(librariesQuery(DEFAULT_LIMIT_BYTES)));
+    var response =
+        post(BodyPublishers.ofByteArray(librariesQuery(GRAPHQL_REQUEST_BODY_LIMIT_BYTES)));
 
     assertExecuted(response);
   }
@@ -86,7 +85,7 @@ class GraphQlRequestBodyLimitIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should execute a query when its chunked body length equals the limit")
   void shouldExecuteQueryWhenChunkedBodyLengthEqualsLimit() {
-    var response = post(chunked(librariesQuery(DEFAULT_LIMIT_BYTES)));
+    var response = post(chunked(librariesQuery(GRAPHQL_REQUEST_BODY_LIMIT_BYTES)));
 
     assertExecuted(response);
   }
@@ -104,6 +103,12 @@ class GraphQlRequestBodyLimitIT extends AbstractIntegrationTest {
 
   private URI endpoint() {
     return URI.create("http://localhost:%d/graphql".formatted(port));
+  }
+
+  private static void assertRefused(HttpResponse<String> response) {
+    assertThat(response.statusCode()).isEqualTo(413);
+    assertThat(response.headers().firstValue("Content-Type")).hasValue("application/json");
+    assertThat(firstErrorCode(JSON.readTree(response.body()))).isEqualTo("REQUEST_TOO_LARGE");
   }
 
   private static void assertExecuted(HttpResponse<String> response) {

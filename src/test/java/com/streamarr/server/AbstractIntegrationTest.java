@@ -20,10 +20,12 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestExecutionListeners;
+import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-// Test support is imported on the base class itself: per-subclass imports would fork the
-// context cache.
+// Test support is imported and the GraphQL request body limit pinned on the base class itself:
+// per-subclass imports or properties would fork the context cache. The pin outranks the
+// environment's GRAPHQL_HTTP_REQUEST_BODY_LIMIT and differs from the 256KB default.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({
@@ -42,7 +44,15 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
     mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
 @Isolated("Integration tests share one reusable PostgreSQL database")
 @Execution(ExecutionMode.SAME_THREAD)
+@TestPropertySource(
+    properties =
+        "graphql.http.request-body-limit="
+            + AbstractIntegrationTest.GRAPHQL_REQUEST_BODY_LIMIT_BYTES
+            + "B")
 public abstract class AbstractIntegrationTest {
+
+  /** The longest request body the server under test accepts on /graphql. */
+  public static final int GRAPHQL_REQUEST_BODY_LIMIT_BYTES = 64 * 1024;
 
   @ServiceConnection
   static PostgreSQLContainer postgres =
