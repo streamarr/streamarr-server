@@ -37,6 +37,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -207,6 +208,47 @@ class SessionReaperDiskPressureTest {
     assertThat(folders.get(resumed)).exists();
     assertThat(folders.get(next)).doesNotExist();
     assertThat(meters.counter("streamarr.streaming.disk_pressure_evictions").count()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should play again when a request starts the stream session again while its eviction closes"
+          + " the playback session")
+  void shouldPlayAgainWhenARequestStartsTheStreamSessionAgainWhileItsEvictionClosesPlayback() {
+    var evicted = StreamSessionFixture.defaultSessionBuilder().build();
+    var whenThePlaybackSessionCloses = new AtomicReference<Runnable>(() -> {});
+    var playback =
+        playbackServiceBuilder(streamingService)
+            .clock(clock)
+            .eventPublisher(_ -> whenThePlaybackSessionCloses.getAndSet(() -> {}).run())
+            .build();
+    playAgain(playback, evicted);
+    evicted.setLastAccessedAt(clock.instant().minus(Duration.ofMinutes(5)));
+    Runnable request =
+        () ->
+            playAgain(
+                playback,
+                StreamSessionFixture.defaultSessionBuilder()
+                    .sessionId(evicted.getSessionId())
+                    .playbackSessionId(evicted.getPlaybackSessionId())
+                    .build());
+    whenThePlaybackSessionCloses.set(request);
+
+    reaperBuilderReading(() -> 0.05).playbackSessionService(playback).build().reapSessions();
+    // The player asks again when its first request found no stream session.
+    request.run();
+
+    assertThat(streamingService.findSession(evicted.getSessionId())).isPresent();
+    assertThat(playback.holds(evicted.getPlaybackSessionId())).isTrue();
+  }
+
+  private static void playAgain(PlaybackSessionService playback, StreamSession session) {
+    playback.startAgain(
+        StartPlaybackSessionAgainCommand.builder()
+            .playbackSessionId(session.getPlaybackSessionId())
+            .identity(StreamSessionFixture.identityFor(session.getAuthority()))
+            .streamSession(session)
+            .build());
   }
 
   @Test

@@ -243,6 +243,23 @@ class UnservedSegmentCountingTest {
 
   @Test
   @DisplayName(
+      "Should count unserved segments with the cause session_ended when the reaper ends an expired"
+          + " stream session")
+  void shouldCountUnservedSegmentsAsSessionEndedWhenTheReaperEndsAnExpiredStreamSession() {
+    var session = startStreamSession();
+    store(session, 0);
+    store(session, 1);
+    serve(session, 0);
+    session.setLastAccessedAt(clock.instant().minus(Duration.ofMinutes(61)));
+
+    reaperOfANearlyFullSegmentFolder().reapSessions();
+
+    assertThat(unservedSegments("session_ended")).isEqualTo(1);
+    assertThat(unservedSegments("disk_pressure_eviction")).isZero();
+  }
+
+  @Test
+  @DisplayName(
       "Should count unserved segments with the cause session_start_failed when a stream session's"
           + " start fails after its job attempt stored a segment")
   void shouldCountUnservedSegmentsAsSessionStartFailedWhenAStartFailsAfterAJobAttemptStoredOne() {

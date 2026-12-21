@@ -48,11 +48,14 @@ public interface StreamingService {
   void destroySession(UUID sessionId);
 
   /**
-   * Disk-pressure eviction: a system destroy, to free space in the segment folder, of a session
-   * that no request reached since the cutoff; returns whether it destroyed the session. A request
-   * that reaches the session first keeps it.
+   * System destroy of a session that no request reached since the cutoff; returns whether it
+   * destroyed the session. A request that reaches the session first keeps it. {@code beforeCleanup}
+   * runs once the session is gone and before its stream ID can start again.
    */
-  boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff);
+  boolean endSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff, Runnable beforeCleanup);
+
+  /** {@link #endSessionIfLastAccessedBefore}, to free space in the segment folder. */
+  boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff, Runnable beforeCleanup);
 
   /**
    * Owner-checked destroy. A wrong-owner call is a silent no-op by design: an unowned session must

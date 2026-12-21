@@ -97,13 +97,21 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   @Override
-  public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+  public boolean endSessionIfLastAccessedBefore(
+      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
     if (!registry.removeIfLastAccessedBefore(sessionId, cutoff)) {
       return false;
     }
 
+    beforeCleanup.run();
     destroyedIds.add(sessionId);
     return true;
+  }
+
+  @Override
+  public boolean evictSessionIfLastAccessedBefore(
+      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
+    return endSessionIfLastAccessedBefore(sessionId, cutoff, beforeCleanup);
   }
 
   @Override

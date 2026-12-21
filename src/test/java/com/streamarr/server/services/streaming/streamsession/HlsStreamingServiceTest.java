@@ -7960,6 +7960,45 @@ class HlsStreamingServiceTest {
         .containsExactly("Simulated segment deletion failure");
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("endsOfAnIdleSession")
+  @DisplayName(
+      "Should delete stored segments when the step before the cleanup of an idle session fails")
+  void shouldDeleteStoredSegmentsWhenTheStepBeforeTheCleanupOfAnIdleSessionFails(
+      String cause, EndOfAnIdleSession end) {
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var sessionId = session.getSessionId();
+    segmentStore.addSegment(sessionId, "segment0.m4s", "data".getBytes());
+    var failure = new IllegalStateException("The playback session failed to close");
+
+    assertThatThrownBy(() ->
+            end.of(
+                service,
+                sessionId,
+                () -> {
+                  throw failure;
+                }))
+        .isSameAs(failure);
+
+    assertThat(accessSession(session)).isEmpty();
+    assertThat(segmentStore.segmentExists(sessionId, "segment0.m4s")).isFalse();
+  }
+
+  static Stream<Arguments> endsOfAnIdleSession() {
+    EndOfAnIdleSession retention =
+        (service, id, beforeCleanup) ->
+            service.endSessionIfLastAccessedBefore(id, Instant.MAX, beforeCleanup);
+    EndOfAnIdleSession diskPressure =
+        (service, id, beforeCleanup) ->
+            service.evictSessionIfLastAccessedBefore(id, Instant.MAX, beforeCleanup);
+    return Stream.of(
+        Arguments.of("retention", retention), Arguments.of("disk pressure", diskPressure));
+  }
+
+  private interface EndOfAnIdleSession {
+    void of(HlsStreamingService service, UUID sessionId, Runnable beforeCleanup);
+  }
+
   // Several server instances send encodes to the same workers, so only a worker counts them.
   @Test
   @DisplayName(

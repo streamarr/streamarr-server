@@ -719,13 +719,34 @@ public class HlsStreamingService implements StreamingService {
   }
 
   @Override
-  public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+  public boolean endSessionIfLastAccessedBefore(
+      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
     if (!producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff)) {
       return false;
     }
 
-    cleanUpDestroyed(sessionId, unservedSegments::countAfterDiskPressureEviction);
+    cleanUpAfter(beforeCleanup, sessionId, unservedSegments::countAfterSessionEnded);
     return true;
+  }
+
+  @Override
+  public boolean evictSessionIfLastAccessedBefore(
+      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
+    if (!producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff)) {
+      return false;
+    }
+
+    cleanUpAfter(beforeCleanup, sessionId, unservedSegments::countAfterDiskPressureEviction);
+    return true;
+  }
+
+  private void cleanUpAfter(
+      Runnable beforeCleanup, UUID sessionId, Consumer<UUID> countUnservedSegments) {
+    try {
+      beforeCleanup.run();
+    } finally {
+      cleanUpDestroyed(sessionId, countUnservedSegments);
+    }
   }
 
   private void cleanUpDestroyed(UUID sessionId, Consumer<UUID> countUnservedSegments) {

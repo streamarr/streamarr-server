@@ -207,8 +207,20 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-      return registry.removeIfLastAccessedBefore(sessionId, cutoff);
+    public boolean endSessionIfLastAccessedBefore(
+        UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
+      if (!registry.removeIfLastAccessedBefore(sessionId, cutoff)) {
+        return false;
+      }
+
+      beforeCleanup.run();
+      return true;
+    }
+
+    @Override
+    public boolean evictSessionIfLastAccessedBefore(
+        UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
+      return endSessionIfLastAccessedBefore(sessionId, cutoff, beforeCleanup);
     }
 
     @Override

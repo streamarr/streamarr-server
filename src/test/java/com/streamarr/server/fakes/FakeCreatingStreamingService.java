@@ -160,19 +160,35 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   @Override
   public void destroySession(UUID sessionId) {
+    startCleanup(sessionId);
+    streams.destroySession(sessionId);
+  }
+
+  private void startCleanup(UUID sessionId) {
     var callback = beforeNextDestroy;
     beforeNextDestroy = () -> {};
     callback.run();
     if (failingDestructions.remove(sessionId)) {
       throw new IllegalStateException("Child cleanup failed");
     }
-
-    streams.destroySession(sessionId);
   }
 
   @Override
-  public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-    return streams.evictSessionIfLastAccessedBefore(sessionId, cutoff);
+  public boolean endSessionIfLastAccessedBefore(
+      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
+    return streams.endSessionIfLastAccessedBefore(
+        sessionId,
+        cutoff,
+        () -> {
+          beforeCleanup.run();
+          startCleanup(sessionId);
+        });
+  }
+
+  @Override
+  public boolean evictSessionIfLastAccessedBefore(
+      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
+    return endSessionIfLastAccessedBefore(sessionId, cutoff, beforeCleanup);
   }
 
   @Override

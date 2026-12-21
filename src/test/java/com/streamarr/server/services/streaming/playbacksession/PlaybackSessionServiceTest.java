@@ -6533,7 +6533,14 @@ class PlaybackSessionServiceTest {
     }
 
     @Override
-    public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+    public boolean endSessionIfLastAccessedBefore(
+        UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public boolean evictSessionIfLastAccessedBefore(
+        UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
       throw new UnsupportedOperationException();
     }
 
