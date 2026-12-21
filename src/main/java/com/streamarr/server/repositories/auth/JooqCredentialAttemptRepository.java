@@ -50,7 +50,7 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public CredentialAttemptAdmission reserve(
       CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy) {
-    return reserve(metadata, policy, null);
+    return admit(metadata, policy, null);
   }
 
   @Override
@@ -67,6 +67,11 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
   @Override
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public CredentialAttemptAdmission reserve(
+      CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy, byte[] loginProofDigest) {
+    return admit(metadata, policy, loginProofDigest);
+  }
+
+  private CredentialAttemptAdmission admit(
       CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy, byte[] loginProofDigest) {
     if (!(policy instanceof CredentialAttemptPolicy.Limited limited) || !metadata.isResolved()) {
       transactionLocks.limitLockWait(LOCK_TIMEOUT);

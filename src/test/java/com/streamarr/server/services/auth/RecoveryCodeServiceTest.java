@@ -76,10 +76,12 @@ class RecoveryCodeServiceTest {
     var session = sessions.save(AuthSession.builder().accountId(accountId).build());
     var caller = identity(session).build();
     var original = codes.parse(service.replace(caller, verification(PASSWORD))).orElseThrow();
+    var saved = accounts.findRecoveryCode(original.publicId()).orElseThrow();
+    var wrong = verification("incorrect");
 
-    assertThatThrownBy(() -> service.replace(caller, verification("incorrect")))
+    assertThatThrownBy(() -> service.replace(caller, wrong))
         .isInstanceOf(InvalidCredentialsException.class);
-    assertThat(accounts.findRecoveryCode(original.publicId())).isPresent();
+    assertThat(accounts.findRecoveryCode(original.publicId())).contains(saved);
     assertThat(audit.entries()).hasSize(1);
   }
 
@@ -91,8 +93,9 @@ class RecoveryCodeServiceTest {
         sessions.save(
             AuthSession.builder().accountId(accountId).registrationId(registration).build());
     var caller = identity(session).registrationId(Optional.of(registration)).build();
+    var command = verification(PASSWORD);
 
-    assertThatThrownBy(() -> service.replace(caller, verification(PASSWORD)))
+    assertThatThrownBy(() -> service.replace(caller, command))
         .isInstanceOf(DeviceBoundSessionException.class);
     assertThat(audit.entries()).isEmpty();
   }
@@ -104,8 +107,9 @@ class RecoveryCodeServiceTest {
         accounts.save(AccountFixture.defaultAccountBuilder().email("other@example.com").build());
     var session = sessions.save(AuthSession.builder().accountId(other.getId()).build());
     var caller = identity(session).build();
+    var command = verification(PASSWORD);
 
-    assertThatThrownBy(() -> service.replace(caller, verification(PASSWORD)))
+    assertThatThrownBy(() -> service.replace(caller, command))
         .isInstanceOf(AuthenticationRequiredException.class);
     assertThat(audit.entries()).isEmpty();
   }
@@ -118,8 +122,9 @@ class RecoveryCodeServiceTest {
         sessions.save(
             AuthSession.builder().accountId(accountId).registrationId(UUID.randomUUID()).build());
     var caller = identity(session).build();
+    var command = verification(PASSWORD);
 
-    assertThatThrownBy(() -> service.replace(caller, verification(PASSWORD)))
+    assertThatThrownBy(() -> service.replace(caller, command))
         .isInstanceOf(AuthenticationRequiredException.class);
     assertThat(audit.entries()).isEmpty();
   }

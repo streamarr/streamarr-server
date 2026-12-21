@@ -359,16 +359,18 @@ class PasswordResetServiceTest {
     var other =
         accounts.save(AccountFixture.defaultAccountBuilder().email("other@example.com").build());
     var second = issuer.issue(other.getId(), "issueRecoveryCode");
-    var wrong = first + "x";
+    var unknown = recovery("unknown.secret");
+    var wrong = recovery(first + "x");
 
     for (var i = 0; i < 5; i++) {
-      assertThatThrownBy(() -> service.recover(recovery("unknown.secret")))
+      assertThatThrownBy(() -> service.recover(unknown))
           .isInstanceOf(InvalidOneTimeCodeException.class);
-      assertThatThrownBy(() -> service.recover(recovery(wrong)))
+      assertThatThrownBy(() -> service.recover(wrong))
           .isInstanceOf(InvalidOneTimeCodeException.class);
     }
 
-    assertThatThrownBy(() -> service.recover(recovery(first)))
+    var throttled = recovery(first);
+    assertThatThrownBy(() -> service.recover(throttled))
         .isInstanceOf(TooManyCredentialAttemptsException.class);
     assertThat(service.recover(recovery(second)).recoveryCode()).isNotBlank();
     assertThat(credentialAttempts.attempts())

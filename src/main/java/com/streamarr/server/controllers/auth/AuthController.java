@@ -200,7 +200,8 @@ public class AuthController {
                 .email(request.email())
                 .password(request.password())
                 .deviceName(request.deviceName())
-                .loginProof(request.cookieMode() ? proofCookie : request.loginProof())
+                .loginProof(
+                    Boolean.TRUE.equals(request.cookieMode()) ? proofCookie : request.loginProof())
                 .ipAddress(clientIpAddress.resolve())
                 .build());
 

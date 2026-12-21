@@ -346,7 +346,7 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
       }
 
       var results = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
-      assertThat(results.stream().filter(result -> result.isPresent()).count()).isOne();
+      assertThat(results.stream().filter(Optional::isPresent).count()).isOne();
       var winner = results.stream().flatMap(Optional::stream).findFirst().orElseThrow();
       var next =
           RedeemPasswordResetCommand.builder()

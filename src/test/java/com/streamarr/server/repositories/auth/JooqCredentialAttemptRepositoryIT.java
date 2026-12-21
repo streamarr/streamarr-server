@@ -708,7 +708,7 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
               .fetchSingle();
       var parts = result.recoveryCode().split("[.]", 2);
       var sha256 = MessageDigest.getInstance("SHA-256");
-      assertThat(row.getRecoveryPublicId().equals(parts[0])).as("public lookup ID").isTrue();
+      assertThat(row.getRecoveryPublicId()).as("public lookup ID").isEqualTo(parts[0]);
       assertThat(
               MessageDigest.isEqual(
                   row.getRecoveryDigest(),

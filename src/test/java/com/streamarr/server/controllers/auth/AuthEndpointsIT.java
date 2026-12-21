@@ -2169,7 +2169,7 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
     assertUncacheable(response);
     var proof = response.getCookie(AuthCookies.LOGIN_PROOF_COOKIE);
     assertThat(sameSiteOf(proof)).isEqualTo("Strict");
-    assertThat(proof.getValue().isBlank()).isFalse();
+    assertThat(proof.getValue()).isNotBlank();
   }
 
   @Test
