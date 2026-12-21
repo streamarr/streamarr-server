@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
+import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,7 +29,7 @@ final class FormatAttemptPlanner {
         .softwareContinuation(Optional.empty())
         .playsWhenCopying(playing)
         .playsWhenEncoding(inAutoWhenOriginal(playing, PlaybackFormatChange.STARTED_WITH_ENCODE))
-        .spendsAFormatAttempt(true)
+        .budgetUse(BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
         .build();
   }
 
@@ -118,7 +119,7 @@ final class FormatAttemptPlanner {
         .streamSessionId(streamSessionId)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
         .softwareContinuation(Optional.empty())
-        .spendsAFormatAttempt(true);
+        .budgetUse(BudgetUse.SPENDS_A_FORMAT_ATTEMPT);
   }
 
   /**
@@ -158,7 +159,7 @@ final class FormatAttemptPlanner {
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
         .softwareContinuation(state.softwareContinuation())
         .playsWhenCopying(state.playing())
-        .spendsAFormatAttempt(true);
+        .budgetUse(BudgetUse.SPENDS_A_FORMAT_ATTEMPT);
   }
 
   /**
@@ -187,7 +188,7 @@ final class FormatAttemptPlanner {
         .softwareContinuation(state.softwareContinuation())
         .playsWhenCopying(state.playing())
         .playsWhenEncoding(encodeChoiceAfter(state.playing(), track))
-        .spendsAFormatAttempt(false)
+        .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
         .build();
   }
 
@@ -203,7 +204,7 @@ final class FormatAttemptPlanner {
         .softwareContinuation(state.softwareContinuation())
         .playsWhenCopying(state.playing())
         .playsWhenEncoding(encodeChoiceAfter(state.playing(), track))
-        .spendsAFormatAttempt(false)
+        .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
         .build();
   }
 
@@ -240,7 +241,7 @@ final class FormatAttemptPlanner {
             Optional.of(new SoftwareContinuation(failed.codecFamily(), failed.format())))
         .playsWhenCopying(state.playing())
         .playsWhenEncoding(state.playing())
-        .spendsAFormatAttempt(false)
+        .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
         .build();
   }
 }

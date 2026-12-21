@@ -110,7 +110,7 @@ class OpenTrackSwitchesTest {
                 Optional.of(new SoftwareContinuation("h264", EncodeFormat.SDR_8_BIT)))
             .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))
             .playsWhenEncoding(PlayingChoice.requested(VideoQuality.AUTO))
-            .spendsAFormatAttempt(false)
+            .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
             .build();
 
     switches.continuedInSoftware(switchStreamId, continuation);
@@ -181,7 +181,7 @@ class OpenTrackSwitchesTest {
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))
                 .playsWhenEncoding(PlayingChoice.requested(VideoQuality.AUTO))
-                .spendsAFormatAttempt(false)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
                 .build())
         .stage(
             OpenTrackSwitch.StartingBeside.builder()

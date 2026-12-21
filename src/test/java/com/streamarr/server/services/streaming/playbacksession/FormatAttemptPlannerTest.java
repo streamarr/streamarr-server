@@ -82,7 +82,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -307,7 +307,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(AUTO_AFTER_A_FAILED_COPY)
                 .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -335,7 +335,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(autoAfterADirectPlay)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -362,7 +362,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(ORIGINAL_WITHOUT_DOLBY_VISION)
                 .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -386,7 +386,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -412,7 +412,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -482,7 +482,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.of(new SoftwareContinuation("hevc", SDR)))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
-                .spendsAFormatAttempt(false)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -506,7 +506,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
-                .spendsAFormatAttempt(false)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -545,7 +545,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
-                .spendsAFormatAttempt(false)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -589,7 +589,7 @@ class FormatAttemptPlannerTest {
                     new PlayingChoice(
                         VideoQuality.AUTO,
                         Optional.of(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED)))
-                .spendsAFormatAttempt(false)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
                 .build());
   }
 

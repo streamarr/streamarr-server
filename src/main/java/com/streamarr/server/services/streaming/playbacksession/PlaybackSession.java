@@ -1344,7 +1344,8 @@ class PlaybackSession {
     softwareContinuation = next.softwareContinuation();
     lastAccessedAt = clock.instant();
     current = new PlaybackFormatAttempt.Pending(childId);
-    pendingAttemptSpentAFormatAttempt = Boolean.TRUE.equals(next.spendsAFormatAttempt());
+    pendingAttemptSpentAFormatAttempt =
+        next.budgetUse() == PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT;
     if (pendingAttemptSpentAFormatAttempt) {
       formatFailureHistory.spendFormatAttempt();
     }
