@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.directplay;
+package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.exceptions.FileShrankException;
 import java.io.IOException;

@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.local;
 
+import com.streamarr.server.services.streaming.BoundedFileInputStream;
 import com.streamarr.server.services.streaming.FileBackedStoredSegment;
-import com.streamarr.server.services.streaming.directplay.BoundedFileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.channels.FileChannel;

@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.directplay;
 
 import com.streamarr.server.domain.streaming.SourceContainer;
+import com.streamarr.server.services.streaming.BoundedFileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
