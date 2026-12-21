@@ -1,7 +1,6 @@
 package com.streamarr.server.repositories.media;
 
 import com.streamarr.server.domain.media.Episode;
-import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -19,10 +18,6 @@ public interface EpisodeRepository extends JpaRepository<Episode, UUID>, Episode
 
   Optional<Episode> findBySeasonIdAndEpisodeNumber(UUID seasonId, int episodeNumber);
 
-  @EntityGraph("Episode.season")
-  List<Episode> findBySeasonSeriesIdInAndFilesIsNotEmpty(Collection<UUID> seriesIds);
-
-  @EntityGraph("Episode.season")
-  List<Episode> findBySeasonSeriesIdInAndFilesIsNotEmptyAndAddedAtGreaterThanEqual(
-      Collection<UUID> seriesIds, Instant start);
+  @EntityGraph("Episode.series")
+  List<Episode> findWithSeriesByIdIn(Collection<UUID> episodeIds);
 }

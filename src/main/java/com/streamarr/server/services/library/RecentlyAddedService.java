@@ -1,7 +1,8 @@
 package com.streamarr.server.services.library;
 
+import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.Library;
-import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.EpisodeGroup;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.pagination.MediaFilter;
@@ -12,6 +13,7 @@ import com.streamarr.server.exceptions.LibraryNotFoundException;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
+import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.services.LibraryMoviesList;
 import com.streamarr.server.services.LibrarySeriesList;
@@ -21,11 +23,12 @@ import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEven
 import com.streamarr.server.services.pagination.LibraryItemPager;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -40,6 +43,7 @@ public class RecentlyAddedService {
   private final MovieRepository movies;
   private final SeriesRepository series;
   private final EpisodeRepository episodes;
+  private final SeasonRepository seasons;
   private final AuthorizationService authorization;
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -48,25 +52,37 @@ public class RecentlyAddedService {
     var filter = filter(library.getId(), authorization.requireProfile(identity));
     if (library.getType() == MediaType.SERIES) {
       var page = LibraryItemPager.page(new LibrarySeriesList(series), filter, request);
-      var bySeries = arrivals(page.rows());
-      return page.map(show -> RecentlyAddedCard.series(show, bySeries.get(show.getId())));
+      var cards = cards(page.rows());
+      return page.map(show -> cards.get(show.getId()));
     }
 
     return LibraryItemPager.page(new LibraryMoviesList(movies), filter, request)
         .map(RecentlyAddedCard::movie);
   }
 
-  private Map<UUID, List<Episode>> arrivals(List<Row<Series>> rows) {
-    if (rows.isEmpty()) {
-      return Map.of();
+  private Map<UUID, RecentlyAddedCard> cards(List<Row<Series>> rows) {
+    var shows = rows.stream().map(Row::item).toList();
+    var groups = episodes.arrivalGroups(EpisodeGroup.windowStarts(shows));
+    var targets = new HashMap<UUID, BaseCollectable<?>>();
+    var episodeIds = new ArrayList<UUID>();
+    var seasonIds = new ArrayList<UUID>();
+    for (var show : shows) {
+      var group = groups.get(show.getId());
+      if (group.onlyEpisodeId() != null) {
+        episodeIds.add(group.onlyEpisodeId());
+      } else if (group.onlySeasonId() != null) {
+        seasonIds.add(group.onlySeasonId());
+      } else {
+        targets.put(show.getId(), show);
+      }
     }
 
-    var ids = rows.stream().map(row -> row.item().getId()).toList();
-    var earliest = RecentlyAddedCard.groupStart(rows.getLast().item());
-    return episodes
-        .findBySeasonSeriesIdInAndFilesIsNotEmptyAndAddedAtGreaterThanEqual(ids, earliest)
-        .stream()
-        .collect(Collectors.groupingBy(episode -> episode.getSeason().getSeries().getId()));
+    episodes.findAllById(episodeIds).forEach(episode -> targets.put(episode.getId(), episode));
+    seasons.findAllById(seasonIds).forEach(season -> targets.put(season.getId(), season));
+    var cards = new HashMap<UUID, RecentlyAddedCard>();
+    groups.forEach((id, group) ->
+        cards.put(id, RecentlyAddedCard.series(id, group, targets.get(group.targetId(id)))));
+    return cards;
   }
 
   private static MediaFilter filter(UUID libraryId, UUID profileId) {
@@ -92,10 +108,7 @@ public class RecentlyAddedService {
     if (library.getType() == MediaType.SERIES) {
       return series
           .rowInLibrary(id, scope)
-          .map(row ->
-              new Row<>(
-                  RecentlyAddedCard.series(row.item(), arrivals(List.of(row)).get(id)),
-                  row.position()));
+          .map(row -> new Row<>(cards(List.of(row)).get(id), row.position()));
     }
 
     return movies

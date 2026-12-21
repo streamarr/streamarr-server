@@ -7,6 +7,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.NamedAttributeNode;
 import jakarta.persistence.NamedEntityGraph;
+import jakarta.persistence.NamedSubgraph;
 import java.time.LocalDate;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -15,7 +16,10 @@ import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 
 @Entity
-@NamedEntityGraph(name = "Episode.season", attributeNodes = @NamedAttributeNode("season"))
+@NamedEntityGraph(
+    name = "Episode.series",
+    attributeNodes = @NamedAttributeNode(value = "season", subgraph = "season"),
+    subgraphs = @NamedSubgraph(name = "season", attributeNodes = @NamedAttributeNode("series")))
 @Getter
 @Setter
 @SuperBuilder

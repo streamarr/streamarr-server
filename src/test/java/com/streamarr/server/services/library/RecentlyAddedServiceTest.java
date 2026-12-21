@@ -22,6 +22,7 @@ import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
 import com.streamarr.server.fakes.FakePersonRepository;
 import com.streamarr.server.fakes.FakeRatingRepository;
+import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fakes.FakeSeriesRepository;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fakes.MutableClock;
@@ -44,6 +45,7 @@ class RecentlyAddedServiceTest {
   private final AuthenticatedIdentity viewer = profileScopedBuilder().build();
   private final FakeMovieRepository movies = new FakeMovieRepository();
   private final FakeSeriesRepository series = new FakeSeriesRepository();
+  private final FakeSeasonRepository seasons = new FakeSeasonRepository();
   private final FakeEpisodeRepository episodes = new FakeEpisodeRepository();
   private final Library library =
       LibraryFixtureCreator.buildFakeSeriesLibrary().toBuilder().id(UUID.randomUUID()).build();
@@ -56,6 +58,7 @@ class RecentlyAddedServiceTest {
           .movies(movies)
           .series(series)
           .episodes(episodes)
+          .seasons(seasons)
           .authorization(new FakeAuthorizationService(viewer))
           .build();
 
@@ -121,6 +124,7 @@ class RecentlyAddedServiceTest {
   }
 
   private Episode arrival(Season parent, Instant time) {
+    seasons.save(parent);
     var episode =
         episodes.save(Episode.builder().library(library).season(parent).addedAt(time).build());
     episode.addFile(MediaFile.builder().filepathUri("file:///" + episode.getId()).build());
