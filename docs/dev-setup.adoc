@@ -22,11 +22,12 @@ cp .env.example .env
 
 [source,bash]
 ----
-docker compose --env-file worker-image.env --env-file .env up -d postgres
+docker compose up -d postgres
 ----
 
-Compose loads the checked-in worker image pin before local settings from `.env`.
 This starts PostgreSQL on port 5432 with credentials from `.env`.
+No worker image, web release or certificate is needed for PostgreSQL alone.
+For the full stack, follow link:distributed-transcoding.adoc#_docker_compose[Docker Compose].
 
 == Running the Server
 
@@ -135,7 +136,7 @@ After modifying Flyway migrations, regenerate jOOQ types:
 
 [source,bash]
 ----
-docker compose --env-file worker-image.env --env-file .env up -d postgres
+docker compose up -d postgres
 ./mvnw generate-sources -P generate-jooq-code
 ----
 
@@ -179,7 +180,7 @@ GRAFANA_CLOUD_API_KEY=<your-key>
 GRAFANA_CLOUD_OTLP_ENDPOINT=<your-endpoint>
 
 # Start with observability:
-docker compose --env-file worker-image.env --env-file .env --profile observability up -d
+docker compose --env-file worker-image.env --env-file .env --profile observability up -d postgres otel-collector
 
 # Run server with observability profile:
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev,observability

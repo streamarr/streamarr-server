@@ -1,0 +1,16 @@
+# Exercise the operator's private connection with a second TLS terminator in the test network.
+services:
+  proxy:
+    image: ${STREAMARR_WEB_IMAGE}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /data:uid=1000,gid=1000,mode=0700
+    depends_on: [web]
+    ports:
+      - "${STREAMARR_HTTPS_PORT}:8443"
+    volumes:
+      - ${STREAMARR_TLS_DIR}/tls.crt:/tls/tls.crt:ro
+      - ${STREAMARR_TLS_DIR}/tls.key:/tls/tls.key:ro
+      - ./deploy/compose/test-proxy.Caddyfile:/etc/caddy/Caddyfile:ro

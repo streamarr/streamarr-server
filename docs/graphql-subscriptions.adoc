@@ -390,3 +390,11 @@ A reverse proxy in front of the server must pass WebSocket upgrades on `/graphql
 * Set `STREAMARR_BASE_URL` to the public URL, or forward `Host` and `X-Forwarded-Proto` and set `SERVER_REQUEST_HEADER_FORWARDED_STRATEGY=web-server`.
 
 Without the last step, browsers send a public `Origin` that the server rejects with 403.
+
+=== Docker Compose
+
+Move clients from the old HTTP listener on port 8080 to the link:distributed-transcoding.adoc#_docker_compose[public HTTPS address].
+For `STREAMARR_BASE_URL=https://media.example.org`, the browser opens `wss://media.example.org/graphql` with Origin `https://media.example.org`.
+Omit `:443` and include any other public port in both URLs.
+Health monitors use `https://media.example.org/actuator/health/readiness`.
+Caddy handles the upgrade. If an existing proxy terminates TLS, pass Host, Origin, cookies and upgrades unchanged to the private web container at `http://web:8080`.

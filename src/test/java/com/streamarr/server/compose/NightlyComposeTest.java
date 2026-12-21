@@ -7,13 +7,16 @@ import com.github.kagkarlsson.scheduler.task.Priority;
 import com.streamarr.server.services.library.MediaProbeTask;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -72,7 +75,7 @@ class NightlyComposeTest {
     tmdb = FakeTmdb.start();
     compose =
         ComposeProject.builder()
-            .name("streamarr-nightly")
+            .name("streamarr-nightly-" + UUID.randomUUID())
             .override(Path.of("src/test/resources/nightly-compose/docker-compose.override.yml"))
             .environment(
                 Map.of(
@@ -82,7 +85,6 @@ class NightlyComposeTest {
                     "STREAMARR_MEDIA_PATH", MEDIA.toString(),
                     "STREAMARR_FAKE_TMDB_PORT", String.valueOf(tmdb.port())))
             .build();
-    compose.down();
     compose.up();
     logs = compose.followLogs(WORK.resolve("compose.log"));
     client = new StreamarrClient();
@@ -160,6 +162,22 @@ class NightlyComposeTest {
   }
 
   @Test
+  @DisplayName("Should return the requested source bytes when a direct-play client seeks")
+  void shouldReturnTheRequestedSourceBytesWhenADirectPlayClientSeeks() throws IOException {
+    var playback = client.startPlayback(mediaFileId, StreamarrClient.Delivery.DIRECT_PLAY);
+    playbackSessionIds.add(playback.id());
+    var source = Files.readAllBytes(MEDIA.resolve(MOVIE));
+
+    var response = client.range(playback.streamUrl(), "bytes=4096-4159");
+
+    assertThat(response.statusCode()).as("partial content").isEqualTo(206);
+    assertThat(response.headers().firstValue("Content-Range"))
+        .contains("bytes 4096-4159/" + source.length);
+    assertThat(response.headers().firstValue("Content-Type")).contains("video/mp4");
+    assertThat(response.body()).isEqualTo(Arrays.copyOfRange(source, 4096, 4160));
+  }
+
+  @Test
   @DisplayName(
       "Should resume playback with earlier playback tokens and the same initialization segment"
           + " when the server container restarts")
@@ -168,23 +186,29 @@ class NightlyComposeTest {
     var initialization = player.initializationSegment();
     assertThat(player.nextSegment()).isInstanceOf(StreamResponse.Delivered.class);
 
+    compose.stop(WORKER);
+    compose.stop(SERVER);
+    var outage = player.nextSegment();
+
     // The worker shares the server's network namespace, so Compose replaces both containers.
-    var restart = CompletableFuture.runAsync(() -> compose.recreate(SERVER, WORKER));
+    compose.recreate(SERVER, WORKER);
+    assertThat(outage)
+        .as("Caddy response while the server is down")
+        .isEqualTo(new StreamResponse.Answered(502, 0));
     var responses = new ArrayList<StreamResponse>();
+    responses.add(outage);
     await()
         .atMost(DEPLOYMENT_BOUND)
         .pollInterval(Duration.ofSeconds(1))
         .until(() -> {
-          var restarted = restart.isDone();
           var response = player.nextSegment();
           responses.add(response);
           if (!isDeliveredOrRetried(response)) {
             return true;
           }
 
-          return restarted && response instanceof StreamResponse.Delivered;
+          return response instanceof StreamResponse.Delivered;
         });
-    restart.join();
 
     assertThat(responses)
         .as("segment responses across the restart")
@@ -235,8 +259,14 @@ class NightlyComposeTest {
     player.initializationSegment();
     assertThat(player.nextSegment()).isInstanceOf(StreamResponse.Delivered.class);
     try (var socket =
-        GraphQlTransportWsTestClient.connectWithBearer(
-            StreamarrClient.PORT, client.profileBearer())) {
+        GraphQlTransportWsTestClient.connect(
+                GraphQlTransportWsTestClient.Handshake.builder()
+                    .endpoint(
+                        URI.create("wss://" + StreamarrClient.SERVER.getAuthority() + "/graphql"))
+                    .origin(Optional.of(StreamarrClient.SERVER.toString()))
+                    .bearerToken(Optional.of(client.profileBearer()))
+                    .build())
+            .initialize()) {
       socket.subscribe("added", "subscription { libraryAdded { id } }");
       socket.subscribe("status", "subscription { libraryStatusChanged { id } }");
 
@@ -311,7 +341,7 @@ class NightlyComposeTest {
   }
 
   private Player startPlayback(String playedFileId) {
-    var playback = client.startPlayback(playedFileId);
+    var playback = client.startPlayback(playedFileId, StreamarrClient.Delivery.HLS);
     playbackSessionIds.add(playback.id());
     return Player.start(client, playback.streamUrl());
   }

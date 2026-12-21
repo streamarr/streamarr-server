@@ -17,6 +17,9 @@ jobs:
     name: Run the nightly Docker Compose suite
     runs-on: ubuntu-26.04
     timeout-minutes: 60
+    env:
+      STREAMARR_WEB_IMAGE: ${{ vars.STREAMARR_WEB_IMAGE }}
+      STREAMARR_WEB_REVISION: ${{ vars.STREAMARR_WEB_REVISION }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -40,12 +43,37 @@ jobs:
         with:
           image-version: ${{ steps.image.outputs.version }}
 
+      - name: Check the web release from images.json
+        run: |
+          jq -n '{webImage: env.STREAMARR_WEB_IMAGE, webRevision: env.STREAMARR_WEB_REVISION}' |
+            python3 deploy/compose/web-release.py
+
+      - name: Check out the deployment suite paired with the image
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: streamarr/streamarr-web
+          ref: ${{ env.STREAMARR_WEB_REVISION }}
+          path: target/web
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: target/web/.nvmrc
+
+      - name: Build the expected policy and install Chromium
+        working-directory: target/web
+        run: |
+          test "$(git rev-parse HEAD)" = "$STREAMARR_WEB_REVISION"
+          npm ci --ignore-scripts
+          npm run build
+          node_modules/.bin/playwright install --with-deps chromium
+          sudo apt-get install --yes --no-install-recommends libnss3-tools
+
       - name: Run the nightly Docker Compose suite
         env:
           STREAMARR_SERVER_IMAGE: ${{ steps.package.outputs.image }}
-        run: >-
-          ./mvnw --batch-mode test -Dsurefire.excludedGroups= -Dgroups=NightlyComposeTest
-          -Djacoco.skip=true -Dcheckstyle.skip=true -Dspotless.check.skip=true
+          WEB_SOURCE: ${{ github.workspace }}/target/web
+        run: bash deploy/compose/nightly.sh
 
       - name: Upload the container logs
         if: failure()

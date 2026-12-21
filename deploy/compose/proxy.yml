@@ -1,0 +1,7 @@
+# Attach the HTTPS proxy to this project's network and forward to http://web:8080.
+services:
+  web:
+    environment:
+      WEB_MODE: http
+    ports: !reset []
+    volumes: !reset []

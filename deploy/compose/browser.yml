@@ -1,0 +1,10 @@
+# Empty first-run installation. Keep the playback project's database and library separate.
+services:
+  postgres:
+    ports: !reset []
+  prometheus:
+    ports: !reset []
+  streamarr-server:
+    environment:
+      AUTH_ACCESS_TOKEN_TTL: 45s
+      TMDB_API_BASE_URL: http://localhost:1

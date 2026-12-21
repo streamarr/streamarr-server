@@ -3,6 +3,12 @@ services:
   postgres:
     image: postgres:19-alpine
     restart: always
+    # The temporary database used for initialization accepts Unix sockets before TCP is ready.
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
     ports:
       - "5432:5432"
     environment:
@@ -12,6 +18,55 @@ services:
     volumes:
       - ${STREAMARR_DATA_PATH:+${STREAMARR_DATA_PATH}/}postgres-data:/var/lib/postgresql
 
+  web:
+    # Pull and verify the release first. With no release, postgres still works and web cannot start.
+    image: ${STREAMARR_WEB_IMAGE:-scratch}
+    pull_policy: never
+    environment:
+      STREAMARR_BASE_URL: ${STREAMARR_BASE_URL:-}
+      STREAMARR_WEB_IMAGE: ${STREAMARR_WEB_IMAGE:-}
+      STREAMARR_WEB_REVISION: ${STREAMARR_WEB_REVISION:-}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        fail() { echo "$$1" >&2; exit 1; }
+        matches() { printf '%s' "$$1" | tr '\n' ' ' | grep -Eq "$$2"; }
+        matches "$$STREAMARR_BASE_URL" '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[1-9][0-9]{0,4})?$$' ||
+          fail 'Set STREAMARR_BASE_URL to an HTTPS origin with a hostname and no path'
+        case "$$STREAMARR_BASE_URL" in
+          *:443) fail 'STREAMARR_BASE_URL must omit :443' ;;
+          *://*:*) [ "$${STREAMARR_BASE_URL##*:}" -le 65535 ] || fail 'Invalid STREAMARR_BASE_URL port' ;;
+        esac
+        matches "$$STREAMARR_WEB_IMAGE" '^.+@sha256:[0-9a-f]{64}$$' || fail 'Pin STREAMARR_WEB_IMAGE by digest'
+        matches "$$STREAMARR_WEB_REVISION" '^[0-9a-f]{40}$$' || fail 'Set STREAMARR_WEB_REVISION from images.json'
+        exec "$$@"
+      - web
+    command: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /data:uid=1000,gid=1000,mode=0700
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "${STREAMARR_HTTPS_PORT:-443}:8443"
+    volumes:
+      - type: bind
+        source: ${STREAMARR_TLS_DIR:-./tls}/tls.crt
+        target: /tls/tls.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STREAMARR_TLS_DIR:-./tls}/tls.key
+        target: /tls/tls.key
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      - streamarr-server
+
   streamarr-server:
     image: &server-image ${STREAMARR_SERVER_IMAGE:-streamarr/streamarr-server:0.0.12-SNAPSHOT} # x-release-please-version
     restart: always
@@ -19,9 +74,8 @@ services:
     # bounded closes of its sessions and connections. See "Stopping the server" in
     # docs/distributed-transcoding.adoc.
     stop_grace_period: 15s
-    ports:
-      - "8080:8080"
     environment:
+      STREAMARR_BASE_URL: ${STREAMARR_BASE_URL:-}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
@@ -55,7 +109,7 @@ services:
     # then waits for connections that the pool can no longer make.
     depends_on:
       postgres:
-        condition: service_started
+        condition: service_healthy
       nats:
         condition: service_started
       prometheus:
@@ -137,7 +191,8 @@ services:
       - prometheus-data:/prometheus
 
   transcode-worker:
-    image: ${STREAMARR_WORKER_IMAGE:?Set STREAMARR_WORKER_IMAGE to the verified standalone worker image}
+    # Compose expands every service even for 'up postgres'. Docker reserves scratch and cannot pull it.
+    image: ${STREAMARR_WORKER_IMAGE:-scratch}
     restart: unless-stopped
     network_mode: service:streamarr-server
     depends_on:

@@ -13,12 +13,11 @@ sealed interface StreamResponse {
 
   record TimedOut(Duration after) implements StreamResponse {}
 
-  /** A player retries a connection error and an empty HTTP 503 until the server answers. */
+  /** Caddy stays up during a restart. Retry its empty 502 and the server's empty 503. */
   default boolean retried() {
     return switch (this) {
-      case ConnectionFailed _ -> true;
-      case Answered(var status, var bytes) -> status == 503 && bytes == 0;
-      case Delivered _, TimedOut _ -> false;
+      case Answered(var status, var bytes) -> (status == 502 || status == 503) && bytes == 0;
+      case ConnectionFailed _, Delivered _, TimedOut _ -> false;
     };
   }
 }
