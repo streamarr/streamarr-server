@@ -1,5 +1,8 @@
 # Empty first-run installation. Keep the playback project's database and library separate.
 services:
+  web:
+    environment:
+      WEB_REPOSITORY: ${NIGHTLY_WEB_REPOSITORY:-streamarr/streamarr-web}
   postgres:
     ports: !reset []
   prometheus:

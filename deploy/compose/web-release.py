@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -39,18 +40,30 @@ if set(record) != {"webImage", "webRevision", "serverRevision", "serverManifest"
     sys.exit("A complete images.json release record is required. Test fixtures cannot be deployed.")
 image = record["webImage"]
 revision = record["webRevision"]
-if not matches(image, r"ghcr\.io/streamarr/streamarr-web@" + digest_pattern):
-    sys.exit("Expected a digest-pinned webImage in the release record")
+if not matches(image, r"streamarr/streamarr-web@" + digest_pattern):
+    sys.exit("Expected the streamarr/streamarr-web Docker Hub digest in the release record")
 if not matches(revision, revision_pattern) or not matches(record["serverRevision"], revision_pattern):
     sys.exit("Expected full source revisions in the release record")
 if not matches(record["serverManifest"], digest_pattern):
     sys.exit("Expected a serverManifest digest in the release record")
 
-subprocess.run(["docker", "pull", image], check=True, stdout=sys.stderr)
-label = subprocess.check_output(
-    ["docker", "image", "inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', image],
-    text=True,
-)
+try:
+    index = json.loads(subprocess.check_output(["docker", "buildx", "imagetools", "inspect", "--raw", image]))
+    platforms = [item.get("platform", {}) for item in index.get("manifests", [])]
+    architectures = {p.get("architecture") for p in platforms if p.get("os") == "linux"}
+    if not {"amd64", "arm64"}.issubset(architectures):
+        sys.exit("Expected a Linux amd64 and arm64 web image index")
+
+    # Without --platform, inspect can return a cached native image after a cross-platform pull.
+    requested = os.environ.get("DOCKER_DEFAULT_PLATFORM")
+    platform = ["--platform", requested] if requested else []
+    subprocess.run(["docker", "pull", *platform, image], check=True, stdout=sys.stderr)
+    label = subprocess.check_output(
+        ["docker", "image", "inspect", *platform, "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', image],
+        text=True,
+    )
+except (subprocess.CalledProcessError, json.JSONDecodeError):
+    sys.exit("Could not inspect or pull the selected Docker Hub index")
 if label.strip() != revision:
     sys.exit("The image revision does not match webRevision in images.json")
 

@@ -90,13 +90,19 @@ fixture_image() {
   printf '%s\n' "$digest"
 }
 
+unset NIGHTLY_WEB_REPOSITORY
 if [[ ${STREAMARR_BUILD_TEST_WEB:-} == true ]]; then
   [[ -z ${STREAMARR_WEB_IMAGE:-} ]] || { echo 'Cannot replace a selected release' >&2; exit 1; }
   STREAMARR_WEB_IMAGE=$(fixture_image original --label "org.opencontainers.image.revision=$STREAMARR_WEB_REVISION" "$WEB_SOURCE")
   export STREAMARR_WEB_IMAGE
+  export NIGHTLY_WEB_REPOSITORY=$repository
 fi
 : "${STREAMARR_WEB_IMAGE:?Set STREAMARR_WEB_IMAGE from images.json}"
-label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$STREAMARR_WEB_IMAGE")
+platform=()
+if [[ -n ${DOCKER_DEFAULT_PLATFORM:-} ]]; then
+  platform=(--platform "$DOCKER_DEFAULT_PLATFORM")
+fi
+label=$(docker image inspect "${platform[@]}" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$STREAMARR_WEB_IMAGE")
 [[ $label == "$STREAMARR_WEB_REVISION" ]] || { echo 'Wrong web image revision' >&2; exit 1; }
 
 ready() {
@@ -148,10 +154,11 @@ STREAMARR_BASE_URL=https://localhost compose run --no-deps --rm -T web caddy ver
 STREAMARR_BASE_URL=https://localhost:443 reject 'omit :443'
 long_label=$(printf '%064d' 0)
 long_name=$(printf 'a%.0s' {1..63})
-for origin in '' http://localhost https://localhost/app https://localhost:65536 https://Example.org \
-    "https://$long_label.example" "https://$long_name.$long_name.$long_name.$long_name"; do
-  STREAMARR_BASE_URL=$origin reject 'STREAMARR_BASE_URL'
+for origin in '' http://localhost https://localhost/app https://Example.org "https://$long_label.example"; do
+  STREAMARR_BASE_URL=$origin reject 'HTTPS origin with a lowercase DNS hostname and no path'
 done
+STREAMARR_BASE_URL=https://localhost:65536 reject 'Invalid STREAMARR_BASE_URL port'
+STREAMARR_BASE_URL="https://$long_name.$long_name.$long_name.$long_name" reject 'hostname exceeds 253 characters'
 STREAMARR_TLS_DIR="$work/missing" reject 'tls.'
 STREAMARR_WEB_IMAGE= reject 'scratch'
 STREAMARR_WEB_REVISION= reject 'STREAMARR_WEB_REVISION'
@@ -180,8 +187,12 @@ for script in sw.js renewal-worker.js; do
 done
 sed -i '/Content-Security-Policy:/s/$/; report-to upgrade/' "$alternate/dist/_headers"
 upgrade=$(fixture_image alternate "$alternate")
+(
+  files=(-f docker-compose.yml)
+  STREAMARR_WEB_IMAGE=$upgrade reject 'Use the streamarr/streamarr-web Docker Hub repository'
+)
 STREAMARR_WEB_IMAGE=$repository:alternate reject 'Pin STREAMARR_WEB_IMAGE'
-replace_web "$upgrade"
+NIGHTLY_WEB_REPOSITORY=$repository replace_web "$upgrade"
 ready
 EXPECTED_WEB_FILES=$alternate/dist python3 deploy/compose/test_web.py -v
 phase=rollback

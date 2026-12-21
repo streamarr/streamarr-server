@@ -23,17 +23,42 @@ def config(*files, release=None):
 
 def release_record():
     digest = hashlib.sha256(b"disposable release fixture").hexdigest()
-    return {"webImage": "ghcr.io/streamarr/streamarr-web@sha256:" + digest, "webRevision": "a" * 40,
+    return {"webImage": "streamarr/streamarr-web@sha256:" + digest, "webRevision": "a" * 40,
             "serverRevision": "c" * 40, "serverManifest": "sha256:" + digest}
 
 
-def select(raw, *, nightly, label="a" * 40):
+def select(raw, *, nightly, image=None, platforms=("linux/amd64", "linux/arm64"), native="amd64",
+           requested="", labels=None, available=True):
+    index = {"manifests": [{"platform": {"os": os_name, "architecture": arch}}
+                           for os_name, arch in (item.split("/") for item in platforms)]}
+    revisions = labels if labels is not None else dict.fromkeys(("amd64", "arm64"), "a" * 40)
     with tempfile.TemporaryDirectory() as directory:
+        cache = Path(directory) / "local-image"
+        cache.mkdir()
+        if requested:
+            (cache / native).write_text(revisions[native] + "\n")
         docker = Path(directory) / "docker"
         docker.write_text("""#!/bin/sh
+set -eu
+for ref do :; done
+test "$ref" = "$INDEX_REF"
 case "$1" in
-  pull) echo "pulled" ;;
-  image) echo "$IMAGE_LABEL" ;;
+  buildx) echo "$INDEX" ;;
+  pull)
+    test "$AVAILABLE" = yes
+    arch=${DOCKER_DEFAULT_PLATFORM:-$NATIVE}
+    arch=${arch#linux/}
+    if [ "$2" = --platform ]; then arch=${3#linux/}; fi
+    case "$arch" in
+      amd64) echo "$AMD_LABEL" > "$CACHE/amd64" ;;
+      arm64) echo "$ARM_LABEL" > "$CACHE/arm64" ;;
+      *) exit 1 ;;
+    esac ;;
+  image)
+    arch=$NATIVE
+    if [ "$3" = --platform ]; then arch=${4#linux/}; fi
+    read -r label < "$CACHE/$arch"
+    echo "$label" ;;
   *) exit 1 ;;
 esac
 """)
@@ -41,8 +66,12 @@ esac
         command = [sys.executable, "deploy/compose/web-release.py"]
         if nightly:
             command.append("--nightly")
-        return subprocess.run(command, input=raw, capture_output=True, text=True, timeout=5,
-                              env={"PATH": directory, "IMAGE_LABEL": label})
+        return subprocess.run(command, input=raw, capture_output=True, text=True, timeout=5, env={
+            "PATH": directory, "CACHE": str(cache), "DOCKER_DEFAULT_PLATFORM": requested,
+            "INDEX_REF": image or release_record()["webImage"], "INDEX": json.dumps(index),
+            "NATIVE": native, "AVAILABLE": "yes" if available else "no",
+            "AMD_LABEL": revisions.get("amd64", ""), "ARM_LABEL": revisions.get("arm64", ""),
+        })
 
 
 class ComposeConfigurationTests(unittest.TestCase):
@@ -60,6 +89,7 @@ class ComposeConfigurationTests(unittest.TestCase):
     def test_default_stack_publishes_https_and_keeps_the_server_private(self):
         services = config()
         self.assertFalse(services["streamarr-server"].get("ports"))
+        self.assertEqual(services["web"]["environment"].get("API_UPSTREAM"), "streamarr-server:8080")
         self.assertEqual([(port["published"], port["target"]) for port in services["web"]["ports"]],
                          [("443", 8443)])
 
@@ -198,6 +228,15 @@ class ComposeConfigurationTests(unittest.TestCase):
         self.assertNotEqual(production.returncode, 0)
         self.assertEqual(production.stdout, "")
 
+    def test_checked_in_record_selects_the_nightly_revision(self):
+        raw = Path("web-image.json").read_text()
+        record = json.loads(raw)
+        result = select(raw, nightly=True, image=record.get("webImage"),
+                        labels=dict.fromkeys(("amd64", "arm64"), record.get("webRevision", "")))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        revision = record.get("webRevision") or record["testWebRevision"]
+        self.assertIn(f"STREAMARR_WEB_REVISION={revision}", result.stdout.splitlines())
+
     def test_both_commands_refuse_malformed_mixed_and_partial_records(self):
         record = release_record()
         fixture = {"testWebRevision": "a" * 40}
@@ -207,7 +246,10 @@ class ComposeConfigurationTests(unittest.TestCase):
         for key in record:
             invalid.append(json.dumps({k: value for k, value in record.items() if k != key}))
             invalid.append(json.dumps(record | {key: "invalid"}))
-        for image in ["example.org/web@sha256:" + "a" * 64, "ghcr.io/streamarr/streamarr-web:latest"]:
+        for image in ["example.org/web@sha256:" + "a" * 64, "ghcr.io/" + record["webImage"],
+                      "docker.io/" + record["webImage"], "streamarr/streamarr-web:latest",
+                      "streamarr/streamarr-web:1.0.0", "streamarr/streamarr-web:1.0.1-SNAPSHOT",
+                      "streamarr/streamarr-web:preview", record["webImage"].replace("@", ":latest@")]:
             invalid.append(json.dumps(record | {"webImage": image}))
         for raw, nightly in product(invalid, (False, True)):
             with self.subTest(record=raw, nightly=nightly):
@@ -216,11 +258,22 @@ class ComposeConfigurationTests(unittest.TestCase):
                 self.assertIn("record", result.stderr)
                 self.assertEqual(result.stdout, "")
 
+    def test_selection_fails_when_a_platform_is_missing_from_the_index(self):
+        incomplete = [(), ("linux/amd64",), ("linux/arm64",), ("linux/amd64", "windows/arm64")]
+        for platforms, nightly in product(incomplete, (False, True)):
+            with self.subTest(platforms=platforms, nightly=nightly):
+                result = select(json.dumps(release_record()), nightly=nightly, platforms=platforms)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("index", result.stderr)
+                self.assertEqual(result.stdout, "")
+
     def test_release_settings_require_the_revision_on_the_pulled_image(self):
         record = release_record()
-        for label, nightly in product((record["webRevision"], "b" * 40, ""), (False, True)):
-            with self.subTest(label=label, nightly=nightly):
-                result = select(json.dumps(record), nightly=nightly, label=label)
+        for native, label, nightly in product(("amd64", "arm64"), (record["webRevision"], "b" * 40, ""), (False, True)):
+            with self.subTest(native=native, label=label, nightly=nightly):
+                labels = dict.fromkeys(("amd64", "arm64"), record["webRevision"])
+                labels[native] = label
+                result = select(json.dumps(record), nightly=nightly, native=native, labels=labels)
                 if label != record["webRevision"]:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("webRevision", result.stderr)
@@ -234,6 +287,29 @@ class ComposeConfigurationTests(unittest.TestCase):
                 self.assertEqual(web["image"], record["webImage"])
                 self.assertEqual(web["environment"]["STREAMARR_WEB_REVISION"], record["webRevision"])
                 self.assertNotIn("STREAMARR_BUILD_TEST_WEB", result.stdout)
+
+    def test_platform_override_checks_the_pulled_image_even_with_a_cached_native_image(self):
+        record = release_record()
+        good, bad = record["webRevision"], "b" * 40
+        for arm, nightly in product((good, bad), (False, True)):
+            with self.subTest(arm=arm, nightly=nightly):
+                labels = {"amd64": bad if arm == good else good, "arm64": arm}
+                result = select(json.dumps(record), nightly=nightly, labels=labels, requested="linux/arm64")
+                if arm == good:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("STREAMARR_WEB_IMAGE=" + record["webImage"], result.stdout.splitlines())
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("webRevision", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
+    def test_unavailable_index_cannot_generate_deployment_settings(self):
+        for nightly in (False, True):
+            with self.subTest(nightly=nightly):
+                result = select(json.dumps(release_record()), nightly=nightly, available=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("pull", result.stderr)
+                self.assertEqual(result.stdout, "")
 
 
 if __name__ == "__main__":

@@ -43,8 +43,10 @@
   `./mvnw test -Dsurefire.excludedGroups= -Dgroups=SmokeTest`.
   For the worker image pin and local build overrides see
   [Running Tests](../dev-setup.adoc#_running_tests).
-- Nightly Compose — on Linux with Bash 4+, GNU sed, Docker Compose, OpenSSL, NSS
+- Nightly Compose — on Linux with Bash 4+, GNU sed, Docker Compose, Buildx, OpenSSL, NSS
   tools and Java 25, follow the [workflow](../../.github/workflows/nightly-compose.yml).
+  Run the browser phases without concurrent Docker network changes on the host.
+  Chromium can interrupt active requests when an unrelated network appears or disappears.
   Build the server as `STREAMARR_SERVER_IMAGE`, select the web revision with
   `python3 deploy/compose/web-release.py --nightly < web-image.json` and export its output.
   Set `WEB_SOURCE` to the absolute path of the matching built web checkout with Chromium

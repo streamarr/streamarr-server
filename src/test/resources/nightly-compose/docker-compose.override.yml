@@ -1,6 +1,9 @@
 # The nightly Docker Compose suite runs docker-compose.yml with this file. The server matches its
 # movies against the fake TMDB that the suite runs on the host, so the nightly needs no TMDB token.
 services:
+  web:
+    environment:
+      WEB_REPOSITORY: ${NIGHTLY_WEB_REPOSITORY:-streamarr/streamarr-web}
   postgres:
     ports: !reset []
   prometheus:

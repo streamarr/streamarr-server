@@ -24,6 +24,8 @@ services:
     image: ${STREAMARR_WEB_IMAGE:-scratch}
     pull_policy: never
     environment:
+      API_UPSTREAM: streamarr-server:8080
+      WEB_REPOSITORY: streamarr/streamarr-web
       STREAMARR_BASE_URL: ${STREAMARR_BASE_URL:-}
       STREAMARR_WEB_IMAGE: ${STREAMARR_WEB_IMAGE:-}
       STREAMARR_WEB_REVISION: ${STREAMARR_WEB_REVISION:-}
@@ -43,6 +45,7 @@ services:
           *://*:*) [ "$${STREAMARR_BASE_URL##*:}" -le 65535 ] || fail 'Invalid STREAMARR_BASE_URL port' ;;
         esac
         matches "$$STREAMARR_WEB_IMAGE" '^.+@sha256:[0-9a-f]{64}$$' || fail 'Pin STREAMARR_WEB_IMAGE by digest'
+        [ "$${STREAMARR_WEB_IMAGE%@*}" = "$$WEB_REPOSITORY" ] || fail 'Use the streamarr/streamarr-web Docker Hub repository'
         matches "$$STREAMARR_WEB_REVISION" '^[0-9a-f]{40}$$' || fail 'Set STREAMARR_WEB_REVISION from images.json'
         exec "$$@"
       - web

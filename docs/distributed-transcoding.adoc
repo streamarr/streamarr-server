@@ -342,7 +342,7 @@ The worker treats the key as literal filename text and never percent-decodes it,
 IMPORTANT: Existing installations should keep their current working deployment until the server includes a verified, published web release.
 Do not switch clients or remove the existing entry point before confirming the new release is available.
 
-Use Docker Compose 2.24.4 or newer.
+Use Docker Compose 2.24.4 or newer with Buildx on Linux amd64 or arm64.
 The web container serves Streamarr-web and Caddy forwards API and playback requests to `streamarr-server:8080` on the Compose network.
 Only the web container publishes the application port.
 Choose a DNS name that resolves to this host and a certificate for that name from a CA your clients trust.
@@ -371,24 +371,46 @@ Missing certificates never enable plain HTTP.
 
 The server's `web-image.json` selects the same web release for Compose and Helm.
 Before deploying, compare that file with `images.json` from the matching https://github.com/streamarr/streamarr-web/releases[stable web release].
-Require a publicly pullable Linux amd64 image. If the file lacks a complete published release, stop here.
+Require a published Docker Hub index of the form `streamarr/streamarr-web@sha256:<digest>` with Linux amd64 and arm64 images.
+Use the exact `webImage` from that record on both platforms. Never substitute a platform digest, a preview, a snapshot or a tag such as `latest`.
+If the file lacks a complete published release, stop here.
 The link:dev-setup.adoc#_running_postgresql[database-only developer setup] remains available.
 
-Compare the full source commit used to build your server image with `serverRevision` in the record.
-A match identifies the server revision tested by the web release.
-For a different commit, require a passing Compose nightly on that server commit with that exact release record before rollout.
 Save the previous record outside the checkout.
 
-From the server repository root, use Python 3 and Docker to pull `webImage` by digest and check its revision label against `webRevision`.
+From the server repository root, use Python 3 and Docker to check the index, pull the local platform's image by index digest and check its revision label against `webRevision`.
 The command writes both settings to a generated file. Regenerate it after cleaning the build directory.
-Remove shell overrides before selecting or starting a release. Stop if the check fails.
+Remove shell overrides before selecting or starting a release so Docker uses the host architecture. Stop if the check fails.
 
 [source,bash]
 ----
-unset STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION
+unset STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION DOCKER_DEFAULT_PLATFORM
 mkdir -p target
 python3 deploy/compose/web-release.py < web-image.json > target/web.env.new && mv target/web.env.new target/web.env
 ----
+
+Before starting services, compare the selected server image's source revision with the one tested by the web release.
+The record's `serverManifest` identifies the server image used for compatibility testing. When manifests differ by architecture it records the amd64 digest.
+Use `serverRevision` to compare source revisions on either platform.
+Use the same environment files and overrides as for startup.
+
+[source,bash]
+----
+(
+  set -eu
+  server=$(docker compose --env-file worker-image.env --env-file .env --env-file target/web.env config --format json |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["streamarr-server"]["image"])')
+  docker pull "$server"
+  revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$server")
+  tested=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["serverRevision"])' < web-image.json)
+  printf 'Server revision %s, tested revision %s\n' "$revision" "$tested"
+  test "$revision" = "$tested"
+)
+----
+
+For a different commit, check the project's https://github.com/streamarr/streamarr-server/actions/workflows/nightly-compose.yml[Compose nightly results].
+Require a passing run on that server commit with the exact published release record before rollout.
+Keep the previous deployment if the pairing is unverified.
 
 === Storage and worker
 
@@ -496,7 +518,9 @@ Caddy suppresses request logs. Disable or redact access and error logs at the ou
 
 When moving from a server that published port 8080, save its Compose file, image references and settings.
 Back up the database and keep the same project, media path, storage and token signing key.
-Configure HTTPS and the web release above, run the full startup command and move clients, proxies and health monitors from HTTP on port 8080 to the public HTTPS address.
+Configure HTTPS and verify the web release above before running the full startup command.
+Include `--env-file target/web.env` even on the first upgrade. The old command can remove port 8080 before the web container starts.
+Move clients, proxies and health monitors from HTTP on port 8080 to the public HTTPS address.
 The internal server and worker connections and Prometheus endpoint stay the same.
 To reverse that migration, take down the new stack with `down` without `-v`, restore the previous files and images and, if required by a database migration, the matching backup.
 Restore the old clients and monitor settings and restrict the old plain HTTP listener to trusted networks before starting it.
