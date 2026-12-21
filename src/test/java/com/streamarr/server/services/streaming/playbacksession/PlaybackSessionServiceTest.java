@@ -2158,6 +2158,53 @@ class PlaybackSessionServiceTest {
     assertThat(returned.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
   }
 
+  // ADR 0106: the first switch's SDR never played, but the second switch's SDR did, so the playback
+  // session keeps the HDR_NOT_KEPT that the second one named.
+  @Test
+  @DisplayName(
+      "Should keep HDR_NOT_KEPT when PQ plays again after a second audio switch played SDR and the"
+          + " first one failed before its first media segment")
+  void shouldKeepHdrNotKeptWhenPqPlaysAgainAfterASecondSwitchPlayedSdrAndTheFirstNeverPlayed() {
+    streams.sourceProbe = pqSourceWithTwoAudioTracks();
+    streams.copiesTheSource = false;
+    var command = startCommand().build();
+    playEnglishAudioIn(EncodeFormat.hdr(VideoRange.PQ));
+    var pq = accepted(service.start(command));
+    playFrenchAudioIn(EncodeFormat.SDR_8_BIT);
+    service.switchAudioTrack(audioSwitch(pq, command, 1));
+    var unplayedSdr = service.access(request(pq, command)).orElseThrow();
+    playEnglishAudioIn(EncodeFormat.hdr(VideoRange.PQ));
+    service.reportFormatFailure(report(unplayedSdr, command).build());
+    var returned = service.access(request(pq, command)).orElseThrow();
+    playFrenchAudioIn(EncodeFormat.SDR_8_BIT);
+    service.switchAudioTrack(audioSwitch(returned, command, 1));
+    var playedSdr = service.access(request(pq, command)).orElseThrow();
+    service.onMediaSegmentStored(
+        new MediaSegmentStoredEvent(
+            playedSdr.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
+    playEnglishAudioIn(EncodeFormat.hdr(VideoRange.PQ));
+
+    service.switchAudioTrack(audioSwitch(playedSdr, command, 0));
+
+    var pqAgain = service.access(request(pq, command)).orElseThrow();
+    assertThat(returned.formatChange()).isEmpty();
+    assertThat(playedSdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(pqAgain.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(pqAgain.decisions().getLast().video().output().videoRange())
+        .isEqualTo(VideoRange.PQ);
+    assertThat(pqAgain.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+  }
+
+  private void playEnglishAudioIn(EncodeFormat format) {
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.encodeFormat = format;
+  }
+
+  private void playFrenchAudioIn(EncodeFormat format) {
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.encodeFormat = format;
+  }
+
   // The switch beside a Dolby Vision copy on a PQ base ends that copy when its SDR encode starts,
   // and its failure before its first media segment returns to the copy (ADR 0106).
   @Test
