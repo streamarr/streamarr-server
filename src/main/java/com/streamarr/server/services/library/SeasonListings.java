@@ -40,10 +40,11 @@ public final class SeasonListings {
       }
 
       return result;
-    } catch (RuntimeException | Error failure) {
-      pending.completeExceptionally(failure);
-      checked.remove(key, pending);
-      throw failure;
+    } finally {
+      if (!pending.isDone()) {
+        checked.remove(key, pending);
+        pending.cancel(false);
+      }
     }
   }
 }
