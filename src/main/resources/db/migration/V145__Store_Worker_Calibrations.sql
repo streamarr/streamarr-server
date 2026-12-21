@@ -1,10 +1,6 @@
--- The last calibration that the server keeps for each combination of worker hardware, CPU limit and
--- FFmpeg build (ADR 0044). A worker that registers with the same combination starts from it. The
--- GPU models are stored sorted, so their order does not matter. The CPU limit is stored as the
--- worker reports it, so two different limits never share a row. The calibration document holds the fitted constants, each encode
--- configuration's live predictions and the constants that a measurement has priced; the server
--- writes and reads it whole. kept_at_epoch_nanos orders writes at full precision, so a delayed write
--- never replaces a newer one.
+-- gpu_models is sorted, so the order that a worker reports does not matter. cpu_limit_cores holds
+-- the reported value unrounded, so two different limits never share a row. kept_at_epoch_nanos
+-- orders writes at full precision, so a delayed write never replaces a newer calibration.
 CREATE TABLE worker_calibration
 (
     id                   UUID                     NOT NULL DEFAULT gen_random_uuid(),
