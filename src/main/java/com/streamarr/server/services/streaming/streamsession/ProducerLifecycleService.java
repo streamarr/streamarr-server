@@ -424,7 +424,7 @@ public class ProducerLifecycleService {
     }
 
     var sessionId = request.sessionId();
-    seekPriority.mediaSegmentRequested(sessionId, index, request.arrival());
+    seekPriority.mediaSegmentRequested(sessionId, index);
     var owner = lookup.find();
     if (owner.isEmpty()) {
       return;
@@ -586,13 +586,12 @@ public class ProducerLifecycleService {
         .ifPresent(session -> seekPriority.segmentRequestWaits(session, waiting.variantLabel()));
   }
 
-  /** The player received the request's segment, which ends a seek that waited for it. */
-  public void segmentDelivered(SegmentRequest delivered) {
-    seekPriority.segmentDelivered(
-        delivered.sessionId(),
-        delivered.variantLabel(),
-        delivered.segmentName(),
-        delivered.arrival());
+  /**
+   * Ends the seek that the request started. Called once for each segment request when it ends, with
+   * its segment, without it or with a failure.
+   */
+  public void segmentRequestEnded(@NonNull SegmentRequest ended) {
+    seekPriority.segmentRequestEnded(ended);
   }
 
   /**
@@ -660,26 +659,27 @@ public class ProducerLifecycleService {
    * can never be resurrected by a racing save.
    */
   public boolean removeSession(UUID sessionId) {
-    return withSessionLock(
-        sessionId, () -> retire(sessionId, runtimeRegistry.removeById(sessionId).isPresent()));
+    return retire(sessionId, () -> runtimeRegistry.removeById(sessionId)).isPresent();
   }
 
   /** {@link #removeSession}, but only when no request reached the session since the cutoff. */
-  boolean removeSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-    return withSessionLock(
-        sessionId,
-        () -> retire(sessionId, runtimeRegistry.removeIfLastAccessedBefore(sessionId, cutoff)));
+  Optional<StreamSession> removeSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+    return retire(sessionId, () -> runtimeRegistry.removeIfLastAccessedBefore(sessionId, cutoff));
   }
 
   // Keep the last published selection visible to readers until delivery cleanup.
-  private boolean retire(UUID id, boolean removed) {
-    if (removed) {
-      sessions.remove(id);
-      switches.dropCandidate(id);
-      awaitingCleanup.add(id);
-    }
-
-    return removed;
+  private Optional<StreamSession> retire(UUID id, Supplier<Optional<StreamSession>> removal) {
+    return withSessionLock(
+        id,
+        () -> {
+          var removed = removal.get();
+          removed.ifPresent(_ -> {
+            sessions.remove(id);
+            switches.dropCandidate(id);
+            awaitingCleanup.add(id);
+          });
+          return removed;
+        });
   }
 
   /**

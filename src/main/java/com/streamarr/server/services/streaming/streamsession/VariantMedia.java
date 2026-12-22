@@ -75,8 +75,8 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     source.seekPriority().variantChanged(session, label);
   }
 
-  void seekStarted(int index) {
-    source.seekPriority().seekStarted(session, label, index);
+  void seekStarted(SegmentRequest starting) {
+    source.seekPriority().seekStarted(starting);
   }
 
   void jobAttemptStarted(TranscodeHandle handle) {
@@ -102,9 +102,6 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     var index = SegmentNames.indexOf(newest.segmentName()).orElseThrow();
     return stored(newest.segmentName()) && timeline().advertises(index + 1) ? index + 1 : index;
   }
-
-  record Position(
-      @NonNull String name, @NonNull Move move, @NonNull Optional<SegmentRequest> latest) {}
 
   enum Move {
     NONE,

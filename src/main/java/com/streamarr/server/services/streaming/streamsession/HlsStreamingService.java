@@ -719,13 +719,38 @@ public class HlsStreamingService implements StreamingService {
   }
 
   @Override
-  public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-    if (!producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff)) {
-      return false;
-    }
+  public boolean endSessionIfLastAccessedBefore(
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff);
+    removed.ifPresent(session ->
+        cleanUpAfter(
+            closeOwningPlaybackSession, session, unservedSegments::countAfterSessionEnded));
+    return removed.isPresent();
+  }
 
-    cleanUpDestroyed(sessionId, unservedSegments::countAfterDiskPressureEviction);
-    return true;
+  @Override
+  public boolean evictSessionIfLastAccessedBefore(
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff);
+    removed.ifPresent(session ->
+        cleanUpAfter(
+            closeOwningPlaybackSession, session, unservedSegments::countAfterDiskPressureEviction));
+    return removed.isPresent();
+  }
+
+  private void cleanUpAfter(
+      Consumer<StreamSession> closeOwningPlaybackSession,
+      StreamSession removed,
+      Consumer<UUID> countUnservedSegments) {
+    try {
+      closeOwningPlaybackSession.accept(removed);
+    } finally {
+      cleanUpDestroyed(removed.getSessionId(), countUnservedSegments);
+    }
   }
 
   private void cleanUpDestroyed(UUID sessionId, Consumer<UUID> countUnservedSegments) {

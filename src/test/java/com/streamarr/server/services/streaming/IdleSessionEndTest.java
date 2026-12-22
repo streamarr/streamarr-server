@@ -1,0 +1,218 @@
+package com.streamarr.server.services.streaming;
+
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeStreamingService;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fakes.PausingMutexFactory;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.concurrency.MutexFactory;
+import com.streamarr.server.support.BoundedTask;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/** The streaming service and the fakes that stand in for it end an idle stream session alike. */
+@Tag("UnitTest")
+@DisplayName("Idle Session End Tests")
+class IdleSessionEndTest {
+
+  private static final Duration BOUND = Duration.ofSeconds(5);
+
+  private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
+  private final PausingMutexFactory mutexes = new PausingMutexFactory();
+  private final StreamSession ended = defaultSessionBuilder().build();
+  private final StreamSession startedAgain =
+      defaultSessionBuilder().sessionId(ended.getSessionId()).build();
+
+  @ParameterizedTest(name = "{0}, {1}")
+  @MethodSource("causesInEachImplementation")
+  @DisplayName(
+      "Should refuse to start the stream session again when its playback session has yet to close")
+  void shouldRefuseToStartTheStreamSessionAgainWhenItsPlaybackSessionHasYetToClose(
+      Implementation implementation, Cause cause) {
+    var service = holdingTheEndedSession(implementation);
+    var answersWhileClosing = new ArrayList<Boolean>();
+
+    cause.end(
+        service,
+        ended.getSessionId(),
+        _ -> answersWhileClosing.add(service.startAgain(startedAgain)));
+
+    assertThat(answersWhileClosing).containsExactly(false);
+    assertThat(service.startAgain(startedAgain)).isTrue();
+  }
+
+  @ParameterizedTest(name = "{0}, {1}")
+  @MethodSource("causesInEachImplementation")
+  @DisplayName(
+      "Should refuse to start the stream session again when a request arrives just after its"
+          + " removal")
+  void shouldRefuseToStartTheStreamSessionAgainWhenARequestArrivesJustAfterItsRemoval(
+      Implementation implementation, Cause cause) {
+    var service = holdingTheEndedSession(implementation);
+    var removed = new CountDownLatch(1);
+    var requestArrived = new CountDownLatch(1);
+    var answersWhileClosing = new ArrayList<Boolean>();
+
+    try (var request =
+        BoundedTask.start(() -> {
+          awaitWithinBound(removed);
+          mutexes.beforeThisThreadsNextLock(requestArrived::countDown);
+          var answer = service.startAgain(startedAgain);
+          requestArrived.countDown();
+          return answer;
+        })) {
+      registry.afterNextConditionalRemoval(() -> {
+        removed.countDown();
+        awaitWithinBound(requestArrived);
+        mutexes.afterThisThreadsNextUnlock(() -> answerOf(request));
+      });
+
+      cause.end(service, ended.getSessionId(), _ -> answersWhileClosing.add(answerOf(request)));
+    }
+
+    assertThat(answersWhileClosing).containsExactly(false);
+    assertThat(service.startAgain(startedAgain)).isTrue();
+  }
+
+  @ParameterizedTest(name = "{0}, {1}")
+  @MethodSource("causesInEachImplementation")
+  @DisplayName("Should keep the stream session when no step closes its playback session")
+  void shouldKeepTheStreamSessionWhenNoStepClosesItsPlaybackSession(
+      Implementation implementation, Cause cause) {
+    var service = holdingTheEndedSession(implementation);
+    var id = ended.getSessionId();
+
+    assertThatThrownBy(() -> cause.end(service, id, null)).isInstanceOf(NullPointerException.class);
+
+    assertThat(service.findSession(id)).containsSame(ended);
+  }
+
+  @ParameterizedTest(name = "{0}, {1}")
+  @MethodSource("causesInEachImplementation")
+  @DisplayName("Should start the stream session again when closing its playback session failed")
+  void shouldStartTheStreamSessionAgainWhenClosingItsPlaybackSessionFailed(
+      Implementation implementation, Cause cause) {
+    var service = holdingTheEndedSession(implementation);
+    var failure = new IllegalStateException("The playback session failed to close");
+
+    assertThatThrownBy(() ->
+            cause.end(
+                service,
+                ended.getSessionId(),
+                _ -> {
+                  throw failure;
+                }))
+        .isSameAs(failure);
+
+    assertThat(service.startAgain(startedAgain)).isTrue();
+  }
+
+  private StreamingService holdingTheEndedSession(Implementation implementation) {
+    registry.save(ended);
+    return implementation.on.apply(registry, mutexes);
+  }
+
+  private static boolean answerOf(BoundedTask<Boolean> request) {
+    try {
+      return request.await(BOUND);
+    } catch (Exception failure) {
+      throw new AssertionError("The request did not answer", failure);
+    }
+  }
+
+  private static void awaitWithinBound(CountDownLatch latch) {
+    try {
+      assertThat(latch.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError("Interrupted at the race point", interrupted);
+    }
+  }
+
+  static Stream<Arguments> causesInEachImplementation() {
+    return Stream.of(Implementation.values())
+        .flatMap(implementation ->
+            Stream.of(Cause.values()).map(cause -> Arguments.of(implementation, cause)));
+  }
+
+  @RequiredArgsConstructor
+  enum Implementation {
+    STREAMING_SERVICE(IdleSessionEndTest::streamingService),
+    FAKE(FakeStreamingService::new),
+    CREATING_FAKE(FakeCreatingStreamingService::new);
+
+    private final BiFunction<FakeRuntimeStreamSessionRegistry, MutexFactory<UUID>, StreamingService>
+        on;
+  }
+
+  @RequiredArgsConstructor
+  enum Cause {
+    RETENTION(StreamingService::endSessionIfLastAccessedBefore),
+    DISK_PRESSURE(StreamingService::evictSessionIfLastAccessedBefore);
+
+    private final ConditionalEnd conditionalEnd;
+
+    private void end(
+        StreamingService service,
+        UUID sessionId,
+        Consumer<StreamSession> closeOwningPlaybackSession) {
+      assertThat(conditionalEnd.end(service, sessionId, Instant.MAX, closeOwningPlaybackSession))
+          .isTrue();
+    }
+  }
+
+  private interface ConditionalEnd {
+    boolean end(
+        StreamingService service,
+        UUID sessionId,
+        Instant cutoff,
+        Consumer<StreamSession> closeOwningPlaybackSession);
+  }
+
+  private static StreamingService streamingService(
+      FakeRuntimeStreamSessionRegistry registry, MutexFactory<UUID> mutexes) {
+    var executor = new FakeTranscodeExecutor();
+    var segmentStore = new FakeSegmentStore();
+    var properties =
+        StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
+    var rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(executor)
+            .segmentStore(segmentStore)
+            .properties(properties)
+            .runtimeRegistry(registry)
+            .sessionMutex(mutexes)
+            .build();
+    return hlsStreamingServiceBuilder()
+        .transcodeExecutor(executor)
+        .segmentStore(segmentStore)
+        .properties(properties)
+        .runtimeRegistry(registry)
+        .producerLifecycle(rig.lifecycle())
+        .deliveryCoordinator(rig.coordinator())
+        .unservedSegments(rig.unservedSegments())
+        .build();
+  }
+}

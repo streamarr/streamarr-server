@@ -18,7 +18,11 @@ import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -89,6 +93,38 @@ class RemovedMediaFileSessionsTest {
   }
 
   @Test
+  @DisplayName("Should hide both removed files when the first stream cleanup is in progress")
+  void shouldHideBothRemovedFilesWhenTheFirstStreamCleanupIsInProgress() {
+    var streams = new FakeCreatingStreamingService();
+    var playback = playbackServiceBuilder(streams).build();
+    var removed = List.of(startPlaybackBuilder().build(), startPlaybackBuilder().build());
+    var kept = startPlaybackBuilder().build();
+    removed.forEach(playback::start);
+    playback.start(kept);
+    var listedDuringTheFirstCleanup = new ArrayList<UUID>();
+    var readableDuringTheFirstCleanup = new ArrayList<StartPlaybackSessionCommand>();
+    streams.beforeNextDestroy(() -> {
+      playback.activity().stream()
+          .map(PlaybackSessionActivity::mediaFileId)
+          .forEach(listedDuringTheFirstCleanup::add);
+      Stream.concat(removed.stream(), Stream.of(kept))
+          .filter(start -> isReadable(playback, start))
+          .forEach(readableDuringTheFirstCleanup::add);
+    });
+
+    removedMediaFileSessionsBuilder(streams)
+        .playbackSessionService(playback)
+        .build()
+        .end(Set.of(removed.getFirst().mediaFileId(), removed.getLast().mediaFileId()));
+
+    assertThat(listedDuringTheFirstCleanup).containsExactly(kept.mediaFileId());
+    assertThat(readableDuringTheFirstCleanup).containsExactly(kept);
+    assertThat(streams.getAllSessions())
+        .extracting(StreamSession::getMediaFileId)
+        .containsExactly(kept.mediaFileId());
+  }
+
+  @Test
   @DisplayName("Should read no media files when this server instance holds no sessions")
   void shouldReadNoMediaFilesWhenThisServerInstanceHoldsNoSessions() {
     var streams = new FakeStreamingService();
@@ -144,6 +180,13 @@ class RemovedMediaFileSessionsTest {
                 .count())
         .as("failed media file reads")
         .isZero();
+  }
+
+  private static boolean isReadable(
+      PlaybackSessionService playback, StartPlaybackSessionCommand start) {
+    return playback
+        .access(new PlaybackSessionRequest(start.playbackSessionId(), start.identity()))
+        .isPresent();
   }
 
   private MediaFile storedMediaFile() {

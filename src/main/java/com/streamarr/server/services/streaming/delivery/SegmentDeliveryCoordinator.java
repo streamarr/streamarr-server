@@ -72,13 +72,27 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   }
 
   private SegmentDelivery deliverUntilStored(SegmentRequest request, HeldRequest held) {
-    try (held) {
-      var pass = nextPass(request, held);
+    var pass = new Pass(request, Optional.empty());
+    try (var _ = endOf(request);
+        held) {
       while (pass.outcome().isEmpty()) {
         pass = nextPass(pass.request(), held);
       }
+    } catch (RuntimeException e) {
+      pass.outcome().ifPresent(SegmentDeliveryCoordinator::closeUndelivered);
+      throw e;
+    }
 
-      return pass.outcome().get();
+    return pass.outcome().orElseThrow();
+  }
+
+  private RequestEnd endOf(SegmentRequest request) {
+    return () -> producerLifecycle.segmentRequestEnded(request);
+  }
+
+  private static void closeUndelivered(SegmentDelivery outcome) {
+    if (outcome instanceof SegmentDelivery.Ready(var segment)) {
+      segment.close();
     }
   }
 
@@ -270,6 +284,12 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   // The outcome is empty while the request waits for its next wake.
   private record Pass(SegmentRequest request, Optional<SegmentDelivery> outcome) {}
 
+  private interface RequestEnd extends AutoCloseable {
+
+    @Override
+    void close();
+  }
+
   private interface HeldRequest extends AutoCloseable {
 
     HeldSegmentRequests.Wake nextWake();
@@ -304,7 +324,6 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     @Override
     public void complete(SegmentRequest delivered) {
-      producerLifecycle.segmentDelivered(delivered);
       producerLifecycle.completeVariantSwitch(delivered);
     }
 
@@ -348,7 +367,6 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     // No variant switch completes with a rendition's segment (ADR 0043).
     @Override
     public void complete(SegmentRequest delivered) {
-      producerLifecycle.segmentDelivered(delivered);
       if (SegmentNames.indexOf(delivered.segmentName()).isEmpty()) {
         // An initialization segment carries no audio, so it never changes the fetched track.
         return;

@@ -374,7 +374,7 @@ class StreamingResolverTest {
   void shouldReturnATypedClosedPayloadWhenPlaybackClosesDuringInitialCreation() {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
     STUB_SERVICE.duringNextCreate(
-        command -> playbackSessions.closeOwningStream(command.streamSessionId()));
+        command -> playbackSessions.closeOwningStream(buildSession(command.streamSessionId())));
 
     var result = startPlayback(VideoQuality.AUTO);
 
@@ -5972,7 +5972,14 @@ class StreamingResolverTest {
     }
 
     @Override
-    public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+    public boolean endSessionIfLastAccessedBefore(
+        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public boolean evictSessionIfLastAccessedBefore(
+        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
     }
 

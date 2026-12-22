@@ -6,7 +6,6 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -16,11 +15,13 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -45,15 +46,21 @@ class SeekPriorityTest {
 
   @Test
   @DisplayName(
-      "Should take another stream session's media segment request while a variant change waits to"
+      "Should take another stream session's media segment request when a variant change waits to"
           + " learn which worker runs a seek's job attempt")
-  void shouldTakeAnotherStreamSessionsRequestWhileAVariantChangeWaitsToLearnWhichWorkerRunsASeek() {
+  void shouldTakeAnotherStreamSessionsRequestWhenAVariantChangeWaitsToLearnWhichWorkerRunsASeek()
+      throws Exception {
     var seeking = defaultSessionBuilder().build();
     seeking.setHandle(mintHandle(1L, TranscodeStatus.ACTIVE));
     runtimeRegistry.save(seeking);
     var other = defaultSessionBuilder().build();
     runtimeRegistry.save(other);
-    seekPriority.seekStarted(seeking, StreamSession.defaultVariant(), 100);
+    seekPriority.seekStarted(
+        SegmentRequest.builder()
+            .sessionId(seeking.getSessionId())
+            .variantLabel(StreamSession.defaultVariant())
+            .segmentName("segment100.m4s")
+            .build());
     var lookupWaits = new CountDownLatch(1);
     var lookupMayAnswer = new CountDownLatch(1);
     transcodeExecutor.runBeforeNextRunningExecutionTargetRead(() -> {
@@ -68,11 +75,10 @@ class SeekPriorityTest {
     try (var change =
         BoundedTask.start(
             () -> seekPriority.variantChanged(seeking, StreamSession.defaultVariant()))) {
-      await().atMost(BOUND).until(() -> lookupWaits.getCount() == 0);
+      assertThat(lookupWaits.await(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
 
       try (var request =
-          BoundedTask.start(
-              () -> seekPriority.mediaSegmentRequested(other.getSessionId(), 3, 1L))) {
+          BoundedTask.start(() -> seekPriority.mediaSegmentRequested(other.getSessionId(), 3))) {
 
         assertThatCode(() -> request.await(BOUND)).doesNotThrowAnyException();
         lookupMayAnswer.countDown();
