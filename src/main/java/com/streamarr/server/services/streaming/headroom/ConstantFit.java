@@ -29,7 +29,7 @@ final class ConstantFit {
   // CPU seconds per megapixel. Measured constants range from about 0.002 to 0.1.
   private static final double ANCHOR_FLOOR = 0.01;
   // A constant this small adds under a thousandth of a CPU second per media second at 2160p60.
-  private static final double SMALLEST_CONSTANT = 1e-6;
+  static final double SMALLEST_CONSTANT = 1e-6;
   // A constant that a measurement names for the first time, with no starting or current value,
   // starts in the middle of the measured range on a log scale, with a pull so light that the
   // measurement's own cost, not this guess, gives it its value.

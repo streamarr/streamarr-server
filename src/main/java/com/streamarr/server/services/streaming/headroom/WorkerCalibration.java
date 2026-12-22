@@ -297,7 +297,7 @@ public final class WorkerCalibration {
 
   /**
    * A preset's constant that no measurement has priced keeps the benchmark's ratio to the constant
-   * of its encoder's Automatic preset.
+   * of its encoder's Automatic preset, but never falls below the smallest constant.
    */
   private Map<CostConstant, Double> withUnmeasuredPresetsFollowingAutomatic(
       Map<CostConstant, Double> solved) {
@@ -312,7 +312,8 @@ public final class WorkerCalibration {
       automaticPresetOf(encoderAndPreset)
           .filter(automatic -> starting.containsKey(automatic) && solved.containsKey(automatic))
           .ifPresent(automatic -> {
-            var followed = startingValue * solved.get(automatic) / starting.get(automatic);
+            var atBenchmarkRatio = startingValue * solved.get(automatic) / starting.get(automatic);
+            var followed = Math.max(atBenchmarkRatio, ConstantFit.SMALLEST_CONSTANT);
             adjusted.put(constant, followed);
             anchors.put(constant, followed);
           });

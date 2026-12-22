@@ -1325,6 +1325,26 @@ class WorkerCalibrationTest {
 
     @Test
     @DisplayName(
+        "Should keep another preset's constant at the positive floor when the Automatic preset that it follows reaches the floor")
+    void
+        shouldKeepAnotherPresetsConstantAtThePositiveFloorWhenTheAutomaticPresetThatItFollowsReachesTheFloor() {
+      var calibration = fasterAndVeryfastCalibration().build();
+      var small = libx264FasterLoad().build();
+      var large = libx264FasterLoad().outputPixelRate(LARGE_OUTPUT).build();
+
+      // Twice the output costs less, so faster's own constant falls to the floor.
+      for (var i = 0; i < 30; i++) {
+        calibration.fit(measuredAtCost(small, 1.5, 2));
+        calibration.fit(measuredAtCost(large, 1.4, 2));
+      }
+
+      assertThat(calibration.constants().cpuSecondsPerMegapixel())
+          .containsEntry(LIBX264_FASTER, 1e-6)
+          .containsEntry(LIBX264_VERYFAST, 1e-6);
+    }
+
+    @Test
+    @DisplayName(
         "Should keep the Automatic preset's validation for another preset when that preset's own accurate predictions cover one ratio")
     void
         shouldKeepTheAutomaticPresetsValidationForAnotherPresetWhenThatPresetsOwnAccuratePredictionsCoverOneRatio() {
