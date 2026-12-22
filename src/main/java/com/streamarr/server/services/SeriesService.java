@@ -289,14 +289,19 @@ public class SeriesService {
     for (var file : files) {
       var episode = episodes.get(file.getMediaId());
       var title =
-          episode.getListing() == EpisodeListing.NOT_LISTED
-              ? episodeParser
-                  .parse(FilepathCodec.pathOf(file.getFilepathUri()))
-                  .map(EpisodePathResult::getEpisodeTitle)
-                  .orElse(null)
-              : null;
+          episode.getListing() == EpisodeListing.NOT_LISTED ? filenameTitle(file, episode) : null;
       episode.attachFile(file, title);
     }
+  }
+
+  // Discovery adds the season only for a file in a season folder, so try the filename alone first.
+  private String filenameTitle(MediaFile file, Episode episode) {
+    var filename = FilepathCodec.filenameOf(file.getFilepathUri());
+    return episodeParser
+        .parse("/" + filename)
+        .or(() -> episodeParser.parseInSeason(filename, episode.getSeason().getSeasonNumber()))
+        .map(EpisodePathResult::getEpisodeTitle)
+        .orElse(null);
   }
 
   private void requestEpisodeArtwork(

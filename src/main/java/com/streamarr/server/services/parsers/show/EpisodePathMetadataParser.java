@@ -72,6 +72,11 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
 
   private final EpisodeRegexFixtures episodeRegexFixtures;
 
+  // "05 Episode Title" needs a season prefix. Keep unrelated folder text out of episode patterns.
+  public Optional<EpisodePathResult> parseInSeason(String filename, int seasonNumber) {
+    return parse("Season " + seasonNumber + "/" + filename);
+  }
+
   public Optional<EpisodePathResult> parse(String filename) {
     var optionalResult =
         episodeRegexFixtures.getStandardRegexContainerList().stream()

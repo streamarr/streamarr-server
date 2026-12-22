@@ -800,6 +800,27 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     assertThat(fileOf(named).getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "Season 1 - The Beginning, 10 The Crossing.mkv, The Crossing",
+    "'', 1001.mkv, Episode 1001"
+  })
+  @DisplayName("Should keep the discovered title when a refresh reads the filename again")
+  void shouldKeepTheDiscoveredTitleWhenARefreshReadsTheFilenameAgain(
+      String seasonFolder, String filename, String title) throws IOException {
+    var library = createSeriesLibrary();
+    var file = createSeriesFile("Breaking Bad", seasonFolder, filename);
+    stubFirstSeasonSummary(1);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    libraryManagementService.processDiscoveredFile(library.getId(), file);
+    var episodeId = fileOf(file).getMediaId();
+    assertThat(episodeRepository.findById(episodeId).orElseThrow().getTitle()).isEqualTo(title);
+
+    libraryOperationDriver.refreshToEnd(library.getId());
+
+    assertThat(episodeRepository.findById(episodeId).orElseThrow().getTitle()).isEqualTo(title);
+  }
+
   @Test
   @DisplayName("Should keep the alphabetically first title when unlisted versions disagree")
   void shouldKeepTheAlphabeticallyFirstTitleWhenUnlistedVersionsDisagree() throws IOException {

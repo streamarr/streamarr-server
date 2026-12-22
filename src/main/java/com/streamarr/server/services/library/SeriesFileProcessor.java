@@ -302,10 +302,10 @@ public class SeriesFileProcessor {
         .filter(SeasonPathMetadataParser.Result::isSeasonFolder);
   }
 
-  // "05 Episode Title" needs a season prefix. Keep unrelated folder text out of episode patterns.
   private Optional<EpisodePathResult> parseEpisode(String filename, Optional<SeasonFolder> season) {
-    var prefix = season.map(folder -> "Season " + folder.number()).orElse("");
-    return episodePathMetadataParser.parse(prefix + "/" + filename);
+    return season
+        .map(folder -> episodePathMetadataParser.parseInSeason(filename, folder.number()))
+        .orElseGet(() -> episodePathMetadataParser.parse("/" + filename));
   }
 
   private Optional<VideoFileParserResult> seriesAtLibraryRoot(
