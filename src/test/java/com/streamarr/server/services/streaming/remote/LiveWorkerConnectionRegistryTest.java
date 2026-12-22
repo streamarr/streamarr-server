@@ -524,6 +524,50 @@ class LiveWorkerConnectionRegistryTest {
   }
 
   @Test
+  @DisplayName(
+      "Should refuse a repeated dispatch without waiting for another worker when its job attempt"
+          + " already runs")
+  void shouldRefuseARepeatedDispatchWithoutWaitingForAnotherWorkerWhenItsJobAttemptAlreadyRuns()
+      throws Exception {
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    // Dispatch tries this hardware encoder's worker first.
+    var preferred =
+        ReportingWorker.connect(
+            listener,
+            registration(
+                    WORKER_ID,
+                    keyframeVerifiedHardwareEncoder(
+                        VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "h264_nvenc"))
+                .toBuilder()
+                .setAvailableSlots(2)
+                .build());
+    var gate = new GatedDispatchObserver();
+    var other =
+        ReportingWorker.connect(listener, registration(UUID.randomUUID(), libx264Encoder()), gate);
+    var job = encodeJob("h264");
+    assertThat(sessions.dispatchTo(preferred.executionTarget(), job, Optional.empty()))
+        .isInstanceOf(JobDispatch.Dispatched.class);
+
+    try (var sending =
+        BoundedTask.start(() ->
+            sessions.dispatchTo(other.executionTarget(), encodeJob("h264"), Optional.empty()))) {
+      try {
+        assertThat(gate.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+        try (var repeated = BoundedTask.start(() -> sessions.dispatch(job, Optional.empty()))) {
+          assertThat(repeated.await(Duration.ofSeconds(2))).isEmpty();
+        }
+
+        assertThat(sending.isDone()).as("the other worker is still busy with a start").isFalse();
+      } finally {
+        gate.dispatchRelease.countDown();
+      }
+
+      assertThat(sending.await(Duration.ofSeconds(5))).isInstanceOf(JobDispatch.Dispatched.class);
+    }
+  }
+
+  @Test
   @DisplayName("Should ignore the first worker's reports when dispatch continued on another worker")
   void shouldIgnoreTheFirstWorkersReportsWhenDispatchContinuedOnAnotherWorker() {
     var events = new CapturingEventPublisher();
