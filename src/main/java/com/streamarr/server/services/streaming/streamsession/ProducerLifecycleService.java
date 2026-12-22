@@ -249,8 +249,8 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * The longest a held segment request waits before it counts as access again: half the session
-   * timeout, which leaves room for delays before the sweep finds the stream session idle.
+   * The longest timed wait of a held segment request before it counts as access again: half the
+   * session timeout, which leaves room for delays before a sweep finds the stream session idle.
    */
   public Duration timeBetweenAccesses() {
     return timeBetweenAccesses;

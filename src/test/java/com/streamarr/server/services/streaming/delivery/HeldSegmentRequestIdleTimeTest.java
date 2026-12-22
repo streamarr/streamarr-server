@@ -2,8 +2,12 @@ package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
+import static com.streamarr.server.fixtures.ProbeFixture.keyframesAt;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
+import static com.streamarr.server.fixtures.StoredSegments.bytes;
+import static com.streamarr.server.fixtures.StreamSessionFixture.copySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,9 +31,9 @@ import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
+import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
@@ -43,123 +47,156 @@ import org.junit.jupiter.api.Test;
 class HeldSegmentRequestIdleTimeTest {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
-  private static final Duration SHORTEST_SESSION_TIMEOUT = Duration.ofSeconds(1);
+  private static final String ONLY_VARIANT = StreamSession.defaultVariant();
   private static final String FIRST_VARIANT = "480p";
   private static final String SWITCHED_VARIANT = "1080p";
   private static final int DEFAULT_TRACK = 1;
   private static final int OTHER_TRACK = 2;
+  private static final String FIRST_SEGMENT = videoName(ONLY_VARIANT, 0);
   private static final String MISSING_AUDIO =
       SegmentNames.storedAudioRenditionSegmentName(OTHER_TRACK, SegmentNames.mediaSegmentName(0));
 
-  private final MutableClock frozenClock = new MutableClock();
+  // A wait ends in real time, but only a test moves this clock, so no sweep races a late thread.
+  private final MutableClock clock = new MutableClock();
   private final FakeTranscodeExecutor worker = new FakeTranscodeExecutor();
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
-  private Clock clock = frozenClock;
+  private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private StreamSession session;
+  private ProducerLifecycleService lifecycle;
   private SegmentDeliveryCoordinator coordinator;
   private MediaSegmentPublicationListener publications;
   private SessionReaper reaper;
 
-  // The waits of a held request end in real time, so the sweeps here use the real clock too. The
-  // stall deadline is 2.2 s: the stall threshold and a startup allowance of one segment.
   @Test
   @DisplayName(
-      "Should give up on a held request after one replacement job attempt when the session timeout"
+      "Should give up on a held request after one replacement attempt when the session timeout"
           + " passes before a job attempt stalls")
-  void shouldGiveUpAfterOneReplacementWhenTheSessionTimeoutPassesBeforeAJobAttemptStalls()
+  void shouldGiveUpAfterOneReplacementAttemptWhenTheSessionTimeoutPassesBeforeAJobAttemptStalls()
       throws Exception {
-    clock = Clock.systemUTC();
-    startPlaying(
-        encodeSession(),
-        shortestSessionTimeout()
-            .targetSegmentDuration(Duration.ofSeconds(1))
-            .producerStallThreshold(Duration.ofMillis(1_200))
-            .build());
+    var stallDeadline = Duration.ofMillis(2_200);
+    startPlaying(encodeSession(), propertiesWith(Duration.ofSeconds(1), stallDeadline));
 
-    try (var request = requestVideo(StreamSession.defaultVariant(), 0)) {
-      sweepUntilAnswered(request);
+    try (var request = requestVideo(ONLY_VARIANT, 0)) {
+      sweepThenReachTheStallDeadline(request);
+      worker.awaitStartedTargetCount(1);
+      sweepThenReachTheStallDeadline(request);
 
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-      assertThat(worker.getStartedTargets()).as("replacement job attempts").hasSize(1);
+      assertThat(worker.getStartedTargets()).as("replacement attempts").hasSize(1);
       assertThat(worker.stopCount(sessionId())).as("sweeps that stopped a job attempt").isZero();
     }
   }
 
-  // Half of the 3 s session timeout is 1.5 s, so a wait of the whole timeout misses the bound.
+  // The job attempt stalls after 2.2 s. The sweep comes at 2 s, when the stream session is idle
+  // unless the request counted as access during its wait: the store holds the next look.
+  private void sweepThenReachTheStallDeadline(BoundedTask<SegmentDelivery> request) {
+    awaitHeld(request);
+    segmentStore.holdReads(Set.of(FIRST_SEGMENT));
+    awaitAccessAfter(Duration.ofSeconds(2));
+    reaper.reapSessions();
+    clock.advance(Duration.ofMillis(200));
+    segmentStore.awaitHeldReaders(1);
+    segmentStore.releaseReads(1);
+  }
+
+  // The stall deadline comes before the whole session timeout, and the store holds the next look,
+  // so only a wait that ends before the stall deadline can count as access.
   @Test
   @DisplayName(
       "Should count a held request as access again before the session timeout when nothing wakes it")
   void shouldCountAHeldRequestAsAccessBeforeTheSessionTimeoutWhenNothingWakesIt() {
-    startPlaying(
-        defaultSessionBuilder().build(),
-        StreamingProperties.builder().sessionTimeout(Duration.ofSeconds(3)).build());
+    startPlaying(encodeSession(), propertiesWith(Duration.ofSeconds(2), Duration.ofMillis(1_800)));
 
-    try (var request = requestVideo(StreamSession.defaultVariant(), 0)) {
+    try (var request = requestVideo(ONLY_VARIANT, 0)) {
       awaitHeld(request);
-      frozenClock.advance(Duration.ofMillis(1_500));
+      segmentStore.holdReads(Set.of(FIRST_SEGMENT));
 
-      await().atMost(Duration.ofMillis(2_500)).until(this::wasAccessedNow);
+      awaitAccessAfter(Duration.ofSeconds(1));
     }
   }
 
+  @Test
+  @DisplayName(
+      "Should count a held request as access every 30 s before a stall deadline of 100 s when the"
+          + " first segment lasts 90 s at the default settings")
+  void shouldCountAsAccessBeforeTheStallDeadlineWhenTheFirstSegmentLasts90SecondsByDefault() {
+    startPlaying(sessionWithAFirstSegmentOf90Seconds(), StreamingProperties.builder().build());
+
+    lifecycle.recoverResolved(
+        lifecycle.prepareRequestedVariant(sessionId(), ONLY_VARIANT, FIRST_SEGMENT));
+
+    assertThat(lifecycle.timeBetweenAccesses()).isEqualTo(Duration.ofSeconds(30));
+    // The 10 s stall threshold after the 90 s that the first segment may take.
+    assertThat(lifecycle.timeUntilStall(sessionId(), ONLY_VARIANT))
+        .isEqualTo(Duration.ofSeconds(100));
+  }
+
+  // One access comes at 1 s. A wait that goes past the stall deadline would count as access again
+  // at 1.8 s, before the next look.
   @Test
   @DisplayName(
       "Should replace a job attempt at its stall deadline when the held request counted as access"
           + " before")
   void shouldReplaceAJobAttemptAtItsStallDeadlineWhenTheHeldRequestCountedAsAccessBefore() {
-    startPlaying(
-        encodeSession(),
-        shortestSessionTimeout()
-            .targetSegmentDuration(Duration.ofSeconds(1))
-            .producerStallThreshold(Duration.ofMillis(200))
-            .build());
+    startPlaying(encodeSession(), propertiesWith(Duration.ofSeconds(2), Duration.ofMillis(1_800)));
     var stalled = activeJobAttemptId();
 
-    try (var request = requestVideo(StreamSession.defaultVariant(), 0)) {
+    try (var request = requestVideo(ONLY_VARIANT, 0)) {
       awaitHeld(request);
-      awaitTwoEarlyAccesses();
-      assertThat(activeJobAttemptId()).as("before the stall deadline").isEqualTo(stalled);
+      segmentStore.holdReads(Set.of(FIRST_SEGMENT));
+      awaitAccessAfter(Duration.ofSeconds(1));
+      var accessedAt = session.getLastAccessedAt();
+      clock.advance(Duration.ofMillis(800));
 
-      // The stall deadline is 1.2 s: the stall threshold and a startup allowance of one segment.
-      frozenClock.advance(Duration.ofMillis(200));
+      segmentStore.awaitHeldReaders(1);
+      assertThat(session.getLastAccessedAt()).as("last access").isEqualTo(accessedAt);
+      assertThat(activeJobAttemptId()).as("before recovery").isEqualTo(stalled);
+
+      segmentStore.releaseReads(1);
       worker.awaitStartedTargetCount(1);
       awaitHeld(request);
-      assertThat(activeJobAttemptId()).as("at the stall deadline").isNotEqualTo(stalled);
+      assertThat(activeJobAttemptId()).as("after recovery").isNotEqualTo(stalled);
       assertThat(request.isDone()).isFalse();
     }
   }
 
-  // The replacement job attempt starts at segment 0, where the audio is still missing, and has not
+  // The replacement attempt starts at segment 0, where the audio is still missing, and has not
   // stored segment 0 of the video, so recovery of the video request would move it to segment 4.
   @Test
   @DisplayName(
       "Should deliver an earlier audio segment when a later video request counts as access while"
-          + " both wait for the same replacement job attempt")
+          + " both wait for the same replacement attempt")
   void shouldDeliverAnEarlierAudioSegmentWhenALaterVideoRequestCountsAsAccessWhileBothWait()
       throws Exception {
-    startPlaying(ladderSessionWithTwoAudioRenditions(), shortestSessionTimeout().build());
+    startPlaying(ladderSessionWithTwoAudioRenditions(), shortSessionTimeout().build());
     uploadVideo(0, 3);
     storeDefaultAudioThrough(3);
 
-    try (var audio = requestOtherAudio(0);
-        var video = requestVideo(FIRST_VARIANT, 4)) {
+    try (var audio = requestOtherAudio(0)) {
       awaitHeld(audio);
-      awaitHeld(video);
-      segmentStore.holdReads(Set.of(MISSING_AUDIO));
-      worker.markDead(sessionId(), FIRST_VARIANT);
-      segmentStore.awaitHeldReaders(1);
-      worker.awaitStartedRequestCount(2);
-      awaitHeld(video);
-      segmentStore.releaseReads(1);
-      awaitHeld(audio);
+      try (var video = requestVideo(FIRST_VARIANT, 4)) {
+        awaitHeld(video);
+        endTheJobAttemptAndHoldTheAudioRequestsLook(video);
 
-      awaitTwoEarlyAccesses();
+        awaitTwoAccesses();
+        assertThat(startedSegments()).containsExactly(0, 0);
 
-      assertThat(startedSegments()).containsExactly(0, 0);
-      segmentStore.addSegment(sessionId(), MISSING_AUDIO, new byte[] {1});
-      worker.heldSegmentRequests().wakeAudioRendition(sessionId(), OTHER_TRACK);
-      assertThat(audio.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+        segmentStore.releaseReads(1);
+        awaitHeld(audio);
+        segmentStore.addSegment(sessionId(), MISSING_AUDIO, new byte[] {1});
+        worker.heldSegmentRequests().wakeAudioRendition(sessionId(), OTHER_TRACK);
+        assertThat(bytes(audio.await(BOUND))).containsExactly(1);
+      }
     }
+  }
+
+  // While the audio request cannot look, only the video request recovers and counts as access.
+  private void endTheJobAttemptAndHoldTheAudioRequestsLook(BoundedTask<SegmentDelivery> video) {
+    segmentStore.holdReads(Set.of(MISSING_AUDIO));
+    worker.markDead(sessionId(), FIRST_VARIANT);
+    segmentStore.awaitHeldReaders(1);
+    worker.awaitStartedRequestCount(2);
+    awaitHeld(video);
   }
 
   // Segments 4 to 6 of the left variant lead the viewer, at segment 3, by 18 s: 400 ms past the
@@ -171,13 +208,13 @@ class HeldSegmentRequestIdleTimeTest {
   void shouldSendTheWorkerNoCommandWhenAHeldRequestCountsAsAccessBeforeItsJobAttemptStalls() {
     startPlaying(
         defaultLadderSessionBuilder().build(),
-        shortestSessionTimeout()
+        shortSessionTimeout()
             .holdBackLowWater(Duration.ofMillis(17_600))
             .holdBackHighWater(Duration.ofMillis(17_800))
             .build());
     uploadVideo(0, 3);
-    assertThat(coordinator.deliver(sessionId(), FIRST_VARIANT, videoName(FIRST_VARIANT, 0)))
-        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(bytes(coordinator.deliver(sessionId(), FIRST_VARIANT, videoName(FIRST_VARIANT, 0))))
+        .containsExactly(1);
 
     try (var request = requestVideo(SWITCHED_VARIANT, 3)) {
       awaitHeld(request);
@@ -186,45 +223,41 @@ class HeldSegmentRequestIdleTimeTest {
       assertThat(sent.getLast().releaseAfterByJobAttempt().values())
           .containsExactly(Duration.ofMillis(400));
 
-      awaitTwoEarlyAccesses();
+      awaitTwoAccesses();
 
       assertThat(worker.holdBacks()).isEqualTo(sent);
       assertThat(worker.yields()).isEmpty();
     }
   }
 
-  private static StreamingProperties.StreamingPropertiesBuilder shortestSessionTimeout() {
-    return StreamingProperties.builder().sessionTimeout(SHORTEST_SESSION_TIMEOUT);
+  private static StreamingProperties.StreamingPropertiesBuilder shortSessionTimeout() {
+    return StreamingProperties.builder().sessionTimeout(Duration.ofSeconds(1));
   }
 
-  // Nothing wakes a request here, so each access comes from a wait that ended. The second access
-  // shows that all work after the first one is over.
-  private void awaitTwoEarlyAccesses() {
-    awaitEarlyAccess();
-    awaitEarlyAccess();
+  // The first segment of an encode adds its 1 s to the stall threshold.
+  private static StreamingProperties propertiesWith(
+      Duration sessionTimeout, Duration stallDeadline) {
+    var segmentDuration = Duration.ofSeconds(1);
+    return StreamingProperties.builder()
+        .sessionTimeout(sessionTimeout)
+        .targetSegmentDuration(segmentDuration)
+        .producerStallThreshold(stallDeadline.minus(segmentDuration))
+        .build();
   }
 
-  private void awaitEarlyAccess() {
-    frozenClock.advance(SHORTEST_SESSION_TIMEOUT.dividedBy(2));
-    await().pollInterval(Duration.ofMillis(1)).atMost(BOUND).until(this::wasAccessedNow);
+  // One request waits and nothing wakes it, so the second access shows that all work after the
+  // first one is over.
+  private void awaitTwoAccesses() {
+    awaitAccessAfter(Duration.ofMillis(500));
+    awaitAccessAfter(Duration.ofMillis(500));
   }
 
-  private boolean wasAccessedNow() {
-    return session.getLastAccessedAt().equals(frozenClock.instant());
-  }
-
-  private void sweepUntilAnswered(BoundedTask<SegmentDelivery> request) {
+  private void awaitAccessAfter(Duration duration) {
+    clock.advance(duration);
     await()
-        .pollInterval(Duration.ofMillis(50))
-        .atMost(Duration.ofSeconds(15))
-        .untilAsserted(() -> {
-          reaper.reapSessions();
-          assertThat(request.isDone())
-              .as(
-                  "answered, after %d started job attempts and %d sweeps that stopped one",
-                  worker.getStartedRequests().size(), worker.stopCount(sessionId()))
-              .isTrue();
-        });
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(BOUND)
+        .until(() -> session.getLastAccessedAt().equals(clock.instant()));
   }
 
   private BoundedTask<SegmentDelivery> requestVideo(String variantLabel, int segmentIndex) {
@@ -286,9 +319,22 @@ class HeldSegmentRequestIdleTimeTest {
     return session.getSessionId();
   }
 
-  // Each segment of an encode has the target duration.
   private static StreamSession encodeSession() {
-    return defaultSessionBuilder().transcodeDecision(fullTranscodeDecision("h264")).build();
+    return encodeSessionBuilder().build();
+  }
+
+  private static StreamSession.StreamSessionBuilder encodeSessionBuilder() {
+    return defaultSessionBuilder().transcodeDecision(fullTranscodeDecision("h264"));
+  }
+
+  private static StreamSession sessionWithAFirstSegmentOf90Seconds() {
+    return copySessionBuilder(
+            defaultProbeBuilder()
+                .duration(Duration.ofSeconds(102))
+                .keyframes(
+                    keyframesAt(Duration.ZERO, Duration.ofSeconds(90), Duration.ofSeconds(96)))
+                .build())
+        .build();
   }
 
   private static StreamSession ladderSessionWithTwoAudioRenditions() {
@@ -309,8 +355,6 @@ class HeldSegmentRequestIdleTimeTest {
   }
 
   private void startPlaying(StreamSession played, StreamingProperties properties) {
-    session = played;
-    var registry = new FakeRuntimeStreamSessionRegistry();
     var streamingService = new FakeCreatingStreamingService(registry);
     var meters = new SimpleMeterRegistry();
     var rig =
@@ -323,7 +367,7 @@ class HeldSegmentRequestIdleTimeTest {
             .seekPriorityClock(clock)
             .heldRequests(worker.heldSegmentRequests())
             .build();
-    var lifecycle = rig.lifecycle();
+    lifecycle = rig.lifecycle();
     coordinator = rig.coordinator();
     publications = rig.mediaSegmentPublications();
     reaper =
@@ -338,6 +382,12 @@ class HeldSegmentRequestIdleTimeTest {
             .containedFailures(new ContainedFailureMetrics(meters))
             .clock(clock)
             .build();
+    register(played);
+  }
+
+  private void register(StreamSession started) {
+    session = started;
+    session.setLastAccessedAt(clock.instant());
     registry.save(session);
     lifecycle.startFirstListedVariant(session);
   }
