@@ -852,6 +852,8 @@ class LibraryManagementServiceTest {
     "Show (2010)/Archer (2009)/Season 1/Archer.S01E01.mkv, Show, 2010",
     "Show/Season 1 (2019)/Season 1.S01E01.mkv, Show,",
     "Show/Season 1 (2019)/Season 01/S01E01.mkv, Show,",
+    "Show/Season 1 - The Start [tmdb-12345]/Season 01/Show.S01E01.mkv, Show,",
+    "Show/Season 1 [tmdb-12345]/Season 01/Show.S01E01.mkv, Show,",
     "Show/Bluey (2018).S01E01.1080p/Bluey.S01E01.mkv, Show,",
     "Show/Season 1/Show.S01E01.1080p/Other.S01E01.mkv, Show,",
     "Season 1/Show (2010) - S01E01 - Pilot.mkv, Show, 2010",
@@ -880,7 +882,11 @@ class LibraryManagementServiceTest {
         "Series 7 (2001)/Series 7 (2002) - S01E01.mkv",
         "Harbor (2018)/Season 1/Harbor 2018 (2019) - S01E01.mkv",
         "Harbor (2018) [tvdb-123]/Season 1/Harbor.2018.[tvdb-456].S01E01.mkv",
-        "Kids/Bluey (2018) [tvdb-123]/Season 1/Bluey.2018.[tvdb-456].S01E01.mkv"
+        "Kids/Bluey (2018) [tvdb-123]/Season 1/Bluey.2018.[tvdb-456].S01E01.mkv",
+        "Shelf/Night Harbor (2018) [tmdb-12345]/Season 1/Night-Harbor (2019) - S01E01.mkv",
+        "Shelf/Night Harbor (2018) [tmdb-12345]/Season 1/Night-Harbor [tmdb-67890] - S01E01.mkv",
+        "Shelf/Night Harbor (2018) [tmdb-12345]/Season 1/Night-Harbor [tvdb-12345] - S01E01.mkv",
+        "Shelf/Night Harbor (2018) [tmdb-12345]/Season 1/[tmdb-67890] - S01E01.mkv"
       })
   @DisplayName("Should leave an episode unmatched when its folder and filename identify two series")
   void shouldLeaveEpisodeUnmatchedWhenFolderAndFilenameIdentifyTwoSeries(String path)
@@ -967,7 +973,8 @@ class LibraryManagementServiceTest {
       strings = {
         "Harbor Relay [tvdb-1234]/Relay (2010)/Season 1/Relay.S01E01.mkv",
         "TV/Harbor Relay [tvdb-1234]/Season 1/Harbor.Relay [tvdb-1234] - S01E01.mkv",
-        "TV/Harbor Relay [tvdb-1234]/Season 1/Harbor.Relay.S01E01.mkv"
+        "TV/Harbor Relay [tvdb-1234]/Season 1/Harbor.Relay.S01E01.mkv",
+        "TV/Harbor Relay [tvdb-1234]/Season 1/Harbor-Relay (2018) - S01E01.mkv"
       })
   @DisplayName("Should keep the series provider id when resolving a grouped title")
   void shouldKeepSeriesProviderIdWhenResolvingGroupedTitle(String path) throws IOException {
@@ -984,6 +991,30 @@ class LibraryManagementServiceTest {
   }
 
   @ParameterizedTest
+  @CsvSource({
+    "Night Harbor, Night-Harbor (2018) - S01E01.mkv",
+    "Night Harbor, Harbor.After.Dark.S01E01.mkv",
+    "1883, The.Long.Crossing.S01E01.mkv"
+  })
+  @DisplayName("Should search with a grouped folder's provider id when the filename title differs")
+  void shouldSearchWithGroupedFolderProviderIdWhenFilenameTitleDiffers(
+      String title, String filename) throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var season =
+        FilepathCodec.decode(fileSystem, library.getFilepathUri())
+            .resolve("Shelf/" + title + " (2018) [tmdb-12345]/Season 1");
+    var search =
+        VideoFileParserResult.builder()
+            .title(title)
+            .year("2018")
+            .externalSource(ExternalSourceType.TMDB)
+            .externalId("12345")
+            .build();
+
+    assertDiscoveredEpisode(library, season.resolve(filename), new ExpectedEpisode(search, 1, 1));
+  }
+
+  @ParameterizedTest
   @ValueSource(
       strings = {
         "Group/Harbor/Season 1/Harbor (2018) [tmdb-12345] - S01E01.mkv",
@@ -991,6 +1022,7 @@ class LibraryManagementServiceTest {
         "Harbor/Harbor.(2018).[tmdb-12345].S01E01.mkv",
         "Harbor (2018)/Season 1/Harbor [tmdb-12345] - S01E01.mkv",
         "Harbor [tmdb-12345]/Season 1/Harbor (2018) - S01E01.mkv",
+        "Group/Harbor [tmdb-12345]/Season 1/Harbor (2018) - S01E01.mkv",
         "Harbor (2018)/Season 1/Harbor.2018.[tmdb-12345].S01E01.mkv",
         "Group/Harbor (2018)/Season 1/Harbor.2018.[tmdb-12345].S01E01.mkv"
       })

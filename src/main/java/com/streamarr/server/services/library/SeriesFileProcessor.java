@@ -282,6 +282,11 @@ public class SeriesFileProcessor {
     }
 
     var series = groupedSeries(location, fileSeries, evidence).orElse(first);
+    // Only the second folder can have a provider id here, and no filename may contradict it.
+    if (series.externalId() != null && !compatibleIdentifiers(series, fileSeries)) {
+      return Optional.empty();
+    }
+
     return completeFromFilename(series, fileSeries);
   }
 
@@ -300,6 +305,11 @@ public class SeriesFileProcessor {
       return Optional.empty();
     }
 
+    // A provider id identifies the series even when the filename has a different title.
+    if (nested.externalId() != null && !looksLikeSeason && !hasSeasonLabel(nested)) {
+      return Optional.of(nested);
+    }
+
     if (StringUtils.isNotBlank(fileSeries.title())) {
       return Optional.of(nested).filter(folder -> namesSameSeries(folder, fileSeries));
     }
@@ -312,6 +322,11 @@ public class SeriesFileProcessor {
         .filter(folder ->
             evidence.hasNamedEpisode(
                 location.filepathUri(), filename -> namesSeries(filename, season, folder)));
+  }
+
+  // The season parser misses "Season 1" when a tag follows it. A bare number is a series title.
+  private boolean hasSeasonLabel(VideoFileParserResult folder) {
+    return !StringUtils.isNumeric(folder.title()) && seasonFolder(folder.title()).isPresent();
   }
 
   private boolean namesSeries(
