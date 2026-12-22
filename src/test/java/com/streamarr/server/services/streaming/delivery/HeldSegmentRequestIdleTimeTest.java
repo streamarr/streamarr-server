@@ -25,6 +25,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fakes.MutableNanoClock;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
@@ -37,9 +38,12 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -60,16 +64,21 @@ class HeldSegmentRequestIdleTimeTest {
 
   // A wait ends in real time, but only a test moves this clock, so no sweep races a late thread.
   private final MutableClock clock = new MutableClock();
+  // Only a request's own thread moves this one, while it records an access. A late test thread
+  // therefore never changes how long the request still waits.
+  private final MutableNanoClock waited = new MutableNanoClock();
   private final FakeTranscodeExecutor worker = new FakeTranscodeExecutor();
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
-  // Runs once after a caller read the time of its access and before the registry records it.
-  private final AtomicReference<Runnable> beforeNextTouch = new AtomicReference<>(() -> {});
+  // Each runs once around the next access of its time, on the thread that records the access.
+  private final Map<Instant, Runnable> beforeAccessAt = new ConcurrentHashMap<>();
+  private final Map<Instant, Runnable> afterAccessAt = new ConcurrentHashMap<>();
   private final FakeRuntimeStreamSessionRegistry registry =
       new FakeRuntimeStreamSessionRegistry() {
         @Override
         public void touch(UUID sessionId, Instant accessedAt) {
-          beforeNextTouch.getAndSet(() -> {}).run();
+          Optional.ofNullable(beforeAccessAt.remove(accessedAt)).ifPresent(Runnable::run);
           super.touch(sessionId, accessedAt);
+          Optional.ofNullable(afterAccessAt.remove(accessedAt)).ifPresent(Runnable::run);
         }
       };
   private StreamSession session;
@@ -171,8 +180,8 @@ class HeldSegmentRequestIdleTimeTest {
     }
   }
 
-  // The access at 1 s takes until the stall deadline has passed in real time. A request that waits
-  // again would count as access once more before its next look.
+  // Recording the access uses up the time until the stall deadline. The next park of the request
+  // tells the held look, which has no deadline, from another wait, which has one.
   @Test
   @DisplayName(
       "Should look for the segment without another wait when recording an access lasts past the"
@@ -184,21 +193,22 @@ class HeldSegmentRequestIdleTimeTest {
 
     try (var request = requestVideo(ONLY_VARIANT, 0)) {
       awaitHeld(request);
-      var heldSince = System.nanoTime();
       segmentStore.holdReads(Set.of(FIRST_SEGMENT));
-      beforeNextTouch.set(() -> {
-        clock.advance(stallDeadline);
-        await().atMost(BOUND).until(() -> hasPassedSince(heldSince, stallDeadline));
-      });
+      var slowAccess = new CompletableFuture<Void>();
+      beforeAccessAt.put(
+          startedAt,
+          () -> {
+            clock.advance(stallDeadline);
+            waited.advance(stallDeadline);
+            slowAccess.complete(null);
+          });
+      assertThat(slowAccess).as("slow access").succeedsWithin(BOUND);
 
+      awaitParkedAtALatch(request);
+      assertThat(request.isAwaitingALatchWithDeadline()).as("waits again").isFalse();
       segmentStore.awaitHeldReaders(1);
-
       assertThat(session.getLastAccessedAt()).as("last access").isEqualTo(startedAt);
     }
-  }
-
-  private static boolean hasPassedSince(long nanoTime, Duration duration) {
-    return System.nanoTime() - nanoTime >= duration.toNanos();
   }
 
   // The earlier request reads the time at 1.990 s and writes it after the restart at 2.070 s. At
@@ -214,11 +224,13 @@ class HeldSegmentRequestIdleTimeTest {
 
     try (var request = requestVideo(ONLY_VARIANT, 0)) {
       awaitHeld(request);
-      beforeNextTouch.set(() -> {
-        clock.advance(Duration.ofMillis(80));
-        restartTheStreamSession();
-        segmentStore.addSegment(sessionId(), FIRST_SEGMENT, new byte[] {1});
-      });
+      beforeAccessAt.put(
+          clock.instant().plusSeconds(1),
+          () -> {
+            clock.advance(Duration.ofMillis(80));
+            restartTheStreamSession();
+            segmentStore.addSegment(sessionId(), FIRST_SEGMENT, new byte[] {1});
+          });
       clock.advance(Duration.ofSeconds(1));
       assertThat(bytes(request.await(BOUND))).containsExactly(1);
 
@@ -255,7 +267,7 @@ class HeldSegmentRequestIdleTimeTest {
         awaitHeld(video);
         endTheJobAttemptAndHoldTheAudioRequestsLook(video);
 
-        awaitTwoAccesses();
+        awaitAccessAndNextWait(video);
         assertThat(startedSegments()).containsExactly(0, 0);
 
         segmentStore.releaseReads(1);
@@ -300,7 +312,7 @@ class HeldSegmentRequestIdleTimeTest {
       assertThat(sent.getLast().releaseAfterByJobAttempt().values())
           .containsExactly(Duration.ofMillis(400));
 
-      awaitTwoAccesses();
+      awaitAccessAndNextWait(request);
 
       assertThat(worker.holdBacks()).isEqualTo(sent);
       assertThat(worker.yields()).isEmpty();
@@ -322,19 +334,22 @@ class HeldSegmentRequestIdleTimeTest {
         .build();
   }
 
-  // One request waits and nothing wakes it, so the second access shows that all work after the
-  // first one is over.
-  private void awaitTwoAccesses() {
+  // The request waits again only when all the work that follows its access is over.
+  private void awaitAccessAndNextWait(BoundedTask<SegmentDelivery> request) {
     awaitAccessAfter(Duration.ofMillis(500));
-    awaitAccessAfter(Duration.ofMillis(500));
+    awaitHeld(request);
   }
 
   private void awaitAccessAfter(Duration duration) {
+    var recorded = new CompletableFuture<Void>();
+    afterAccessAt.put(
+        clock.instant().plus(duration),
+        () -> {
+          waited.advance(duration);
+          recorded.complete(null);
+        });
     clock.advance(duration);
-    await()
-        .pollInterval(Duration.ofMillis(1))
-        .atMost(BOUND)
-        .until(() -> session.getLastAccessedAt().equals(clock.instant()));
+    assertThat(recorded).as("access after %s", duration).succeedsWithin(BOUND);
   }
 
   private BoundedTask<SegmentDelivery> requestVideo(String variantLabel, int segmentIndex) {
@@ -358,6 +373,14 @@ class HeldSegmentRequestIdleTimeTest {
         .pollInterval(Duration.ofMillis(1))
         .atMost(BOUND)
         .until(request::isAwaitingALatchWithDeadline);
+  }
+
+  private static void awaitParkedAtALatch(BoundedTask<SegmentDelivery> request) {
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(BOUND)
+        .until(() ->
+            request.isAwaitingALatchWithDeadline() || request.isAwaitingALatchWithoutDeadline());
   }
 
   private void uploadVideo(int firstSegmentIndex, int lastSegmentIndex) {
@@ -442,6 +465,7 @@ class HeldSegmentRequestIdleTimeTest {
             .runtimeRegistry(registry)
             .clock(clock)
             .seekPriorityClock(clock)
+            .nanoClock(waited)
             .heldRequests(worker.heldSegmentRequests())
             .build();
     lifecycle = rig.lifecycle();
