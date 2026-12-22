@@ -171,6 +171,36 @@ class HeldSegmentRequestIdleTimeTest {
     }
   }
 
+  // The access at 1 s takes until the stall deadline has passed in real time. A request that waits
+  // again would count as access once more before its next look.
+  @Test
+  @DisplayName(
+      "Should look for the segment without another wait when recording an access lasts past the"
+          + " stall deadline")
+  void shouldLookWithoutAnotherWaitWhenRecordingAnAccessLastsPastTheStallDeadline() {
+    var stallDeadline = Duration.ofMillis(2_200);
+    startPlaying(encodeSession(), propertiesWith(Duration.ofSeconds(2), stallDeadline));
+    var startedAt = clock.instant();
+
+    try (var request = requestVideo(ONLY_VARIANT, 0)) {
+      awaitHeld(request);
+      var heldSince = System.nanoTime();
+      segmentStore.holdReads(Set.of(FIRST_SEGMENT));
+      beforeNextTouch.set(() -> {
+        clock.advance(stallDeadline);
+        await().atMost(BOUND).until(() -> hasPassedSince(heldSince, stallDeadline));
+      });
+
+      segmentStore.awaitHeldReaders(1);
+
+      assertThat(session.getLastAccessedAt()).as("last access").isEqualTo(startedAt);
+    }
+  }
+
+  private static boolean hasPassedSince(long nanoTime, Duration duration) {
+    return System.nanoTime() - nanoTime >= duration.toNanos();
+  }
+
   // The earlier request reads the time at 1.990 s and writes it after the restart at 2.070 s. At
   // 4.001 s that is more than the session timeout ago, and the restart is not.
   @Test

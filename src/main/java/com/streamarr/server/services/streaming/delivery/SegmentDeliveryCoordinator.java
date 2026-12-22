@@ -281,23 +281,26 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     awaitWakeOrStall(wake, request);
   }
 
-  // Only a wake or a stall ends this wait, because the next pass runs recovery, which can move the
-  // job attempt that another request waits for. Until then the request only counts as access.
+  // Only a wake or the stall deadline ends this wait, because the next pass can run recovery, which
+  // can move the job attempt that another request waits for. The time until the stall is read only
+  // once: before recovery tracks a job attempt, every reading is the full time.
   private void awaitWakeOrStall(
       @NonNull HeldSegmentRequests.Wake wake, @NonNull SegmentRequest request)
       throws InterruptedException {
     var untilStall = producerLifecycle.timeUntilStall(request.sessionId(), request.variantLabel());
+    var waitStarted = System.nanoTime();
     var untilAccess = producerLifecycle.timeBetweenAccesses();
-    while (untilStall.compareTo(untilAccess) > 0) {
+    var remaining = untilStall;
+    while (remaining.compareTo(untilAccess) > 0) {
       if (wake.await(untilAccess)) {
         return;
       }
 
       producerLifecycle.countAsAccess(request.sessionId());
-      untilStall = untilStall.minus(untilAccess);
+      remaining = untilStall.minusNanos(System.nanoTime() - waitStarted);
     }
 
-    wake.await(untilStall);
+    wake.await(remaining);
   }
 
   // The outcome is empty while the request waits for its next wake.
