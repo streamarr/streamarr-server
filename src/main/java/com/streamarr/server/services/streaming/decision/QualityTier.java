@@ -82,7 +82,7 @@ enum QualityTier {
   boolean isReachedIn(MediaProbe source, ClientCapabilityDeclaration declaration) {
     var picture = source.displayedSize();
     if (picture.fitsWithinEitherOrientation(box)
-        && TranscodeDecisionService.isCopyAcceptedBeforeTheKeyframeCheck(source, declaration)) {
+        && StreamCopyRules.isAcceptedBeforeTheKeyframeCheck(source, declaration)) {
       return true;
     }
 

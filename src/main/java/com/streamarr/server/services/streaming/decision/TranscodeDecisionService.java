@@ -13,23 +13,16 @@ import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DefaultTrackRanking;
-import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncodedPictureSizes;
 import com.streamarr.server.domain.streaming.EncodedVariantRequest;
 import com.streamarr.server.domain.streaming.HlsAudioEncodes;
-import com.streamarr.server.domain.streaming.KeyframeKnowledge;
-import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaFileProbePropertyIssue;
 import com.streamarr.server.domain.streaming.MediaProbe;
-import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
-import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
-import com.streamarr.server.domain.streaming.StartTimeCorrections;
-import com.streamarr.server.domain.streaming.StreamCopySegments;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.SubtitleMode;
@@ -47,7 +40,6 @@ import com.streamarr.server.domain.streaming.VideoStreamCopy;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.segment.CountedAudioRendition;
-import com.streamarr.server.services.streaming.segment.KeyframeSegmentBoundaries;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.streamcopy.CopyMediaPlaylist;
 import com.streamarr.server.services.streaming.streamcopy.VideoCopyBandwidth;
@@ -79,28 +71,6 @@ public class TranscodeDecisionService {
           EncodeCodecProfile.AV1_MAIN,
           EncodeCodecProfile.HEVC_MAIN_10,
           EncodeCodecProfile.HEVC_MAIN);
-  private static final List<BitstreamRewrite> STRIP_HDR10_PLUS =
-      List.of(BitstreamRewrite.STRIP_HDR10_PLUS);
-  private static final List<BitstreamRewrite> NORMALIZE_DOLBY_VISION_RECORD =
-      List.of(BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD);
-  private static final List<BitstreamRewrite> STRIP_HDR10_PLUS_AND_NORMALIZE_DOLBY_VISION_RECORD =
-      List.of(BitstreamRewrite.STRIP_HDR10_PLUS, BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD);
-  private static final List<BitstreamRewrite> CONVERT_PROFILE_7_AND_NORMALIZE_DOLBY_VISION_RECORD =
-      List.of(
-          BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1,
-          BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD);
-  private static final List<BitstreamRewrite>
-      STRIP_HDR10_PLUS_CONVERT_PROFILE_7_AND_NORMALIZE_DOLBY_VISION_RECORD =
-          List.of(
-              BitstreamRewrite.STRIP_HDR10_PLUS,
-              BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1,
-              BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD);
-  private static final CopyPlan STRIPPING_DOLBY_VISION =
-      new CopyPlan(List.of(BitstreamRewrite.STRIP_DOLBY_VISION), Optional.empty());
-  private static final CopyPlan STRIPPING_DOLBY_VISION_AND_HDR10_PLUS =
-      new CopyPlan(
-          List.of(BitstreamRewrite.STRIP_DOLBY_VISION, BitstreamRewrite.STRIP_HDR10_PLUS),
-          Optional.empty());
   private static final String STREAM_COPY_REFUSALS_METRIC =
       "streamarr.streaming.stream_copy_refusals";
 
@@ -441,13 +411,7 @@ public class TranscodeDecisionService {
             .filter(_ -> !request.directPlayRefusals().isEmpty())
             .map(container -> declaration.directPlayRefusalsByEntry(stream.get(), container))
             .orElseGet(List::of);
-    var hls =
-        copyPlans(stream.get()).stream()
-            .filter(plan -> isPermittedBy(request.videoFormatConstraint(), plan))
-            .findFirst()
-            .map(plan -> stream.get().afterRewrites(plan.bitstreamRewrites()))
-            .map(declaration::hlsCopyRefusalsByEntry)
-            .orElseGet(List::of);
+    var hls = StreamCopyRules.refusalsByEntry(copyRequest(request));
     return Stream.concat(directPlay.stream(), hls.stream()).toList();
   }
 
@@ -520,11 +484,6 @@ public class TranscodeDecisionService {
     }
   }
 
-  // The bitstream rewrites of a copy, and its Dolby Vision when the playlist describes the copy as
-  // Dolby Vision.
-  private record CopyPlan(
-      List<BitstreamRewrite> bitstreamRewrites, Optional<DolbyVisionOutput> dolbyVisionOutput) {}
-
   // The session's audio, and why it is encoded when it is.
   private record SessionAudio(AudioDecision decision, Optional<DecisionReason> encodeReason) {}
 
@@ -572,21 +531,37 @@ public class TranscodeDecisionService {
 
     var stepped = stepTrack.under(stepWithinMaximum.orElse(stepTrack.steps().sessionAudio()));
     var countedRenditions = countedRenditions(request, stepped);
-    return switch (acceptedVideoCopyPlan(request)) {
-      case PlanChoice.Refused(var reasons, var counted) ->
+    return switch (StreamCopyRules.choose(copyRequest(request), properties)) {
+      case StreamCopyChoice.Refused(var reasons, var counted) ->
           new VideoCopyChoice.Refused(reasons, counted);
-      case PlanChoice.Accepted(var plan, _) when !hasWorkerThatDeliversTheCopy(request, plan) ->
+      case StreamCopyChoice.Accepted(var plan, _)
+          when !hasWorkerThatDeliversTheCopy(request, plan) ->
           VideoCopyChoice.Refused.because(DecisionReason.NO_WORKER_DELIVERS_COPY);
-      case PlanChoice.Accepted _
+      case StreamCopyChoice.Accepted _
           when VideoCopyBandwidth.exceedsSegmentCap(source, countedRenditions, playlist) ->
           VideoCopyChoice.Refused.counted(StreamCopyRefusal.EXCEEDS_SEGMENT_CAP);
-      case PlanChoice.Accepted _
+      case StreamCopyChoice.Accepted _
           when VideoCopyBandwidth.estimateExceedsSegmentCap(source, countedRenditions, playlist) ->
           VideoCopyChoice.Refused.counted(StreamCopyRefusal.ESTIMATE_EXCEEDS_SEGMENT_CAP);
-      case PlanChoice.Accepted(var plan, var reasons) ->
+      case StreamCopyChoice.Accepted(var plan, var leftOut) ->
           new VideoCopyChoice.Copied(
-              stepped, withAssumedMatrixWhenSupported(request, plan), reasons);
+              stepped, withAssumedMatrixWhenSupported(request, plan), leftOut);
     };
+  }
+
+  // An earlier default can have audio beyond the last picture. The confirmed rendition keeps
+  // that playlist end, so the new video must hold its last frame through the remaining silence.
+  private static StreamCopyRequest copyRequest(TranscodeDecisionRequest request) {
+    return StreamCopyRequest.builder()
+        .source(request.source())
+        .capabilityDeclaration(request.capabilityDeclaration())
+        .videoFormatConstraint(request.videoFormatConstraint())
+        .chosenRenditionEnd(
+            request
+                .chosenRendition()
+                .flatMap(_ -> request.fixedMediaEnd())
+                .map(request::noLaterThanTheFoundEnd))
+        .build();
   }
 
   // Naming an assumed matrix is optional; every other rewrite remains required by the copy.
@@ -599,7 +574,7 @@ public class TranscodeDecisionService {
 
     var rewrites = new ArrayList<>(plan.bitstreamRewrites());
     rewrites.add(BitstreamRewrite.NAME_ASSUMED_SOURCE_MATRIX);
-    var named = new CopyPlan(List.copyOf(rewrites), plan.dolbyVisionOutput());
+    var named = new CopyPlan(rewrites, plan.dolbyVisionOutput());
     return hasWorkerThatDeliversTheCopy(request, named) ? named : plan;
   }
 
@@ -609,7 +584,8 @@ public class TranscodeDecisionService {
   private List<DecisionReason> beforeViewerLimits(
       TranscodeDecisionRequest request, List<DecisionReason> limitRefusals) {
     var reasons = new ArrayList<DecisionReason>();
-    if (acceptedVideoCopyPlan(request) instanceof PlanChoice.Refused(var refused, _)) {
+    if (StreamCopyRules.choose(copyRequest(request), properties)
+        instanceof StreamCopyChoice.Refused(var refused, _)) {
       reasons.addAll(refused);
     }
 
@@ -660,199 +636,6 @@ public class TranscodeDecisionService {
                     encodeFormats(request, profile, request.verifiedVideoEncoders()).stream()
                         .map(format -> variantRequest.toBuilder().format(format).build()))
                 .anyMatch(variantRequest -> declaration.fitHlsEncode(variantRequest).isPresent()));
-  }
-
-  private PlanChoice acceptedVideoCopyPlan(TranscodeDecisionRequest request) {
-    var source = request.source();
-    var choice =
-        copyPlanBeforeTheKeyframeCheck(
-            source, request.capabilityDeclaration(), request.videoFormatConstraint());
-    if (choice instanceof PlanChoice.Refused) {
-      return choice;
-    }
-
-    // A copy ends with the video, while its media playlist runs to the session's media end; an
-    // encode holds the last frame up to that end (ADR 0037, early ends).
-    if (source.videoEndsEarly(properties.targetSegmentDuration())
-        || holdsPictureForRendition(request)) {
-      return PlanChoice.Refused.because(DecisionReason.VIDEO_ENDS_EARLY);
-    }
-
-    return streamCopyRefusal(source).<PlanChoice>map(PlanChoice.Refused::counted).orElse(choice);
-  }
-
-  // An earlier default can have audio beyond the last picture. The confirmed rendition keeps
-  // that playlist end, so the new video must hold its last frame through the remaining silence.
-  private static boolean holdsPictureForRendition(TranscodeDecisionRequest request) {
-    return request.chosenRendition().isPresent()
-        && request
-            .fixedMediaEnd()
-            .map(request::noLaterThanTheFoundEnd)
-            .filter(end -> end.compareTo(request.source().mediaEnd()) > 0)
-            .isPresent();
-  }
-
-  // The copy plan that a video capability entry accepts with why it leaves part of the source out,
-  // or why the copy rules or every entry refuse each plan.
-  private sealed interface PlanChoice {
-    record Accepted(CopyPlan plan, List<DecisionReason> reasons) implements PlanChoice {}
-
-    record Refused(List<DecisionReason> reasons, Optional<StreamCopyRefusal> counted)
-        implements PlanChoice {
-
-      static Refused because(DecisionReason reason) {
-        return uncounted(List.of(reason));
-      }
-
-      static Refused uncounted(List<DecisionReason> reasons) {
-        return new Refused(reasons, Optional.empty());
-      }
-
-      static Refused counted(StreamCopyRefusal refusal) {
-        return new Refused(List.of(refusal.reason()), Optional.of(refusal));
-      }
-    }
-  }
-
-  /**
-   * Whether a video capability entry for HLS accepts a copy of the source and the copy rules allow
-   * it, before the keyframe check that refuses a copy whose keyframes open no segment list.
-   */
-  static boolean isCopyAcceptedBeforeTheKeyframeCheck(
-      MediaProbe source, ClientCapabilityDeclaration declaration) {
-    return copyPlanBeforeTheKeyframeCheck(source, declaration, VideoFormatConstraint.COPY_OR_ENCODE)
-        instanceof PlanChoice.Accepted;
-  }
-
-  // The first copy plan an HLS entry accepts, or why the copy rules or every entry refuse each, a
-  // later plan leaving out what earlier ones were refused. Apple's HLS Authoring Specification 1.14
-  // requires deinterlaced video, so an interlaced source is deinterlaced in an encode (#653).
-  private static PlanChoice copyPlanBeforeTheKeyframeCheck(
-      MediaProbe source,
-      ClientCapabilityDeclaration declaration,
-      VideoFormatConstraint constraint) {
-    if (source.videoCodec() == null) {
-      return PlanChoice.Refused.because(DecisionReason.VIDEO_CODEC_UNKNOWN);
-    }
-
-    var copy = VideoStreamCopy.of(source);
-    var facts = source.videoPlaybackFacts();
-    if (copy.isEmpty() || facts.isEmpty()) {
-      return PlanChoice.Refused.because(DecisionReason.VIDEO_SOURCE_NOT_COPYABLE);
-    }
-
-    if (source.isInterlaced()) {
-      return PlanChoice.Refused.because(DecisionReason.SOURCE_INTERLACED);
-    }
-
-    var ruleRefusal = InterimVideoCopyRule.copyRefusal(source.videoCodec(), facts.get());
-    if (ruleRefusal.isPresent()) {
-      return PlanChoice.Refused.because(ruleRefusal.get());
-    }
-
-    var plans =
-        copyPlans(copy.get()).stream().filter(plan -> isPermittedBy(constraint, plan)).toList();
-    for (var index = 0; index < plans.size(); index++) {
-      var plan = plans.get(index);
-      var entry = declaration.hlsCopyEntry(copy.get().afterRewrites(plan.bitstreamRewrites()));
-      if (entry.isPresent()) {
-        var refused = refusedBy(entry.get(), copy.get(), plans.subList(0, index));
-        var leftOut = Stream.concat(refused.stream(), strippedWhateverTheClientDeclares(plan));
-        return new PlanChoice.Accepted(plan, leftOut.toList());
-      }
-    }
-
-    return plans.stream()
-        .findFirst()
-        .map(best -> copy.get().afterRewrites(best.bitstreamRewrites()))
-        .map(declaration::hlsCopyRefusals)
-        .map(PlanChoice.Refused::uncounted)
-        .orElse(PlanChoice.Refused.uncounted(List.of()));
-  }
-
-  // A plan that keeps Dolby Vision strips HDR10+ whatever the client declares (ADR 0036). Every
-  // other plan strips HDR10+ only after an entry refused it in the plan before.
-  private static Stream<DecisionReason> strippedWhateverTheClientDeclares(CopyPlan plan) {
-    if (plan.dolbyVisionOutput().isEmpty()
-        || !plan.bitstreamRewrites().contains(BitstreamRewrite.STRIP_HDR10_PLUS)) {
-      return Stream.empty();
-    }
-
-    return Stream.of(DecisionReason.HDR10_PLUS_STRIPPED_BESIDE_DOLBY_VISION);
-  }
-
-  // What the entry that accepts a later plan refused in the plans before it: only the dynamic-range
-  // information that the later plan strips, because the plans differ in nothing else.
-  private static List<DecisionReason> refusedBy(
-      VideoCapabilityEntry entry, VideoStreamCopy copy, List<CopyPlan> earlierPlans) {
-    return earlierPlans.stream()
-        .flatMap(
-            plan -> entry.hlsCopyRefusals(copy.afterRewrites(plan.bitstreamRewrites())).stream())
-        .distinct()
-        .toList();
-  }
-
-  // The copies the server can plan, best picture first (ADR 0013), with ADR 0091's rewrites. A
-  // client declaring the base range but not the Dolby Vision or HDR10+ gets the copy with that
-  // stripped.
-  private static List<CopyPlan> copyPlans(VideoStreamCopy copy) {
-    var hasHdr10Plus = copy.dynamicRange().hdr10Plus() == Presence.PRESENT;
-    var plans = new ArrayList<>(keepingDolbyVisionPlans(copy, hasHdr10Plus));
-    if (!copy.hasDolbyVisionStrippableToAnHdrBase()) {
-      return plans;
-    }
-
-    plans.add(STRIPPING_DOLBY_VISION);
-    if (hasHdr10Plus) {
-      plans.add(STRIPPING_DOLBY_VISION_AND_HDR10_PLUS);
-    }
-
-    return plans;
-  }
-
-  // After a failed Dolby Vision copy, only the copy with Dolby Vision stripped may follow (ADR
-  // 0052).
-  private static boolean isPermittedBy(VideoFormatConstraint constraint, CopyPlan plan) {
-    return constraint != VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE
-        || plan.bitstreamRewrites().contains(BitstreamRewrite.STRIP_DOLBY_VISION);
-  }
-
-  // Dolby Vision that no capability entry can name stays in these plans, and every entry refuses
-  // them.
-  private static List<CopyPlan> keepingDolbyVisionPlans(
-      VideoStreamCopy copy, boolean hasHdr10Plus) {
-    var dolbyVisionOutput = copy.dolbyVisionOutput();
-    if (dolbyVisionOutput.isPresent()) {
-      return List.of(new CopyPlan(keepingDolbyVisionRewrites(hasHdr10Plus), dolbyVisionOutput));
-    }
-
-    var convertedOutput = copy.dolbyVisionOutputAfterConversionToProfile81();
-    if (convertedOutput.isPresent()) {
-      return List.of(new CopyPlan(convertingProfile7Rewrites(hasHdr10Plus), convertedOutput));
-    }
-
-    var passThrough = new CopyPlan(List.of(), Optional.empty());
-    if (!hasHdr10Plus) {
-      return List.of(passThrough);
-    }
-
-    return List.of(passThrough, new CopyPlan(STRIP_HDR10_PLUS, Optional.empty()));
-  }
-
-  private static List<BitstreamRewrite> keepingDolbyVisionRewrites(boolean hasHdr10Plus) {
-    if (hasHdr10Plus) {
-      return STRIP_HDR10_PLUS_AND_NORMALIZE_DOLBY_VISION_RECORD;
-    }
-
-    return NORMALIZE_DOLBY_VISION_RECORD;
-  }
-
-  private static List<BitstreamRewrite> convertingProfile7Rewrites(boolean hasHdr10Plus) {
-    if (hasHdr10Plus) {
-      return STRIP_HDR10_PLUS_CONVERT_PROFILE_7_AND_NORMALIZE_DOLBY_VISION_RECORD;
-    }
-
-    return CONVERT_PROFILE_7_AND_NORMALIZE_DOLBY_VISION_RECORD;
   }
 
   /**
@@ -981,42 +764,6 @@ public class TranscodeDecisionService {
     return declaration.video().stream().filter(VideoCapabilityEntry::hls);
   }
 
-  // A copy's segments start only at source keyframes (ADR 0093), so the video is copied only when
-  // known or earlier-scanned keyframes open its segment list. Starts keep stored ticks only while
-  // FFmpeg makes no start time correction, which no stored probe outcome carries yet.
-  private Optional<StreamCopyRefusal> streamCopyRefusal(MediaProbe source) {
-    return switch (source.keyframes()) {
-      case KeyframeKnowledge.Known _, KeyframeKnowledge.PacketScanRequiredWithKeptPositions _
-          when StartTimeCorrections.isCorrectedBy(source.containerFormat()) ->
-          Optional.of(StreamCopyRefusal.NO_START_TIME_CORRECTION);
-      case KeyframeKnowledge.Known(var positions) ->
-          streamCopyRefusal(positions, MediaSegmentTimelines.of(source, properties));
-      case KeyframeKnowledge.PacketScanRequiredWithKeptPositions(_, var keptPositions) ->
-          streamCopyRefusal(keptPositions, MediaSegmentTimelines.of(source, properties));
-      case KeyframeKnowledge.PacketScanRequired _ ->
-          Optional.of(StreamCopyRefusal.PACKET_SCAN_REQUIRED);
-      case KeyframeKnowledge.Unavailable _ -> Optional.of(StreamCopyRefusal.KEYFRAMES_UNAVAILABLE);
-      case KeyframeKnowledge.NotReported _ -> Optional.of(StreamCopyRefusal.KEYFRAMES_NOT_REPORTED);
-    };
-  }
-
-  private static Optional<StreamCopyRefusal> streamCopyRefusal(
-      KeyframePositions positions, MediaSegmentTimeline.PlainGrid grid) {
-    return switch (KeyframeSegmentBoundaries.forStreamCopy(
-        positions, grid.targetSegmentDurationSeconds())) {
-      case StreamCopySegments.Starts starts
-          when grid.openedAt(positions, starts).mediaSegmentCount() == 0 ->
-          Optional.of(StreamCopyRefusal.NO_OPENING_KEYFRAME);
-      case StreamCopySegments.Starts _ -> Optional.empty();
-      case StreamCopySegments.PresentationTimeRegressed _ ->
-          Optional.of(StreamCopyRefusal.PRESENTATION_TIME_REGRESSED);
-      case StreamCopySegments.PresentationTimeOutOfRange _ ->
-          Optional.of(StreamCopyRefusal.PRESENTATION_TIME_OUT_OF_RANGE);
-      case StreamCopySegments.DecodeTimeOutOfRange _ ->
-          Optional.of(StreamCopyRefusal.DECODE_TIME_OUT_OF_RANGE);
-    };
-  }
-
   private void countStreamCopyRefusal(StreamCopyRefusal refusal) {
     Counter.builder(STREAM_COPY_REFUSALS_METRIC)
         .description(
@@ -1027,34 +774,6 @@ public class TranscodeDecisionService {
         .tag("reason", refusal.name().toLowerCase(Locale.ROOT))
         .register(meterRegistry)
         .increment();
-  }
-
-  private enum StreamCopyRefusal {
-    KEYFRAMES_NOT_REPORTED(DecisionReason.KEYFRAMES_UNKNOWN),
-    PACKET_SCAN_REQUIRED(DecisionReason.KEYFRAMES_UNKNOWN),
-    KEYFRAMES_UNAVAILABLE(DecisionReason.KEYFRAMES_UNKNOWN),
-    // No keyframe presents from zero up to the media end, so no segment opens.
-    NO_OPENING_KEYFRAME(DecisionReason.KEYFRAMES_TOO_SPARSE),
-    PRESENTATION_TIME_REGRESSED(DecisionReason.KEYFRAME_TIMESTAMPS_INVALID),
-    PRESENTATION_TIME_OUT_OF_RANGE(DecisionReason.KEYFRAME_TIMESTAMPS_INVALID),
-    DECODE_TIME_OUT_OF_RANGE(DecisionReason.KEYFRAME_TIMESTAMPS_INVALID),
-    // FFmpeg corrects the source's start time, and the probe stored no correction to cancel it.
-    NO_START_TIME_CORRECTION(DecisionReason.START_TIME_CORRECTION_UNKNOWN),
-    // A measured segment of the copy, with its audio, would exceed the segment cap (ADR 0037).
-    EXCEEDS_SEGMENT_CAP(DecisionReason.SEGMENT_EXCEEDS_CAP),
-    // Without a measurement of the copied video, a segment's estimate would exceed the segment cap
-    // (ADR 0037).
-    ESTIMATE_EXCEEDS_SEGMENT_CAP(DecisionReason.SEGMENT_EXCEEDS_CAP);
-
-    private final DecisionReason reason;
-
-    StreamCopyRefusal(DecisionReason reason) {
-      this.reason = reason;
-    }
-
-    DecisionReason reason() {
-      return reason;
-    }
   }
 
   private static TranscodeMode resolveTranscodeMode(
