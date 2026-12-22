@@ -1,21 +1,15 @@
 package com.streamarr.server;
 
-import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
-import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
-import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.architecturefixture.DecisionFixture;
 import com.streamarr.server.services.streaming.events.StreamingEventFixture.RemoteDependency;
-import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.playlist.architecturefixture.PlaylistFixture;
 import com.streamarr.server.services.streaming.remote.architecturefixture.AllowedWorkerProtocolFixture;
-import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
-import com.streamarr.server.services.streaming.streamcopy.VideoCopyBandwidth;
-import com.tngtech.archunit.base.DescribedPredicate;
-import com.tngtech.archunit.core.domain.JavaClass;
+import com.streamarr.server.services.streaming.segment.architecturefixture.SegmentFixture;
+import com.streamarr.server.services.streaming.streamcopy.architecturefixture.StreamCopyFixture;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -39,55 +33,36 @@ class StreamingPlanningArchitectureTest {
   private static final String SEGMENT = "com.streamarr.server.services.streaming.segment..";
   private static final String STREAM_COPY = "com.streamarr.server.services.streaming.streamcopy..";
 
-  private static final DescribedPredicate<JavaClass> BELOW_DECISIONS =
-      resideInAnyPackage(PLAYLIST, SEGMENT, STREAM_COPY);
-  private static final DescribedPredicate<JavaClass> PLANNING_PACKAGES =
-      BELOW_DECISIONS.or(resideInAPackage(DECISION));
-
   @ArchTest
   static final ArchRule decisionsAndPlaylistsCannotReachRemoteWorkers =
       noClasses()
-          .that(PLANNING_PACKAGES)
+          .that()
+          .resideInAnyPackage(DECISION, PLAYLIST, SEGMENT, STREAM_COPY)
           .should()
           .transitivelyDependOnClassesThat()
           .resideInAPackage("com.streamarr.server.services.streaming.remote..");
 
   @ArchTest
   static final ArchRule playlistsCannotDependOnDecisions =
-      noClasses().that(BELOW_DECISIONS).should().dependOnClassesThat().resideInAPackage(DECISION);
+      noClasses()
+          .that()
+          .resideInAnyPackage(PLAYLIST, SEGMENT, STREAM_COPY)
+          .should()
+          .dependOnClassesThat()
+          .resideInAPackage(DECISION);
 
   @ParameterizedTest
   @ValueSource(
       classes = {
-        TranscodeDecisionService.class,
-        HlsPlaylistService.class,
-        MediaSegmentTimelines.class,
-        VideoCopyBandwidth.class
+        DecisionFixture.ThroughEvent.class,
+        PlaylistFixture.ThroughEvent.class,
+        SegmentFixture.ThroughEvent.class,
+        StreamCopyFixture.ThroughEvent.class
       })
-  @DisplayName("Should apply the remote worker rule to a class when it plans a stream session")
-  void shouldApplyTheRemoteWorkerRuleToAClassWhenItPlansAStreamSession(Class<?> type) {
-    assertThat(PLANNING_PACKAGES.test(new ClassFileImporter().importClass(type)))
-        .as("the rule applies to %s", type.getName())
-        .isTrue();
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      classes = {HlsPlaylistService.class, MediaSegmentTimelines.class, VideoCopyBandwidth.class})
-  @DisplayName("Should apply the decision rule to a class when it holds playlist calculations")
-  void shouldApplyTheDecisionRuleToAClassWhenItHoldsPlaylistCalculations(Class<?> type) {
-    assertThat(BELOW_DECISIONS.test(new ClassFileImporter().importClass(type)))
-        .as("the rule applies to %s", type.getName())
-        .isTrue();
-  }
-
-  @ParameterizedTest
-  @ValueSource(classes = {DecisionFixture.ThroughEvent.class, PlaylistFixture.ThroughEvent.class})
   @DisplayName(
-      "Should reject an indirect worker dependency when a decision or playlist reaches a remote adapter through an event")
-  void
-      shouldRejectAnIndirectWorkerDependencyWhenADecisionOrPlaylistReachesARemoteAdapterThroughAnEvent(
-          Class<?> origin) {
+      "Should reject an indirect worker dependency when planning code reaches a remote adapter through an event")
+  void shouldRejectAnIndirectWorkerDependencyWhenPlanningCodeReachesARemoteAdapterThroughAnEvent(
+      Class<?> origin) {
     var classes =
         new ClassFileImporter()
             .importClasses(origin, RemoteDependency.class, AllowedWorkerProtocolFixture.class);
@@ -105,19 +80,22 @@ class StreamingPlanningArchitectureTest {
                     AllowedWorkerProtocolFixture.class.getName()));
   }
 
-  @Test
-  @DisplayName("Should reject a reverse dependency when a playlist uses a decision")
-  void shouldRejectAReverseDependencyWhenAPlaylistUsesADecision() {
-    var classes =
-        new ClassFileImporter()
-            .importClasses(PlaylistFixture.ReverseDependency.class, DecisionFixture.class);
+  @ParameterizedTest
+  @ValueSource(
+      classes = {
+        PlaylistFixture.ReverseDependency.class,
+        SegmentFixture.ReverseDependency.class,
+        StreamCopyFixture.ReverseDependency.class
+      })
+  @DisplayName(
+      "Should reject a reverse dependency when a playlist, segment or stream copy uses a decision")
+  void shouldRejectAReverseDependencyWhenAPlaylistSegmentOrStreamCopyUsesADecision(
+      Class<?> origin) {
+    var classes = new ClassFileImporter().importClasses(origin, DecisionFixture.class);
 
     assertThat(playlistsCannotDependOnDecisions.evaluate(classes).getFailureReport().getDetails())
         .anySatisfy(detail ->
-            assertThat(detail)
-                .contains(
-                    PlaylistFixture.ReverseDependency.class.getName(),
-                    DecisionFixture.class.getName()));
+            assertThat(detail).contains(origin.getName(), DecisionFixture.class.getName()));
   }
 
   @Test
