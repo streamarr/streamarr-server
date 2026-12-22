@@ -27,7 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** Requests can still arrive for a playback session while its close ends its stream sessions. */
 @Tag("UnitTest")
 @DisplayName("Playback Session Restart During Close Tests")
 class PlaybackSessionRestartDuringCloseTest {
