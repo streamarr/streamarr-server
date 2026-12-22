@@ -2,6 +2,7 @@ package com.streamarr.server.services.parsers.show;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Locale;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
@@ -11,6 +12,11 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Season Path Extraction Tests")
@@ -34,6 +40,59 @@ class SeasonPathMetadataParserTest {
 
     assertThat(result.seasonNumber()).isEmpty();
     assertThat(result.isSeasonFolder()).isFalse();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "Season 01 - The Beginning, 1",
+    "Season 1 - Title, 1",
+    "Season 2 (2019), 2",
+    "Season 7 (2016), 7",
+    "Staffel 7 (2016), 7",
+    "Stagione 7 (2016), 7"
+  })
+  @DisplayName("Should recognize the season when a title or year follows its number")
+  void shouldRecognizeSeasonWhenTitleOrYearFollowsItsNumber(String folder, int season) {
+    var result = seasonPathMetadataParser.parse(folder).orElseThrow();
+
+    assertThat(result.isSeasonFolder()).isTrue();
+    assertThat(result.seasonNumber()).hasValue(season);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Season 01E03",
+        "Season 01 Episode 03",
+        "Season 1 - ",
+        "Season 2 (extended)",
+        "Season 2 (2019) extras",
+        "Preseason 1 - Trailer",
+        "Show.Complete.S01-S03.1080p",
+        "S01.S02",
+        "Show.S01E02.1080p.WEB-DL-GRP",
+        "Signal.S01.E05.1080p",
+        "Signal S01 Episode 05"
+      })
+  @DisplayName("Should ignore episode releases and unrelated suffixes when identifying seasons")
+  void shouldIgnoreEpisodeReleasesAndUnrelatedSuffixesWhenIdentifyingSeasons(String folder) {
+    assertThat(seasonPathMetadataParser.parse(folder).orElseThrow().isSeasonFolder()).isFalse();
+  }
+
+  @Test
+  @ResourceLock(Resources.LOCALE)
+  @DisplayName("Should recognize a capitalized season folder when the default locale is Turkish")
+  void shouldRecognizeCapitalizedSeasonFolderWhenDefaultLocaleIsTurkish() {
+    var defaultLocale = Locale.getDefault();
+    Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+    try {
+      var result = seasonPathMetadataParser.parse("SAISON 2 (2019)").orElseThrow();
+
+      assertThat(result.isSeasonFolder()).isTrue();
+      assertThat(result.seasonNumber()).hasValue(2);
+    } finally {
+      Locale.setDefault(defaultLocale);
+    }
   }
 
   @Nested
@@ -68,19 +127,9 @@ class SeasonPathMetadataParserTest {
                   .isSeasonDirectory(true)
                   .build(),
               testCase()
-                  .folderName("Season 7 (2016)")
-                  .seasonNumber(7)
-                  .isSeasonDirectory(false)
-                  .build(),
-              testCase()
-                  .folderName("Staffel 7 (2016)")
-                  .seasonNumber(7)
-                  .isSeasonDirectory(false)
-                  .build(),
-              testCase()
-                  .folderName("Stagione 7 (2016)")
-                  .seasonNumber(7)
-                  .isSeasonDirectory(false)
+                  .folderName("Show.S02.S2.1080p")
+                  .seasonNumber(2)
+                  .isSeasonDirectory(true)
                   .build(),
               testCase().folderName("3.Staffel").seasonNumber(3).isSeasonDirectory(false).build(),
               testCase().folderName("extras").seasonNumber(0).isSeasonDirectory(true).build(),

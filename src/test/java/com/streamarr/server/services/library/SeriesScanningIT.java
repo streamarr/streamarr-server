@@ -171,6 +171,29 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     assertThat(fileOf(unmatchedFile).getLibraryId()).isEqualTo(innerLibrary.getId());
   }
 
+  @ParameterizedTest
+  @CsvSource({"B/Breaking Bad", "B/Breaking Bad (2008)"})
+  @DisplayName("Should keep a grouped series together when a scan and watcher find untitled files")
+  void shouldKeepGroupedSeriesTogetherWhenScanAndWatcherFindUntitledFiles(String show)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var numbered = createSeriesFile(show, "Season 01", "S01E02.mkv");
+    var named = createSeriesFile(show, "Season 01", "Breaking.Bad.S01E01.mkv");
+    stubTmdbSearch("Breaking Bad", "1396", "Breaking Bad");
+    stubTmdbSeriesMetadata("1396", "Breaking Bad");
+    stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
+    stubTmdbSearchEmpty("B");
+
+    scanEachToEnd(library);
+    var later = createSeriesFile(show, "Season 01", "S01E03.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), later);
+
+    var series = onlySeriesIn(library);
+    assertThat(fileOf(named).getMediaId()).isEqualTo(episodeIdOf(series, 1, 1));
+    assertThat(fileOf(numbered).getMediaId()).isEqualTo(episodeIdOf(series, 1, 2));
+    assertThat(fileOf(later).getMediaId()).isEqualTo(episodeIdOf(series, 1, 3));
+  }
+
   @Test
   @DisplayName("Should create series, season, and all episodes when processing new file")
   void shouldCreateSeriesSeasonAndAllEpisodesWhenProcessingNewFile() throws IOException {
@@ -319,6 +342,23 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
         .get()
         .extracting(MediaFile::getStatus)
         .isEqualTo(MediaFileStatus.METADATA_UNAVAILABLE);
+  }
+
+  @Test
+  @DisplayName("Should match the series when an episode is in a release folder under its season")
+  void shouldMatchTheSeriesWhenAnEpisodeIsInAReleaseFolderUnderItsSeason() throws IOException {
+    var library = createSeriesLibrary();
+    var release = "Breaking.Bad.S01E01.1080p.WEB-DL-GRP";
+    var file = createSeriesFile("Breaking Bad (2008)", "Season 01/" + release, release + ".mkv");
+    stubTmdbSearch("Breaking Bad", "1396", "Breaking Bad");
+    stubTmdbSeriesMetadata("1396", "Breaking Bad");
+    stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
+
+    libraryManagementService.processDiscoveredFile(library.getId(), file);
+
+    var episodeFile = fileOf(file);
+    assertThat(episodeFile.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+    assertThat(episodeFile.getMediaId()).isEqualTo(episodeIdOf(onlySeriesIn(library), 1, 1));
   }
 
   @Test

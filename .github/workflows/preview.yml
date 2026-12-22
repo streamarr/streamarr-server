@@ -15,7 +15,7 @@ jobs:
       && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     permissions:
       pull-requests: read
-    uses: streamarr/streamarr-workflows/.github/workflows/authorize-preview.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
+    uses: streamarr/streamarr-workflows/.github/workflows/authorize-preview.yml@f680a89af0248644a043afa8a421eebd9785fc04 # main
 
   build_preview:
     needs: authorize_preview
@@ -58,9 +58,10 @@ jobs:
             echo "::error::Pack did not verify the current Linux amd64 preview image"
             exit 1
           fi
-          format='{{.Os}}/{{.Architecture}}:{{index .Config.Labels "org.opencontainers.image.revision"}}'
+          # Compare the label as JSON because command substitution drops NULs and trailing newlines.
+          format='{{.Os}}/{{.Architecture}}:{{json (index .Config.Labels "org.opencontainers.image.revision")}}'
           metadata=$(docker image inspect --format "$format" "$BUILD_IMAGE")
-          if [[ "$metadata" != "linux/amd64:$PREVIEW_REVISION" ]]; then
+          if [[ "$metadata" != "linux/amd64:\"$PREVIEW_REVISION\"" ]]; then
             echo "::error::Unexpected preview image platform or revision"
             exit 1
           fi
@@ -79,7 +80,7 @@ jobs:
     needs: build_preview
     permissions:
       pull-requests: write
-    uses: streamarr/streamarr-workflows/.github/workflows/publish-preview.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
+    uses: streamarr/streamarr-workflows/.github/workflows/publish-preview.yml@f680a89af0248644a043afa8a421eebd9785fc04 # main
     secrets:
       dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
       dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}

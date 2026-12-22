@@ -45,7 +45,7 @@ public class MovieFileProcessor {
   }
 
   public MatchingOutcome process(FileDiscovery discovery, MediaFile mediaFile) {
-    var mediaInformationResult = parseMediaFileForMovieInfo(mediaFile);
+    var mediaInformationResult = parseMediaFileForMovieInfo(discovery, mediaFile);
 
     if (mediaInformationResult.isEmpty()) {
       var outcome =
@@ -106,36 +106,63 @@ public class MovieFileProcessor {
     };
   }
 
-  private Optional<VideoFileParserResult> parseMediaFileForMovieInfo(MediaFile mediaFile) {
+  private Optional<VideoFileParserResult> parseMediaFileForMovieInfo(
+      FileDiscovery discovery, MediaFile mediaFile) {
     var filename = FilepathCodec.filenameOf(mediaFile.getFilepathUri());
-    var result = defaultVideoFileMetadataParser.parse(filename);
+    var parsed = defaultVideoFileMetadataParser.parse(filename);
 
-    if (result.isEmpty() || StringUtils.isEmpty(result.get().title())) {
+    if (parsed.isEmpty() || StringUtils.isEmpty(parsed.get().title())) {
       return Optional.empty();
     }
 
-    var folderResult = parseFolderName(mediaFile).filter(fr -> fr.year() != null);
-    if (result.get().year() == null && folderResult.isPresent()) {
-      result = folderResult;
+    var result = parsed.get();
+    if (result.year() == null) {
+      result = parseFolderName(discovery, mediaFile, filename).orElse(result);
     }
 
     var externalIdResult = externalIdVideoFileMetadataParser.parse(filename);
     if (externalIdResult.isEmpty()) {
-      return result;
+      return Optional.of(result);
     }
 
     return Optional.of(
         VideoFileParserResult.builder()
-            .title(result.get().title())
-            .year(result.get().year())
+            .title(result.title())
+            .year(result.year())
             .externalId(externalIdResult.get().externalId())
             .externalSource(externalIdResult.get().externalSource())
             .build());
   }
 
-  private Optional<VideoFileParserResult> parseFolderName(MediaFile mediaFile) {
-    return FilepathCodec.parentNameOf(mediaFile.getFilepathUri())
-        .flatMap(defaultVideoFileMetadataParser::parse);
+  private Optional<VideoFileParserResult> parseFolderName(
+      FileDiscovery discovery, MediaFile mediaFile, String filename) {
+    var folders = discovery.foldersOf(mediaFile);
+    if (folders.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var parent = defaultVideoFileMetadataParser.parse(folders.getLast());
+    var datedParent = parent.filter(result -> result.year() != null);
+    if (datedParent.isPresent()
+        || folders.size() == 1
+        || discovery.hasSupplementalFolder(folders)) {
+      return datedParent;
+    }
+
+    var file = defaultVideoFileMetadataParser.parse(StringUtils.substringBeforeLast(filename, "."));
+    var confirmedParent = parent.filter(folder -> file.filter(folder::hasSameTitleAs).isPresent());
+    return defaultVideoFileMetadataParser
+        .parse(folders.getFirst())
+        .filter(result -> result.year() != null)
+        .filter(result ->
+            confirmedParent.stream()
+                .noneMatch(movie -> isGroupedBy(folders.getFirst(), result, movie)));
+  }
+
+  // "Festival 2020" groups Harbor, but "Harbor 2020" is the movie's own folder.
+  private boolean isGroupedBy(
+      String folder, VideoFileParserResult group, VideoFileParserResult movie) {
+    return folder.endsWith(" " + group.year()) && !group.hasSameTitleAs(movie);
   }
 
   private MatchingOutcome enrichMovieMetadata(
