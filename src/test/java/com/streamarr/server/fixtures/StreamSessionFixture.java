@@ -233,13 +233,17 @@ public final class StreamSessionFixture {
   }
 
   public static TranscodeDecision fullTranscodeDecision(String videoCodecFamily) {
+    return fullTranscodeDecisionBuilder(videoCodecFamily).build();
+  }
+
+  public static TranscodeDecision.TranscodeDecisionBuilder fullTranscodeDecisionBuilder(
+      String videoCodecFamily) {
     return TranscodeDecision.builder()
         .transcodeMode(TranscodeMode.FULL_TRANSCODE)
         .videoCodecFamily(videoCodecFamily)
         .audioDecision(AudioDecision.stereoAac())
         .subtitleDecision(SubtitleDecision.exclude())
-        .videoSource(defaultProbeBuilder().build().videoPlaybackFacts())
-        .build();
+        .videoSource(defaultProbeBuilder().build().videoPlaybackFacts());
   }
 
   /** A variant that encodes at the default probe's 24 fps output frame rate. */

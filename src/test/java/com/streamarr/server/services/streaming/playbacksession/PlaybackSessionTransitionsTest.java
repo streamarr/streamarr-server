@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBui
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecisionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -605,7 +606,7 @@ class PlaybackSessionTransitionsTest {
   private static StreamSession pqEncodeOf(UUID id) {
     return encodeBuilder(id)
         .transcodeDecision(
-            fullTranscodeDecision("hevc").toBuilder()
+            fullTranscodeDecisionBuilder("hevc")
                 .videoEncodeFormat(EncodeFormat.hdr(VideoRange.PQ))
                 .build())
         .build();
