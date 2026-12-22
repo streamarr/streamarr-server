@@ -108,10 +108,13 @@ class HeadroomInputsTest {
     assertThatThrownBy(check::build).isInstanceOf(IllegalArgumentException.class);
   }
 
-  @Test
-  @DisplayName("Should reject the prediction check when its measured cost is zero")
-  void shouldRejectThePredictionCheckWhenItsMeasuredCostIsZero() {
-    var check = validPredictionCheck().measuredCpuSecondsPerMediaSecond(0);
+  @ParameterizedTest(name = "{0} CPU seconds per media second")
+  @ValueSource(doubles = {0, -1.5, Double.NaN, Double.POSITIVE_INFINITY})
+  @DisplayName(
+      "Should reject the prediction check when its measured cost is not a positive finite number")
+  void shouldRejectThePredictionCheckWhenItsMeasuredCostIsNotAPositiveFiniteNumber(
+      double measuredCost) {
+    var check = validPredictionCheck().measuredCpuSecondsPerMediaSecond(measuredCost);
 
     assertThatThrownBy(check::build).isInstanceOf(IllegalArgumentException.class);
   }

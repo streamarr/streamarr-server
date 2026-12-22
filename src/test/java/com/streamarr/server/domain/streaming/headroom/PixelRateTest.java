@@ -34,7 +34,14 @@ class PixelRateTest {
   }
 
   @ParameterizedTest(name = "{0}x{1} at {2} fps")
-  @CsvSource({"0,1080,24", "1920,-1,24", "1920,1080,0", "1920,1080,NaN", "1920,1080,Infinity"})
+  @CsvSource({
+    "0,1080,24",
+    "1920,-1,24",
+    "-1920,-1080,24",
+    "1920,1080,0",
+    "1920,1080,NaN",
+    "1920,1080,Infinity"
+  })
   @DisplayName("Should reject the pixel rate when a factor is not a positive finite number")
   void shouldRejectThePixelRateWhenAFactorIsNotAPositiveFiniteNumber(
       int width, int height, double framesPerSecond) {

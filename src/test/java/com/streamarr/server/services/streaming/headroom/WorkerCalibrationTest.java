@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.headroom;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.assertj.core.api.Assertions.withinPercentage;
+import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderPreset;
@@ -35,7 +36,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
@@ -244,16 +247,31 @@ class WorkerCalibrationTest {
     @Test
     @DisplayName("Should predict no speeds when a running job attempt's constant is unknown")
     void shouldPredictNoSpeedsWhenARunningJobAttemptsConstantIsUnknown() {
-      var calibration = tenCoreCalibration().build();
-      var veryfast = new EncoderAndPreset(LIBX264, EncoderPreset.VERYFAST);
+      var calibration = fasterOnlyCalibration().build();
 
-      var speeds =
-          calibration.predictProductionSpeeds(
-              Map.of(
-                  UUID.randomUUID(), libx264FasterLoad().build(),
-                  UUID.randomUUID(), libx264FasterLoad().encoderAndPreset(veryfast).build()));
+      assertThat(calibration.predictProductionSpeeds(fasterBesideVeryfast())).isEmpty();
+    }
 
-      assertThat(speeds).isEmpty();
+    @Test
+    @DisplayName("Should predict no speeds when a running job attempt's cores alone are unknown")
+    void shouldPredictNoSpeedsWhenARunningJobAttemptsCoresAloneAreUnknown() {
+      var calibration =
+          tenCoreCalibration()
+              .startingConstants(
+                  HeadroomConstants.builder()
+                      .cpuSecondsPerMegapixel(
+                          Map.of(LIBX264_FASTER, 0.04, LIBX264_VERYFAST, 0.02, SOFTWARE_H264, 0.01))
+                      .coresAlone(ACCURATE.coresAlone())
+                      .build())
+              .build();
+
+      assertThat(calibration.predictProductionSpeeds(fasterBesideVeryfast())).isEmpty();
+    }
+
+    private static Map<UUID, JobAttemptLoad> fasterBesideVeryfast() {
+      return Map.of(
+          UUID.randomUUID(), libx264FasterLoad().build(),
+          UUID.randomUUID(), libx264FasterLoad().encoderAndPreset(LIBX264_VERYFAST).build());
     }
   }
 
@@ -413,10 +431,10 @@ class WorkerCalibrationTest {
   }
 
   @Nested
-  @DisplayName("Hardware Encode Tests")
-  class HardwareEncodeTests {
+  @DisplayName("Unmeasurable Share Tests")
+  class UnmeasurableShareTests {
 
-    private final EncoderAndPreset nvencFaster =
+    private static final EncoderAndPreset NVENC_FASTER =
         new EncoderAndPreset(
             EncoderBackend.builder()
                 .codecFamily("h264")
@@ -424,59 +442,81 @@ class WorkerCalibrationTest {
                 .kind(EncoderBackend.Kind.HARDWARE)
                 .build(),
             EncoderPreset.FASTER);
-    private final JobAttemptLoad nvenc = libx264FasterLoad().encoderAndPreset(nvencFaster).build();
+    private static final SourceDecoder HARDWARE_H264 =
+        new SourceDecoder("h264", DecodeBackend.HARDWARE);
+    private static final JobAttemptLoad SOFTWARE = libx264FasterLoad().build();
+    private static final JobAttemptLoad HARDWARE_ENCODE =
+        libx264FasterLoad().encoderAndPreset(NVENC_FASTER).build();
+    private static final JobAttemptLoad HARDWARE_DECODE =
+        libx264FasterLoad().sourceDecoder(HARDWARE_H264).build();
+    private static final JobAttemptLoad UNKNOWN_CORES_ALONE =
+        libx264FasterLoad().encoderAndPreset(LIBX264_MEDIUM).build();
 
-    private WorkerCalibration calibrationWithNvenc() {
+    /** Prices each of these loads, and knows the cores alone of every preset except medium. */
+    private static WorkerCalibration calibrationWithHardware() {
       return tenCoreCalibration()
           .startingConstants(
               HeadroomConstants.builder()
                   .cpuSecondsPerMegapixel(
-                      Map.of(LIBX264_FASTER, 0.04, nvencFaster, 0.01, SOFTWARE_H264, 0.01))
-                  .coresAlone(Map.of(LIBX264_FASTER, 6.0, nvencFaster, 2.0))
+                      Map.of(
+                          LIBX264_FASTER, 0.04,
+                          LIBX264_MEDIUM, 0.08,
+                          NVENC_FASTER, 0.01,
+                          SOFTWARE_H264, 0.01,
+                          HARDWARE_H264, 0.002))
+                  .coresAlone(Map.of(LIBX264_FASTER, 6.0, NVENC_FASTER, 2.0))
                   .build())
           .build();
     }
 
-    @Test
+    static Stream<Arguments> loadsWithoutAMeasurableShare() {
+      return Stream.of(
+          argumentSet("a hardware encode", HARDWARE_ENCODE, List.of()),
+          argumentSet("a hardware decode", HARDWARE_DECODE, List.of()),
+          argumentSet("unknown cores alone", UNKNOWN_CORES_ALONE, List.of()),
+          argumentSet("beside a hardware encode", SOFTWARE, List.of(HARDWARE_ENCODE)),
+          argumentSet("beside a hardware decode", SOFTWARE, List.of(HARDWARE_DECODE)),
+          argumentSet("beside unknown cores alone", SOFTWARE, List.of(UNKNOWN_CORES_ALONE)));
+    }
+
+    @ParameterizedTest(name = "{argumentSetName}")
+    @MethodSource("loadsWithoutAMeasurableShare")
     @DisplayName(
-        "Should leave the constants unchanged when a hardware encode's production time arrives")
-    void shouldLeaveTheConstantsUnchangedWhenAHardwareEncodesProductionTimeArrives() {
-      var calibration = calibrationWithNvenc();
+        "Should learn nothing from a measurement when hardware or unknown cores alone hide a job attempt's share of the cores")
+    void
+        shouldLearnNothingFromAMeasurementWhenHardwareOrUnknownCoresAloneHideAJobAttemptsShareOfTheCores(
+            JobAttemptLoad load, List<JobAttemptLoad> otherEncodes) {
+      var calibration = calibrationWithHardware();
       var before = calibration.constants();
 
-      calibration.fit(measuredAtCost(nvenc, 0.6, 1));
+      calibration.fit(
+          ProductionMeasurement.builder()
+              .load(load)
+              .otherEncodes(otherEncodes)
+              .mediaDuration(SEGMENT)
+              .productionTime(Duration.ofMillis(1800))
+              .build());
 
       assertThat(calibration.constants()).isEqualTo(before);
+      assertThat(calibration.measuredConstants()).isEmpty();
       assertThat(calibration.latestPredictions()).isEmpty();
     }
 
-    @Test
-    @DisplayName(
-        "Should leave the constants unchanged when the production time of an attempt that decodes in hardware arrives")
-    void
-        shouldLeaveTheConstantsUnchangedWhenTheProductionTimeOfAnAttemptThatDecodesInHardwareArrives() {
-      var hardwareH264 = new SourceDecoder("h264", DecodeBackend.HARDWARE);
-      var calibration =
-          calibrationWith(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01, hardwareH264, 0.002))
-              .build();
-      var before = calibration.constants();
-      var decodedOnGpu = libx264FasterLoad().sourceDecoder(hardwareH264).build();
-
-      calibration.fit(measuredAtCost(decodedOnGpu, 3.0, 1));
-
-      assertThat(calibration.constants()).isEqualTo(before);
-      assertThat(calibration.predictProductionSpeeds(Map.of(UUID.randomUUID(), decodedOnGpu)))
-          .isEmpty();
+    static Stream<Arguments> loadsOnGpuEngines() {
+      return Stream.of(
+          argumentSet("a hardware encode", HARDWARE_ENCODE),
+          argumentSet("a hardware decode", HARDWARE_DECODE));
     }
 
-    @Test
-    @DisplayName("Should predict no speeds when a hardware encode runs on the worker")
-    void shouldPredictNoSpeedsWhenAHardwareEncodeRunsOnTheWorker() {
-      var calibration = calibrationWithNvenc();
+    @ParameterizedTest(name = "{argumentSetName}")
+    @MethodSource("loadsOnGpuEngines")
+    @DisplayName("Should predict no speeds when a job attempt uses a GPU engine")
+    void shouldPredictNoSpeedsWhenAJobAttemptUsesAGpuEngine(JobAttemptLoad onGpuEngine) {
+      var calibration = calibrationWithHardware();
 
       assertThat(
               calibration.predictProductionSpeeds(
-                  Map.of(UUID.randomUUID(), nvenc, UUID.randomUUID(), libx264FasterLoad().build())))
+                  Map.of(UUID.randomUUID(), onGpuEngine, UUID.randomUUID(), SOFTWARE)))
           .isEmpty();
     }
   }
