@@ -841,6 +841,7 @@ class LibraryManagementServiceTest {
     "Show/Season 1/Season 01/Season 1.S01E01.mkv, Show,",
     "Show (2010)/Archer (2009)/Season 1/Archer.S01E01.mkv, Show, 2010",
     "Show/Season 1 (2019)/Season 1.S01E01.mkv, Show,",
+    "Show/Season 1 (2019)/Season 01/S01E01.mkv, Show,",
     "Show/Bluey (2018).S01E01.1080p/Bluey.S01E01.mkv, Show,",
     "Show/Season 1/Show.S01E01.1080p/Other.S01E01.mkv, Show,"
   })
@@ -896,6 +897,31 @@ class LibraryManagementServiceTest {
     assertThat(provider.searchRequests()).containsOnly(search);
     assertMatchedEpisode(named, "Bluey");
     assertMatchedEpisode(numbered, "Bluey");
+    assertThat(matchedSeries.findAll()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("Should match every episode to its dated series when a numbered file arrives first")
+  void shouldMatchEveryEpisodeToItsDatedSeriesWhenNumberedFileArrivesFirst() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var root = FilepathCodec.decode(fileSystem, library.getFilepathUri());
+    var season = Files.createDirectories(root.resolve("Shelf/Signal (2017) [tmdb-54321]/Season 1"));
+    var search =
+        VideoFileParserResult.builder()
+            .title("Signal")
+            .year("2017")
+            .externalSource(ExternalSourceType.TMDB)
+            .externalId("54321")
+            .build();
+    var provider = threeEpisodeSeriesProvider(library, search, "54321");
+    var service =
+        libraryManagementServiceWith(movieFileProcessor, seriesFileProcessorWith(provider));
+
+    for (var filename : List.of("S01E02.mkv", "Signal.S01E01.mkv", "S01E03.mkv")) {
+      service.processDiscoveredFile(library.getId(), Files.createFile(season.resolve(filename)));
+    }
+
+    assertThat(provider.searchRequests()).containsExactly(search, search, search);
     assertThat(matchedSeries.findAll()).hasSize(1);
   }
 

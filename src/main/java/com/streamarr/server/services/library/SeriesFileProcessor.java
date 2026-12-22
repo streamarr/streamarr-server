@@ -224,16 +224,19 @@ public class SeriesFileProcessor {
 
   private Optional<SeasonFolder> nearestSeasonFolder(List<String> folders) {
     for (var i = folders.size() - 1; i >= 0; i--) {
-      var season =
-          seasonPathMetadataParser
-              .parse(folders.get(i))
-              .filter(SeasonPathMetadataParser.Result::isSeasonFolder);
+      var season = seasonFolder(folders.get(i));
       if (season.isPresent()) {
         return Optional.of(new SeasonFolder(season.get().seasonNumber().orElseThrow(), i));
       }
     }
 
     return Optional.empty();
+  }
+
+  private Optional<SeasonPathMetadataParser.Result> seasonFolder(String name) {
+    return seasonPathMetadataParser
+        .parse(name)
+        .filter(SeasonPathMetadataParser.Result::isSeasonFolder);
   }
 
   // "05 Episode Title" needs a season prefix. Keep unrelated folder text out of episode patterns.
@@ -281,8 +284,9 @@ public class SeriesFileProcessor {
 
     if (StringUtils.isBlank(fileSeries.title())) {
       var confirmed =
-          evidence.hasNamedEpisode(
-              location.filepathUri(), filename -> namesSeries(filename, season, nested));
+          (hasYearOrId(nested) && seasonFolder(folders.get(1)).isEmpty())
+              || evidence.hasNamedEpisode(
+                  location.filepathUri(), filename -> namesSeries(filename, season, nested));
       return Optional.of(confirmed ? nested : result);
     }
 
@@ -294,11 +298,7 @@ public class SeriesFileProcessor {
   }
 
   private boolean isPlainSeasonFolder(String name, VideoFileParserResult nested) {
-    return !hasYearOrId(nested)
-        && seasonPathMetadataParser
-            .parse(name)
-            .filter(SeasonPathMetadataParser.Result::isSeasonFolder)
-            .isPresent();
+    return !hasYearOrId(nested) && seasonFolder(name).isPresent();
   }
 
   private boolean namesSeries(
