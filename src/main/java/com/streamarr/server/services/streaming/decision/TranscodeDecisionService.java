@@ -182,7 +182,7 @@ public class TranscodeDecisionService {
     source.videoPlaybackFacts().stream()
         .flatMap(facts -> MediaFileProbePropertyIssue.foundIn(facts.dynamicRange()).stream())
         .filter(MediaFileProbePropertyIssue::rulesOutCopy)
-        .map(InterimVideoCopyRule::reasonFor)
+        .map(MediaFileProbePropertyIssue::decisionReason)
         .forEach(refusals::add);
 
     return refusals;

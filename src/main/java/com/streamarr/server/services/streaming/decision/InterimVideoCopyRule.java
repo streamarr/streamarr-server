@@ -33,7 +33,7 @@ final class InterimVideoCopyRule {
             .filter(MediaFileProbePropertyIssue::rulesOutCopy)
             .findFirst();
     if (issue.isPresent()) {
-      return Optional.of(reasonFor(issue.get()));
+      return issue.map(MediaFileProbePropertyIssue::decisionReason);
     }
 
     var bitDepthAndChromaRefusal = bitDepthAndChromaRefusal(videoCodec, facts);
@@ -80,15 +80,6 @@ final class InterimVideoCopyRule {
     }
 
     return Optional.of(DecisionReason.VIDEO_PROPERTIES_NOT_PROBED);
-  }
-
-  /** The reason that names the property issue. */
-  static DecisionReason reasonFor(MediaFileProbePropertyIssue issue) {
-    return switch (issue) {
-      case DOLBY_VISION_COMPATIBILITY_DISAGREES_WITH_TRANSFER ->
-          DecisionReason.DOLBY_VISION_COMPATIBILITY_DISAGREES_WITH_TRANSFER;
-      case DOLBY_VISION_RPU_STARTS_SAMPLE -> DecisionReason.DOLBY_VISION_RPU_STARTS_SAMPLE;
-    };
   }
 
   // Clients that declare nothing play only 8-bit 4:2:0 H.264 (streamarr/streamarr-server#395). A
