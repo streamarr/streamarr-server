@@ -281,16 +281,19 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   @EnumSource(
       value = VideoQuality.class,
       names = {"AUTO", "ORIGINAL"})
-  @DisplayName("Should get a new registration when the stream session starts again")
-  void shouldGetANewRegistrationWhenTheStreamSessionStartsAgain(VideoQuality quality)
+  @DisplayName("Should get a new registration each time the stream session starts again")
+  void shouldGetANewRegistrationEachTimeTheStreamSessionStartsAgain(VideoQuality quality)
       throws Exception {
     var playing = play(quality);
-    var earlier = registrationOf(playing);
+    var firstStart = registrationOf(playing);
+    stop(playing);
+    get(playing.streamUrl());
+    var firstRestart = registrationOf(playing);
     stop(playing);
 
     get(playing.streamUrl());
 
-    assertThat(registrationOf(playing)).isNotEqualTo(earlier);
+    assertThat(List.of(firstStart, firstRestart, registrationOf(playing))).doesNotHaveDuplicates();
   }
 
   private StreamSessionRegistration registrationOf(Playing playing) {
