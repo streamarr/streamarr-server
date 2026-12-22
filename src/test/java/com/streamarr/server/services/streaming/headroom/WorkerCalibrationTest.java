@@ -1030,17 +1030,26 @@ class WorkerCalibrationTest {
           .isEqualTo(withoutTheMeasurement.constants());
     }
 
-    @Test
-    @DisplayName("Should fit a measurement when it costs just over 1e-5 CPU seconds per megapixel")
-    void shouldFitAMeasurementWhenItCostsJustOverAHundredThousandthOfACpuSecondPerMegapixel() {
+    @ParameterizedTest(name = "{0} ns: {1}")
+    @CsvSource({"149999, false", "150000, true", "150001, true"})
+    @DisplayName(
+        "Should fit a measurement when it costs at least 1e-5 CPU seconds per megapixel to the nanosecond")
+    void
+        shouldFitAMeasurementWhenItCostsAtLeastAHundredThousandthOfACpuSecondPerMegapixelToTheNanosecond(
+            long nanoseconds, boolean fitted) {
+      // Six cores for 150 microseconds are 0.0003 CPU s per media s, for 10 + 20 megapixels.
+      var small =
+          LARGE.toBuilder()
+              .outputPixelRate(new PixelRate(10_000_000))
+              .sourcePixelRate(new PixelRate(20_000_000))
+              .build();
       var calibration = fasterOnlyCalibration().build();
 
-      calibration.fit(measuredAloneIn(LARGE, Duration.ofNanos(500_001)));
+      calibration.fit(measuredAloneIn(small, Duration.ofNanos(nanoseconds)));
 
-      assertThat(predictedAloneSpeed(calibration, LARGE)).isCloseTo(6000, withinPercentage(1));
-      assertThat(calibration.measuredConstants())
-          .containsExactlyInAnyOrder(LIBX264_FASTER, SOFTWARE_H264);
-      assertThat(calibration.latestPredictions().get(LARGE.configuration())).hasSize(1);
+      assertThat(calibration.latestPredictions().containsKey(small.configuration()))
+          .isEqualTo(fitted);
+      assertThat(calibration.measuredConstants().contains(LIBX264_FASTER)).isEqualTo(fitted);
     }
 
     @Test

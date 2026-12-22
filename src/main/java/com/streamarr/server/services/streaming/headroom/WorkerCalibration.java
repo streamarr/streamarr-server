@@ -48,6 +48,9 @@ public final class WorkerCalibration {
   // CPU seconds per megapixel: 200 times below the smallest measured constant, and ten times above
   // the costs whose weight is so large that rounding hides the other measurements.
   private static final double SMALLEST_PLAUSIBLE_COST = 1e-5;
+  // A cost of exactly that much can come out about 1e-16 of its value lower. One nanosecond of
+  // production time changes such a cost by far more than this share.
+  private static final double ROUNDING_TOLERANCE = 1e-12;
 
   private final CpuLimit cpuLimit;
   private final HeadroomConstants startingConstants;
@@ -102,7 +105,7 @@ public final class WorkerCalibration {
     var measuredCost = shares.get()[0] / measurement.productionSpeed();
     var terms = measurement.load().costTerms();
     var megapixelsPerSecond = terms.stream().mapToDouble(CostTerm::megapixelsPerSecond).sum();
-    if (measuredCost / megapixelsPerSecond < SMALLEST_PLAUSIBLE_COST) {
+    if (measuredCost / megapixelsPerSecond < SMALLEST_PLAUSIBLE_COST * (1 - ROUNDING_TOLERANCE)) {
       return;
     }
 
