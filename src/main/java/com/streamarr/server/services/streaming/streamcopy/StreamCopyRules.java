@@ -125,20 +125,17 @@ public final class StreamCopyRules {
   }
 
   /**
-   * What each entry of the source's codec family refuses in the best copy that the format attempt
-   * permits, whatever the copy rules decide (#396). Empty without a codec or playback facts.
+   * What each entry of the copy's codec family refuses in the best plan that the format attempt
+   * permits, whatever the copy rules decide (#396). Empty when the attempt permits no plan.
    */
   public static List<VideoCapabilityEntryRefusal> refusalsByEntry(
-      @NonNull StreamCopyRequest request) {
-    var copy = VideoStreamCopy.of(request.source());
-    if (copy.isEmpty()) {
-      return List.of();
-    }
-
-    return permittedPlans(copy.get(), request.videoFormatConstraint()).stream()
+      @NonNull VideoStreamCopy copy,
+      @NonNull ClientCapabilityDeclaration declaration,
+      @NonNull VideoFormatConstraint constraint) {
+    return permittedPlans(copy, constraint).stream()
         .findFirst()
-        .map(plan -> copy.get().afterRewrites(plan.bitstreamRewrites()))
-        .map(request.capabilityDeclaration()::hlsCopyRefusalsByEntry)
+        .map(plan -> copy.afterRewrites(plan.bitstreamRewrites()))
+        .map(declaration::hlsCopyRefusalsByEntry)
         .orElseGet(List::of);
   }
 

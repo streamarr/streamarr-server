@@ -416,7 +416,8 @@ public class TranscodeDecisionService {
             .filter(_ -> !request.directPlayRefusals().isEmpty())
             .map(container -> declaration.directPlayRefusalsByEntry(stream.get(), container))
             .orElseGet(List::of);
-    var hls = StreamCopyRules.refusalsByEntry(copyRequest(request));
+    var hls =
+        StreamCopyRules.refusalsByEntry(stream.get(), declaration, request.videoFormatConstraint());
     return Stream.concat(directPlay.stream(), hls.stream()).toList();
   }
 
