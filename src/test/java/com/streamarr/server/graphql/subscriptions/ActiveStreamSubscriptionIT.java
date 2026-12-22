@@ -52,6 +52,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -208,19 +209,16 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
-      if (!registry.removeIfLastAccessedBefore(sessionId, cutoff)) {
-        return false;
-      }
-
-      beforeCleanup.run();
-      return true;
+        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+      var removed = registry.removeIfLastAccessedBefore(sessionId, cutoff);
+      removed.ifPresent(closeOwningPlaybackSession);
+      return removed.isPresent();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
-      return endSessionIfLastAccessedBefore(sessionId, cutoff, beforeCleanup);
+        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+      return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
     }
 
     @Override

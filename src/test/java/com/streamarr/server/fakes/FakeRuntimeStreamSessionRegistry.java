@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class FakeRuntimeStreamSessionRegistry implements RuntimeStreamSessionRegistry {
 
@@ -59,9 +59,9 @@ public class FakeRuntimeStreamSessionRegistry implements RuntimeStreamSessionReg
   }
 
   @Override
-  public boolean removeIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+  public Optional<StreamSession> removeIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
     runBeforeRemoval();
-    var removed = new AtomicBoolean();
+    var removed = new AtomicReference<StreamSession>();
     sessions.computeIfPresent(
         sessionId,
         (_, session) -> {
@@ -69,10 +69,10 @@ public class FakeRuntimeStreamSessionRegistry implements RuntimeStreamSessionReg
             return session;
           }
 
-          removed.set(true);
+          removed.set(session);
           return null;
         });
-    return removed.get();
+    return Optional.ofNullable(removed.get());
   }
 
   private void runBeforeRemoval() {

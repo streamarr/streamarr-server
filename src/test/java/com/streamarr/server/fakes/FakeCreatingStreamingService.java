@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 public final class FakeCreatingStreamingService implements StreamingService {
@@ -175,20 +176,23 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   @Override
   public boolean endSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
+      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
     return streams.endSessionIfLastAccessedBefore(
         sessionId,
         cutoff,
-        () -> {
-          beforeCleanup.run();
-          startCleanup(sessionId);
+        removed -> {
+          try {
+            closeOwningPlaybackSession.accept(removed);
+          } finally {
+            startCleanup(sessionId);
+          }
         });
   }
 
   @Override
   public boolean evictSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
-    return endSessionIfLastAccessedBefore(sessionId, cutoff, beforeCleanup);
+      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+    return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
   }
 
   @Override

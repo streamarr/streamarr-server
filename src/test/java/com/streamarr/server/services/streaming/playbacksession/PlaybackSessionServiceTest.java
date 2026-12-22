@@ -1390,8 +1390,7 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = copiedRenditions(1, 2);
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    var streamSessionId = initial.currentFormatAttempt().streamSessionId();
-    authority.onNextCheck(() -> service.closeOwningStream(streamSessionId));
+    authority.onNextCheck(() -> service.closeOwningStream(readySession(initial)));
 
     service.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(2)));
 
@@ -4334,8 +4333,7 @@ class PlaybackSessionServiceTest {
   void shouldReportAClosedPlaybackSessionWhenTheReaperEndsDirectPlayDuringAnAudioSwitch() {
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
     var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
-    streams.duringNextCreation =
-        _ -> service.closeOwningStream(directPlay.currentFormatAttempt().streamSessionId());
+    streams.duringNextCreation = _ -> service.closeOwningStream(readySession(directPlay));
 
     var outcome = service.switchAudioTrack(audioSwitch(directPlay, command, 1));
 
@@ -5638,7 +5636,9 @@ class PlaybackSessionServiceTest {
     Consumer<CreateStreamSessionCommand> close =
         command -> {
           switch (closing) {
-            case "stream" -> service.closeOwningStream(command.streamSessionId());
+            case "stream" ->
+                service.closeOwningStream(
+                    defaultSessionBuilder().sessionId(command.streamSessionId()).build());
             case "media" -> service.closeMediaFiles(Set.of(command.mediaFileId()));
             case "shutdown" -> service.closeAll();
             default -> throw new AssertionError(closing);
@@ -5672,7 +5672,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var initial = accepted(playback.start(command));
     var pending = playback.reportFormatFailure(report(initial, command).build()).orElseThrow();
-    playback.closeOwningStream(initial.currentFormatAttempt().streamSessionId());
+    playback.closeOwningStream(readySession(initial));
     assertThat(playback.access(request(initial, command))).contains(pending);
     playback.close(request(initial, command));
     drain(work);
@@ -6066,7 +6066,7 @@ class PlaybackSessionServiceTest {
     var initial = accepted(service.start(command));
     service.close(request(initial, command));
     service.close(request(initial, command));
-    service.closeOwningStream(initial.currentFormatAttempt().streamSessionId());
+    service.closeOwningStream(readySession(initial));
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
             initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
@@ -6145,8 +6145,7 @@ class PlaybackSessionServiceTest {
   void shouldDiscardAFailureClaimWhenPlaybackClosesDuringItsAuthorityCheck() {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    authority.onNextCheck(
-        () -> service.closeOwningStream(initial.currentFormatAttempt().streamSessionId()));
+    authority.onNextCheck(() -> service.closeOwningStream(readySession(initial)));
     assertThat(service.reportFormatFailure(report(initial, command).build())).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
   }
@@ -6534,13 +6533,13 @@ class PlaybackSessionServiceTest {
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
+        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
+        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
     }
 

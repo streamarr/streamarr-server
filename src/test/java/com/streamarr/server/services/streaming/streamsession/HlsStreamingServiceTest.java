@@ -207,6 +207,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -7963,19 +7964,19 @@ class HlsStreamingServiceTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("endsOfAnIdleSession")
   @DisplayName(
-      "Should delete stored segments when the step before the cleanup of an idle session fails")
-  void shouldDeleteStoredSegmentsWhenTheStepBeforeTheCleanupOfAnIdleSessionFails(
-      String cause, EndOfAnIdleSession end) {
+      "Should delete stored segments when closing the idle session's playback session fails")
+  void shouldDeleteStoredSegmentsWhenClosingTheIdleSessionsPlaybackSessionFails(
+      String cause, EndOfAnIdleSession ending) {
     var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var sessionId = session.getSessionId();
     segmentStore.addSegment(sessionId, "segment0.m4s", "data".getBytes());
     var failure = new IllegalStateException("The playback session failed to close");
 
     assertThatThrownBy(() ->
-            end.of(
+            ending.end(
                 service,
                 sessionId,
-                () -> {
+                _ -> {
                   throw failure;
                 }))
         .isSameAs(failure);
@@ -7984,19 +7985,36 @@ class HlsStreamingServiceTest {
     assertThat(segmentStore.segmentExists(sessionId, "segment0.m4s")).isFalse();
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("endsOfAnIdleSession")
+  @DisplayName("Should keep an idle session when no step closes its playback session")
+  void shouldKeepAnIdleSessionWhenNoStepClosesItsPlaybackSession(
+      String cause, EndOfAnIdleSession ending) {
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var sessionId = session.getSessionId();
+
+    assertThatThrownBy(() -> ending.end(service, sessionId, null))
+        .isInstanceOf(NullPointerException.class);
+
+    assertThat(accessSession(session)).contains(session);
+  }
+
   static Stream<Arguments> endsOfAnIdleSession() {
     EndOfAnIdleSession retention =
-        (service, id, beforeCleanup) ->
-            service.endSessionIfLastAccessedBefore(id, Instant.MAX, beforeCleanup);
+        (service, id, closeOwner) ->
+            service.endSessionIfLastAccessedBefore(id, Instant.MAX, closeOwner);
     EndOfAnIdleSession diskPressure =
-        (service, id, beforeCleanup) ->
-            service.evictSessionIfLastAccessedBefore(id, Instant.MAX, beforeCleanup);
+        (service, id, closeOwner) ->
+            service.evictSessionIfLastAccessedBefore(id, Instant.MAX, closeOwner);
     return Stream.of(
         Arguments.of("retention", retention), Arguments.of("disk pressure", diskPressure));
   }
 
   private interface EndOfAnIdleSession {
-    void of(HlsStreamingService service, UUID sessionId, Runnable beforeCleanup);
+    void end(
+        HlsStreamingService service,
+        UUID sessionId,
+        Consumer<StreamSession> closeOwningPlaybackSession);
   }
 
   // Several server instances send encodes to the same workers, so only a worker counts them.

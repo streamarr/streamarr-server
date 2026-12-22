@@ -720,32 +720,36 @@ public class HlsStreamingService implements StreamingService {
 
   @Override
   public boolean endSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
-    if (!producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff)) {
-      return false;
-    }
-
-    cleanUpAfter(beforeCleanup, sessionId, unservedSegments::countAfterSessionEnded);
-    return true;
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff);
+    removed.ifPresent(session ->
+        cleanUpAfter(
+            closeOwningPlaybackSession, session, unservedSegments::countAfterSessionEnded));
+    return removed.isPresent();
   }
 
   @Override
   public boolean evictSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
-    if (!producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff)) {
-      return false;
-    }
-
-    cleanUpAfter(beforeCleanup, sessionId, unservedSegments::countAfterDiskPressureEviction);
-    return true;
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff);
+    removed.ifPresent(session ->
+        cleanUpAfter(
+            closeOwningPlaybackSession, session, unservedSegments::countAfterDiskPressureEviction));
+    return removed.isPresent();
   }
 
   private void cleanUpAfter(
-      Runnable beforeCleanup, UUID sessionId, Consumer<UUID> countUnservedSegments) {
+      Consumer<StreamSession> closeOwningPlaybackSession,
+      StreamSession removed,
+      Consumer<UUID> countUnservedSegments) {
     try {
-      beforeCleanup.run();
+      closeOwningPlaybackSession.accept(removed);
     } finally {
-      cleanUpDestroyed(sessionId, countUnservedSegments);
+      cleanUpDestroyed(removed.getSessionId(), countUnservedSegments);
     }
   }
 

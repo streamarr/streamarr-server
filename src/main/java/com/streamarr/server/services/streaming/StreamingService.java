@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 public interface StreamingService {
 
@@ -48,14 +49,16 @@ public interface StreamingService {
   void destroySession(UUID sessionId);
 
   /**
-   * System destroy of a session that no request reached since the cutoff; returns whether it
-   * destroyed the session. A request that reaches the session first keeps it. {@code beforeCleanup}
-   * runs once the session is gone and before its stream ID can start again.
+   * System destroy of a session that no request reached since the cutoff; returns whether it did.
+   * {@code closeOwningPlaybackSession} closes the playback session of the session that it gets, and
+   * finishes that before it returns, because the stream ID can start again soon after.
    */
-  boolean endSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff, Runnable beforeCleanup);
+  boolean endSessionIfLastAccessedBefore(
+      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession);
 
   /** {@link #endSessionIfLastAccessedBefore}, to free space in the segment folder. */
-  boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff, Runnable beforeCleanup);
+  boolean evictSessionIfLastAccessedBefore(
+      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession);
 
   /**
    * Owner-checked destroy. A wrong-owner call is a silent no-op by design: an unowned session must

@@ -294,10 +294,24 @@ class PlaybackSessionTransitionsTest {
   @DisplayName(
       "Should close only while the stream session that closes its owner is the current one")
   void shouldCloseOnlyWhileTheStreamSessionThatClosesItsOwnerIsTheCurrentOne() {
-    assertThat(playback.closeIfCurrent(UUID.randomUUID())).isEmpty();
+    assertThat(playback.closeIfCurrent(copyOf(UUID.randomUUID()))).isEmpty();
     assertThat(playback.isOpen()).isTrue();
 
-    assertThat(playback.closeIfCurrent(firstId)).containsExactly(firstId);
+    assertThat(playback.closeIfCurrent(copyOf(firstId))).containsExactly(firstId);
+    assertThat(playback.isOpen()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should stay open when an earlier stream session with the same ID as the playing one ends")
+  void shouldStayOpenWhenAnEarlierStreamSessionWithTheSameIdAsThePlayingOneEnds() {
+    var playing = copyOf(firstId);
+    playback.streamSessionStarted(playing, first.playsWhenEncoding());
+
+    assertThat(playback.closeIfCurrent(copyOf(firstId))).isEmpty();
+    assertThat(playback.isOpen()).isTrue();
+
+    assertThat(playback.closeIfCurrent(playing)).containsExactly(firstId);
     assertThat(playback.isOpen()).isFalse();
   }
 

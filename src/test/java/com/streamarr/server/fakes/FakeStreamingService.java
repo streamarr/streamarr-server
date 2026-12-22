@@ -11,14 +11,17 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 public final class FakeStreamingService implements StreamingService {
 
   private final FakeRuntimeStreamSessionRegistry registry;
   private final List<UUID> destroyedIds = new CopyOnWriteArrayList<>();
+  private final Set<UUID> awaitingCleanup = ConcurrentHashMap.newKeySet();
   private final Map<UUID, RuntimeException> accessFailures = new ConcurrentHashMap<>();
   private RuntimeException startAgainFailure;
   private Runnable whileStartingAgain = () -> {};
@@ -78,7 +81,8 @@ public final class FakeStreamingService implements StreamingService {
   @Override
   public boolean startAgain(StreamSession session) {
     whileStartingAgain.run();
-    if (registry.findById(session.getSessionId()).isPresent()) {
+    if (awaitingCleanup.contains(session.getSessionId())
+        || registry.findById(session.getSessionId()).isPresent()) {
       return false;
     }
 
@@ -98,20 +102,27 @@ public final class FakeStreamingService implements StreamingService {
 
   @Override
   public boolean endSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
-    if (!registry.removeIfLastAccessedBefore(sessionId, cutoff)) {
-      return false;
-    }
+      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+    var removed = registry.removeIfLastAccessedBefore(sessionId, cutoff);
+    removed.ifPresent(session -> cleanUpAfter(closeOwningPlaybackSession, session));
+    return removed.isPresent();
+  }
 
-    beforeCleanup.run();
-    destroyedIds.add(sessionId);
-    return true;
+  private void cleanUpAfter(
+      Consumer<StreamSession> closeOwningPlaybackSession, StreamSession removed) {
+    awaitingCleanup.add(removed.getSessionId());
+    try {
+      closeOwningPlaybackSession.accept(removed);
+    } finally {
+      awaitingCleanup.remove(removed.getSessionId());
+      destroyedIds.add(removed.getSessionId());
+    }
   }
 
   @Override
   public boolean evictSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Runnable beforeCleanup) {
-    return endSessionIfLastAccessedBefore(sessionId, cutoff, beforeCleanup);
+      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+    return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
   }
 
   @Override

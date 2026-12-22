@@ -21,13 +21,19 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -42,12 +48,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 class SessionReaperRetentionTest {
 
   private static final Duration RETENTION = Duration.ofHours(1);
+  private static final Duration BOUND = Duration.ofSeconds(5);
 
   private final MutableClock clock = new MutableClock();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final PlaybackAuthority authority = defaultPlaybackAuthorityBuilder().build();
   private final UUID playbackSessionId = UUID.randomUUID();
+  private final PausingMutexFactory mutexes = new PausingMutexFactory();
   private Runnable afterNextCleanup = () -> {};
   private HlsStreamingService streams;
   private PlaybackSessionService playback;
@@ -68,6 +76,7 @@ class SessionReaperRetentionTest {
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(registry)
+            .sessionMutex(mutexes)
             .build();
     streams =
         hlsStreamingServiceBuilder()
@@ -163,6 +172,43 @@ class SessionReaperRetentionTest {
     assertThatThePlaybackSessionPlays(startedAgain);
   }
 
+  @Test
+  @DisplayName(
+      "Should keep playing when a request starts both sessions again before the sweep closes the"
+          + " expired playback session")
+  void shouldKeepPlayingWhenARequestStartsBothSessionsAgainBeforeTheSweepClosesTheExpiredOne()
+      throws Exception {
+    var expired = ownedSession(defaultSessionBuilder());
+    play(expired);
+    clock.advance(RETENTION.plusMinutes(1));
+    var startedAgain = ownedSession(defaultSessionBuilder().sessionId(expired.getSessionId()));
+    var clientStopped = new CountDownLatch(1);
+    var requestHoldsThePlaybackSession = new CountDownLatch(1);
+    var sweepEnded = new CountDownLatch(1);
+
+    try (var request =
+        BoundedTask.start(() -> {
+          awaitWithinBound(clientStopped);
+          mutexes.beforeThisThreadsNextLock(() -> {
+            requestHoldsThePlaybackSession.countDown();
+            awaitWithinBound(sweepEnded);
+          });
+          play(startedAgain);
+        })) {
+      registry.beforeNextRemoval(() ->
+          mutexes.afterTheNextUnlock(() -> {
+            playback.close(playbackRequest());
+            clientStopped.countDown();
+            awaitWithinBound(requestHoldsThePlaybackSession);
+          }));
+      reaper.reapSessions();
+      sweepEnded.countDown();
+      request.await(BOUND);
+    }
+
+    assertThatThePlaybackSessionPlays(startedAgain);
+  }
+
   private void runAfterCleanup() {
     var callback = afterNextCleanup;
     afterNextCleanup = () -> {};
@@ -185,19 +231,64 @@ class SessionReaperRetentionTest {
   }
 
   private void readThePlaybackSession() {
-    assertThat(playbackSnapshot().currentFormatAttempt())
-        .isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(playback.access(playbackRequest())).isPresent();
   }
 
   private void assertThatThePlaybackSessionPlays(StreamSession session) {
     assertThat(streams.getAllSessions()).containsExactly(session);
-    assertThat(playbackSnapshot().currentFormatAttempt())
-        .isEqualTo(new PlaybackFormatAttempt.Ready(session));
+    assertThat(playback.access(playbackRequest()))
+        .map(PlaybackSessionSnapshot::currentFormatAttempt)
+        .contains(new PlaybackFormatAttempt.Ready(session));
   }
 
-  private PlaybackSessionSnapshot playbackSnapshot() {
-    return playback
-        .access(new PlaybackSessionRequest(playbackSessionId, identityFor(authority)))
-        .orElseThrow();
+  private PlaybackSessionRequest playbackRequest() {
+    return new PlaybackSessionRequest(playbackSessionId, identityFor(authority));
+  }
+
+  private static void awaitWithinBound(CountDownLatch latch) {
+    try {
+      assertThat(latch.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError("Interrupted at the race point", interrupted);
+    }
+  }
+
+  /** Its one mutex stops a thread just before it locks, or just after it released the mutex. */
+  private static final class PausingMutexFactory extends MutexFactory<UUID> {
+
+    private final ThreadLocal<Runnable> beforeTheNextLock = ThreadLocal.withInitial(() -> () -> {});
+    private final AtomicReference<Runnable> afterTheNextUnlock = new AtomicReference<>(() -> {});
+    private final ReentrantLock mutex =
+        new ReentrantLock() {
+          @Override
+          public void lock() {
+            var pause = beforeTheNextLock.get();
+            beforeTheNextLock.remove();
+            pause.run();
+            super.lock();
+          }
+
+          @Override
+          public void unlock() {
+            super.unlock();
+            if (!isHeldByCurrentThread()) {
+              afterTheNextUnlock.getAndSet(() -> {}).run();
+            }
+          }
+        };
+
+    @Override
+    public ReentrantLock getMutex(UUID sessionId) {
+      return mutex;
+    }
+
+    void beforeThisThreadsNextLock(Runnable pause) {
+      beforeTheNextLock.set(pause);
+    }
+
+    void afterTheNextUnlock(Runnable pause) {
+      afterTheNextUnlock.set(pause);
+    }
   }
 }
