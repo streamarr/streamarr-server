@@ -74,8 +74,13 @@ class PlaybackSessionRestartDuringCloseTest {
     streams.failNextDestroy(current.getSessionId());
 
     assertThatThrownBy(() -> close.of(this, current)).hasMessage("Child cleanup failed");
+
+    assertThat(streams.getAllSessions()).isEmpty();
+    assertThat(service.holds(start.playbackSessionId())).isFalse();
+
     playAgain(startedAgain);
 
+    assertThat(streams.getAllSessions()).containsExactly(startedAgain);
     assertThatThePlaybackSessionPlays(startedAgain);
   }
 
