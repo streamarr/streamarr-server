@@ -156,7 +156,7 @@ final class StreamSessionDecisions {
         rendition.streamIndex(), audioOf(rendition.decision()));
   }
 
-  // HlsStreamingService gives every variant of the ladder the same encoder.
+  // StartDecider gives every variant of the ladder the same encoder.
   private static Optional<SignedDecisions.Encoder> ladderEncoderOf(StreamSession session) {
     return session.getVariants().stream()
         .findFirst()
