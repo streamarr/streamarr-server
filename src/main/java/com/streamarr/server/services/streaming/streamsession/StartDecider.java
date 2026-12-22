@@ -36,7 +36,6 @@ import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -169,24 +168,62 @@ final class StartDecider {
       return decideWith(command, request, candidate.get());
     }
 
-    var busyEncodes = busyEncodeCandidates(request);
-    if (busyEncodes.isEmpty()) {
-      return new StartDecision.Refused(unavailableVideoFormat(request));
+    var search = new RoomSearch(command, request, request.excludedEncodeCodecFamilies());
+    return busyEncodeCandidate(search)
+        .map(busy -> needsRoomFor(search, busy))
+        .orElseGet(() -> new StartDecision.Refused(unavailableVideoFormat(request)));
+  }
+
+  // A search for room for an encode, and the codec families that it has given up on.
+  private record RoomSearch(
+      CreateStreamSessionCommand command,
+      TranscodeDecisionRequest request,
+      Set<String> excludedFamilies) {
+
+    private RoomSearch without(String codecFamily) {
+      var excluded = new HashSet<>(excludedFamilies);
+      excluded.add(codecFamily);
+      return new RoomSearch(command, request, excluded);
+    }
+  }
+
+  // A left variant never keeps a new stream session out (ADR 0019), so an encode whose workers are
+  // all busy is decided again once one stopped. The workers can change during each stop, so the
+  // next encode is chosen only after a stop found nothing.
+  private StartDecision needsRoomFor(RoomSearch search, TranscodeDecision busyEncode) {
+    return new StartDecision.NeedsRoom(
+        busyEncode,
+        stop ->
+            switch (stop) {
+              case STOPPED -> decideEncodeAgain(search);
+              case NOTHING_STOPPED -> needsRoomForAnotherThan(busyEncode, search);
+            });
+  }
+
+  private StartDecision needsRoomForAnotherThan(TranscodeDecision busyEncode, RoomSearch search) {
+    var eightBit = inEightBitSdr(search.request(), busyEncode);
+    if (eightBit.isPresent()) {
+      return needsRoomFor(search, eightBit.get());
     }
 
-    return new StartDecision.NeedsRoom(busyEncodes, () -> decideEncodeAgain(command, request));
+    // When no left variant runs on a worker that encodes the preferred family, the next family's
+    // workers may still hold one.
+    var remaining = search.without(busyEncode.videoCodecFamily());
+    return busyEncodeCandidate(remaining)
+        .map(next -> needsRoomFor(remaining, next))
+        .orElseGet(() -> decideEncodeAgain(remaining));
   }
 
   // The first decision already refused a copy, so only an encode is decided again. The stopped
   // variant's worker may encode a family in hardware that no free worker encoded before.
-  private StartDecision decideEncodeAgain(
-      CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
+  private StartDecision decideEncodeAgain(RoomSearch search) {
+    var request = search.request();
     return transcodeDecisionService
         .decide(
             withEncodersFreeNow(request).toBuilder()
                 .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
                 .build())
-        .map(candidate -> decideWith(command, request, candidate))
+        .map(candidate -> decideWith(search.command(), request, candidate))
         .orElseGet(() -> new StartDecision.Refused(unavailableVideoFormat(request)));
   }
 
@@ -215,7 +252,7 @@ final class StartDecider {
     // session out (ADR 0019).
     if (isSlotShortage(refusal.get())) {
       return new StartDecision.NeedsRoom(
-          List.of(admission.decision()), () -> decideCapacityAgain(command, request, admission));
+          admission.decision(), _ -> decideCapacityAgain(command, request, admission));
     }
 
     return new StartDecision.Refused(refuseForLackOfCapacity(refusal.get()));
@@ -361,25 +398,6 @@ final class StartDecider {
         .flatMap(decision -> playableAdmission(freeNow, decision));
   }
 
-  // An encode whose workers have no free slot is decided once one frees. A left variant never keeps
-  // a new stream session out (ADR 0019), so these are the encodes that a stopped one makes room
-  // for, best first; an encode no worker can run stops nothing.
-  private List<TranscodeDecision> busyEncodeCandidates(TranscodeDecisionRequest request) {
-    var busyEncodes = new ArrayList<TranscodeDecision>();
-    var excludedFamilies = new HashSet<>(request.excludedEncodeCodecFamilies());
-    var candidate = busyEncodeCandidate(request, excludedFamilies);
-    // When no left variant runs on a worker that encodes the preferred family, the next family's
-    // workers may still hold one.
-    while (candidate.isPresent()) {
-      busyEncodes.add(candidate.get());
-      inEightBitSdr(request, candidate.get()).ifPresent(busyEncodes::add);
-      excludedFamilies.add(candidate.get().videoCodecFamily());
-      candidate = busyEncodeCandidate(request, excludedFamilies);
-    }
-
-    return busyEncodes;
-  }
-
   // Only some workers may write the candidate's 10-bit or HDR output, so a left variant on a worker
   // that writes the codec family in 8-bit SDR also makes room when the request may encode 8-bit SDR
   // and the client plays it. An 8-bit HEVC encode is H.265 Main, not Main 10 (#58).
@@ -413,14 +431,15 @@ final class StartDecider {
         .build();
   }
 
-  private Optional<TranscodeDecision> busyEncodeCandidate(
-      TranscodeDecisionRequest request, Set<String> excludedFamilies) {
+  // The best encode outside the excluded codec families; an encode no worker can run stops nothing.
+  private Optional<TranscodeDecision> busyEncodeCandidate(RoomSearch search) {
     if (!transcodeExecutor.isHealthy()) {
       return Optional.empty();
     }
 
+    var request = search.request();
     return verifiedEncodeCandidate(
-            request.toBuilder().excludedEncodeCodecFamilies(excludedFamilies).build())
+            request.toBuilder().excludedEncodeCodecFamilies(search.excludedFamilies()).build())
         .filter(decision -> playableAdmission(request, decision).isPresent());
   }
 

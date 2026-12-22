@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -44,15 +44,16 @@ sealed interface StartDecision {
   record Refused(@NonNull CreateStreamSessionRejection rejection) implements StartDecision {}
 
   /**
-   * No worker has a free slot. The caller tries the decisions in order until it stops a left
-   * variant of another stream session to make room for one, and then asks again in any case.
+   * No worker can take {@code decision} now. The caller tries once to stop a left variant of
+   * another stream session for it, and then asks again once with the result, even if nothing
+   * stopped.
    */
   record NeedsRoom(
-      @NonNull List<TranscodeDecision> forAnyOf, @NonNull Supplier<StartDecision> askAgain)
-      implements StartDecision {
+      @NonNull TranscodeDecision decision, @NonNull Function<StopResult, StartDecision> askAgain)
+      implements StartDecision {}
 
-    public NeedsRoom {
-      forAnyOf = List.copyOf(forAnyOf);
-    }
+  enum StopResult {
+    STOPPED,
+    NOTHING_STOPPED
   }
 }

@@ -242,6 +242,7 @@ class HlsStreamingServiceTest {
 
   private static final ExecutionTargetId AV1_WORKER = new ExecutionTargetId("av1-worker");
   private static final ExecutionTargetId H264_WORKER = new ExecutionTargetId("h264-worker");
+  private static final ExecutionTargetId HEVC_WORKER = new ExecutionTargetId("hevc-worker");
   private static final ExecutionTargetId NVENC_WORKER = new ExecutionTargetId("nvenc-worker");
   private static final ExecutionTargetId PQ_WORKER = new ExecutionTargetId("pq-worker");
 
@@ -9050,6 +9051,84 @@ class HlsStreamingServiceTest {
         assertThat(onH264.runningVariants()).containsExactly("480p", "1080p");
       }
     }
+  }
+
+  // The full H.264 worker keeps no left variant. While the server looks for one there, the HEVC
+  // worker offers its hardware encoder again, and hardware ranks HEVC before AV1 (ADR 0009).
+  @Test
+  @DisplayName(
+      "Should encode HEVC in place of its HEVC worker's left variant when that worker offers its"
+          + " hardware encoder again while the server looks for room to encode H.264")
+  void shouldEncodeHevcWhenItsWorkerOffersHardwareAgainWhileTheServerLooksForRoomForH264() {
+    useASoftwareWorkerForEachCodecFamily();
+    createSession(seedMediaFile().getId(), declarationBuilderFor(H264).build());
+    try (var onAv1 = keepALeftVariant(declarationBuilderFor(AV1).build());
+        var onHevc = keepALeftVariant(declarationBuilderFor(HEVC).build())) {
+      assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
+      transcodeExecutor.runBeforeNextRunningExecutionTargetRead(
+          () -> transcodeExecutor.setTargetEncoders(HEVC_WORKER, List.of(hevcNvenc())));
+
+      var admitted =
+          createSession(seedMediaFile().getId(), declarationBuilderFor(AV1, HEVC, H264).build());
+
+      assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("hevc");
+      assertThat(onHevc.runningVariants()).containsExactly("1080p");
+      assertThat(onAv1.runningVariants()).containsExactly("480p", "1080p");
+    }
+  }
+
+  // Only H.264 keeps the source's frame rate, so the server looks for room there first. That stop
+  // fails, and the only worker with a hardware HEVC encoder has left by then.
+  @Test
+  @DisplayName(
+      "Should encode AV1 in place of its AV1 worker's left variant when the only worker with a"
+          + " hardware HEVC encoder leaves while the stop of an H.264 left variant fails")
+  void shouldEncodeAv1WhenTheHardwareHevcWorkerLeavesWhileTheStopOfAnH264LeftVariantFails() {
+    useASoftwareWorkerForEachCodecFamily();
+    transcodeExecutor.limitJobSlots(H264_WORKER, 2);
+    transcodeExecutor.setExecutionTargets(
+        List.of(AV1_WORKER, HEVC_WORKER, H264_WORKER, NVENC_WORKER));
+    transcodeExecutor.setTargetEncoders(NVENC_WORKER, List.of(hevcNvenc()));
+    transcodeExecutor.limitJobSlots(NVENC_WORKER, 0);
+    try (var onAv1 = keepALeftVariant(declarationBuilderFor(AV1).build());
+        var onHevc = keepALeftVariant(declarationBuilderFor(HEVC).build());
+        var onH264 = keepALeftVariant(declarationBuilderFor(H264).build())) {
+      assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
+      transcodeExecutor.failOnStopVariant(onH264.session.getSessionId());
+      transcodeExecutor.runBeforeNextRunningExecutionTargetRead(() ->
+          transcodeExecutor.setExecutionTargets(List.of(AV1_WORKER, HEVC_WORKER, H264_WORKER)));
+
+      var admitted =
+          createSession(
+              seedMediaFile().getId(),
+              defaultDeclarationBuilder()
+                  .video(
+                      List.of(
+                          av1EntryBuilder().maxFrameRate(15).build(),
+                          hevcEntryBuilder().maxFrameRate(15).build(),
+                          h264EntryBuilder().build()))
+                  .build());
+
+      assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+      assertThat(onAv1.runningVariants()).containsExactly("1080p");
+      assertThat(onHevc.runningVariants()).containsExactly("480p", "1080p");
+      assertThat(onH264.runningVariants()).containsExactly("480p", "1080p");
+    }
+  }
+
+  // Each worker encodes one codec family in software. The AV1 and HEVC workers have room for a
+  // stream session that switches variants, and the H.264 worker for one variant. No client of
+  // these tests plays the source without an encode.
+  private void useASoftwareWorkerForEachCodecFamily() {
+    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("av1", "hevc", "h264"));
+    transcodeExecutor.setExecutionTargets(List.of(AV1_WORKER, HEVC_WORKER, H264_WORKER));
+    transcodeExecutor.setTargetEncoders(AV1_WORKER, List.of(libsvtav1()));
+    transcodeExecutor.setTargetEncoders(HEVC_WORKER, List.of(libx265()));
+    transcodeExecutor.setTargetEncoders(H264_WORKER, List.of(libx264()));
+    transcodeExecutor.limitJobSlots(AV1_WORKER, 2);
+    transcodeExecutor.limitJobSlots(HEVC_WORKER, 2);
+    transcodeExecutor.limitJobSlots(H264_WORKER, 1);
+    probeResults.setDefaultProbe(encodedSourceProbeBuilder().videoCodec("vp9").build());
   }
 
   // The free H.264 worker delivers no audio renditions (ADR 0043), so only the full worker can run

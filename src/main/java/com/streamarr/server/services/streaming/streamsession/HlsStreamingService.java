@@ -145,19 +145,18 @@ public class HlsStreamingService implements StreamingService {
       case StartDecision.DirectPlay plan -> startDirectPlay(newSession.get(), plan);
       case StartDecision.Hls plan -> startHls(newSession.get(), plan);
       case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
-      case StartDecision.NeedsRoom(var forAnyOf, var askAgain) -> {
-        stopALeftVariantForAnyOf(forAnyOf, command.streamSessionId());
-        yield carryOut(askAgain.get(), command, newSession);
-      }
+      case StartDecision.NeedsRoom(var busy, var askAgain) ->
+          carryOut(
+              askAgain.apply(stopALeftVariantFor(busy, command.streamSessionId())),
+              command,
+              newSession);
     };
   }
 
-  private void stopALeftVariantForAnyOf(List<TranscodeDecision> decisions, UUID sessionId) {
-    for (var decision : decisions) {
-      if (producerLifecycle.stopLeftVariantOfAnotherStreamSession(sessionId, decision)) {
-        return;
-      }
-    }
+  private StartDecision.StopResult stopALeftVariantFor(TranscodeDecision decision, UUID sessionId) {
+    return producerLifecycle.stopLeftVariantOfAnotherStreamSession(sessionId, decision)
+        ? StartDecision.StopResult.STOPPED
+        : StartDecision.StopResult.NOTHING_STOPPED;
   }
 
   private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
