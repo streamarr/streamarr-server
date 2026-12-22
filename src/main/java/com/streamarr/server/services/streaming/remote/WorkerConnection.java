@@ -103,10 +103,7 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
     }
 
     var sent = withSoftwareEncoderFlag(job, dispatch.get());
-    return jobAttempts
-        .start(this, sent, dispatch.get())
-        .<JobDispatch>map(attempt -> new JobDispatch.Dispatched(attempt.id, attempt.dispatch))
-        .orElseGet(() -> new JobDispatch.Refused(StartRefusal.SEND_FAILED));
+    return jobAttempts.start(this, sent, dispatch.get());
   }
 
   // A job on a software encoder asks for it even where the worker counts it: the worker may offer

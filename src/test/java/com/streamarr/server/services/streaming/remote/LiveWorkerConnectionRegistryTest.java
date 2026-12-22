@@ -481,16 +481,19 @@ class LiveWorkerConnectionRegistryTest {
     }
   }
 
-  @Test
+  @ParameterizedTest(name = "with {0} job slots on each worker")
+  @ValueSource(ints = {1, 2})
   @DisplayName("Should send a job attempt only once when two workers compete for its assignment")
-  void shouldSendAJobAttemptOnlyOnceWhenTwoWorkersCompeteForItsAssignment() throws Exception {
+  void shouldSendAJobAttemptOnlyOnceWhenTwoWorkersCompeteForItsAssignment(int jobSlots)
+      throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var observer = new GatedDispatchObserver();
-    var first = ReportingWorker.connect(listener, registration(), observer);
+    var first = ReportingWorker.connect(listener, registration(WORKER_ID, jobSlots), observer);
     var spare = UUID.randomUUID();
     var responses = new ArrayList<EstablishWorkerSessionResponse>();
-    var second = ReportingWorker.connect(listener, registration(spare, 1), collecting(responses));
+    var second =
+        ReportingWorker.connect(listener, registration(spare, jobSlots), collecting(responses));
     var target = first.executionTarget();
     var other = second.executionTarget();
     var job = variantJob();
@@ -503,7 +506,7 @@ class LiveWorkerConnectionRegistryTest {
             })) {
       try {
         assertThat(competing.await(Duration.ofSeconds(3)))
-            .isEqualTo(new JobDispatch.Refused(StartRefusal.SEND_FAILED));
+            .isEqualTo(new JobDispatch.Refused(StartRefusal.ALREADY_ASSIGNED));
         assertThat(sending.isDone()).isFalse();
       } finally {
         observer.dispatchRelease.countDown();
@@ -515,7 +518,7 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(sessions.dispatch(job, Optional.empty())).isEmpty();
     assertThat(responses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
     second.reportStopped(job.getJobAttemptId());
-    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(2 * jobSlots - 1);
     assertThat(sessions.runningExecutionTarget(fromProto(job.getStreamSessionId()), "720p"))
         .contains(target);
   }

@@ -4,6 +4,8 @@ package com.streamarr.server.services.streaming;
 public enum StartRefusal {
   NO_FREE_JOB_SLOT,
   INCOMPATIBLE,
-  /** The start may have reached the worker. Every other refusal comes before the send. */
+  /** The job attempt already has a worker. */
+  ALREADY_ASSIGNED,
+  /** The worker may have received the start. Every other refusal comes before the send. */
   SEND_FAILED
 }

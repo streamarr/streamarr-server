@@ -48,6 +48,9 @@ final class WorkerPlacement {
         case JobDispatch.Dispatched accepted -> {
           return Optional.of(accepted);
         }
+        case JobDispatch.Refused(var reason) when reason == StartRefusal.ALREADY_ASSIGNED -> {
+          return Optional.empty();
+        }
         case JobDispatch.Refused(var reason) -> {
           refusals.add(reason);
           attempt = attemptAfter(reason, attempt);

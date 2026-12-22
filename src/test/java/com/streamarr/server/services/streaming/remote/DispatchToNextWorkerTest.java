@@ -32,7 +32,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** The first worker of each dispatch receives the start and disconnects before it returns. */
 @Tag("UnitTest")
 @DisplayName("Dispatch To The Next Worker Tests")
 class DispatchToNextWorkerTest {
@@ -64,7 +63,6 @@ class DispatchToNextWorkerTest {
                 softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264")));
   }
 
-  // ADR 0069: the server creates a job attempt with a fresh id each time it dispatches a job.
   @Test
   @DisplayName(
       "Should send the job to the next worker as a new job attempt when the first worker"
@@ -152,7 +150,6 @@ class DispatchToNextWorkerTest {
     return starts.getFirst().getStartVariant().getJob();
   }
 
-  /** The first worker's connection, lost inside the send that delivers its start. */
   private final class DisconnectAtStart implements StreamObserver<EstablishWorkerSessionResponse> {
 
     @Override
@@ -164,12 +161,12 @@ class DispatchToNextWorkerTest {
 
     @Override
     public void onError(Throwable failure) {
-      // The server closes the lost worker session.
+      // The server sends no end to a worker that disconnected.
     }
 
     @Override
     public void onCompleted() {
-      // The server closes the lost worker session.
+      // The server sends no end to a worker that disconnected.
     }
   }
 }
