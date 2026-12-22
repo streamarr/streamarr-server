@@ -103,8 +103,8 @@ final class StartDecider {
     return Optional.empty();
   }
 
-  /** The refusal of a planned start that found its free job slot taken by another start. */
-  CreateStreamSessionRejection refuseForATakenJobSlot() {
+  /** Refuses a planned start for which no eligible worker has room any more. */
+  CreateStreamSessionRejection refuseWhenNoEligibleWorkerHasRoom() {
     return refuseForLackOfCapacity(CapacityRefusal.NO_FREE_WORKER_SLOT);
   }
 
@@ -234,11 +234,11 @@ final class StartDecider {
       TranscodeDecision candidate) {
     return admission(request, candidate)
         .fold(
-            admission -> decideCapacity(command, request, admission),
+            admission -> decideAdmitted(command, request, admission),
             rejections -> new StartDecision.Refused(rejections.getFirst()));
   }
 
-  private StartDecision decideCapacity(
+  private StartDecision decideAdmitted(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
     if (resumesPastMediaEnd(command, request, admission.decision())) {
       return plan(command, request, admission);
@@ -253,13 +253,13 @@ final class StartDecider {
     // session out (ADR 0019).
     if (isSlotShortage(refusal.get())) {
       return new StartDecision.NeedsRoom(
-          admission.decision(), _ -> decideCapacityAgain(command, request, admission));
+          admission.decision(), _ -> decideAdmittedAgain(command, request, admission));
     }
 
     return new StartDecision.Refused(refuseForLackOfCapacity(refusal.get()));
   }
 
-  private StartDecision decideCapacityAgain(
+  private StartDecision decideAdmittedAgain(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission earlier) {
     var admission = admissionWithEncodersFreeNow(request).orElse(earlier);
     var refusal = capacityRefusalFor(admission.decision());

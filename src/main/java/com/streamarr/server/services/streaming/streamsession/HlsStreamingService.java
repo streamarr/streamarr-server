@@ -185,9 +185,9 @@ public class HlsStreamingService implements StreamingService {
     try {
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (NoFreeJobSlotException _) {
-      // Another start took the last free job slot after this decision, so nothing was dispatched.
+      // Another start took the room after this decision, so nothing was dispatched.
       discardRefusedStartup(sessionId);
-      return Outcome.rejected(startDecider.refuseForATakenJobSlot());
+      return Outcome.rejected(startDecider.refuseWhenNoEligibleWorkerHasRoom());
     } catch (RuntimeException startupFailure) {
       rollbackFailedStartup(sessionId, startupFailure);
       throw startupFailure;

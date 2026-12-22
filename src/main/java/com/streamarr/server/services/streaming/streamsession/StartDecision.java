@@ -42,7 +42,13 @@ sealed interface StartDecision {
       @NonNull List<QualityVariant> variants,
       @NonNull Map<String, VariantEncoder> variantEncoders,
       @NonNull Optional<Duration> fixedMediaEnd)
-      implements Plan {}
+      implements Plan {
+
+    public Hls {
+      variants = List.copyOf(variants);
+      variantEncoders = Map.copyOf(variantEncoders);
+    }
+  }
 
   record Refused(@NonNull CreateStreamSessionRejection rejection) implements StartDecision {}
 
