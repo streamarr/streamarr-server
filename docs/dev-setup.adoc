@@ -122,6 +122,29 @@ To keep one build, set `STREAMARR_SERVER_IMAGE` in `.env` to a `sha-<commit>` ta
 Compose also runs the https://github.com/streamarr/streamarr-library-watcher[library watcher], which reports file changes under the library folders to the server through NATS.
 `docker-compose.yml` pins its image to a release and its digest, and Renovate proposes each new release.
 
+=== Pull request previews
+
+Post a new comment containing only `/deploy-preview` on an open pull request from a branch in this repository.
+The command is case-sensitive. GitHub must identify the commenter as an owner, member or collaborator with write access or higher.
+Fork pull requests cannot publish previews.
+
+The link:../.github/workflows/preview.yml[Preview Image workflow] asks the https://github.com/streamarr/streamarr-workflows#migrate-server-and-web-previews[shared authorization workflow] for the current PR head commit before checkout.
+The read-only build has a 30-minute limit and checks out that exact commit without persisting credentials.
+It runs the server's Pack action from the workflow revision, verifies the image and uploads `preview-image.tar` in the `preview-image` artifact.
+The build executes PR code in the default branch's workflow context, so request previews only for changes you trust.
+Keep Docker Hub credentials, Actions cache reads and writes, and actions loaded from the PR checkout out of this job.
+
+After the build succeeds, the shared publisher reauthorizes the request and reacts to the comment with a rocket.
+It checks that the Linux amd64 image's revision label matches the open PR's head.
+It checks the PR again before registry login.
+After a successful push, it posts the checked commit SHA and the pull command, for example `docker pull streamarr/streamarr-server:pr-42` for PR 42.
+If the head moves, post the command again. When retrying a failed run, rerun all jobs so the build and publisher use the same run attempt.
+
+Closing or merging a same-repository PR triggers link:../.github/workflows/preview-cleanup.yml[Preview Image Cleanup].
+Cleanup needs a Docker Hub token with delete access. It removes only that PR's tag and succeeds if the tag is already absent.
+If deletion returns HTTP 403, cleanup fails and the tag remains. Check the token's delete permission for the repository before retrying.
+Fork closures skip cleanup.
+
 == Protobuf Contracts
 
 `src/main/protobuf` defines every message between Streamarr processes, the worker protocol included.
