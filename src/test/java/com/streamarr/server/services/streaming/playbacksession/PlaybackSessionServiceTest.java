@@ -1362,6 +1362,27 @@ class PlaybackSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should end every named stream early in the next format attempt when a retired stream session"
+          + " names another copied stream without samples")
+  void shouldEndEveryNamedStreamEarlyWhenARetiredStreamSessionNamesAnotherWithoutSamples() {
+    streams.audioDelivery = copiedRenditions(1, 2);
+    var playback = serviceRunning(Runnable::run).maximumFormatAttempts(3).build();
+    var command = startCommand().build();
+    var initial = accepted(playback.start(command));
+    playback.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(2)));
+    var recovered = playback.access(request(initial, command)).orElseThrow();
+    playback.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(1)));
+
+    playback.reportFormatFailure(report(recovered, command).build());
+
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(next -> assertThat(next.streamsEndingEarly()).containsExactlyInAnyOrder(1, 2));
+  }
+
+  @Test
+  @DisplayName(
       "Should start no format attempt when playback closes during the authority check of a report"
           + " of copied audio without samples")
   void
@@ -2187,6 +2208,8 @@ class PlaybackSessionServiceTest {
     service.switchAudioTrack(audioSwitch(playedSdr, command, 0));
 
     var pqAgain = service.access(request(pq, command)).orElseThrow();
+    assertThat(unplayedSdr.decisions().getLast().video().output().videoRange())
+        .isEqualTo(VideoRange.SDR);
     assertThat(returned.formatChange()).isEmpty();
     assertThat(playedSdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
     assertThat(pqAgain.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
@@ -2225,7 +2248,72 @@ class PlaybackSessionServiceTest {
     assertThat(returnedAgain.currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Ready.class);
     assertThat(returnedAgain.decisions()).hasSize(5);
+    assertThat(returnedAgain.decisions().getLast().video().output().videoRange())
+        .isEqualTo(VideoRange.SDR);
     assertThat(returnedAgain.formatChange()).isEmpty();
+  }
+
+  // ADR 0106: the return never starts, so its recovery settles whether the switch's SDR played.
+  @Test
+  @DisplayName(
+      "Should take back HDR_NOT_KEPT when the return from a switch's unplayed SDR encode fails as it"
+          + " starts and its recovery plays PQ")
+  void shouldTakeBackHdrNotKeptWhenTheReturnFromAnUnplayedSdrSwitchFailsAndItsRecoveryPlaysPq() {
+    streams.sourceProbe = pqSourceWithTwoAudioTracks();
+    streams.copiesTheSource = false;
+    var command = startCommand().build();
+    playEnglishAudioIn(EncodeFormat.hdr(VideoRange.PQ));
+    var pq = accepted(service.start(command));
+    playFrenchAudioIn(EncodeFormat.SDR_8_BIT);
+    service.switchAudioTrack(audioSwitch(pq, command, 1));
+    var unplayedSdr = service.access(request(pq, command)).orElseThrow();
+    playEnglishAudioIn(EncodeFormat.hdr(VideoRange.PQ));
+    streams.duringNextCreation =
+        returning ->
+            service.onCopiedStreamsWithoutSamples(
+                withoutSamples(returning.streamSessionId(), Set.of(1)));
+
+    service.reportFormatFailure(report(unplayedSdr, command).build());
+
+    var recovered = service.access(request(pq, command)).orElseThrow();
+    assertThat(unplayedSdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(streams.createdCommands.getLast().streamsEndingEarly()).containsExactly(1);
+    assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(recovered.decisions())
+        .extracting(decision -> decision.video().output().videoRange())
+        .containsExactly(VideoRange.PQ, VideoRange.SDR, VideoRange.PQ);
+    assertThat(recovered.formatChange()).isEmpty();
+  }
+
+  // ADR 0106: the switch decided PQ twice, and neither PQ encode played.
+  @Test
+  @DisplayName(
+      "Should name no HDR_NOT_KEPT when SDR plays again after a switch's PQ encode and its software"
+          + " continuation both failed before their first media segments")
+  void shouldNameNoHdrNotKeptWhenASwitchsPqEncodeAndItsSoftwareContinuationNeverPlayed() {
+    streams.sourceProbe = pqSourceWithTwoAudioTracks();
+    streams.copiesTheSource = false;
+    var command = startCommand().build();
+    playEnglishAudioIn(EncodeFormat.SDR_8_BIT);
+    var sdr = accepted(service.start(command));
+    playFrenchAudioIn(EncodeFormat.hdr(VideoRange.PQ));
+    service.switchAudioTrack(audioSwitch(sdr, command, 1));
+    var pq = service.access(request(sdr, command)).orElseThrow();
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(pq.currentFormatAttempt().streamSessionId()));
+    var continued = service.access(request(sdr, command)).orElseThrow();
+    playEnglishAudioIn(EncodeFormat.SDR_8_BIT);
+    streams.nextRejections.add(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
+
+    service.reportFormatFailure(report(continued, command).build());
+
+    var recovered = service.access(request(sdr, command)).orElseThrow();
+    assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(recovered.decisions())
+        .extracting(decision -> decision.video().output().videoRange())
+        .containsExactly(VideoRange.SDR, VideoRange.PQ, VideoRange.PQ, VideoRange.SDR);
+    assertThat(recovered.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+    assertThat(recovered.formatChange()).isEmpty();
   }
 
   private void playEnglishAudioIn(EncodeFormat format) {
@@ -2908,6 +2996,39 @@ class PlaybackSessionServiceTest {
           assertThat(software.audioTrackPosition()).hasValue(1);
         });
     assertThat(streams.getAllSessions()).hasSize(1);
+  }
+
+  // ADR 0100: the failure counts as it arrives, although no encode continues in software.
+  @Test
+  @DisplayName(
+      "Should keep the codec family off hardware encoders in the next audio switch when the hardware"
+          + " encoder of a switch's stream session fails before that stream session fails to start")
+  void shouldKeepTheCodecFamilyOffHardwareEncodersWhenTheEncoderOfASwitchThatFailsToStartFails() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var copy = accepted(service.start(command));
+    streams.copiesTheSource = false;
+    streams.duringNextCreation =
+        starting -> {
+          service.onRequestedVariantHardwareEncoderFailed(
+              hardwareEncoderFailure(starting.streamSessionId()));
+          throw new TranscodeException("The job failed to start");
+        };
+    var refused = service.switchAudioTrack(audioSwitch(copy, command, 1));
+
+    service.switchAudioTrack(audioSwitch(copy, command, 1));
+
+    assertThat(refused)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionFailed()));
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(retry -> {
+          assertThat(retry.excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
+          assertThat(retry.softwareContinuation()).isEmpty();
+          assertThat(retry.audioTrackPosition()).hasValue(1);
+        });
   }
 
   @Test
