@@ -10,7 +10,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailed;
@@ -170,7 +169,7 @@ class StreamSessionEndTest {
 
   private void publishPausedSegment(ReportingWorker worker) {
     store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
-    worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
+    worker.upload(worker.segmentOf(job, "segment0.m4s"));
   }
 
   private FutureTask<Void> endOfStreamSession() {
