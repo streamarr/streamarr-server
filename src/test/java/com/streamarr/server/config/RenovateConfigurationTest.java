@@ -59,6 +59,17 @@ class RenovateConfigurationTest {
   }
 
   @Test
+  @DisplayName("Should update pip requirements when the shared policy ignores test folders")
+  void shouldUpdatePipRequirementsWhenTheSharedPolicyIgnoresTestFolders() throws IOException {
+    var mapper = new ObjectMapper();
+    var renovate = mapper.readTree(Files.readString(Path.of("renovate.json")));
+
+    assertThat(renovate.at("/pip_requirements/ignorePaths"))
+        .as("paths where Renovate ignores a pip requirements file")
+        .isEqualTo(mapper.createArrayNode());
+  }
+
+  @Test
   @DisplayName("Should update a version property when no dependency in the POM references it")
   void shouldUpdateAVersionPropertyWhenNoDependencyInThePomReferencesIt() throws Exception {
     var pom = Files.readString(Path.of("pom.xml"));
