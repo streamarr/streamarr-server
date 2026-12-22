@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
@@ -22,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import lombok.NonNull;
 
 public final class FakeCreatingStreamingService implements StreamingService {
   private final FakeRuntimeStreamSessionRegistry registry;
@@ -43,8 +45,13 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   public FakeCreatingStreamingService(FakeRuntimeStreamSessionRegistry registry) {
+    this(registry, new MutexFactory<>());
+  }
+
+  public FakeCreatingStreamingService(
+      FakeRuntimeStreamSessionRegistry registry, MutexFactory<UUID> sessionMutex) {
     this.registry = registry;
-    streams = new FakeStreamingService(registry);
+    streams = new FakeStreamingService(registry, sessionMutex);
   }
 
   public void beforeNextDestroy(Runnable callback) {
@@ -176,7 +183,9 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   @Override
   public boolean endSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
     return streams.endSessionIfLastAccessedBefore(
         sessionId,
         cutoff,
@@ -191,7 +200,9 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   @Override
   public boolean evictSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
     return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
   }
 

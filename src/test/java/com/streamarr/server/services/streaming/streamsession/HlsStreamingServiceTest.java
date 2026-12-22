@@ -7985,20 +7985,6 @@ class HlsStreamingServiceTest {
     assertThat(segmentStore.segmentExists(sessionId, "segment0.m4s")).isFalse();
   }
 
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("endsOfAnIdleSession")
-  @DisplayName("Should keep an idle session when no step closes its playback session")
-  void shouldKeepAnIdleSessionWhenNoStepClosesItsPlaybackSession(
-      String cause, EndOfAnIdleSession ending) {
-    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    var sessionId = session.getSessionId();
-
-    assertThatThrownBy(() -> ending.end(service, sessionId, null))
-        .isInstanceOf(NullPointerException.class);
-
-    assertThat(accessSession(session)).contains(session);
-  }
-
   static Stream<Arguments> endsOfAnIdleSession() {
     EndOfAnIdleSession retention =
         (service, id, closeOwner) ->

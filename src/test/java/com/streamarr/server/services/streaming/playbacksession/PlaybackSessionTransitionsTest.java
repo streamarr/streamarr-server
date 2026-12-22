@@ -291,9 +291,8 @@ class PlaybackSessionTransitionsTest {
   }
 
   @Test
-  @DisplayName(
-      "Should close only while the stream session that closes its owner is the current one")
-  void shouldCloseOnlyWhileTheStreamSessionThatClosesItsOwnerIsTheCurrentOne() {
+  @DisplayName("Should close when the ended stream session is current")
+  void shouldCloseWhenTheEndedStreamSessionIsCurrent() {
     assertThat(playback.closeIfCurrent(copyOf(UUID.randomUUID()))).isEmpty();
     assertThat(playback.isOpen()).isTrue();
 

@@ -16,10 +16,16 @@ public class FakeRuntimeStreamSessionRegistry implements RuntimeStreamSessionReg
 
   private final Map<UUID, StreamSession> sessions = new ConcurrentHashMap<>();
   private Runnable beforeNextRemoval = () -> {};
+  private Runnable afterNextConditionalRemoval = () -> {};
 
   /** Runs once just before the next removal decides, as a request that arrives then would. */
   public void beforeNextRemoval(Runnable callback) {
     beforeNextRemoval = callback;
+  }
+
+  /** Runs once when the next conditional removal has removed, before its caller learns of it. */
+  public void afterNextConditionalRemoval(Runnable callback) {
+    afterNextConditionalRemoval = callback;
   }
 
   @Override
@@ -72,7 +78,17 @@ public class FakeRuntimeStreamSessionRegistry implements RuntimeStreamSessionReg
           removed.set(session);
           return null;
         });
+    if (removed.get() != null) {
+      runAfterConditionalRemoval();
+    }
+
     return Optional.ofNullable(removed.get());
+  }
+
+  private void runAfterConditionalRemoval() {
+    var callback = afterNextConditionalRemoval;
+    afterNextConditionalRemoval = () -> {};
+    callback.run();
   }
 
   private void runBeforeRemoval() {
