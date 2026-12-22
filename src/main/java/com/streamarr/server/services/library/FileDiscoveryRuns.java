@@ -5,6 +5,7 @@ import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.exceptions.LibraryScanFailedException;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
+import com.streamarr.server.services.artwork.ArtworkRun;
 import com.streamarr.server.services.artwork.ArtworkRunWaiter;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.validation.IgnoredFileValidator;
@@ -36,11 +37,7 @@ public class FileDiscoveryRuns {
     var artworkRun =
         artworkRequestService.openRun(
             operation + " library '" + library.getName() + "'", ImageRefreshMode.PRESERVE);
-    return new FileDiscovery(
-        library,
-        artworkRun,
-        probeRuns.open(),
-        new SeriesFolderEvidence(ignoredFiles, videoExtensions));
+    return openWith(library, artworkRun);
   }
 
   /** Opens the runs of a scan, whose artwork requests carry the scan's library operation id. */
@@ -48,11 +45,16 @@ public class FileDiscoveryRuns {
     var artworkRun =
         artworkRequestService.openLibraryOperationRun(
             scanDescription(library), ImageRefreshMode.PRESERVE, libraryOperationId);
-    return new FileDiscovery(
-        library,
-        artworkRun,
-        probeRuns.open(),
-        new SeriesFolderEvidence(ignoredFiles, videoExtensions));
+    return openWith(library, artworkRun);
+  }
+
+  private FileDiscovery openWith(Library library, ArtworkRun artworkRun) {
+    return FileDiscovery.builder()
+        .library(library)
+        .artworkRun(artworkRun)
+        .probeRun(probeRuns.open())
+        .seriesFolders(new SeriesFolderEvidence(ignoredFiles, videoExtensions))
+        .build();
   }
 
   /**

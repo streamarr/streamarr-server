@@ -10,12 +10,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import lombok.Builder;
 import lombok.NonNull;
 
 /**
  * A library whose media files are being matched, with the runs that collect the primary artwork and
  * probes of those files.
  */
+@Builder(toBuilder = true)
 public record FileDiscovery(
     @NonNull Library library,
     @NonNull ArtworkRun artworkRun,
