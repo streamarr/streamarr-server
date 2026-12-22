@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.config.StreamingConfig;
@@ -21,8 +22,10 @@ import com.streamarr.server.fakes.AdvanceableSystemClock;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.events.AudioRenditionSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
@@ -64,6 +67,7 @@ class AudioRenditionProducerDemandTest {
   private ProducerLifecycleService lifecycle;
   private MediaSegmentPublicationListener publications;
   private SegmentDeliveryCoordinator coordinator;
+  private PassedOverAudioSegments passedOverAudioSegments;
 
   @BeforeEach
   void setUp() {
@@ -84,6 +88,7 @@ class AudioRenditionProducerDemandTest {
     lifecycle = rig.lifecycle();
     publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
+    passedOverAudioSegments = rig.passedOverAudioSegments();
   }
 
   // As Spring does, hands the requested variant's change to the listener that wakes audio requests.
@@ -270,6 +275,314 @@ class AudioRenditionProducerDemandTest {
         .containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
   }
 
+  @Test
+  @DisplayName(
+      "Should resume the job attempts that a seek paused when the audio rendition's request that"
+          + " started the seek is answered as passed over")
+  void shouldResumeWhatASeekPausedWhenTheAudioRequestThatStartedItIsPassedOver() throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var request = waiting(audio(seeking, "segment100.m4s"));
+    assertThat(starts(seeking)).containsExactly("480p@0", "480p@100");
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+
+    uploadAudio(seeking, FIRST_LISTED_VARIANT, 101);
+
+    assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.PassedOver.class);
+    assertThat(lastYield()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should end a seek too early, which is a known limit, when the audio rendition's request that"
+          + " started it is answered as passed over before the video segment exists")
+  void shouldEndASeekTooEarlyAsAKnownLimitWhenItsAudioRequestIsPassedOverBeforeTheVideoExists()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(audio(seeking, "segment100.m4s"));
+    var picture = waiting(video(seeking, 100));
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+
+    uploadAudio(seeking, FIRST_LISTED_VARIANT, 101);
+
+    assertThat(seek.await(BOUND)).isInstanceOf(SegmentDelivery.PassedOver.class);
+    assertThat(lastYield()).isEmpty();
+    assertThat(picture.isDone()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the seek that a video request started pending when an audio rendition's request"
+          + " for the same position is answered as passed over")
+  void shouldKeepAVideoRequestsSeekPendingWhenAnAudioRequestForTheSamePositionIsPassedOver()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    uploadAudio(seeking, FIRST_LISTED_VARIANT, 101);
+    requestEarlierVideoWhileSwitching(seeking);
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+
+    assertThat(inFlight(audio(seeking, "segment100.m4s")).await(BOUND))
+        .isInstanceOf(SegmentDelivery.PassedOver.class);
+
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the seek that a video request started pending until its video segment is"
+          + " delivered when a stored audio segment for the same position is delivered first")
+  void shouldKeepAVideoRequestsSeekPendingUntilItsVideoIsDeliveredWhenStoredAudioIsDeliveredFirst()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    uploadAudio(seeking, FIRST_LISTED_VARIANT, 100);
+    var seek = requestEarlierVideoWhileSwitching(seeking);
+
+    assertDelivers(inFlight(audio(seeking, "segment100.m4s")));
+
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+    uploadVideo(seeking, SWITCHED_VARIANT, 100);
+    assertDelivers(seek);
+    assertThat(lastYield()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the seek that an audio rendition's request started pending until its audio"
+          + " segment is delivered when the video segment for the same position is delivered first")
+  void shouldKeepAnAudioRequestsSeekPendingUntilItsAudioIsDeliveredWhenTheVideoIsDeliveredFirst()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(audio(seeking, "segment100.m4s"));
+
+    deliveredVideo(seeking, FIRST_LISTED_VARIANT, 100);
+
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+    uploadAudio(seeking, FIRST_LISTED_VARIANT, 100);
+    assertDelivers(seek);
+    assertThat(lastYield()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a seek pending until its video segment is delivered when another request for the"
+          + " same segment is interrupted")
+  void shouldKeepASeekPendingUntilItsVideoIsDeliveredWhenAnotherRequestForItIsInterrupted()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(video(seeking, 100));
+    var other = waiting(video(seeking, 100));
+
+    other.interrupt();
+
+    assertThat(other.await(BOUND)).isInstanceOf(SegmentDelivery.Cancelled.class);
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+    uploadVideo(seeking, FIRST_LISTED_VARIANT, 100);
+    assertDelivers(seek);
+    assertThat(lastYield()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a seek back pending until its video segment is delivered when a stored later"
+          + " segment is requested again")
+  void shouldKeepASeekBackPendingUntilItsVideoIsDeliveredWhenAStoredLaterSegmentIsRequestedAgain()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var played = waiting(video(seeking, 150));
+    uploadVideo(seeking, FIRST_LISTED_VARIANT, 150);
+    assertDelivers(played);
+    var seek = waiting(video(seeking, 100));
+    assertThat(starts(seeking)).containsExactly("480p@0", "480p@150", "480p@100");
+
+    deliveredStoredVideo(seeking, FIRST_LISTED_VARIANT, 150);
+
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+    uploadVideo(seeking, FIRST_LISTED_VARIANT, 100);
+    assertDelivers(seek);
+    assertThat(lastYield()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a seek back pending when an earlier audio rendition's request for a later"
+          + " segment is answered as passed over")
+  void shouldKeepASeekBackPendingWhenAnEarlierAudioRequestForALaterSegmentIsPassedOver()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var played = waiting(video(seeking, 150));
+    uploadVideo(seeking, FIRST_LISTED_VARIANT, 150);
+    assertDelivers(played);
+    segmentStore.holdReads(Set.of("audio/2/segment151.m4s"));
+    var earlier = inFlight(audio(seeking, "segment151.m4s"));
+    segmentStore.awaitHeldReaders(1);
+    uploadAudio(seeking, FIRST_LISTED_VARIANT, 152);
+    waiting(audio(seeking, "segment100.m4s"));
+    assertThat(starts(seeking)).containsExactly("480p@0", "480p@150", "480p@100");
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+
+    segmentStore.releaseReads(1);
+
+    assertThat(earlier.await(BOUND)).isInstanceOf(SegmentDelivery.PassedOver.class);
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the seek of an audio rendition's request pending when the previous track's"
+          + " request for the same position is answered as passed over")
+  void shouldKeepAnAudioRequestsSeekPendingWhenThePreviousTracksRequestIsPassedOver()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    segmentStore.holdReads(Set.of("audio/2/segment100.m4s"));
+    var previousTrack = inFlight(audio(seeking, OTHER_TRACK, "segment100.m4s"));
+    segmentStore.awaitHeldReaders(1);
+    waiting(audio(seeking, DEFAULT_TRACK, "segment100.m4s"));
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+    uploadAudio(seeking, FIRST_LISTED_VARIANT, 101);
+
+    segmentStore.releaseReads(1);
+
+    assertThat(previousTrack.await(BOUND)).isInstanceOf(SegmentDelivery.PassedOver.class);
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+  }
+
+  @Test
+  @DisplayName(
+      "Should resume the job attempts that a seek paused when the audio rendition's request that"
+          + " started the seek is answered between a switch to another variant and the switch back")
+  void shouldResumeWhatASeekPausedWhenItsAudioRequestIsAnsweredBetweenASwitchAndTheSwitchBack()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    deliveredVideo(seeking, FIRST_LISTED_VARIANT, 0);
+    var seek = waiting(audio(seeking, "segment100.m4s"));
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+    waiting(video(seeking, SWITCHED_VARIANT, 100));
+    awaitNoRequestWaitsOn(seeking, FIRST_LISTED_VARIANT);
+    uploadAudio(seeking, FIRST_LISTED_VARIANT, 101);
+    assertThat(seek.await(BOUND)).isInstanceOf(SegmentDelivery.PassedOver.class);
+
+    deliveredStoredVideo(seeking, FIRST_LISTED_VARIANT, 0);
+
+    assertThat(transcodeExecutor.isRunning(seeking, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(lastYield()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should pause no job attempt for a video request that no worker could serve when a later"
+          + " request starts the variant again")
+  void shouldPauseNothingForAVideoRequestThatNoWorkerCouldServeWhenALaterOneStartsTheVariantAgain()
+      throws Exception {
+    leadingSession();
+    var seeking = started(defaultLadderSessionBuilder().build());
+    deliveredVideo(seeking, FIRST_LISTED_VARIANT, 0);
+    transcodeExecutor.setExecutionTargets(List.of());
+    transcodeExecutor.limitJobSlots(1);
+    transcodeExecutor.markDead(seeking, FIRST_LISTED_VARIANT);
+    assertThat(inFlight(video(seeking, 1)).await(BOUND))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(inFlight(video(seeking, 100)).await(BOUND))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    transcodeExecutor.limitJobSlots(2);
+    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
+
+    waiting(video(seeking, 1));
+
+    assertThat(starts(seeking)).containsExactly("480p@0", "480p@1");
+    assertThat(transcodeExecutor.yields()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should resume the job attempts that a seek paused when the video request that started the"
+          + " seek is interrupted and a retry still waits for the segment")
+  void shouldResumeWhatASeekPausedWhenTheRequestThatStartedItIsInterruptedAndARetryStillWaits()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(video(seeking, 100));
+    var retry = waiting(video(seeking, 100));
+    assertThat(starts(seeking)).containsExactly("480p@0", "480p@100");
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+
+    seek.interrupt();
+
+    assertThat(seek.await(BOUND)).isInstanceOf(SegmentDelivery.Cancelled.class);
+    assertThat(lastYield()).isEmpty();
+    assertThat(retry.isDone()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should resume the job attempts that a seek paused when the video request that started the"
+          + " seek fails unexpectedly")
+  void shouldResumeWhatASeekPausedWhenTheVideoRequestThatStartedItFailsUnexpectedly() {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(video(seeking, 100));
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+    transcodeExecutor.beforeNextTerminalFailureRead(() -> {
+      throw new IllegalStateException("Simulated recovery failure");
+    });
+
+    transcodeExecutor.heldSegmentRequests().wakeVariant(seeking, FIRST_LISTED_VARIANT);
+
+    assertThatThrownBy(() -> seek.await(BOUND)).isInstanceOf(IllegalStateException.class);
+    assertThat(lastYield()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should close a stored segment that it does not deliver when the end of the seek fails")
+  void shouldCloseAStoredSegmentThatItDoesNotDeliverWhenTheEndOfTheSeekFails() {
+    leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(video(seeking, 100));
+    var yieldFailure = new IllegalStateException("Simulated yield failure");
+    transcodeExecutor.failNextYield(yieldFailure);
+
+    uploadVideo(seeking, FIRST_LISTED_VARIANT, 100);
+
+    assertThatThrownBy(() -> seek.await(BOUND)).isSameAs(yieldFailure);
+    assertThat(segmentStore.openSegmentCount()).isZero();
+  }
+
+  @Test
+  @DisplayName("Should report why a delivery failed when the end of the seek fails too")
+  void shouldReportWhyADeliveryFailedWhenTheEndOfTheSeekFailsToo() {
+    leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(video(seeking, 100));
+    var recoveryFailure = new IllegalStateException("Simulated recovery failure");
+    transcodeExecutor.beforeNextTerminalFailureRead(() -> {
+      throw recoveryFailure;
+    });
+    var yieldFailure = new IllegalStateException("Simulated yield failure");
+    transcodeExecutor.failNextYield(yieldFailure);
+
+    transcodeExecutor.heldSegmentRequests().wakeVariant(seeking, FIRST_LISTED_VARIANT);
+
+    assertThatThrownBy(() -> seek.await(BOUND))
+        .isSameAs(recoveryFailure)
+        .hasSuppressedException(yieldFailure);
+  }
+
+  private BoundedTask<SegmentDelivery> requestEarlierVideoWhileSwitching(UUID sessionId) {
+    waiting(video(sessionId, SWITCHED_VARIANT, 150));
+    var seek = waiting(video(sessionId, SWITCHED_VARIANT, 100));
+    assertThat(starts(sessionId)).containsExactly("480p@0", "1080p@150", "1080p@100");
+    return seek;
+  }
+
   // Segments 1 to 9 lead the viewer, at segment 0, by 54 s: enough to yield to a seek, short of
   // the high-water mark that holds a job attempt back.
   private UUID leadingSession() {
@@ -324,13 +637,20 @@ class AudioRenditionProducerDemandTest {
   }
 
   private Callable<SegmentDelivery> audio(UUID sessionId, String segmentName) {
-    return () -> coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, segmentName);
+    return audio(sessionId, OTHER_TRACK, segmentName);
+  }
+
+  private Callable<SegmentDelivery> audio(UUID sessionId, int track, String segmentName) {
+    return () -> coordinator.deliverAudioRendition(sessionId, track, segmentName);
   }
 
   private Callable<SegmentDelivery> video(UUID sessionId, int segmentIndex) {
+    return video(sessionId, FIRST_LISTED_VARIANT, segmentIndex);
+  }
+
+  private Callable<SegmentDelivery> video(UUID sessionId, String variantLabel, int segmentIndex) {
     return () ->
-        coordinator.deliver(
-            sessionId, FIRST_LISTED_VARIANT, videoName(FIRST_LISTED_VARIANT, segmentIndex));
+        coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex));
   }
 
   private BoundedTask<SegmentDelivery> inFlight(Callable<SegmentDelivery> request) {
@@ -349,6 +669,19 @@ class AudioRenditionProducerDemandTest {
     return task;
   }
 
+  // An audio request that waits moves to the variant that the player requests now.
+  private void awaitNoRequestWaitsOn(UUID sessionId, String variantLabel) {
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(BOUND)
+        .until(() ->
+            !transcodeExecutor.heldSegmentRequests().holdsRequestsOn(sessionId, variantLabel));
+  }
+
+  private static void assertDelivers(BoundedTask<SegmentDelivery> request) throws Exception {
+    assertThat(StoredSegments.bytes(request.await(BOUND))).containsExactly(1);
+  }
+
   // Recovery stops a left variant for a request before the request ends or awaits its next wake.
   private void awaitSettled(Callable<SegmentDelivery> request) {
     var task = inFlight(request);
@@ -364,8 +697,10 @@ class AudioRenditionProducerDemandTest {
   }
 
   private void deliveredStoredVideo(UUID sessionId, String variantLabel, int segmentIndex) {
-    assertThat(coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex)))
-        .isInstanceOf(SegmentDelivery.Ready.class);
+    var delivery =
+        coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex));
+
+    assertThat(StoredSegments.bytes(delivery)).containsExactly(1);
   }
 
   private void uploadVideoThrough(UUID sessionId, int lastSegmentIndex) {
@@ -388,6 +723,28 @@ class AudioRenditionProducerDemandTest {
     transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, variantLabel);
   }
 
+  private void uploadAudio(UUID sessionId, String variantLabel, int segmentIndex) {
+    var attempt =
+        runtimeRegistry
+            .findById(sessionId)
+            .flatMap(session -> session.getVariantHandle(variantLabel))
+            .orElseThrow();
+    var segmentName = SegmentNames.mediaSegmentName(segmentIndex);
+    segmentStore.addSegment(
+        sessionId,
+        SegmentNames.storedAudioRenditionSegmentName(OTHER_TRACK, segmentName),
+        new byte[] {1});
+    passedOverAudioSegments.onAudioRenditionSegmentStored(
+        AudioRenditionSegmentStoredEvent.builder()
+            .streamSessionId(sessionId)
+            .jobAttemptId(attempt.attemptId())
+            .startSequenceNumber(attempt.startSequenceNumber())
+            .streamIndex(OTHER_TRACK)
+            .segmentName(segmentName)
+            .build());
+    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
+  }
+
   private static String videoName(String variantLabel, int segmentIndex) {
     return SegmentNames.storedSegmentName(
         variantLabel, SegmentNames.mediaSegmentName(segmentIndex));
@@ -399,6 +756,10 @@ class AudioRenditionProducerDemandTest {
         .flatMap(session -> session.getVariantHandle(variantLabel))
         .map(TranscodeHandle::attemptId)
         .orElseThrow();
+  }
+
+  private Set<UUID> lastYield() {
+    return transcodeExecutor.yields().getLast().jobAttemptIds();
   }
 
   private Map<UUID, Duration> lastHoldBack() {

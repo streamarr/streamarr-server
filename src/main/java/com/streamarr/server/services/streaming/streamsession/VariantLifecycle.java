@@ -170,11 +170,12 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         && media.attemptToRelocate(SegmentNames.mediaSegmentName(index)).isEmpty();
   }
 
-  final boolean position(VariantMedia media, VariantMedia.Position position) {
-    return switch (position.move()) {
+  private boolean position(VariantMedia media, VariantMedia.Move move, RecoveryRequest request) {
+    var segment = request.segment();
+    return switch (move) {
       case NONE -> false;
-      case RESUME -> resume(media, media.requestedIndex(position.name(), position.latest()));
-      case RELOCATE -> relocate(media, position.name());
+      case RESUME -> resume(media, media.requestedIndex(segment.segmentName(), request.latest()));
+      case RELOCATE -> relocate(media, segment);
     };
   }
 
@@ -194,7 +195,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     return true;
   }
 
-  private boolean relocate(VariantMedia media, String name) {
+  private boolean relocate(VariantMedia media, SegmentRequest request) {
+    var name = request.segmentName();
     var observed = media.attemptToRelocate(name);
     if (observed.isEmpty() || media.stored(name)) {
       return false;
@@ -202,7 +204,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     var index = SegmentNames.indexOf(name).orElseThrow();
     // A failed dispatch still leaves the seek for recovery to finish.
-    media.seekStarted(index);
+    media.seekStarted(request);
     if (!stopAndCheckCurrentAttempt(media, observed.get().attemptId())) {
       return false;
     }
@@ -233,8 +235,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       }
 
       var current = media.refresh(registry()).orElse(null);
-      if (current != null
-          && position(current, new VariantMedia.Position(name, move, request.latest()))) {
+      if (current != null && position(current, move, request)) {
         positionedBy = request.segment();
         return Positioning.MOVED;
       }
