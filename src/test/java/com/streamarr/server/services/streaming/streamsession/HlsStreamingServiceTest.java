@@ -38,7 +38,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguageOverrideChange;
@@ -8129,6 +8128,28 @@ class HlsStreamingServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should count a missing worker instead of a busy encoder when the only worker leaves after"
+          + " the server found room on it for an encode")
+  void shouldCountAMissingWorkerInsteadOfABusyEncoderWhenTheOnlyWorkerLeavesAfterItHadRoom() {
+    probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
+    transcodeExecutor.runBeforeNextDecisionEncoderRead(() -> {
+      transcodeExecutor.setHealthy(false);
+      transcodeExecutor.setExecutionTargets(List.of());
+    });
+
+    var outcome =
+        service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
+
+    assertThat(outcome)
+        .isEqualTo(
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+    assertThat(capacityRefusals("no_connected_worker")).isOne();
+    assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
+    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should transcode video when video codec is incompatible")
   void shouldTranscodeVideoWhenVideoCodecIsIncompatible() {
     probeResults.setDefaultProbe(
@@ -8832,8 +8853,7 @@ class HlsStreamingServiceTest {
   @DisplayName(
       "Should stop another stream session's left variant to admit a stream session when no"
           + " worker job slot is free")
-  void shouldStopAnotherStreamSessionsLeftVariantToAdmitAStreamSessionWhenNoWorkerJobSlotIsFree()
-      throws Exception {
+  void shouldStopAnotherStreamSessionsLeftVariantToAdmitAStreamSessionWhenNoWorkerJobSlotIsFree() {
     transcodeExecutor.limitJobSlots(3);
     probeResults.setDefaultProbe(
         defaultProbeBuilder()
@@ -8842,8 +8862,7 @@ class HlsStreamingServiceTest {
             .bitrate(8_000_000L)
             .build());
     var switching = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    var switchingId = switching.getSessionId();
-    var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switchingId);
+    var switched = switchTo1080p(switching);
     var other = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
 
@@ -8853,8 +8872,7 @@ class HlsStreamingServiceTest {
     assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
     assertThat(transcodeExecutor.isRunning(other.getSessionId(), "480p")).isTrue();
     assertThat(capacityRefusals("no_free_worker_slot")).isZero();
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    switched.close();
   }
 
   // ADR 0009 prefers a family that a worker encodes in hardware to H.264.
@@ -8863,8 +8881,7 @@ class HlsStreamingServiceTest {
       "Should encode AV1 when stopping another stream session's left variant frees a worker that"
           + " encodes AV1 in hardware and H.264 in software")
   void
-      shouldEncodeAv1WhenStoppingAnotherStreamSessionsLeftVariantFreesAWorkerThatEncodesAv1InHardwareAndH264InSoftware()
-          throws Exception {
+      shouldEncodeAv1WhenStoppingAnotherStreamSessionsLeftVariantFreesAWorkerThatEncodesAv1InHardwareAndH264InSoftware() {
     transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("h264", "av1"));
     transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(av1Nvenc(), libx264()));
     transcodeExecutor.limitJobSlots(ExecutionTargetId.LOCAL, 2);
@@ -8875,8 +8892,7 @@ class HlsStreamingServiceTest {
             .bitrate(8_000_000L)
             .build());
     var switching = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    var switchingId = switching.getSessionId();
-    var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switchingId);
+    var switched = switchTo1080p(switching);
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
     assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
 
@@ -8884,8 +8900,7 @@ class HlsStreamingServiceTest {
 
     assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
     assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    switched.close();
   }
 
   @Test
@@ -8893,8 +8908,7 @@ class HlsStreamingServiceTest {
       "Should encode AV1 after stopping a left variant on the only worker that encodes AV1 in"
           + " hardware when the only H.264 worker is busy")
   void
-      shouldEncodeAv1AfterStoppingALeftVariantOnTheOnlyWorkerThatEncodesAv1InHardwareWhenTheOnlyH264WorkerIsBusy()
-          throws Exception {
+      shouldEncodeAv1AfterStoppingALeftVariantOnTheOnlyWorkerThatEncodesAv1InHardwareWhenTheOnlyH264WorkerIsBusy() {
     useAnAv1WorkerWithTwoSlotsAndAnH264WorkerWithOne(av1Nvenc());
     probeResults.setDefaultProbe(
         defaultProbeBuilder()
@@ -8904,8 +8918,7 @@ class HlsStreamingServiceTest {
             .build());
     var switching = createSession(seedMediaFile().getId(), av1AndH264Declaration());
     assertThat(switching.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
-    var switchingId = switching.getSessionId();
-    var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switchingId);
+    var switched = switchTo1080p(switching);
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
     var busy =
         createSession(
@@ -8919,16 +8932,14 @@ class HlsStreamingServiceTest {
 
     assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
     assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    switched.close();
   }
 
   @Test
   @DisplayName(
       "Should encode AV1 after stopping a left variant on the only AV1 worker when the only H.264"
           + " worker is busy")
-  void shouldEncodeAv1AfterStoppingALeftVariantOnTheOnlyAv1WorkerWhenTheOnlyH264WorkerIsBusy()
-      throws Exception {
+  void shouldEncodeAv1AfterStoppingALeftVariantOnTheOnlyAv1WorkerWhenTheOnlyH264WorkerIsBusy() {
     useAnAv1WorkerWithTwoSlotsAndAnH264WorkerWithOne(libsvtav1());
     probeResults.setDefaultProbe(
         defaultProbeBuilder()
@@ -8937,8 +8948,7 @@ class HlsStreamingServiceTest {
             .bitrate(8_000_000L)
             .build());
     var switching = createSession(seedMediaFile().getId(), declarationBuilderFor(AV1).build());
-    var switchingId = switching.getSessionId();
-    var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switchingId);
+    var switched = switchTo1080p(switching);
     createSession(
         seedMediaFile().getId(),
         UUID.randomUUID(),
@@ -8949,85 +8959,97 @@ class HlsStreamingServiceTest {
 
     assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
     assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    switched.close();
   }
 
   @Test
   @DisplayName(
       "Should stop the left variant on the worker of the preferred codec family when the worker of"
           + " another codec family keeps one too")
-  void shouldStopTheLeftVariantOnThePreferredFamilysWorkerWhenAnotherFamilysWorkerKeepsOneToo()
-      throws Exception {
+  void shouldStopTheLeftVariantOnThePreferredFamilysWorkerWhenAnotherFamilysWorkerKeepsOneToo() {
     useAnAv1WorkerWithTwoSlotsAndAnH264WorkerWithOne(av1Nvenc());
     transcodeExecutor.limitJobSlots(H264_WORKER, 2);
     probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
-    var onH264 = keepALeftVariant(declarationBuilderFor(H264).build());
-    var onAv1 = keepALeftVariant(declarationBuilderFor(AV1).build());
+    try (var onH264 = keepALeftVariant(declarationBuilderFor(H264).build());
+        var onAv1 = keepALeftVariant(declarationBuilderFor(AV1).build())) {
+      var admitted = createSession(seedMediaFile().getId(), av1AndH264Declaration());
 
-    var admitted = createSession(seedMediaFile().getId(), av1AndH264Declaration());
-
-    assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
-    assertThat(onAv1.session().getVariantHandles()).containsOnlyKeys("1080p");
-    assertThat(onH264.session().getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    finishTheSwitchesOf(onH264, onAv1);
+      assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+      assertThat(onAv1.runningVariants()).containsExactly("1080p");
+      assertThat(onH264.runningVariants()).containsExactly("480p", "1080p");
+    }
   }
 
-  @Test
+  // The server looks at the stream sessions in an order that their IDs decide, so each of the two
+  // workers has the first one once.
+  @ParameterizedTest
+  @CsvSource({
+    "00000000-0000-0000-0000-000000000001, 00000000-0000-0000-0000-000000000002",
+    "00000000-0000-0000-0000-000000000002, 00000000-0000-0000-0000-000000000001"
+  })
   @DisplayName(
       "Should stop the left variant on a worker that writes PQ when a worker without PQ keeps one"
           + " too")
-  void shouldStopTheLeftVariantOnAWorkerThatWritesPqWhenAWorkerWithoutPqKeepsOneToo()
-      throws Exception {
+  void shouldStopTheLeftVariantOnAWorkerThatWritesPqWhenAWorkerWithoutPqKeepsOneToo(
+      UUID withoutPqId, UUID withPqId) {
     useAnAv1WorkerWithoutPqAndOneThatWritesPq();
     transcodeExecutor.limitJobSlots(PQ_WORKER, 2);
     probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
-    var withoutPq = keepALeftVariant(declarationBuilderFor(AV1).build());
-    var withPq = keepALeftVariant(declarationBuilderFor(AV1).build());
-    probeResults.setDefaultProbe(hdr10HevcProbe());
+    try (var withoutPq = switchTo1080p(createAv1Session(withoutPqId));
+        var withPq = switchTo1080p(createAv1Session(withPqId))) {
+      probeResults.setDefaultProbe(hdr10HevcProbe());
 
-    var admitted =
-        createSession(
-            seedMediaFile().getId(),
-            av1Declaration(List.of(CompatibleBase.SDR, CompatibleBase.PQ)));
+      var admitted =
+          createSession(
+              seedMediaFile().getId(),
+              av1Declaration(List.of(CompatibleBase.SDR, CompatibleBase.PQ)));
 
-    assertThat(admitted.getTranscodeDecision().videoEncodeFormat())
-        .isEqualTo(EncodeFormat.hdr(VideoRange.PQ));
-    assertThat(withPq.session().getVariantHandles()).containsOnlyKeys("1080p");
-    assertThat(withoutPq.session().getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    finishTheSwitchesOf(withoutPq, withPq);
+      assertThat(admitted.getTranscodeDecision().videoEncodeFormat())
+          .isEqualTo(EncodeFormat.hdr(VideoRange.PQ));
+      assertThat(withPq.runningVariants()).containsExactly("1080p");
+      assertThat(withoutPq.runningVariants()).containsExactly("480p", "1080p");
+    }
+  }
+
+  private StreamSession createAv1Session(UUID streamSessionId) {
+    return accepted(
+        service.createSession(
+            createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                .streamSessionId(streamSessionId)
+                .capabilityDeclaration(declarationBuilderFor(AV1).build())
+                .build()));
   }
 
   @Test
   @DisplayName(
       "Should stop the left variant on a worker that writes the preferred codec family in 8-bit SDR"
           + " when the worker of another codec family keeps one too")
-  void shouldStopTheLeftVariantOfThePreferredFamilyIn8BitSdrWhenAnotherFamilysWorkerKeepsOneToo()
-      throws Exception {
-    var onAv1 = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
-    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("av1", "h264"));
-    transcodeExecutor.setExecutionTargets(List.of(AV1_WORKER, PQ_WORKER, H264_WORKER));
-    transcodeExecutor.setTargetEncoders(H264_WORKER, List.of(libx264()));
-    transcodeExecutor.limitJobSlots(H264_WORKER, 2);
-    var onH264 = keepALeftVariant(declarationBuilderFor(H264).build());
-    probeResults.setDefaultProbe(hdr10HevcProbe());
+  void shouldStopTheLeftVariantOfThePreferredFamilyIn8BitSdrWhenAnotherFamilysWorkerKeepsOneToo() {
+    try (var onAv1 = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy()) {
+      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("av1", "h264"));
+      transcodeExecutor.setExecutionTargets(List.of(AV1_WORKER, PQ_WORKER, H264_WORKER));
+      transcodeExecutor.setTargetEncoders(H264_WORKER, List.of(libx264()));
+      transcodeExecutor.limitJobSlots(H264_WORKER, 2);
+      try (var onH264 = keepALeftVariant(declarationBuilderFor(H264).build())) {
+        probeResults.setDefaultProbe(hdr10HevcProbe());
 
-    var admitted =
-        createSession(
-            seedMediaFile().getId(),
-            declarationBuilderFor(AV1, H264)
-                .video(
-                    List.of(
-                        av1EntryBuilder()
-                            .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
-                            .build(),
-                        h264EntryBuilder().build()))
-                .build());
+        var admitted =
+            createSession(
+                seedMediaFile().getId(),
+                declarationBuilderFor(AV1, H264)
+                    .video(
+                        List.of(
+                            av1EntryBuilder()
+                                .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
+                                .build(),
+                            h264EntryBuilder().build()))
+                    .build());
 
-    assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
-    assertThat(onAv1.session().getVariantHandles()).containsOnlyKeys("1080p");
-    assertThat(onH264.session().getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    finishTheSwitchesOf(onAv1, onH264);
+        assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+        assertThat(onAv1.runningVariants()).containsExactly("1080p");
+        assertThat(onH264.runningVariants()).containsExactly("480p", "1080p");
+      }
+    }
   }
 
   // The free H.264 worker delivers no audio renditions (ADR 0043), so only the full worker can run
@@ -9036,8 +9058,7 @@ class HlsStreamingServiceTest {
   @DisplayName(
       "Should encode AV1 when stopping a left variant frees the only worker that delivers the audio"
           + " renditions and the H.264 worker with a free slot delivers none")
-  void shouldEncodeAv1WhenStoppingALeftVariantFreesTheOnlyWorkerThatDeliversTheAudioRenditions()
-      throws Exception {
+  void shouldEncodeAv1WhenStoppingALeftVariantFreesTheOnlyWorkerThatDeliversTheAudioRenditions() {
     useAnAv1WorkerWithTwoSlotsAndAnH264WorkerWithOne(av1Nvenc());
     transcodeExecutor.setTargetEncoders(AV1_WORKER, List.of(av1Nvenc(), libx264()));
     transcodeExecutor.setDeliversAudioRenditions(true);
@@ -9057,15 +9078,16 @@ class HlsStreamingServiceTest {
                         .language(Optional.of("fra"))
                         .build()))
             .build());
-    var switching = keepALeftVariant(av1AndH264Declaration());
-    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).containsExactly("h264");
+    try (var switching = keepALeftVariant(av1AndH264Declaration())) {
+      assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).containsExactly("h264");
 
-    var admitted = createSession(seedMediaFile().getId(), av1AndH264Declaration());
+      var admitted = createSession(seedMediaFile().getId(), av1AndH264Declaration());
 
-    assertThat(admitted.getTranscodeDecision().audioRenditionStreamIndexes()).containsExactly(1, 2);
-    assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
-    assertThat(switching.session().getVariantHandles()).containsOnlyKeys("1080p");
-    finishTheSwitchesOf(switching);
+      assertThat(admitted.getTranscodeDecision().audioRenditionStreamIndexes())
+          .containsExactly(1, 2);
+      assertThat(admitted.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+      assertThat(switching.runningVariants()).containsExactly("1080p");
+    }
   }
 
   // A finished resume starts no job attempt (ADR 0064), so it needs no slot.
@@ -9073,44 +9095,42 @@ class HlsStreamingServiceTest {
   @DisplayName(
       "Should keep another stream session's left variant when an encode resumes past the media end"
           + " while no encoder has a free slot")
-  void shouldKeepAnotherStreamSessionsLeftVariantWhenAnEncodeResumesPastTheMediaEnd()
-      throws Exception {
+  void shouldKeepAnotherStreamSessionsLeftVariantWhenAnEncodeResumesPastTheMediaEnd() {
     probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
     transcodeExecutor.setEncodeSlots(Map.of("h264", 2));
-    var switching = keepALeftVariant(defaultDeclarationBuilder().build());
-    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
+    try (var switching = keepALeftVariant(defaultDeclarationBuilder().build())) {
+      assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
 
-    var finished =
-        accepted(
-            service.createSession(
-                createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-                    .startPosition(Optional.of(Duration.ofDays(1)))
-                    .build()));
+      var finished =
+          accepted(
+              service.createSession(
+                  createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                      .startPosition(Optional.of(Duration.ofDays(1)))
+                      .build()));
 
-    assertThat(finished.isFinishedResume()).isTrue();
-    assertThat(switching.session().getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    finishTheSwitchesOf(switching);
+      assertThat(finished.isFinishedResume()).isTrue();
+      assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
+    }
   }
 
   @Test
   @DisplayName(
       "Should keep another stream session's left variant when a stream session whose encode has no"
-          + " frame rate is refused while no worker job slot is free")
-  void shouldKeepAnotherStreamSessionsLeftVariantWhenAnEncodeHasNoFrameRateAndNoJobSlotIsFree()
-      throws Exception {
+          + " frame rate is refused while every worker is full")
+  void shouldKeepAnotherStreamSessionsLeftVariantWhenAnEncodeHasNoFrameRateAndEveryWorkerIsFull() {
     probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
     transcodeExecutor.limitJobSlots(2);
-    var switching = keepALeftVariant(defaultDeclarationBuilder().build());
-    probeResults.setDefaultProbe(
-        encodedSourceProbeBuilder().framerate(OptionalDouble.empty()).build());
+    try (var switching = keepALeftVariant(defaultDeclarationBuilder().build())) {
+      probeResults.setDefaultProbe(
+          encodedSourceProbeBuilder().framerate(OptionalDouble.empty()).build());
 
-    var outcome =
-        service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
+      var outcome =
+          service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
 
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown()));
-    assertThat(switching.session().getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    finishTheSwitchesOf(switching);
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown()));
+      assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
+    }
   }
 
   // Only the busy worker's AV1 encoder writes PQ, and only the other AV1 worker keeps a left
@@ -9120,11 +9140,9 @@ class HlsStreamingServiceTest {
   @DisplayName(
       "Should encode 8-bit SDR AV1 after stopping a left variant on a worker without PQ when the"
           + " only worker that writes PQ is busy")
-  void shouldEncode8BitSdrAv1AfterStoppingALeftVariantOnAWorkerWithoutPqWhenThePqWorkerIsBusy()
-      throws Exception {
+  void shouldEncode8BitSdrAv1AfterStoppingALeftVariantOnAWorkerWithoutPqWhenThePqWorkerIsBusy() {
     var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
-    var switching = left.session();
-    var switchingId = switching.getSessionId();
+    var switching = left.session;
     probeResults.setDefaultProbe(hdr10HevcProbe());
 
     var admitted =
@@ -9137,8 +9155,7 @@ class HlsStreamingServiceTest {
     assertThat(admitted.getTranscodeDecision().videoEncodeFormat())
         .isEqualTo(EncodeFormat.SDR_8_BIT);
     assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(left.switched().get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    left.close();
   }
 
   // #58: the client declares H.265 Main 10 in PQ and H.265 Main in SDR as separate entries, and
@@ -9148,8 +9165,8 @@ class HlsStreamingServiceTest {
   @DisplayName(
       "Should encode 8-bit SDR HEVC Main after stopping a left variant on a worker without PQ when"
           + " the only worker that writes PQ in Main 10 is busy")
-  void shouldEncode8BitSdrHevcMainAfterStoppingALeftVariantOnAWorkerWithoutPqWhenThePqWorkerIsBusy()
-      throws Exception {
+  void
+      shouldEncode8BitSdrHevcMainAfterStoppingALeftVariantOnAWorkerWithoutPqWhenThePqWorkerIsBusy() {
     var pqWorker = new ExecutionTargetId("pq-worker");
     var sdrWorker = new ExecutionTargetId("sdr-worker");
     transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("hevc"));
@@ -9166,8 +9183,7 @@ class HlsStreamingServiceTest {
     transcodeExecutor.limitJobSlots(sdrWorker, 2);
     transcodeExecutor.limitJobSlots(pqWorker, 1);
     var switching = createSession(seedMediaFile().getId(), declarationBuilderFor(HEVC).build());
-    var switchingId = switching.getSessionId();
-    var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switchingId);
+    var switched = switchTo1080p(switching);
     createSession(seedMediaFile().getId(), declarationBuilderFor(HEVC).build());
     assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
     probeResults.setDefaultProbe(hdr10HevcProbe());
@@ -9204,8 +9220,7 @@ class HlsStreamingServiceTest {
     assertThat(admitted.getTranscodeDecision().videoEncodeFormat())
         .isEqualTo(EncodeFormat.SDR_8_BIT);
     assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    switched.close();
   }
 
   // The client takes AV1 only in PQ, so an 8-bit SDR encode on the freed worker would not play
@@ -9214,9 +9229,9 @@ class HlsStreamingServiceTest {
   @DisplayName(
       "Should keep a left variant on a worker without PQ when the client accepts AV1 only in PQ"
           + " and the only worker that writes PQ is busy")
-  void shouldKeepALeftVariantOnAWorkerWithoutPqWhenTheClientAcceptsAv1OnlyInPq() throws Exception {
+  void shouldKeepALeftVariantOnAWorkerWithoutPqWhenTheClientAcceptsAv1OnlyInPq() {
     var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
-    var switching = left.session();
+    var switching = left.session;
     var switchingId = switching.getSessionId();
     probeResults.setDefaultProbe(hdr10HevcProbe());
 
@@ -9227,8 +9242,7 @@ class HlsStreamingServiceTest {
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
     assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isTrue();
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(left.switched().get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    left.close();
   }
 
   // ADR 0100: a software continuation keeps the failed encode's range, so an 8-bit SDR encode on
@@ -9237,9 +9251,9 @@ class HlsStreamingServiceTest {
   @DisplayName(
       "Should keep a left variant on a worker without PQ when a PQ encode continues in software"
           + " and the only worker whose software encoder writes PQ is busy")
-  void shouldKeepALeftVariantOnAWorkerWithoutPqWhenAPqEncodeContinuesInSoftware() throws Exception {
+  void shouldKeepALeftVariantOnAWorkerWithoutPqWhenAPqEncodeContinuesInSoftware() {
     var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
-    var switching = left.session();
+    var switching = left.session;
     var switchingId = switching.getSessionId();
     giveTheAv1WorkersSoftwareEncodersAndThePqWorkerOneThatWritesPq();
     probeResults.setDefaultProbe(hdr10HevcProbe());
@@ -9258,8 +9272,7 @@ class HlsStreamingServiceTest {
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
     assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isTrue();
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(left.switched().get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    left.close();
   }
 
   // ADR 0100: 8-bit SDR keeps the range of a 10-bit SDR encode, so the left variant on the worker
@@ -9269,10 +9282,10 @@ class HlsStreamingServiceTest {
       "Should continue a 10-bit SDR encode in 8-bit SDR on a worker without 10 bits when a left"
           + " variant stopped there frees its slot and the only worker whose software encoder"
           + " writes 10 bits is busy")
-  void shouldContinueA10BitSdrEncodeIn8BitSdrOnAWorkerWithout10BitsWhenAStoppedLeftVariantFreesIt()
-      throws Exception {
+  void
+      shouldContinueA10BitSdrEncodeIn8BitSdrOnAWorkerWithout10BitsWhenAStoppedLeftVariantFreesIt() {
     var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
-    var switchingId = left.session().getSessionId();
+    var switchingId = left.session.getSessionId();
     giveTheAv1WorkersSoftwareEncodersAndThePqWorkerOneThatWritesPq();
     probeResults.setDefaultProbe(
         hevcMain10Probe(
@@ -9296,8 +9309,7 @@ class HlsStreamingServiceTest {
             transcodeExecutor.runningExecutionTarget(started.sessionId(), started.variantLabel()))
         .contains(AV1_WORKER);
     assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isFalse();
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(left.switched().get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    left.close();
   }
 
   // The AV1 worker's software encoder writes 8-bit SDR alone, and the busy PQ worker's writes PQ.
@@ -9362,10 +9374,10 @@ class HlsStreamingServiceTest {
   @DisplayName(
       "Should encode 8-bit SDR with the software encoder on a worker that a stopped left variant"
           + " frees when its hardware encoder writes PQ but failed earlier in the playback session")
-  void shouldEncode8BitSdrWithTheSoftwareEncoderOnAFreedWorkerWhenItsHardwareEncoderFailedEarlier()
-      throws Exception {
+  void
+      shouldEncode8BitSdrWithTheSoftwareEncoderOnAFreedWorkerWhenItsHardwareEncoderFailedEarlier() {
     var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
-    var switchingId = left.session().getSessionId();
+    var switchingId = left.session.getSessionId();
     transcodeExecutor.setTargetEncoders(
         AV1_WORKER,
         List.of(
@@ -9395,8 +9407,7 @@ class HlsStreamingServiceTest {
             transcodeExecutor.runningExecutionTarget(started.sessionId(), started.variantLabel()))
         .contains(AV1_WORKER);
     assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isFalse();
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(left.switched().get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    left.close();
   }
 
   // A worker runs a software encode only on a software encoder of its codec family (ADR 0044). The
@@ -9538,7 +9549,7 @@ class HlsStreamingServiceTest {
 
   // An SDR AV1 session keeps 480p as its left variant on the AV1 worker without PQ while it
   // switches to 1080p there, and another session fills the only worker whose AV1 encoder writes PQ.
-  private LeftVariantOnAWorker keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy() {
+  private HeldSwitch keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy() {
     useAnAv1WorkerWithoutPqAndOneThatWritesPq();
     probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
     var left = keepALeftVariant(declarationBuilderFor(AV1).build());
@@ -9573,23 +9584,9 @@ class HlsStreamingServiceTest {
   }
 
   // A new stream session keeps 480p as its left variant while it switches to 1080p.
-  private LeftVariantOnAWorker keepALeftVariant(ClientCapabilityDeclaration declaration) {
-    var switching = createSession(seedMediaFile().getId(), declaration);
-    var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switching.getSessionId());
-    assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    return new LeftVariantOnAWorker(switching, switched);
+  private HeldSwitch keepALeftVariant(ClientCapabilityDeclaration declaration) {
+    return switchTo1080p(createSession(seedMediaFile().getId(), declaration));
   }
-
-  private void finishTheSwitchesOf(LeftVariantOnAWorker... switching) throws Exception {
-    for (var left : switching) {
-      upload(left.session().getSessionId(), "1080p", "1080p/segment1.m4s");
-      assertThat(left.switched().get(2, TimeUnit.SECONDS))
-          .isInstanceOf(SegmentDelivery.Ready.class);
-    }
-  }
-
-  private record LeftVariantOnAWorker(
-      StreamSession session, CompletableFuture<SegmentDelivery> switched) {}
 
   private static ClientCapabilityDeclaration av1Declaration(List<CompatibleBase> compatibleBases) {
     return declarationBuilderFor(AV1)
@@ -9602,14 +9599,13 @@ class HlsStreamingServiceTest {
       "Should keep another stream session's left variant when a stream session whose encode has no"
           + " frame rate is refused while no encoder has a free slot")
   void
-      shouldKeepAnotherStreamSessionsLeftVariantWhenAStreamSessionWhoseEncodeHasNoFrameRateIsRefusedWhileNoEncoderHasAFreeSlot()
-          throws Exception {
+      shouldKeepAnotherStreamSessionsLeftVariantWhenAStreamSessionWhoseEncodeHasNoFrameRateIsRefusedWhileNoEncoderHasAFreeSlot() {
     var probe = defaultProbeBuilder().videoCodec("hevc").bitrate(8_000_000L);
     probeResults.setDefaultProbe(probe.framerate(OptionalDouble.of(23.976)).build());
     transcodeExecutor.setEncodeSlots(Map.of("h264", 2));
     var switching = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var switchingId = switching.getSessionId();
-    var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switchingId);
+    var switched = switchTo1080p(switching);
     assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
     probeResults.setDefaultProbe(probe.framerate(OptionalDouble.empty()).build());
 
@@ -9622,8 +9618,7 @@ class HlsStreamingServiceTest {
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
     assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isTrue();
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    upload(switchingId, "1080p", "1080p/segment1.m4s");
-    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    switched.close();
   }
 
   @Test
@@ -9651,12 +9646,13 @@ class HlsStreamingServiceTest {
             Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
   }
 
-  // The first decision found a free encoder and no job slot for it, so the job slot is the cause.
+  // The first decision found a free encoder and no room for its job attempt, so the refusal names
+  // the missing room and not a busy encoder.
   @Test
   @DisplayName(
-      "Should count a missing job slot when the last free encoder is taken before the server decides"
-          + " the stream session again")
-  void shouldCountAMissingJobSlotWhenTheLastFreeEncoderIsTakenBeforeTheSecondDecision() {
+      "Should count a lack of room when the last free encoder is taken before the server decides the"
+          + " stream session again")
+  void shouldCountALackOfRoomWhenTheLastFreeEncoderIsTakenBeforeTheSecondDecision() {
     var executor =
         new FakeTranscodeExecutor() {
           @Override
@@ -9682,9 +9678,9 @@ class HlsStreamingServiceTest {
   // Each decision that may copy the video counts its own copy refusal.
   @Test
   @DisplayName(
-      "Should count two copy refusals when no worker job slot is free and the server decides the"
-          + " stream session again")
-  void shouldCountTwoCopyRefusalsWhenNoWorkerJobSlotIsFreeAndTheServerDecidesAgain() {
+      "Should count two copy refusals when every worker is full and the server decides the stream"
+          + " session again")
+  void shouldCountTwoCopyRefusalsWhenEveryWorkerIsFullAndTheServerDecidesAgain() {
     probeResults.setDefaultProbe(
         defaultProbeBuilder().keyframes(new KeyframeKnowledge.NotReported()).build());
     transcodeExecutor.limitJobSlots(0);
@@ -9747,25 +9743,69 @@ class HlsStreamingServiceTest {
     transcodeExecutor.limitJobSlots(H264_WORKER, 1);
   }
 
-  // The player plays 480p, then asks for 1080p, whose start the session awaits while it keeps 480p
-  // as its left variant. The returned delivery completes once 1080p stores its segment.
-  private CompletableFuture<SegmentDelivery> switchFrom480pTo1080pKeeping480pAsTheLeftVariant(
-      UUID sessionId) {
+  // The player plays 480p, then asks for 1080p. The session keeps 480p as its left variant while
+  // that request finds no segment.
+  private HeldSwitch switchTo1080p(StreamSession session) {
+    var sessionId = session.getSessionId();
     upload(sessionId, "480p", "480p/segment0.m4s");
     assertThat(coordinator.deliver(sessionId, "480p", "480p/segment0.m4s"))
         .isInstanceOf(SegmentDelivery.Ready.class);
-    var looks = transcodeExecutor.livenessChecks(sessionId, "1080p");
-    var switched =
-        CompletableFuture.supplyAsync(
-            () -> coordinator.deliver(sessionId, "1080p", "1080p/segment1.m4s"));
-    transcodeExecutor.awaitLivenessCheckCount(sessionId, "1080p", looks + 1);
-    var sessionMutexLock = sessionMutex.getMutex(sessionId);
-    await()
-        .pollDelay(Duration.ZERO)
-        .pollInterval(Duration.ofMillis(1))
-        .atMost(Duration.ofSeconds(5))
-        .until(() -> !sessionMutexLock.isLocked());
-    return switched;
+    var switching = new HeldSwitch(session);
+    switching.awaitTheMiss();
+    assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
+    return switching;
+  }
+
+  // Holds the request for 1080p right after it finds no segment. It holds no session mutex there,
+  // so a stop can always take that mutex. Closing it stores the segment and ends the switch.
+  private final class HeldSwitch implements AutoCloseable {
+
+    private final StreamSession session;
+    private final CountDownLatch missed = new CountDownLatch(1);
+    private final CountDownLatch release = new CountDownLatch(1);
+    private final CompletableFuture<SegmentDelivery> delivery;
+
+    private HeldSwitch(StreamSession session) {
+      this.session = session;
+      segmentStore.afterNextMiss(this::hold);
+      delivery =
+          CompletableFuture.supplyAsync(
+              () -> coordinator.deliver(session.getSessionId(), "1080p", "1080p/segment1.m4s"),
+              Thread::startVirtualThread);
+    }
+
+    private void hold() {
+      missed.countDown();
+      awaitWithinBound(release);
+    }
+
+    private void awaitTheMiss() {
+      awaitWithinBound(missed);
+    }
+
+    private List<String> runningVariants() {
+      return Stream.of("480p", "1080p")
+          .filter(label -> transcodeExecutor.isRunning(session.getSessionId(), label))
+          .toList();
+    }
+
+    @Override
+    public void close() {
+      upload(session.getSessionId(), "1080p", "1080p/segment1.m4s");
+      release.countDown();
+      assertThat(delivery)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  private static void awaitWithinBound(CountDownLatch latch) {
+    try {
+      assertThat(latch.await(30, TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError("Interrupted while a segment request was held", e);
+    }
   }
 
   // Stores the segment, then wakes the requests held on its variant, as a worker's upload does.
