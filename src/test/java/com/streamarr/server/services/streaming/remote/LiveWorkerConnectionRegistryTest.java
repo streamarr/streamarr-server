@@ -481,16 +481,19 @@ class LiveWorkerConnectionRegistryTest {
     }
   }
 
-  @Test
+  @ParameterizedTest(name = "with {0} job slots on each worker")
+  @ValueSource(ints = {1, 2})
   @DisplayName("Should send a job attempt only once when two workers compete for its assignment")
-  void shouldSendAJobAttemptOnlyOnceWhenTwoWorkersCompeteForItsAssignment() throws Exception {
+  void shouldSendAJobAttemptOnlyOnceWhenTwoWorkersCompeteForItsAssignment(int jobSlots)
+      throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var observer = new GatedDispatchObserver();
-    var first = ReportingWorker.connect(listener, registration(), observer);
+    var first = ReportingWorker.connect(listener, registration(WORKER_ID, jobSlots), observer);
     var spare = UUID.randomUUID();
     var responses = new ArrayList<EstablishWorkerSessionResponse>();
-    var second = ReportingWorker.connect(listener, registration(spare, 1), collecting(responses));
+    var second =
+        ReportingWorker.connect(listener, registration(spare, jobSlots), collecting(responses));
     var target = first.executionTarget();
     var other = second.executionTarget();
     var job = variantJob();
@@ -503,7 +506,7 @@ class LiveWorkerConnectionRegistryTest {
             })) {
       try {
         assertThat(competing.await(Duration.ofSeconds(3)))
-            .isEqualTo(new JobDispatch.Refused(StartRefusal.SEND_FAILED));
+            .isEqualTo(new JobDispatch.Refused(StartRefusal.ALREADY_ASSIGNED));
         assertThat(sending.isDone()).isFalse();
       } finally {
         observer.dispatchRelease.countDown();
@@ -515,9 +518,53 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(sessions.dispatch(job, Optional.empty())).isEmpty();
     assertThat(responses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
     second.reportStopped(job.getJobAttemptId());
-    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(2 * jobSlots - 1);
     assertThat(sessions.runningExecutionTarget(fromProto(job.getStreamSessionId()), "720p"))
         .contains(target);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a repeated dispatch without waiting for another worker when its job attempt"
+          + " already runs")
+  void shouldRefuseARepeatedDispatchWithoutWaitingForAnotherWorkerWhenItsJobAttemptAlreadyRuns()
+      throws Exception {
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    // Dispatch tries this hardware encoder's worker first.
+    var preferred =
+        ReportingWorker.connect(
+            listener,
+            registration(
+                    WORKER_ID,
+                    keyframeVerifiedHardwareEncoder(
+                        VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "h264_nvenc"))
+                .toBuilder()
+                .setAvailableSlots(2)
+                .build());
+    var gate = new GatedDispatchObserver();
+    var other =
+        ReportingWorker.connect(listener, registration(UUID.randomUUID(), libx264Encoder()), gate);
+    var job = encodeJob("h264");
+    assertThat(sessions.dispatchTo(preferred.executionTarget(), job, Optional.empty()))
+        .isInstanceOf(JobDispatch.Dispatched.class);
+
+    try (var sending =
+        BoundedTask.start(() ->
+            sessions.dispatchTo(other.executionTarget(), encodeJob("h264"), Optional.empty()))) {
+      try {
+        assertThat(gate.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+        try (var repeated = BoundedTask.start(() -> sessions.dispatch(job, Optional.empty()))) {
+          assertThat(repeated.await(Duration.ofSeconds(2))).isEmpty();
+        }
+
+        assertThat(sending.isDone()).as("the other worker is still busy with a start").isFalse();
+      } finally {
+        gate.dispatchRelease.countDown();
+      }
+
+      assertThat(sending.await(Duration.ofSeconds(5))).isInstanceOf(JobDispatch.Dispatched.class);
+    }
   }
 
   @Test
@@ -543,26 +590,37 @@ class LiveWorkerConnectionRegistryTest {
     var job = encodeJob("h264");
 
     assertThat(sessions.dispatch(job, Optional.empty()))
+        .map(JobDispatch.Dispatched::dispatch)
         .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
 
     assertThat(observer.dispatchReached.getCount()).as("the first worker was tried first").isZero();
-    assertThat(responses.getLast().getStartVariant().getJob())
-        .isEqualTo(softwareEncoderAskedFor(job));
-    var id = job.getJobAttemptId();
-    first.reportStarted(nvencStarted(id));
-    first.reportProgress(JobAttemptProgress.newBuilder().setJobAttemptId(id).build());
-    assertThat(first.upload(first.segmentOf(job, SegmentNames.mediaSegmentName(0))).getCode())
-        .isEqualTo(Status.Code.PERMISSION_DENIED);
-    first.reportCompleted(JobAttemptCompleted.newBuilder().setJobAttemptId(id).build());
-    first.reportFailed(JobAttemptFailed.newBuilder().setJobAttemptId(id).build());
+    var running = responses.getLast().getStartVariant().getJob();
+    assertThat(running.getJobAttemptId()).isNotEqualTo(job.getJobAttemptId());
+    assertThat(running)
+        .isEqualTo(
+            softwareEncoderAskedFor(job).toBuilder()
+                .setJobAttemptId(running.getJobAttemptId())
+                .build());
+    reportEverythingAbout(job, first);
+    reportEverythingAbout(running, first);
     assertThat(events.getEventsOfType(JobAttemptProgressedEvent.class)).isEmpty();
     assertThat(events.getEventsOfType(JobAttemptCompletedEvent.class)).isEmpty();
     assertThat(sessions.isRunning(fromProto(job.getStreamSessionId()), "720p")).isTrue();
 
-    second.reportStarted(libx264Started(id));
-    assertThat(second.upload(second.segmentOf(job, SegmentNames.mediaSegmentName(0))).isOk())
+    second.reportStarted(libx264Started(running.getJobAttemptId()));
+    assertThat(second.upload(second.segmentOf(running, SegmentNames.mediaSegmentName(0))).isOk())
         .isTrue();
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+  }
+
+  private static void reportEverythingAbout(VariantJob job, ReportingWorker worker) {
+    var id = job.getJobAttemptId();
+    worker.reportStarted(nvencStarted(id));
+    worker.reportProgress(JobAttemptProgress.newBuilder().setJobAttemptId(id).build());
+    assertThat(worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0))).getCode())
+        .isEqualTo(Status.Code.PERMISSION_DENIED);
+    worker.reportCompleted(JobAttemptCompleted.newBuilder().setJobAttemptId(id).build());
+    worker.reportFailed(JobAttemptFailed.newBuilder().setJobAttemptId(id).build());
   }
 
   @Test
@@ -2121,11 +2179,11 @@ class LiveWorkerConnectionRegistryTest {
     var first = sessions.dispatch(encodeJob("av1"), Optional.empty()).orElseThrow();
     var second = sessions.dispatch(encodeJob("av1"), Optional.empty()).orElseThrow();
 
-    assertThat(first)
+    assertThat(first.dispatch())
         .isInstanceOfSatisfying(
             VariantDispatch.Encode.class,
             encode -> assertThat(encode.encoder().backend().encoder()).isEqualTo("av1_nvenc"));
-    assertThat(second)
+    assertThat(second.dispatch())
         .isInstanceOfSatisfying(
             VariantDispatch.Encode.class,
             encode -> assertThat(encode.encoder().backend().encoder()).isEqualTo("libsvtav1"));
@@ -2185,6 +2243,7 @@ class LiveWorkerConnectionRegistryTest {
       gated.dispatchRelease.countDown();
 
       assertThat(dispatching.get(5, TimeUnit.SECONDS))
+          .map(JobDispatch.Dispatched::dispatch)
           .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
     } finally {
       gated.dispatchRelease.countDown();
@@ -2809,6 +2868,7 @@ class LiveWorkerConnectionRegistryTest {
 
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, decision, Optional.empty())).isOne();
     assertThat(sessions.dispatch(job, Optional.empty()))
+        .map(JobDispatch.Dispatched::dispatch)
         .contains(new VariantDispatch.UnknownMode());
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, decision, Optional.empty())).isZero();
     assertThat(sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, decision, Optional.empty()))
@@ -2834,6 +2894,7 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .isOne();
     assertThat(sessions.dispatch(job.build(), Optional.empty()))
+        .map(JobDispatch.Dispatched::dispatch)
         .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
   }
 
@@ -2858,7 +2919,9 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, copy.getDecision(), Optional.of(pin)))
         .containsExactly(target);
     assertThat(sessions.dispatchTo(target, copy, Optional.of(pin)))
-        .isEqualTo(new JobDispatch.Dispatched(new VariantDispatch.Copy()));
+        .isEqualTo(
+            new JobDispatch.Dispatched(
+                fromProto(copy.getJobAttemptId()), new VariantDispatch.Copy()));
   }
 
   @Test
@@ -2875,7 +2938,9 @@ class LiveWorkerConnectionRegistryTest {
         .isEmpty();
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, copy.getDecision(), Optional.of(pin)))
         .isZero();
-    assertThat(sessions.dispatch(copy, Optional.of(pin))).contains(new VariantDispatch.Copy());
+    assertThat(sessions.dispatch(copy, Optional.of(pin)))
+        .map(JobDispatch.Dispatched::dispatch)
+        .contains(new VariantDispatch.Copy());
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
   }
 
@@ -2901,6 +2966,7 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pin)))
         .isOne();
     assertThat(sessions.dispatch(job.build(), Optional.of(pin)))
+        .map(JobDispatch.Dispatched::dispatch)
         .contains(new VariantDispatch.Encode(pin));
   }
 
@@ -2916,7 +2982,9 @@ class LiveWorkerConnectionRegistryTest {
     var session = ReportingWorker.connect(listener, registration(WORKER_ID, offer));
     var pin = WorkerVerifiedEncoderFixture.libx264();
     var job = encodeJob("h264");
-    assertThat(sessions.dispatch(job, Optional.of(pin))).contains(new VariantDispatch.Encode(pin));
+    assertThat(sessions.dispatch(job, Optional.of(pin)))
+        .map(JobDispatch.Dispatched::dispatch)
+        .contains(new VariantDispatch.Encode(pin));
 
     session.reportStarted(nvencStarted(job.getJobAttemptId()));
 
@@ -2939,6 +3007,7 @@ class LiveWorkerConnectionRegistryTest {
     var dispatched = sessions.dispatch(encodeJob("h264"), Optional.empty());
 
     assertThat(dispatched)
+        .map(JobDispatch.Dispatched::dispatch)
         .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
   }
 
@@ -2953,7 +3022,9 @@ class LiveWorkerConnectionRegistryTest {
         sessions.dispatch(
             variantJob().toBuilder().setDecision(streamCopyDecision()).build(), Optional.empty());
 
-    assertThat(dispatched).contains(new VariantDispatch.Copy());
+    assertThat(dispatched)
+        .map(JobDispatch.Dispatched::dispatch)
+        .contains(new VariantDispatch.Copy());
   }
 
   @Test
@@ -2980,6 +3051,7 @@ class LiveWorkerConnectionRegistryTest {
     ReportingWorker.connect(listener, registration(libx264WorkerId, libx264Encoder()));
 
     assertThat(sessions.dispatch(job, Optional.of(pinned)))
+        .map(JobDispatch.Dispatched::dispatch)
         .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
     assertThat(nvencResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
@@ -3015,6 +3087,7 @@ class LiveWorkerConnectionRegistryTest {
                 SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), Optional.of(pinned)))
         .containsExactly(verifiedWorkerSessionId.executionTarget());
     assertThat(sessions.dispatch(job, Optional.of(pinned)))
+        .map(JobDispatch.Dispatched::dispatch)
         .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
     assertThat(unverifiedResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
@@ -3058,11 +3131,14 @@ class LiveWorkerConnectionRegistryTest {
         ReportingWorker.connect(listener, registration(libx264WorkerId, libx264Encoder()))
             .executionTarget();
     var pinned = WorkerVerifiedEncoderFixture.libx264();
+    var job = encodeJob("h264");
 
-    assertThat(sessions.dispatchTo(nvencTarget, encodeJob("h264"), Optional.of(pinned)))
+    assertThat(sessions.dispatchTo(nvencTarget, job, Optional.of(pinned)))
         .isEqualTo(new JobDispatch.Refused(StartRefusal.INCOMPATIBLE));
-    assertThat(sessions.dispatchTo(libx264Target, encodeJob("h264"), Optional.of(pinned)))
-        .isEqualTo(new JobDispatch.Dispatched(new VariantDispatch.Encode(pinned)));
+    assertThat(sessions.dispatchTo(libx264Target, job, Optional.of(pinned)))
+        .isEqualTo(
+            new JobDispatch.Dispatched(
+                fromProto(job.getJobAttemptId()), new VariantDispatch.Encode(pinned)));
     assertThat(nvencResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
