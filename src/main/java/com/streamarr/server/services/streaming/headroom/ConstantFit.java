@@ -136,7 +136,7 @@ final class ConstantFit {
             .flatMap(measurement -> measurement.terms().stream())
             .map(CostTerm::constant)
             .filter(constant -> !index.containsKey(constant))
-            .collect(Collectors.toSet());
+            .collect(Collectors.toCollection(LinkedHashSet::new));
     newConstants.forEach(constant -> index.put(constant, index.size()));
 
     var equations = new NormalEquations(index.size());
