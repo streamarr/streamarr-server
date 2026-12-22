@@ -176,8 +176,8 @@ public class TranscodeDecisionService {
   public Optional<TranscodeDecision> decide(@NonNull TranscodeDecisionRequest request) {
     var sessionAudio = sessionAudio(request);
     var videoCopy = videoCopy(request, sessionAudio.decision());
-    if (videoCopy instanceof VideoCopyChoice.Refused(_, var counted)) {
-      counted.ifPresent(this::countStreamCopyRefusal);
+    if (videoCopy instanceof VideoCopyChoice.Refused(_, var refusalForMetric)) {
+      refusalForMetric.ifPresent(this::countStreamCopyRefusal);
     }
 
     return decision(request, sessionAudio, videoCopy);
@@ -472,7 +472,7 @@ public class TranscodeDecisionService {
         implements VideoCopyChoice {}
 
     // The metric counts a refusal only when the session's own decision makes it.
-    record Refused(List<DecisionReason> reasons, Optional<StreamCopyRefusal> counted)
+    record Refused(List<DecisionReason> reasons, Optional<StreamCopyRefusal> refusalForMetric)
         implements VideoCopyChoice {
 
       static Refused because(DecisionReason reason) {
@@ -484,7 +484,7 @@ public class TranscodeDecisionService {
       }
 
       static Refused of(StreamCopyChoice.Refused copy) {
-        return new Refused(copy.reasons(), copy.counted());
+        return new Refused(copy.reasons(), copy.refusalForMetric());
       }
     }
   }
@@ -540,12 +540,12 @@ public class TranscodeDecisionService {
       case StreamCopyChoice.Accepted(var plan, _)
           when !hasWorkerThatDeliversTheCopy(request, plan) ->
           VideoCopyChoice.Refused.because(DecisionReason.NO_WORKER_DELIVERS_COPY);
-      case StreamCopyChoice.Accepted(var plan, var leftOut) ->
+      case StreamCopyChoice.Accepted(var plan, var reasons) ->
           StreamCopyRules.segmentCapRefusal(source, countedRenditions(request, stepped), playlist)
               .<VideoCopyChoice>map(VideoCopyChoice.Refused::of)
               .orElseGet(() ->
                   new VideoCopyChoice.Copied(
-                      stepped, withAssumedMatrixWhenSupported(request, plan), leftOut));
+                      stepped, withAssumedMatrixWhenSupported(request, plan), reasons));
     };
   }
 

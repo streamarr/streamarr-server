@@ -3,8 +3,9 @@ package com.streamarr.server.services.streaming.streamcopy;
 import com.streamarr.server.domain.streaming.DecisionReason;
 
 /**
- * A refusal that the stream copy refusal metric counts: the client plays the video codec, but the
- * source's keyframes open no segment list or a segment would exceed the segment cap.
+ * A refusal that the stream copy refusal metric counts when a session's own decision makes it: the
+ * client plays the video codec, but the source's keyframes open no segment list or a segment would
+ * exceed the segment cap.
  */
 public enum StreamCopyRefusal {
   KEYFRAMES_NOT_REPORTED(DecisionReason.KEYFRAMES_UNKNOWN),

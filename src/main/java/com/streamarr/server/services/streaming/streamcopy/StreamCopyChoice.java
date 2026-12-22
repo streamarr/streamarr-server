@@ -5,24 +5,32 @@ import java.util.List;
 import java.util.Optional;
 import lombok.NonNull;
 
-/** Whether the server may stream copy a source's video, and how or why not. */
+/**
+ * Which stream copy of a source's video would work, or why none would. A session that uses it still
+ * needs a worker that delivers it and segments within the segment cap.
+ */
 public sealed interface StreamCopyChoice {
 
-  /** A copy under the plan. {@code leftOut} names what the plan strips from the source, and why. */
-  record Accepted(@NonNull CopyPlan plan, @NonNull List<DecisionReason> leftOut)
+  /**
+   * A copy that a capability entry accepts. {@code reasons} names what that entry refused in the
+   * better plans, and HDR10+ stripped beside Dolby Vision. It can be empty for a plan that strips
+   * something, so read what a plan strips from {@link CopyPlan#bitstreamRewrites}.
+   */
+  record Accepted(@NonNull CopyPlan plan, @NonNull List<DecisionReason> reasons)
       implements StreamCopyChoice {
 
     public Accepted {
-      leftOut = List.copyOf(leftOut);
+      reasons = List.copyOf(reasons);
     }
   }
 
   /**
-   * No copy, and why. {@code counted} is the refusal that the stream copy refusal metric counts
-   * when a session's own decision makes it, empty for a refusal that the metric leaves out.
+   * No copy, and why. {@code refusalForMetric} is what the stream copy refusal metric counts if a
+   * session's own decision makes the refusal. A preview gets it too and counts nothing. Empty for a
+   * refusal that the metric leaves out.
    */
   record Refused(
-      @NonNull List<DecisionReason> reasons, @NonNull Optional<StreamCopyRefusal> counted)
+      @NonNull List<DecisionReason> reasons, @NonNull Optional<StreamCopyRefusal> refusalForMetric)
       implements StreamCopyChoice {
 
     public Refused {
@@ -37,7 +45,7 @@ public sealed interface StreamCopyChoice {
       return new Refused(reasons, Optional.empty());
     }
 
-    static Refused counted(StreamCopyRefusal refusal) {
+    static Refused forMetric(StreamCopyRefusal refusal) {
       return new Refused(List.of(refusal.reason()), Optional.of(refusal));
     }
   }

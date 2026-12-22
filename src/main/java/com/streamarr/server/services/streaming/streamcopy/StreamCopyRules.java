@@ -25,9 +25,9 @@ import java.util.stream.Stream;
 import lombok.NonNull;
 
 /**
- * Whether the server may stream copy a source's video: the copy rules (ADR 0013), the bitstream
+ * Which stream copy of a source's video would work: the copy rules (ADR 0013), the bitstream
  * rewrites that make a copy fit a capability entry (ADR 0091), and the keyframes that open the
- * copy's segments (ADR 0093).
+ * copy's segments (ADR 0093). The transcode decision has the final word.
  */
 public final class StreamCopyRules {
 
@@ -57,8 +57,9 @@ public final class StreamCopyRules {
   private StreamCopyRules() {}
 
   /**
-   * The first copy plan that a capability entry for HLS accepts, or why each plan is refused.
-   * {@link #segmentCapRefusal} can still refuse an accepted copy for the audio beside it.
+   * The first copy plan that a capability entry for HLS accepts, or why no copy works. When no
+   * entry accepts a plan, the reasons are what the closest entry refuses in the first plan. {@link
+   * #segmentCapRefusal} can still refuse an accepted copy for the audio beside it.
    */
   public static StreamCopyChoice choose(
       @NonNull StreamCopyRequest request, @NonNull StreamingProperties properties) {
@@ -76,7 +77,7 @@ public final class StreamCopyRules {
     }
 
     return keyframeRefusal(source, properties)
-        .<StreamCopyChoice>map(StreamCopyChoice.Refused::counted)
+        .<StreamCopyChoice>map(StreamCopyChoice.Refused::forMetric)
         .orElse(choice);
   }
 
@@ -89,12 +90,12 @@ public final class StreamCopyRules {
       @NonNull List<CountedAudioRendition> renditions,
       @NonNull CopyMediaPlaylist playlist) {
     if (VideoCopyBandwidth.exceedsSegmentCap(source, renditions, playlist)) {
-      return Optional.of(StreamCopyChoice.Refused.counted(StreamCopyRefusal.EXCEEDS_SEGMENT_CAP));
+      return Optional.of(StreamCopyChoice.Refused.forMetric(StreamCopyRefusal.EXCEEDS_SEGMENT_CAP));
     }
 
     if (VideoCopyBandwidth.estimateExceedsSegmentCap(source, renditions, playlist)) {
       return Optional.of(
-          StreamCopyChoice.Refused.counted(StreamCopyRefusal.ESTIMATE_EXCEEDS_SEGMENT_CAP));
+          StreamCopyChoice.Refused.forMetric(StreamCopyRefusal.ESTIMATE_EXCEEDS_SEGMENT_CAP));
     }
 
     return Optional.empty();
@@ -108,8 +109,8 @@ public final class StreamCopyRules {
   }
 
   /**
-   * Whether a video capability entry for HLS accepts a copy of the source and the copy rules allow
-   * it, before the keyframe check that refuses a copy whose keyframes open no segment list.
+   * Whether the copy rules allow a copy of the source and a video capability entry for HLS accepts
+   * it. The media end, the keyframes and the segment cap can still refuse that copy.
    */
   public static boolean isAcceptedBeforeTheKeyframeCheck(
       @NonNull MediaProbe source, @NonNull ClientCapabilityDeclaration declaration) {
@@ -141,9 +142,9 @@ public final class StreamCopyRules {
         .orElseGet(List::of);
   }
 
-  // The first copy plan an HLS entry accepts, or why the copy rules or every entry refuse each, a
-  // later plan leaving out what earlier ones were refused. Apple's HLS Authoring Specification 1.14
-  // requires deinterlaced video, so an interlaced source is deinterlaced in an encode (#653).
+  // Each later plan strips what an entry may have refused in the plans before it. Apple's HLS
+  // Authoring Specification 1.14 requires deinterlaced video, so an interlaced source is
+  // deinterlaced in an encode (#653).
   private static StreamCopyChoice chooseBeforeTheKeyframeCheck(StreamCopyRequest request) {
     var source = request.source();
     if (source.videoCodec() == null) {
@@ -172,8 +173,8 @@ public final class StreamCopyRules {
       var entry = declaration.hlsCopyEntry(copy.get().afterRewrites(plan.bitstreamRewrites()));
       if (entry.isPresent()) {
         var refused = refusedBy(entry.get(), copy.get(), plans.subList(0, index));
-        var leftOut = Stream.concat(refused.stream(), strippedWhateverTheClientDeclares(plan));
-        return new StreamCopyChoice.Accepted(plan, leftOut.toList());
+        var reasons = Stream.concat(refused.stream(), strippedWhateverTheClientDeclares(plan));
+        return new StreamCopyChoice.Accepted(plan, reasons.toList());
       }
     }
 
