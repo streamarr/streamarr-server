@@ -149,17 +149,20 @@ public class MovieFileProcessor {
       return datedParent;
     }
 
-    var parentTitle = parent.map(VideoFileParserResult::title).orElse(folders.getLast());
-    var sameName =
-        folders.getLast().equalsIgnoreCase(StringUtils.substringBeforeLast(filename, "."));
+    var file = defaultVideoFileMetadataParser.parse(StringUtils.substringBeforeLast(filename, "."));
+    var confirmedParent = parent.filter(folder -> file.filter(folder::hasSameTitleAs).isPresent());
     return defaultVideoFileMetadataParser
         .parse(folders.getFirst())
         .filter(result -> result.year() != null)
-        .filter(result -> !sameName || !isGroupedMovie(folders.getFirst(), parentTitle, result));
+        .filter(result ->
+            confirmedParent.stream()
+                .noneMatch(movie -> isGroupedBy(folders.getFirst(), result, movie)));
   }
 
-  private boolean isGroupedMovie(String folder, String parentTitle, VideoFileParserResult movie) {
-    return folder.endsWith(" " + movie.year()) && !parentTitle.equalsIgnoreCase(movie.title());
+  // "Festival 2020" groups Harbor, but "Harbor 2020" is the movie's own folder.
+  private boolean isGroupedBy(
+      String folder, VideoFileParserResult group, VideoFileParserResult movie) {
+    return folder.endsWith(" " + group.year()) && !group.hasSameTitleAs(movie);
   }
 
   private MatchingOutcome enrichMovieMetadata(

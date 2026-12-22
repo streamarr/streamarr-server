@@ -115,7 +115,7 @@ public class SeriesFileProcessor {
     var season =
         nearest.filter(folder ->
             folder.index() > 0
-                || !sameTitle(seriesFolderNameParser.parse(folders.getFirst()), fileSeries));
+                || !seriesFolderNameParser.parse(folders.getFirst()).hasSameTitleAs(fileSeries));
     var series =
         season.filter(folder -> folder.index() == 0).isPresent()
             ? seriesAtLibraryRoot(discovery, fileSeries)
@@ -253,7 +253,7 @@ public class SeriesFileProcessor {
       return folder;
     }
 
-    if (folder.isEmpty() || !sameTitle(folder.get(), fileSeries)) {
+    if (folder.isEmpty() || !folder.get().hasSameTitleAs(fileSeries)) {
       return Optional.of(fileSeries);
     }
 
@@ -301,7 +301,7 @@ public class SeriesFileProcessor {
     }
 
     if (StringUtils.isNotBlank(fileSeries.title())) {
-      return Optional.of(nested).filter(folder -> sameTitle(folder, fileSeries));
+      return Optional.of(nested).filter(fileSeries::hasSameTitleAs);
     }
 
     if (hasYearOrId(nested) && !looksLikeSeason) {
@@ -318,19 +318,15 @@ public class SeriesFileProcessor {
       String filename, Optional<SeasonFolder> season, VideoFileParserResult nested) {
     return parseEpisode(filename, season)
         .map(this::seriesOf)
-        .filter(series -> sameTitle(nested, series) && compatibleIdentifiers(nested, series))
+        .filter(series -> nested.hasSameTitleAs(series) && compatibleIdentifiers(nested, series))
         .isPresent();
-  }
-
-  private static boolean sameTitle(VideoFileParserResult folder, VideoFileParserResult file) {
-    return folder.title().replace('.', ' ').equalsIgnoreCase(file.title());
   }
 
   // A filename with the folder's title adds the fields the folder lacks. When the two disagree,
   // neither identifies the series.
   private static Optional<VideoFileParserResult> completeFromFilename(
       VideoFileParserResult folder, VideoFileParserResult file) {
-    if (!sameTitle(folder, file)) {
+    if (!folder.hasSameTitleAs(file)) {
       return Optional.of(folder);
     }
 

@@ -501,7 +501,10 @@ class LibraryManagementServiceTest {
     "Movie (2001)/Sample Release/movie.mkv, Movie, 2001",
     "Extras (2001)/Release/movie.mkv, Extras, 2001",
     "Movie (2001)/STREAM/movie.mkv, Movie, 2001",
-    "Oscars 2020/Parasite/other.mkv, Oscars, 2020"
+    "Oscars 2020/Parasite/other.mkv, Oscars, 2020",
+    "Night Harbor 1982/Night.Harbor.1080p-GRP/Night.Harbor.1080p-GRP.mkv, Night Harbor, 1982",
+    "Festival 2020/Harbor/Harbor.1080p.mkv, Harbor,",
+    "Festival 2020/night.harbor/Night Harbor.1080p.mkv, Night Harbor,"
   })
   @DisplayName("Should search for one movie when its file sits below a movie or group folder")
   void shouldSearchForOneMovieWhenItsFileSitsBelowMovieOrGroupFolder(
