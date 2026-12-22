@@ -1,6 +1,9 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static org.awaitility.Awaitility.await;
+
 import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fixtures.HelmChartWorker;
 import com.streamarr.server.fixtures.WorkerContainerFixture;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
@@ -9,6 +12,7 @@ import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfigu
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,10 +21,12 @@ import org.springframework.context.ApplicationEventPublisher;
 
 final class WorkerStreamingSmokeFixture implements AutoCloseable {
   private final UUID sourceNamespaceId = UUID.randomUUID();
+  private final WorkerSessionServer server;
   private final WorkerSessions workerSessions;
-  private final WorkerContainerFixture worker;
+  private final Path sourceRoot;
   private final LocalSegmentStore segmentStore;
   private volatile MediaSegmentPublicationListener uploadCredits;
+  private WorkerContainerFixture worker;
 
   // The event publisher defaults to one that only captures, so no listener of the rig reacts.
   @Builder
@@ -29,11 +35,12 @@ final class WorkerStreamingSmokeFixture implements AutoCloseable {
       LocalSegmentStore segmentStore,
       String ffmpegScript,
       ApplicationEventPublisher eventPublisher) {
+    this.sourceRoot = sourceRoot;
     this.segmentStore = segmentStore;
     var rigEvents = Optional.ofNullable(eventPublisher).orElseGet(CapturingEventPublisher::new);
     var configuration =
         WorkerSessionServerConfiguration.builder().address("127.0.0.1").port(0).build();
-    var server = new WorkerSessionServer(configuration);
+    server = new WorkerSessionServer(configuration);
     workerSessions =
         WorkerSessions.builder()
             .eventPublisher(event -> publish(event, rigEvents))
@@ -42,18 +49,28 @@ final class WorkerStreamingSmokeFixture implements AutoCloseable {
             .segmentStore(segmentStore)
             .meterRegistry(new SimpleMeterRegistry())
             .build();
-    worker =
-        WorkerContainerFixture.builder()
-            .server(server)
-            .sourceNamespaceId(sourceNamespaceId)
-            .sourceRoot(sourceRoot)
-            .availableSlots(3)
-            .ffmpegScript(ffmpegScript)
-            .build();
+    worker = workerBuilder().availableSlots(3).ffmpegScript(ffmpegScript).build();
+  }
+
+  private WorkerContainerFixture.WorkerContainerFixtureBuilder workerBuilder() {
+    return WorkerContainerFixture.builder()
+        .server(server)
+        .sourceNamespaceId(sourceNamespaceId)
+        .sourceRoot(sourceRoot);
   }
 
   void start() throws Exception {
     workerSessions.start();
+    worker.start();
+  }
+
+  /** Stops the worker and starts the Helm chart's worker in its place. */
+  void replaceWorkerWith(HelmChartWorker helmChart) throws Exception {
+    worker.close();
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> workerSessions.availableSlots(sourceNamespaceId) == 0);
+    worker = workerBuilder().helmChart(helmChart).build();
     worker.start();
   }
 
