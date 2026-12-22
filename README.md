@@ -36,6 +36,9 @@ Streamarr can play compatible files directly or stream them over HLS. For HLS, t
 
 ## Getting Started
 
+Before your first scan, [organize your movies and TV series](docs/organizing-media.md).
+The guide shows the recommended folder layout, other supported filenames, and how to troubleshoot unmatched files.
+
 See [Developer Setup](docs/dev-setup.adoc) for prerequisites, build instructions, and local development workflow.
 
 ## Architecture
