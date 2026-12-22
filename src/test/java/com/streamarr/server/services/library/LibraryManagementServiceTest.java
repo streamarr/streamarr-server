@@ -124,6 +124,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -144,6 +145,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -1429,6 +1432,57 @@ class LibraryManagementServiceTest {
     assertThrows(
         IllegalStateException.class,
         () -> libraryManagementService.processDiscoveredFile(libraryId, movieFile));
+  }
+
+  @Nested
+  @ResourceLock(Resources.LOCALE)
+  @DisplayName("Turkish Default Locale Tests")
+  class TurkishDefaultLocaleTests {
+
+    private final Locale defaultLocale = Locale.getDefault();
+
+    @BeforeEach
+    void useTurkishDefaultLocale() {
+      Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+    }
+
+    @AfterEach
+    void restoreDefaultLocale() {
+      Locale.setDefault(defaultLocale);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "Harbor [imdb-tt7654321]/Season 1/Harbor.S01E01.mkv",
+          "Harbor/Harbor [imdb-tt7654321] - S01E01.mkv"
+        })
+    @DisplayName("Should search with the IMDb id when a series path has a lowercase tag")
+    void shouldSearchWithImdbIdWhenSeriesPathHasLowercaseTag(String path) throws IOException {
+      var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+      var file = FilepathCodec.decode(fileSystem, library.getFilepathUri()).resolve(path);
+      var search =
+          VideoFileParserResult.builder()
+              .title("Harbor")
+              .externalSource(ExternalSourceType.IMDB)
+              .externalId("tt7654321")
+              .build();
+
+      assertDiscoveredEpisode(library, file, new ExpectedEpisode(search, 1, 1));
+    }
+
+    @Test
+    @DisplayName("Should search with the IMDb id when a movie filename has a lowercase tag")
+    void shouldSearchWithImdbIdWhenMovieFilenameHasLowercaseTag() throws IOException {
+      assertThat(movieSearchesFor("Harbor (2018)/Harbor (2018) [imdb-tt7654321].mkv"))
+          .containsExactly(
+              VideoFileParserResult.builder()
+                  .title("Harbor")
+                  .year("2018")
+                  .externalSource(ExternalSourceType.IMDB)
+                  .externalId("tt7654321")
+                  .build());
+    }
   }
 
   @Nested
