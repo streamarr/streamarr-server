@@ -741,12 +741,12 @@ class HlsStreamingServiceTest {
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
 
-  // No worker can change what the probe found, so the answer names the source and counts no lack of
-  // capacity.
+  // No worker can change what the probe found, so the answer names the source and counts no missing
+  // worker.
   @Test
   @DisplayName(
-      "Should refuse the picture size without counting a lack of capacity when the picture has no"
-          + " area and no worker is connected")
+      "Should refuse the picture size without counting a missing worker when the picture has no area"
+          + " and no worker is connected")
   void shouldRefuseThePictureSizeWhenThePictureHasNoAreaAndNoWorkerIsConnected() {
     probeResults.setDefaultProbe(defaultProbeBuilder().width(0).height(0).build());
     transcodeExecutor.setHealthy(false);
@@ -8882,9 +8882,9 @@ class HlsStreamingServiceTest {
 
   @Test
   @DisplayName(
-      "Should stop another stream session's left variant to admit a stream session when no"
-          + " worker job slot is free")
-  void shouldStopAnotherStreamSessionsLeftVariantToAdmitAStreamSessionWhenNoWorkerJobSlotIsFree() {
+      "Should stop another stream session's left variant to admit a stream session when no worker"
+          + " has room")
+  void shouldStopAnotherStreamSessionsLeftVariantToAdmitAStreamSessionWhenNoWorkerHasRoom() {
     transcodeExecutor.limitJobSlots(3);
     probeResults.setDefaultProbe(
         defaultProbeBuilder()
@@ -9157,7 +9157,7 @@ class HlsStreamingServiceTest {
   @Test
   @DisplayName(
       "Should encode AV1 when stopping a left variant frees the only worker that delivers the audio"
-          + " renditions and the H.264 worker with a free slot delivers none")
+          + " renditions and the H.264 worker with room delivers none")
   void shouldEncodeAv1WhenStoppingALeftVariantFreesTheOnlyWorkerThatDeliversTheAudioRenditions() {
     useAnAv1WorkerWithTwoSlotsAndAnH264WorkerWithOne(av1Nvenc());
     transcodeExecutor.setTargetEncoders(AV1_WORKER, List.of(av1Nvenc(), libx264()));
@@ -9188,11 +9188,11 @@ class HlsStreamingServiceTest {
     assertThat(switching.runningVariants()).containsExactly("1080p");
   }
 
-  // A finished resume starts no job attempt (ADR 0064), so it needs no slot.
+  // A finished resume starts no job attempt (ADR 0064), so it needs no room.
   @Test
   @DisplayName(
       "Should keep another stream session's left variant when an encode resumes past the media end"
-          + " while no encoder has a free slot")
+          + " while no encoder is free")
   void shouldKeepAnotherStreamSessionsLeftVariantWhenAnEncodeResumesPastTheMediaEnd() {
     probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
     transcodeExecutor.setEncodeSlots(Map.of("h264", 2));
@@ -9210,14 +9210,17 @@ class HlsStreamingServiceTest {
     assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
   }
 
+  // The worker offers a free encoder, and only the later check for room would find it full.
   @Test
   @DisplayName(
-      "Should keep another stream session's left variant when a stream session whose encode has no"
-          + " frame rate is refused while every worker is full")
-  void shouldKeepAnotherStreamSessionsLeftVariantWhenAnEncodeHasNoFrameRateAndEveryWorkerIsFull() {
+      "Should keep another stream session's left variant when an encode has no frame rate and the"
+          + " worker with a free encoder has no room")
+  void
+      shouldKeepAnotherStreamSessionsLeftVariantWhenAnEncodeHasNoFrameRateAndTheWorkerWithAFreeEncoderHasNoRoom() {
     probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
     transcodeExecutor.limitJobSlots(2);
     var switching = keepALeftVariant(defaultDeclarationBuilder().build());
+    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).contains("h264");
     probeResults.setDefaultProbe(
         encodedSourceProbeBuilder().framerate(OptionalDouble.empty()).build());
 
@@ -9648,7 +9651,7 @@ class HlsStreamingServiceTest {
     return left;
   }
 
-  // The AV1 worker has two job slots, and the worker whose AV1 encoder writes PQ has one.
+  // The AV1 worker can run two encodes, and the worker whose AV1 encoder writes PQ can run one.
   private void useAnAv1WorkerWithoutPqAndOneThatWritesPq() {
     transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("av1"));
     transcodeExecutor.setExecutionTargets(List.of(AV1_WORKER, PQ_WORKER));
@@ -9794,15 +9797,17 @@ class HlsStreamingServiceTest {
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
   }
 
-  // Each decision that may copy the video counts its own copy refusal.
+  // The probe does not report keyframes, so the server refuses the copy. The encode in its place
+  // has a free encoder but no room, so the server decides twice and counts the refusal twice.
   @Test
   @DisplayName(
-      "Should count two copy refusals when every worker is full and the server decides the stream"
-          + " session again")
-  void shouldCountTwoCopyRefusalsWhenEveryWorkerIsFullAndTheServerDecidesAgain() {
+      "Should count two copy refusals when the worker with a free encoder has no room for the encode"
+          + " that replaces the copy")
+  void shouldCountTwoCopyRefusalsWhenTheWorkerWithAFreeEncoderHasNoRoomForTheEncode() {
     probeResults.setDefaultProbe(
         defaultProbeBuilder().keyframes(new KeyframeKnowledge.NotReported()).build());
     transcodeExecutor.limitJobSlots(0);
+    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).contains("h264");
 
     var outcome =
         service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));

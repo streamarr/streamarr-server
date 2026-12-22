@@ -188,7 +188,7 @@ final class StartDecider {
     }
   }
 
-  // A left variant never keeps a new stream session out (ADR 0019), so an encode whose workers are
+  // A left variant never keeps a new stream session out (ADR 0089), so an encode whose workers are
   // all busy is decided again once one stopped. The workers can change during each stop, so the
   // next encode is chosen only after a stop found nothing.
   private StartDecision needsRoomFor(RoomSearch search, TranscodeDecision busyEncode) {
@@ -250,7 +250,7 @@ final class StartDecider {
     }
 
     // A left variant only serves its own player's switch back, so it never keeps a new stream
-    // session out (ADR 0019).
+    // session out (ADR 0089).
     if (isSlotShortage(refusal.get())) {
       return new StartDecision.NeedsRoom(
           admission.decision(), _ -> decideAdmittedAgain(command, request, admission));
@@ -340,7 +340,7 @@ final class StartDecider {
     return isAtOrPast(command.startPosition(), mediaEnd);
   }
 
-  // A finished resume needs a compatible format's grid, but no free encoder or job slot.
+  // A finished resume needs a compatible format's grid, but no free encoder and no room.
   private Optional<TranscodeDecision> finishedEncodeCandidate(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
     if (command.startPosition().isEmpty()) {
