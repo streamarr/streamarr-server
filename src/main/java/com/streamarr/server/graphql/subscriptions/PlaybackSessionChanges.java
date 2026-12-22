@@ -1,8 +1,8 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
-import com.streamarr.server.services.streaming.PlaybackSessionChange;
-import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionChange;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import lombok.NonNull;

@@ -23,7 +23,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.scheduler.SchedulerChecks;
 import com.streamarr.server.services.scheduler.ServerScheduler;
-import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.services.streaming.probe.ProbeCapacity;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Connection;

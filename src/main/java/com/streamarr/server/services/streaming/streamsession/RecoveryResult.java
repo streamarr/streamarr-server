@@ -1,0 +1,52 @@
+package com.streamarr.server.services.streaming.streamsession;
+
+import com.streamarr.server.domain.streaming.ShortCopy;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import java.util.Optional;
+
+public enum RecoveryResult {
+  WAITING,
+  EXHAUSTED,
+  SESSION_GONE,
+  SEGMENT_NOT_ADVERTISED,
+  // A request for another video variant stopped the variant, or its on-demand start failed.
+  // Only a new request for the variant starts it again (ADR 0019).
+  VARIANT_NOT_RUNNING,
+  // A newer request positioned the variant, and the request's segment needs the variant
+  // relocated or resumed. Only a request at least as new may relocate or resume it (ADR 0019).
+  SUPERSEDED,
+  // The segment lies past the normal end of the stream session's short copy, which no job attempt
+  // can produce (ADR 0052).
+  PAST_THE_NORMAL_END,
+  // The segment lies past a short copy that a source stream outlasts, which no job attempt of the
+  // copy can produce; the playback session falls back to an encode (ADR 0052).
+  PAST_A_FAILED_COPY,
+  // The variant's hardware encoder failed. The playback session continues on the software
+  // encoder in a new format attempt, so no job attempt of this stream session replaces the
+  // variant (ADR 0044).
+  HARDWARE_ENCODER_FAILED;
+
+  // How recovery answers a segment that no job attempt of the stream session can produce: every
+  // segment of a finished resume, and a segment past a short copy; empty for every other segment.
+  static Optional<RecoveryResult> answerPastTheEnd(StreamSession session, String segmentName) {
+    if (session.isFinishedResume()) {
+      return Optional.of(RecoveryResult.PAST_THE_NORMAL_END);
+    }
+
+    return session
+        .getShortCopy()
+        .filter(shortCopy ->
+            SegmentNames.indexOf(segmentName).stream()
+                .anyMatch(index -> index > shortCopy.lastMediaSegmentIndex()))
+        .map(RecoveryResult::answerPast);
+  }
+
+  private static RecoveryResult answerPast(ShortCopy shortCopy) {
+    if (shortCopy.everySourceStreamEnded()) {
+      return RecoveryResult.PAST_THE_NORMAL_END;
+    }
+
+    return RecoveryResult.PAST_A_FAILED_COPY;
+  }
+}

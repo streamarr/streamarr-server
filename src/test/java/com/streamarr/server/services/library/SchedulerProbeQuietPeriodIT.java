@@ -17,7 +17,7 @@ import com.streamarr.server.properties.LibraryWatcherProperties;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
-import com.streamarr.server.services.streaming.FfprobeService;
+import com.streamarr.server.services.streaming.probe.FfprobeService;
 import com.streamarr.server.support.ControlledClockConfiguration;
 import java.io.IOException;
 import java.io.UncheckedIOException;
