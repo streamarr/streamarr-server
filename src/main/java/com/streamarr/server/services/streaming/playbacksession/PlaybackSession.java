@@ -48,7 +48,7 @@ class PlaybackSession {
     // A stream request started it again. It shows no activity until its stream session starts, so
     // a refused start leaves nothing in the active-streams view.
     WAITS_FOR_ITS_STREAM_SESSION,
-    OPEN,
+    SHOWS_ACTIVITY,
     // Once the service discards the playback session, every later event changes nothing.
     CLOSED
   }
@@ -97,7 +97,7 @@ class PlaybackSession {
   private final List<PlaybackDecision> decisions = new ArrayList<>();
   private UnplayedDecisions unplayedDecisions = UnplayedDecisions.none();
   private final OpenTrackSwitches trackSwitches = new OpenTrackSwitches();
-  private Status status = Status.OPEN;
+  private Status status = Status.SHOWS_ACTIVITY;
   private final ReentrantLock lock = new ReentrantLock();
 
   /** A playback session whose first format attempt, {@code first}, is pending. */
@@ -184,7 +184,7 @@ class PlaybackSession {
   void streamSessionStartedAgain() {
     runLocked(() -> {
       if (status == Status.WAITS_FOR_ITS_STREAM_SESSION) {
-        status = Status.OPEN;
+        status = Status.SHOWS_ACTIVITY;
       }
     });
   }
@@ -597,7 +597,7 @@ class PlaybackSession {
    */
   Optional<PlaybackSessionActivity> activity() {
     return locked(() -> {
-      if (status != Status.OPEN) {
+      if (status != Status.SHOWS_ACTIVITY) {
         return Optional.empty();
       }
 
