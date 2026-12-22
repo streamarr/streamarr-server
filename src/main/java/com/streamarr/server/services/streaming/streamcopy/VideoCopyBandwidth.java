@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.streamcopy;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
@@ -8,7 +8,13 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
-import com.streamarr.server.services.streaming.playlist.PeakSegmentBitRate.SegmentSize;
+import com.streamarr.server.services.streaming.segment.CountedAudioRendition;
+import com.streamarr.server.services.streaming.segment.EncodedAudioFrames;
+import com.streamarr.server.services.streaming.segment.ExtinfDurations;
+import com.streamarr.server.services.streaming.segment.PeakSegmentBitRate;
+import com.streamarr.server.services.streaming.segment.PeakSegmentBitRate.SegmentSize;
+import com.streamarr.server.services.streaming.segment.SegmentCap;
+import com.streamarr.server.services.streaming.segment.SegmentFraming;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
@@ -56,7 +62,7 @@ public final class VideoCopyBandwidth {
    * measured segment bytes over the EXTINF sum (ADR 0054), else the probed rate, the container's
    * standing in and bounding a copy whose audio takes a nominal rate, as it holds every track.
    */
-  static long averageBandwidth(
+  public static long averageBandwidth(
       @NonNull MediaProbe source,
       @NonNull AudioDecision audio,
       @NonNull CopyMediaPlaylist playlist) {
@@ -68,7 +74,7 @@ public final class VideoCopyBandwidth {
    * player downloads: the largest of the renditions' single-track costs (ADR 0043, 0054). The list
    * holds at least the session's audio, none included.
    */
-  static long averageBandwidthOfRenditions(
+  public static long averageBandwidthOfRenditions(
       @NonNull List<CountedAudioRendition> renditions, @NonNull CopyMediaPlaylist playlist) {
     return renditions.stream()
         .mapToLong(rendition -> averageBandwidth(rendition, playlist))
@@ -89,7 +95,7 @@ public final class VideoCopyBandwidth {
    * audio, never below zero (#503). Beside unmeasured video a track the probe cannot measure runs
    * at up to the container's remainder, which the copy's average already counts.
    */
-  static long copiedAudioShare(
+  public static long copiedAudioShare(
       @NonNull CountedAudioRendition rendition, @NonNull CopyMediaPlaylist playlist) {
     return Math.max(
         0L,
@@ -135,7 +141,7 @@ public final class VideoCopyBandwidth {
    * single-rendition peak, empty when any rendition's peak is empty (ADR 0043, 0054). The list
    * holds at least the session's audio, none included.
    */
-  static OptionalLong peakBandwidthOfRenditions(
+  public static OptionalLong peakBandwidthOfRenditions(
       @NonNull List<CountedAudioRendition> renditions, @NonNull CopyMediaPlaylist playlist) {
     var peaks =
         renditions.stream()
@@ -153,7 +159,7 @@ public final class VideoCopyBandwidth {
    * the segment cap (ADR 0037, 0043); unmeasured copied audio counts nothing. False without a video
    * measurement over the keyframe positions, where the estimate or the worker's own check applies.
    */
-  public static boolean exceedsSegmentCap(
+  static boolean exceedsSegmentCap(
       @NonNull MediaProbe source,
       @NonNull List<CountedAudioRendition> renditions,
       @NonNull CopyMediaPlaylist playlist) {
@@ -211,7 +217,7 @@ public final class VideoCopyBandwidth {
    * plus every rendition's count, the default rendition's first (ADR 0043), file size standing in
    * for a missing container bitrate.
    */
-  public static boolean estimateExceedsSegmentCap(
+  static boolean estimateExceedsSegmentCap(
       @NonNull MediaProbe source,
       @NonNull List<CountedAudioRendition> renditions,
       @NonNull CopyMediaPlaylist playlist) {
@@ -300,7 +306,7 @@ public final class VideoCopyBandwidth {
    * The peak segment bit rate of the source's first audio track over a stream copy's media playlist
    * (ADR 0054). Empty when the track is unmeasured or its intervals do not follow the keyframes.
    */
-  static OptionalLong copiedAudioPeak(
+  public static OptionalLong copiedAudioPeak(
       @NonNull MediaProbe source, @NonNull CopyMediaPlaylist playlist) {
     return keyframePositions(source)
         .filter(_ -> playlist.isKnown())

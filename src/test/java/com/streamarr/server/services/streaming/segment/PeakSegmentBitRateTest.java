@@ -1,8 +1,8 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.segment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.services.streaming.playlist.PeakSegmentBitRate.SegmentSize;
+import com.streamarr.server.services.streaming.segment.PeakSegmentBitRate.SegmentSize;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;

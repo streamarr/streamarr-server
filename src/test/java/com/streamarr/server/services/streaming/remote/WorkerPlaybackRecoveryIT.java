@@ -52,10 +52,10 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSe
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.LearnedStreamEndListener;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;

@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.segment;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioRendition;
@@ -43,12 +43,12 @@ public record CountedAudioRendition(
   }
 
   /** Whether any of the renditions is a FLAC or ALAC encode, whose peak a variant adds (#503). */
-  static boolean anyLossless(List<CountedAudioRendition> renditions) {
+  public static boolean anyLossless(List<CountedAudioRendition> renditions) {
     return renditions.stream().map(CountedAudioRendition::lossless).anyMatch(Optional::isPresent);
   }
 
   /** The count of an unmeasured FLAC or ALAC encode, empty for any other decision (#503). */
-  Optional<UnmeasuredLosslessCount> lossless() {
+  public Optional<UnmeasuredLosslessCount> lossless() {
     return UnmeasuredLosslessCount.of(decision, targetSegmentDuration);
   }
 

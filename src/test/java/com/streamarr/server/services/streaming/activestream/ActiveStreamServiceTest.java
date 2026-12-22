@@ -53,7 +53,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSe
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.playbacksession.ReportPlaybackFormatFailureCommand;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import java.time.Duration;
 import java.util.List;

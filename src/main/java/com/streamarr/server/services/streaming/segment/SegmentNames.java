@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.segment;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import java.util.OptionalInt;
@@ -71,21 +71,6 @@ public final class SegmentNames {
     }
 
     return OptionalInt.of(Integer.parseInt(matcher.group(1)));
-  }
-
-  /**
-   * The same job attempt's media segment at {@code index}, in the same variant directory. A name
-   * matching no scheme throws rather than passing through unchanged — a fabricated sibling would
-   * point progress checks at a file no job attempt can ever produce.
-   */
-  public static String siblingName(String segmentName, int index) {
-    if (!matchesNamingScheme(segmentName)) {
-      throw new IllegalArgumentException("Segment name matches no known scheme: " + segmentName);
-    }
-
-    var base = basename(segmentName);
-    var directory = segmentName.substring(0, segmentName.length() - base.length());
-    return directory + mediaSegmentName(index);
   }
 
   private static String basename(String segmentName) {

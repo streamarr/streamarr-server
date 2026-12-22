@@ -1,10 +1,12 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.streamcopy;
 
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.segment.ExtinfDurations;
+import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
@@ -78,7 +80,7 @@ public record CopyMediaPlaylist(
    * The media playlist of a copied track beside an encode of the source: the encode's segments on
    * the plain grid, each opening in the keyframe interval that holds its start.
    */
-  static CopyMediaPlaylist ofEncode(
+  public static CopyMediaPlaylist ofEncode(
       @NonNull MediaProbe source, @NonNull MediaSegmentTimeline.PlainGrid grid) {
     return source
         .keyframes()
