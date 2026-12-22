@@ -170,8 +170,11 @@ public final class FakeCreatingStreamingService implements StreamingService {
   @Override
   public void destroySession(UUID sessionId) {
     runBeforeNextDestroy();
+    var removes = registry.findById(sessionId).isPresent();
     streams.destroySession(sessionId);
-    failCleanupIfAsked(sessionId);
+    if (removes) {
+      failCleanupIfAsked(sessionId);
+    }
   }
 
   private void runBeforeNextDestroy() {

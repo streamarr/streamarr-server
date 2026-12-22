@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServi
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -152,7 +153,11 @@ class PlaybackSessionRestartDuringCloseTest {
             "expired stream session",
             (test, current) ->
                 test.streams.endSessionIfLastAccessedBefore(
-                    current.getSessionId(), Instant.MAX, test.service::closeOwningStream)),
+                    current.getSessionId(),
+                    Instant.MAX,
+                    ended ->
+                        assertThatCode(() -> test.service.closeOwningStream(ended))
+                            .doesNotThrowAnyException())),
         Named.of(
             "expired playback session",
             (test, current) -> {
