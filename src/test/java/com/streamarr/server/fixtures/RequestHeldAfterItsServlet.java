@@ -14,12 +14,13 @@ import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 
 /**
  * Holds each request from the return of its servlet and the filters until Tomcat's connector has
- * stopped. A graceful shutdown no longer waits for the request there.
+ * stopped. Remove it with ResponseCompletionFilter: a graceful shutdown that waits for the held
+ * request stops the connector only at its deadline.
  */
 public final class RequestHeldAfterItsServlet extends ValveBase
     implements WebServerFactoryCustomizer<TomcatServletWebServerFactory> {
 
-  private static final Duration BOUND = Duration.ofSeconds(20);
+  private static final Duration BOUND = Duration.ofSeconds(30);
 
   private final CountDownLatch servletsReturned;
   private final CountDownLatch connectorStopped = new CountDownLatch(1);
@@ -43,10 +44,6 @@ public final class RequestHeldAfterItsServlet extends ValveBase
   @Override
   public void invoke(Request request, Response response) throws IOException, ServletException {
     getNext().invoke(request, response);
-    if (request.isAsync()) {
-      return;
-    }
-
     servletsReturned.countDown();
     await(connectorStopped);
   }

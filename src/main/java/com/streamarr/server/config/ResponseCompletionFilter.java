@@ -12,9 +12,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Completes a response while a graceful shutdown still waits for its request. Tomcat would send a
- * buffered response only after that, and the shutdown can close the connection in between. Remove
- * this filter once Spring Boot issue 53129 is fixed.
+ * Completes a response before Tomcat releases its servlet. A graceful shutdown stops waiting for a
+ * request there, and can close the connection before Tomcat sends a buffered response. Remove this
+ * filter once the shutdown waits until the response is sent (Spring Boot issue 53129).
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)

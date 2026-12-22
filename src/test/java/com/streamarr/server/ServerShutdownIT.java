@@ -3,6 +3,7 @@ package com.streamarr.server;
 import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.library.v1.LibraryEvent;
@@ -64,7 +65,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -326,11 +326,21 @@ class ServerShutdownIT extends AbstractIntegrationTest {
 
       BoundedTask.runWithin(STOP_BOUND, server::close);
 
-      assertThat(bodyOf(removal))
+      assertThat(removal)
           .as("The short answer")
+          .succeedsWithin(STOP_BOUND)
+          .extracting(HttpResponse::body, STRING)
           .contains("\"removedLibraryId\":\"" + libraryId + "\"");
-      assertThat(bodyOf(longAnswer)).as("The long answer").endsWith("\"last\":\"Query\"}}");
-      assertThat(bodyOf(refusal)).as("The refusal").contains("AUTHENTICATION_REQUIRED");
+      assertThat(longAnswer)
+          .as("The long answer")
+          .succeedsWithin(STOP_BOUND)
+          .extracting(HttpResponse::body, STRING)
+          .endsWith("\"last\":\"Query\"}}");
+      assertThat(refusal)
+          .as("The refusal")
+          .succeedsWithin(STOP_BOUND)
+          .extracting(HttpResponse::body, STRING)
+          .contains("AUTHENTICATION_REQUIRED");
     }
   }
 
@@ -620,10 +630,6 @@ class ServerShutdownIT extends AbstractIntegrationTest {
     return HttpRequest.newBuilder(URI.create("http://localhost:%d/graphql".formatted(port)))
         .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
         .POST(HttpRequest.BodyPublishers.ofString(body));
-  }
-
-  private static String bodyOf(CompletableFuture<HttpResponse<String>> answer) throws Exception {
-    return answer.get(STOP_BOUND.toMillis(), TimeUnit.MILLISECONDS).body();
   }
 
   private static Optional<UUID> nextLibraryRemoval(Subscription libraryEvents) throws Exception {
