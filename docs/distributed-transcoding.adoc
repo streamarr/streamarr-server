@@ -400,12 +400,20 @@ Keep it exported for every Compose command, including rollback. In a new shell r
 `-p` with that exact project name and the corresponding `-f` options every time.
 Otherwise the directory name can select a new project with empty volumes.
 Use the same environment files as at startup to inspect the running images.
+
+==== Record the running media directory
+
 Record the running server's actual media directory privately. A previous inline or exported
 `STREAMARR_MEDIA_PATH` can be missing from both the old and new configurations.
 
 [source,bash]
 ----
-media_source=$(docker inspect --format '{{range .Mounts}}{{if and (eq .Type "bind") (eq .Destination "/media")}}{{.Source}}{{end}}{{end}}' "$SERVER_CONTAINER")
+media_source=$(docker inspect --format '{{json .Mounts}}' "$SERVER_CONTAINER" | python3 -c '
+import json, sys
+for mount in json.load(sys.stdin):
+    if mount["Type"] == "bind" and mount["Destination"] == "/media":
+        print(mount["Source"])
+')
 printf 'Media directory %s\n' "${media_source:?Expected a bind mount at /media}"
 ----
 
@@ -437,16 +445,31 @@ Keep the previous checkout, worker pin, overrides and a protected copy of `.env`
 ==== Prepare a combined upgrade
 
 If you edited tracked deployment files, preserve the original checkout and all local edits.
-First prepare a clean, separate checkout of the *running server's commit* using the copy step below.
+First prepare a clean, separate checkout of the *running server's commit* using the copy step below with the original override list.
 In that copy, express local Compose changes as root-level overrides such as <<_docker_compose_gpus,`site.yml` for GPU encoding>>.
 Add the files to `overrides` and `COMPOSE_FILE` in the intended order before checking the result.
 For example, with the bundled proxy followed by site settings, use `overrides=(deploy/compose/proxy.yml site.yml)`
 and `export COMPOSE_FILE=docker-compose.yml:deploy/compose/proxy.yml:site.yml`.
-Keep this clean copy for web-only changes and recovery at that commit. Carry its site settings forward to the new checkout.
-If you cannot reproduce a customization safely, stop before changing the installation.
 
-Check out the selected server release in a *separate*, clean directory. Set `RELEASE_DIR` to its absolute path.
-Keep the running checkout intact until rollback is no longer needed. From the live checkout, copy only site settings.
+Preserve restrictions on published ports. The https://docs.docker.com/reference/compose-file/merge/[Compose merge rules]
+distinguish ports by host IP, target, published port and protocol. Adding a loopback mapping alone leaves the inherited
+all-interface mapping in place. For example, to retain a loopback-only PostgreSQL binding alongside the GPU reservation,
+replace the entire list with `!override` (Compose 2.24.4+) in a private root-level `ports.yml`.
+
+[source#compose-loopback-postgres,yaml]
+----
+services:
+  postgres:
+    ports: !override ["127.0.0.1:5432:5432"]
+----
+
+For direct HTTPS use `overrides=(site.yml ports.yml)` and `export COMPOSE_FILE=docker-compose.yml:site.yml:ports.yml`.
+With the bundled proxy, put `deploy/compose/proxy.yml` before both site files in both lists.
+
+For each copy, set `RELEASE_DIR` to the absolute path of a *separate*, clean checkout of the desired commit.
+Start in the live checkout for the first copy. If you prepared a clean copy of the running commit,
+start the subsequent copy to the new release from that verified directory with its corrected settings and overrides.
+Keep the running checkout intact for recovery.
 This example uses private override files in the repository root. Keep them out of Git.
 Use the new release's Compose file, bundled proxy override and worker pin.
 The copy requires GNU `install`. Do not copy the old `target` directory.
@@ -476,6 +499,18 @@ Check for an old `STREAMARR_WORKER_IMAGE` override. Remove it from the new copy 
 or explicitly verify the intended override. Preserve the previous worker selection for rollback.
 Move intended overrides into the protected copies before clearing the corresponding shell variables.
 Never source an environment file to transfer these settings.
+
+Before changing releases, compare the *full* configuration of the original and clean checkouts of the same commit.
+Use the same project, profiles and pins, with each directory's ordered overrides.
+Reproduce the original startup environment for the original checkout. In the clean copy, after saving the intended settings,
+run `unset STREAMARR_MEDIA_PATH STREAMARR_DATA_PATH STREAMARR_TLS_DIR STREAMARR_WORKER_IMAGE` so exports cannot mask omissions.
+The output can contain secrets. Set `umask 077` and choose a distinct new private file outside the checkout as `CONFIG_FILE` for each render.
+Set `BACKUP_DIR` to the absolute backup directory of the running pair. In each directory run
+`docker compose --env-file worker-image.env --env-file .env --env-file "$BACKUP_DIR/web.env" config > "$CONFIG_FILE"`.
+Omit the last environment file for a pre-web installation.
+Compare locally, keep both files and any differences out of logs and artifacts, then remove the temporary files.
+Verify every published host IP, port, target and protocol. Stop on any unintended difference, including an extra binding.
+Keep the verified clean copy for web-only changes and rollback. Retain any directory still supplying bind mounts.
 
 ==== Stage a pair
 
@@ -551,7 +586,7 @@ for a new install). Keep the same project and ordered overrides. This check prin
 
 [source,bash]
 ----
-unset STREAMARR_MEDIA_PATH STREAMARR_WORKER_IMAGE
+unset STREAMARR_MEDIA_PATH STREAMARR_DATA_PATH STREAMARR_TLS_DIR STREAMARR_WORKER_IMAGE
 (
   set -euo pipefail
   docker compose --env-file worker-image.env --env-file .env --env-file "$candidate/verified.env" config --format json |

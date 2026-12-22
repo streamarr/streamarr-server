@@ -86,6 +86,81 @@ def guide_command(heading):
 
 
 class ComposeGuideTests(unittest.TestCase):
+    def check_prepared(self, root, *, save_media=True, mismatch=None):
+        for name in ("docker-compose.yml", "worker-image.env"):
+            shutil.copy(name, root)
+        env_file = Path(".env.example").read_text()
+        if save_media:
+            env_file += "\nSTREAMARR_MEDIA_PATH=/library\n"
+        (root / ".env").write_text(env_file)
+        (root / "verified.env").touch()
+        env = {"HOME": str(root), "PATH": os.environ["PATH"], "COMPOSE_PROJECT_NAME": "existing-site",
+               "candidate": ".", "media_source": "/library", "STREAMARR_MEDIA_PATH": "/library",
+               "STREAMARR_DATA_PATH": "/export/data", "STREAMARR_TLS_DIR": "/export/tls"}
+        if mismatch:
+            (root / "site.yml").write_text(f'services:\n  {mismatch}:\n    volumes: ["/wrong:/media:ro"]\n')
+            env["COMPOSE_FILE"] = "docker-compose.yml:site.yml"
+        return subprocess.run(["bash", "-c", guide_command("==== Check the prepared settings")], cwd=root,
+                              env=env, text=True, capture_output=True, timeout=15)
+
+    def test_exported_paths_cannot_hide_missing_settings_in_the_prepared_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            missing = self.check_prepared(root, save_media=False)
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("/media", missing.stderr)
+            result = self.check_prepared(root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue("postgres /var/lib/postgresql existing-site_postgres-data" in result.stdout.splitlines(),
+                            "Missing data setting should reveal the named volume")
+            self.assertTrue(f"web /tls/tls.key {root}/tls/tls.key" in result.stdout.splitlines(),
+                            "Missing TLS setting should reveal the checkout's default key path")
+
+    def test_prepared_copy_rejects_a_different_media_directory_on_any_reader(self):
+        for service in ("streamarr-server", "transcode-worker", "library-watcher"):
+            with self.subTest(service=service), tempfile.TemporaryDirectory() as directory:
+                result = self.check_prepared(Path(directory), mismatch=service)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(service, result.stderr)
+                self.assertIn("/media", result.stderr)
+
+    def test_media_lookup_selects_only_the_running_media_bind(self):
+        command = """docker() {
+  [[ $1 == inspect && ${!#} == running ]] && printf '%s' "$MOUNTS"
+}
+""" + guide_command("==== Record the running media directory")
+        for kind in ("volume", "bind"):
+            with self.subTest(kind=kind):
+                mounts = [{"Type": "bind", "Destination": "/other", "Source": "/wrong"},
+                          {"Type": kind, "Destination": "/media", "Source": "/library path"}]
+                result = subprocess.run(["bash", "-c", command], text=True, capture_output=True, timeout=5,
+                                        env={"PATH": os.environ["PATH"], "SERVER_CONTAINER": "running",
+                                             "MOUNTS": json.dumps(mounts)})
+                if kind == "bind":
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), "Media directory /library path")
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+
+    def test_gpu_and_loopback_overrides_keep_postgres_private(self):
+        guide = Path("docs/distributed-transcoding.adoc").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            files = []
+            for listing in ("compose-nvidia-gpu", "compose-loopback-postgres"):
+                block = guide.partition(f"[source#{listing},yaml]\n----\n")[2].split("\n----")[0]
+                self.assertTrue(block, f"Missing guide example {listing}")
+                file = Path(directory) / f"{listing}.yml"
+                file.write_text(block + "\n")
+                files.append(file)
+            services = config(*files)
+            ports = services["postgres"]["ports"]
+            self.assertEqual([(p.get("host_ip"), p["published"], p["target"], p["protocol"]) for p in ports],
+                             [("127.0.0.1", "5432", 5432, "tcp")])
+            devices = services["transcode-worker"]["deploy"]["resources"]["reservations"]["devices"]
+            self.assertEqual(devices[0]["driver"], "nvidia")
+            self.assertIn("video", devices[0]["capabilities"])
+
     def test_combined_upgrade_keeps_the_running_project_and_protected_site_settings(self):
         with tempfile.TemporaryDirectory() as directory:
             live = Path(directory).resolve()
