@@ -281,8 +281,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   @EnumSource(
       value = VideoQuality.class,
       names = {"AUTO", "ORIGINAL"})
-  @DisplayName("Should get a new registration each time the stream session starts again")
-  void shouldGetANewRegistrationEachTimeTheStreamSessionStartsAgain(VideoQuality quality)
+  @DisplayName("Should get three distinct registrations when the stream session restarts twice")
+  void shouldGetThreeDistinctRegistrationsWhenTheStreamSessionRestartsTwice(VideoQuality quality)
       throws Exception {
     var playing = play(quality);
     var firstStart = registrationOf(playing);
