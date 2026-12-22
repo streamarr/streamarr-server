@@ -207,6 +207,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -7958,6 +7959,48 @@ class HlsStreamingServiceTest {
     assertThat(destroyFailure.getSuppressed())
         .extracting(Throwable::getMessage)
         .containsExactly("Simulated segment deletion failure");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("endsOfAnIdleSession")
+  @DisplayName(
+      "Should delete stored segments when closing the idle session's playback session fails")
+  void shouldDeleteStoredSegmentsWhenClosingTheIdleSessionsPlaybackSessionFails(
+      String cause, EndOfAnIdleSession ending) {
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var sessionId = session.getSessionId();
+    segmentStore.addSegment(sessionId, "segment0.m4s", "data".getBytes());
+    var failure = new IllegalStateException("The playback session failed to close");
+
+    assertThatThrownBy(() ->
+            ending.end(
+                service,
+                sessionId,
+                _ -> {
+                  throw failure;
+                }))
+        .isSameAs(failure);
+
+    assertThat(accessSession(session)).isEmpty();
+    assertThat(segmentStore.segmentExists(sessionId, "segment0.m4s")).isFalse();
+  }
+
+  static Stream<Arguments> endsOfAnIdleSession() {
+    EndOfAnIdleSession retention =
+        (service, id, closeOwner) ->
+            service.endSessionIfLastAccessedBefore(id, Instant.MAX, closeOwner);
+    EndOfAnIdleSession diskPressure =
+        (service, id, closeOwner) ->
+            service.evictSessionIfLastAccessedBefore(id, Instant.MAX, closeOwner);
+    return Stream.of(
+        Arguments.of("retention", retention), Arguments.of("disk pressure", diskPressure));
+  }
+
+  private interface EndOfAnIdleSession {
+    void end(
+        HlsStreamingService service,
+        UUID sessionId,
+        Consumer<StreamSession> closeOwningPlaybackSession);
   }
 
   // Several server instances send encodes to the same workers, so only a worker counts them.

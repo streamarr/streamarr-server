@@ -1,6 +1,7 @@
 package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
@@ -11,14 +12,20 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import lombok.NonNull;
 
 public final class FakeStreamingService implements StreamingService {
 
   private final FakeRuntimeStreamSessionRegistry registry;
+  private final MutexFactory<UUID> sessionMutex;
   private final List<UUID> destroyedIds = new CopyOnWriteArrayList<>();
+  private final Set<UUID> awaitingCleanup = ConcurrentHashMap.newKeySet();
   private final Map<UUID, RuntimeException> accessFailures = new ConcurrentHashMap<>();
   private RuntimeException startAgainFailure;
   private Runnable whileStartingAgain = () -> {};
@@ -28,7 +35,13 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   public FakeStreamingService(FakeRuntimeStreamSessionRegistry registry) {
+    this(registry, new MutexFactory<>());
+  }
+
+  public FakeStreamingService(
+      FakeRuntimeStreamSessionRegistry registry, MutexFactory<UUID> sessionMutex) {
     this.registry = registry;
+    this.sessionMutex = sessionMutex;
   }
 
   public void addSession(StreamSession session) {
@@ -78,16 +91,29 @@ public final class FakeStreamingService implements StreamingService {
   @Override
   public boolean startAgain(StreamSession session) {
     whileStartingAgain.run();
-    if (registry.findById(session.getSessionId()).isPresent()) {
+    if (!tryRegister(session)) {
       return false;
     }
 
-    registry.save(session);
     if (startAgainFailure != null) {
       throw startAgainFailure;
     }
 
     return true;
+  }
+
+  private boolean tryRegister(StreamSession session) {
+    var id = session.getSessionId();
+    return withSessionLock(
+        id,
+        () -> {
+          if (awaitingCleanup.contains(id) || registry.findById(id).isPresent()) {
+            return false;
+          }
+
+          registry.save(session);
+          return true;
+        });
   }
 
   @Override
@@ -97,13 +123,52 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   @Override
-  public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-    if (!registry.removeIfLastAccessedBefore(sessionId, cutoff)) {
-      return false;
-    }
+  public boolean endSessionIfLastAccessedBefore(
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    var removed = removeAndReserve(sessionId, cutoff);
+    removed.ifPresent(session -> cleanUpAfter(closeOwningPlaybackSession, session));
+    return removed.isPresent();
+  }
 
-    destroyedIds.add(sessionId);
-    return true;
+  // One step against a start of the same stream ID, as in the streaming service.
+  private Optional<StreamSession> removeAndReserve(UUID id, Instant cutoff) {
+    return withSessionLock(
+        id,
+        () -> {
+          var removed = registry.removeIfLastAccessedBefore(id, cutoff);
+          removed.ifPresent(_ -> awaitingCleanup.add(id));
+          return removed;
+        });
+  }
+
+  private void cleanUpAfter(
+      Consumer<StreamSession> closeOwningPlaybackSession, StreamSession removed) {
+    try {
+      closeOwningPlaybackSession.accept(removed);
+    } finally {
+      destroyedIds.add(removed.getSessionId());
+      awaitingCleanup.remove(removed.getSessionId());
+    }
+  }
+
+  private <T> T withSessionLock(UUID id, Supplier<T> action) {
+    var mutex = sessionMutex.getMutex(id);
+    mutex.lock();
+    try {
+      return action.get();
+    } finally {
+      mutex.unlock();
+    }
+  }
+
+  @Override
+  public boolean evictSessionIfLastAccessedBefore(
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
   }
 
   @Override

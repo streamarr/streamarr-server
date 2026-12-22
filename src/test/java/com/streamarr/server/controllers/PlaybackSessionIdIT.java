@@ -410,7 +410,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     assertThat(firstErrorCode(paused)).as("%s", paused).isEmpty();
     // The reaper closes both sessions here when the idle retention ends. The server instance that
     // a moved session's report reaches holds neither of them either.
-    playbackSessions.closeOwningStream(streamSessionId);
+    playbackSessions.closeOwningStream(runtimeRegistry.findById(streamSessionId).orElseThrow());
     assertThat(runtimeRegistry.findById(streamSessionId)).isEmpty();
 
     var stopped =

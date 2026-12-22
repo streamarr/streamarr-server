@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -191,7 +192,14 @@ class StreamingSessionCleanupListenerTest {
     }
 
     @Override
-    public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+    public boolean endSessionIfLastAccessedBefore(
+        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public boolean evictSessionIfLastAccessedBefore(
+        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
     }
 

@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
@@ -20,7 +21,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import lombok.NonNull;
 
 public final class FakeCreatingStreamingService implements StreamingService {
   private final FakeRuntimeStreamSessionRegistry registry;
@@ -42,8 +45,13 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   public FakeCreatingStreamingService(FakeRuntimeStreamSessionRegistry registry) {
+    this(registry, new MutexFactory<>());
+  }
+
+  public FakeCreatingStreamingService(
+      FakeRuntimeStreamSessionRegistry registry, MutexFactory<UUID> sessionMutex) {
     this.registry = registry;
-    streams = new FakeStreamingService(registry);
+    streams = new FakeStreamingService(registry, sessionMutex);
   }
 
   public void beforeNextDestroy(Runnable callback) {
@@ -160,19 +168,42 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   @Override
   public void destroySession(UUID sessionId) {
+    startCleanup(sessionId);
+    streams.destroySession(sessionId);
+  }
+
+  private void startCleanup(UUID sessionId) {
     var callback = beforeNextDestroy;
     beforeNextDestroy = () -> {};
     callback.run();
     if (failingDestructions.remove(sessionId)) {
       throw new IllegalStateException("Child cleanup failed");
     }
-
-    streams.destroySession(sessionId);
   }
 
   @Override
-  public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-    return streams.evictSessionIfLastAccessedBefore(sessionId, cutoff);
+  public boolean endSessionIfLastAccessedBefore(
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    return streams.endSessionIfLastAccessedBefore(
+        sessionId,
+        cutoff,
+        removed -> {
+          try {
+            closeOwningPlaybackSession.accept(removed);
+          } finally {
+            startCleanup(sessionId);
+          }
+        });
+  }
+
+  @Override
+  public boolean evictSessionIfLastAccessedBefore(
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
   }
 
   @Override

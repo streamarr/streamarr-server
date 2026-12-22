@@ -659,26 +659,27 @@ public class ProducerLifecycleService {
    * can never be resurrected by a racing save.
    */
   public boolean removeSession(UUID sessionId) {
-    return withSessionLock(
-        sessionId, () -> retire(sessionId, runtimeRegistry.removeById(sessionId).isPresent()));
+    return retire(sessionId, () -> runtimeRegistry.removeById(sessionId)).isPresent();
   }
 
   /** {@link #removeSession}, but only when no request reached the session since the cutoff. */
-  boolean removeSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-    return withSessionLock(
-        sessionId,
-        () -> retire(sessionId, runtimeRegistry.removeIfLastAccessedBefore(sessionId, cutoff)));
+  Optional<StreamSession> removeSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+    return retire(sessionId, () -> runtimeRegistry.removeIfLastAccessedBefore(sessionId, cutoff));
   }
 
   // Keep the last published selection visible to readers until delivery cleanup.
-  private boolean retire(UUID id, boolean removed) {
-    if (removed) {
-      sessions.remove(id);
-      switches.dropCandidate(id);
-      awaitingCleanup.add(id);
-    }
-
-    return removed;
+  private Optional<StreamSession> retire(UUID id, Supplier<Optional<StreamSession>> removal) {
+    return withSessionLock(
+        id,
+        () -> {
+          var removed = removal.get();
+          removed.ifPresent(_ -> {
+            sessions.remove(id);
+            switches.dropCandidate(id);
+            awaitingCleanup.add(id);
+          });
+          return removed;
+        });
   }
 
   /**

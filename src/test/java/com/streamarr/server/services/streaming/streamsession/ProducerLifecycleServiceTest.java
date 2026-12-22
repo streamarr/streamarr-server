@@ -1997,7 +1997,7 @@ class ProducerLifecycleServiceTest {
     clock.advance(Duration.ofSeconds(3));
     runtimeRegistry.beforeNextRemoval(() -> runtimeRegistry.touch(id, clock.instant()));
 
-    assertThat(lifecycle.removeSessionIfLastAccessedBefore(id, cutoff)).isFalse();
+    assertThat(lifecycle.removeSessionIfLastAccessedBefore(id, cutoff)).isEmpty();
     assertThat(lifecycle.isRequestedVariant(id, "480p")).isFalse();
     assertThat(lifecycle.timeUntilStall(id, "1080p")).isEqualTo(Duration.ofSeconds(19));
   }

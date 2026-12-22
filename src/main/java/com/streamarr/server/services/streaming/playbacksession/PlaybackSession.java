@@ -675,10 +675,15 @@ class PlaybackSession {
     return locked(this::closeNow);
   }
 
-  /** Closes the playback session while {@code streamSessionId} is its current format attempt's. */
-  Set<UUID> closeIfCurrent(UUID streamSessionId) {
+  /**
+   * Closes the playback session while {@code ended} is its current format attempt's. A stream
+   * session that started again has the same ID, and its playback session stays open.
+   */
+  Set<UUID> closeIfCurrent(StreamSession ended) {
     return locked(() -> {
-      if (!current.streamSessionId().equals(streamSessionId)) {
+      var playsAnother =
+          current instanceof PlaybackFormatAttempt.Ready(var playing) && playing != ended;
+      if (playsAnother || !current.streamSessionId().equals(ended.getSessionId())) {
         return Set.of();
       }
 

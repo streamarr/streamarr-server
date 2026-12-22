@@ -229,7 +229,7 @@ class ImageSubtitleTrackSwitchTest {
     var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
     var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
 
-    playback.closeOwningStream(copy.currentFormatAttempt().streamSessionId());
+    playback.closeOwningStream(readySession(copy));
 
     assertThat(current(burnedIn).currentFormatAttempt().streamSessionId())
         .isEqualTo(burnedIn.currentFormatAttempt().streamSessionId());

@@ -651,14 +651,15 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  public void closeOwningStream(@NonNull UUID streamSessionId) {
-    var owner = streamOwners.ownerOf(streamSessionId);
+  /** Closes the playback session that plays {@code ended}, which the caller has removed. */
+  public void closeOwningStream(@NonNull StreamSession ended) {
+    var owner = streamOwners.ownerOf(ended.getSessionId());
     if (owner.isEmpty()) {
       return;
     }
 
     var playback = owner.get();
-    destroyChildren(forgetClosed(playback, playback.closeIfCurrent(streamSessionId)));
+    destroyChildren(forgetClosed(playback, playback.closeIfCurrent(ended)));
   }
 
   public void closeMediaFiles(@NonNull Set<UUID> mediaFileIds) {
