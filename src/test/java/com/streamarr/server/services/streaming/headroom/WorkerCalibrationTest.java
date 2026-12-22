@@ -1264,6 +1264,24 @@ class WorkerCalibrationTest {
       assertThat(restarted.isValidatedFor(List.of(load))).isTrue();
     }
 
+    @ParameterizedTest(name = "{0} CPU s per media s against 10: {1}")
+    @CsvSource({"11, 0.1", "9, -0.1"})
+    @DisplayName(
+        "Should record whether the server predicted too fast or too slow a speed when a measurement misses the prediction")
+    void
+        shouldRecordWhetherTheServerPredictedTooFastOrTooSlowASpeedWhenAMeasurementMissesThePrediction(
+            double measuredCost, double recordedError) {
+      // 0.2 x 25 + 0.1 x 50 = 10 CPU s per media s.
+      var calibration = calibrationWith(Map.of(LIBX264_FASTER, 0.2, SOFTWARE_H264, 0.1)).build();
+
+      calibration.fit(measuredAtCost(load, measuredCost, 1));
+
+      assertThat(calibration.latestPredictions().get(load.configuration()))
+          .singleElement()
+          .satisfies(
+              check -> assertThat(check.relativeError()).isCloseTo(recordedError, within(1e-6)));
+    }
+
     @Test
     @DisplayName(
         "Should check the prediction against the constants from before the fit when the measurement changes them")
