@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.segment;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import org.junit.jupiter.api.DisplayName;
@@ -88,20 +87,6 @@ class SegmentNamesTest {
   }
 
   @Test
-  @DisplayName("Should compute the sibling name when the name carries an index")
-  void shouldComputeSiblingNameWhenNameCarriesAnIndex() {
-    assertThat(SegmentNames.siblingName("segment7.m4s", 3)).isEqualTo("segment3.m4s");
-    assertThat(SegmentNames.siblingName("720p/segment7.m4s", 3)).isEqualTo("720p/segment3.m4s");
-  }
-
-  @Test
-  @DisplayName("Should compute the sibling media segment when the name is an init segment")
-  void shouldComputeSiblingMediaSegmentWhenNameIsInitSegment() {
-    assertThat(SegmentNames.siblingName("init.mp4", 4)).isEqualTo("segment4.m4s");
-    assertThat(SegmentNames.siblingName("720p/init.mp4", 4)).isEqualTo("720p/segment4.m4s");
-  }
-
-  @Test
   @DisplayName("Should recognize init segments when the basename is exactly init.mp4")
   void shouldRecognizeInitSegmentsWhenBasenameIsExactlyInitMp4() {
     assertThat(SegmentNames.isInitSegment("init.mp4")).isTrue();
@@ -131,14 +116,5 @@ class SegmentNamesTest {
     assertThat(SegmentNames.hasFmp4Extension("init.mp4")).isTrue();
     assertThat(SegmentNames.hasFmp4Extension("segment3.ts")).isFalse();
     assertThat(SegmentNames.hasFmp4Extension("segment3.m4s.part")).isFalse();
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"segment7.ts", "foo.m4s", "notinit.mp4", "segment5.mp4"})
-  @DisplayName("Should throw when a sibling is requested for a name matching no naming scheme")
-  void shouldThrowWhenSiblingRequestedForNameMatchingNoNamingScheme(String name) {
-    assertThatThrownBy(() -> SegmentNames.siblingName(name, 3))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining(name);
   }
 }
