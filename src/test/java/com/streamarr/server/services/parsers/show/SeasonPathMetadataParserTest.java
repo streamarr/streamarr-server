@@ -2,6 +2,7 @@ package com.streamarr.server.services.parsers.show;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Locale;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
@@ -11,6 +12,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -74,6 +77,22 @@ class SeasonPathMetadataParserTest {
   @DisplayName("Should ignore episode releases and unrelated suffixes when identifying seasons")
   void shouldIgnoreEpisodeReleasesAndUnrelatedSuffixesWhenIdentifyingSeasons(String folder) {
     assertThat(seasonPathMetadataParser.parse(folder).orElseThrow().isSeasonFolder()).isFalse();
+  }
+
+  @Test
+  @ResourceLock(Resources.LOCALE)
+  @DisplayName("Should recognize a capitalized season folder when the default locale is Turkish")
+  void shouldRecognizeCapitalizedSeasonFolderWhenDefaultLocaleIsTurkish() {
+    var defaultLocale = Locale.getDefault();
+    Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+    try {
+      var result = seasonPathMetadataParser.parse("SAISON 2 (2019)").orElseThrow();
+
+      assertThat(result.isSeasonFolder()).isTrue();
+      assertThat(result.seasonNumber()).hasValue(2);
+    } finally {
+      Locale.setDefault(defaultLocale);
+    }
   }
 
   @Nested

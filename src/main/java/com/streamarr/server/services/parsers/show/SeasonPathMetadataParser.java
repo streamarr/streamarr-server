@@ -3,6 +3,7 @@ package com.streamarr.server.services.parsers.show;
 import com.streamarr.server.services.parsers.MetadataParser;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.regex.Pattern;
@@ -39,7 +40,7 @@ public class SeasonPathMetadataParser implements MetadataParser<SeasonPathMetada
   }
 
   private Result getSeasonNumberFromFolderName(String folderName) {
-    var directoryName = folderName.toLowerCase();
+    var directoryName = folderName.toLowerCase(Locale.ROOT);
 
     var specialAliasResult = evaluatePathForSpecialAliases(directoryName);
 
