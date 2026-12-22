@@ -54,6 +54,7 @@ class SessionReaperRetentionTest {
   private final PlaybackAuthority authority = defaultPlaybackAuthorityBuilder().build();
   private final UUID playbackSessionId = UUID.randomUUID();
   private final PausingMutexFactory mutexes = new PausingMutexFactory();
+  private Runnable beforeTheStreamIdIsFree = () -> {};
   private Runnable afterNextCleanup = () -> {};
   private HlsStreamingService streams;
   private PlaybackSessionService playback;
@@ -90,6 +91,7 @@ class SessionReaperRetentionTest {
             .runtimeRegistry(registry)
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(sessionId -> {
+              runBeforeTheStreamIdIsFree();
               rig.coordinator().forgetSession(sessionId);
               runAfterCleanup();
             })
@@ -227,6 +229,53 @@ class SessionReaperRetentionTest {
     play(startedAgain);
 
     assertThatThePlaybackSessionPlays(startedAgain);
+  }
+
+  @Test
+  @DisplayName("Should keep the retry when a refused restart loses the close to a client stop")
+  void shouldKeepTheRetryWhenARefusedRestartLosesTheCloseToAClientStop() throws Exception {
+    var expired = ownedSession(defaultSessionBuilder());
+    play(expired);
+    clock.advance(RETENTION.plusMinutes(1));
+    var refused = ownedSession(defaultSessionBuilder().sessionId(expired.getSessionId()));
+    var retried = ownedSession(defaultSessionBuilder().sessionId(expired.getSessionId()));
+    var restartRefused = new CountDownLatch(1);
+    var stopClosedThePlaybackSession = new CountDownLatch(1);
+    var requestRetried = new CountDownLatch(1);
+
+    try (var clientStop =
+        BoundedTask.start(() -> {
+          awaitWithinBound(restartRefused);
+          mutexes.beforeThisThreadsNextLock(() -> {
+            stopClosedThePlaybackSession.countDown();
+            awaitWithinBound(requestRetried);
+          });
+          playback.close(playbackRequest());
+        })) {
+      beforeTheStreamIdIsFree =
+          () -> {
+            mutexes.afterThisThreadsNextUnlock(() -> {
+              restartRefused.countDown();
+              awaitWithinBound(stopClosedThePlaybackSession);
+            });
+            play(refused);
+          };
+      reaper.reapSessions();
+      play(retried);
+      requestRetried.countDown();
+      clientStop.await(BOUND);
+    }
+
+    // The client stop still ended the stream session at the first retry, so the client asks again.
+    play(retried);
+
+    assertThatThePlaybackSessionPlays(retried);
+  }
+
+  private void runBeforeTheStreamIdIsFree() {
+    var callback = beforeTheStreamIdIsFree;
+    beforeTheStreamIdIsFree = () -> {};
+    callback.run();
   }
 
   private void runAfterCleanup() {

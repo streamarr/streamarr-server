@@ -239,8 +239,10 @@ public class PlaybackSessionService implements AutoCloseable {
   // The stream ID still names an earlier stream session, which keeps playing. No subscriber saw
   // this playback session start, so it leaves without a change.
   private void forgetQuietly(PlaybackSession playback) {
-    playback.close();
-    sessions.remove(playback.id(), playback);
+    // An earlier close still ends the stream session by its ID, so only that close frees this ID.
+    if (!playback.close().isEmpty()) {
+      sessions.remove(playback.id(), playback);
+    }
   }
 
   // Two stream sessions of one playback session can start again at once, and only one plays.
@@ -999,8 +1001,8 @@ public class PlaybackSessionService implements AutoCloseable {
         List.copyOf(sessions.values()), playback -> endClosed(playback, close.apply(playback)));
   }
 
-  // A closed playback session answers every read as closed and keeps its ID until its stream
-  // sessions ended. Otherwise a request could start one again before this close ends it by ID.
+  // A closed playback session keeps its ID until its stream sessions ended. Otherwise a request
+  // could start one again before this close ends it by ID. Only the call that closed it frees it.
   private void endClosed(PlaybackSession playback, Set<UUID> streamsToEnd) {
     if (streamsToEnd.isEmpty()) {
       return;
