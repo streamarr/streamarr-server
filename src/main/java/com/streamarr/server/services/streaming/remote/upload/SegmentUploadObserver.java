@@ -4,8 +4,8 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.playlist.SegmentCap;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentCap;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.UploadSegmentRequest;

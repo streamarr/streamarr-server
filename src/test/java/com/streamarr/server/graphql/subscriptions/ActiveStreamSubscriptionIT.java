@@ -35,7 +35,7 @@ import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.BoundedTask;

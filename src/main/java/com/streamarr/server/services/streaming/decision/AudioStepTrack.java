@@ -10,7 +10,7 @@ import com.streamarr.server.domain.streaming.HlsAudioEncodes;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
-import com.streamarr.server.services.streaming.playlist.CountedAudioRendition;
+import com.streamarr.server.services.streaming.segment.CountedAudioRendition;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalInt;

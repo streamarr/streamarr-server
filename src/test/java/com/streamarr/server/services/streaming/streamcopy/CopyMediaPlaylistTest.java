@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.streamcopy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
@@ -12,6 +12,7 @@ import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;

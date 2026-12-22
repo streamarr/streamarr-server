@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.decision;
+package com.streamarr.server.domain.streaming;
 
 /** Permitted video operations for a format attempt; audio negotiation remains independent. */
 public enum VideoFormatConstraint {

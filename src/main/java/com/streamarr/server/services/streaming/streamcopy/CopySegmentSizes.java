@@ -1,9 +1,11 @@
-package com.streamarr.server.services.streaming.playlist;
+package com.streamarr.server.services.streaming.streamcopy;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MeasuredStream;
-import com.streamarr.server.services.streaming.playlist.PeakSegmentBitRate.SegmentSize;
+import com.streamarr.server.services.streaming.segment.EncodedAudioFrames;
+import com.streamarr.server.services.streaming.segment.PeakSegmentBitRate.SegmentSize;
+import com.streamarr.server.services.streaming.segment.SegmentFraming;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;

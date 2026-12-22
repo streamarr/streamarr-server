@@ -120,7 +120,9 @@ class HardwareEncoderFailureRegistryTest {
 
     var dispatched = sessions.dispatch(h264Encode(true), Optional.empty());
 
-    assertThat(dispatched).contains(new VariantDispatch.Encode(PINNED_LIBX264));
+    assertThat(dispatched)
+        .map(JobDispatch.Dispatched::dispatch)
+        .contains(new VariantDispatch.Encode(PINNED_LIBX264));
     assertThat(
             sessions.availableSlots(
                 SOURCE_NAMESPACE_ID, h264Encode(true).getDecision(), Optional.of(PINNED_LIBX264)))
@@ -344,8 +346,12 @@ class HardwareEncoderFailureRegistryTest {
 
     var seek = sessions.dispatch(h264Encode(false), Optional.of(PINNED_LIBX264));
 
-    assertThat(admitted).contains(new VariantDispatch.Encode(PINNED_LIBX264));
-    assertThat(seek).contains(new VariantDispatch.Encode(PINNED_LIBX264));
+    assertThat(admitted)
+        .map(JobDispatch.Dispatched::dispatch)
+        .contains(new VariantDispatch.Encode(PINNED_LIBX264));
+    assertThat(seek)
+        .map(JobDispatch.Dispatched::dispatch)
+        .contains(new VariantDispatch.Encode(PINNED_LIBX264));
     assertThat(responses)
         .singleElement()
         .extracting(response -> response.getStartVariant().getJob().getDecision().getVideo())
@@ -388,7 +394,9 @@ class HardwareEncoderFailureRegistryTest {
 
     var dispatched = sessions.dispatch(h264Encode(false), Optional.empty());
 
-    assertThat(dispatched).contains(new VariantDispatch.Encode(PINNED_NVENC));
+    assertThat(dispatched)
+        .map(JobDispatch.Dispatched::dispatch)
+        .contains(new VariantDispatch.Encode(PINNED_NVENC));
   }
 
   @Test
