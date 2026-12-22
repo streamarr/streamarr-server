@@ -251,9 +251,9 @@ final class SessionVariants {
       VariantMedia media, SegmentRequest request, LeftVariantReclaim reclaim) {
     var variant = lifecycle(media);
     var settled = variant.recover(media, new RecoveryRequest(request, switches, reclaim));
-    if (!(settled instanceof VariantLifecycle.NeedsRoom needsRoom)
-        || needsRoom.copyClaim().isPresent()
-        || !makeRoom(media, needsRoom.shortage())) {
+    if (!(settled instanceof VariantLifecycle.NeedsRoom(var shortage, var copyClaim))
+        || copyClaim.isPresent()
+        || !makeRoom(media, shortage)) {
       return settled;
     }
 
