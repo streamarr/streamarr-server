@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerS
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -37,7 +38,6 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -61,6 +61,8 @@ class SessionReaperDiskPressureTest {
   private HlsStreamingService streamingService;
   private final FakeTranscodeExecutor executor = new FakeTranscodeExecutor();
   private ProducerLifecycleService producerLifecycle;
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
+  private PlaybackSessionService playback;
 
   @BeforeEach
   void setUp() {
@@ -96,6 +98,7 @@ class SessionReaperDiskPressureTest {
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
             .build();
+    playback = playbackServiceBuilder(streamingService).clock(clock).eventPublisher(events).build();
   }
 
   @Test
@@ -194,18 +197,23 @@ class SessionReaperDiskPressureTest {
       "Should keep an idle session and evict the next when a request reaches it just before its"
           + " removal")
   void shouldKeepIdleSessionAndEvictNextWhenRequestReachesItJustBeforeItsRemoval() {
-    var resumed = storedSession(Duration.ofMinutes(50), 450);
+    var resumed = StreamSessionFixture.defaultSessionBuilder().build();
+    var resumedId = resumed.getSessionId();
+    playAgain(resumed);
+    resumed.setLastAccessedAt(clock.instant().minus(Duration.ofMinutes(50)));
+    var resumedFolder =
+        StreamSessionFolders.createdBy(
+            segmentFolder,
+            () -> segmentStore.storeSegment(resumedId, "segment0.m4s", new byte[450]));
     var next = storedSession(Duration.ofMinutes(30), 450);
-    registry.beforeNextRemoval(() -> registry.touch(resumed, clock.instant()));
+    registry.beforeNextRemoval(() -> registry.touch(resumedId, clock.instant()));
     SegmentFolderSpace nearlyFull =
         () -> new StoredSegmentBytes(segmentFolder).freeFraction() - 0.05;
 
     reaperReading(nearlyFull).reapSessions();
 
-    assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
-        .containsExactly(resumed);
-    assertThat(folders.get(resumed)).exists();
+    assertThatThePlaybackSessionPlays(resumed);
+    assertThat(resumedFolder.resolve("segment0.m4s")).hasSize(450);
     assertThat(folders.get(next)).doesNotExist();
     assertThat(meters.counter("streamarr.streaming.disk_pressure_evictions").count()).isEqualTo(1);
   }
@@ -214,41 +222,56 @@ class SessionReaperDiskPressureTest {
   @DisplayName(
       "Should play again when a request starts the stream session again while its eviction closes"
           + " the playback session")
-  void shouldPlayAgainWhenARequestStartsTheStreamSessionAgainWhileItsEvictionClosesPlayback() {
+  void
+      shouldPlayAgainWhenARequestStartsTheStreamSessionAgainWhileItsEvictionClosesThePlaybackSession() {
     var evicted = StreamSessionFixture.defaultSessionBuilder().build();
-    var whenThePlaybackSessionCloses = new AtomicReference<Runnable>(() -> {});
-    var playback =
-        playbackServiceBuilder(streamingService)
-            .clock(clock)
-            .eventPublisher(_ -> whenThePlaybackSessionCloses.getAndSet(() -> {}).run())
-            .build();
-    playAgain(playback, evicted);
+    var replacement = sameSessionStartedAgain(evicted);
+    playAgain(evicted);
     evicted.setLastAccessedAt(clock.instant().minus(Duration.ofMinutes(5)));
-    Runnable request =
-        () ->
-            playAgain(
-                playback,
-                StreamSessionFixture.defaultSessionBuilder()
-                    .sessionId(evicted.getSessionId())
-                    .playbackSessionId(evicted.getPlaybackSessionId())
-                    .build());
-    whenThePlaybackSessionCloses.set(request);
+    events.whilePublishing(_ -> {
+      if (!playback.holds(evicted.getPlaybackSessionId())) {
+        playAgain(replacement);
+      }
+    });
 
-    reaperBuilderReading(() -> 0.05).playbackSessionService(playback).build().reapSessions();
-    // The player asks again when its first request found no stream session.
-    request.run();
+    reaperReading(() -> 0.05).reapSessions();
 
-    assertThat(streamingService.findSession(evicted.getSessionId())).isPresent();
-    assertThat(playback.holds(evicted.getPlaybackSessionId())).isTrue();
+    assertThat(streamingService.getAllSessions()).isEmpty();
+    assertThat(playback.holds(evicted.getPlaybackSessionId())).isFalse();
+
+    // The first request found no stream session, so the player asks again.
+    playAgain(replacement);
+
+    assertThatThePlaybackSessionPlays(replacement);
   }
 
-  private static void playAgain(PlaybackSessionService playback, StreamSession session) {
+  private static StreamSession sameSessionStartedAgain(StreamSession ended) {
+    return StreamSessionFixture.defaultSessionBuilder()
+        .sessionId(ended.getSessionId())
+        .playbackSessionId(ended.getPlaybackSessionId())
+        .mediaFileId(ended.getMediaFileId())
+        .authority(ended.getAuthority())
+        .build();
+  }
+
+  private void playAgain(StreamSession session) {
     playback.startAgain(
         StartPlaybackSessionAgainCommand.builder()
             .playbackSessionId(session.getPlaybackSessionId())
             .identity(StreamSessionFixture.identityFor(session.getAuthority()))
             .streamSession(session)
             .build());
+  }
+
+  private void assertThatThePlaybackSessionPlays(StreamSession session) {
+    var request =
+        new PlaybackSessionRequest(
+            session.getPlaybackSessionId(),
+            StreamSessionFixture.identityFor(session.getAuthority()));
+    assertThat(streamingService.getAllSessions()).containsExactly(session);
+    assertThat(playback.access(request))
+        .map(PlaybackSessionSnapshot::currentFormatAttempt)
+        .contains(new PlaybackFormatAttempt.Ready(session));
   }
 
   @Test
@@ -329,7 +352,7 @@ class SessionReaperDiskPressureTest {
                 .sessionTimeout(Duration.ofSeconds(60))
                 .build())
         .producerLifecycle(producerLifecycle)
-        .playbackSessionService(playbackServiceBuilder(streamingService).clock(clock).build())
+        .playbackSessionService(playback)
         .serverSettings(defaultServerSettings())
         .segmentFolderSpace(space)
         .meterRegistry(meters)
