@@ -69,7 +69,7 @@ public final class StreamCopyRules {
     }
 
     // A copy ends with the video, while its media playlist runs to the session's media end; an
-    // encode holds the last frame up to that end (ADR 0037, early ends).
+    // encode holds the last frame up to that end (ADR 0094).
     var source = request.source();
     if (source.videoEndsEarly(properties.targetSegmentDuration())
         || endsBeforeTheChosenRendition(request)) {
@@ -82,7 +82,7 @@ public final class StreamCopyRules {
   }
 
   /**
-   * Why no copy with these audio renditions fits the segment cap (ADR 0037), from the measured
+   * Why no copy with these audio renditions fits the segment cap (ADR 0093), from the measured
    * segments or, without a measurement, from their estimate. Empty when the copy fits.
    */
   public static Optional<StreamCopyChoice.Refused> segmentCapRefusal(
@@ -183,7 +183,7 @@ public final class StreamCopyRules {
         .orElse(StreamCopyChoice.Refused.uncounted(List.of()));
   }
 
-  // A plan that keeps Dolby Vision strips HDR10+ whatever the client declares (ADR 0036). Every
+  // A plan that keeps Dolby Vision strips HDR10+ whatever the client declares (ADR 0091). Every
   // other plan strips HDR10+ only after an entry refused it in the plan before.
   private static Stream<DecisionReason> strippedWhateverTheClientDeclares(CopyPlan plan) {
     if (plan.dolbyVisionOutput().isEmpty()
@@ -249,12 +249,12 @@ public final class StreamCopyRules {
       return List.of(new CopyPlan(convertingProfile7Rewrites(hasHdr10Plus), convertedOutput));
     }
 
-    var passThrough = new CopyPlan(List.of(), Optional.empty());
+    var withoutRewrites = new CopyPlan(List.of(), Optional.empty());
     if (!hasHdr10Plus) {
-      return List.of(passThrough);
+      return List.of(withoutRewrites);
     }
 
-    return List.of(passThrough, new CopyPlan(STRIP_HDR10_PLUS, Optional.empty()));
+    return List.of(withoutRewrites, new CopyPlan(STRIP_HDR10_PLUS, Optional.empty()));
   }
 
   private static List<BitstreamRewrite> keepingDolbyVisionRewrites(boolean hasHdr10Plus) {
