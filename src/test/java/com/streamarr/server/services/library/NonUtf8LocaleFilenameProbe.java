@@ -26,8 +26,9 @@ public final class NonUtf8LocaleFilenameProbe {
 
     var pathParentName = file.getParent().getFileName().toString();
     var pathGrandparentName = file.getParent().getParent().getFileName().toString();
-    var codecParentName = FilepathCodec.parentNameOf(uri).orElseThrow();
-    var codecGrandparentName = FilepathCodec.grandparentNameOf(uri).orElseThrow();
+    var codecNames = FilepathCodec.namesOf(uri).reversed();
+    var codecParentName = codecNames.get(1);
+    var codecGrandparentName = codecNames.get(2);
 
     report("sun.jnu.encoding", System.getProperty("sun.jnu.encoding"));
     report("path.filename", file.getFileName().toString());

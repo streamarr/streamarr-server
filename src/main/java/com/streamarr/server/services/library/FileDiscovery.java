@@ -45,7 +45,7 @@ public record FileDiscovery(
     }
 
     // Let the file system compare roots, but read names from the URI to preserve UTF-8.
-    var names = List.of(FilepathCodec.pathOf(mediaFile.getFilepathUri()).split("/+"));
+    var names = FilepathCodec.namesOf(mediaFile.getFilepathUri());
     return names.subList(names.size() - depth, names.size() - 1);
   }
 
