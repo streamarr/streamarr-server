@@ -17,6 +17,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.Fmp4Fixture;
 import com.streamarr.server.fixtures.StoredSegments;
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
@@ -241,7 +242,7 @@ class HlsRecoveryContinuitySmokeTest {
         .until(() ->
             !transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
 
-    var sessionFolder = segmentFolder.resolve(session.getSessionId().toString());
+    var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     for (var index = firstMissingIndex; index < 16; index++) {
       Files.deleteIfExists(sessionFolder.resolve(SegmentNames.mediaSegmentName(index)));
     }

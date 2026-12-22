@@ -9,7 +9,10 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.services.streaming.SegmentPublication;
+import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
+import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.GatedDispatchObserver;
 import com.streamarr.server.support.BoundedTask;
@@ -123,6 +126,32 @@ class JobAttemptsTest {
 
     assertThat(upload.complete().getCode()).isEqualTo(Status.Code.PERMISSION_DENIED);
     assertThat(sessions.isRunning(fromProto(job.getStreamSessionId()), "720p")).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse an upload and announce no segment when its worker disconnects and its stream"
+          + " session ends before the store publishes it")
+  void
+      shouldRefuseAnUploadAndAnnounceNoSegmentWhenItsWorkerDisconnectsAndItsSessionEndsBeforeTheStorePublishesIt() {
+    var store = new ScriptedSegmentStore();
+    var events = new CapturingEventPublisher();
+    var listener =
+        InProcessListener.serving(
+            InProcessListener.defaultSessions().segmentStore(store).eventPublisher(events));
+    var worker = ReportingWorker.connect(listener, registration());
+    var job = variantJob();
+    assertThat(listener.sessions().dispatch(job, Optional.empty())).isPresent();
+    store.publishNextAs(() -> {
+      worker.disconnect();
+      return SegmentPublication.STREAM_SESSION_ENDED;
+    });
+
+    var answer = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
+
+    assertThat(answer.getCode()).isEqualTo(Status.Code.PERMISSION_DENIED);
+    assertThat(events.getEventsOfType(MediaSegmentPublishedEvent.class)).isEmpty();
+    assertThat(events.getEventsOfType(MediaSegmentStoredEvent.class)).isEmpty();
   }
 
   @Test

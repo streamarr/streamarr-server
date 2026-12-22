@@ -26,6 +26,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fixtures.Fmp4Fixture;
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
@@ -569,7 +570,7 @@ class HlsCopySeekSmokeTest {
         .atMost(Duration.ofSeconds(10))
         .until(() ->
             !transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
-    var sessionFolder = segmentFolder.resolve(session.getSessionId().toString());
+    var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     for (var index = firstMissingIndex; index < segmentCount; index++) {
       Files.deleteIfExists(sessionFolder.resolve(SegmentNames.mediaSegmentName(index)));
     }

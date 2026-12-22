@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.local;
 
 import com.google.common.io.MoreFiles;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
-import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.exceptions.UnsupportedSegmentFolderException;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.SegmentPublication;
@@ -12,6 +11,7 @@ import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -20,17 +20,34 @@ import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.SecureDirectoryStream;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public class LocalSegmentStore implements SegmentStore {
 
   private final Path baseDir;
-  private final ConcurrentHashMap<UUID, Path> sessionDirs = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<UUID, SessionFolder> sessionFolders = new ConcurrentHashMap<>();
   private final MutexFactory<Path> publicationLocks = new MutexFactory<>();
+
+  // A stream session that starts again under the same identifier gets another folder, so a file
+  // that an earlier upload moves late lands where no reader looks.
+  private record SessionFolder(UUID sessionId, Path path) {
+
+    private Path resolve(String segmentName) {
+      var resolved = path.resolve(segmentName).normalize();
+      if (!resolved.startsWith(path)) {
+        throw new InvalidSegmentPathException(segmentName);
+      }
+
+      return resolved;
+    }
+  }
 
   public LocalSegmentStore(Path baseDir) {
     if (!deletesWithoutFollowingSoftLinks(baseDir)) {
@@ -51,13 +68,19 @@ public class LocalSegmentStore implements SegmentStore {
 
   @Override
   public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
-    var segmentPath = findSegmentPath(sessionId, segmentName);
-    if (segmentPath.isEmpty()) {
+    var folder = sessionFolders.get(sessionId);
+    if (folder == null) {
       return Optional.empty();
     }
 
     try {
-      return Optional.of(OpenedSegmentFile.open(segmentPath.get()));
+      var opened = OpenedSegmentFile.open(folder.resolve(segmentName));
+      if (isCurrent(folder)) {
+        return Optional.of(opened);
+      }
+
+      opened.close();
+      return Optional.empty();
     } catch (NoSuchFileException _) {
       return Optional.empty();
     } catch (IOException e) {
@@ -67,32 +90,41 @@ public class LocalSegmentStore implements SegmentStore {
 
   @Override
   public boolean segmentExists(UUID sessionId, String segmentName) {
-    return findSegmentPath(sessionId, segmentName).filter(Files::exists).isPresent();
+    var folder = sessionFolders.get(sessionId);
+    return folder != null && Files.exists(folder.resolve(segmentName)) && isCurrent(folder);
+  }
+
+  // The disk can hold up a read or an upload while its stream session ends. Both therefore ask
+  // again after they used the disk.
+  private boolean isCurrent(SessionFolder folder) {
+    return folder.equals(sessionFolders.get(folder.sessionId()));
   }
 
   @Override
   public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
+    // Only names the folder. An upload creates it outside the map, so that no deletion waits here
+    // for an upload's disk.
+    var folder = sessionFolders.computeIfAbsent(sessionId, this::newFolder);
     try {
       Files.createDirectories(baseDir);
-      var temporary = PreparedSegmentFile.create(baseDir);
-      return new LocalPreparedSegment(sessionId, segmentName, temporary);
+      return new LocalPreparedSegment(folder, segmentName, PreparedSegmentFile.create(baseDir));
     } catch (IOException e) {
       throw new UncheckedIOException("Failed to prepare segment: " + segmentName, e);
     }
   }
 
+  private SessionFolder newFolder(UUID sessionId) {
+    return new SessionFolder(sessionId, baseDir.resolve(UUID.randomUUID().toString()));
+  }
+
+  @RequiredArgsConstructor
   private final class LocalPreparedSegment implements PreparedSegment {
 
-    private final UUID sessionId;
+    private final SessionFolder folder;
     private final String segmentName;
     private final PreparedSegmentFile temporary;
-
-    private LocalPreparedSegment(
-        UUID sessionId, String segmentName, PreparedSegmentFile temporary) {
-      this.sessionId = sessionId;
-      this.segmentName = segmentName;
-      this.temporary = temporary;
-    }
+    // The segment's path, if this upload moved its file there, and then the folders above it.
+    private final Deque<Path> cleanupPaths = new ArrayDeque<>();
 
     @Override
     public void append(ByteBuffer bytes) {
@@ -105,55 +137,41 @@ public class LocalSegmentStore implements SegmentStore {
 
     @Override
     public SegmentPublication publish() {
-      var sessionDir = getOutputDirectory();
-      var segmentPath = resolveSegmentPath();
+      if (!isCurrent(folder)) {
+        return SegmentPublication.STREAM_SESSION_ENDED;
+      }
+
+      var segmentPath = folder.resolve(segmentName);
       try {
-        createFoldersFrom(sessionDir, segmentPath.getParent());
-        return publishOnce(segmentPath);
+        createFoldersFor(segmentPath);
+        var publication = publishOnce(segmentPath);
+        if (isCurrent(folder)) {
+          return publication;
+        }
+
+        if (temporary.hasMoved()) {
+          cleanupPaths.push(segmentPath);
+        }
       } catch (IOException e) {
-        throw new UncheckedIOException("Failed to store segment: " + segmentName, e);
+        // The deletion can remove a folder that this upload is about to use.
+        if (isCurrent(folder)) {
+          throw new UncheckedIOException("Failed to store segment: " + segmentName, e);
+        }
       }
+
+      cleanUp();
+      return SegmentPublication.STREAM_SESSION_ENDED;
     }
 
-    // A rendition's segment sits two folders below the session directory, so each folder down
-    // to the segment's parent is created one level at a time: a soft link that replaced one of
-    // them is refused instead of written through.
-    private static void createFoldersFrom(Path sessionDir, Path parent) throws IOException {
-      var folder = sessionDir;
-      for (var name : sessionDir.relativize(parent)) {
-        folder = folder.resolve(name);
-        createOrReuseFolder(folder);
+    // Each folder from the stream session's down to the segment's is created one level at a time:
+    // a soft link that replaced one of them is refused instead of written through.
+    private void createFoldersFor(Path segmentPath) throws IOException {
+      var created = baseDir;
+      for (var name : baseDir.relativize(segmentPath.getParent())) {
+        created = created.resolve(name);
+        createOrReuseFolder(created);
+        cleanupPaths.push(created);
       }
-    }
-
-    private Path getOutputDirectory() {
-      var sessionDir = sessionDirs.computeIfAbsent(sessionId, _ -> createSessionDirectory());
-
-      try {
-        // A soft link can take this folder's place after the store created it. A variant folder
-        // created through that soft link would sit outside the segment folder.
-        requireFolder(sessionDir);
-        return sessionDir;
-      } catch (IOException e) {
-        throw new UncheckedIOException("Failed to reuse session directory", e);
-      }
-    }
-
-    private Path createSessionDirectory() {
-      var dir = baseDir.resolve(sessionId.toString());
-
-      try {
-        createOrReuseFolder(dir);
-        return dir;
-      } catch (IOException e) {
-        throw new UncheckedIOException("Failed to create session directory", e);
-      }
-    }
-
-    private Path resolveSegmentPath() {
-      return findSegmentPath(sessionId, segmentName)
-          .orElseThrow(
-              () -> new TranscodeException("No output directory for session: " + sessionId));
     }
 
     private SegmentPublication publishOnce(Path segmentPath) throws IOException {
@@ -165,6 +183,20 @@ public class LocalSegmentStore implements SegmentStore {
         return publishInitializationOrMediaSegment(segmentPath);
       } finally {
         lock.unlock();
+      }
+    }
+
+    // Never deletes recursively: a file under another name stays, as after a deletion that could
+    // not remove it.
+    private void cleanUp() {
+      try {
+        while (!cleanupPaths.isEmpty()) {
+          Files.deleteIfExists(cleanupPaths.pop());
+        }
+      } catch (DirectoryNotEmptyException _) {
+        // Another late upload or the deletion still has an entry there, and removes the folder.
+      } catch (IOException e) {
+        warnThatAFolderStays(folder, e);
       }
     }
 
@@ -190,37 +222,18 @@ public class LocalSegmentStore implements SegmentStore {
 
   @Override
   public void deleteSession(UUID sessionId) {
-    var dir = sessionDirs.remove(sessionId);
-    if (dir != null && Files.exists(dir)) {
-      deleteDirectoryRecursively(dir);
+    var folder = sessionFolders.remove(sessionId);
+    if (folder == null) {
+      return;
+    }
+
+    if (Files.exists(folder.path())) {
+      deleteRecursively(folder);
     }
   }
 
   public void shutdown() {
-    sessionDirs.forEach((id, dir) -> {
-      if (Files.exists(dir)) {
-        deleteDirectoryRecursively(dir);
-      }
-    });
-    sessionDirs.clear();
-  }
-
-  /**
-   * Empty until the session's first published segment creates the directory — in remote mode that's
-   * the worker's first upload, so absence is a normal pre-startup state, not an error.
-   */
-  private Optional<Path> findSegmentPath(UUID sessionId, String segmentName) {
-    var dir = sessionDirs.get(sessionId);
-    if (dir == null) {
-      return Optional.empty();
-    }
-
-    var resolved = dir.resolve(segmentName).normalize();
-    if (!resolved.startsWith(dir)) {
-      throw new InvalidSegmentPathException(segmentName);
-    }
-
-    return Optional.of(resolved);
+    sessionFolders.keySet().forEach(this::deleteSession);
   }
 
   // Files.createDirectories accepts a soft link to a folder in the folder's place, and the store
@@ -241,12 +254,33 @@ public class LocalSegmentStore implements SegmentStore {
     }
   }
 
-  private void deleteDirectoryRecursively(Path dir) {
+  private static void deleteRecursively(SessionFolder folder) {
     try {
       // Deletes a soft link itself, never what it points to.
-      MoreFiles.deleteRecursively(dir);
+      MoreFiles.deleteRecursively(folder.path());
     } catch (IOException e) {
-      log.warn("Failed to clean up session directory: {}", dir, e);
+      if (!isDeletedOnceEmpty(folder.path())) {
+        warnThatAFolderStays(folder, e);
+      }
     }
+  }
+
+  // MoreFiles keeps a folder when a late upload removes an entry of it first.
+  private static boolean isDeletedOnceEmpty(Path folder) {
+    try {
+      Files.deleteIfExists(folder);
+      return true;
+    } catch (IOException _) {
+      return false;
+    }
+  }
+
+  // The folder's name does not tell which stream session it belonged to.
+  private static void warnThatAFolderStays(SessionFolder folder, IOException failure) {
+    log.warn(
+        "Failed to delete the folder {} of the ended stream session {}",
+        folder.path(),
+        folder.sessionId(),
+        failure);
   }
 }

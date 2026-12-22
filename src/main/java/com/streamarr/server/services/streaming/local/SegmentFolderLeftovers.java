@@ -28,7 +28,7 @@ public class SegmentFolderLeftovers {
 
   private static final String MARK_NAME = ".streamarr-segment-folder";
 
-  // LocalSegmentStore names a stream session's directory after the session's UUID.
+  // LocalSegmentStore names each stream session's directory with a new UUID.
   private static final Pattern SESSION_DIRECTORY_NAME =
       Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
 

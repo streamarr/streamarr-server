@@ -25,6 +25,7 @@ import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.Fmp4Fixture;
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
@@ -361,7 +362,7 @@ class HlsEncodedEndSmokeTest {
     await()
         .atMost(10, TimeUnit.SECONDS)
         .until(() -> session.getLastSegmentWithSourceMedia().isPresent());
-    Files.delete(segmentFolder.resolve(session.getSessionId().toString()).resolve("segment4.m4s"));
+    Files.delete(StreamSessionFolders.onlyIn(segmentFolder).resolve("segment4.m4s"));
 
     assertThat(deliveryOf(session, "segment4.m4s"))
         .succeedsWithin(DELIVERY_BOUND)
