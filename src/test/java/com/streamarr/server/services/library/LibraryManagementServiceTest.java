@@ -133,6 +133,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import lombok.Builder;
+import lombok.NonNull;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -430,21 +431,13 @@ class LibraryManagementServiceTest {
     "File, File,",
     "../Library (2000) Extra/Movie (2001)/Release/File, File,"
   })
-  @DisplayName(
-      "Should preserve the IMDb id and use the first year from file, parent or movie folder")
-  void shouldPreserveTheImdbIdAndUseTheFirstYearFromFileParentOrMovieFolder(
+  @DisplayName("Should keep the IMDb id and use the nearest year when file and folder years differ")
+  void shouldKeepImdbIdAndUseNearestYearWhenFileAndFolderYearsDiffer(
       String path, String title, String year) throws IOException {
     var root = placeTheLibraryIn(fileSystem.getPath("/library/Library (2000)"));
     var file = root.resolve(path + " [imdb-tt7654321].mkv").normalize();
-    Files.createDirectories(file.getParent());
-    Files.createFile(file);
-    var provider = new RecordingMetadataProvider<Movie>();
-    var service =
-        libraryManagementServiceWith(movieFileProcessorWith(provider), seriesFileProcessor);
 
-    service.processDiscoveredFile(savedLibraryId, file);
-
-    assertThat(provider.searchRequests())
+    assertThat(movieSearchesFor(file))
         .containsExactly(
             VideoFileParserResult.builder()
                 .title(title)
@@ -510,15 +503,18 @@ class LibraryManagementServiceTest {
     "Movie (2001)/STREAM/movie.mkv, Movie, 2001",
     "Oscars 2020/Parasite/other.mkv, Oscars, 2020"
   })
-  @DisplayName("Should preserve the movie identity unless the filename confirms a grouped title")
-  void shouldPreserveMovieIdentityUnlessFilenameConfirmsGroupedTitle(
+  @DisplayName("Should search for one movie when its file sits below a movie or group folder")
+  void shouldSearchForOneMovieWhenItsFileSitsBelowMovieOrGroupFolder(
       String path, String title, String year) throws IOException {
     assertThat(movieSearchesFor(path))
         .containsExactly(VideoFileParserResult.builder().title(title).year(year).build());
   }
 
   private List<VideoFileParserResult> movieSearchesFor(String path) throws IOException {
-    var file = createRootLibraryDirectory().resolve(path);
+    return movieSearchesFor(createRootLibraryDirectory().resolve(path));
+  }
+
+  private List<VideoFileParserResult> movieSearchesFor(Path file) throws IOException {
     Files.createDirectories(file.getParent());
     Files.createFile(file);
     var provider = new RecordingMetadataProvider<Movie>();
@@ -647,7 +643,7 @@ class LibraryManagementServiceTest {
     assertDiscoveredEpisode(library, file, new ExpectedEpisode(expectedSearch, season, 5));
   }
 
-  private record ExpectedEpisode(VideoFileParserResult search, int season, int episode) {}
+  private record ExpectedEpisode(@NonNull VideoFileParserResult search, int season, int episode) {}
 
   private void assertDiscoveredEpisode(Library library, Path file, ExpectedEpisode expected)
       throws IOException {
@@ -770,8 +766,13 @@ class LibraryManagementServiceTest {
   void shouldOmitSeriesSearchWhenNumberLedFileHasNoNamedLibraryFolder() throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
     library.setFilepathUri(FilepathCodec.encode(fileSystem.getPath("/")));
-    var season = Files.createDirectory(fileSystem.getPath("/Season 03"));
-    var file = Files.createFile(season.resolve("05 The Crossing.mkv"));
+
+    assertUnmatchedWithoutSearch(library, fileSystem.getPath("/Season 03/05 The Crossing.mkv"));
+  }
+
+  private void assertUnmatchedWithoutSearch(Library library, Path file) throws IOException {
+    Files.createDirectories(file.getParent());
+    Files.createFile(file);
     var provider = new RecordingSeriesMetadataProvider();
     var service =
         libraryManagementServiceWith(movieFileProcessor, seriesFileProcessorWith(provider));
@@ -779,15 +780,15 @@ class LibraryManagementServiceTest {
     service.processDiscoveredFile(library.getId(), file);
 
     assertThat(provider.searchRequests()).isEmpty();
-    assertThat(fakeMediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(file)))
-        .get()
-        .extracting(MediaFile::getStatus)
-        .isEqualTo(MediaFileStatus.METADATA_PARSING_FAILED);
+    var saved =
+        fakeMediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(file)).orElseThrow();
+    assertThat(saved.getStatus()).isEqualTo(MediaFileStatus.METADATA_PARSING_FAILED);
+    assertThat(saved.getMediaId()).isNull();
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"24", "1899", "Extras", "Sample"})
-  @DisplayName("Should keep a series title resembling a season or sample above a season folder")
+  @DisplayName("Should keep the series title when it resembles a season or sample")
   void shouldKeepSeriesTitleWhenItResemblesASeasonOrSample(String title) throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var root = FilepathCodec.decode(fileSystem, library.getFilepathUri());
@@ -817,21 +818,12 @@ class LibraryManagementServiceTest {
         "Deleted Scenes/Harbor Relay.S01E01.Outtakes.mkv"
       })
   @DisplayName("Should leave supplemental files unmatched when a filename identifies an episode")
-  void shouldLeaveSampleUnmatchedWhenFilenameIdentifiesEpisode(String path) throws IOException {
+  void shouldLeaveSupplementalFilesUnmatchedWhenFilenameIdentifiesEpisode(String path)
+      throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
-    var file = harborRelayFolderIn(library).resolve("Season 01").resolve(path);
-    Files.createDirectories(file.getParent());
-    Files.createFile(file);
-    var provider = new RecordingSeriesMetadataProvider();
-    var service =
-        libraryManagementServiceWith(movieFileProcessor, seriesFileProcessorWith(provider));
 
-    service.processDiscoveredFile(library.getId(), file);
-
-    assertThat(provider.searchRequests()).isEmpty();
-    var saved =
-        fakeMediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(file)).orElseThrow();
-    assertThat(saved.getMediaId()).isNull();
+    assertUnmatchedWithoutSearch(
+        library, harborRelayFolderIn(library).resolve("Season 01").resolve(path));
   }
 
   @ParameterizedTest
@@ -852,8 +844,8 @@ class LibraryManagementServiceTest {
     "Show/Bluey (2018).S01E01.1080p/Bluey.S01E01.mkv, Show,",
     "Show/Season 1/Show.S01E01.1080p/Other.S01E01.mkv, Show,"
   })
-  @DisplayName("Should preserve the series identity unless the filename confirms a grouped title")
-  void shouldPreserveSeriesIdentityUnlessFilenameConfirmsGroupedTitle(
+  @DisplayName("Should search for one series when a season sits below a series or group folder")
+  void shouldSearchForOneSeriesWhenSeasonSitsBelowSeriesOrGroupFolder(
       String path, String title, String year) throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var file = FilepathCodec.decode(fileSystem, library.getFilepathUri()).resolve(path);
@@ -873,20 +865,9 @@ class LibraryManagementServiceTest {
   void shouldLeaveEpisodeUnmatchedWhenGroupedSeriesIdentifiersConflict(String path)
       throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
-    var file = FilepathCodec.decode(fileSystem, library.getFilepathUri()).resolve(path);
-    Files.createDirectories(file.getParent());
-    Files.createFile(file);
-    var provider = new RecordingSeriesMetadataProvider();
-    var service =
-        libraryManagementServiceWith(movieFileProcessor, seriesFileProcessorWith(provider));
 
-    service.processDiscoveredFile(library.getId(), file);
-
-    assertThat(provider.searchRequests()).isEmpty();
-    var saved =
-        fakeMediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(file)).orElseThrow();
-    assertThat(saved.getStatus()).isEqualTo(MediaFileStatus.METADATA_PARSING_FAILED);
-    assertThat(saved.getMediaId()).isNull();
+    assertUnmatchedWithoutSearch(
+        library, FilepathCodec.decode(fileSystem, library.getFilepathUri()).resolve(path));
   }
 
   @ParameterizedTest
