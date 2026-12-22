@@ -67,7 +67,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
   /**
    * Holds the stream session on return unless its signed decisions or live authority refuse it.
    * Throws {@link AuthorizationUnavailableException} without PostgreSQL and {@link
-   * StreamSessionStartsLaterException} before a worker session opens.
+   * StreamSessionStartsLaterException} before a worker session opens or if it waits at shutdown.
    */
   @Override
   public void startIfMissing(
@@ -95,14 +95,19 @@ public class StreamSessionRestarts implements MissingStreamSessions {
     }
   }
 
-  // Takes the wake before it looks, so a start that ends meanwhile still wakes it.
+  // Takes the wake before it looks, so a start that ends or a shutdown that begins meanwhile still
+  // wakes it. A shutdown ends the request even when the start ended first (ADR 0019).
   private void awaitTheStart(UUID streamSessionId) {
     try (var wake = heldRequests.nextWake(streamSessionId, START_WAKE)) {
-      if (starting.containsKey(streamSessionId)) {
+      if (starting.containsKey(streamSessionId) && !heldRequests.isShuttingDown()) {
         wake.await();
       }
     } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
+      throw new StreamSessionStartsLaterException();
+    }
+
+    if (heldRequests.isShuttingDown()) {
       throw new StreamSessionStartsLaterException();
     }
   }
