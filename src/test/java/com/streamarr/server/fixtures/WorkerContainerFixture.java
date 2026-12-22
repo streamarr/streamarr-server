@@ -109,6 +109,14 @@ public final class WorkerContainerFixture implements AutoCloseable {
     var script =
         """
         #!/bin/bash
+        # For a scripted body: the job attempt stays on the worker until the worker stops it.
+        run_ffmpeg_and_wait_for_stop() {
+          ffmpeg "$@" || exit $?
+          while IFS= read -r -n 1 input; do
+            if [[ "$input" == q ]]; then exit 0; fi
+          done
+          exit 0
+        }
         if [[ -z ${STREAMARR_JOB_ATTEMPT_ID:-} || ${*: -3} == "-f framecrc pipe:"[12] ]]; then
           exec ffmpeg "$@"
         fi

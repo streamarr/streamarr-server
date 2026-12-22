@@ -165,10 +165,8 @@ class HlsCopyPlaylistApiSmokeTest {
   private final CapturingKeyframePacketScanRequests packetScans =
       new CapturingKeyframePacketScanRequests();
   private final CapturingEventPublisher workerEvents = new CapturingEventPublisher();
-  private final AuthenticatedIdentity viewer =
-      StreamSessionFixture.identityFor(
-          StreamSessionFixture.defaultPlaybackAuthorityBuilder().build());
-  private volatile UUID streamSessionId;
+  // The stream session that the next requests play. Its playback token names it and its viewer.
+  private volatile StreamSession playing;
   private WorkerStreamingSmokeFixture workerFixture;
   private RemoteFfprobeService probes;
   private HlsStreamingService streamingService;
@@ -305,7 +303,7 @@ class HlsCopyPlaylistApiSmokeTest {
     var session = startCopyPlayback(source);
     var firstAttempt = session.getHandle().orElseThrow().attemptId();
     var playlist = mediaPlaylist();
-    var served = servedSegments(playlist);
+    var served = servedSegments(playlist.segments());
 
     assertThat(playlist.segments())
         .extracting(AdvertisedSegment::seconds)
@@ -334,7 +332,7 @@ class HlsCopyPlaylistApiSmokeTest {
 
     startCopyPlayback(source);
     var playlist = mediaPlaylist();
-    var served = servedSegments(playlist);
+    var served = servedSegments(playlist.segments());
 
     assertThat(playlist.segments())
         .extracting(AdvertisedSegment::seconds)
@@ -367,7 +365,7 @@ class HlsCopyPlaylistApiSmokeTest {
 
     startCopyPlayback(source);
     var playlist = mediaPlaylist();
-    var served = servedSegments(playlist);
+    var served = servedSegments(playlist.segments());
 
     assertThat(audioEnd - videoEnd)
         .as("the source's audio outlasts its video by about 2 s")
@@ -389,7 +387,10 @@ class HlsCopyPlaylistApiSmokeTest {
         .isGreaterThanOrEqualTo(workerFixture.worker().decodedAudioEnd(source));
     var audio = defaultAudioRenditionPlaylist();
     assertThat(audio.segments()).hasSameSizeAs(playlist.segments());
-    assertThat(workerFixture.worker().audioPacketHashes(playable(audio, servedSegments(audio))))
+    assertThat(
+            workerFixture
+                .worker()
+                .audioPacketHashes(playable(audio, servedSegments(audio.segments()))))
         .as(
             "the audio rendition's segments carry every source audio packet once, in order, past"
                 + " the video's end")
@@ -428,7 +429,7 @@ class HlsCopyPlaylistApiSmokeTest {
 
     startCopyPlayback(source);
     var playlist = mediaPlaylist();
-    var served = servedSegments(playlist);
+    var served = servedSegments(playlist.segments());
 
     assertThat(realEnd)
         .as("the cut source ends after its second slot and before the plain grid's last slot")
@@ -602,33 +603,32 @@ class HlsCopyPlaylistApiSmokeTest {
     return packetScans.requests().stream().map(execution::execute).toList();
   }
 
-  // Starts playback as the client's mutation does. The playback token that the client then sends
-  // to the stream endpoints names the stream session of the format attempt.
+  // Starts playback as a new viewer's client does with its mutation. The playback token that the
+  // client then sends to the stream endpoints names the stream session of the format attempt.
   private StreamSession startCopyPlayback(Path source) {
     var file = mediaFiles.findFirstByFilepathUri(FilepathCodec.encode(source)).orElseThrow();
-    var playback =
-        PlaybackSessionFixture.acceptedPlayback(
-            playbackSessions.start(
-                PlaybackSessionFixture.startPlaybackBuilder()
-                    .mediaFileId(file.getId())
-                    .identity(viewer)
-                    .build()));
+    var start = PlaybackSessionFixture.startPlaybackBuilder().mediaFileId(file.getId()).build();
+    var playback = PlaybackSessionFixture.acceptedPlayback(playbackSessions.start(start));
 
     assertThat(playback.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
     var session = ((PlaybackFormatAttempt.Ready) playback.currentFormatAttempt()).session();
     assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-    streamSessionId = session.getSessionId();
+    assertThat(session.getAuthority())
+        .as("the stream session belongs to the viewer who started it")
+        .isEqualTo(start.identity().playbackAuthority());
+    playing = session;
     return session;
   }
 
   private AuthenticatedIdentity playbackIdentity() {
+    var viewer = StreamSessionFixture.identityFor(playing.getAuthority());
     return AuthenticatedIdentityFixture.defaultIdentityBuilder()
         .accountId(viewer.accountId())
         .authSessionId(viewer.authSessionId())
         .householdId(viewer.householdId())
         .contextHouseholdId(viewer.contextHouseholdId())
         .profileId(viewer.profileId())
-        .streamSessionId(streamSessionId)
+        .streamSessionId(playing.getSessionId())
         .build();
   }
 
@@ -660,10 +660,10 @@ class HlsCopyPlaylistApiSmokeTest {
     return mediaPlaylist(uri);
   }
 
-  // The body of each media segment that the playlist lists, requested in order by its URI.
-  private List<byte[]> servedSegments(MediaPlaylist playlist) throws Exception {
+  // The body of each media segment, requested in order by its URI.
+  private List<byte[]> servedSegments(List<AdvertisedSegment> segments) throws Exception {
     var served = new ArrayList<byte[]>();
-    for (var segment : playlist.segments()) {
+    for (var segment : segments) {
       served.add(bodyOf(segment.uri()));
     }
 
@@ -679,7 +679,7 @@ class HlsCopyPlaylistApiSmokeTest {
 
   // A segment request waits for its segment, so each response is bounded.
   private MockHttpServletResponse responseTo(String uri) throws Exception {
-    var request = get(URI.create(resourceOf(streamSessionId, uri)));
+    var request = get(URI.create(resourceOf(playing.getSessionId(), uri)));
     return CompletableFuture.supplyAsync(
             () -> {
               try {
