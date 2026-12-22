@@ -33,7 +33,7 @@ final class WorkerPlacement {
   private final LiveWorkerConnectionRegistry registry;
   private final JobAttempts jobAttempts;
 
-  Optional<VariantDispatch> dispatch(
+  Optional<JobDispatch.Dispatched> dispatch(
       VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     var candidates =
         preferredWorkersFirst(
@@ -42,12 +42,16 @@ final class WorkerPlacement {
                 job.getDecision())
             .toList();
     var refusals = EnumSet.noneOf(StartRefusal.class);
+    var attempt = job;
     for (var connection : candidates) {
-      switch (tryDispatchUnlessDisconnected(connection, job, pinnedEncoder)) {
-        case JobDispatch.Dispatched(var dispatch) -> {
-          return Optional.of(dispatch);
+      switch (tryDispatchUnlessDisconnected(connection, attempt, pinnedEncoder)) {
+        case JobDispatch.Dispatched accepted -> {
+          return Optional.of(accepted);
         }
-        case JobDispatch.Refused(var reason) -> refusals.add(reason);
+        case JobDispatch.Refused(var reason) -> {
+          refusals.add(reason);
+          attempt = attemptAfter(reason, attempt);
+        }
       }
     }
 
@@ -58,6 +62,16 @@ final class WorkerPlacement {
     }
 
     return Optional.empty();
+  }
+
+  // A worker that may have received the start keeps that id to itself, so none of its events counts
+  // for the next worker's job attempt (ADR 0069).
+  private static VariantJob attemptAfter(StartRefusal reason, VariantJob refused) {
+    if (reason != StartRefusal.SEND_FAILED) {
+      return refused;
+    }
+
+    return refused.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
   }
 
   JobDispatch dispatchTo(

@@ -46,8 +46,8 @@ public record TranscodeRequest(
       outputFrameRate = sourceOutputFrameRate(transcodeDecision);
     }
 
-    // The attempt id is minted only here. Dispatched jobs, the TranscodeHandle, and
-    // stop/replace fencing all carry it verbatim.
+    // The id of the first job attempt. A start that moves on from a lost worker mints another, so
+    // the TranscodeHandle and stop/replace fencing carry the id that the start returns.
     if (attemptId == null) {
       attemptId = UUID.randomUUID();
     }

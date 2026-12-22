@@ -167,10 +167,11 @@ public final class WorkerSessions
   }
 
   /**
-   * Returns empty when no worker accepts the job. Throws {@link NoFreeJobSlotException} instead
-   * when every worker that could run the job has no free job slot.
+   * Returns the job attempt that a worker accepted, or empty when no worker accepts the job. Throws
+   * {@link NoFreeJobSlotException} instead when every worker that could run the job has no free job
+   * slot.
    */
-  public synchronized Optional<VariantDispatch> dispatch(
+  public synchronized Optional<JobDispatch.Dispatched> dispatch(
       VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return placement.dispatch(job, pinnedEncoder);

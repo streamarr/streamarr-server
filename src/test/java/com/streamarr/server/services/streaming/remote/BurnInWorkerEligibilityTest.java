@@ -241,6 +241,7 @@ class BurnInWorkerEligibilityTest {
     assertThat(sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .containsExactly(burnInWorker.executionTarget());
     assertThat(sessions.dispatch(job.build(), Optional.empty()))
+        .map(JobDispatch.Dispatched::dispatch)
         .get()
         .isInstanceOfSatisfying(
             VariantDispatch.Encode.class,
@@ -306,6 +307,7 @@ class BurnInWorkerEligibilityTest {
         VideoEncodersChanged.newBuilder().addVideoEncoders(H264_NVENC).build());
 
     assertThat(sessions.dispatch(burnInJob(vobSub), Optional.empty()))
+        .map(JobDispatch.Dispatched::dispatch)
         .get()
         .isInstanceOfSatisfying(
             VariantDispatch.Encode.class,
