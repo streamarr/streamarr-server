@@ -28,8 +28,9 @@ public interface SegmentStore {
   }
 
   /**
-   * Deletes the stream session's segments. A segment prepared before the deletion does not stay
-   * stored, even when the stream session starts again under the same identifier.
+   * Ends the stream session and deletes its segments. A segment prepared before the deletion is
+   * then refused and never readable, even when the stream session starts again under the same
+   * identifier.
    */
   void deleteSession(UUID sessionId);
 
@@ -39,9 +40,9 @@ public interface SegmentStore {
     void append(ByteBuffer bytes);
 
     /**
-     * Makes the prepared bytes readable under the segment's name, atomically and once: a later
-     * media segment publication succeeds and changes nothing, and a later initialization segment
-     * publication succeeds only with identical bytes.
+     * Makes the bytes readable under the segment's name, atomically and once, unless the stream
+     * session has ended. Within it, a later media segment succeeds and changes nothing, and a later
+     * initialization segment succeeds only with identical bytes.
      */
     SegmentPublication publish();
 

@@ -9,6 +9,7 @@ import com.google.protobuf.ByteString;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fixtures.StoredSegments;
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.AudioRenditionSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
@@ -46,7 +47,6 @@ import io.grpc.Context;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -594,7 +594,7 @@ class AudioRenditionUploadTest {
 
     // The store creates a stream session's folder with its first stored segment.
     private boolean storesNoSegment() {
-      return Files.notExists(segmentFolder.resolve(streamSessionId.toString()));
+      return StreamSessionFolders.in(segmentFolder).isEmpty();
     }
 
     private boolean isRunning(VariantJob job) {

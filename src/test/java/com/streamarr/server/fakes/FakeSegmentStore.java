@@ -165,6 +165,7 @@ public class FakeSegmentStore implements SegmentStore {
   @Override
   public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
     var appended = new ByteArrayOutputStream();
+    var session = sessions.computeIfAbsent(sessionId, _ -> new ConcurrentHashMap<>());
     return new PreparedSegment() {
       @Override
       public void append(ByteBuffer bytes) {
@@ -175,6 +176,10 @@ public class FakeSegmentStore implements SegmentStore {
 
       @Override
       public SegmentPublication publish() {
+        if (sessions.get(sessionId) != session) {
+          return SegmentPublication.STREAM_SESSION_ENDED;
+        }
+
         var data = appended.toByteArray();
         if (SegmentNames.isInitSegment(segmentName)) {
           return publishInitialization(sessionId, segmentName, data);

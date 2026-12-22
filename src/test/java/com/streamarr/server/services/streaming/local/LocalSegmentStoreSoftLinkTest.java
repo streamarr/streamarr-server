@@ -11,6 +11,7 @@ import com.google.common.jimfs.Jimfs;
 import com.streamarr.server.exceptions.UnsupportedSegmentFolderException;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
 import com.streamarr.server.fixtures.StoredSegments;
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.FileSystem;
@@ -47,7 +48,7 @@ class LocalSegmentStoreSoftLinkTest {
     var store = new LocalSegmentStore(segmentFolder);
     var sessionId = UUID.randomUUID();
     store.storeSegment(sessionId, "segment0.m4s", "segment".getBytes());
-    var sessionDirectory = segmentFolder.resolve(sessionId.toString());
+    var sessionDirectory = StreamSessionFolders.onlyIn(segmentFolder);
     var outsideFile = Files.write(outside.resolve("movie.mkv"), "media".getBytes());
     Files.createSymbolicLink(sessionDirectory.resolve("link"), outside);
 
@@ -113,7 +114,7 @@ class LocalSegmentStoreSoftLinkTest {
       assertThat(StoredSegments.bytes(store, sessionId, "segment0.m4s")).isEqualTo(UPLOAD);
       assertThat(entryNames(segments))
           .as("no temporary upload file remains in the segment folder")
-          .containsExactly(sessionId.toString());
+          .containsExactly(StreamSessionFolders.onlyIn(segments).getFileName().toString());
     }
   }
 
@@ -141,7 +142,7 @@ class LocalSegmentStoreSoftLinkTest {
       assertThat(entryNames(segments))
           .as("the stream session's folder and the soft link that held the first upload name")
           .hasSize(2)
-          .contains(sessionId.toString())
+          .contains(StreamSessionFolders.onlyIn(segments).getFileName().toString())
           .anySatisfy(name -> assertThat(name).matches(UPLOAD_NAME));
     }
   }
@@ -180,17 +181,25 @@ class LocalSegmentStoreSoftLinkTest {
           + " a stream session's folder")
   void shouldStoreNoSegmentInTheFolderASoftLinkPointsToWhenItSitsAtAStreamSessionsFolder()
       throws IOException {
-    var store = new LocalSegmentStore(segmentFolder);
-    var sessionId = UUID.randomUUID();
-    Files.createSymbolicLink(segmentFolder.resolve(sessionId.toString()), outside);
+    try (var volume = Jimfs.newFileSystem(Configuration.unix())) {
+      var library = Files.createDirectory(volume.getPath("/library"));
+      var segments = volume.getPath("/segments");
+      var linkingVolume =
+          ThrowingFileSystemWrapper.runningBeforeEachNewEntry(
+              volume, placingASoftLinkAtEachNewEntryDirectlyInside(segments, library));
+      var store = new LocalSegmentStore(linkingVolume.getPath("/segments"));
+      var sessionId = UUID.randomUUID();
 
-    var failure = catchThrowable(() -> store.storeSegment(sessionId, "720p/segment0.m4s", UPLOAD));
+      var failure =
+          catchThrowable(() -> store.storeSegment(sessionId, "720p/segment0.m4s", UPLOAD));
 
-    assertThat(outside).as("the folder that the soft link points to").isEmptyDirectory();
-    assertThat(failure).isInstanceOf(UncheckedIOException.class);
-    assertThat(entryNames(segmentFolder))
-        .as("no temporary upload file remains in the segment folder")
-        .containsExactly(sessionId.toString());
+      assertThat(library).as("the folder that the soft link points to").isEmptyDirectory();
+      assertThat(failure).isInstanceOf(UncheckedIOException.class);
+      assertThat(segments)
+          .as("only the soft link remains in the segment folder")
+          .isDirectoryNotContaining(entry -> !Files.isSymbolicLink(entry));
+      assertThat(entryNames(segments)).hasSize(1);
+    }
   }
 
   @Test
@@ -202,7 +211,8 @@ class LocalSegmentStoreSoftLinkTest {
     var store = new LocalSegmentStore(segmentFolder);
     var sessionId = UUID.randomUUID();
     store.storeSegment(sessionId, "init.mp4", "ftyp moov".getBytes());
-    Files.createSymbolicLink(segmentFolder.resolve(sessionId.toString()).resolve("720p"), outside);
+    var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
+    Files.createSymbolicLink(sessionFolder.resolve("720p"), outside);
 
     var failure = catchThrowable(() -> store.storeSegment(sessionId, "720p/segment0.m4s", UPLOAD));
 
@@ -210,7 +220,7 @@ class LocalSegmentStoreSoftLinkTest {
     assertThat(failure).isInstanceOf(UncheckedIOException.class);
     assertThat(entryNames(segmentFolder))
         .as("no temporary upload file remains in the segment folder")
-        .containsExactly(sessionId.toString());
+        .containsExactly(sessionFolder.getFileName().toString());
   }
 
   @Test
@@ -222,7 +232,8 @@ class LocalSegmentStoreSoftLinkTest {
     var store = new LocalSegmentStore(segmentFolder);
     var sessionId = UUID.randomUUID();
     store.storeSegment(sessionId, "init.mp4", "ftyp moov".getBytes());
-    Files.createSymbolicLink(segmentFolder.resolve(sessionId.toString()).resolve("audio"), outside);
+    var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
+    Files.createSymbolicLink(sessionFolder.resolve("audio"), outside);
 
     var failure =
         catchThrowable(() -> store.storeSegment(sessionId, "audio/2/segment0.m4s", UPLOAD));
@@ -231,7 +242,7 @@ class LocalSegmentStoreSoftLinkTest {
     assertThat(failure).isInstanceOf(UncheckedIOException.class);
     assertThat(entryNames(segmentFolder))
         .as("no temporary upload file remains in the segment folder")
-        .containsExactly(sessionId.toString());
+        .containsExactly(sessionFolder.getFileName().toString());
   }
 
   @Test
@@ -243,7 +254,7 @@ class LocalSegmentStoreSoftLinkTest {
     var store = new LocalSegmentStore(segmentFolder);
     var sessionId = UUID.randomUUID();
     store.storeSegment(sessionId, "init.mp4", "ftyp moov".getBytes());
-    var sessionFolder = segmentFolder.resolve(sessionId.toString());
+    var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     MoreFiles.deleteRecursively(sessionFolder);
     Files.createSymbolicLink(sessionFolder, outside);
 
@@ -253,7 +264,7 @@ class LocalSegmentStoreSoftLinkTest {
     assertThat(failure).isInstanceOf(UncheckedIOException.class);
     assertThat(entryNames(segmentFolder))
         .as("no temporary upload file remains in the segment folder")
-        .containsExactly(sessionId.toString());
+        .containsExactly(sessionFolder.getFileName().toString());
   }
 
   // Stands in for a soft link that takes a file's name in the segment folder once the file exists.
@@ -277,6 +288,16 @@ class LocalSegmentStoreSoftLinkTest {
           && Files.notExists(opened, LinkOption.NOFOLLOW_LINKS)
           && remaining.getAndDecrement() > 0) {
         createSoftLink(opened, linkTarget);
+      }
+    };
+  }
+
+  // Stands in for another entry that takes a folder's name before the store creates the folder.
+  private static Consumer<Path> placingASoftLinkAtEachNewEntryDirectlyInside(
+      Path folder, Path linkTarget) {
+    return entry -> {
+      if (folder.equals(entry.getParent())) {
+        createSoftLink(entry, linkTarget);
       }
     };
   }

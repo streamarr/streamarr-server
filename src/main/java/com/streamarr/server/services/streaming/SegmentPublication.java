@@ -8,6 +8,6 @@ public enum SegmentPublication {
    * produce the same one, so the stored segment stays untouched and the new bytes are never served.
    */
   INITIALIZATION_SEGMENT_DIFFERS,
-  /** The stream session's segments were deleted before this one was stored, so it does not stay. */
+  /** The stream session that the segment was prepared for has ended, so the segment is refused. */
   STREAM_SESSION_ENDED
 }

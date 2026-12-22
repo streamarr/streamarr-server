@@ -19,6 +19,7 @@ import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
@@ -145,9 +146,9 @@ class LateUploadAfterStreamSessionEndIT {
 
   @Test
   @DisplayName(
-      "Should leave no segment folder when a disconnected worker's upload finishes after the"
-          + " stream session ended")
-  void shouldLeaveNoSegmentFolderWhenADisconnectedWorkersUploadFinishesAfterTheStreamSessionEnded()
+      "Should leave no stream session's folder when a disconnected worker's upload finishes"
+          + " after the stream session ended")
+  void shouldLeaveNoFolderWhenADisconnectedWorkersUploadFinishesAfterTheStreamSessionEnded()
       throws Exception {
     var sessionId = UUID.randomUUID();
     var upload = holdUploadOfADisconnectedWorker(sessionId);
@@ -155,8 +156,8 @@ class LateUploadAfterStreamSessionEndIT {
 
     segmentStore.releasePublication();
 
-    assertThat(refusalOf(upload)).isEqualTo(Status.Code.PERMISSION_DENIED);
-    assertThat(sessionFolder(sessionId)).doesNotExist();
+    assertThat(statusOf(upload)).isEqualTo(Status.Code.PERMISSION_DENIED);
+    assertThat(StreamSessionFolders.in(segmentFolder)).isEmpty();
   }
 
   @Test
@@ -174,17 +175,17 @@ class LateUploadAfterStreamSessionEndIT {
 
     segmentStore.releasePublication();
 
-    assertThat(refusalOf(lateUpload)).isEqualTo(Status.Code.PERMISSION_DENIED);
-    assertThat(sessionFolder(sessionId)).doesNotExist();
+    assertThat(statusOf(lateUpload)).isEqualTo(Status.Code.PERMISSION_DENIED);
+    assertThat(StreamSessionFolders.in(segmentFolder)).isEmpty();
     worker.uploadMediaSegment(job, 0).get(LIMIT.toSeconds(), TimeUnit.SECONDS);
     assertThat(segmentStore.segmentExists(sessionId, storedName(job))).isTrue();
   }
 
   @Test
   @DisplayName(
-      "Should leave no segment folder when a connected worker's upload finishes while the stream"
-          + " session ends")
-  void shouldLeaveNoSegmentFolderWhenAConnectedWorkersUploadFinishesWhileTheStreamSessionEnds()
+      "Should leave no stream session's folder when a connected worker's upload finishes"
+          + " while the stream session ends")
+  void shouldLeaveNoFolderWhenAConnectedWorkersUploadFinishesWhileTheStreamSessionEnds()
       throws Exception {
     var sessionId = UUID.randomUUID();
     var worker = registerWorker(WORKER_ID);
@@ -197,8 +198,8 @@ class LateUploadAfterStreamSessionEndIT {
       end.await(LIMIT);
     }
 
-    upload.handle((_, _) -> null).get(LIMIT.toSeconds(), TimeUnit.SECONDS);
-    assertThat(sessionFolder(sessionId)).doesNotExist();
+    assertThat(statusOf(upload)).isEqualTo(Status.Code.OK);
+    assertThat(StreamSessionFolders.in(segmentFolder)).isEmpty();
   }
 
   // The worker disconnects while the server is about to move its complete upload into place.
@@ -234,16 +235,12 @@ class LateUploadAfterStreamSessionEndIT {
         job.getVariant().getVariantLabel(), SegmentNames.mediaSegmentName(0));
   }
 
-  private static Status.Code refusalOf(CompletableFuture<UploadSegmentResponse> upload)
+  private static Status.Code statusOf(CompletableFuture<UploadSegmentResponse> upload)
       throws Exception {
     return upload
-        .handle((_, refusal) ->
-            refusal == null ? Status.Code.OK : Status.fromThrowable(refusal).getCode())
+        .handle((_, failure) ->
+            failure == null ? Status.Code.OK : Status.fromThrowable(failure).getCode())
         .get(LIMIT.toSeconds(), TimeUnit.SECONDS);
-  }
-
-  private Path sessionFolder(UUID sessionId) {
-    return segmentFolder.resolve(sessionId.toString());
   }
 
   private void startStreamSession(UUID sessionId) {

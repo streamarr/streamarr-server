@@ -41,6 +41,7 @@ import com.streamarr.server.fixtures.DolbyVisionConfigurationBox;
 import com.streamarr.server.fixtures.Fmp4Fixture;
 import com.streamarr.server.fixtures.Fmp4Fixture.SeiMessage;
 import com.streamarr.server.fixtures.StoredSegments;
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.SyntheticAv1Source;
 import com.streamarr.server.fixtures.SyntheticAvcSource;
@@ -1613,7 +1614,7 @@ class HdrStreamCopySmokeTest {
     await()
         .atMost(Duration.ofSeconds(10))
         .until(() -> !transcodeExecutor.isRunning(sessionId, StreamSession.defaultVariant()));
-    var sessionFolder = segmentFolder.resolve(sessionId.toString());
+    var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     Files.delete(sessionFolder.resolve(SegmentNames.INITIALIZATION_SEGMENT_NAME));
     Files.delete(sessionFolder.resolve(SegmentNames.mediaSegmentName(REPLACED_SEGMENT)));
 
