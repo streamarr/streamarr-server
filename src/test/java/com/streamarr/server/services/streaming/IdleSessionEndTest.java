@@ -69,7 +69,7 @@ class IdleSessionEndTest {
       "Should refuse to start the stream session again when a request arrives just after its"
           + " removal")
   void shouldRefuseToStartTheStreamSessionAgainWhenARequestArrivesJustAfterItsRemoval(
-      Implementation implementation, Cause cause) throws Exception {
+      Implementation implementation, Cause cause) {
     var service = holdingTheEndedSession(implementation);
     var removed = new CountDownLatch(1);
     var requestArrived = new CountDownLatch(1);
