@@ -350,6 +350,7 @@ class HeldSegmentRequestIdleTimeTest {
         });
     clock.advance(duration);
     assertThat(recorded).as("access after %s", duration).succeedsWithin(BOUND);
+    assertThat(session.getLastAccessedAt()).isEqualTo(clock.instant());
   }
 
   private BoundedTask<SegmentDelivery> requestVideo(String variantLabel, int segmentIndex) {
