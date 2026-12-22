@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.decision;
+package com.streamarr.server.services.streaming.streamcopy;
 
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.DolbyVisionOutput;
@@ -10,11 +10,11 @@ import lombok.NonNull;
  * The bitstream rewrites of a stream copy (ADR 0091), and its Dolby Vision when the playlist
  * describes the copy as Dolby Vision.
  */
-record CopyPlan(
+public record CopyPlan(
     @NonNull List<BitstreamRewrite> bitstreamRewrites,
     @NonNull Optional<DolbyVisionOutput> dolbyVisionOutput) {
 
-  CopyPlan {
+  public CopyPlan {
     bitstreamRewrites = List.copyOf(bitstreamRewrites);
   }
 }

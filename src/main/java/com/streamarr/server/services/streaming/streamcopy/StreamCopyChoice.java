@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.decision;
+package com.streamarr.server.services.streaming.streamcopy;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
 import java.util.List;
@@ -6,7 +6,7 @@ import java.util.Optional;
 import lombok.NonNull;
 
 /** Whether the server may stream copy a source's video, and how or why not. */
-sealed interface StreamCopyChoice {
+public sealed interface StreamCopyChoice {
 
   /** A copy under the plan. {@code leftOut} names what the plan strips from the source, and why. */
   record Accepted(@NonNull CopyPlan plan, @NonNull List<DecisionReason> leftOut)

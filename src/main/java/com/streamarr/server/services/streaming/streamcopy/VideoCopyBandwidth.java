@@ -159,7 +159,7 @@ public final class VideoCopyBandwidth {
    * the segment cap (ADR 0037, 0043); unmeasured copied audio counts nothing. False without a video
    * measurement over the keyframe positions, where the estimate or the worker's own check applies.
    */
-  public static boolean exceedsSegmentCap(
+  static boolean exceedsSegmentCap(
       @NonNull MediaProbe source,
       @NonNull List<CountedAudioRendition> renditions,
       @NonNull CopyMediaPlaylist playlist) {
@@ -217,7 +217,7 @@ public final class VideoCopyBandwidth {
    * plus every rendition's count, the default rendition's first (ADR 0043), file size standing in
    * for a missing container bitrate.
    */
-  public static boolean estimateExceedsSegmentCap(
+  static boolean estimateExceedsSegmentCap(
       @NonNull MediaProbe source,
       @NonNull List<CountedAudioRendition> renditions,
       @NonNull CopyMediaPlaylist playlist) {

@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.decision;
+package com.streamarr.server.services.streaming.streamcopy;
 
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.MediaProbe;
@@ -14,7 +14,7 @@ import lombok.NonNull;
  * must reach.
  */
 @Builder
-record StreamCopyRequest(
+public record StreamCopyRequest(
     @NonNull MediaProbe source,
     @NonNull ClientCapabilityDeclaration capabilityDeclaration,
     @NonNull VideoFormatConstraint videoFormatConstraint,

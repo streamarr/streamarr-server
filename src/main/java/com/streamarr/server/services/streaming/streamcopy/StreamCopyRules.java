@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.decision;
+package com.streamarr.server.services.streaming.streamcopy;
 
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
@@ -18,8 +18,6 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.segment.CountedAudioRendition;
 import com.streamarr.server.services.streaming.segment.KeyframeSegmentBoundaries;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
-import com.streamarr.server.services.streaming.streamcopy.CopyMediaPlaylist;
-import com.streamarr.server.services.streaming.streamcopy.VideoCopyBandwidth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -31,7 +29,7 @@ import lombok.NonNull;
  * rewrites that make a copy fit a capability entry (ADR 0091), and the keyframes that open the
  * copy's segments (ADR 0093).
  */
-final class StreamCopyRules {
+public final class StreamCopyRules {
 
   private static final List<BitstreamRewrite> STRIP_HDR10_PLUS =
       List.of(BitstreamRewrite.STRIP_HDR10_PLUS);
@@ -62,7 +60,7 @@ final class StreamCopyRules {
    * The first copy plan that a capability entry for HLS accepts, or why each plan is refused.
    * {@link #segmentCapRefusal} can still refuse an accepted copy for the audio beside it.
    */
-  static StreamCopyChoice choose(
+  public static StreamCopyChoice choose(
       @NonNull StreamCopyRequest request, @NonNull StreamingProperties properties) {
     var choice = chooseBeforeTheKeyframeCheck(request);
     if (choice instanceof StreamCopyChoice.Refused) {
@@ -86,7 +84,7 @@ final class StreamCopyRules {
    * Why no copy with these audio renditions fits the segment cap (ADR 0037), from the measured
    * segments or, without a measurement, from their estimate. Empty when the copy fits.
    */
-  static Optional<StreamCopyChoice.Refused> segmentCapRefusal(
+  public static Optional<StreamCopyChoice.Refused> segmentCapRefusal(
       @NonNull MediaProbe source,
       @NonNull List<CountedAudioRendition> renditions,
       @NonNull CopyMediaPlaylist playlist) {
@@ -113,7 +111,7 @@ final class StreamCopyRules {
    * Whether a video capability entry for HLS accepts a copy of the source and the copy rules allow
    * it, before the keyframe check that refuses a copy whose keyframes open no segment list.
    */
-  static boolean isAcceptedBeforeTheKeyframeCheck(
+  public static boolean isAcceptedBeforeTheKeyframeCheck(
       @NonNull MediaProbe source, @NonNull ClientCapabilityDeclaration declaration) {
     var request =
         StreamCopyRequest.builder()
@@ -129,7 +127,8 @@ final class StreamCopyRules {
    * What each entry of the source's codec family refuses in the best copy that the format attempt
    * permits, whatever the copy rules decide (#396). Empty without a codec or playback facts.
    */
-  static List<VideoCapabilityEntryRefusal> refusalsByEntry(@NonNull StreamCopyRequest request) {
+  public static List<VideoCapabilityEntryRefusal> refusalsByEntry(
+      @NonNull StreamCopyRequest request) {
     var copy = VideoStreamCopy.of(request.source());
     if (copy.isEmpty()) {
       return List.of();

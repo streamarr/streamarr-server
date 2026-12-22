@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.decision;
+package com.streamarr.server.services.streaming.streamcopy;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
 
@@ -6,7 +6,7 @@ import com.streamarr.server.domain.streaming.DecisionReason;
  * A refusal that the stream copy refusal metric counts: the client plays the video codec, but the
  * source's keyframes open no segment list or a segment would exceed the segment cap.
  */
-enum StreamCopyRefusal {
+public enum StreamCopyRefusal {
   KEYFRAMES_NOT_REPORTED(DecisionReason.KEYFRAMES_UNKNOWN),
   PACKET_SCAN_REQUIRED(DecisionReason.KEYFRAMES_UNKNOWN),
   KEYFRAMES_UNAVAILABLE(DecisionReason.KEYFRAMES_UNKNOWN),

@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.PictureSize;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService.EncodeFitting;
+import com.streamarr.server.services.streaming.streamcopy.StreamCopyRules;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
