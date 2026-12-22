@@ -175,7 +175,7 @@ public record AudioSteps(@NonNull List<AudioDecision> highestFirst) {
       choices = List.copyOf(choices);
     }
 
-    /** Keep the first choice and each cheaper step, counting the rendition's framing (ADR 0116). */
+    /** Keep the first choice and each cheaper step, counting the rendition's framing (ADR 0118). */
     public AudioSteps countedBy(@NonNull ToLongFunction<AudioDecision> cost) {
       var steps = new ArrayList<AudioDecision>();
       var lastCost = 0L;
