@@ -299,9 +299,11 @@ class MediaOrderEquivalenceIT extends AbstractIntegrationTest {
               .runtime(index % 5 == 0 ? null : random.nextInt(4) * 30)
               .date(index % 4 == 0 ? null : LocalDate.of(2020 + random.nextInt(3), 1, 1))
               .added(
-                  WHOLE_MINUTE
-                      .plusSeconds(random.nextInt(4) * 60L)
-                      .plusNanos(index % 2 == 0 ? 0 : 999000))
+                  index % 5 == 3
+                      ? null
+                      : WHOLE_MINUTE
+                          .plusSeconds(random.nextInt(4) * 60L)
+                          .plusNanos(index % 2 == 0 ? 0 : 999000))
               .watched(index % 4 == 0 ? null : WHOLE_MINUTE.plusSeconds(random.nextInt(4) * 60L))
               .build());
     }
