@@ -142,8 +142,10 @@ If the head moves, post the command again. When retrying a failed run, rerun all
 
 Closing or merging a same-repository PR triggers link:../.github/workflows/preview-cleanup.yml[Preview Image Cleanup].
 Cleanup looks up only that PR's tag and succeeds without requesting a deletion when the tag is absent.
-Removing an existing tag needs a Docker Hub token with delete access.
-If the lookup fails or deletion returns HTTP 403, cleanup fails and the tag remains. Check the token's access to the repository before retrying.
+Any other lookup failure stops cleanup before a deletion and does not show whether the tag exists.
+Removing an existing tag needs a user's Docker Hub personal access token with access to this repository and delete permission.
+Docker Hub's API accepts organization access tokens only on https://docs.docker.com/reference/api/hub/latest/[namespace paths], and the shared cleanup uses the older repository path.
+If deletion returns HTTP 403, cleanup fails and leaves the tag in place. Check the token's repository access and delete permission before retrying.
 Fork closures skip cleanup.
 
 == Protobuf Contracts
