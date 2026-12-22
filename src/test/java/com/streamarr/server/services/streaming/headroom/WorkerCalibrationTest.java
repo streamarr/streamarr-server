@@ -1317,6 +1317,29 @@ class WorkerCalibrationTest {
       assertThat(calibration.isValidatedFor(List.of(load))).isEqualTo(validated);
     }
 
+    @ParameterizedTest(name = "half the errors at {0}, half at {1}: {2}")
+    @CsvSource({
+      "0.1, 0.1, true",
+      "-0.1, -0.1, true",
+      "0.101, 0.101, false",
+      "-0.101, -0.101, false",
+      "0.08, 0.12, true",
+      "0.08, 0.122, false"
+    })
+    @DisplayName(
+        "Should accept the recorded predictions when their median miss is at most 10 % and the current constants are exact")
+    void
+        shouldAcceptTheRecordedPredictionsWhenTheirMedianMissIsAtMost10PercentAndTheCurrentConstantsAreExact(
+            double oneError, double otherError, boolean validated) {
+      var calibration =
+          tenCoreCalibration()
+              .latestPrediction(
+                  load.configuration(), missingBy(ACCURATE_AT_FASTER, oneError, otherError))
+              .build();
+
+      assertThat(calibration.isValidatedFor(List.of(load))).isEqualTo(validated);
+    }
+
     @ParameterizedTest(name = "{0} CPU s per media s against 10: {1}")
     @CsvSource({"11, 0.1", "9, -0.1"})
     @DisplayName(
@@ -1449,18 +1472,24 @@ class WorkerCalibrationTest {
       assertThat(calibration.isValidatedFor(List.of(veryfast))).isTrue();
     }
 
-    @Test
+    @ParameterizedTest(name = "{0} predictions, {1} of them 20 % too fast: {2}")
+    @CsvSource({"4, 4, true", "5, 5, false", "5, 3, false", "5, 2, true"})
     @DisplayName(
-        "Should leave another preset unvalidated when five or more of its own predictions miss")
-    void shouldLeaveAnotherPresetUnvalidatedWhenFiveOrMoreOfItsOwnPredictionsMiss() {
-      var calibration = fasterAndVeryfastCalibration().build();
-      fitRungs(calibration, 20, 1);
+        "Should share the Automatic preset's validation when another preset has fewer than five predictions or a median miss of at most 10 %")
+    void
+        shouldShareTheAutomaticPresetsValidationWhenAnotherPresetHasFewerThanFivePredictionsOrAMedianMissOfAtMost10Percent(
+            int predictions, int misses, boolean validated) {
+      var errors =
+          IntStream.range(0, predictions).mapToDouble(index -> index < misses ? 0.2 : 0).toArray();
+      var calibration =
+          fasterAndVeryfastCalibration()
+              .latestPrediction(libx264FasterLoad().build().configuration(), ACCURATE_AT_FASTER)
+              .latestPrediction(
+                  veryfast.configuration(),
+                  missingBy(ACCURATE_AT_VERYFAST.subList(0, predictions), errors))
+              .build();
 
-      for (var i = 0; i < 6; i++) {
-        calibration.fit(measuredAtCost(veryfast, i % 2 == 0 ? 1.0 : 3.0, 2));
-      }
-
-      assertThat(calibration.isValidatedFor(List.of(veryfast))).isFalse();
+      assertThat(calibration.isValidatedFor(List.of(veryfast))).isEqualTo(validated);
     }
 
     @Test
@@ -1685,16 +1714,19 @@ class WorkerCalibrationTest {
     }
 
     @Test
-    @DisplayName("Should let another preset's own predictions decide once it has twenty of them")
-    void shouldLetAnotherPresetsOwnPredictionsDecideOnceItHasTwentyOfThem() {
-      var calibration = fasterAndVeryfastCalibration().build();
-      fitRungs(calibration, 20, 1);
+    @DisplayName(
+        "Should validate another preset by its own predictions when its twentieth accurate prediction arrives")
+    void shouldValidateAnotherPresetByItsOwnPredictionsWhenItsTwentiethAccuratePredictionArrives() {
+      var calibration =
+          fasterAndVeryfastCalibration()
+              .latestPrediction(veryfast.configuration(), ACCURATE_AT_VERYFAST.subList(0, 19))
+              .build();
 
-      for (var i = 0; i < 40; i++) {
-        calibration.fit(measuredAtCost(veryfast, i % 2 == 0 ? 1.0 : 2.0, 2));
-      }
+      assertThat(calibration.isValidatedFor(List.of(veryfast))).as("with 19").isFalse();
 
-      assertThat(calibration.isValidatedFor(List.of(veryfast))).isFalse();
+      calibration.fit(measuredAtCost(veryfast, 1.0, 2));
+
+      assertThat(calibration.isValidatedFor(List.of(veryfast))).as("with 20").isTrue();
     }
   }
 
