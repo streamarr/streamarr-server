@@ -310,7 +310,10 @@ class PlaybackSession {
                 continuation.get().codecFamily(), continuation.get().format()));
     var reservation =
         reserveAfterFailedFormatAttempt(failedId, new FailedFormatAttempt(failure, failedEncode));
-    pendingStart = pendingStart.afterTheFailedContinuation(failure);
+    if (reservation.flatMap(FormatAttemptReservation::next).isPresent()) {
+      pendingStart = pendingStart.afterTheFailedContinuation(failure);
+    }
+
     return reservation;
   }
 

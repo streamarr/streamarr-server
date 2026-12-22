@@ -33,7 +33,18 @@ record PendingStart(
     @NonNull Set<UUID> failedHardwareEncoders) {
 
   PendingStart {
+    if (failedContinuation.isPresent() && !recoversFromAFailedEncode(cause, budgetUse)) {
+      throw new IllegalArgumentException(
+          "Only a counted recovery from a failed encode can follow a failed software continuation");
+    }
+
     failedHardwareEncoders = Set.copyOf(failedHardwareEncoders);
+  }
+
+  private static boolean recoversFromAFailedEncode(
+      Optional<DecisionReason> cause, BudgetUse budgetUse) {
+    return cause.equals(Optional.of(DecisionReason.ENCODE_FAILED))
+        && budgetUse == BudgetUse.SPENDS_A_FORMAT_ATTEMPT;
   }
 
   // The format-failure history already counts the first format attempt, so its start spends none.
