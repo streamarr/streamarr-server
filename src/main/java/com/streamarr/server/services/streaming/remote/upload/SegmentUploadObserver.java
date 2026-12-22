@@ -184,6 +184,9 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
       case INITIALIZATION_SEGMENT_DIFFERS ->
           Status.FAILED_PRECONDITION.withDescription(
               "Initialization segment differs from the one stored for the variant");
+      case STREAM_SESSION_ENDED ->
+          Status.PERMISSION_DENIED.withDescription(
+              "Stream session ended before the segment was stored");
     };
   }
 

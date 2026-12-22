@@ -27,6 +27,10 @@ public interface SegmentStore {
     }
   }
 
+  /**
+   * Deletes the stream session's segments. A segment prepared before the deletion does not stay
+   * stored, even when the stream session starts again under the same identifier.
+   */
   void deleteSession(UUID sessionId);
 
   interface PreparedSegment extends AutoCloseable {

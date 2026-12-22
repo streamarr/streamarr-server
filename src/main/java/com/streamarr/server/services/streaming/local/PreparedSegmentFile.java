@@ -97,6 +97,7 @@ final class PreparedSegmentFile implements AutoCloseable {
   private final FileOperations files;
   private final Path temporary;
   private final WritableByteChannel content;
+  private boolean moved;
 
   private PreparedSegmentFile(FileOperations files, Path temporary, WritableByteChannel content) {
     this.files = files;
@@ -170,6 +171,17 @@ final class PreparedSegmentFile implements AutoCloseable {
     // Never a plain move: one that fails can leave part of the file at the target, and the next
     // publication would keep that part as the stored segment.
     files.moveAtomically(temporary, target);
+    moved = true;
+  }
+
+  /**
+   * Deletes the file at {@code target} if this upload moved it there. Callers serialize it with the
+   * publications to that target.
+   */
+  void withdraw(Path target) throws IOException {
+    if (moved) {
+      files.delete(target);
+    }
   }
 
   /**

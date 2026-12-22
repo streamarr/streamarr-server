@@ -36,7 +36,8 @@ import lombok.With;
 
 /**
  * Throws the configured exception after each directory stream returns one entry, because Jimfs
- * cannot simulate permission errors, and runs a hook before each access check or open by path.
+ * cannot simulate permission errors, and runs a hook before each access check, open by path or new
+ * entry.
  */
 public class ThrowingFileSystemWrapper extends FileSystem {
 
@@ -105,6 +106,16 @@ public class ThrowingFileSystemWrapper extends FileSystem {
     return new ThrowingFileSystemWrapper(delegate, Hooks.NONE.withBeforeFileOpens(beforeFileOpens));
   }
 
+  /**
+   * Returns a wrapper that never fails and runs {@code beforeNewEntry} with each path before a
+   * folder is created or a file moves there, as {@link java.nio.file.Files#createDirectory} and
+   * {@link java.nio.file.Files#move} do.
+   */
+  public static ThrowingFileSystemWrapper runningBeforeEachNewEntry(
+      FileSystem delegate, Consumer<Path> beforeNewEntry) {
+    return new ThrowingFileSystemWrapper(delegate, Hooks.NONE.withBeforeNewEntry(beforeNewEntry));
+  }
+
   private ThrowingFileSystemWrapper(FileSystem delegate, Hooks hooks) {
     this(
         delegate,
@@ -142,9 +153,12 @@ public class ThrowingFileSystemWrapper extends FileSystem {
   }
 
   @With
-  private record Hooks(Consumer<Path> beforeAccessCheck, Consumer<Path> beforeFileOpens) {
+  private record Hooks(
+      Consumer<Path> beforeAccessCheck,
+      Consumer<Path> beforeFileOpens,
+      Consumer<Path> beforeNewEntry) {
 
-    private static final Hooks NONE = new Hooks(_ -> {}, _ -> {});
+    private static final Hooks NONE = new Hooks(_ -> {}, _ -> {}, _ -> {});
   }
 
   private void throwIfALaterAttributeReadFails(Path path) throws IOException {
@@ -418,6 +432,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
 
     @Override
     public void createDirectory(Path dir, FileAttribute<?>... attrs) throws IOException {
+      fileSystem.hooks.beforeNewEntry().accept(unwrap(dir));
       delegate.createDirectory(unwrap(dir), attrs);
     }
 
@@ -433,6 +448,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
 
     @Override
     public void move(Path source, Path target, CopyOption... options) throws IOException {
+      fileSystem.hooks.beforeNewEntry().accept(unwrap(target));
       delegate.move(unwrap(source), unwrap(target), options);
     }
 

@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.local;
 
+import com.google.common.collect.MapMaker;
 import com.google.common.io.MoreFiles;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
 import com.streamarr.server.exceptions.TranscodeException;
@@ -23,6 +24,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -31,6 +33,10 @@ public class LocalSegmentStore implements SegmentStore {
   private final Path baseDir;
   private final ConcurrentHashMap<UUID, Path> sessionDirs = new ConcurrentHashMap<>();
   private final MutexFactory<Path> publicationLocks = new MutexFactory<>();
+  // Referred to weakly: a prepared segment or a deletion in progress keeps its entry, and nothing
+  // else does, so an ended stream session leaves none behind.
+  private final ConcurrentMap<UUID, SessionFolderWrites> folderWrites =
+      new MapMaker().weakValues().makeMap();
 
   public LocalSegmentStore(Path baseDir) {
     if (!deletesWithoutFollowingSoftLinks(baseDir)) {
@@ -86,12 +92,14 @@ public class LocalSegmentStore implements SegmentStore {
     private final UUID sessionId;
     private final String segmentName;
     private final PreparedSegmentFile temporary;
+    private final SessionFolderWrites writes;
 
     private LocalPreparedSegment(
         UUID sessionId, String segmentName, PreparedSegmentFile temporary) {
       this.sessionId = sessionId;
       this.segmentName = segmentName;
       this.temporary = temporary;
+      writes = writesInto(sessionId);
     }
 
     @Override
@@ -105,11 +113,20 @@ public class LocalSegmentStore implements SegmentStore {
 
     @Override
     public SegmentPublication publish() {
+      return writes.publishUnlessEnded(this::store);
+    }
+
+    private SegmentPublication store() {
       var sessionDir = getOutputDirectory();
       var segmentPath = resolveSegmentPath();
       try {
         createFoldersFrom(sessionDir, segmentPath.getParent());
-        return publishOnce(segmentPath);
+        var publication = publishOnce(segmentPath);
+        if (publication == SegmentPublication.STREAM_SESSION_ENDED) {
+          deleteFolderUnlessRestarted(sessionDir);
+        }
+
+        return publication;
       } catch (IOException e) {
         throw new UncheckedIOException("Failed to store segment: " + segmentName, e);
       }
@@ -162,10 +179,32 @@ public class LocalSegmentStore implements SegmentStore {
       var lock = publicationLocks.getMutex(segmentPath);
       lock.lock();
       try {
-        return publishInitializationOrMediaSegment(segmentPath);
+        var publication = publishInitializationOrMediaSegment(segmentPath);
+        return writes.haveEnded() ? withdraw(segmentPath) : publication;
       } finally {
         lock.unlock();
       }
+    }
+
+    // This file can move after the stream session started again, into its new folder. The path's
+    // lock keeps the new upload of the segment out until this file is gone.
+    private SegmentPublication withdraw(Path segmentPath) throws IOException {
+      temporary.withdraw(segmentPath);
+      return SegmentPublication.STREAM_SESSION_ENDED;
+    }
+
+    // The deletion cannot remove a folder that this file moves into meanwhile. A stream session
+    // that started again has its own entry in sessionDirs and keeps the folder.
+    private void deleteFolderUnlessRestarted(Path sessionDir) {
+      sessionDirs.compute(
+          sessionId,
+          (_, current) -> {
+            if (current == null && Files.exists(sessionDir)) {
+              deleteDirectoryRecursively(sessionDir);
+            }
+
+            return current;
+          });
     }
 
     private SegmentPublication publishInitializationOrMediaSegment(Path segmentPath)
@@ -188,8 +227,21 @@ public class LocalSegmentStore implements SegmentStore {
     }
   }
 
+  private SessionFolderWrites writesInto(UUID sessionId) {
+    return folderWrites.computeIfAbsent(sessionId, SessionFolderWrites::new);
+  }
+
   @Override
   public void deleteSession(UUID sessionId) {
+    var writes = writesInto(sessionId);
+    try {
+      writes.end(() -> deleteFolder(sessionId));
+    } finally {
+      folderWrites.remove(sessionId, writes);
+    }
+  }
+
+  private void deleteFolder(UUID sessionId) {
     var dir = sessionDirs.remove(sessionId);
     if (dir != null && Files.exists(dir)) {
       deleteDirectoryRecursively(dir);
@@ -197,12 +249,7 @@ public class LocalSegmentStore implements SegmentStore {
   }
 
   public void shutdown() {
-    sessionDirs.forEach((id, dir) -> {
-      if (Files.exists(dir)) {
-        deleteDirectoryRecursively(dir);
-      }
-    });
-    sessionDirs.clear();
+    sessionDirs.keySet().forEach(this::deleteSession);
   }
 
   /**
