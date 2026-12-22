@@ -1277,14 +1277,20 @@ class WorkerCalibrationTest {
               .build();
 
       // Each constant sees output-to-source ratios of 0.5 and 1, but each configuration only one.
-      for (var i = 0; i < 10; i++) {
+      for (var i = 0; i < 20; i++) {
         calibration.fit(measuredAtCost(x264FromH264, 1.5, 2));
         calibration.fit(measuredAtCost(x264FromHevc, 2.5, 2));
         calibration.fit(measuredAtCost(x265FromH264, 6.5, 2));
         calibration.fit(measuredAtCost(x265FromHevc, 3.5, 2));
       }
 
-      assertThat(calibration.isValidatedFor(List.of(x264FromH264))).isFalse();
+      assertThat(calibration.latestPredictions().get(x264FromH264.configuration())).hasSize(20);
+      assertThat(calibration.isValidatedFor(List.of(x264FromH264))).as("at one ratio").isFalse();
+
+      calibration.fit(
+          measuredAtCost(x264FromH264.toBuilder().outputPixelRate(LARGE_OUTPUT).build(), 2.5, 2));
+
+      assertThat(calibration.isValidatedFor(List.of(x264FromH264))).as("at a second").isTrue();
     }
 
     @Test
@@ -1294,11 +1300,13 @@ class WorkerCalibrationTest {
       var calibration = tenCoreCalibration().clock(clock).build();
       fitRungs(calibration, 20, 1);
 
-      assertThat(calibration.isValidatedFor(List.of(load))).as("on the day").isTrue();
+      clock.advance(Duration.ofDays(7).minusNanos(1));
 
-      clock.advance(Duration.ofDays(7));
+      assertThat(calibration.isValidatedFor(List.of(load))).as("a nanosecond before").isTrue();
 
-      assertThat(calibration.isValidatedFor(List.of(load))).as("seven days later").isFalse();
+      clock.advance(Duration.ofNanos(1));
+
+      assertThat(calibration.isValidatedFor(List.of(load))).as("at seven days").isFalse();
       assertThat(calibration.latestPredictions().get(load.configuration())).isEmpty();
     }
 
@@ -1376,6 +1384,46 @@ class WorkerCalibrationTest {
               .latestPrediction(
                   load.configuration(), missingBy(ACCURATE_AT_FASTER, oneError, otherError))
               .build();
+
+      assertThat(calibration.isValidatedFor(List.of(load))).isEqualTo(validated);
+    }
+
+    @ParameterizedTest(name = "{0} beside other encodes: {1}")
+    @CsvSource({"4, false", "5, true"})
+    @DisplayName(
+        "Should validate the encode configuration when at least five of its predictions ran beside other encodes")
+    void shouldValidateTheEncodeConfigurationWhenAtLeastFiveOfItsPredictionsRanBesideOtherEncodes(
+        int besideOthers, boolean validated) {
+      var predictions =
+          IntStream.range(0, 20)
+              .mapToObj(index ->
+                  ACCURATE_AT_FASTER.get(index).toBuilder()
+                      .besideOtherEncodes(index < besideOthers)
+                      .build())
+              .toList();
+      var calibration =
+          tenCoreCalibration().latestPrediction(load.configuration(), predictions).build();
+
+      assertThat(calibration.isValidatedFor(List.of(load))).isEqualTo(validated);
+    }
+
+    @ParameterizedTest(name = "a larger output of {0} times the smaller: {1}")
+    @CsvSource({"1.99, false", "2, true"})
+    @DisplayName(
+        "Should validate the encode configuration when its largest ratio of output to source is at least twice its smallest")
+    void
+        shouldValidateTheEncodeConfigurationWhenItsLargestRatioOfOutputToSourceIsAtLeastTwiceItsSmallest(
+            double spread, boolean validated) {
+      var larger =
+          ACCURATE_AT_FASTER.getFirst().toBuilder()
+              .outputPixelRate(new PixelRate(SMALL_OUTPUT.pixelsPerSecond() * spread))
+              .measuredCpuSecondsPerMediaSecond(0.04 * 25 * spread + 0.01 * 50)
+              .build();
+      var predictions = new ArrayList<>(ACCURATE_AT_FASTER);
+      predictions.replaceAll(
+          check -> check.outputPixelRate().equals(LARGE_OUTPUT) ? larger : check);
+      var calibration =
+          tenCoreCalibration().latestPrediction(load.configuration(), predictions).build();
 
       assertThat(calibration.isValidatedFor(List.of(load))).isEqualTo(validated);
     }
