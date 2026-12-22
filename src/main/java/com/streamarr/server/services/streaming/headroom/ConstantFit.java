@@ -43,6 +43,9 @@ final class ConstantFit {
       NEW_CONSTANT_WEIGHT / (NEW_CONSTANT * NEW_CONSTANT);
   // Each set of these constants held at the floor costs one more inversion of the normal matrix.
   private static final int MOST_CONSTANTS_NEAR_FLOOR = 6;
+  // The share of a row that a solution may miss. A sound solution misses at most 3e-5 of a row. A
+  // wrong one, which the solver can still call optimal, misses most of a row.
+  private static final double OPTIMALITY_TOLERANCE = 1e-4;
   // A measurement whose weight has faded below this no longer counts.
   private static final double FADED = 1e-6;
 
@@ -103,6 +106,29 @@ final class ConstantFit {
       normal[row][row] += weight / (scale * scale);
       moments[row] += weight * value / (scale * scale);
     }
+
+    /**
+     * Whether each constant already has its best value while the others stay. Only the minimum has
+     * this property, and a solution with a nonfinite value never does.
+     */
+    private boolean areMinimisedBy(double[] values) {
+      return IntStream.range(0, values.length)
+          .allMatch(row -> missedShare(row, values) <= OPTIMALITY_TOLERANCE);
+    }
+
+    // How much of its row a constant would change by moving to its best value.
+    private double missedShare(int row, double[] values) {
+      var gradient = -moments[row];
+      var scale = moments[row];
+      for (var column = 0; column < values.length; column++) {
+        var term = normal[row][column] * values[column];
+        gradient += term;
+        scale += term;
+      }
+
+      var best = Math.max(values[row] - gradient / normal[row][row], SMALLEST_CONSTANT);
+      return Math.abs(values[row] - best) * normal[row][row] / scale;
+    }
   }
 
   ConstantFit(double forgetting) {
@@ -125,8 +151,8 @@ final class ConstantFit {
 
   /**
    * Every anchored constant, and every new constant that the measurements settle. A split of one
-   * cost that only the nominal values decide gives no constant a value. Empty only when the solver
-   * fails.
+   * cost that only the nominal values decide gives no constant a value. Empty when the solver finds
+   * no solution or a wrong one.
    */
   Optional<Map<CostConstant, Double>> solve(Anchors anchors) {
     var index = new HashMap<CostConstant, Integer>();
@@ -290,6 +316,6 @@ final class ConstantFit {
       values[row] = Math.max(result.doubleValue(row), SMALLEST_CONSTANT);
     }
 
-    return Optional.of(values);
+    return Optional.of(values).filter(equations::areMinimisedBy);
   }
 }

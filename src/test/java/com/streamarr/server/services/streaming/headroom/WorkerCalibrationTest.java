@@ -837,6 +837,37 @@ class WorkerCalibrationTest {
   }
 
   @Nested
+  @DisplayName("Unusable Measurement Tests")
+  class UnusableMeasurementTests {
+
+    private final JobAttemptLoad large = libx264FasterLoad().outputPixelRate(LARGE_OUTPUT).build();
+    private final JobAttemptLoad largeMediumFromHevc =
+        large.toBuilder().encoderAndPreset(LIBX264_MEDIUM).sourceDecoder(SOFTWARE_HEVC).build();
+
+    /** Alone on the worker, this load runs at the given multiple of real time. */
+    private ProductionMeasurement measuredAloneAtSpeed(JobAttemptLoad load, double speed) {
+      return measuredAtCost(load, 6 / speed, 1);
+    }
+
+    @Test
+    @DisplayName(
+        "Should keep the constants that a measurement does not price when its production time is too short for the solver")
+    void
+        shouldKeepTheConstantsThatAMeasurementDoesNotPriceWhenItsProductionTimeIsTooShortForTheSolver() {
+      var calibration = fasterOnlyCalibration().build();
+
+      // A 3-second segment in 30 microseconds.
+      calibration.fit(measuredAloneAtSpeed(largeMediumFromHevc, 100_000));
+
+      assertThat(calibration.constants().cpuSecondsPerMegapixel())
+          .hasEntrySatisfying(
+              LIBX264_FASTER, faster -> assertThat(faster).isCloseTo(0.04, within(1e-6)))
+          .hasEntrySatisfying(
+              SOFTWARE_H264, h264 -> assertThat(h264).isCloseTo(0.01, within(1e-6)));
+    }
+  }
+
+  @Nested
   @DisplayName("Ambiguous Measurement Tests")
   class AmbiguousMeasurementTests {
 
