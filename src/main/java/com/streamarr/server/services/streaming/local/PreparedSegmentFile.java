@@ -174,7 +174,7 @@ final class PreparedSegmentFile implements AutoCloseable {
     moved = true;
   }
 
-  /** Whether this upload's own file sits at the target, rather than one that was stored before. */
+  /** Whether this upload moved its file. */
   boolean hasMoved() {
     return moved;
   }

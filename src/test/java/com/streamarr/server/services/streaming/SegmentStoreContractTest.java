@@ -3,12 +3,17 @@ package com.streamarr.server.services.streaming;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
+import com.streamarr.server.fakes.ThrowingFileSystemWrapper.Hooks;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.services.streaming.SegmentStore.PreparedSegment;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -24,17 +29,43 @@ import org.junit.jupiter.params.provider.MethodSource;
 class SegmentStoreContractTest {
 
   private static final String MEDIA_SEGMENT = "720p/segment0.m4s";
+  private static final String NEXT_MEDIA_SEGMENT = "720p/segment1.m4s";
   private static final byte[] EARLIER = "moof mdat of the ended stream session".getBytes();
   private static final byte[] LATER = "moof mdat after the restart".getBytes();
 
   @TempDir Path segmentFolder;
 
   private final UUID sessionId = UUID.randomUUID();
+  private final AtomicReference<Runnable> duringNextRead = new AtomicReference<>();
+  private final AtomicReference<SegmentPublication> latePublication = new AtomicReference<>();
 
   private static Stream<Named<Function<Path, SegmentStore>>> stores() {
     return Stream.of(
         Named.of("the store on disk", LocalSegmentStore::new),
         Named.of("the fake", _ -> new FakeSegmentStore()));
+  }
+
+  // Each store runs the callback in a read, between finding the stream session and the segment.
+  private static Stream<Named<BiFunction<Path, Runnable, SegmentStore>>> interruptedStores() {
+    return Stream.of(
+        Named.of("the store on disk", SegmentStoreContractTest::interruptedStoreOnDisk),
+        Named.of("the fake", (_, duringRead) -> interruptedFake(duringRead)));
+  }
+
+  private static SegmentStore interruptedStoreOnDisk(Path segmentFolder, Runnable duringRead) {
+    var hooks =
+        Hooks.builder()
+            .beforeFileOpens(_ -> duringRead.run())
+            .beforeAccessCheck(_ -> duringRead.run())
+            .build();
+    var volume = ThrowingFileSystemWrapper.withHooks(segmentFolder.getFileSystem(), hooks);
+    return new LocalSegmentStore(volume.getPath(segmentFolder.toString()));
+  }
+
+  private static SegmentStore interruptedFake(Runnable duringRead) {
+    var fake = new FakeSegmentStore();
+    fake.duringNextRead(duringRead);
+    return fake;
   }
 
   @ParameterizedTest(name = "{0}")
@@ -74,6 +105,50 @@ class SegmentStoreContractTest {
     }
 
     assertThat(StoredSegments.bytes(store, sessionId, MEDIA_SEGMENT)).isEqualTo(LATER);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("interruptedStores")
+  @DisplayName(
+      "Should open nothing when the stream session restarts and an earlier upload is refused"
+          + " during the read")
+  void shouldOpenNothingWhenTheStreamSessionRestartsAndAnEarlierUploadIsRefusedDuringTheRead(
+      BiFunction<Path, Runnable, SegmentStore> newStore) {
+    var store = newStore.apply(segmentFolder, this::runDuringNextRead);
+    try (var late = prepared(store, EARLIER)) {
+      duringNextRead.set(() -> restartThenPublish(store, late));
+
+      assertThat(store.openSegment(sessionId, MEDIA_SEGMENT)).isEmpty();
+    }
+
+    assertThat(latePublication).hasValue(SegmentPublication.STREAM_SESSION_ENDED);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("interruptedStores")
+  @DisplayName(
+      "Should report no segment when the stream session restarts and an earlier upload is refused"
+          + " during the lookup")
+  void shouldReportNoSegmentWhenTheStreamSessionRestartsAndAnEarlierUploadIsRefusedDuringTheLookup(
+      BiFunction<Path, Runnable, SegmentStore> newStore) {
+    var store = newStore.apply(segmentFolder, this::runDuringNextRead);
+    try (var late = prepared(store, EARLIER)) {
+      duringNextRead.set(() -> restartThenPublish(store, late));
+
+      assertThat(store.segmentExists(sessionId, MEDIA_SEGMENT)).isFalse();
+    }
+
+    assertThat(latePublication).hasValue(SegmentPublication.STREAM_SESSION_ENDED);
+  }
+
+  private void runDuringNextRead() {
+    Optional.ofNullable(duringNextRead.getAndSet(null)).ifPresent(Runnable::run);
+  }
+
+  private void restartThenPublish(SegmentStore store, PreparedSegment late) {
+    store.deleteSession(sessionId);
+    store.storeSegment(sessionId, NEXT_MEDIA_SEGMENT, LATER);
+    latePublication.set(late.publish());
   }
 
   private PreparedSegment prepared(SegmentStore store, byte[] data) {

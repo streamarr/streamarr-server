@@ -123,7 +123,7 @@ public class LocalSegmentStore implements SegmentStore {
     private final SessionFolder folder;
     private final String segmentName;
     private final PreparedSegmentFile temporary;
-    // This upload's file, if it was moved into place, and then the folders above it.
+    // The segment's path, if this upload moved its file there, and then the folders above it.
     private final Deque<Path> cleanupPaths = new ArrayDeque<>();
 
     @Override
@@ -186,8 +186,8 @@ public class LocalSegmentStore implements SegmentStore {
       }
     }
 
-    // Never deletes recursively: what another writer put into the folder stays, as after a
-    // deletion that could not remove it.
+    // Never deletes recursively: a file under another name stays, as after a deletion that could
+    // not remove it.
     private void cleanUp() {
       try {
         while (!cleanupPaths.isEmpty()) {
