@@ -941,9 +941,7 @@ class WorkerCalibrationTest {
           .build();
     }
 
-    /**
-     * Veryfast from HEVC, neither of which the examples below price, with both terms at this rate.
-     */
+    /** Veryfast from HEVC, with both terms at this rate. */
     private static JobAttemptLoad veryfastFromHevcAt(PixelRate pixelRate) {
       return LARGE.toBuilder()
           .encoderAndPreset(LIBX264_VERYFAST)
@@ -986,7 +984,7 @@ class WorkerCalibrationTest {
               "2,000 megapixels per second on an eighth of a core, with constants at the floor",
               calibrationWith(Map.of(LIBX264_FASTER, 1e-6, SOFTWARE_H264, 1e-6, SOFTWARE_VP9, 0.02))
                   .cpuLimit(eighthOfACore),
-              measuredAloneIn(fromAVeryLargeSource, Duration.ofMillis(60)),
+              measuredAloneIn(fromAVeryLargeSource, Duration.ofMillis(1200)),
               measuredAloneIn(
                   veryfastFromHevcAt(new PixelRate(2_000_000_000)), Duration.ofNanos(91_200_000))),
           argumentSet(
@@ -1013,6 +1011,8 @@ class WorkerCalibrationTest {
         calibration.fit(ordinary);
         withoutTheMeasurement.fit(ordinary);
       }
+
+      assertThat(calibration.measuredConstants()).as("before the measurement").isNotEmpty();
 
       calibration.fit(tooCheap);
 
