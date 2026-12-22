@@ -9744,6 +9744,36 @@ class HlsStreamingServiceTest {
             Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
   }
 
+  // No other stream session keeps a left variant here. The encoder becomes free right after the
+  // server asked whether one could make room.
+  @Test
+  @DisplayName(
+      "Should start an encode when an encoder becomes free while the server finds no left variant to"
+          + " stop")
+  void shouldStartAnEncodeWhenAnEncoderBecomesFreeWhileTheServerFindsNoLeftVariantToStop() {
+    var executor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public int availableSlots(VariantRequirements requirements) {
+            var slots = super.availableSlots(requirements);
+            setEncodeSlots(Map.of("h264", 1));
+            return slots;
+          }
+        };
+    executor.setEncodeSlots(Map.of("h264", 0));
+    probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
+
+    var session =
+        accepted(
+            serviceWith(executor, runtimeRegistry)
+                .createSession(createCommandDeclaring(defaultDeclarationBuilder().build())));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
+    assertThat(executor.isRunning(session.getSessionId(), "480p")).isTrue();
+    assertThat(executor.getRunningCount()).isOne();
+    assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
+  }
+
   // The first decision found a free encoder and no room for its job attempt, so the refusal names
   // the missing room and not a busy encoder.
   @Test
