@@ -10,6 +10,7 @@ import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
@@ -80,10 +81,26 @@ final class StartDecider {
     return switch (transcodeDecisionService.decideDirectPlay(
         directPlayRequestFor(command, media))) {
       case DirectPlayChoice.Accepted(var container, var audioTrackPosition) ->
-          decideDirectPlay(
-              command, new StartDecision.DirectPlay(source, container, audioTrackPosition));
+          new StartDecision.DirectPlay(source, container, audioTrackPosition);
       case DirectPlayChoice.Refused(var refusals) -> decideHls(command, media, refusals);
     };
+  }
+
+  /**
+   * Why the stream session of a direct-play plan may not start. It sends every audio track of the
+   * file, so its media end can lie past the end of the session's own audio track.
+   */
+  Optional<CreateStreamSessionRejection> refuseDirectPlay(@NonNull StreamSession session) {
+    var mediaEnd = session.getMediaEnd();
+    if (mediaEnd.isZero() || mediaEnd.isNegative()) {
+      return Optional.of(new CreateStreamSessionRejection.NoMediaSegments());
+    }
+
+    if (isAtOrPast(session.getStartPosition(), mediaEnd)) {
+      return Optional.of(new CreateStreamSessionRejection.StartPositionOutOfRange());
+    }
+
+    return Optional.empty();
   }
 
   /** The refusal of a planned start that found its free job slot taken by another start. */
@@ -123,22 +140,6 @@ final class StartDecider {
         .selectedSubtitle(media.selectedSubtitle())
         .subtitleMode(media.subtitleMode())
         .build();
-  }
-
-  // A direct-play stream session sends every audio track of the file, so its media end can lie
-  // past the end of the session's own audio track.
-  private static StartDecision decideDirectPlay(
-      CreateStreamSessionCommand command, StartDecision.DirectPlay plan) {
-    var mediaEnd = plan.source().directPlayMediaEnd();
-    if (mediaEnd.isZero() || mediaEnd.isNegative()) {
-      return new StartDecision.Refused(new CreateStreamSessionRejection.NoMediaSegments());
-    }
-
-    if (startsAtOrPast(command, mediaEnd)) {
-      return new StartDecision.Refused(new CreateStreamSessionRejection.StartPositionOutOfRange());
-    }
-
-    return plan;
   }
 
   private StartDecision decideHls(
@@ -336,7 +337,7 @@ final class StartDecider {
       TranscodeDecisionRequest request,
       TranscodeDecision decision) {
     var mediaEnd = fixedMediaEndFor(request, decision).orElseGet(request.source()::mediaEnd);
-    return startsAtOrPast(command, mediaEnd);
+    return isAtOrPast(command.startPosition(), mediaEnd);
   }
 
   // A finished resume needs a compatible format's grid, but no free encoder or job slot.
@@ -353,8 +354,8 @@ final class StartDecider {
                 .isPresent());
   }
 
-  private static boolean startsAtOrPast(CreateStreamSessionCommand command, Duration mediaEnd) {
-    return command.startPosition().filter(start -> start.compareTo(mediaEnd) >= 0).isPresent();
+  private static boolean isAtOrPast(Optional<Duration> startPosition, Duration mediaEnd) {
+    return startPosition.filter(start -> start.compareTo(mediaEnd) >= 0).isPresent();
   }
 
   // The decision that a stream session starts with, and the variants of its ladder.

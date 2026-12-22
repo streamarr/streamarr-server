@@ -21,7 +21,10 @@ sealed interface StartDecision {
   /** What the stream session starts with. */
   sealed interface Plan extends StartDecision {}
 
-  /** Plays the source file from its container (ADR 0045). */
+  /**
+   * Plays the source file from its container (ADR 0045). {@link StartDecider#refuseDirectPlay} can
+   * still refuse the stream session that the caller builds from it.
+   */
   record DirectPlay(
       @NonNull MediaProbe source,
       @NonNull SourceContainer container,

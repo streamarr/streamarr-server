@@ -7862,6 +7862,25 @@ class HlsStreamingServiceTest {
     assertThat(runtimeRegistry.findById(command.streamSessionId())).isEmpty();
   }
 
+  // The stored path is broken data, which a refusal of the start position would hide.
+  @Test
+  @DisplayName(
+      "Should fail for the unreadable path when a direct-play start position lies at the end of a"
+          + " file whose stored path cannot be read")
+  void shouldFailForTheUnreadablePathWhenADirectPlayStartPositionLiesAtTheEndOfTheFile() {
+    var file = seedMediaFileWhoseSecondAudioTrackEndsLater();
+    file.setFilepathUri("file:///media/movies/bad%ZZ.mkv");
+    mediaFileRepository.save(file);
+    var command =
+        directPlayCommandSelectingAudioTracks(file)
+            .startPosition(Optional.of(Duration.ofSeconds(120)))
+            .build();
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(runtimeRegistry.findById(command.streamSessionId())).isEmpty();
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   @DisplayName("Should refuse direct play when an alternate audio track has no known end")

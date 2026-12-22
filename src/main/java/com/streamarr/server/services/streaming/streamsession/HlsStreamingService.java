@@ -260,6 +260,10 @@ public class HlsStreamingService implements StreamingService {
             .sourceContainer(plan.container())
             .directPlayAudioTrackPosition(plan.audioTrackPosition())
             .build();
+    var refusal = startDecider.refuseDirectPlay(session);
+    if (refusal.isPresent()) {
+      return Outcome.rejected(refusal.get());
+    }
 
     runtimeRegistry.save(session);
     log.info(
