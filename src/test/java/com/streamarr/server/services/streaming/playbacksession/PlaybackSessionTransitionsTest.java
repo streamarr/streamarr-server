@@ -8,11 +8,13 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBui
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecisionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
@@ -20,6 +22,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
@@ -221,6 +224,36 @@ class PlaybackSessionTransitionsTest {
         .isEqualTo(PlaybackSession.Settled.REFUSED);
   }
 
+  // ADR 0100: only the format attempt right after a failed continuation tries a format in place of
+  // that encode, so only its refusal can end playback with the continuation's failure.
+  @Test
+  @DisplayName(
+      "Should end playback with the last refusal when another format attempt failed between it and a"
+          + " refused software continuation")
+  void shouldEndPlaybackWithTheLastRefusalWhenAnotherFormatAttemptFailedAfterTheContinuation() {
+    var hdr = pqEncodeOf(firstId);
+    playback.streamSessionStarted(hdr, first.playsWhenEncoding());
+    var continuationId = pendingAfter(Failure.A_HARDWARE_ENCODER_FAILURE.of(firstId), hdr);
+    var afterTheContinuationId =
+        playback
+            .softwareContinuationRefused(continuationId, NO_CAPACITY)
+            .flatMap(FormatAttemptReservation::next)
+            .orElseThrow()
+            .streamSessionId();
+    var lastId =
+        pendingAfter(
+            Failure.COPIED_AUDIO_WITHOUT_SAMPLES.of(afterTheContinuationId),
+            encodeOf(afterTheContinuationId));
+    var noEligibleVideoFormat = new CreateStreamSessionRejection.NoEligibleVideoFormat();
+
+    playback.streamSessionRefused(lastId, noEligibleVideoFormat);
+
+    assertThat(playback.snapshot().orElseThrow().currentFormatAttempt())
+        .isEqualTo(
+            new PlaybackFormatAttempt.Failed(
+                lastId, new PlaybackSessionFailure.CreationRejected(noEligibleVideoFormat)));
+  }
+
   @Test
   @DisplayName(
       "Should name every stream session to end and change nothing later when the playback session"
@@ -240,6 +273,21 @@ class PlaybackSessionTransitionsTest {
     assertThat(playback.activity()).isEmpty();
     assertThat(playback.clientReportedAFormatError(formatErrorIn(firstId))).isEmpty();
     assertThat(playback.fetchedAudioTrackChanged(firstId, FRENCH_STREAM)).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should stay closed when its stream session starts again after the playback session closed")
+  void shouldStayClosedWhenItsStreamSessionStartsAgainAfterThePlaybackSessionClosed() {
+    var playing = directPlayOf(UUID.randomUUID());
+    var startedAgain = startedAgainOn(playing);
+    assertThat(startedAgain.close()).containsExactly(playing.getSessionId());
+
+    startedAgain.streamSessionStartedAgain();
+
+    assertThat(startedAgain.isOpen()).isFalse();
+    assertThat(startedAgain.observedState()).isEmpty();
+    assertThat(startedAgain.activity()).isEmpty();
   }
 
   @Test
@@ -459,6 +507,10 @@ class PlaybackSessionTransitionsTest {
     return started;
   }
 
+  private UUID pendingAfter(StreamSessionFailure failure, StreamSession failed) {
+    return reservationAfter(failure, failed).next().orElseThrow().streamSessionId();
+  }
+
   private FormatAttemptReservation reservationAfter(
       StreamSessionFailure failure, StreamSession failed) {
     return report(failure, failed).orElseThrow();
@@ -522,6 +574,18 @@ class PlaybackSessionTransitionsTest {
         .build();
   }
 
+  private static PlaybackSession startedAgainOn(StreamSession playing) {
+    return PlaybackSession.startedAgainBuilder()
+        .id(START.playbackSessionId())
+        .identity(START.identity())
+        .playing(playing)
+        .clock(Clock.fixed(STARTED_AT, ZoneOffset.UTC))
+        .recoveryPolicy(new FormatRecoveryPolicy(3))
+        .streamingService(new FakeStreamingService())
+        .streamOwners(new StreamSessionOwners())
+        .build();
+  }
+
   private static StreamSessionFailure.ClientReportedFormatError formatErrorIn(UUID streamId) {
     return new StreamSessionFailure.ClientReportedFormatError(
         streamId, PlaybackFormatFailure.UNSUPPORTED_FORMAT);
@@ -537,6 +601,15 @@ class PlaybackSessionTransitionsTest {
 
   private static StreamSession encodeOf(UUID id) {
     return encodeBuilder(id).build();
+  }
+
+  private static StreamSession pqEncodeOf(UUID id) {
+    return encodeBuilder(id)
+        .transcodeDecision(
+            fullTranscodeDecisionBuilder("hevc")
+                .videoEncodeFormat(EncodeFormat.hdr(VideoRange.PQ))
+                .build())
+        .build();
   }
 
   private static StreamSession.StreamSessionBuilder encodeBuilder(UUID id) {

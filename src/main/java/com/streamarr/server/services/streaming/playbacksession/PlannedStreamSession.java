@@ -19,4 +19,11 @@ record PlannedStreamSession(
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
     @NonNull PlayingChoice playsWhenCopying,
     @NonNull PlayingChoice playsWhenEncoding,
-    @NonNull Boolean spendsAFormatAttempt) {}
+    @NonNull BudgetUse budgetUse) {
+
+  /** Whether the stream session counts against the playback session's format-attempt budget. */
+  enum BudgetUse {
+    SPENDS_A_FORMAT_ATTEMPT,
+    SPENDS_NO_FORMAT_ATTEMPT
+  }
+}

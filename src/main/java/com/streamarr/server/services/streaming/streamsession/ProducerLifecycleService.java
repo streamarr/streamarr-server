@@ -125,7 +125,7 @@ public class ProducerLifecycleService {
     var id = request.sessionId();
     var first =
         withSessionVariants(
-            id, lookup -> doRecover(request, LeftVariantReclaim.FIRST_PASS, lookup));
+            id, lookup -> doRecover(request, new LeftVariantReclaim.MayAskForRoom(), lookup));
     if (!(first.settled() instanceof VariantLifecycle.NeedsRoom needsRoom)) {
       return first.answer();
     }

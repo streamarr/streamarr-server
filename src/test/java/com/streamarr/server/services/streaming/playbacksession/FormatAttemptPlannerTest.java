@@ -82,7 +82,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -102,15 +102,20 @@ class FormatAttemptPlannerTest {
           + " choices, the chosen end and the format-failure history when a format attempt starts")
   void shouldStartOnThePlanAndWhatThePlaybackSessionHoldsWhenAFormatAttemptStarts(
       EntryPoint entryPoint) {
-    var history = new FormatFailureHistory();
-    history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Encode("h264", SDR)), HIGH_720P);
-    history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Encode("hevc", PQ)), HIGH_720P);
-    history.addFailedFormatAttempt(
-        new FailedFormatAttempt(
-            new PlaybackSessionFailure.DolbyVisionConversionFailed(), A_DOLBY_VISION_COPY),
-        HIGH_720P);
-    history.addStreamsEndingEarly(Set.of(2));
-    history.addFailedHardwareEncoder("av1");
+    var history = FormatFailureHistory.none();
+    history =
+        history.withFailedFormatAttempt(
+            failed(new FailedFormatAttempt.Encode("h264", SDR)), HIGH_720P);
+    history =
+        history.withFailedFormatAttempt(
+            failed(new FailedFormatAttempt.Encode("hevc", PQ)), HIGH_720P);
+    history =
+        history.withFailedFormatAttempt(
+            new FailedFormatAttempt(
+                new PlaybackSessionFailure.DolbyVisionConversionFailed(), A_DOLBY_VISION_COPY),
+            HIGH_720P);
+    history = history.withStreamsEndingEarly(Set.of(2));
+    history = history.withFailedHardwareEncoder("av1");
     var state =
         stateBuilder()
             .playing(HIGH_720P)
@@ -228,8 +233,8 @@ class FormatAttemptPlannerTest {
       "Should hold the codec family to software encoders when a track switch starts beside the"
           + " current stream session after the family's hardware encoder failed")
   void shouldHoldTheCodecFamilyToSoftwareEncodersWhenATrackSwitchStartsAfterAHardwareFailure() {
-    var history = new FormatFailureHistory();
-    history.addFailedHardwareEncoder("hevc");
+    var history = FormatFailureHistory.none();
+    history = history.withFailedHardwareEncoder("hevc");
     var state = stateBuilder().formatFailureHistory(history).build();
     var planned =
         FormatAttemptPlanner.planATrackSwitchBeside(streamSessionId, state, AN_AUDIO_TRACK);
@@ -307,7 +312,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(AUTO_AFTER_A_FAILED_COPY)
                 .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -335,7 +340,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(autoAfterADirectPlay)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -362,7 +367,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(ORIGINAL_WITHOUT_DOLBY_VISION)
                 .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -386,7 +391,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -412,7 +417,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
-                .spendsAFormatAttempt(true)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -482,7 +487,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.of(new SoftwareContinuation("hevc", SDR)))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
-                .spendsAFormatAttempt(false)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -506,7 +511,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
-                .spendsAFormatAttempt(false)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -515,7 +520,7 @@ class FormatAttemptPlannerTest {
       "Should allow a copy or an encode when a track switch ends an encode that no failure"
           + " preceded")
   void shouldAllowACopyOrAnEncodeWhenATrackSwitchEndsAnEncodeThatNoFailurePreceded() {
-    var state = encodingStateBuilder().formatFailureHistory(new FormatFailureHistory()).build();
+    var state = encodingStateBuilder().formatFailureHistory(FormatFailureHistory.none()).build();
 
     var planned =
         FormatAttemptPlanner.planATrackSwitchAfterTheEncode(streamSessionId, state, AN_AUDIO_TRACK);
@@ -545,7 +550,7 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
-                .spendsAFormatAttempt(false)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -589,7 +594,7 @@ class FormatAttemptPlannerTest {
                     new PlayingChoice(
                         VideoQuality.AUTO,
                         Optional.of(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED)))
-                .spendsAFormatAttempt(false)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -639,7 +644,7 @@ class FormatAttemptPlannerTest {
             new ViewerChoices(
                 OptionalInt.of(3), new SubtitleTrackChoice.Off(), Optional.of(Duration.ZERO)))
         .knownMediaEnds(new KnownMediaEnds(Optional.of(CHOSEN_END), Optional.of(FOUND_END)))
-        .formatFailureHistory(new FormatFailureHistory());
+        .formatFailureHistory(FormatFailureHistory.none());
   }
 
   // A command on what stateBuilder() holds. Each test names the constraint and the codec family.
@@ -659,12 +664,13 @@ class FormatAttemptPlannerTest {
   }
 
   private static FormatFailureHistory afterAFailed(FailedFormatAttempt.Output output) {
-    var history = new FormatFailureHistory();
-    history.addFailedFormatAttempt(
-        new FailedFormatAttempt(
-            new PlaybackSessionFailure.FixedFormatFailed(PlaybackFormatFailure.DECODE_ERROR),
-            output),
-        ORIGINAL);
+    var history = FormatFailureHistory.none();
+    history =
+        history.withFailedFormatAttempt(
+            new FailedFormatAttempt(
+                new PlaybackSessionFailure.FixedFormatFailed(PlaybackFormatFailure.DECODE_ERROR),
+                output),
+            ORIGINAL);
     return history;
   }
 

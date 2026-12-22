@@ -35,9 +35,44 @@ record OpenTrackSwitch(
   record StartingBeside(
       @NonNull FailedFormatAttempt.StreamSessionOutput replacedOutput,
       @NonNull Optional<StreamSessionFailure> heldBackFailure,
-      boolean failed,
-      boolean storedFirstMediaSegment)
-      implements Stage {}
+      @NonNull StreamSessionStatus streamSessionStatus)
+      implements Stage {
+
+    boolean failed() {
+      return streamSessionStatus == StreamSessionStatus.FAILED;
+    }
+
+    // A later failure of the replaced stream session changes nothing, as it does without a switch.
+    private StartingBeside holdingBack(StreamSessionFailure failure) {
+      if (heldBackFailure.isPresent()) {
+        return this;
+      }
+
+      return toBuilder().heldBackFailure(Optional.of(failure)).build();
+    }
+
+    private StartingBeside failedByAWorker() {
+      return toBuilder().streamSessionStatus(StreamSessionStatus.FAILED).build();
+    }
+
+    private StartingBeside afterItsFirstMediaSegment() {
+      if (failed()) {
+        return this;
+      }
+
+      return toBuilder()
+          .streamSessionStatus(StreamSessionStatus.FIRST_MEDIA_SEGMENT_STORED)
+          .build();
+    }
+  }
+
+  /** How the switch's stream session does beside the replaced one. */
+  enum StreamSessionStatus {
+    STARTING,
+    FIRST_MEDIA_SEGMENT_STORED,
+    /** A worker failed it. It stays failed, so its switch never completes. */
+    FAILED
+  }
 
   /** Its stream session is the current format attempt and stored no media segment yet. */
   record Starting() implements Stage {}
@@ -105,13 +140,12 @@ record OpenTrackSwitch(
     return planned.streamSessionId().equals(streamSessionId);
   }
 
-  // A later failure of the replaced stream session changes nothing, as it does without a switch.
   OpenTrackSwitch holdingBack(StreamSessionFailure failure) {
-    if (!(stage instanceof StartingBeside beside) || beside.heldBackFailure().isPresent()) {
+    if (!(stage instanceof StartingBeside beside)) {
       return this;
     }
 
-    return in(beside.toBuilder().heldBackFailure(Optional.of(failure)).build());
+    return in(beside.holdingBack(failure));
   }
 
   OpenTrackSwitch failedBeside() {
@@ -119,7 +153,7 @@ record OpenTrackSwitch(
       return this;
     }
 
-    return in(beside.toBuilder().failed(true).build());
+    return in(beside.failedByAWorker());
   }
 
   OpenTrackSwitch afterTheFirstMediaSegmentOf(UUID streamSessionId) {
@@ -128,7 +162,7 @@ record OpenTrackSwitch(
     }
 
     return switch (stage) {
-      case StartingBeside beside -> in(beside.toBuilder().storedFirstMediaSegment(true).build());
+      case StartingBeside beside -> in(beside.afterItsFirstMediaSegment());
       case Starting _ -> in(new Started());
       case Started _, Returned _, Refused _, Abandoned _, GaveWayToTheRecovery _ -> this;
     };
@@ -179,11 +213,11 @@ record OpenTrackSwitch(
       return this;
     }
 
-    if (beside.storedFirstMediaSegment()) {
-      return in(new Started());
-    }
-
-    return in(new Starting());
+    return switch (beside.streamSessionStatus()) {
+      case STARTING -> in(new Starting());
+      case FIRST_MEDIA_SEGMENT_STORED -> in(new Started());
+      case FAILED -> this;
+    };
   }
 
   OpenTrackSwitch returnedTo(UUID returnStreamSessionId) {

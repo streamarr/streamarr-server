@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -26,7 +27,7 @@ class FormatFailureHistoryTest {
       new FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase();
   private static final EncodeFormat PQ_10_BIT = new EncodeFormat(VideoRange.PQ, 10);
 
-  private final FormatFailureHistory history = new FormatFailureHistory();
+  private FormatFailureHistory history = FormatFailureHistory.none();
 
   @Test
   @DisplayName("Should count only the first format attempt when nothing has failed")
@@ -43,9 +44,9 @@ class FormatFailureHistoryTest {
       "Should hold every codec family to software encoders when the hardware encoders of several"
           + " codec families fail")
   void shouldHoldEveryCodecFamilyToSoftwareEncodersWhenSeveralHardwareEncodersFail() {
-    history.addFailedHardwareEncoder("hevc");
-    history.addFailedHardwareEncoder("av1");
-    history.addFailedHardwareEncoder("hevc");
+    history = history.withFailedHardwareEncoder("hevc");
+    history = history.withFailedHardwareEncoder("av1");
+    history = history.withFailedHardwareEncoder("hevc");
 
     assertThat(history.excludedHardwareEncodeCodecFamilies())
         .containsExactlyInAnyOrder("hevc", "av1");
@@ -56,7 +57,7 @@ class FormatFailureHistoryTest {
   @Test
   @DisplayName("Should exclude the codec family when an 8-bit SDR encode fails")
   void shouldExcludeTheCodecFamilyWhenAn8BitSdrEncodeFails() {
-    history.addFailedFormatAttempt(failedEncode("hevc", EncodeFormat.SDR_8_BIT), AUTO);
+    history = history.withFailedFormatAttempt(failedEncode("hevc", EncodeFormat.SDR_8_BIT), AUTO);
 
     assertThat(history.excludedEncodeCodecFamilies()).containsExactly("hevc");
     assertThat(history.excludedEncodeFormats()).isEmpty();
@@ -65,7 +66,7 @@ class FormatFailureHistoryTest {
   @Test
   @DisplayName("Should exclude only the format when an HDR encode fails")
   void shouldExcludeOnlyTheFormatWhenAnHdrEncodeFails() {
-    history.addFailedFormatAttempt(failedEncode("hevc", PQ_10_BIT), AUTO);
+    history = history.withFailedFormatAttempt(failedEncode("hevc", PQ_10_BIT), AUTO);
 
     assertThat(history.excludedEncodeFormats()).containsExactly(PQ_10_BIT);
     assertThat(history.excludedEncodeCodecFamilies()).isEmpty();
@@ -74,7 +75,7 @@ class FormatFailureHistoryTest {
   @Test
   @DisplayName("Should exclude only the format when a 10-bit SDR encode fails")
   void shouldExcludeOnlyTheFormatWhenA10BitSdrEncodeFails() {
-    history.addFailedFormatAttempt(failedEncode("av1", EncodeFormat.SDR_10_BIT), AUTO);
+    history = history.withFailedFormatAttempt(failedEncode("av1", EncodeFormat.SDR_10_BIT), AUTO);
 
     assertThat(history.excludedEncodeFormats()).containsExactly(EncodeFormat.SDR_10_BIT);
     assertThat(history.excludedEncodeCodecFamilies()).isEmpty();
@@ -88,7 +89,7 @@ class FormatFailureHistoryTest {
         new FailedFormatAttempt.EncodeWithoutSoftwareContinuation(
             new FailedFormatAttempt.Encode("av1", PQ_10_BIT));
 
-    history.addFailedFormatAttempt(failed(withoutContinuation), AUTO);
+    history = history.withFailedFormatAttempt(failed(withoutContinuation), AUTO);
 
     assertThat(history.excludedEncodeFormats()).containsExactly(PQ_10_BIT);
     assertThat(history.excludedEncodeCodecFamilies()).isEmpty();
@@ -97,10 +98,11 @@ class FormatFailureHistoryTest {
   @Test
   @DisplayName("Should exclude no encode when a copy or direct play fails")
   void shouldExcludeNoEncodeWhenACopyOrDirectPlayFails() {
-    history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Copy()), AUTO);
-    history.addFailedFormatAttempt(failed(new FailedFormatAttempt.DirectPlay()), AUTO);
-    history.addFailedFormatAttempt(
-        failed(new FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase()), AUTO);
+    history = history.withFailedFormatAttempt(failed(new FailedFormatAttempt.Copy()), AUTO);
+    history = history.withFailedFormatAttempt(failed(new FailedFormatAttempt.DirectPlay()), AUTO);
+    history =
+        history.withFailedFormatAttempt(
+            failed(new FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase()), AUTO);
 
     assertThat(history.excludedEncodeCodecFamilies()).isEmpty();
     assertThat(history.excludedEncodeFormats()).isEmpty();
@@ -110,10 +112,10 @@ class FormatFailureHistoryTest {
   @DisplayName(
       "Should keep every exclusion when encodes fail in several codec families and formats")
   void shouldKeepEveryExclusionWhenEncodesFailInSeveralCodecFamiliesAndFormats() {
-    history.addFailedFormatAttempt(failedEncode("hevc", PQ_10_BIT), AUTO);
-    history.addFailedFormatAttempt(failedEncode("hevc", EncodeFormat.SDR_8_BIT), AUTO);
-    history.addFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), AUTO);
-    history.addFailedFormatAttempt(failedEncode("av1", EncodeFormat.SDR_10_BIT), AUTO);
+    history = history.withFailedFormatAttempt(failedEncode("hevc", PQ_10_BIT), AUTO);
+    history = history.withFailedFormatAttempt(failedEncode("hevc", EncodeFormat.SDR_8_BIT), AUTO);
+    history = history.withFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), AUTO);
+    history = history.withFailedFormatAttempt(failedEncode("av1", EncodeFormat.SDR_10_BIT), AUTO);
 
     assertThat(history.excludedEncodeCodecFamilies()).containsExactlyInAnyOrder("hevc", "h264");
     assertThat(history.excludedEncodeFormats())
@@ -123,7 +125,7 @@ class FormatFailureHistoryTest {
   @Test
   @DisplayName("Should spend no format attempt when a format attempt fails")
   void shouldSpendNoFormatAttemptWhenAFormatAttemptFails() {
-    history.addFailedFormatAttempt(failedEncode("hevc", EncodeFormat.SDR_8_BIT), AUTO);
+    history = history.withFailedFormatAttempt(failedEncode("hevc", EncodeFormat.SDR_8_BIT), AUTO);
 
     assertThat(history.formatAttemptsSpent()).isEqualTo(1);
   }
@@ -131,19 +133,54 @@ class FormatFailureHistoryTest {
   @Test
   @DisplayName("Should count each spent format attempt when format attempts are spent")
   void shouldCountEachSpentFormatAttemptWhenFormatAttemptsAreSpent() {
-    history.spendFormatAttempt();
-    history.spendFormatAttempt();
+    history = history.withASpentFormatAttempt();
+    history = history.withASpentFormatAttempt();
 
     assertThat(history.formatAttemptsSpent()).isEqualTo(3);
   }
 
   @Test
+  @DisplayName("Should refuse to give back a format attempt when only the first one is spent")
+  void shouldRefuseToGiveBackAFormatAttemptWhenOnlyTheFirstOneIsSpent() {
+    assertThatThrownBy(history::withAFormatAttemptGivenBack)
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   @DisplayName("Should keep every stream that ends early when several failures name streams")
   void shouldKeepEveryStreamThatEndsEarlyWhenSeveralFailuresNameStreams() {
-    history.addStreamsEndingEarly(Set.of(1, 2));
-    history.addStreamsEndingEarly(Set.of(2, 4));
+    history = history.withStreamsEndingEarly(Set.of(1, 2));
+    history = history.withStreamsEndingEarly(Set.of(2, 4));
 
     assertThat(history.streamsEndingEarly()).containsExactlyInAnyOrder(1, 2, 4);
+  }
+
+  // The planner can hold a history while a later failure arrives.
+  @Test
+  @DisplayName("Should leave the earlier history as it was when later failures follow it")
+  void shouldLeaveTheEarlierHistoryAsItWasWhenLaterFailuresFollowIt() {
+    var earlier =
+        FormatFailureHistory.none()
+            .withFailedFormatAttempt(failedEncode("hevc", EncodeFormat.SDR_8_BIT), AUTO)
+            .withFailedHardwareEncoder("hevc")
+            .withStreamsEndingEarly(Set.of(1));
+
+    var later =
+        earlier
+            .withFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), AUTO)
+            .withFailedHardwareEncoder("h264")
+            .withStreamsEndingEarly(Set.of(2))
+            .withASpentFormatAttempt();
+
+    assertThat(earlier.excludedEncodeCodecFamilies()).containsExactly("hevc");
+    assertThat(earlier.excludedHardwareEncodeCodecFamilies()).containsExactly("hevc");
+    assertThat(earlier.streamsEndingEarly()).containsExactly(1);
+    assertThat(earlier.formatAttemptsSpent()).isEqualTo(1);
+    assertThat(later.excludedEncodeCodecFamilies()).containsExactlyInAnyOrder("hevc", "h264");
+    assertThat(later.excludedHardwareEncodeCodecFamilies())
+        .containsExactlyInAnyOrder("hevc", "h264");
+    assertThat(later.streamsEndingEarly()).containsExactlyInAnyOrder(1, 2);
+    assertThat(later.formatAttemptsSpent()).isEqualTo(2);
   }
 
   @Test
@@ -156,9 +193,10 @@ class FormatFailureHistoryTest {
   @Test
   @DisplayName("Should allow a copy or an encode when direct play fails on Original")
   void shouldAllowACopyOrAnEncodeWhenDirectPlayFailsOnOriginal() {
-    history.addFailedFormatAttempt(
-        new FailedFormatAttempt(CLIENT_DECODE_ERROR, new FailedFormatAttempt.DirectPlay()),
-        ORIGINAL);
+    history =
+        history.withFailedFormatAttempt(
+            new FailedFormatAttempt(CLIENT_DECODE_ERROR, new FailedFormatAttempt.DirectPlay()),
+            ORIGINAL);
 
     assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
   }
@@ -166,7 +204,7 @@ class FormatFailureHistoryTest {
   @Test
   @DisplayName("Should allow only an encode when a copy fails")
   void shouldAllowOnlyAnEncodeWhenACopyFails() {
-    history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Copy()), ORIGINAL);
+    history = history.withFailedFormatAttempt(failed(new FailedFormatAttempt.Copy()), ORIGINAL);
 
     assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
   }
@@ -178,7 +216,9 @@ class FormatFailureHistoryTest {
           + " conversion fails the Dolby Vision copy")
   void shouldAllowTheStrippedCopyOrAnEncodeWhenTheClientOrTheConversionFailsTheDolbyVisionCopy(
       PlaybackSessionFailure reason) {
-    history.addFailedFormatAttempt(new FailedFormatAttempt(reason, DOLBY_VISION_COPY), ORIGINAL);
+    history =
+        history.withFailedFormatAttempt(
+            new FailedFormatAttempt(reason, DOLBY_VISION_COPY), ORIGINAL);
 
     assertThat(history.videoFormatConstraint())
         .isEqualTo(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE);
@@ -195,7 +235,9 @@ class FormatFailureHistoryTest {
           + " copy repeats")
   void shouldAllowOnlyAnEncodeWhenTheDolbyVisionCopyFailsInAWayThatTheStrippedCopyRepeats(
       PlaybackSessionFailure reason) {
-    history.addFailedFormatAttempt(new FailedFormatAttempt(reason, DOLBY_VISION_COPY), ORIGINAL);
+    history =
+        history.withFailedFormatAttempt(
+            new FailedFormatAttempt(reason, DOLBY_VISION_COPY), ORIGINAL);
 
     assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
   }
@@ -211,10 +253,12 @@ class FormatFailureHistoryTest {
   @DisplayName(
       "Should allow only an encode when the stripped copy fails after the Dolby Vision copy")
   void shouldAllowOnlyAnEncodeWhenTheStrippedCopyFailsAfterTheDolbyVisionCopy() {
-    history.addFailedFormatAttempt(
-        new FailedFormatAttempt(CLIENT_DECODE_ERROR, DOLBY_VISION_COPY), ORIGINAL);
-    history.addFailedFormatAttempt(
-        new FailedFormatAttempt(CLIENT_DECODE_ERROR, new FailedFormatAttempt.Copy()), ORIGINAL);
+    history =
+        history.withFailedFormatAttempt(
+            new FailedFormatAttempt(CLIENT_DECODE_ERROR, DOLBY_VISION_COPY), ORIGINAL);
+    history =
+        history.withFailedFormatAttempt(
+            new FailedFormatAttempt(CLIENT_DECODE_ERROR, new FailedFormatAttempt.Copy()), ORIGINAL);
 
     assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
   }
@@ -224,9 +268,10 @@ class FormatFailureHistoryTest {
       "Should keep allowing only an encode when the Dolby Vision copy's failure arrives after a"
           + " copy failed")
   void shouldKeepAllowingOnlyAnEncodeWhenTheDolbyVisionCopysFailureArrivesAfterACopyFailed() {
-    history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Copy()), ORIGINAL);
-    history.addFailedFormatAttempt(
-        new FailedFormatAttempt(CLIENT_DECODE_ERROR, DOLBY_VISION_COPY), ORIGINAL);
+    history = history.withFailedFormatAttempt(failed(new FailedFormatAttempt.Copy()), ORIGINAL);
+    history =
+        history.withFailedFormatAttempt(
+            new FailedFormatAttempt(CLIENT_DECODE_ERROR, DOLBY_VISION_COPY), ORIGINAL);
 
     assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
   }
@@ -235,11 +280,13 @@ class FormatFailureHistoryTest {
   @DisplayName(
       "Should allow the stripped copy when the Dolby Vision copy fails after direct play failed")
   void shouldAllowTheStrippedCopyWhenTheDolbyVisionCopyFailsAfterDirectPlayFailed() {
-    history.addFailedFormatAttempt(
-        new FailedFormatAttempt(CLIENT_DECODE_ERROR, new FailedFormatAttempt.DirectPlay()),
-        ORIGINAL);
-    history.addFailedFormatAttempt(
-        new FailedFormatAttempt(CLIENT_DECODE_ERROR, DOLBY_VISION_COPY), ORIGINAL);
+    history =
+        history.withFailedFormatAttempt(
+            new FailedFormatAttempt(CLIENT_DECODE_ERROR, new FailedFormatAttempt.DirectPlay()),
+            ORIGINAL);
+    history =
+        history.withFailedFormatAttempt(
+            new FailedFormatAttempt(CLIENT_DECODE_ERROR, DOLBY_VISION_COPY), ORIGINAL);
 
     assertThat(history.videoFormatConstraint())
         .isEqualTo(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE);
@@ -248,7 +295,7 @@ class FormatFailureHistoryTest {
   @Test
   @DisplayName("Should allow only an encode when an encode fails in Auto")
   void shouldAllowOnlyAnEncodeWhenAnEncodeFailsInAuto() {
-    history.addFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), AUTO);
+    history = history.withFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), AUTO);
 
     assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
   }
@@ -257,7 +304,8 @@ class FormatFailureHistoryTest {
   @Test
   @DisplayName("Should rule out no video output when an encode fails in a fixed quality")
   void shouldRuleOutNoVideoOutputWhenAnEncodeFailsInAFixedQuality() {
-    history.addFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), HIGH_720P);
+    history =
+        history.withFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), HIGH_720P);
 
     assertThat(history.videoFormatConstraint())
         .isEqualTo(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE);

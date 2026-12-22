@@ -93,6 +93,27 @@ class OpenTrackSwitchTest {
   }
 
   @Test
+  @DisplayName(
+      "Should keep its stream session failed when that stream session stores its first segment"
+          + " afterwards")
+  void shouldKeepItsStreamSessionFailedWhenThatStreamSessionStoresItsFirstSegmentAfterwards() {
+    var failed = besideTheReplacedCopy().failedBeside();
+
+    var afterTheSegment = failed.afterTheFirstMediaSegmentOf(switchStreamId);
+
+    assertThat(afterTheSegment.beside())
+        .hasValueSatisfying(beside -> assertThat(beside.failed()).isTrue());
+  }
+
+  @Test
+  @DisplayName("Should never complete when a worker failed its stream session")
+  void shouldNeverCompleteWhenAWorkerFailedItsStreamSession() {
+    var failed = besideTheReplacedCopy().failedBeside();
+
+    assertThat(failed.completed()).isEqualTo(failed);
+  }
+
+  @Test
   @DisplayName("Should start on its stream session when it completes before its first segment")
   void shouldStartOnItsStreamSessionWhenItCompletesBeforeItsFirstSegment() {
     var completed = besideTheReplacedCopy().completed();
@@ -448,6 +469,7 @@ class OpenTrackSwitchTest {
     return OpenTrackSwitch.StartingBeside.builder()
         .replacedOutput(new FailedFormatAttempt.Copy())
         .heldBackFailure(Optional.empty())
+        .streamSessionStatus(OpenTrackSwitch.StreamSessionStatus.STARTING)
         .build();
   }
 
@@ -470,7 +492,7 @@ class OpenTrackSwitchTest {
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(PlayingChoice.requested(VideoQuality.ORIGINAL))
                 .playsWhenEncoding(PlayingChoice.requested(VideoQuality.ORIGINAL))
-                .spendsAFormatAttempt(false)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
                 .build());
   }
 
@@ -481,7 +503,7 @@ class OpenTrackSwitchTest {
         .softwareContinuation(Optional.of(new SoftwareContinuation("h264", EncodeFormat.SDR_8_BIT)))
         .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))
         .playsWhenEncoding(PlayingChoice.requested(VideoQuality.AUTO))
-        .spendsAFormatAttempt(false)
+        .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
         .build();
   }
 

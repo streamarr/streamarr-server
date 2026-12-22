@@ -377,14 +377,18 @@ class PlaybackSessionStartedAgainTest {
     streams.addSession(earlier);
     var replayed = defaultSessionBuilder().sessionId(earlier.getSessionId()).build();
     var reads = new ArrayList<Optional<PlaybackSessionActivity>>();
+    var ownsOpenSession = new ArrayList<Boolean>();
     streams.whileStartingAgain(() -> {
       reads.add(service.activity(playbackSessionId));
       reads.add(service.activity().stream().findFirst());
+      ownsOpenSession.add(
+          service.ownsOpenSession(new PlaybackSessionRequest(playbackSessionId, identity)));
     });
 
     service.startAgain(startAgain(replayed));
 
     assertThat(reads).containsExactly(Optional.empty(), Optional.empty());
+    assertThat(ownsOpenSession).containsExactly(true);
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
   }
 
