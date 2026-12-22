@@ -588,11 +588,12 @@ public class ProducerLifecycleService {
 
   /** The player received the request's segment, which ends a seek that waited for it. */
   public void segmentDelivered(SegmentRequest delivered) {
-    seekPriority.segmentDelivered(
-        delivered.sessionId(),
-        delivered.variantLabel(),
-        delivered.segmentName(),
-        delivered.arrival());
+    seekPriority.requestAnswered(delivered);
+  }
+
+  /** No job attempt will store the request's segment, so a seek that waited for it ends. */
+  public void segmentPassedOver(@NonNull SegmentRequest passedOver) {
+    seekPriority.requestAnswered(passedOver);
   }
 
   /**

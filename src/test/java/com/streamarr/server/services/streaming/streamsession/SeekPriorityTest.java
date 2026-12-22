@@ -16,6 +16,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
@@ -53,7 +54,12 @@ class SeekPriorityTest {
     runtimeRegistry.save(seeking);
     var other = defaultSessionBuilder().build();
     runtimeRegistry.save(other);
-    seekPriority.seekStarted(seeking, StreamSession.defaultVariant(), 100);
+    seekPriority.seekStarted(
+        SegmentRequest.builder()
+            .sessionId(seeking.getSessionId())
+            .variantLabel(StreamSession.defaultVariant())
+            .segmentName("segment100.m4s")
+            .build());
     var lookupWaits = new CountDownLatch(1);
     var lookupMayAnswer = new CountDownLatch(1);
     transcodeExecutor.runBeforeNextRunningExecutionTargetRead(() -> {

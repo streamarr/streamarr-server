@@ -162,6 +162,11 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
   private SegmentDelivery completed(
       SegmentRequest request, SegmentDelivery outcome, HeldRequest held) {
+    if (outcome instanceof SegmentDelivery.PassedOver) {
+      producerLifecycle.segmentPassedOver(request);
+      return outcome;
+    }
+
     if (!(outcome instanceof SegmentDelivery.Ready(var segment))) {
       return outcome;
     }
