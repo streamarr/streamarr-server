@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.withinPercentage;
 
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderPreset;
+import com.streamarr.server.domain.streaming.headroom.CostConstant;
 import com.streamarr.server.domain.streaming.headroom.CpuLimit;
 import com.streamarr.server.domain.streaming.headroom.DecodeBackend;
 import com.streamarr.server.domain.streaming.headroom.EncoderAndPreset;
@@ -18,6 +19,7 @@ import com.streamarr.server.domain.streaming.headroom.ToneMapping;
 import com.streamarr.server.fakes.MutableClock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -26,10 +28,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @Tag("UnitTest")
 @DisplayName("Worker Calibration Tests")
@@ -48,8 +53,14 @@ class WorkerCalibrationTest {
           .build();
   private static final EncoderAndPreset LIBX264_FASTER =
       new EncoderAndPreset(LIBX264, EncoderPreset.FASTER);
+  private static final EncoderAndPreset LIBX264_VERYFAST =
+      new EncoderAndPreset(LIBX264, EncoderPreset.VERYFAST);
+  private static final EncoderAndPreset LIBX264_MEDIUM =
+      new EncoderAndPreset(LIBX264, EncoderPreset.MEDIUM);
   private static final SourceDecoder SOFTWARE_H264 =
       new SourceDecoder("h264", DecodeBackend.SOFTWARE);
+  private static final SourceDecoder SOFTWARE_HEVC =
+      new SourceDecoder("hevc", DecodeBackend.SOFTWARE);
 
   // Small output: 0.04 x 25 + 0.01 x 50 = 1.5 CPU s per media s. Large output: 2.5.
   private static final HeadroomConstants ACCURATE =
@@ -74,6 +85,37 @@ class WorkerCalibrationTest {
         .clock(new MutableClock());
   }
 
+  /** Ten cores, these constants, and six cores alone for their presets and every libx264 preset. */
+  private static WorkerCalibration.WorkerCalibrationBuilder calibrationWith(
+      Map<CostConstant, Double> cpuSecondsPerMegapixel) {
+    var presets =
+        cpuSecondsPerMegapixel.keySet().stream()
+            .filter(EncoderAndPreset.class::isInstance)
+            .map(EncoderAndPreset.class::cast);
+    var libx264Presets =
+        Arrays.stream(EncoderPreset.values()).map(preset -> new EncoderAndPreset(LIBX264, preset));
+    return tenCoreCalibration()
+        .startingConstants(
+            HeadroomConstants.builder()
+                .cpuSecondsPerMegapixel(cpuSecondsPerMegapixel)
+                .coresAlone(
+                    Stream.concat(presets, libx264Presets)
+                        .distinct()
+                        .collect(Collectors.toMap(preset -> preset, _ -> 6.0)))
+                .build());
+  }
+
+  /** A benchmark that measured every libx264 preset's cores alone, but only faster's constant. */
+  private static WorkerCalibration.WorkerCalibrationBuilder fasterOnlyCalibration() {
+    return calibrationWith(ACCURATE.cpuSecondsPerMegapixel());
+  }
+
+  /** Small output with veryfast: 0.02 x 25 + 0.01 x 50 = 1.0 CPU s per media s. Large: 1.5. */
+  private static WorkerCalibration.WorkerCalibrationBuilder fasterAndVeryfastCalibration() {
+    return calibrationWith(
+        Map.of(LIBX264_FASTER, 0.04, LIBX264_VERYFAST, 0.02, SOFTWARE_H264, 0.01));
+  }
+
   private static Duration productionTimeAtSpeed(double productionSpeed) {
     return Duration.ofNanos(Math.round(SEGMENT.toNanos() / productionSpeed));
   }
@@ -88,6 +130,30 @@ class WorkerCalibrationTest {
         .mediaDuration(SEGMENT)
         .productionTime(productionTimeAtSpeed(share / cpuSecondsPerMediaSecond))
         .build();
+  }
+
+  /**
+   * The index-th of measurements that alternate between the small rung (output half the source's
+   * pixel rate, true cost 1.5 x costFactor) and the large rung (output equal to it, 2.5 x
+   * costFactor).
+   */
+  private static ProductionMeasurement rungMeasurement(
+      int index, double costFactor, int encodesRunning) {
+    if (index % 2 == 0) {
+      return measuredAtCost(libx264FasterLoad().build(), 1.5 * costFactor, encodesRunning);
+    }
+
+    return measuredAtCost(
+        libx264FasterLoad().outputPixelRate(LARGE_OUTPUT).build(),
+        2.5 * costFactor,
+        encodesRunning);
+  }
+
+  /** Fits measurements that alternate between the two rungs, each beside one other encode. */
+  private static void fitRungs(WorkerCalibration calibration, int count, double costFactor) {
+    for (var i = 0; i < count; i++) {
+      calibration.fit(rungMeasurement(i, costFactor, 2));
+    }
   }
 
   private static double predictedAloneSpeed(WorkerCalibration calibration, JobAttemptLoad load) {
@@ -347,13 +413,7 @@ class WorkerCalibrationTest {
         shouldLeaveTheConstantsUnchangedWhenTheProductionTimeOfAnAttemptThatDecodesInHardwareArrives() {
       var hardwareH264 = new SourceDecoder("h264", DecodeBackend.HARDWARE);
       var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01, hardwareH264, 0.002))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0))
-                      .build())
+          calibrationWith(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01, hardwareH264, 0.002))
               .build();
       var before = calibration.constants();
       var decodedOnGpu = libx264FasterLoad().sourceDecoder(hardwareH264).build();
@@ -421,22 +481,13 @@ class WorkerCalibrationTest {
     @Test
     @DisplayName("Should keep a constant at its starting value when no measurement prices it")
     void shouldKeepAConstantAtItsStartingValueWhenNoMeasurementPricesIt() {
-      var softwareHevc = new SourceDecoder("hevc", DecodeBackend.SOFTWARE);
       var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01, softwareHevc, 0.013))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0))
-                      .build())
+          calibrationWith(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01, SOFTWARE_HEVC, 0.013))
               .build();
 
-      for (var i = 0; i < 300; i++) {
-        calibration.fit(rungMeasurement(i, 2, 2));
-      }
+      fitRungs(calibration, 300, 2);
 
-      assertThat(calibration.constants().cpuSecondsPerMegapixel().get(softwareHevc))
+      assertThat(calibration.constants().cpuSecondsPerMegapixel().get(SOFTWARE_HEVC))
           .isCloseTo(0.013, within(1e-9));
     }
 
@@ -445,18 +496,9 @@ class WorkerCalibrationTest {
         "Should keep following the active constants when a constant that no starting value names stops appearing")
     void
         shouldKeepFollowingTheActiveConstantsWhenAConstantThatNoStartingValueNamesStopsAppearing() {
-      var libx264Medium = new EncoderAndPreset(LIBX264, EncoderPreset.MEDIUM);
-      // The benchmark measured medium's cores alone but gave it no cost constant.
-      var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0, libx264Medium, 6.0))
-                      .build())
-              .build();
+      var calibration = fasterOnlyCalibration().build();
       var faster = libx264FasterLoad().build();
-      var medium = libx264FasterLoad().encoderAndPreset(libx264Medium).build();
+      var medium = libx264FasterLoad().encoderAndPreset(LIBX264_MEDIUM).build();
       calibration.fit(measuredAtCost(medium, 2.5, 1));
       for (var i = 0; i < 2000; i++) {
         calibration.fit(measuredAtCost(faster, 1.5, 2));
@@ -474,28 +516,17 @@ class WorkerCalibrationTest {
         "Should keep a starting constant's learned value when only another preset's measurements follow for a long time")
     void
         shouldKeepAStartingConstantsLearnedValueWhenOnlyAnotherPresetsMeasurementsFollowForALongTime() {
-      var libx264Veryfast = new EncoderAndPreset(LIBX264, EncoderPreset.VERYFAST);
-      var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(LIBX264_FASTER, 0.04, libx264Veryfast, 0.02, SOFTWARE_H264, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0, libx264Veryfast, 6.0))
-                      .build())
-              .build();
-      var veryfast = libx264FasterLoad().encoderAndPreset(libx264Veryfast);
+      var calibration = fasterAndVeryfastCalibration().build();
+      var veryfast = libx264FasterLoad().encoderAndPreset(LIBX264_VERYFAST);
       // veryfast truly costs 0.06 CPU s per megapixel, three times what the benchmark measured.
       for (var i = 0; i < 200; i++) {
         calibration.fit(measuredAtCost(veryfast.outputPixelRate(SMALL_OUTPUT).build(), 2.0, 2));
         calibration.fit(measuredAtCost(veryfast.outputPixelRate(LARGE_OUTPUT).build(), 3.5, 2));
       }
 
-      for (var i = 0; i < 2000; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 2000, 1);
 
-      assertThat(calibration.constants().cpuSecondsPerMegapixel().get(libx264Veryfast))
+      assertThat(calibration.constants().cpuSecondsPerMegapixel().get(LIBX264_VERYFAST))
           .isCloseTo(0.06, withinPercentage(5));
     }
   }
@@ -504,38 +535,21 @@ class WorkerCalibrationTest {
   @DisplayName("New Constant Tests")
   class NewConstantTests {
 
-    private final SourceDecoder softwareHevc = new SourceDecoder("hevc", DecodeBackend.SOFTWARE);
-    private static final EncoderAndPreset LIBX264_MEDIUM =
-        new EncoderAndPreset(LIBX264, EncoderPreset.MEDIUM);
-
-    /** Accurate starting constants, with medium's cores alone but no constant for medium. */
-    private WorkerCalibration accurateWithMediumCoresAlone() {
-      return tenCoreCalibration()
-          .startingConstants(
-              HeadroomConstants.builder()
-                  .cpuSecondsPerMegapixel(ACCURATE.cpuSecondsPerMegapixel())
-                  .coresAlone(Map.of(LIBX264_FASTER, 6.0, LIBX264_MEDIUM, 6.0))
-                  .build())
-          .build();
-    }
-
     @Test
     @DisplayName(
         "Should leave a new tone-mapping constant unknown when another new constant's nominal value could drive a new decode constant to the positive floor")
     void
         shouldLeaveANewToneMappingConstantUnknownWhenAnotherNewConstantsNominalValueCouldDriveANewDecodeConstantToThePositiveFloor() {
-      var calibration = accurateWithMediumCoresAlone();
+      var calibration = fasterOnlyCalibration().build();
       var mediumFrom8kHevc =
           libx264FasterLoad()
               .encoderAndPreset(LIBX264_MEDIUM)
               .outputPixelRate(PixelRate.of(640, 360, 24))
-              .sourceDecoder(softwareHevc)
+              .sourceDecoder(SOFTWARE_HEVC)
               .sourcePixelRate(PixelRate.of(7680, 4320, 24));
 
       calibration.fit(measuredAtCost(mediumFrom8kHevc.build(), 0.2, 2));
-      for (var i = 0; i < 1100; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 1100, 1);
 
       calibration.fit(measuredAtCost(mediumFrom8kHevc.toneMapping(ToneMapping.PQ).build(), 0.5, 2));
 
@@ -548,11 +562,11 @@ class WorkerCalibrationTest {
         "Should leave a new tone-mapping constant unknown when a new decode constant held at the positive floor lets another new constant's nominal value move it")
     void
         shouldLeaveANewToneMappingConstantUnknownWhenANewDecodeConstantHeldAtThePositiveFloorLetsAnotherNewConstantsNominalValueMoveIt() {
-      var calibration = accurateWithMediumCoresAlone();
+      var calibration = fasterOnlyCalibration().build();
       var mediumFrom2160pHevc =
           libx264FasterLoad()
               .encoderAndPreset(LIBX264_MEDIUM)
-              .sourceDecoder(softwareHevc)
+              .sourceDecoder(SOFTWARE_HEVC)
               .sourcePixelRate(PixelRate.of(3840, 2160, 24));
 
       // Three outputs of one source whose costs drive the HEVC decode constant to the floor.
@@ -561,9 +575,7 @@ class WorkerCalibrationTest {
               mediumFrom2160pHevc.outputPixelRate(PixelRate.of(640, 360, 24)).build(),
               1.9889648837812222,
               2));
-      for (var i = 0; i < 347; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 347, 1);
 
       calibration.fit(
           measuredAtCost(
@@ -573,9 +585,7 @@ class WorkerCalibrationTest {
                   .build(),
               9.05919681750958,
               2));
-      for (var i = 0; i < 40; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 40, 1);
 
       calibration.fit(
           measuredAtCost(
@@ -600,9 +610,7 @@ class WorkerCalibrationTest {
       calibration.fit(
           measuredAtCost(libx264FasterLoad().toneMapping(ToneMapping.PQ).build(), 1.4, 1));
 
-      for (var i = 0; i < 300; i++) {
-        calibration.fit(rungMeasurement(i, 2, 2));
-      }
+      fitRungs(calibration, 300, 2);
 
       assertThat(predictedAloneSpeed(calibration, libx264FasterLoad().build()))
           .isCloseTo(6 / 3.0, within(0.1));
@@ -620,9 +628,7 @@ class WorkerCalibrationTest {
       calibration.fit(
           measuredAtCost(libx264FasterLoad().toneMapping(ToneMapping.PQ).build(), 1.5 + 2e-9, 1));
 
-      for (var i = 0; i < 300; i++) {
-        calibration.fit(rungMeasurement(i, 2, 2));
-      }
+      fitRungs(calibration, 300, 2);
 
       assertThat(predictedAloneSpeed(calibration, libx264FasterLoad().build()))
           .isCloseTo(6 / 3.0, within(0.1));
@@ -658,18 +664,16 @@ class WorkerCalibrationTest {
       var calibration = tenCoreCalibration().build();
       calibration.fit(
           measuredAtCost(
-              libx264FasterLoad().sourceDecoder(softwareHevc).toneMapping(ToneMapping.PQ).build(),
+              libx264FasterLoad().sourceDecoder(SOFTWARE_HEVC).toneMapping(ToneMapping.PQ).build(),
               3.0,
               1));
 
-      for (var i = 0; i < 300; i++) {
-        calibration.fit(rungMeasurement(i, 2, 2));
-      }
+      fitRungs(calibration, 300, 2);
 
       assertThat(predictedAloneSpeed(calibration, libx264FasterLoad().build()))
           .isCloseTo(6 / 3.0, within(0.1));
       assertThat(calibration.constants().cpuSecondsPerMegapixel())
-          .doesNotContainKeys(softwareHevc, ToneMapping.PQ);
+          .doesNotContainKeys(SOFTWARE_HEVC, ToneMapping.PQ);
     }
 
     @Test
@@ -677,44 +681,31 @@ class WorkerCalibrationTest {
         "Should keep another preset's followed constant, and price a new constant only once that preset is measured apart, when one measurement prices both")
     void
         shouldKeepAnotherPresetsFollowedConstantAndPriceANewConstantOnlyOnceThatPresetIsMeasuredApartWhenOneMeasurementPricesBoth() {
-      var libx264Veryfast = new EncoderAndPreset(LIBX264, EncoderPreset.VERYFAST);
-      var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(LIBX264_FASTER, 0.04, libx264Veryfast, 0.02, SOFTWARE_H264, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0, libx264Veryfast, 6.0))
-                      .build())
-              .build();
-      for (var i = 0; i < 300; i++) {
-        calibration.fit(rungMeasurement(i, 2, 2));
-      }
+      var calibration = fasterAndVeryfastCalibration().build();
+      fitRungs(calibration, 300, 2);
 
       // veryfast follows faster to 0.04, so this PQ attempt costs 0.04 x 25 + 0.02 x 50 + 0.02 x
       // 50.
       calibration.fit(
           measuredAtCost(
               libx264FasterLoad()
-                  .encoderAndPreset(libx264Veryfast)
+                  .encoderAndPreset(LIBX264_VERYFAST)
                   .toneMapping(ToneMapping.PQ)
                   .build(),
               3.0,
               2));
 
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 2, 2));
-      }
+      fitRungs(calibration, 20, 2);
 
       assertThat(calibration.constants().cpuSecondsPerMegapixel())
           .hasEntrySatisfying(
-              libx264Veryfast,
+              LIBX264_VERYFAST,
               constant -> assertThat(constant).isCloseTo(0.04, withinPercentage(2)))
           .as("while veryfast only follows faster")
           .doesNotContainKey(ToneMapping.PQ);
 
       // Veryfast at 0.04 with H264 decode at 0.02: 1.0 + 1.0 and 2.0 + 1.0.
-      var veryfast = libx264FasterLoad().encoderAndPreset(libx264Veryfast);
+      var veryfast = libx264FasterLoad().encoderAndPreset(LIBX264_VERYFAST);
       for (var i = 0; i < 5; i++) {
         calibration.fit(measuredAtCost(veryfast.outputPixelRate(SMALL_OUTPUT).build(), 2.0, 2));
         calibration.fit(measuredAtCost(veryfast.outputPixelRate(LARGE_OUTPUT).build(), 3.0, 2));
@@ -732,23 +723,15 @@ class WorkerCalibrationTest {
         "Should give a new constant its value when the measurements that share it also price two constants they cannot separate")
     void
         shouldGiveANewConstantItsValueWhenTheMeasurementsThatShareItAlsoPriceTwoConstantsTheyCannotSeparate() {
-      var libx264Medium = new EncoderAndPreset(LIBX264, EncoderPreset.MEDIUM);
-      var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0, libx264Medium, 6.0))
-                      .build())
-              .build();
+      var calibration = fasterOnlyCalibration().build();
       var mediumHdr =
           libx264FasterLoad()
-              .encoderAndPreset(libx264Medium)
-              .sourceDecoder(softwareHevc)
+              .encoderAndPreset(LIBX264_MEDIUM)
+              .sourceDecoder(SOFTWARE_HEVC)
               .toneMapping(ToneMapping.PQ)
               .build();
       // 0.08 x 25 + 0.01 x 50 = 2.5 CPU s per media s.
-      var mediumSdr = libx264FasterLoad().encoderAndPreset(libx264Medium).build();
+      var mediumSdr = libx264FasterLoad().encoderAndPreset(LIBX264_MEDIUM).build();
 
       for (var i = 0; i < 20; i++) {
         calibration.fit(measuredAtCost(mediumHdr, 3.0, 1));
@@ -756,9 +739,9 @@ class WorkerCalibrationTest {
       }
 
       assertThat(calibration.constants().cpuSecondsPerMegapixel())
-          .doesNotContainKeys(softwareHevc, ToneMapping.PQ)
+          .doesNotContainKeys(SOFTWARE_HEVC, ToneMapping.PQ)
           .hasEntrySatisfying(
-              libx264Medium, constant -> assertThat(constant).isCloseTo(0.08, within(1e-3)));
+              LIBX264_MEDIUM, constant -> assertThat(constant).isCloseTo(0.08, within(1e-3)));
     }
 
     @Test
@@ -770,7 +753,7 @@ class WorkerCalibrationTest {
       var softwareVp9 = new SourceDecoder("vp9", DecodeBackend.SOFTWARE);
       calibration.fit(
           measuredAtCost(
-              libx264FasterLoad().sourceDecoder(softwareHevc).toneMapping(ToneMapping.PQ).build(),
+              libx264FasterLoad().sourceDecoder(SOFTWARE_HEVC).toneMapping(ToneMapping.PQ).build(),
               3.0,
               1));
 
@@ -779,7 +762,7 @@ class WorkerCalibrationTest {
           measuredAtCost(libx264FasterLoad().sourceDecoder(softwareVp9).build(), 2.0, 1));
 
       assertThat(calibration.constants().cpuSecondsPerMegapixel())
-          .doesNotContainKeys(softwareHevc, ToneMapping.PQ)
+          .doesNotContainKeys(SOFTWARE_HEVC, ToneMapping.PQ)
           .hasEntrySatisfying(
               softwareVp9, constant -> assertThat(constant).isCloseTo(0.02, within(1e-3)));
     }
@@ -789,22 +772,14 @@ class WorkerCalibrationTest {
         "Should fit the shared constant between its measurements and keep every constant positive when two new constants that only appear together would need a negative total")
     void
         shouldFitTheSharedConstantBetweenItsMeasurementsAndKeepEveryConstantPositiveWhenTwoNewConstantsThatOnlyAppearTogetherWouldNeedANegativeTotal() {
-      var libx264Medium = new EncoderAndPreset(LIBX264, EncoderPreset.MEDIUM);
-      var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0, libx264Medium, 6.0))
-                      .build())
-              .build();
+      var calibration = fasterOnlyCalibration().build();
       // SDR prices medium at 0.08 (2.0 + 0.5); HDR at 1.5 would need medium at 0.06 or HEVC
       // decode and PQ together at -0.01.
-      var mediumSdr = libx264FasterLoad().encoderAndPreset(libx264Medium).build();
+      var mediumSdr = libx264FasterLoad().encoderAndPreset(LIBX264_MEDIUM).build();
       var mediumHdr =
           libx264FasterLoad()
-              .encoderAndPreset(libx264Medium)
-              .sourceDecoder(softwareHevc)
+              .encoderAndPreset(LIBX264_MEDIUM)
+              .sourceDecoder(SOFTWARE_HEVC)
               .toneMapping(ToneMapping.PQ)
               .build();
 
@@ -814,9 +789,9 @@ class WorkerCalibrationTest {
       }
 
       var constants = calibration.constants().cpuSecondsPerMegapixel();
-      assertThat(constants).doesNotContainKeys(softwareHevc, ToneMapping.PQ);
+      assertThat(constants).doesNotContainKeys(SOFTWARE_HEVC, ToneMapping.PQ);
       assertThat(constants.values()).allSatisfy(constant -> assertThat(constant).isPositive());
-      assertThat(constants.get(libx264Medium)).isStrictlyBetween(0.06, 0.08);
+      assertThat(constants.get(LIBX264_MEDIUM)).isStrictlyBetween(0.06, 0.08);
     }
   }
 
@@ -831,10 +806,7 @@ class WorkerCalibrationTest {
         shouldKeepTheKnownConstantsAccurateWhenMeasurementsThatTwoNewConstantsCannotSeparateKeepArriving() {
       var calibration = tenCoreCalibration().build();
       var hevcPq =
-          libx264FasterLoad()
-              .sourceDecoder(new SourceDecoder("hevc", DecodeBackend.SOFTWARE))
-              .toneMapping(ToneMapping.PQ)
-              .build();
+          libx264FasterLoad().sourceDecoder(SOFTWARE_HEVC).toneMapping(ToneMapping.PQ).build();
 
       for (var i = 0; i < 200; i++) {
         calibration.fit(measuredAtCost(hevcPq, 3.0, 2));
@@ -853,13 +825,7 @@ class WorkerCalibrationTest {
   class UnseparatedConstantTests {
 
     private WorkerCalibration calibrationWithoutBenchmark() {
-      return tenCoreCalibration()
-          .startingConstants(
-              HeadroomConstants.builder()
-                  .cpuSecondsPerMegapixel(Map.of())
-                  .coresAlone(Map.of(LIBX264_FASTER, 6.0))
-                  .build())
-          .build();
+      return calibrationWith(Map.of()).build();
     }
 
     @Test
@@ -895,23 +861,6 @@ class WorkerCalibrationTest {
               SOFTWARE_H264, constant -> assertThat(constant).isPositive().isLessThan(1e-4));
       assertThat(predictedAloneSpeed(calibration, small)).isPositive();
     }
-  }
-
-  /**
-   * The index-th of measurements that alternate between the small rung (output half the source's
-   * pixel rate, true cost 1.5 x costFactor) and the large rung (output equal to it, 2.5 x
-   * costFactor).
-   */
-  private static ProductionMeasurement rungMeasurement(
-      int index, double costFactor, int encodesRunning) {
-    if (index % 2 == 0) {
-      return measuredAtCost(libx264FasterLoad().build(), 1.5 * costFactor, encodesRunning);
-    }
-
-    return measuredAtCost(
-        libx264FasterLoad().outputPixelRate(LARGE_OUTPUT).build(),
-        2.5 * costFactor,
-        encodesRunning);
   }
 
   @Nested
@@ -986,9 +935,7 @@ class WorkerCalibrationTest {
         shouldValidateTheEncodeConfigurationWhenTheContinuousFitHasLearnedTheCostThatTheBenchmarkMissed() {
       var calibration = tenCoreCalibration().build();
 
-      for (var i = 0; i < 200; i++) {
-        calibration.fit(rungMeasurement(i, 2, 2));
-      }
+      fitRungs(calibration, 200, 2);
 
       assertThat(calibration.isValidatedFor(List.of(load))).isTrue();
     }
@@ -997,17 +944,13 @@ class WorkerCalibrationTest {
     @DisplayName("Should lose the validation when the constants start missing the measured speeds")
     void shouldLoseTheValidationWhenTheConstantsStartMissingTheMeasuredSpeeds() {
       var calibration = tenCoreCalibration().build();
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 20, 1);
 
       assertThat(calibration.isValidatedFor(List.of(load)))
           .as("while the constants predict")
           .isTrue();
 
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 2, 2));
-      }
+      fitRungs(calibration, 20, 2);
 
       assertThat(calibration.isValidatedFor(List.of(load)))
           .as("after the content turned costlier")
@@ -1019,9 +962,7 @@ class WorkerCalibrationTest {
         "Should keep the validation when a calibration starts from a kept calibration's latest predictions")
     void shouldKeepTheValidationWhenACalibrationStartsFromAKeptCalibrationsLatestPredictions() {
       var kept = tenCoreCalibration().build();
-      for (var i = 0; i < 20; i++) {
-        kept.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(kept, 20, 1);
 
       var restarted =
           tenCoreCalibration()
@@ -1094,19 +1035,11 @@ class WorkerCalibrationTest {
               .build();
       var libx265Veryfast = new EncoderAndPreset(libx265, EncoderPreset.VERYFAST);
       var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(LIBX264_FASTER, 0.04, libx265Veryfast, 0.12, SOFTWARE_H264, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0, libx265Veryfast, 6.0))
-                      .build())
+          calibrationWith(Map.of(LIBX264_FASTER, 0.04, libx265Veryfast, 0.12, SOFTWARE_H264, 0.01))
               .build();
       var libx265Load = libx264FasterLoad().encoderAndPreset(libx265Veryfast).build();
 
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 20, 1);
 
       assertThat(calibration.isValidatedFor(List.of(load))).as("libx264").isTrue();
       assertThat(calibration.isValidatedFor(List.of(libx265Load))).as("libx265").isFalse();
@@ -1128,23 +1061,17 @@ class WorkerCalibrationTest {
                   .kind(EncoderBackend.Kind.SOFTWARE)
                   .build(),
               EncoderPreset.VERYFAST);
-      var softwareHevc = new SourceDecoder("hevc", DecodeBackend.SOFTWARE);
       var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(
-                              LIBX264_FASTER, 0.04,
-                              libx265Veryfast, 0.12,
-                              SOFTWARE_H264, 0.01,
-                              softwareHevc, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0, libx265Veryfast, 6.0))
-                      .build())
+          calibrationWith(
+                  Map.of(
+                      LIBX264_FASTER, 0.04,
+                      libx265Veryfast, 0.12,
+                      SOFTWARE_H264, 0.01,
+                      SOFTWARE_HEVC, 0.01))
               .build();
       var x264FromH264 = libx264FasterLoad().outputPixelRate(SMALL_OUTPUT).build();
       var x264FromHevc =
-          libx264FasterLoad().outputPixelRate(LARGE_OUTPUT).sourceDecoder(softwareHevc).build();
+          libx264FasterLoad().outputPixelRate(LARGE_OUTPUT).sourceDecoder(SOFTWARE_HEVC).build();
       var x265FromH264 =
           libx264FasterLoad()
               .encoderAndPreset(libx265Veryfast)
@@ -1154,7 +1081,7 @@ class WorkerCalibrationTest {
           libx264FasterLoad()
               .encoderAndPreset(libx265Veryfast)
               .outputPixelRate(SMALL_OUTPUT)
-              .sourceDecoder(softwareHevc)
+              .sourceDecoder(SOFTWARE_HEVC)
               .build();
 
       // Each constant sees output-to-source ratios of 0.5 and 1, but each configuration only one.
@@ -1173,9 +1100,7 @@ class WorkerCalibrationTest {
     void shouldLoseTheValidationWhenItsPredictionsAreSevenDaysOld() {
       var clock = new MutableClock();
       var calibration = tenCoreCalibration().clock(clock).build();
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 20, 1);
 
       assertThat(calibration.isValidatedFor(List.of(load))).as("on the day").isTrue();
 
@@ -1190,24 +1115,15 @@ class WorkerCalibrationTest {
         "Should lose the validation when another configuration's measurements move a constant that both configurations share")
     void
         shouldLoseTheValidationWhenAnotherConfigurationsMeasurementsMoveAConstantThatBothConfigurationsShare() {
-      var softwareHevc = new SourceDecoder("hevc", DecodeBackend.SOFTWARE);
       var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01, softwareHevc, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0))
-                      .build())
+          calibrationWith(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01, SOFTWARE_HEVC, 0.01))
               .build();
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 20, 1);
 
       assertThat(calibration.isValidatedFor(List.of(load))).as("before").isTrue();
 
       // From HEVC sources, faster costs 0.016 CPU s per megapixel: 0.4 + 0.5 and 0.8 + 0.5.
-      var fromHevc = libx264FasterLoad().sourceDecoder(softwareHevc);
+      var fromHevc = libx264FasterLoad().sourceDecoder(SOFTWARE_HEVC);
       for (var i = 0; i < 150; i++) {
         calibration.fit(measuredAtCost(fromHevc.outputPixelRate(SMALL_OUTPUT).build(), 0.9, 2));
         calibration.fit(measuredAtCost(fromHevc.outputPixelRate(LARGE_OUTPUT).build(), 1.3, 2));
@@ -1227,34 +1143,16 @@ class WorkerCalibrationTest {
   @DisplayName("Unmeasured Preset Tests")
   class UnmeasuredPresetTests {
 
-    private static final EncoderAndPreset LIBX264_VERYFAST =
-        new EncoderAndPreset(LIBX264, EncoderPreset.VERYFAST);
-    private static final EncoderAndPreset LIBX264_MEDIUM =
-        new EncoderAndPreset(LIBX264, EncoderPreset.MEDIUM);
     private static final EncoderAndPreset LIBX264_SLOW =
         new EncoderAndPreset(LIBX264, EncoderPreset.SLOW);
 
     private final JobAttemptLoad veryfast =
         libx264FasterLoad().encoderAndPreset(LIBX264_VERYFAST).build();
 
-    /**
-     * Faster on H264 validated, with medium's and slow's cores alone but no constant for either, so
-     * medium on H264 would share faster's validation as soon as its constant had a value.
-     */
-    private WorkerCalibration validatedAtFasterWithMediumCoresAlone() {
-      var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01))
-                      .coresAlone(
-                          Map.of(LIBX264_FASTER, 6.0, LIBX264_MEDIUM, 6.0, LIBX264_SLOW, 6.0))
-                      .build())
-              .build();
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
-
+    /** Medium would share faster's validation as soon as its constant had a value. */
+    private WorkerCalibration validatedAtFasterOnly() {
+      var calibration = fasterOnlyCalibration().build();
+      fitRungs(calibration, 20, 1);
       return calibration;
     }
 
@@ -1271,30 +1169,14 @@ class WorkerCalibrationTest {
       assertThat(restarted.isValidatedFor(medium)).as("after the restart").isFalse();
     }
 
-    private WorkerCalibration benchmarkedAtFasterAndVeryfast() {
-      return benchmarkedAtFasterAndVeryfastBuilder().build();
-    }
-
-    private WorkerCalibration.WorkerCalibrationBuilder benchmarkedAtFasterAndVeryfastBuilder() {
-      return tenCoreCalibration()
-          .startingConstants(
-              HeadroomConstants.builder()
-                  .cpuSecondsPerMegapixel(
-                      Map.of(LIBX264_FASTER, 0.04, LIBX264_VERYFAST, 0.02, SOFTWARE_H264, 0.01))
-                  .coresAlone(Map.of(LIBX264_FASTER, 6.0, LIBX264_VERYFAST, 6.0))
-                  .build());
-    }
-
     @Test
     @DisplayName(
         "Should count another preset as validated while the Automatic preset is validated and the other preset has no predictions of its own")
     void
         shouldCountAnotherPresetAsValidatedWhileTheAutomaticPresetIsValidatedAndTheOtherPresetHasNoPredictionsOfItsOwn() {
-      var calibration = benchmarkedAtFasterAndVeryfast();
+      var calibration = fasterAndVeryfastCalibration().build();
 
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 20, 1);
 
       assertThat(calibration.isValidatedFor(List.of(veryfast))).isTrue();
     }
@@ -1313,14 +1195,7 @@ class WorkerCalibrationTest {
       var preset9 = new EncoderAndPreset(libsvtav1, EncoderPreset.FAST);
       var preset10 = new EncoderAndPreset(libsvtav1, EncoderPreset.FASTER);
       var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(preset9, 0.04, preset10, 0.03, SOFTWARE_H264, 0.01))
-                      .coresAlone(Map.of(preset9, 6.0, preset10, 6.0))
-                      .build())
-              .build();
+          calibrationWith(Map.of(preset9, 0.04, preset10, 0.03, SOFTWARE_H264, 0.01)).build();
       var atPreset9 = libx264FasterLoad().encoderAndPreset(preset9);
       for (var i = 0; i < 10; i++) {
         calibration.fit(measuredAtCost(atPreset9.outputPixelRate(SMALL_OUTPUT).build(), 1.5, 2));
@@ -1336,11 +1211,9 @@ class WorkerCalibrationTest {
         "Should move another preset's constant with the Automatic preset's constant at the benchmark's ratio when no measurement priced the other preset")
     void
         shouldMoveAnotherPresetsConstantWithTheAutomaticPresetsConstantAtTheBenchmarksRatioWhenNoMeasurementPricedTheOtherPreset() {
-      var calibration = benchmarkedAtFasterAndVeryfast();
+      var calibration = fasterAndVeryfastCalibration().build();
 
-      for (var i = 0; i < 300; i++) {
-        calibration.fit(rungMeasurement(i, 2, 2));
-      }
+      fitRungs(calibration, 300, 2);
 
       var constants = calibration.constants().cpuSecondsPerMegapixel();
       assertThat(constants.get(LIBX264_VERYFAST) / constants.get(LIBX264_FASTER))
@@ -1352,10 +1225,8 @@ class WorkerCalibrationTest {
         "Should keep the Automatic preset's validation for another preset when that preset's own accurate predictions cover one ratio")
     void
         shouldKeepTheAutomaticPresetsValidationForAnotherPresetWhenThatPresetsOwnAccuratePredictionsCoverOneRatio() {
-      var calibration = benchmarkedAtFasterAndVeryfast();
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      var calibration = fasterAndVeryfastCalibration().build();
+      fitRungs(calibration, 20, 1);
 
       // One running variant keeps one ratio: 0.02 x 25 + 0.01 x 50 = 1.0 CPU s per media s.
       for (var i = 0; i < 20; i++) {
@@ -1369,10 +1240,8 @@ class WorkerCalibrationTest {
     @DisplayName(
         "Should leave another preset unvalidated when five or more of its own predictions miss")
     void shouldLeaveAnotherPresetUnvalidatedWhenFiveOrMoreOfItsOwnPredictionsMiss() {
-      var calibration = benchmarkedAtFasterAndVeryfast();
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      var calibration = fasterAndVeryfastCalibration().build();
+      fitRungs(calibration, 20, 1);
 
       for (var i = 0; i < 6; i++) {
         calibration.fit(measuredAtCost(veryfast, i % 2 == 0 ? 1.0 : 3.0, 2));
@@ -1387,10 +1256,8 @@ class WorkerCalibrationTest {
     void
         shouldShareTheAutomaticPresetsValidationWithAFailedPresetAgainWhenItsFailedPredictionsAreSevenDaysOld() {
       var clock = new MutableClock();
-      var calibration = benchmarkedAtFasterAndVeryfastBuilder().clock(clock).build();
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      var calibration = fasterAndVeryfastCalibration().clock(clock).build();
+      fitRungs(calibration, 20, 1);
 
       for (var i = 0; i < 6; i++) {
         calibration.fit(measuredAtCost(veryfast, i % 2 == 0 ? 1.0 : 3.0, 2));
@@ -1399,9 +1266,7 @@ class WorkerCalibrationTest {
       assertThat(calibration.isValidatedFor(List.of(veryfast))).as("after the misses").isFalse();
 
       clock.advance(Duration.ofDays(7));
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 20, 1);
 
       assertThat(calibration.isValidatedFor(List.of(veryfast))).as("seven days later").isTrue();
     }
@@ -1412,19 +1277,11 @@ class WorkerCalibrationTest {
     void
         shouldKeepAMeasuredPresetsConstantWhenAKeptCalibrationRestartsAndOnlyTheAutomaticPresetsMeasurementsFollow() {
       var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(LIBX264_FASTER, 0.04, LIBX264_VERYFAST, 0.06, SOFTWARE_H264, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0, LIBX264_VERYFAST, 6.0))
-                      .build())
+          calibrationWith(Map.of(LIBX264_FASTER, 0.04, LIBX264_VERYFAST, 0.06, SOFTWARE_H264, 0.01))
               .measuredConstant(LIBX264_VERYFAST)
               .build();
 
-      for (var i = 0; i < 300; i++) {
-        calibration.fit(rungMeasurement(i, 0.5, 2));
-      }
+      fitRungs(calibration, 300, 0.5);
 
       assertThat(calibration.constants().cpuSecondsPerMegapixel().get(LIBX264_VERYFAST))
           .isCloseTo(0.06, withinPercentage(5));
@@ -1437,9 +1294,7 @@ class WorkerCalibrationTest {
     void
         shouldLeaveAnotherPresetUnvalidatedWhenTheConstantsCannotPriceItAlthoughTheAutomaticPresetIsValidated() {
       var calibration = tenCoreCalibration().build();
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 20, 1);
 
       assertThat(calibration.isValidatedFor(List.of(veryfast))).isFalse();
     }
@@ -1449,23 +1304,15 @@ class WorkerCalibrationTest {
         "Should leave another preset unvalidated when the current constants miss its few live measurements, although the Automatic preset is validated")
     void
         shouldLeaveAnotherPresetUnvalidatedWhenTheCurrentConstantsMissItsFewLiveMeasurementsAlthoughTheAutomaticPresetIsValidated() {
-      var softwareHevc = new SourceDecoder("hevc", DecodeBackend.SOFTWARE);
       var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(
-                              LIBX264_FASTER, 0.04,
-                              LIBX264_VERYFAST, 0.02,
-                              SOFTWARE_H264, 0.01,
-                              softwareHevc, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0, LIBX264_VERYFAST, 6.0))
-                      .build())
+          calibrationWith(
+                  Map.of(
+                      LIBX264_FASTER, 0.04,
+                      LIBX264_VERYFAST, 0.02,
+                      SOFTWARE_H264, 0.01,
+                      SOFTWARE_HEVC, 0.01))
               .build();
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      fitRungs(calibration, 20, 1);
 
       for (var i = 0; i < 2; i++) {
         calibration.fit(measuredAtCost(veryfast, 1.0, 2));
@@ -1473,7 +1320,7 @@ class WorkerCalibrationTest {
 
       // From HEVC sources, veryfast costs 0.002 CPU s per megapixel: 0.05 + 0.5 and 0.1 + 0.5.
       var fromHevc =
-          libx264FasterLoad().encoderAndPreset(LIBX264_VERYFAST).sourceDecoder(softwareHevc);
+          libx264FasterLoad().encoderAndPreset(LIBX264_VERYFAST).sourceDecoder(SOFTWARE_HEVC);
       for (var i = 0; i < 100; i++) {
         calibration.fit(measuredAtCost(fromHevc.outputPixelRate(SMALL_OUTPUT).build(), 0.55, 2));
         calibration.fit(measuredAtCost(fromHevc.outputPixelRate(LARGE_OUTPUT).build(), 0.6, 2));
@@ -1488,14 +1335,14 @@ class WorkerCalibrationTest {
         "Should leave another preset unvalidated, also after a restart, when its only measurement cannot separate its constant from two new constants")
     void
         shouldLeaveAnotherPresetUnvalidatedAlsoAfterARestartWhenItsOnlyMeasurementCannotSeparateItsConstantFromTwoNewConstants() {
-      var calibration = validatedAtFasterWithMediumCoresAlone();
+      var calibration = validatedAtFasterOnly();
 
       // Medium at 0.08 with HEVC decode and PQ at 0.02 together costs 3.0, as does any other split.
       calibration.fit(
           measuredAtCost(
               libx264FasterLoad()
                   .encoderAndPreset(LIBX264_MEDIUM)
-                  .sourceDecoder(new SourceDecoder("hevc", DecodeBackend.SOFTWARE))
+                  .sourceDecoder(SOFTWARE_HEVC)
                   .toneMapping(ToneMapping.PQ)
                   .build(),
               3.0,
@@ -1503,23 +1350,25 @@ class WorkerCalibrationTest {
       assertMediumUnvalidatedAlsoAfterARestart(calibration);
     }
 
-    @Test
+    // Medium at 0.02 with HEVC decode at 0.0016 costs 0.4 CPU s per media s in the first row, and
+    // 0.08 with 0.002 costs 0.84 in the second, as does any other split along the one ratio.
+    @ParameterizedTest(name = "{0} megapixels per second of output from {1} of source")
+    @CsvSource({"16, 50, 0.4", "5.52960, 199.06560, 0.8404992"})
     @DisplayName(
         "Should leave another preset unvalidated, also after a restart, when repeated measurements of one load cannot separate its constant from a new decode constant")
     void
-        shouldLeaveAnotherPresetUnvalidatedAlsoAfterARestartWhenRepeatedMeasurementsOfOneLoadCannotSeparateItsConstantFromANewDecodeConstant() {
-      var calibration = validatedAtFasterWithMediumCoresAlone();
-
-      // 16 megapixels per second of output and 50 of source: medium at 0.02 with HEVC decode at
-      // 0.0016 costs 0.4, as does any other split.
+        shouldLeaveAnotherPresetUnvalidatedAlsoAfterARestartWhenRepeatedMeasurementsOfOneLoadCannotSeparateItsConstantFromANewDecodeConstant(
+            double outputMegapixels, double sourceMegapixels, double cost) {
+      var calibration = validatedAtFasterOnly();
       var mediumFromHevc =
           libx264FasterLoad()
               .encoderAndPreset(LIBX264_MEDIUM)
-              .outputPixelRate(PixelRate.of(640, 1000, 25))
-              .sourceDecoder(new SourceDecoder("hevc", DecodeBackend.SOFTWARE))
+              .outputPixelRate(new PixelRate(outputMegapixels * 1_000_000))
+              .sourceDecoder(SOFTWARE_HEVC)
+              .sourcePixelRate(new PixelRate(sourceMegapixels * 1_000_000))
               .build();
       for (var i = 0; i < 20; i++) {
-        calibration.fit(measuredAtCost(mediumFromHevc, 0.4, 2));
+        calibration.fit(measuredAtCost(mediumFromHevc, cost, 2));
       }
 
       assertMediumUnvalidatedAlsoAfterARestart(calibration);
@@ -1530,14 +1379,12 @@ class WorkerCalibrationTest {
         "Should leave another preset unknown and unvalidated, also after a restart, when measurements at nearly equal ratios barely separate it from a new decode constant")
     void
         shouldLeaveAnotherPresetUnknownAndUnvalidatedAlsoAfterARestartWhenMeasurementsAtNearlyEqualRatiosBarelySeparateItFromANewDecodeConstant() {
-      var calibration = validatedAtFasterWithMediumCoresAlone();
+      var calibration = validatedAtFasterOnly();
 
       // Medium costs 0.02 and HEVC decode 0.002: 1.0 + 0.1 at 50 output megapixels per second and
       // 0.992 + 0.1 at 49.6.
       var mediumFromHevc =
-          libx264FasterLoad()
-              .encoderAndPreset(LIBX264_MEDIUM)
-              .sourceDecoder(new SourceDecoder("hevc", DecodeBackend.SOFTWARE));
+          libx264FasterLoad().encoderAndPreset(LIBX264_MEDIUM).sourceDecoder(SOFTWARE_HEVC);
       for (var i = 0; i < 20; i++) {
         calibration.fit(
             measuredAtCost(mediumFromHevc.outputPixelRate(LARGE_OUTPUT).build(), 1.1, 2));
@@ -1553,33 +1400,10 @@ class WorkerCalibrationTest {
 
     @Test
     @DisplayName(
-        "Should leave another preset unvalidated, also after a restart, when repeated measurements of one 360p rung from a 2160p source cannot separate it from a new decode constant")
-    void
-        shouldLeaveAnotherPresetUnvalidatedAlsoAfterARestartWhenRepeatedMeasurementsOfOne360pRungFromA2160pSourceCannotSeparateItFromANewDecodeConstant() {
-      var calibration = validatedAtFasterWithMediumCoresAlone();
-
-      // Medium at 0.08 and HEVC decode at 0.002: 0.442 + 0.398 CPU s per media s, as does any
-      // other split along the one ratio.
-      var mediumRung =
-          libx264FasterLoad()
-              .encoderAndPreset(LIBX264_MEDIUM)
-              .outputPixelRate(PixelRate.of(640, 360, 24))
-              .sourceDecoder(new SourceDecoder("hevc", DecodeBackend.SOFTWARE))
-              .sourcePixelRate(PixelRate.of(3840, 2160, 24))
-              .build();
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(measuredAtCost(mediumRung, 0.8404992, 2));
-      }
-
-      assertMediumUnvalidatedAlsoAfterARestart(calibration);
-    }
-
-    @Test
-    @DisplayName(
         "Should leave another preset unvalidated, also after a restart, when a third new constant takes only a small part of a cost split that the measurements cannot separate")
     void
         shouldLeaveAnotherPresetUnvalidatedAlsoAfterARestartWhenAThirdNewConstantTakesOnlyASmallPartOfACostSplitThatTheMeasurementsCannotSeparate() {
-      var calibration = validatedAtFasterWithMediumCoresAlone();
+      var calibration = validatedAtFasterOnly();
 
       // Medium at 0.08, HEVC decode at 0.002 and VP9 decode at 0.004: 3.981 + 0.0995 CPU s per
       // media s from HEVC and 0.442 + 0.796 from VP9. Two loads give two equations for three
@@ -1588,7 +1412,7 @@ class WorkerCalibrationTest {
           libx264FasterLoad()
               .encoderAndPreset(LIBX264_MEDIUM)
               .outputPixelRate(PixelRate.of(1920, 1080, 24))
-              .sourceDecoder(new SourceDecoder("hevc", DecodeBackend.SOFTWARE))
+              .sourceDecoder(SOFTWARE_HEVC)
               .sourcePixelRate(PixelRate.of(1920, 1080, 24))
               .build();
       var mediumFromVp9 =
@@ -1613,14 +1437,13 @@ class WorkerCalibrationTest {
         "Should leave another preset unvalidated, also after a restart, when the fit can move a valued decode constant that its measurements share")
     void
         shouldLeaveAnotherPresetUnvalidatedAlsoAfterARestartWhenTheFitCanMoveAValuedDecodeConstantThatItsMeasurementsShare() {
-      var calibration = validatedAtFasterWithMediumCoresAlone();
-      var softwareHevc = new SourceDecoder("hevc", DecodeBackend.SOFTWARE);
+      var calibration = validatedAtFasterOnly();
 
       // Slow at 0.08 and HEVC decode at 0.002 settle from 1080p and 720p outputs of a 1080p source.
       var slowFromHevc =
           libx264FasterLoad()
               .encoderAndPreset(LIBX264_SLOW)
-              .sourceDecoder(softwareHevc)
+              .sourceDecoder(SOFTWARE_HEVC)
               .sourcePixelRate(PixelRate.of(1920, 1080, 24));
       calibration.fit(
           measuredAtCost(
@@ -1638,7 +1461,7 @@ class WorkerCalibrationTest {
           libx264FasterLoad()
               .encoderAndPreset(LIBX264_MEDIUM)
               .outputPixelRate(PixelRate.of(640, 360, 24))
-              .sourceDecoder(softwareHevc)
+              .sourceDecoder(SOFTWARE_HEVC)
               .sourcePixelRate(PixelRate.of(7680, 4320, 24))
               .build();
       for (var i = 0; i < 4; i++) {
@@ -1651,10 +1474,8 @@ class WorkerCalibrationTest {
     @Test
     @DisplayName("Should let another preset's own predictions decide once it has twenty of them")
     void shouldLetAnotherPresetsOwnPredictionsDecideOnceItHasTwentyOfThem() {
-      var calibration = benchmarkedAtFasterAndVeryfast();
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(rungMeasurement(i, 1, 2));
-      }
+      var calibration = fasterAndVeryfastCalibration().build();
+      fitRungs(calibration, 20, 1);
 
       for (var i = 0; i < 40; i++) {
         calibration.fit(measuredAtCost(veryfast, i % 2 == 0 ? 1.0 : 2.0, 2));
@@ -1667,9 +1488,6 @@ class WorkerCalibrationTest {
   @Nested
   @DisplayName("Overprediction Margin Tests")
   class OverpredictionMarginTests {
-
-    private static final EncoderAndPreset LIBX264_VERYFAST =
-        new EncoderAndPreset(LIBX264, EncoderPreset.VERYFAST);
 
     private final MutableClock clock = new MutableClock();
     private final JobAttemptLoad faster = libx264FasterLoad().build();
@@ -1746,10 +1564,7 @@ class WorkerCalibrationTest {
               .clock(clock)
               .latestPrediction(faster.configuration(), twentyPredictionsMissingBy(0.02, -0.04))
               .build();
-      var otherSource =
-          libx264FasterLoad()
-              .sourceDecoder(new SourceDecoder("hevc", DecodeBackend.SOFTWARE))
-              .build();
+      var otherSource = libx264FasterLoad().sourceDecoder(SOFTWARE_HEVC).build();
 
       assertThat(calibration.overpredictionMarginFor(List.of(faster, otherSource))).isEmpty();
     }
@@ -1760,13 +1575,7 @@ class WorkerCalibrationTest {
     void
         shouldTakeTheAutomaticPresetsPredictionsIntoTheMarginWhenAnotherPresetSharesItsValidation() {
       var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(LIBX264_FASTER, 0.04, LIBX264_VERYFAST, 0.02, SOFTWARE_H264, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0, LIBX264_VERYFAST, 6.0))
-                      .build())
+          fasterAndVeryfastCalibration()
               .clock(clock)
               .latestPrediction(faster.configuration(), twentyPredictionsMissingBy(0.09, -0.03))
               .latestPrediction(
@@ -1788,16 +1597,9 @@ class WorkerCalibrationTest {
     @DisplayName(
         "Should give the largest margin among the encode configurations when several variants run")
     void shouldGiveTheLargestMarginAmongTheEncodeConfigurationsWhenSeveralVariantsRun() {
-      var softwareHevc = new SourceDecoder("hevc", DecodeBackend.SOFTWARE);
-      var fromHevc = libx264FasterLoad().sourceDecoder(softwareHevc).build();
+      var fromHevc = libx264FasterLoad().sourceDecoder(SOFTWARE_HEVC).build();
       var calibration =
-          tenCoreCalibration()
-              .startingConstants(
-                  HeadroomConstants.builder()
-                      .cpuSecondsPerMegapixel(
-                          Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01, softwareHevc, 0.01))
-                      .coresAlone(Map.of(LIBX264_FASTER, 6.0))
-                      .build())
+          calibrationWith(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01, SOFTWARE_HEVC, 0.01))
               .clock(clock)
               .latestPrediction(faster.configuration(), twentyPredictionsMissingBy(0.03, -0.03))
               .latestPrediction(fromHevc.configuration(), twentyPredictionsMissingBy(0.07, -0.02))
