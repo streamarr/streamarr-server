@@ -128,7 +128,7 @@ Post a new comment containing only `/deploy-preview` on an open pull request fro
 The command is case-sensitive. GitHub must identify the commenter as an owner, member or collaborator with write access or higher.
 Fork pull requests cannot publish previews.
 
-The link:../.github/workflows/preview.yml[Preview Image workflow] asks the https://github.com/streamarr/streamarr-workflows#migrate-server-and-web-previews[shared authorization workflow] for the current PR head commit before checkout.
+The link:../.github/workflows/preview.yml[Preview Image workflow] asks the https://github.com/streamarr/streamarr-workflows#adopt-previews[shared authorization workflow] for the current PR head commit before checkout.
 The read-only build has a 30-minute limit and checks out that exact commit without persisting credentials.
 It runs the server's Pack action from the workflow revision, verifies the image and uploads `preview-image.tar` in the `preview-image` artifact.
 The build executes PR code in the default branch's workflow context, so request previews only for changes you trust.
@@ -141,8 +141,9 @@ After a successful push, it posts the checked commit SHA and the pull command, f
 If the head moves, post the command again. When retrying a failed run, rerun all jobs so the build and publisher use the same run attempt.
 
 Closing or merging a same-repository PR triggers link:../.github/workflows/preview-cleanup.yml[Preview Image Cleanup].
-Cleanup needs a Docker Hub token with delete access. It removes only that PR's tag and succeeds if the tag is already absent.
-If deletion returns HTTP 403, cleanup fails and the tag remains. Check the token's delete permission for the repository before retrying.
+Cleanup looks up only that PR's tag and succeeds without requesting a deletion when the tag is absent.
+Removing an existing tag needs a Docker Hub token with delete access.
+If the lookup fails or deletion returns HTTP 403, cleanup fails and the tag remains. Check the token's access to the repository before retrying.
 Fork closures skip cleanup.
 
 == Protobuf Contracts

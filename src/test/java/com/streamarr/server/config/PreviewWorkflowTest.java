@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.yaml.snakeyaml.Yaml;
 
@@ -28,21 +29,24 @@ class PreviewWorkflowTest {
           "dockerhub-username", "${{ secrets.DOCKERHUB_USERNAME }}",
           "dockerhub-token", "${{ secrets.DOCKERHUB_TOKEN }}");
 
-  @Test
-  @DisplayName("Should use one pinned revision when calling the shared preview workflows")
-  void shouldUseOnePinnedRevisionWhenCallingTheSharedPreviewWorkflows() throws IOException {
-    var preview = map(yaml(".github/workflows/preview.yml").get("jobs"));
-    var cleanup = map(yaml(".github/workflows/preview-cleanup.yml").get("jobs"));
-    var authorization = map(preview.get("authorize_preview")).get("uses").toString();
+  @ParameterizedTest
+  @CsvSource({
+    "ci.yml, publish_snapshot, publish-image.yml",
+    "publish-release.yml, publish_release, publish-image.yml",
+    "preview.yml, authorize_preview, authorize-preview.yml",
+    "preview.yml, publish_preview, publish-preview.yml",
+    "preview-cleanup.yml, delete_preview_tag, preview-cleanup.yml"
+  })
+  @DisplayName("Should use one pinned revision when calling the shared image workflows")
+  void shouldUseOnePinnedRevisionWhenCallingTheSharedImageWorkflows(
+      String caller, String jobId, String sharedWorkflow) throws IOException {
+    var authorization = job("preview.yml", "authorize_preview").get("uses").toString();
     var revision = authorization.substring(authorization.lastIndexOf('@') + 1);
     var workflows = "streamarr/streamarr-workflows/.github/workflows/";
 
     assertThat(revision).matches("[a-f0-9]{40}");
-    assertThat(authorization).isEqualTo(workflows + "authorize-preview.yml@" + revision);
-    assertThat(map(preview.get("publish_preview")))
-        .containsEntry("uses", workflows + "publish-preview.yml@" + revision);
-    assertThat(map(cleanup.get("delete_preview_tag")))
-        .containsEntry("uses", workflows + "preview-cleanup.yml@" + revision);
+    assertThat(job(caller, jobId).get("uses"))
+        .isEqualTo(workflows + sharedWorkflow + "@" + revision);
   }
 
   @Test
@@ -228,6 +232,10 @@ class PreviewWorkflowTest {
 
     assertThat(result).isNotZero();
     assertThat(directory.resolve("preview-image.tar")).doesNotExist();
+  }
+
+  private static Map<String, Object> job(String workflow, String name) throws IOException {
+    return map(map(yaml(".github/workflows/" + workflow).get("jobs")).get(name));
   }
 
   private static List<String> actionReferences(List<Map<String, Object>> steps) {
