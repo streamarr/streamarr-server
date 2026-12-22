@@ -25,7 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * A FLAC encode counts ten bits per sample per output channel on average (ADR 0116), and at its
+ * A FLAC encode counts ten bits per sample per output channel on average (ADR 0118), and at its
  * peak a 6 s segment's 120 frames and one more at FFmpeg's largest frame. Both add 64 bytes of
  * framing for each segment and 16 for each frame.
  */
