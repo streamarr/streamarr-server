@@ -86,7 +86,7 @@ def guide_command(heading):
 
 
 class ComposeGuideTests(unittest.TestCase):
-    def check_prepared(self, root, *, save_media=True, mismatch=None):
+    def check_prepared(self, root, *, save_media=True, mismatch=None, overrides=()):
         for name in ("docker-compose.yml", "worker-image.env"):
             shutil.copy(name, root)
         env_file = Path(".env.example").read_text()
@@ -96,10 +96,12 @@ class ComposeGuideTests(unittest.TestCase):
         (root / "verified.env").touch()
         env = {"HOME": str(root), "PATH": os.environ["PATH"], "COMPOSE_PROJECT_NAME": "existing-site",
                "candidate": ".", "media_source": "/library", "STREAMARR_MEDIA_PATH": "/library",
-               "STREAMARR_DATA_PATH": "/export/data", "STREAMARR_TLS_DIR": "/export/tls"}
+               "STREAMARR_DATA_PATH": "/export/data", "STREAMARR_TLS_DIR": "/export/tls",
+               "STREAMARR_WORKER_IMAGE": "example.invalid/stale-worker:old"}
         if mismatch:
             (root / "site.yml").write_text(f'services:\n  {mismatch}:\n    volumes: ["/wrong:/media:ro"]\n')
-            env["COMPOSE_FILE"] = "docker-compose.yml:site.yml"
+            overrides = (root / "site.yml",)
+        env["COMPOSE_FILE"] = ":".join(["docker-compose.yml", *(file.name for file in overrides)])
         return subprocess.run(["bash", "-c", guide_command("==== Check the prepared settings")], cwd=root,
                               env=env, text=True, capture_output=True, timeout=15)
 
@@ -160,6 +162,20 @@ class ComposeGuideTests(unittest.TestCase):
             devices = services["transcode-worker"]["deploy"]["resources"]["reservations"]["devices"]
             self.assertEqual(devices[0]["driver"], "nvidia")
             self.assertIn("video", devices[0]["capabilities"])
+
+            worker = Path("worker-image.env").read_text().strip().split("=", 1)[1]
+            for overrides, host in ((files, "127.0.0.1"), (files[:1], "all interfaces")):
+                with self.subTest(postgres=host):
+                    result = self.check_prepared(Path(directory), overrides=overrides)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertFalse("POSTGRES_PASSWORD" in result.stdout, "Keep the service environment private")
+                    lines = result.stdout.splitlines()
+                    self.assertEqual([line for line in lines if line.startswith("Port postgres ")],
+                                     [f"Port postgres {host} 5432 -> 5432 tcp"])
+                    self.assertTrue("Port web all interfaces 443 -> 8443 tcp" in lines, "Check the HTTPS mapping")
+                    self.assertTrue(f"Worker {worker}" in lines, "Show the prepared worker pin")
+                    self.assertTrue(any(line.startswith("Device nvidia ") and "video" in line for line in lines),
+                                    "Show the GPU video reservation")
 
     def test_combined_upgrade_keeps_the_running_project_and_protected_site_settings(self):
         with tempfile.TemporaryDirectory() as directory:

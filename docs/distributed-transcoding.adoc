@@ -503,10 +503,12 @@ Never source an environment file to transfer these settings.
 Before changing releases, compare the *full* configuration of the original and clean checkouts of the same commit.
 Use the same project, profiles and pins, with each directory's ordered overrides.
 Reproduce the original startup environment for the original checkout. In the clean copy, after saving the intended settings,
-run `unset STREAMARR_MEDIA_PATH STREAMARR_DATA_PATH STREAMARR_TLS_DIR STREAMARR_WORKER_IMAGE` so exports cannot mask omissions.
-The output can contain secrets. Set `umask 077` and choose a distinct new private file outside the checkout as `CONFIG_FILE` for each render.
+run `unset STREAMARR_MEDIA_PATH STREAMARR_DATA_PATH STREAMARR_TLS_DIR STREAMARR_WORKER_IMAGE`.
+This clears only those four overrides. Account for other exported settings such as the HTTPS port, profiles and credentials
+before rendering or starting the stack. They can still hide missing settings in the copy.
+The output can contain secrets. Choose a distinct new private file outside the checkout as `CONFIG_FILE` for each render.
 Set `BACKUP_DIR` to the absolute backup directory of the running pair. In each directory run
-`docker compose --env-file worker-image.env --env-file .env --env-file "$BACKUP_DIR/web.env" config > "$CONFIG_FILE"`.
+`(umask 077 && docker compose --env-file worker-image.env --env-file .env --env-file "$BACKUP_DIR/web.env" config > "$CONFIG_FILE")`.
 Omit the last environment file for a pre-web installation.
 Compare locally, keep both files and any differences out of logs and artifacts, then remove the temporary files.
 Verify every published host IP, port, target and protocol. Stop on any unintended difference, including an extra binding.
@@ -580,7 +582,7 @@ If verification fails, leave the live settings unchanged and postpone startup or
 
 ==== Check the prepared settings
 
-Before activation, including either rollback, compare the project, volumes, bind sources and device reservations
+Before activation, including either rollback, compare the project, published ports, volumes, bind sources and device reservations
 with the settings saved for that deployment. Set `media_source` to the recorded absolute path (the intended directory
 for a new install). Keep the same project and ordered overrides. This check prints only deployment details.
 
@@ -600,6 +602,9 @@ for name in ("streamarr-server", "transcode-worker", "library-watcher"):
     if len(mounts) != 1 or mounts[0]["type"] != "bind" or mounts[0]["source"] != sys.argv[1]:
         sys.exit(f"Check the /media mount for {name}")
 for name, service in services.items():
+    for port in service.get("ports", []):
+        print("Port", name, port.get("host_ip") or "all interfaces", port.get("published") or "dynamic",
+              "->", port["target"], port["protocol"])
     for mount in service.get("volumes", []):
         source = mount.get("source")
         if mount["type"] == "volume" and source:
@@ -613,6 +618,8 @@ for device in worker.get("deploy", {}).get("resources", {}).get("reservations", 
 )
 ----
 
+Check each host IP, published port, target and protocol against the saved restrictions.
+Stop on an unexpected binding, especially `all interfaces` where you expect loopback.
 If you use GPU encoding, expect the NVIDIA device and its video capability. Stop on a mismatch.
 Correct only the prepared settings and check again before switching.
 
