@@ -73,7 +73,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
   private SegmentDelivery deliverUntilStored(SegmentRequest request, HeldRequest held) {
     var pass = new Pass(request, Optional.empty());
-    try (RequestEnd _ = () -> producerLifecycle.segmentRequestEnded(request);
+    try (var _ = endOf(request);
         held) {
       while (pass.outcome().isEmpty()) {
         pass = nextPass(pass.request(), held);
@@ -84,6 +84,10 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     }
 
     return pass.outcome().orElseThrow();
+  }
+
+  private RequestEnd endOf(SegmentRequest request) {
+    return () -> producerLifecycle.segmentRequestEnded(request);
   }
 
   private static void closeUndelivered(SegmentDelivery outcome) {
