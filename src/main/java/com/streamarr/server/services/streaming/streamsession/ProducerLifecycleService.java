@@ -628,14 +628,19 @@ public class ProducerLifecycleService {
         });
   }
 
-  public void suspend(UUID sessionId) {
-    withSessionLock(sessionId, () -> doSuspend(sessionId));
+  /**
+   * Suspends a session that no request reached since the cutoff, and answers whether it did. A
+   * request that arrives after the check waits for the session mutex before it looks for a job
+   * attempt, so it finds the session suspended and resumes it.
+   */
+  public boolean suspendIfLastAccessedBefore(@NonNull UUID sessionId, @NonNull Instant cutoff) {
+    return withSessionLock(sessionId, () -> doSuspend(sessionId, cutoff));
   }
 
-  private void doSuspend(UUID sessionId) {
+  private boolean doSuspend(UUID sessionId, Instant cutoff) {
     var session = runtimeRegistry.findById(sessionId).orElse(null);
-    if (session == null) {
-      return;
+    if (session == null || !session.getLastAccessedAt().isBefore(cutoff)) {
+      return false;
     }
 
     dispatch.getExecutor().stop(session.getSessionId());
@@ -646,6 +651,7 @@ public class ProducerLifecycleService {
         .getVariantHandles()
         .keySet()
         .forEach(label -> seekPriority.variantChanged(session, label));
+    return true;
   }
 
   /**

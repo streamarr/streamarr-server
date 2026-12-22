@@ -52,6 +52,7 @@ import io.grpc.ManagedChannel;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalDouble;
@@ -335,7 +336,7 @@ class HoldBackIT {
     await().atMost(REQUEST_LIMIT).until(waiting::isAwaitingALatchWithDeadline);
     upload(playing, 12, 12);
     assertThat(waiting.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
-    lifecycle.suspend(playing.sessionId());
+    lifecycle.suspendIfLastAccessedBefore(playing.sessionId(), Instant.MAX);
     var sent = worker.responsesThrough(EstablishWorkerSessionResponse::hasStopVariant);
 
     assertThat(sent).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
@@ -363,7 +364,7 @@ class HoldBackIT {
 
     // Segments 1 to 11 hold 66 s; segment 12 lasts 6 s, and segment 13 runs from 78 s to 240 s.
     upload(copying, 1, 11);
-    lifecycle.suspend(copying.sessionId());
+    lifecycle.suspendIfLastAccessedBefore(copying.sessionId(), Instant.MAX);
     var sent = worker.responsesThrough(EstablishWorkerSessionResponse::hasStopVariant);
 
     assertThat(sent)
@@ -384,7 +385,7 @@ class HoldBackIT {
         .as("a hold leaves the stream session idle")
         .isEqualTo(lastAccess);
 
-    lifecycle.suspend(playing.sessionId());
+    lifecycle.suspendIfLastAccessedBefore(playing.sessionId(), Instant.MAX);
     var released = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
     assertThat(released.getLast().getHoldBack().getActionCase())

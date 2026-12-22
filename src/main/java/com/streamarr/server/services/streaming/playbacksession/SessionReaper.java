@@ -73,8 +73,13 @@ public class SessionReaper {
     }
 
     if (isIdle(session, now) && session.hasActiveTranscodes()) {
-      log.info("Suspending idle session {}", session.getSessionId());
-      producerLifecycle.suspend(session.getSessionId());
+      suspend(session.getSessionId(), now.minus(properties.sessionTimeout()));
+    }
+  }
+
+  private void suspend(UUID sessionId, Instant lastAccessCutoff) {
+    if (producerLifecycle.suspendIfLastAccessedBefore(sessionId, lastAccessCutoff)) {
+      log.info("Suspended idle session {}", sessionId);
     }
   }
 
