@@ -36,7 +36,7 @@ class RenovateConfigurationTest {
   private static final Pattern PROPERTY_REFERENCE = Pattern.compile("\\$\\{(?<name>[^}]+)}");
   // Renovate's Maven manager reads a <version> only inside these elements.
   private static final Set<String> COORDINATES =
-      Set.of("dependency", "plugin", "extension", "parent");
+      Set.of("dependency", "plugin", "extension", "parent", "path");
 
   @Test
   @DisplayName("Should follow the shared Streamarr policy when Renovate proposes updates")
