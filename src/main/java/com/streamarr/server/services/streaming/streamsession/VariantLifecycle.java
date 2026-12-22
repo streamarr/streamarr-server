@@ -185,7 +185,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     dispatch.start(media, index);
-    media.session().setLastAccessedAt(Instant.now());
+    registry().touch(media.id(), Instant.now());
     registry().save(media.session());
     log.info(
         "Resumed variant {} of suspended session {} at segment {}",
@@ -210,7 +210,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     dispatch.start(media, index);
-    media.session().setLastAccessedAt(Instant.now());
+    registry().touch(media.id(), Instant.now());
     saveChange(media);
     log.info("Relocated variant {} of session {} to segment {}", media.label(), media.id(), index);
     return true;

@@ -35,9 +35,11 @@ import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleSe
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -60,7 +62,16 @@ class HeldSegmentRequestIdleTimeTest {
   private final MutableClock clock = new MutableClock();
   private final FakeTranscodeExecutor worker = new FakeTranscodeExecutor();
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
-  private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
+  // Runs once after a caller read the time of its access and before the registry records it.
+  private final AtomicReference<Runnable> beforeNextTouch = new AtomicReference<>(() -> {});
+  private final FakeRuntimeStreamSessionRegistry registry =
+      new FakeRuntimeStreamSessionRegistry() {
+        @Override
+        public void touch(UUID sessionId, Instant accessedAt) {
+          beforeNextTouch.getAndSet(() -> {}).run();
+          super.touch(sessionId, accessedAt);
+        }
+      };
   private StreamSession session;
   private ProducerLifecycleService lifecycle;
   private SegmentDeliveryCoordinator coordinator;
@@ -158,6 +169,42 @@ class HeldSegmentRequestIdleTimeTest {
       assertThat(activeJobAttemptId()).as("after recovery").isNotEqualTo(stalled);
       assertThat(request.isDone()).isFalse();
     }
+  }
+
+  // The earlier request reads the time at 1.990 s and writes it after the restart at 2.070 s. At
+  // 4.001 s that is more than the session timeout ago, and the restart is not.
+  @Test
+  @DisplayName(
+      "Should keep the new job attempt running when an earlier request records its access after"
+          + " the stream session restarts under the same ID")
+  void shouldKeepTheNewJobAttemptWhenAnEarlierRequestRecordsItsAccessAfterARestart()
+      throws Exception {
+    clock.advance(Duration.ofMillis(990));
+    startPlaying(encodeSession(), propertiesWith(Duration.ofSeconds(2), Duration.ofMillis(1_800)));
+
+    try (var request = requestVideo(ONLY_VARIANT, 0)) {
+      awaitHeld(request);
+      beforeNextTouch.set(() -> {
+        clock.advance(Duration.ofMillis(80));
+        restartTheStreamSession();
+        segmentStore.addSegment(sessionId(), FIRST_SEGMENT, new byte[] {1});
+      });
+      clock.advance(Duration.ofSeconds(1));
+      assertThat(bytes(request.await(BOUND))).containsExactly(1);
+
+      clock.advance(Duration.ofMillis(1_931));
+      reaper.reapSessions();
+
+      assertThat(worker.isRunning(sessionId(), ONLY_VARIANT)).isTrue();
+    }
+  }
+
+  private void restartTheStreamSession() {
+    var restarted = encodeSessionBuilder().sessionId(sessionId()).build();
+    registry.removeById(sessionId());
+    worker.destroySession(sessionId());
+    coordinator.forgetSession(sessionId());
+    register(restarted);
   }
 
   // The replacement attempt starts at segment 0, where the audio is still missing, and has not
