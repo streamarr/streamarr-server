@@ -207,6 +207,28 @@ class SessionReaperRetentionTest {
     assertThatThePlaybackSessionPlays(startedAgain);
   }
 
+  @Test
+  @DisplayName(
+      "Should keep the restarted stream session when a client stop finishes after the sweep ended"
+          + " the earlier one")
+  void shouldKeepTheRestartedStreamWhenAClientStopFinishesAfterTheSweep() {
+    var expired = ownedSession(defaultSessionBuilder());
+    play(expired);
+    clock.advance(RETENTION.plusMinutes(1));
+    var startedAgain = ownedSession(defaultSessionBuilder().sessionId(expired.getSessionId()));
+    mutexes.beforeThisThreadsNextLock(() -> {
+      reaper.reapSessions();
+      play(startedAgain);
+    });
+
+    playback.close(playbackRequest());
+
+    // The first request found no stream session, so the client asks again.
+    play(startedAgain);
+
+    assertThatThePlaybackSessionPlays(startedAgain);
+  }
+
   private void runAfterCleanup() {
     var callback = afterNextCleanup;
     afterNextCleanup = () -> {};

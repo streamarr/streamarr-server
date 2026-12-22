@@ -34,6 +34,7 @@ import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEve
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -46,6 +47,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.Builder;
@@ -278,8 +280,8 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Whether this process holds the playback session until it closes, also after its playback
-   * failed. A held playback session decides what plays, so no stream session of it starts again.
+   * Whether this process holds the playback session until its close ended every stream session,
+   * also after its playback failed. No stream session of a held one starts again.
    */
   public boolean holds(@NonNull UUID playbackSessionId) {
     return sessions.containsKey(playbackSessionId);
@@ -659,7 +661,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var playback = owner.get();
-    destroyChildren(forgetClosed(playback, playback.closeIfCurrent(ended)));
+    endClosed(playback, playback.closeIfCurrent(ended));
   }
 
   public void closeMediaFiles(@NonNull Set<UUID> mediaFileIds) {
@@ -981,7 +983,7 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void discard(PlaybackSession playback) {
-    destroyChildren(forgetClosed(playback, playback.close()));
+    endClosed(playback, playback.close());
   }
 
   private void discardAfterFailure(PlaybackSession playback, RuntimeException failure) {
@@ -993,37 +995,42 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void discardEach(Function<PlaybackSession, Set<UUID>> close) {
-    var children = new HashSet<UUID>();
-    for (var playback : List.copyOf(sessions.values())) {
-      children.addAll(forgetClosed(playback, close.apply(playback)));
-    }
-
-    destroyChildren(children);
+    attemptEach(
+        List.copyOf(sessions.values()), playback -> endClosed(playback, close.apply(playback)));
   }
 
-  // Every read and transition of a closed playback session answers as closed, so it leaves the
-  // registry after its lock section.
-  private Set<UUID> forgetClosed(PlaybackSession playback, Set<UUID> streamsToEnd) {
-    if (!streamsToEnd.isEmpty()) {
+  // A closed playback session answers every read as closed and keeps its ID until its stream
+  // sessions ended. Otherwise a request could start one again before this close ends it by ID.
+  private void endClosed(PlaybackSession playback, Set<UUID> streamsToEnd) {
+    if (streamsToEnd.isEmpty()) {
+      return;
+    }
+
+    try {
+      destroyChildren(streamsToEnd);
+    } finally {
       sessions.remove(playback.id(), playback);
       changed(playback);
     }
-
-    return streamsToEnd;
   }
 
   private void destroyChildren(Set<UUID> children) {
+    attemptEach(children, streamingService::destroySession);
+  }
+
+  // A failure stops no later item. The first one leaves with the others suppressed.
+  private static <T> void attemptEach(Collection<T> items, Consumer<T> action) {
     RuntimeException failure = null;
-    for (var id : children) {
+    for (var item : items) {
       try {
-        streamingService.destroySession(id);
-      } catch (RuntimeException cleanupFailure) {
+        action.accept(item);
+      } catch (RuntimeException itemFailure) {
         if (failure == null) {
-          failure = cleanupFailure;
+          failure = itemFailure;
           continue;
         }
 
-        suppress(failure, cleanupFailure);
+        suppress(failure, itemFailure);
       }
     }
 

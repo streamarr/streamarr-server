@@ -6024,6 +6024,8 @@ class PlaybackSessionServiceTest {
         .satisfies(failure -> assertThat(failure.getSuppressed()).hasSize(1));
     assertThat(service.access(request(first, command))).isEmpty();
     assertThat(service.access(request(second, command))).isEmpty();
+    assertThat(service.holds(first.playbackSessionId())).isFalse();
+    assertThat(service.holds(second.playbackSessionId())).isFalse();
     assertThat(streams.getAllSessions()).isEmpty();
     service.closeAll();
   }
