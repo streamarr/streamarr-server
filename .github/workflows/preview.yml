@@ -58,9 +58,10 @@ jobs:
             echo "::error::Pack did not verify the current Linux amd64 preview image"
             exit 1
           fi
-          format='{{.Os}}/{{.Architecture}}:{{index .Config.Labels "org.opencontainers.image.revision"}}'
+          # Command substitution drops trailing newlines, so end the label with a marker.
+          format='{{.Os}}/{{.Architecture}}:{{index .Config.Labels "org.opencontainers.image.revision"}};'
           metadata=$(docker image inspect --format "$format" "$BUILD_IMAGE")
-          if [[ "$metadata" != "linux/amd64:$PREVIEW_REVISION" ]]; then
+          if [[ "$metadata" != "linux/amd64:$PREVIEW_REVISION;" ]]; then
             echo "::error::Unexpected preview image platform or revision"
             exit 1
           fi

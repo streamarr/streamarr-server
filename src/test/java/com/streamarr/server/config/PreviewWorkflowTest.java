@@ -223,6 +223,7 @@ class PreviewWorkflowTest {
       strings = {
         "linux/amd64:",
         "linux/amd64:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "linux/amd64:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
         "linux/arm64:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       })
   @DisplayName("Should withhold the archive when the image platform or revision is wrong")
@@ -305,9 +306,10 @@ class PreviewWorkflowTest {
         docker() {
           case "$1 $2" in
             'image inspect')
-              if [[ "$*" == *org.opencontainers.image.revision* ]]; then
-                echo "$IMAGE_METADATA"
-              fi
+              local platform='{{.Os}}/{{.Architecture}}'
+              local label='{{index .Config.Labels "org.opencontainers.image.revision"}}'
+              local rendered=${4//"$platform"/${IMAGE_METADATA%%:*}}
+              printf '%s\n' "${rendered//"$label"/${IMAGE_METADATA#*:}}"
               ;;
             'image save') printf '%s' "$5" > "$4" ;;
             *) return 23 ;;
