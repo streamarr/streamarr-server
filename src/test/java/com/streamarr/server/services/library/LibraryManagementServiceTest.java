@@ -82,7 +82,7 @@ import com.streamarr.server.services.events.library.LibraryAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
-import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
 import com.streamarr.server.services.metadata.MetadataProvider;
@@ -2427,64 +2427,64 @@ class LibraryManagementServiceTest {
     var first = harborVersion(root, "1080p", original);
     service.processDiscoveredFile(savedLibraryId, first);
     var id = fakeMovieRepository.findAll().getFirst().getId();
-    var event = new RecentlyAddedCardChangedEvent(savedLibraryId, id);
+    var event = new RecentlyAddedMediaChangedEvent(savedLibraryId, id);
 
-    assertThat(cardChanges()).containsExactly(event);
+    assertThat(recentlyAddedMediaChanges()).containsExactly(event);
     var second = harborVersion(root, "720p", original.minusSeconds(1));
     service.processDiscoveredFile(savedLibraryId, second);
-    assertThat(cardChanges()).containsExactly(event, event);
+    assertThat(recentlyAddedMediaChanges()).containsExactly(event, event);
     library.setFirstScanComplete(true);
     var last = harborVersion(root, "2160p", original.minusSeconds(2));
     service.processDiscoveredFile(savedLibraryId, last);
     removeFile(library, first);
     removeFile(library, second);
-    assertThat(cardChanges()).containsExactly(event, event);
+    assertThat(recentlyAddedMediaChanges()).containsExactly(event, event);
     assertThat(capturingEventPublisher.getEventsOfType(LibraryItemRemovedEvent.class)).isEmpty();
 
     removeFile(library, last);
     assertThat(capturingEventPublisher.getEventsOfType(LibraryItemRemovedEvent.class))
         .extracting(LibraryItemRemovedEvent::itemId)
         .containsExactly(id);
-    assertThat(cardChanges()).containsExactly(event, event);
+    assertThat(recentlyAddedMediaChanges()).containsExactly(event, event);
   }
 
-  private List<RecentlyAddedCardChangedEvent> cardChanges() {
-    return capturingEventPublisher.getEventsOfType(RecentlyAddedCardChangedEvent.class);
+  private List<RecentlyAddedMediaChangedEvent> recentlyAddedMediaChanges() {
+    return capturingEventPublisher.getEventsOfType(RecentlyAddedMediaChangedEvent.class);
   }
 
   @Test
-  @DisplayName("Should publish only changed cards when episodes arrive and leave")
-  void shouldPublishOnlyChangedCardsWhenEpisodesArriveAndLeave() throws IOException {
+  @DisplayName("Should publish only changes to Recently added media when episodes arrive and leave")
+  void shouldPublishOnlyChangesToRecentlyAddedMediaWhenEpisodesArriveAndLeave() throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var service = relayService();
     var newest = Instant.parse("2017-01-03T00:00:00Z");
     var first = relayFile(library, "S01E01", newest);
     service.processDiscoveredFile(library.getId(), first);
     var series = matchedSeries.findAll().getFirst();
-    var event = new RecentlyAddedCardChangedEvent(library.getId(), series.getId());
-    assertThat(cardChanges()).containsExactly(event);
+    var event = new RecentlyAddedMediaChangedEvent(library.getId(), series.getId());
+    assertThat(recentlyAddedMediaChanges()).containsExactly(event);
 
     var old = relayFile(library, "S02E01", newest.minus(Duration.ofDays(2)));
     service.processDiscoveredFile(library.getId(), old);
-    assertThat(cardChanges()).containsExactly(event);
+    assertThat(recentlyAddedMediaChanges()).containsExactly(event);
     var next = relayFile(library, "S01E02", newest);
     service.processDiscoveredFile(library.getId(), next);
-    assertThat(cardChanges()).containsExactly(event, event);
+    assertThat(recentlyAddedMediaChanges()).containsExactly(event, event);
 
     capturingEventPublisher.clear();
     removeFile(library, next);
-    assertThat(cardChanges()).containsExactly(event);
+    assertThat(recentlyAddedMediaChanges()).containsExactly(event);
     removeFile(library, first);
-    assertThat(cardChanges()).containsExactly(event, event);
+    assertThat(recentlyAddedMediaChanges()).containsExactly(event, event);
     assertThat(series.getAddedAt()).isEqualTo(newest.minus(Duration.ofDays(2)));
     removeFile(library, old);
     assertThat(series.getAddedAt()).isNull();
     assertThat(matchedSeasons.findAll()).extracting(Season::getAddedAt).containsOnlyNulls();
-    assertThat(cardChanges()).containsExactly(event, event, event);
+    assertThat(recentlyAddedMediaChanges()).containsExactly(event, event, event);
     assertThat(capturingEventPublisher.getEventsOfType(LibraryItemRemovedEvent.class)).isEmpty();
 
     service.processDiscoveredFile(library.getId(), relayFile(library, "S02E01", newest));
-    assertThat(cardChanges()).containsExactly(event, event, event, event);
+    assertThat(recentlyAddedMediaChanges()).containsExactly(event, event, event, event);
   }
 
   @Test
@@ -2501,7 +2501,7 @@ class LibraryManagementServiceTest {
     capturingEventPublisher.clear();
 
     matchingSeriesService().deleteSeriesById(id);
-    assertThat(cardChanges()).isEmpty();
+    assertThat(recentlyAddedMediaChanges()).isEmpty();
     assertThat(capturingEventPublisher.getEventsOfType(LibraryItemRemovedEvent.class))
         .extracting(LibraryItemRemovedEvent::itemId)
         .containsExactly(id);
@@ -2516,10 +2516,8 @@ class LibraryManagementServiceTest {
   }
 
   @Test
-  @DisplayName(
-      "Should move the card without redating when refresh changes only the movie sort title")
-  void shouldMoveTheCardWithoutRedatingWhenRefreshChangesOnlyTheMovieSortTitle()
-      throws IOException {
+  @DisplayName("Should move the movie without redating it when refresh changes only its sort title")
+  void shouldMoveTheMovieWithoutRedatingItWhenRefreshChangesOnlyItsSortTitle() throws IOException {
     var first = Instant.parse("2016-01-02T00:00:00Z");
     amberHarborService()
         .processDiscoveredFile(
@@ -2535,8 +2533,8 @@ class LibraryManagementServiceTest {
     }
 
     assertThat(movie.getAddedAt()).isEqualTo(first);
-    assertThat(cardChanges())
-        .containsExactly(new RecentlyAddedCardChangedEvent(savedLibraryId, movie.getId()));
+    assertThat(recentlyAddedMediaChanges())
+        .containsExactly(new RecentlyAddedMediaChangedEvent(savedLibraryId, movie.getId()));
   }
 
   @Test
@@ -2557,8 +2555,8 @@ class LibraryManagementServiceTest {
               .build();
       service.refreshSeriesMetadata(show, metadata, run);
       assertThat(show.getAddedAt()).isEqualTo(first);
-      assertThat(cardChanges())
-          .containsExactly(new RecentlyAddedCardChangedEvent(library.getId(), show.getId()));
+      assertThat(recentlyAddedMediaChanges())
+          .containsExactly(new RecentlyAddedMediaChangedEvent(library.getId(), show.getId()));
 
       removeFile(library, file);
       capturingEventPublisher.clear();
@@ -2568,7 +2566,7 @@ class LibraryManagementServiceTest {
               .entity(Series.builder().titleSort("Harbor Relay").build())
               .build(),
           run);
-      assertThat(cardChanges()).isEmpty();
+      assertThat(recentlyAddedMediaChanges()).isEmpty();
       assertThat(show.getAddedAt()).isNull();
     }
   }
@@ -2756,7 +2754,7 @@ class LibraryManagementServiceTest {
     assertThat(matchedEpisodes.findAll()).extracting(Episode::getAddedAt).containsExactly(expected);
     assertThat(matchedSeasons.findAll()).extracting(Season::getAddedAt).containsExactly(expected);
     assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(expected);
-    assertThat(cardChanges()).isEmpty();
+    assertThat(recentlyAddedMediaChanges()).isEmpty();
   }
 
   @Test
@@ -2803,7 +2801,7 @@ class LibraryManagementServiceTest {
 
     removeFile(library, removed);
 
-    assertThat(cardChanges()).isEmpty();
+    assertThat(recentlyAddedMediaChanges()).isEmpty();
     assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(first);
 
     probeClock.advance(Duration.ofDays(2));
@@ -2837,7 +2835,7 @@ class LibraryManagementServiceTest {
 
     assertThat(movieService.findById(movie.getId()).orElseThrow().getTitleSort())
         .isEqualTo("Harbor");
-    assertThat(cardChanges()).isEmpty();
+    assertThat(recentlyAddedMediaChanges()).isEmpty();
   }
 
   @Test

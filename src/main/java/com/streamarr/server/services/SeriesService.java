@@ -25,7 +25,7 @@ import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
-import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.pagination.LibraryItemPager;
 import com.streamarr.server.services.pagination.ListPage;
@@ -173,7 +173,7 @@ public class SeriesService {
     var saved = seriesRepository.saveAndFlush(existing);
     if (AddedTimes.changesOrder(previousTitle, saved)) {
       events.publishEvent(
-          new RecentlyAddedCardChangedEvent(saved.getLibrary().getId(), saved.getId()));
+          new RecentlyAddedMediaChangedEvent(saved.getLibrary().getId(), saved.getId()));
     }
 
     artworkRequestService.requestPrimaryArtwork(

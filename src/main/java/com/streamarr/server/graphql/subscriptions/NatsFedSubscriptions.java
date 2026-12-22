@@ -36,7 +36,7 @@ class NatsFedSubscriptions {
       libraryContents.getAdditions().endForMissedChanges();
       libraryContents.getUpdates().endForMissedChanges();
       libraryContents.getRemovals().endForMissedChanges();
-      libraryContents.getCardChanges().endForMissedChanges();
+      libraryContents.getRecentlyAddedMediaChanges().endForMissedChanges();
       libraryContents.getItemCountChanges().endForMissedChanges();
       watchStateChangeBroadcaster.endForMissedChanges();
       playbackSubtitleExtractionFinishedBroadcaster.endForMissedChanges();

@@ -247,19 +247,19 @@ class NatsReconnectIT extends AbstractIntegrationTest {
     var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer));
     sockets.add(socket);
     socket.subscribe(
-        "cards",
+        "recently-added",
         """
-        subscription { recentlyAddedCardChanged(libraryId:"%s") { itemId } }
+        subscription { recentlyAddedMediaChanged(libraryId:"%s") { itemId } }
         """
             .formatted(library.getId()));
     var active = new ActiveSubscriptions(meterRegistry);
-    active.awaitCount("recentlyAddedCardChanged", 1);
+    active.awaitCount("recentlyAddedMediaChanged", 1);
     var reconnected = reconnection();
 
     NATS.restartServer();
     awaitReconnection(reconnected);
 
-    var ended = socket.nextMessageFor("cards");
+    var ended = socket.nextMessageFor("recently-added");
     assertThat(ended.path("type").asString()).isEqualTo("error");
     assertThat(ended.at("/payload/0/extensions/code").asString())
         .isEqualTo("SUBSCRIPTION_OVERFLOW");

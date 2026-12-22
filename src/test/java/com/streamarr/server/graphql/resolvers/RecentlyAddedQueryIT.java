@@ -97,8 +97,8 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should return a movie card and a scoped edge when a Profile reads Recently added")
-  void shouldReturnAMovieCardAndAScopedEdgeWhenAProfileReadsRecentlyAdded() {
+  @DisplayName("Should return Recently added media and a scoped edge when a Profile queries movies")
+  void shouldReturnRecentlyAddedMediaAndAScopedEdgeWhenAProfileQueriesMovies() {
     var identity = auth.createIdentity();
     var otherViewer = auth.createIdentity();
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
@@ -134,7 +134,7 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
       var result = http.execute(bearer, query.formatted(library.getId(), "null"));
       assertThat(result.has("errors")).as(result.toPrettyString()).isFalse();
       var edge = result.at("/data/library/recentlyAdded/edges/0");
-      assertThat(edge.at("/node/__typename").asString()).isEqualTo("RecentlyAddedCard");
+      assertThat(edge.at("/node/__typename").asString()).isEqualTo("RecentlyAddedMedia");
       assertThat(edge.at("/node/id").asString()).isEqualTo(movie.getId().toString());
       assertThat(edge.at("/node/addedAt").asString()).isEqualTo(time.toString());
       assertThat(edge.at("/node/target/addedAt").asString()).isEqualTo(time.toString());
@@ -179,12 +179,12 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
               """
                   .formatted(library.getId()));
       assertThat(result.has("errors")).as(result.toPrettyString()).isFalse();
-      var card = result.at("/data/library/recentlyAdded/edges/0/node");
-      assertThat(card.path("id").asString()).isEqualTo(show.getId().toString());
-      assertThat(card.path("episodeCount").asInt()).isOne();
-      assertThat(card.at("/target/id").asString()).isEqualTo(episode.getId().toString());
+      var media = result.at("/data/library/recentlyAdded/edges/0/node");
+      assertThat(media.path("id").asString()).isEqualTo(show.getId().toString());
+      assertThat(media.path("episodeCount").asInt()).isOne();
+      assertThat(media.at("/target/id").asString()).isEqualTo(episode.getId().toString());
       for (var parent : List.of("", "/target", "/target/season", "/target/season/series")) {
-        assertThat(card.at(parent + "/addedAt").asString()).as(parent).isEqualTo(time.toString());
+        assertThat(media.at(parent + "/addedAt").asString()).as(parent).isEqualTo(time.toString());
       }
     } finally {
       auth.deleteIdentity(identity);

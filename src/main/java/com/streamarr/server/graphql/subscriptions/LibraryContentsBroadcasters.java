@@ -4,7 +4,7 @@ import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
-import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
 import lombok.Getter;
@@ -19,11 +19,13 @@ public class LibraryContentsBroadcasters {
   private final KeyedSubscriptionBroadcaster<UUID, LibraryItemUpdatedEvent> updates;
   private final KeyedSubscriptionBroadcaster<UUID, LibraryItemRemovedEvent> removals;
   private final KeyedSubscriptionBroadcaster<UUID, UUID> itemCountChanges;
-  private final KeyedSubscriptionBroadcaster<UUID, RecentlyAddedCardChangedEvent> cardChanges;
+  private final KeyedSubscriptionBroadcaster<UUID, RecentlyAddedMediaChangedEvent>
+      recentlyAddedMediaChanges;
 
   public LibraryContentsBroadcasters(
       MeterRegistry registry, Scheduler scheduler, SubscriptionProperties properties) {
-    cardChanges = broadcaster("recentlyAddedCardChanged", registry, scheduler, properties);
+    recentlyAddedMediaChanges =
+        broadcaster("recentlyAddedMediaChanged", registry, scheduler, properties);
     additions = broadcaster("libraryItemAdded", registry, scheduler, properties);
     updates = broadcaster("libraryItemUpdated", registry, scheduler, properties);
     removals = broadcaster("libraryItemRemoved", registry, scheduler, properties);

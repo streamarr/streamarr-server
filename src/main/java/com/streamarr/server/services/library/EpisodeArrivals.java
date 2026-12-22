@@ -9,7 +9,7 @@ import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.AddedTimes;
 import com.streamarr.server.services.events.library.CollectablesChangedEvent;
-import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -88,7 +88,7 @@ public class EpisodeArrivals {
     for (var series : changed.keySet()) {
       var id = series.getId();
       if (!Objects.equals(before.get(id), after.get(id))) {
-        events.publishEvent(new RecentlyAddedCardChangedEvent(series.getLibrary().getId(), id));
+        events.publishEvent(new RecentlyAddedMediaChangedEvent(series.getLibrary().getId(), id));
       }
     }
   }

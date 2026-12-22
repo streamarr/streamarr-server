@@ -31,7 +31,7 @@ import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.SeasonWithEpisodesRequest;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
-import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.mutation.Outcome;
@@ -447,7 +447,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             "itemId",
             "libraryItemRemoved",
             "itemId",
-            "recentlyAddedCardChanged",
+            "recentlyAddedMediaChanged",
             "itemId",
             "libraryItemCountChanged",
             "id");
@@ -691,7 +691,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     identities.add(identity);
     var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(identity));
     sockets.add(socket);
-    var cards = subscribeToCards(library, identity);
+    var mediaSocket = subscribeToRecentlyAddedMedia(library, identity);
     socket.subscribe(
         "episodes",
         """
@@ -715,20 +715,22 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     assertThat(added.at("/payload/data/libraryItemUpdated/item/seasons/0/episodes/0/files"))
         .hasSize(1);
 
-    var card = cards.nextMessageFor("cards").at("/payload/data/recentlyAddedCardChanged");
-    assertThat(card.at("/card/id").asString()).isEqualTo(series.getId().toString());
-    assertThat(card.at("/card/target/__typename").asString()).isEqualTo("Episode");
+    var arrival =
+        mediaSocket.nextMessageFor("recently-added").at("/payload/data/recentlyAddedMediaChanged");
+    assertThat(arrival.at("/media/id").asString()).isEqualTo(series.getId().toString());
+    assertThat(arrival.at("/media/target/__typename").asString()).isEqualTo("Episode");
     var edge = added.at("/payload/data/libraryItemUpdated/edge");
-    assertThat(edge.at("/node/addedAt").asString()).isEqualTo(card.at("/card/addedAt").asString());
-    assertThat(edge.path("orderKey").asString()).isEqualTo(card.at("/edge/orderKey").asString());
+    assertThat(edge.at("/node/addedAt").asString())
+        .isEqualTo(arrival.at("/media/addedAt").asString());
+    assertThat(edge.path("orderKey").asString()).isEqualTo(arrival.at("/edge/orderKey").asString());
     Files.delete(file);
     operations.scanToEnd(library.getId());
 
-    var lost = cards.nextMessageFor("cards").path("payload");
+    var lost = mediaSocket.nextMessageFor("recently-added").path("payload");
     assertThat(lost.has("errors")).as(lost.toPrettyString()).isFalse();
-    var change = lost.at("/data/recentlyAddedCardChanged");
+    var change = lost.at("/data/recentlyAddedMediaChanged");
     assertThat(change.path("itemId").asString()).isEqualTo(series.getId().toString());
-    assertThat(change.path("card").isNull()).isTrue();
+    assertThat(change.path("media").isNull()).isTrue();
     assertThat(change.path("edge").isNull()).isTrue();
     var removed = socket.nextMessageFor("episodes");
     assertThat(removed.at("/payload/data/libraryItemUpdated/edge/node/addedAt").isNull()).isTrue();
@@ -832,7 +834,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             "libraryItemAdded",
             "libraryItemUpdated",
             "libraryItemRemoved",
-            "recentlyAddedCardChanged",
+            "recentlyAddedMediaChanged",
             "libraryItemCountChanged")) {
       var selection = field.equals("libraryItemCountChanged") ? "id" : "itemId";
       socket.subscribe(
@@ -862,7 +864,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             "libraryItemAdded",
             "libraryItemUpdated",
             "libraryItemRemoved",
-            "recentlyAddedCardChanged",
+            "recentlyAddedMediaChanged",
             "libraryItemCountChanged")) {
       var selection = field.equals("libraryItemCountChanged") ? "id" : "itemId";
       socket.subscribe(
@@ -938,8 +940,8 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
   @Autowired private ApplicationEventPublisher publisher;
 
   @Test
-  @DisplayName("Should deliver only committed cards when a movie arrives")
-  void shouldDeliverOnlyCommittedCardsWhenAMovieArrives() throws Exception {
+  @DisplayName("Should deliver only committed changes when a movie arrives")
+  void shouldDeliverOnlyCommittedChangesWhenAMovieArrives() throws Exception {
     Files.createFile(directory.resolve("Arrival (2016).mkv"));
     var library =
         libraries.saveAndFlush(
@@ -948,25 +950,28 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
                 .build());
     var identity = auth.createIdentity();
     identities.add(identity);
-    var socket = subscribeToCards(library, identity);
+    var socket = subscribeToRecentlyAddedMedia(library, identity);
     transactions.executeWithoutResult(status -> {
-      publisher.publishEvent(new RecentlyAddedCardChangedEvent(library.getId(), UUID.randomUUID()));
+      publisher.publishEvent(
+          new RecentlyAddedMediaChangedEvent(library.getId(), UUID.randomUUID()));
       status.setRollbackOnly();
     });
     transactions.executeWithoutResult(_ ->
         publisher.publishEvent(
-            new RecentlyAddedCardChangedEvent(UUID.randomUUID(), UUID.randomUUID())));
+            new RecentlyAddedMediaChangedEvent(UUID.randomUUID(), UUID.randomUUID())));
     stubMovie();
     startProbeScheduler();
     operations.scanToEnd(library.getId());
 
-    var message = socket.nextMessageFor("cards");
+    var message = socket.nextMessageFor("recently-added");
     assertThat(message.path("payload").has("errors")).as(message.toPrettyString()).isFalse();
-    var change = message.at("/payload/data/recentlyAddedCardChanged");
+    var change = message.at("/payload/data/recentlyAddedMediaChanged");
     var movie = movies.findByLibrary_Id(library.getId()).getFirst();
+    assertThat(change.path("__typename").asString()).isEqualTo("RecentlyAddedMediaChange");
+    assertThat(change.path("libraryId").asString()).isEqualTo(library.getId().toString());
     assertThat(change.path("itemId").asString()).isEqualTo(movie.getId().toString());
-    assertThat(change.at("/card/id").asString()).isEqualTo(movie.getId().toString());
-    assertThat(change.at("/card/target/__typename").asString()).isEqualTo("Movie");
+    assertThat(change.at("/media/id").asString()).isEqualTo(movie.getId().toString());
+    assertThat(change.at("/media/target/__typename").asString()).isEqualTo("Movie");
     try (var http =
         new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)))) {
       var result =
@@ -981,39 +986,39 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     }
   }
 
-  private GraphQlTransportWsTestClient subscribeToCards(
+  private GraphQlTransportWsTestClient subscribeToRecentlyAddedMedia(
       Library library, AuthTestSupport.TestIdentity identity) {
     var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(identity));
     sockets.add(socket);
     socket.subscribe(
-        "cards",
+        "recently-added",
         """
-        subscription {recentlyAddedCardChanged(libraryId:"%s") {
-          itemId card {id addedAt episodeCount target {__typename}}
+        subscription {recentlyAddedMediaChanged(libraryId:"%s") {
+          __typename libraryId itemId media {id addedAt episodeCount target {__typename}}
           edge {cursor orderKey node {id addedAt}}
         }}
         """
             .formatted(library.getId()));
-    new ActiveSubscriptions(metrics).awaitCount("recentlyAddedCardChanged", 1);
+    new ActiveSubscriptions(metrics).awaitCount("recentlyAddedMediaChanged", 1);
     return socket;
   }
 
   @Test
-  @DisplayName("Should withhold card data when permission is revoked after subscribing")
-  void shouldWithholdCardDataWhenPermissionIsRevokedAfterSubscribing() {
+  @DisplayName("Should withhold Recently added media when permission is revoked after subscribing")
+  void shouldWithholdRecentlyAddedMediaWhenPermissionIsRevokedAfterSubscribing() {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var viewer = auth.createIdentity();
     identities.add(viewer);
-    var socket = subscribeToCards(library, viewer);
+    var socket = subscribeToRecentlyAddedMedia(library, viewer);
     var account = accounts.findById(viewer.account().getId()).orElseThrow();
     account.setEnabled(false);
     accounts.saveAndFlush(account);
     transactions.executeWithoutResult(_ ->
         publisher.publishEvent(
-            new RecentlyAddedCardChangedEvent(library.getId(), UUID.randomUUID())));
+            new RecentlyAddedMediaChangedEvent(library.getId(), UUID.randomUUID())));
 
-    var refusal = socket.nextMessageFor("cards");
-    assertThat(refusal.at("/payload/data/recentlyAddedCardChanged").isObject())
+    var refusal = socket.nextMessageFor("recently-added");
+    assertThat(refusal.at("/payload/data/recentlyAddedMediaChanged").isObject())
         .as(refusal.toPrettyString())
         .isFalse();
     assertThat(refusal.path("type").asString()).isEqualTo("error");
@@ -1024,18 +1029,19 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should complete without a card when the library disappears before delivery")
-  void shouldCompleteWithoutACardWhenTheLibraryDisappearsBeforeDelivery() {
+  @DisplayName(
+      "Should complete without delivering media when the library disappears before delivery")
+  void shouldCompleteWithoutDeliveringMediaWhenTheLibraryDisappearsBeforeDelivery() {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var viewer = auth.createIdentity();
     identities.add(viewer);
-    var socket = subscribeToCards(library, viewer);
-    var inFlight = new RecentlyAddedCardChangedEvent(library.getId(), UUID.randomUUID());
+    var socket = subscribeToRecentlyAddedMedia(library, viewer);
+    var inFlight = new RecentlyAddedMediaChangedEvent(library.getId(), UUID.randomUUID());
 
     libraries.deleteById(library.getId());
     transactions.executeWithoutResult(_ -> publisher.publishEvent(inFlight));
 
-    var response = socket.nextMessageFor("cards");
+    var response = socket.nextMessageFor("recently-added");
     assertThat(response.path("type").asString())
         .as(response.toPrettyString())
         .isEqualTo("complete");
@@ -1043,8 +1049,8 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should refuse card changes when the library ID is invalid")
-  void shouldRefuseCardChangesWhenTheLibraryIdIsInvalid() {
+  @DisplayName("Should refuse Recently added media changes when the library ID is invalid")
+  void shouldRefuseRecentlyAddedMediaChangesWhenTheLibraryIdIsInvalid() {
     var identity = auth.createIdentity();
     identities.add(identity);
     var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(identity));
@@ -1053,11 +1059,12 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     socket.subscribe(
         "invalid",
         """
-        subscription { recentlyAddedCardChanged(libraryId: "not-a-uuid") { itemId } }
+        subscription { recentlyAddedMediaChanged(libraryId: "not-a-uuid") { itemId } }
         """);
 
     var refusal = socket.nextMessageFor("invalid");
     assertThat(refusal.at("/payload/errors/0/extensions/code").asString())
+        .as(refusal.toPrettyString())
         .isEqualTo("INVALID_INPUT");
     assertThat(socket.nextMessageFor("invalid").path("type").asString()).isEqualTo("complete");
     new ActiveSubscriptions(metrics).awaitNoneActive();

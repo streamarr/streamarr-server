@@ -9,16 +9,16 @@ import lombok.Builder;
 import lombok.NonNull;
 
 @Builder
-public record RecentlyAddedCard(
+public record RecentlyAddedMedia(
     @NonNull UUID id,
     @NonNull Instant addedAt,
     @NonNull BaseCollectable<?> target,
     Integer episodeCount) {
-  static RecentlyAddedCard movie(Movie movie) {
+  static RecentlyAddedMedia movie(Movie movie) {
     return builder().id(movie.getId()).addedAt(movie.getAddedAt()).target(movie).build();
   }
 
-  static RecentlyAddedCard series(UUID id, EpisodeGroup group, BaseCollectable<?> target) {
+  static RecentlyAddedMedia series(UUID id, EpisodeGroup group, BaseCollectable<?> target) {
     return builder()
         .id(id)
         .addedAt(group.addedAt())

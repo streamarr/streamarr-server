@@ -37,7 +37,7 @@ import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
-import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import com.streamarr.server.services.library.LibraryAdministrationService;
 import com.streamarr.server.services.library.LibraryQueryService;
 import com.streamarr.server.services.mutation.Outcome;
@@ -474,8 +474,8 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
   @Autowired private MovieRepository movies;
 
   @Test
-  @DisplayName("Should push the current card when another instance publishes an arrival")
-  void shouldPushTheCurrentCardWhenAnotherInstancePublishesAnArrival() {
+  @DisplayName("Should send Recently added media when another instance publishes an arrival")
+  void shouldSendRecentlyAddedMediaWhenAnotherInstancePublishesAnArrival() {
     var viewer = auth.createIdentity();
     identities.add(viewer);
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
@@ -501,18 +501,19 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
       socket.subscribe(
           "arrival",
           """
-          subscription { recentlyAddedCardChanged(libraryId:"%s"){itemId card {target {... on Movie {title}}} edge {node {id} } } }
+          subscription { recentlyAddedMediaChanged(libraryId:"%s"){itemId media {target {... on Movie {title}}} edge {node {id} } } }
           """
               .formatted(library.getId()));
-      active.awaitCount("recentlyAddedCardChanged", 1);
+      active.awaitCount("recentlyAddedMediaChanged", 1);
       otherInstance
           .getBridge()
-          .onCardChanged(new RecentlyAddedCardChangedEvent(library.getId(), movie.getId()));
+          .onRecentlyAddedMediaChanged(
+              new RecentlyAddedMediaChangedEvent(library.getId(), movie.getId()));
       var message = socket.nextMessageFor("arrival").path("payload");
       assertThat(message.has("errors")).as(message.toPrettyString()).isFalse();
-      var change = message.at("/data/recentlyAddedCardChanged");
+      var change = message.at("/data/recentlyAddedMediaChanged");
       assertThat(change.path("itemId").asString()).isEqualTo(movie.getId().toString());
-      assertThat(change.at("/card/target/title").asString()).isEqualTo("Sunrise");
+      assertThat(change.at("/media/target/title").asString()).isEqualTo("Sunrise");
       assertThat(change.at("/edge/node/id").asString()).isEqualTo(movie.getId().toString());
     } finally {
       movies.deleteById(movie.getId());

@@ -19,7 +19,7 @@ import com.streamarr.server.services.LibraryMoviesList;
 import com.streamarr.server.services.LibrarySeriesList;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
-import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import com.streamarr.server.services.pagination.LibraryItemPager;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
@@ -47,20 +47,20 @@ public class RecentlyAddedService {
   private final AuthorizationService authorization;
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public ListPage<RecentlyAddedCard> page(
+  public ListPage<RecentlyAddedMedia> page(
       AuthenticatedIdentity identity, Library library, PageRequest request) {
     var filter = filter(library.getId(), authorization.requireProfile(identity));
     if (library.getType() == MediaType.SERIES) {
       var page = LibraryItemPager.page(new LibrarySeriesList(series), filter, request);
-      var cards = cards(page.rows());
-      return page.map(show -> cards.get(show.getId()));
+      var bySeriesId = mediaBySeriesId(page.rows());
+      return page.map(show -> bySeriesId.get(show.getId()));
     }
 
     return LibraryItemPager.page(new LibraryMoviesList(movies), filter, request)
-        .map(RecentlyAddedCard::movie);
+        .map(RecentlyAddedMedia::movie);
   }
 
-  private Map<UUID, RecentlyAddedCard> cards(List<Row<Series>> rows) {
+  private Map<UUID, RecentlyAddedMedia> mediaBySeriesId(List<Row<Series>> rows) {
     var shows = rows.stream().map(Row::item).toList();
     var groups = episodes.arrivalGroups(EpisodeGroup.windowStarts(shows));
     var targets = new HashMap<UUID, BaseCollectable<?>>();
@@ -79,10 +79,10 @@ public class RecentlyAddedService {
 
     episodes.findAllById(episodeIds).forEach(episode -> targets.put(episode.getId(), episode));
     seasons.findAllById(seasonIds).forEach(season -> targets.put(season.getId(), season));
-    var cards = new HashMap<UUID, RecentlyAddedCard>();
+    var bySeriesId = new HashMap<UUID, RecentlyAddedMedia>();
     groups.forEach((id, group) ->
-        cards.put(id, RecentlyAddedCard.series(id, group, targets.get(group.targetId(id)))));
-    return cards;
+        bySeriesId.put(id, RecentlyAddedMedia.series(id, group, targets.get(group.targetId(id)))));
+    return bySeriesId;
   }
 
   private static MediaFilter filter(UUID libraryId, UUID profileId) {
@@ -96,8 +96,8 @@ public class RecentlyAddedService {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Optional<Row<RecentlyAddedCard>> changedRow(
-      AuthenticatedIdentity identity, RecentlyAddedCardChangedEvent change) {
+  public Optional<Row<RecentlyAddedMedia>> changedRow(
+      AuthenticatedIdentity identity, RecentlyAddedMediaChangedEvent change) {
     var scope =
         filter(change.libraryId(), authorization.requireViewProfileActivity(identity)).listScope();
     var id = change.itemId();
@@ -108,11 +108,11 @@ public class RecentlyAddedService {
     if (library.getType() == MediaType.SERIES) {
       return series
           .rowInLibrary(id, scope)
-          .map(row -> new Row<>(cards(List.of(row)).get(id), row.position()));
+          .map(row -> new Row<>(mediaBySeriesId(List.of(row)).get(id), row.position()));
     }
 
     return movies
         .rowInLibrary(id, scope)
-        .map(row -> new Row<>(RecentlyAddedCard.movie(row.item()), row.position()));
+        .map(row -> new Row<>(RecentlyAddedMedia.movie(row.item()), row.position()));
   }
 }

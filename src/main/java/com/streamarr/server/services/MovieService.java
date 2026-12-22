@@ -26,7 +26,7 @@ import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
-import com.streamarr.server.services.events.library.RecentlyAddedCardChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.pagination.LibraryItemPager;
 import com.streamarr.server.services.pagination.ListPage;
@@ -84,7 +84,7 @@ public class MovieService {
     var saved = movieRepository.saveAndFlush(movie.get());
     if (absent || !saved.getAddedAt().equals(previous)) {
       events.publishEvent(
-          new RecentlyAddedCardChangedEvent(mediaFile.getLibraryId(), saved.getId()));
+          new RecentlyAddedMediaChangedEvent(mediaFile.getLibraryId(), saved.getId()));
     }
 
     events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(saved, MediaType.MOVIE));
@@ -127,7 +127,7 @@ public class MovieService {
 
     var result = movieRepository.save(savedMovie);
     events.publishEvent(
-        new RecentlyAddedCardChangedEvent(result.getLibrary().getId(), result.getId()));
+        new RecentlyAddedMediaChangedEvent(result.getLibrary().getId(), result.getId()));
     return result;
   }
 
@@ -174,7 +174,7 @@ public class MovieService {
     var saved = movieRepository.saveAndFlush(existing);
     if (AddedTimes.changesOrder(previousTitle, saved) && !saved.getFiles().isEmpty()) {
       events.publishEvent(
-          new RecentlyAddedCardChangedEvent(saved.getLibrary().getId(), saved.getId()));
+          new RecentlyAddedMediaChangedEvent(saved.getLibrary().getId(), saved.getId()));
     }
 
     requestPrimaryArtwork(saved.getId(), metadataResult.imageSources(), artworkRun);

@@ -89,10 +89,10 @@ class RecentlyAddedServiceTest {
             .addedAt(NOW.plusSeconds(1))
             .build());
 
-    var cards = shelf.page(viewer, movieLibrary, firstRows(3)).rows();
+    var rows = shelf.page(viewer, movieLibrary, firstRows(3)).rows();
 
-    assertThat(cards).extracting(row -> row.item().id()).containsExactly(first, second, last);
-    assertThat(cards)
+    assertThat(rows).extracting(row -> row.item().id()).containsExactly(first, second, last);
+    assertThat(rows)
         .allSatisfy(row -> {
           assertThat(row.item().target()).isInstanceOf(Movie.class);
           assertThat(row.item().target().getId()).isEqualTo(row.item().id());
@@ -109,15 +109,15 @@ class RecentlyAddedServiceTest {
     episodes.save(Episode.builder().season(season).addedAt(NOW).build());
     series.save(Series.builder().library(library).titleSort("Empty").build());
 
-    var card = card();
+    var media = recentlyAddedSeries();
 
-    assertThat(card.id()).isEqualTo(show.getId());
-    assertThat(card.addedAt()).isEqualTo(NOW);
-    assertThat(card.target()).isEqualTo(latest);
-    assertThat(card.episodeCount()).isOne();
+    assertThat(media.id()).isEqualTo(show.getId());
+    assertThat(media.addedAt()).isEqualTo(NOW);
+    assertThat(media.target()).isEqualTo(latest);
+    assertThat(media.episodeCount()).isOne();
   }
 
-  private RecentlyAddedCard card() {
+  private RecentlyAddedMedia recentlyAddedSeries() {
     var rows = shelf.page(viewer, library, firstRows(5)).rows();
     assertThat(rows).hasSize(1);
     return rows.getFirst().item();
@@ -137,11 +137,11 @@ class RecentlyAddedServiceTest {
     arrival(season, NOW);
     arrival(season, NOW.minus(Duration.ofDays(1)));
 
-    var card = card();
+    var media = recentlyAddedSeries();
 
-    assertThat(card.id()).isEqualTo(show.getId());
-    assertThat(card.target()).isEqualTo(season);
-    assertThat(card.episodeCount()).isEqualTo(2);
+    assertThat(media.id()).isEqualTo(show.getId());
+    assertThat(media.target()).isEqualTo(season);
+    assertThat(media.episodeCount()).isEqualTo(2);
   }
 
   @Test
@@ -151,11 +151,11 @@ class RecentlyAddedServiceTest {
     arrival(season, NOW.minusSeconds(1));
     arrival(Season.builder().id(UUID.randomUUID()).seasonNumber(2).series(show).build(), NOW);
 
-    var card = card();
+    var media = recentlyAddedSeries();
 
-    assertThat(card.id()).isEqualTo(show.getId());
-    assertThat(card.target()).isEqualTo(show);
-    assertThat(card.episodeCount()).isEqualTo(3);
+    assertThat(media.id()).isEqualTo(show.getId());
+    assertThat(media.target()).isEqualTo(show);
+    assertThat(media.episodeCount()).isEqualTo(3);
   }
 
   @Test
@@ -180,12 +180,12 @@ class RecentlyAddedServiceTest {
     seed.seed();
     files.findAll().forEach(file -> movies.findById(file.getMediaId()).orElseThrow().addFile(file));
 
-    var cards = shelf.page(viewer, libraries.findAll().getFirst(), firstRows(2)).rows();
+    var rows = shelf.page(viewer, libraries.findAll().getFirst(), firstRows(2)).rows();
 
-    assertThat(cards)
+    assertThat(rows)
         .extracting(row -> row.item().target().getTitle())
         .containsExactlyInAnyOrder("Sintel", "Inception");
-    assertThat(cards).extracting(row -> row.item().addedAt()).containsOnly(clock.instant());
+    assertThat(rows).extracting(row -> row.item().addedAt()).containsOnly(clock.instant());
   }
 
   private static class Reviews extends FakeJpaRepository<Review> implements ReviewRepository {

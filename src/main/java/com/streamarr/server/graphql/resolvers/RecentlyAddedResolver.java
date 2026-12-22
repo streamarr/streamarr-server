@@ -21,7 +21,7 @@ import com.streamarr.server.graphql.dto.OrderedEdge;
 import com.streamarr.server.graphql.subscriptions.LibraryContentsBroadcasters;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.library.LibraryContentsService;
-import com.streamarr.server.services.library.RecentlyAddedCard;
+import com.streamarr.server.services.library.RecentlyAddedMedia;
 import com.streamarr.server.services.library.RecentlyAddedService;
 import com.streamarr.server.services.pagination.ListIdentity;
 import com.streamarr.server.services.pagination.MediaOrder;
@@ -46,7 +46,7 @@ public class RecentlyAddedResolver {
   private final RelayConnectionAdapter connections;
 
   @DgsData(parentType = "Library")
-  public Connection<RecentlyAddedCard> recentlyAdded(DataFetchingEnvironment environment) {
+  public Connection<RecentlyAddedMedia> recentlyAdded(DataFetchingEnvironment environment) {
     Library library = environment.getSource();
     var list = listOf(library.getId(), authorization.requireProfile());
     var options = ConnectionArguments.paginationOptions(pagination, environment, 20);
@@ -72,14 +72,15 @@ public class RecentlyAddedResolver {
   }
 
   @DgsSubscription
-  public Publisher<CardChange> recentlyAddedCardChanged(@InputArgument String libraryId) {
+  public Publisher<RecentlyAddedMediaChange> recentlyAddedMediaChanged(
+      @InputArgument String libraryId) {
     var identity = authorization.currentIdentity();
     var profile = contents.requireSubscriptionProfile(identity);
     var id = Ids.parseUuid(libraryId);
 
     var list = listOf(id, profile);
     return broadcasters
-        .getCardChanges()
+        .getRecentlyAddedMediaChanges()
         .register(id, () -> contents.findLibrary(id).isPresent())
         .map(change -> {
           var edge =
@@ -91,13 +92,14 @@ public class RecentlyAddedResolver {
                           list,
                           position ->
                               MediaOrder.at(OrderMediaBy.ADDED, SortDirection.DESC, position)));
-          return new CardChange(id, change.itemId(), edge.orElse(null));
+          return new RecentlyAddedMediaChange(id, change.itemId(), edge.orElse(null));
         })
         .onErrorComplete(LibraryNotFoundException.class);
   }
 
-  public record CardChange(UUID libraryId, UUID itemId, OrderedEdge<RecentlyAddedCard> edge) {
-    public Optional<RecentlyAddedCard> card() {
+  public record RecentlyAddedMediaChange(
+      UUID libraryId, UUID itemId, OrderedEdge<RecentlyAddedMedia> edge) {
+    public Optional<RecentlyAddedMedia> media() {
       return Optional.ofNullable(edge).map(OrderedEdge::node);
     }
   }
