@@ -515,9 +515,13 @@ class WorkerCalibrationTest {
     void shouldPredictNoSpeedsWhenAJobAttemptUsesAGpuEngine(JobAttemptLoad onGpuEngine) {
       var calibration = calibrationWithHardware();
 
+      assertThat(calibration.predictProductionSpeeds(Map.of(UUID.randomUUID(), onGpuEngine)))
+          .as("alone")
+          .isEmpty();
       assertThat(
               calibration.predictProductionSpeeds(
                   Map.of(UUID.randomUUID(), onGpuEngine, UUID.randomUUID(), SOFTWARE)))
+          .as("beside a software encode")
           .isEmpty();
     }
   }
@@ -1693,20 +1697,23 @@ class WorkerCalibrationTest {
           .containsEntry(LIBX264_VERYFAST, 1e-6);
     }
 
-    @Test
+    @ParameterizedTest(name = "recorded errors of {0}: {1}")
+    @CsvSource({"0, true", "0.2, false"})
     @DisplayName(
-        "Should keep the Automatic preset's validation for another preset when that preset's own accurate predictions cover one ratio")
+        "Should share the Automatic preset's validation when another preset's twenty predictions at one ratio were accurate")
     void
-        shouldKeepTheAutomaticPresetsValidationForAnotherPresetWhenThatPresetsOwnAccuratePredictionsCoverOneRatio() {
-      var calibration = fasterAndVeryfastCalibration().build();
-      fitRungs(calibration, 20, 1);
+        shouldShareTheAutomaticPresetsValidationWhenAnotherPresetsTwentyPredictionsAtOneRatioWereAccurate(
+            double error, boolean validated) {
+      var atOneRatio = Collections.nCopies(20, ACCURATE_AT_VERYFAST.getFirst());
+      var calibration =
+          fasterAndVeryfastCalibration()
+              .latestPrediction(libx264FasterLoad().build().configuration(), ACCURATE_AT_FASTER)
+              .latestPrediction(veryfast.configuration(), missingBy(atOneRatio, error))
+              .build();
 
-      // One running variant keeps one ratio: 0.02 x 25 + 0.01 x 50 = 1.0 CPU s per media s.
-      for (var i = 0; i < 20; i++) {
-        calibration.fit(measuredAtCost(veryfast, 1.0, 2));
-      }
-
-      assertThat(calibration.isValidatedFor(List.of(veryfast))).isTrue();
+      assertThat(calibration.isValidatedFor(List.of(veryfast))).isEqualTo(validated);
+      assertThat(calibration.overpredictionMarginFor(List.of(veryfast)).isPresent())
+          .isEqualTo(validated);
     }
 
     @ParameterizedTest(name = "{0} predictions, {1} of them 20 % too fast: {2}")
