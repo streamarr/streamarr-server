@@ -853,10 +853,13 @@ class LibraryManagementServiceTest {
     "Show/Season 1 (2019)/Season 1.S01E01.mkv, Show,",
     "Show/Season 1 (2019)/Season 01/S01E01.mkv, Show,",
     "Show/Bluey (2018).S01E01.1080p/Bluey.S01E01.mkv, Show,",
-    "Show/Season 1/Show.S01E01.1080p/Other.S01E01.mkv, Show,"
+    "Show/Season 1/Show.S01E01.1080p/Other.S01E01.mkv, Show,",
+    "Season 1/Show (2010) - S01E01 - Pilot.mkv, Show, 2010",
+    "Season 1/1883 (2021) - S01E01.mkv, 1883, 2021",
+    "Show (2010) - S01E01.mkv, Show, 2010"
   })
-  @DisplayName("Should search for one series when a season sits below a series or group folder")
-  void shouldSearchForOneSeriesWhenSeasonSitsBelowSeriesOrGroupFolder(
+  @DisplayName("Should search for one series when its file is in a series, group or library folder")
+  void shouldSearchForOneSeriesWhenItsFileIsInSeriesGroupOrLibraryFolder(
       String path, String title, String year) throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var file = FilepathCodec.decode(fileSystem, library.getFilepathUri()).resolve(path);
@@ -957,22 +960,6 @@ class LibraryManagementServiceTest {
 
     assertDiscoveredEpisode(
         library, folder.resolve("S01E02.mkv"), new ExpectedEpisode(search, 1, 2));
-  }
-
-  @ParameterizedTest
-  @CsvSource({
-    "Season 1/Show (2010) - S01E01 - Pilot.mkv, Show, 2010",
-    "Season 1/1883 (2021) - S01E01.mkv, 1883, 2021",
-    "Show (2010) - S01E01.mkv, Show, 2010"
-  })
-  @DisplayName("Should separate the series year when a dated filename has no series folder")
-  void shouldSeparateSeriesYearWhenDatedFilenameHasNoSeriesFolder(
-      String path, String title, String year) throws IOException {
-    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
-    var file = FilepathCodec.decode(fileSystem, library.getFilepathUri()).resolve(path);
-    var search = VideoFileParserResult.builder().title(title).year(year).build();
-
-    assertDiscoveredEpisode(library, file, new ExpectedEpisode(search, 1, 1));
   }
 
   @ParameterizedTest
