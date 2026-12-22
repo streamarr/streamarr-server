@@ -13,7 +13,10 @@ import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -61,6 +64,62 @@ class StreamingShutdownHookTest {
 
     assertThat(playback.access(playbackRequest(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should start no stream session when queued recoveries run during the first cleanup of a"
+          + " shutdown")
+  void shouldStartNoStreamSessionWhenQueuedRecoveriesRunDuringTheFirstCleanupOfAShutdown() {
+    var streams = new FakeCreatingStreamingService();
+    var recoveries = new ArrayDeque<Runnable>();
+    var playback = playbackServiceBuilder(streams).executor(recoveries::add).build();
+    queueARecovery(playback);
+    queueARecovery(playback);
+    var openDuringTheFirstCleanup = new ArrayList<Integer>();
+    var startedByARecovery = new AtomicBoolean();
+    streams.whileNextSessionStarts(() -> startedByARecovery.set(true));
+    streams.beforeNextDestroy(() -> {
+      openDuringTheFirstCleanup.add(playback.activity().size());
+      recoveries.forEach(Runnable::run);
+    });
+
+    new StreamingShutdownHook(streams, playback, unservedSegments()).onShutdown();
+
+    assertThat(startedByARecovery).isFalse();
+    assertThat(openDuringTheFirstCleanup).containsExactly(0);
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep each playback session ID until its own stream session ends when a shutdown"
+          + " closes two playback sessions")
+  void shouldKeepEachPlaybackSessionIdUntilItsOwnStreamSessionEndsWhenAShutdownClosesTwo() {
+    var streams = new FakeCreatingStreamingService();
+    var playback = playbackServiceBuilder(streams).build();
+    var ids =
+        List.of(
+            acceptedPlayback(playback.start(startPlaybackBuilder().build())).playbackSessionId(),
+            acceptedPlayback(playback.start(startPlaybackBuilder().build())).playbackSessionId());
+    var heldAtEachCleanup = new ArrayList<Long>();
+    Runnable countHeld = () -> heldAtEachCleanup.add(ids.stream().filter(playback::holds).count());
+    streams.beforeNextDestroy(() -> {
+      countHeld.run();
+      streams.beforeNextDestroy(countHeld);
+    });
+
+    new StreamingShutdownHook(streams, playback, unservedSegments()).onShutdown();
+
+    assertThat(heldAtEachCleanup).containsExactly(2L, 1L);
+    assertThat(ids).noneMatch(playback::holds);
+  }
+
+  private static void queueARecovery(PlaybackSessionService playback) {
+    var initial = acceptedPlayback(playback.start(startPlaybackBuilder().build()));
+    playback.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(
+            initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
   }
 
   @Test

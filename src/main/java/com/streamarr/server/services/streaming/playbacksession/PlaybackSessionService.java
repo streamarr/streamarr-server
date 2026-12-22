@@ -35,6 +35,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -679,7 +680,10 @@ public class PlaybackSessionService implements AutoCloseable {
       closed = true;
     }
 
-    discardEach(PlaybackSession::close);
+    // Every playback session closes before the first cleanup, so none starts work meanwhile.
+    var streamsToEnd = new HashMap<PlaybackSession, Set<UUID>>();
+    sessions.values().forEach(playback -> streamsToEnd.put(playback, playback.close()));
+    attemptEach(streamsToEnd.entrySet(), ended -> endClosed(ended.getKey(), ended.getValue()));
   }
 
   @EventListener
