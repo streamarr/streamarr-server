@@ -29,6 +29,7 @@ import com.streamarr.server.services.parsers.video.VideoFileParserResult;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.ApplicationEventPublisher;
@@ -81,9 +82,7 @@ public class SeriesFileProcessor {
 
     var nearest = nearestSeasonFolder(folders);
     var filename = FilepathCodec.filenameOf(mediaFile.getFilepathUri());
-    // "05 Episode Title" needs a season prefix. Keep unrelated folder text out of episode patterns.
-    var prefix = nearest.map(folder -> "Season " + folder.number()).orElse("");
-    var parseResult = episodePathMetadataParser.parse(prefix + "/" + filename);
+    var parseResult = parseEpisode(filename, nearest);
 
     if (parseResult.isEmpty()) {
       var outcome =
@@ -237,6 +236,12 @@ public class SeriesFileProcessor {
     return Optional.empty();
   }
 
+  // "05 Episode Title" needs a season prefix. Keep unrelated folder text out of episode patterns.
+  private Optional<EpisodePathResult> parseEpisode(String filename, Optional<SeasonFolder> season) {
+    var prefix = season.map(folder -> "Season " + folder.number()).orElse("");
+    return episodePathMetadataParser.parse(prefix + "/" + filename);
+  }
+
   private VideoFileParserResult seriesAtLibraryRoot(
       FileDiscovery discovery, VideoFileParserResult fileSeries) {
     if (StringUtils.isNotBlank(fileSeries.title())) {
@@ -247,7 +252,9 @@ public class SeriesFileProcessor {
   }
 
   private record EpisodeLocation(
-      List<String> folders, Optional<SeasonFolder> season, String filepathUri) {}
+      @NonNull List<String> folders,
+      @NonNull Optional<SeasonFolder> season,
+      @NonNull String filepathUri) {}
 
   private Optional<VideoFileParserResult> resolveSeriesInfo(
       EpisodeLocation location, VideoFileParserResult fileSeries, SeriesFolderEvidence evidence) {
@@ -296,8 +303,7 @@ public class SeriesFileProcessor {
 
   private boolean namesSeries(
       String filename, Optional<SeasonFolder> season, VideoFileParserResult nested) {
-    return episodePathMetadataParser
-        .parse("Season " + season.orElseThrow().number() + "/" + filename)
+    return parseEpisode(filename, season)
         .map(episode -> titleOf(episode, season))
         .filter(title -> confirmsSeries(nested, title))
         .isPresent();
