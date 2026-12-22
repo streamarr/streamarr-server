@@ -30,6 +30,7 @@ import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.BitrateScanRequesters;
 import com.streamarr.server.fixtures.Fmp4Fixture;
+import com.streamarr.server.fixtures.HelmChartWorker;
 import com.streamarr.server.fixtures.PlaybackSessionFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
@@ -317,6 +318,59 @@ class HlsCopyPlaylistApiSmokeTest {
     assertThat(session.getHandle().orElseThrow().attemptId())
         .as("no failure of the first job attempt made the server replace it")
         .isEqualTo(firstAttempt);
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve a whole stream copy when the worker runs with the Helm chart's memory limit")
+  void shouldServeAWholeStreamCopyWhenTheWorkerRunsWithTheHelmChartsMemoryLimit() throws Exception {
+    var source = generateSource("helm-chart-worker.mkv", KEYFRAME_GAPS_MATROSKA);
+    storeProbeOutcome(source);
+    workerFixture.replaceWorkerWith(HelmChartWorker.read());
+
+    startCopyPlayback(source);
+    var playlist = mediaPlaylist();
+    var served = servedSegments(playlist.segments());
+
+    assertThat(workerFixture.worker().videoPacketHashes(playable(playlist, served)))
+        .isNotEmpty()
+        .isEqualTo(workerFixture.worker().videoPacketHashes(source));
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve two viewers' stream copies at once when the worker runs with the Helm chart's"
+          + " memory limit")
+  void shouldServeTwoViewersStreamCopiesAtOnceWhenTheWorkerRunsWithTheHelmChartsMemoryLimit()
+      throws Exception {
+    var source = generateSource("two-viewers.mkv", KEYFRAME_GAPS_MATROSKA);
+    storeProbeOutcome(source);
+    workerFixture.replaceWorkerWith(HelmChartWorker.read());
+    var worker = workerFixture.worker();
+    // Each copy stays on the worker after its output, and the worker holds the last segment.
+    worker.replaceFfmpegScript("run_ffmpeg_and_wait_for_stop \"$@\"\n");
+
+    var first = startCopyPlayback(source);
+    var second = startCopyPlayback(source);
+    var firstAttempt = first.getHandle().orElseThrow().attemptId();
+    var secondAttempt = second.getHandle().orElseThrow().attemptId();
+    assertThat(second.getSessionId())
+        .as("each viewer has a stream session")
+        .isNotEqualTo(first.getSessionId());
+    assertThat(secondAttempt).as("each viewer has a copy").isNotEqualTo(firstAttempt);
+    var servedToFirst = videoPacketsBeforeTheLastSegment(first);
+    var servedToSecond = videoPacketsBeforeTheLastSegment(second);
+
+    // The last segment opens at the keyframe at 30 s.
+    var expected = worker.videoPacketHashes(source).subList(0, 30 * 24);
+    assertThat(servedToFirst).isEqualTo(expected);
+    assertThat(servedToSecond).isEqualTo(expected);
+    assertThat(worker.processRunning(firstAttempt))
+        .as("the first viewer's copy still runs")
+        .isTrue();
+    assertThat(worker.processRunning(secondAttempt))
+        .as("the second viewer's copy runs beside it")
+        .isTrue();
   }
 
   // RFC 8216 §4.3.3.1: an EXTINF states its segment's duration, and no EXTINF, rounded to the
@@ -668,6 +722,16 @@ class HlsCopyPlaylistApiSmokeTest {
     }
 
     return served;
+  }
+
+  // The video packets that the stream session's viewer reads from the initialization segment and
+  // every media segment but the last.
+  private List<String> videoPacketsBeforeTheLastSegment(StreamSession session) throws Exception {
+    playing = session;
+    var playlist = mediaPlaylist();
+    var segments = playlist.segments();
+    var served = servedSegments(segments.subList(0, segments.size() - 1));
+    return workerFixture.worker().videoPacketHashes(playable(playlist, served));
   }
 
   private byte[] bodyOf(String uri) throws Exception {
