@@ -42,6 +42,19 @@ record OpenTrackSwitch(
       return streamSessionStatus == StreamSessionStatus.FAILED;
     }
 
+    // A later failure of the replaced stream session changes nothing, as it does without a switch.
+    private StartingBeside holdingBack(StreamSessionFailure failure) {
+      if (heldBackFailure.isPresent()) {
+        return this;
+      }
+
+      return toBuilder().heldBackFailure(Optional.of(failure)).build();
+    }
+
+    private StartingBeside failedByAWorker() {
+      return toBuilder().streamSessionStatus(StreamSessionStatus.FAILED).build();
+    }
+
     private StartingBeside afterItsFirstMediaSegment() {
       if (failed()) {
         return this;
@@ -127,13 +140,12 @@ record OpenTrackSwitch(
     return planned.streamSessionId().equals(streamSessionId);
   }
 
-  // A later failure of the replaced stream session changes nothing, as it does without a switch.
   OpenTrackSwitch holdingBack(StreamSessionFailure failure) {
-    if (!(stage instanceof StartingBeside beside) || beside.heldBackFailure().isPresent()) {
+    if (!(stage instanceof StartingBeside beside)) {
       return this;
     }
 
-    return in(beside.toBuilder().heldBackFailure(Optional.of(failure)).build());
+    return in(beside.holdingBack(failure));
   }
 
   OpenTrackSwitch failedBeside() {
@@ -141,7 +153,7 @@ record OpenTrackSwitch(
       return this;
     }
 
-    return in(beside.toBuilder().streamSessionStatus(StreamSessionStatus.FAILED).build());
+    return in(beside.failedByAWorker());
   }
 
   OpenTrackSwitch afterTheFirstMediaSegmentOf(UUID streamSessionId) {
