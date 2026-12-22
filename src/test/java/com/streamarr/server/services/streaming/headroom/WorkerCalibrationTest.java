@@ -1754,11 +1754,31 @@ class WorkerCalibrationTest {
     }
 
     @Test
-    @DisplayName("Should give a margin of zero when no live prediction overpredicted")
-    void shouldGiveAMarginOfZeroWhenNoLivePredictionOverpredicted() {
+    @DisplayName(
+        "Should give the current constants' overprediction as the margin when it is larger than every recorded one")
+    void
+        shouldGiveTheCurrentConstantsOverpredictionAsTheMarginWhenItIsLargerThanEveryRecordedOne() {
+      // The large rung measured 2.7 CPU s per media s, 8 % more than the constants' 2.5.
       var calibration =
           tenCoreCalibration()
-              .latestPrediction(faster.configuration(), missingBy(ACCURATE_AT_FASTER, -0.02, -0.06))
+              .latestPrediction(
+                  faster.configuration(), missingBy(twentyPredictions(1.5, 2.7), 0.01))
+              .build();
+
+      assertThat(calibration.overpredictionMarginFor(List.of(faster)))
+          .hasValueCloseTo(0.08, within(1e-12));
+    }
+
+    @Test
+    @DisplayName(
+        "Should give a margin of zero when neither the recorded predictions nor the current constants overpredict")
+    void
+        shouldGiveAMarginOfZeroWhenNeitherTheRecordedPredictionsNorTheCurrentConstantsOverpredict() {
+      // Both rungs measured 4 % less than the constants' 1.5 and 2.5.
+      var calibration =
+          tenCoreCalibration()
+              .latestPrediction(
+                  faster.configuration(), missingBy(twentyPredictions(1.44, 2.4), -0.06))
               .build();
 
       assertThat(calibration.overpredictionMarginFor(List.of(faster)))
@@ -1777,33 +1797,54 @@ class WorkerCalibrationTest {
       assertThat(calibration.overpredictionMarginFor(List.of(faster, otherSource))).isEmpty();
     }
 
-    @Test
+    @ParameterizedTest(name = "Automatic {0}, own {1}: {2}")
+    @CsvSource({"0.09, 0.02, 0.09", "0.02, 0.08, 0.08"})
     @DisplayName(
-        "Should take the Automatic preset's predictions into the margin when another preset shares its validation")
+        "Should give the larger of its own and the Automatic preset's overprediction as the margin when another preset shares the validation")
     void
-        shouldTakeTheAutomaticPresetsPredictionsIntoTheMarginWhenAnotherPresetSharesItsValidation() {
+        shouldGiveTheLargerOfItsOwnAndTheAutomaticPresetsOverpredictionAsTheMarginWhenAnotherPresetSharesTheValidation(
+            double automaticError, double ownError, double margin) {
       var calibration =
           fasterAndVeryfastCalibration()
-              .latestPrediction(faster.configuration(), missingBy(ACCURATE_AT_FASTER, 0.09, -0.03))
+              .latestPrediction(
+                  faster.configuration(), missingBy(ACCURATE_AT_FASTER, automaticError, -0.03))
               .latestPrediction(
                   veryfast.configuration(),
-                  missingBy(ACCURATE_AT_VERYFAST.subList(0, 2), 0.02, -0.01))
+                  missingBy(ACCURATE_AT_VERYFAST.subList(0, 2), ownError, -0.01))
               .build();
 
       assertThat(calibration.overpredictionMarginFor(List.of(veryfast)))
-          .hasValueCloseTo(0.09, within(1e-12));
+          .hasValueCloseTo(margin, within(1e-12));
     }
 
     @Test
     @DisplayName(
+        "Should leave the Automatic preset's overprediction out of the margin when another preset is validated by its own predictions")
+    void
+        shouldLeaveTheAutomaticPresetsOverpredictionOutOfTheMarginWhenAnotherPresetIsValidatedByItsOwnPredictions() {
+      var calibration =
+          fasterAndVeryfastCalibration()
+              .latestPrediction(faster.configuration(), missingBy(ACCURATE_AT_FASTER, 0.09))
+              .latestPrediction(veryfast.configuration(), missingBy(ACCURATE_AT_VERYFAST, 0.02))
+              .build();
+
+      assertThat(calibration.overpredictionMarginFor(List.of(veryfast)))
+          .hasValueCloseTo(0.02, within(1e-12));
+    }
+
+    @ParameterizedTest(name = "from H.264 {0}, from HEVC {1}")
+    @CsvSource({"0.03, 0.07", "0.07, 0.03"})
+    @DisplayName(
         "Should give the largest margin among the encode configurations when several variants run")
-    void shouldGiveTheLargestMarginAmongTheEncodeConfigurationsWhenSeveralVariantsRun() {
+    void shouldGiveTheLargestMarginAmongTheEncodeConfigurationsWhenSeveralVariantsRun(
+        double fromH264Error, double fromHevcError) {
       var fromHevc = libx264FasterLoad().sourceDecoder(SOFTWARE_HEVC).build();
       var calibration =
           calibrationWith(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01, SOFTWARE_HEVC, 0.01))
-              .latestPrediction(faster.configuration(), missingBy(ACCURATE_AT_FASTER, 0.03, -0.03))
               .latestPrediction(
-                  fromHevc.configuration(), missingBy(ACCURATE_AT_FASTER, 0.07, -0.02))
+                  faster.configuration(), missingBy(ACCURATE_AT_FASTER, fromH264Error, -0.03))
+              .latestPrediction(
+                  fromHevc.configuration(), missingBy(ACCURATE_AT_FASTER, fromHevcError, -0.02))
               .build();
 
       assertThat(calibration.overpredictionMarginFor(List.of(faster, fromHevc)))
