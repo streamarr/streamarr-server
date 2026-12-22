@@ -673,7 +673,9 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   public void reapExpired(@NonNull Instant now, @NonNull Duration retention) {
-    discardEach(playback -> playback.closeIfInactive(now, retention));
+    attemptEach(
+        List.copyOf(sessions.values()),
+        playback -> endClosed(playback, playback.closeIfInactive(now, retention)));
   }
 
   void closeAll() {
@@ -681,10 +683,7 @@ public class PlaybackSessionService implements AutoCloseable {
       closed = true;
     }
 
-    // Every playback session closes before the first cleanup, so none starts work meanwhile.
-    var streamsToEnd = new HashMap<PlaybackSession, Set<UUID>>();
-    sessions.values().forEach(playback -> streamsToEnd.put(playback, playback.close()));
-    attemptEach(streamsToEnd.entrySet(), ended -> endClosed(ended.getKey(), ended.getValue()));
+    discardEach(PlaybackSession::close);
   }
 
   @EventListener
@@ -1001,9 +1000,11 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
+  // All of them close before the first cleanup, so a slow one leaves no other open meanwhile.
   private void discardEach(Function<PlaybackSession, Set<UUID>> close) {
-    attemptEach(
-        List.copyOf(sessions.values()), playback -> endClosed(playback, close.apply(playback)));
+    var streamsToEnd = new HashMap<PlaybackSession, Set<UUID>>();
+    sessions.values().forEach(playback -> streamsToEnd.put(playback, close.apply(playback)));
+    attemptEach(streamsToEnd.entrySet(), ended -> endClosed(ended.getKey(), ended.getValue()));
   }
 
   // A closed playback session keeps its ID until its stream sessions ended. Otherwise a request
