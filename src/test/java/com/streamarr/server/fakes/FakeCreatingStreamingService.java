@@ -70,6 +70,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
     whileNextSessionStarts = callback;
   }
 
+  /** The stream session leaves, then its cleanup throws, as in the streaming service. */
   public void failNextDestroy(UUID sessionId) {
     failingDestructions.add(sessionId);
   }
@@ -168,14 +169,19 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   @Override
   public void destroySession(UUID sessionId) {
-    startCleanup(sessionId);
-    streams.destroySession(sessionId);
+    runBeforeNextDestroy();
+    if (streams.removeSession(sessionId)) {
+      failCleanupIfAsked(sessionId);
+    }
   }
 
-  private void startCleanup(UUID sessionId) {
+  private void runBeforeNextDestroy() {
     var callback = beforeNextDestroy;
     beforeNextDestroy = () -> {};
     callback.run();
+  }
+
+  private void failCleanupIfAsked(UUID sessionId) {
     if (failingDestructions.remove(sessionId)) {
       throw new IllegalStateException("Child cleanup failed");
     }
@@ -193,7 +199,8 @@ public final class FakeCreatingStreamingService implements StreamingService {
           try {
             closeOwningPlaybackSession.accept(removed);
           } finally {
-            startCleanup(sessionId);
+            runBeforeNextDestroy();
+            failCleanupIfAsked(sessionId);
           }
         });
   }
