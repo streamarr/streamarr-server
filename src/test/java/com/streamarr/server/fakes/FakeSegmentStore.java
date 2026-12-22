@@ -176,17 +176,20 @@ public class FakeSegmentStore implements SegmentStore {
 
       @Override
       public SegmentPublication publish() {
+        var data = appended.toByteArray();
+        var stored = session.putIfAbsent(segmentName, data);
         if (sessions.get(sessionId) != session) {
           return SegmentPublication.STREAM_SESSION_ENDED;
         }
 
-        var data = appended.toByteArray();
-        if (SegmentNames.isInitSegment(segmentName)) {
-          return publishInitialization(sessionId, segmentName, data);
+        if (stored == null) {
+          segmentStored(sessionId, segmentName, data);
+          return SegmentPublication.PUBLISHED;
         }
 
-        addSegmentUnlessStored(sessionId, segmentName, data);
-        return SegmentPublication.PUBLISHED;
+        return SegmentNames.isInitSegment(segmentName) && !Arrays.equals(stored, data)
+            ? SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS
+            : SegmentPublication.PUBLISHED;
       }
 
       @Override
@@ -196,32 +199,16 @@ public class FakeSegmentStore implements SegmentStore {
     };
   }
 
-  private SegmentPublication publishInitialization(
-      UUID sessionId, String segmentName, byte[] data) {
-    var stored =
-        sessions
-            .computeIfAbsent(sessionId, id -> new ConcurrentHashMap<>())
-            .putIfAbsent(segmentName, data);
-    if (stored == null || Arrays.equals(stored, data)) {
-      return SegmentPublication.PUBLISHED;
-    }
-
-    return SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS;
-  }
-
   @Override
   public void deleteSession(UUID sessionId) {
     sessions.remove(sessionId);
   }
 
-  private synchronized void addSegmentUnlessStored(
-      UUID sessionId, String segmentName, byte[] data) {
-    if (!segmentExists(sessionId, segmentName)) {
-      addSegment(sessionId, segmentName, data);
-    }
-  }
-
   public void addSegment(UUID sessionId, String segmentName, byte[] data) {
     sessions.computeIfAbsent(sessionId, id -> new ConcurrentHashMap<>()).put(segmentName, data);
+    segmentStored(sessionId, segmentName, data);
   }
+
+  /** Runs after each segment that the running stream session stored. */
+  protected void segmentStored(UUID sessionId, String segmentName, byte[] data) {}
 }

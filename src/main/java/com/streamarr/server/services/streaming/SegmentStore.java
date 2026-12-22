@@ -28,9 +28,9 @@ public interface SegmentStore {
   }
 
   /**
-   * Ends the stream session and deletes its segments. A segment prepared before the deletion is
-   * then refused and never readable, even when the stream session starts again under the same
-   * identifier.
+   * Deletes the stream session's segments. A segment that was prepared before is refused from then
+   * on, and no new read finds it, even when the stream session starts again under the same
+   * identifier. A segment that is already open stays readable.
    */
   void deleteSession(UUID sessionId);
 

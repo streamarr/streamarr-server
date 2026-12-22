@@ -10,6 +10,7 @@ import com.google.common.jimfs.Jimfs;
 import com.streamarr.server.exceptions.FileShrankException;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
+import com.streamarr.server.fakes.ThrowingFileSystemWrapper.Hooks;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.services.streaming.SegmentPublication;
@@ -601,8 +602,12 @@ class LocalSegmentStoreTest {
     try (var volume = Jimfs.newFileSystem(Configuration.unix())) {
       // A plain file that takes the folder's name first makes every write fail as real IO.
       var occupiedVolume =
-          ThrowingFileSystemWrapper.runningBeforeEachNewEntry(
-              volume, writingAFileAtEachNewEntryDirectlyInside(volume.getPath("/segments")));
+          ThrowingFileSystemWrapper.withHooks(
+              volume,
+              Hooks.builder()
+                  .beforeNewEntry(
+                      writingAFileAtEachNewEntryDirectlyInside(volume.getPath("/segments")))
+                  .build());
       var occupiedStore = new LocalSegmentStore(occupiedVolume.getPath("/segments"));
 
       // Deliberately NOT TranscodeException: the delivery loop swallows that type as a destroy

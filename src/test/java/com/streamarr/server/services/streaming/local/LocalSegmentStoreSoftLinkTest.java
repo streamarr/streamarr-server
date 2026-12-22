@@ -10,6 +10,7 @@ import com.google.common.jimfs.Feature;
 import com.google.common.jimfs.Jimfs;
 import com.streamarr.server.exceptions.UnsupportedSegmentFolderException;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
+import com.streamarr.server.fakes.ThrowingFileSystemWrapper.Hooks;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamSessionFolders;
 import java.io.IOException;
@@ -185,8 +186,11 @@ class LocalSegmentStoreSoftLinkTest {
       var library = Files.createDirectory(volume.getPath("/library"));
       var segments = volume.getPath("/segments");
       var linkingVolume =
-          ThrowingFileSystemWrapper.runningBeforeEachNewEntry(
-              volume, placingASoftLinkAtEachNewEntryDirectlyInside(segments, library));
+          ThrowingFileSystemWrapper.withHooks(
+              volume,
+              Hooks.builder()
+                  .beforeNewEntry(placingASoftLinkAtEachNewEntryDirectlyInside(segments, library))
+                  .build());
       var store = new LocalSegmentStore(linkingVolume.getPath("/segments"));
       var sessionId = UUID.randomUUID();
 

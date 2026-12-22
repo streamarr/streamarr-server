@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
+import com.streamarr.server.fakes.ThrowingFileSystemWrapper.Hooks;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.services.streaming.SegmentPublication;
@@ -12,6 +13,7 @@ import com.streamarr.server.services.streaming.SegmentStore.PreparedSegment;
 import com.streamarr.server.support.BoundedTask;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
@@ -47,8 +49,10 @@ class LocalSegmentStoreDeletionTest {
   private final UUID sessionId = UUID.randomUUID();
   private final Hold newEntries = new Hold();
   private final Hold deletes = new Hold();
+  private final Hold reads = new Hold();
   private final AtomicReference<String> undeletable = new AtomicReference<>();
   private final List<Path> attemptedEntries = new CopyOnWriteArrayList<>();
+  private final List<FileChannel> openedSegments = new CopyOnWriteArrayList<>();
   private FileSystem volume;
   private Path segmentFolder;
   private LocalSegmentStore store;
@@ -57,11 +61,17 @@ class LocalSegmentStoreDeletionTest {
   void setUp() {
     volume = Jimfs.newFileSystem(Configuration.unix());
     segmentFolder = volume.getPath("/segments");
+    var hooks =
+        Hooks.builder()
+            .beforeAccessCheck(reads::reach)
+            .beforeFileOpens(reads::reach)
+            .afterFileOpens(openedSegments::add)
+            .beforeNewEntry(this::beforeNewEntry)
+            .beforeDelete(this::beforeDelete)
+            .build();
     store =
         new LocalSegmentStore(
-            ThrowingFileSystemWrapper.runningBeforeEachNewEntryAndDelete(
-                    volume, this::beforeNewEntry, this::beforeDelete)
-                .getPath("/segments"));
+            ThrowingFileSystemWrapper.withHooks(volume, hooks).getPath("/segments"));
   }
 
   @AfterEach
@@ -318,14 +328,77 @@ class LocalSegmentStoreDeletionTest {
   void shouldShowTheRestartedSessionNoEarlierSegmentWhenTheDeletionCouldNotRemoveIt() {
     storeMediaSegment();
     var endedFolder = StreamSessionFolders.onlyIn(segmentFolder);
-    undeletable.set("segment0.m4s");
-    store.deleteSession(sessionId);
 
-    store.storeSegment(sessionId, NEXT_MEDIA_SEGMENT, LATER);
+    restartKeepingTheFileOf("segment0.m4s");
 
     assertThat(endedFolder.resolve(MEDIA_SEGMENT)).exists();
     assertThat(store.segmentExists(sessionId, MEDIA_SEGMENT)).isFalse();
     assertThat(store.openSegment(sessionId, MEDIA_SEGMENT)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should open no earlier segment and close its file when the stream session restarts before"
+          + " the file opens")
+  void shouldOpenNoEarlierSegmentAndCloseItsFileWhenTheStreamSessionRestartsBeforeTheFileOpens()
+      throws Exception {
+    storeMediaSegment();
+    reads.hold(path -> path.endsWith(MEDIA_SEGMENT));
+    try (var read = BoundedTask.start(() -> store.openSegment(sessionId, MEDIA_SEGMENT))) {
+      reads.awaitReached();
+      restartKeepingTheFileOf("segment0.m4s");
+
+      reads.release();
+
+      assertThat(read.await(BOUND)).isEmpty();
+    }
+
+    assertThat(openedSegments).hasSize(1).noneMatch(FileChannel::isOpen);
+  }
+
+  @Test
+  @DisplayName(
+      "Should report no earlier segment when the stream session restarts before the file is looked"
+          + " up")
+  void shouldReportNoEarlierSegmentWhenTheStreamSessionRestartsBeforeTheFileIsLookedUp()
+      throws Exception {
+    storeMediaSegment();
+    reads.hold(path -> path.endsWith(MEDIA_SEGMENT));
+    try (var read = BoundedTask.start(() -> store.segmentExists(sessionId, MEDIA_SEGMENT))) {
+      reads.awaitReached();
+      restartKeepingTheFileOf("segment0.m4s");
+
+      reads.release();
+
+      assertThat(read.await(BOUND)).isFalse();
+    }
+  }
+
+  // The late upload finds the name taken, so it moves no file there.
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"segment0.m4s", "init.mp4"})
+  @DisplayName(
+      "Should keep another program's file under a segment's name when a late upload of that segment"
+          + " ends")
+  void shouldKeepAnotherProgramsFileUnderASegmentsNameWhenALateUploadOfThatSegmentEnds(
+      String fileName) throws Exception {
+    store.storeSegment(sessionId, NEXT_MEDIA_SEGMENT, EARLIER);
+    var variantFolder = StreamSessionFolders.onlyIn(segmentFolder).resolve("720p");
+    var foreignFile = Files.write(variantFolder.resolve(fileName), "media".getBytes());
+    newEntries.hold(path -> path.endsWith("720p"));
+    try (var late =
+        BoundedTask.start(() -> store.storeSegment(sessionId, "720p/" + fileName, EARLIER))) {
+      newEntries.awaitReached();
+      undeletable.set(fileName);
+      deleteSessionWithinItsBound();
+      undeletable.set(null);
+
+      newEntries.release();
+
+      assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
+    }
+
+    assertThat(foreignFile).hasBinaryContent("media".getBytes());
   }
 
   private SegmentPublication storeMediaSegment() {
@@ -344,6 +417,13 @@ class LocalSegmentStoreDeletionTest {
 
   private void deleteSessionWithinItsBound() throws Exception {
     BoundedTask.runWithin(BOUND, () -> store.deleteSession(sessionId));
+  }
+
+  private void restartKeepingTheFileOf(String fileName) {
+    undeletable.set(fileName);
+    store.deleteSession(sessionId);
+    assertThat(store.storeSegment(sessionId, NEXT_MEDIA_SEGMENT, LATER))
+        .isEqualTo(SegmentPublication.PUBLISHED);
   }
 
   private void deleteSessionLeavingTheFolderOf(String segmentName) throws Exception {
