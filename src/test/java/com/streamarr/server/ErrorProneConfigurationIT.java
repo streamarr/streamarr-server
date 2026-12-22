@@ -77,11 +77,8 @@ class ErrorProneConfigurationIT {
             .redirectErrorStream(true)
             .redirectOutput(log.toFile());
     builder.environment().put("JAVA_HOME", System.getProperty("java.home"));
-    // Meant for the outer Maven: a relative path or a debug port in them fails in a second one.
-    builder
-        .environment()
-        .keySet()
-        .removeAll(List.of("MAVEN_ARGS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS"));
+    // Meant for the outer Maven: a relative path or its debug port fails in a second one.
+    builder.environment().keySet().removeAll(List.of("MAVEN_ARGS", "MAVEN_DEBUG_OPTS"));
     var process = builder.start();
     awaitCompletion(process, Duration.ofMinutes(2), "Maven finished");
     return new Build(process.exitValue(), Files.readString(log));
