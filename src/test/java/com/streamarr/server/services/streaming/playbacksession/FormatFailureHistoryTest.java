@@ -155,6 +155,34 @@ class FormatFailureHistoryTest {
     assertThat(history.streamsEndingEarly()).containsExactlyInAnyOrder(1, 2, 4);
   }
 
+  // The planner can hold a history while a later failure arrives.
+  @Test
+  @DisplayName("Should leave the earlier history as it was when later failures follow it")
+  void shouldLeaveTheEarlierHistoryAsItWasWhenLaterFailuresFollowIt() {
+    var earlier =
+        FormatFailureHistory.none()
+            .withFailedFormatAttempt(failedEncode("hevc", EncodeFormat.SDR_8_BIT), AUTO)
+            .withFailedHardwareEncoder("hevc")
+            .withStreamsEndingEarly(Set.of(1));
+
+    var later =
+        earlier
+            .withFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), AUTO)
+            .withFailedHardwareEncoder("h264")
+            .withStreamsEndingEarly(Set.of(2))
+            .withASpentFormatAttempt();
+
+    assertThat(earlier.excludedEncodeCodecFamilies()).containsExactly("hevc");
+    assertThat(earlier.excludedHardwareEncodeCodecFamilies()).containsExactly("hevc");
+    assertThat(earlier.streamsEndingEarly()).containsExactly(1);
+    assertThat(earlier.formatAttemptsSpent()).isEqualTo(1);
+    assertThat(later.excludedEncodeCodecFamilies()).containsExactlyInAnyOrder("hevc", "h264");
+    assertThat(later.excludedHardwareEncodeCodecFamilies())
+        .containsExactlyInAnyOrder("hevc", "h264");
+    assertThat(later.streamsEndingEarly()).containsExactlyInAnyOrder(1, 2);
+    assertThat(later.formatAttemptsSpent()).isEqualTo(2);
+  }
+
   @Test
   @DisplayName("Should allow direct play, a copy or an encode when nothing has failed")
   void shouldAllowDirectPlayACopyOrAnEncodeWhenNothingHasFailed() {
