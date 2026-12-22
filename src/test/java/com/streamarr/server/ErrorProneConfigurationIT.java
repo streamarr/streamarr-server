@@ -7,6 +7,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -76,6 +77,11 @@ class ErrorProneConfigurationIT {
             .redirectErrorStream(true)
             .redirectOutput(log.toFile());
     builder.environment().put("JAVA_HOME", System.getProperty("java.home"));
+    // Meant for the outer Maven: a relative path or a debug port in them fails in a second one.
+    builder
+        .environment()
+        .keySet()
+        .removeAll(List.of("MAVEN_ARGS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS"));
     var process = builder.start();
     awaitCompletion(process, Duration.ofMinutes(2), "Maven finished");
     return new Build(process.exitValue(), Files.readString(log));
