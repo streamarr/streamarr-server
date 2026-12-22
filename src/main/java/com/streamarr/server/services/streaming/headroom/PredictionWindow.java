@@ -40,14 +40,17 @@ final class PredictionWindow {
   }
 
   /**
-   * The predictions measured within the lifetime before this time, oldest first. A kept calibration
-   * can come from a server whose clock runs ahead, so a prediction can be dated after now.
+   * The predictions whose lifetime has not ended, oldest first. A kept calibration can come from a
+   * server whose clock runs ahead, so they include predictions dated after now.
    */
-  List<PredictionCheck> live(Instant now) {
+  List<PredictionCheck> unexpired(Instant now) {
     var oldest = now.minus(LIFETIME);
-    return checks.stream()
-        .filter(check -> check.measuredAt().isAfter(oldest) && !check.measuredAt().isAfter(now))
-        .toList();
+    return checks.stream().filter(check -> check.measuredAt().isAfter(oldest)).toList();
+  }
+
+  /** The unexpired predictions that the clock has reached. Only these count in a decision. */
+  private List<PredictionCheck> live(Instant now) {
+    return unexpired(now).stream().filter(check -> !check.measuredAt().isAfter(now)).toList();
   }
 
   /**

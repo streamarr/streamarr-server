@@ -153,13 +153,13 @@ public final class WorkerCalibration {
   }
 
   /**
-   * Each encode configuration's latest predictions that have not yet left its window, oldest first,
-   * as a kept calibration stores them.
+   * Each encode configuration's latest predictions that have not expired, oldest first, as a kept
+   * calibration stores them. They include predictions dated after now, which do not count yet.
    */
   public synchronized Map<EncodeConfiguration, List<PredictionCheck>> latestPredictions() {
     var now = clock.instant();
     var copy = new HashMap<EncodeConfiguration, List<PredictionCheck>>();
-    windows.forEach((configuration, window) -> copy.put(configuration, window.live(now)));
+    windows.forEach((configuration, window) -> copy.put(configuration, window.unexpired(now)));
     return Map.copyOf(copy);
   }
 

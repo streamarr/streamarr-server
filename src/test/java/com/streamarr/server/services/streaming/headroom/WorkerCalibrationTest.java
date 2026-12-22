@@ -1313,9 +1313,6 @@ class WorkerCalibrationTest {
               .latestPrediction(load.configuration(), fromAFasterClock)
               .build();
 
-      assertThat(calibration.latestPredictions().get(load.configuration()))
-          .as("live predictions one second early")
-          .isEmpty();
       assertThat(calibration.isValidatedFor(List.of(load))).as("one second early").isFalse();
 
       clock.advance(Duration.ofSeconds(1));
@@ -1767,6 +1764,37 @@ class WorkerCalibrationTest {
       }
 
       assertThat(calibration.isValidatedFor(List.of(veryfast))).isFalse();
+    }
+
+    @Test
+    @DisplayName(
+        "Should leave another preset unvalidated when its miss, dated after now, comes due after a second restart")
+    void shouldLeaveAnotherPresetUnvalidatedWhenItsMissDatedAfterNowComesDueAfterASecondRestart() {
+      var clock = new MutableClock();
+      var missFromAFasterClock =
+          ACCURATE_AT_VERYFAST.getFirst().toBuilder()
+              .relativeError(0.5)
+              .measuredCpuSecondsPerMediaSecond(1.5)
+              .measuredAt(NOW.plusSeconds(1))
+              .build();
+      var restarted =
+          fasterAndVeryfastCalibration()
+              .clock(clock)
+              .latestPrediction(libx264FasterLoad().build().configuration(), ACCURATE_AT_FASTER)
+              .latestPrediction(veryfast.configuration(), List.of(missFromAFasterClock))
+              .build();
+
+      var restartedAgain =
+          fasterAndVeryfastCalibration()
+              .clock(clock)
+              .latestPredictions(restarted.latestPredictions())
+              .build();
+
+      assertThat(restartedAgain.isValidatedFor(List.of(veryfast))).as("one second early").isTrue();
+
+      clock.advance(Duration.ofSeconds(1));
+
+      assertThat(restartedAgain.isValidatedFor(List.of(veryfast))).as("on time").isFalse();
     }
 
     @Test
