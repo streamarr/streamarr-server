@@ -268,9 +268,9 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     }
   }
 
-  // A stored segment, an ended job attempt or a destroyed session fires the wake; a stall and the
-  // session timeout have no event, so the wait ends in time for both. No attempt makes a segment
-  // past a short copy's normal end, so only the session's end wakes that request (ADR 0052).
+  // A stored segment, an ended job attempt or a destroyed session fires the wake; only a stall has
+  // no event, so the wait ends at the stall deadline. No attempt makes a segment past a short
+  // copy's normal end, so only the session's end wakes that request (ADR 0052).
   private void awaitNextPass(HeldSegmentRequests.Wake wake, SegmentRequest request)
       throws InterruptedException {
     if (producerLifecycle.liesPastTheNormalEnd(request.sessionId(), request.segmentName())) {
@@ -278,7 +278,25 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       return;
     }
 
-    wake.await(producerLifecycle.timeUntilNextCheck(request.sessionId(), request.variantLabel()));
+    awaitWakeOrStall(wake, request);
+  }
+
+  // Only a wake or a stall ends this wait, because the next pass runs recovery, which can move the
+  // job attempt that another request waits for. Until then the request only counts as access.
+  private void awaitWakeOrStall(HeldSegmentRequests.Wake wake, SegmentRequest request)
+      throws InterruptedException {
+    var untilStall = producerLifecycle.timeUntilStall(request.sessionId(), request.variantLabel());
+    var untilAccess = producerLifecycle.timeBetweenAccesses();
+    while (untilStall.compareTo(untilAccess) > 0) {
+      if (wake.await(untilAccess)) {
+        return;
+      }
+
+      producerLifecycle.countAsAccess(request.sessionId());
+      untilStall = untilStall.minus(untilAccess);
+    }
+
+    wake.await(untilStall);
   }
 
   // The outcome is empty while the request waits for its next wake.

@@ -51,7 +51,7 @@ public class ProducerLifecycleService {
   private final Clock clock;
   private final VariantDispatcher dispatch;
   private final VariantMedia.Source media;
-  private final Duration longestTimeBetweenChecks;
+  private final Duration timeBetweenAccesses;
   private final AtomicLong requestArrivals = new AtomicLong();
   private final ConcurrentHashMap<UUID, SessionVariants> sessions = new ConcurrentHashMap<>();
   private final Set<UUID> awaitingCleanup = ConcurrentHashMap.newKeySet();
@@ -73,8 +73,7 @@ public class ProducerLifecycleService {
     this.seekPriority = seekPriority;
     this.clock = clock == null ? Clock.systemUTC() : clock;
     this.media = new VariantMedia.Source(segmentStore, properties, seekPriority);
-    // A late check still has the other half before the stream session becomes idle.
-    this.longestTimeBetweenChecks = properties.sessionTimeout().dividedBy(2);
+    this.timeBetweenAccesses = properties.sessionTimeout().dividedBy(2);
     var requests = new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
     this.dispatch =
         VariantDispatcher.builder()
@@ -229,19 +228,11 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * How long a held segment request can wait for a wake before the server must check it again:
-   * until the variant's job attempt counts as stalled, and at most half the session timeout. Each
-   * check counts as access, so a held request keeps its stream session from going idle (ADR 0090).
+   * How long a held segment request can wait for a wake before recovery must look at the variant
+   * again: until the variant's tracked job attempt counts as stalled. Before recovery tracks a job
+   * attempt of the variant, the startup stall threshold bounds the wait.
    */
-  public Duration timeUntilNextCheck(UUID sessionId, String variantLabel) {
-    var untilStall = timeUntilStall(sessionId, variantLabel);
-    return untilStall.compareTo(longestTimeBetweenChecks) < 0
-        ? untilStall
-        : longestTimeBetweenChecks;
-  }
-
-  // Before recovery tracks a job attempt of the variant, the startup stall threshold applies.
-  private Duration timeUntilStall(UUID sessionId, String variantLabel) {
+  public Duration timeUntilStall(UUID sessionId, String variantLabel) {
     return withSessionLock(
         sessionId,
         () -> {
@@ -255,6 +246,19 @@ public class ProducerLifecycleService {
               .map(current -> owner.timeUntilStall(media.of(current, variantLabel)))
               .orElseGet(media::untrackedTimeout);
         });
+  }
+
+  /**
+   * The longest a held segment request waits before it counts as access again: half the session
+   * timeout, which leaves room for delays before the sweep finds the stream session idle.
+   */
+  public Duration timeBetweenAccesses() {
+    return timeBetweenAccesses;
+  }
+
+  /** Counts a held segment request as access, as recovery does, without looking at its variant. */
+  public void countAsAccess(@NonNull UUID sessionId) {
+    runtimeRegistry.touch(sessionId, clock.instant());
   }
 
   void registerHls(@NonNull StreamSession session) {

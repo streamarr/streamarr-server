@@ -62,8 +62,8 @@ public record StreamingProperties(
       sessionTimeout = Duration.ofSeconds(60);
     }
 
-    // The sweep counts idle time in whole seconds. The server checks a held segment request twice
-    // in each session timeout, so a much shorter one would keep it checking all the time.
+    // The sweep counts idle time in whole seconds. A held segment request counts as access after
+    // half the session timeout, so a timeout near zero would make its wait a busy loop.
     if (sessionTimeout.compareTo(SHORTEST_SESSION_TIMEOUT) < 0) {
       throw new IllegalArgumentException(
           "streaming.session-timeout must be at least "

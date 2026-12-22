@@ -221,7 +221,7 @@ class SegmentDeliveryCoordinatorTest {
 
   // Delivers on its own thread and returns once the request waits without a deadline for a wake,
   // as only a request past a short copy's normal end does: every other held request waits until
-  // its next check.
+  // its stall deadline.
   private BoundedTask<SegmentDelivery> deliveryHeldWithoutDeadline(
       UUID sessionId, String segmentName) {
     var delivery =
@@ -257,9 +257,9 @@ class SegmentDeliveryCoordinatorTest {
         Thread::startVirtualThread);
   }
 
-  // Delivers on another thread and returns once the request waits for a wake until its next
-  // check. The request reads that time under the session mutex after its look, so only its wait
-  // shows that it has released the mutex for good.
+  // Delivers on another thread and returns once the request waits for a wake until its stall
+  // deadline. The request reads that deadline under the session mutex after its look, so only its
+  // wait shows that it has released the mutex for good.
   private CompletableFuture<SegmentDelivery> heldDelivery(UUID sessionId, String segmentName) {
     return heldDelivery(sessionId, StreamSession.defaultVariant(), segmentName);
   }
@@ -3072,7 +3072,7 @@ class SegmentDeliveryCoordinatorTest {
             .pollInterval(Duration.ofMillis(1))
             .atMost(Duration.ofSeconds(5))
             .until(waiting::isAwaitingALatchWithDeadline);
-        assertThat(lifecycle.timeUntilNextCheck(failedId, copy)).isPositive();
+        assertThat(lifecycle.timeUntilStall(failedId, copy)).isPositive();
         holding.releaseHeldStop();
         holding.awaitStartedTargetCount(startedTargetsBefore + 1);
 
