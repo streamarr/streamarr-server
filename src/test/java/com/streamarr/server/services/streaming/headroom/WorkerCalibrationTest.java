@@ -39,7 +39,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Worker Calibration Tests")
@@ -924,76 +923,120 @@ class WorkerCalibrationTest {
   @DisplayName("Unusable Measurement Tests")
   class UnusableMeasurementTests {
 
-    private final JobAttemptLoad large = libx264FasterLoad().outputPixelRate(LARGE_OUTPUT).build();
-    private final JobAttemptLoad largeMediumFromHevc =
-        large.toBuilder().encoderAndPreset(LIBX264_MEDIUM).sourceDecoder(SOFTWARE_HEVC).build();
+    // Both terms at 50 megapixels per second.
+    private static final JobAttemptLoad LARGE =
+        libx264FasterLoad().outputPixelRate(LARGE_OUTPUT).build();
 
-    /** Alone on the worker, this load runs at the given multiple of real time. */
-    private ProductionMeasurement measuredAloneAtSpeed(JobAttemptLoad load, double speed) {
-      return measuredAtCost(load, 6 / speed, 1);
+    private static ProductionMeasurement measuredAloneIn(
+        JobAttemptLoad load, Duration productionTime) {
+      return ProductionMeasurement.builder()
+          .load(load)
+          .otherEncodes(List.of())
+          .mediaDuration(SEGMENT)
+          .productionTime(productionTime)
+          .build();
     }
 
-    @Test
-    @DisplayName(
-        "Should change no constant and count none as measured when a production time is too short for the solver")
-    void shouldChangeNoConstantAndCountNoneAsMeasuredWhenAProductionTimeIsTooShortForTheSolver() {
-      var calibration = fasterOnlyCalibration().build();
-      var before = calibration.constants();
-
-      // A 3-second segment in 30 microseconds.
-      calibration.fit(measuredAloneAtSpeed(largeMediumFromHevc, 100_000));
-
-      assertThat(calibration.constants()).isEqualTo(before);
-      assertThat(calibration.measuredConstants()).isEmpty();
+    /**
+     * Veryfast from HEVC, neither of which the examples below price, with both terms at this rate.
+     */
+    private static JobAttemptLoad veryfastFromHevcAt(PixelRate pixelRate) {
+      return LARGE.toBuilder()
+          .encoderAndPreset(LIBX264_VERYFAST)
+          .outputPixelRate(pixelRate)
+          .sourceDecoder(SOFTWARE_HEVC)
+          .sourcePixelRate(pixelRate)
+          .build();
     }
 
-    @ParameterizedTest(name = "{0} times real time")
-    @ValueSource(doubles = {100_000, 30_000_000})
-    @DisplayName(
-        "Should learn the cost of the measurements that follow when a production time is too short for the solver")
-    void shouldLearnTheCostOfTheMeasurementsThatFollowWhenAProductionTimeIsTooShortForTheSolver(
-        double speed) {
-      var calibration = fasterOnlyCalibration().build();
-      calibration.fit(measuredAloneAtSpeed(largeMediumFromHevc, speed));
-
-      fitRungs(calibration, 300, 2);
-
-      assertThat(predictedAloneSpeed(calibration, large)).isCloseTo(6 / 5.0, within(0.05));
+    static Stream<Arguments> measurementsCheaperThanAnyRealEncode() {
+      var oneCore = new CpuLimit(1);
+      var eighthOfACore = new CpuLimit(0.125);
+      var fromAVeryLargeSource =
+          LARGE.toBuilder()
+              .outputPixelRate(new PixelRate(500_000_000))
+              .sourcePixelRate(new PixelRate(2_000_000_000))
+              .build();
+      return Stream.of(
+          argumentSet(
+              "one nanosecond too fast on six cores",
+              fasterOnlyCalibration(),
+              measuredAloneIn(LARGE, Duration.ofNanos(1_250_000_000)),
+              measuredAloneIn(LARGE, Duration.ofNanos(499_999))),
+          argumentSet(
+              "a new preset and codec in 200 microseconds",
+              fasterOnlyCalibration().cpuLimit(oneCore),
+              measuredAloneIn(libx264FasterLoad().build(), Duration.ofMillis(4500)),
+              measuredAloneIn(veryfastFromHevcAt(SOURCE), Duration.ofNanos(200_000))),
+          argumentSet(
+              "two new constants in 100 nanoseconds",
+              calibrationWith(Map.of()).cpuLimit(oneCore),
+              measuredAloneIn(LARGE, Duration.ofMillis(7500)),
+              measuredAloneIn(LARGE, Duration.ofNanos(100))),
+          argumentSet(
+              "two new constants in 500 nanoseconds",
+              calibrationWith(Map.of()).cpuLimit(oneCore),
+              measuredAloneIn(LARGE, Duration.ofMillis(7500)),
+              measuredAloneIn(LARGE, Duration.ofNanos(500))),
+          argumentSet(
+              "2,000 megapixels per second on an eighth of a core, with constants at the floor",
+              calibrationWith(Map.of(LIBX264_FASTER, 1e-6, SOFTWARE_H264, 1e-6, SOFTWARE_VP9, 0.02))
+                  .cpuLimit(eighthOfACore),
+              measuredAloneIn(fromAVeryLargeSource, Duration.ofMillis(60)),
+              measuredAloneIn(
+                  veryfastFromHevcAt(new PixelRate(2_000_000_000)), Duration.ofNanos(91_200_000))),
+          argumentSet(
+              "8K at 60 frames per second on an eighth of a core",
+              calibrationWith(Map.of(LIBX264_FASTER, 0.001, SOFTWARE_H264, 0.004))
+                  .cpuLimit(eighthOfACore),
+              measuredAloneIn(LARGE, Duration.ofSeconds(6)),
+              measuredAloneIn(
+                  veryfastFromHevcAt(PixelRate.of(7680, 4320, 60)), Duration.ofMillis(24))));
     }
 
-    @Test
+    @ParameterizedTest(name = "{argumentSetName}")
+    @MethodSource("measurementsCheaperThanAnyRealEncode")
     @DisplayName(
-        "Should give up an accepted measurement that is far too fast when the measurements that follow have no solution beside it")
+        "Should learn nothing from a measurement when it costs less than 1e-5 CPU seconds per megapixel")
     void
-        shouldGiveUpAnAcceptedMeasurementThatIsFarTooFastWhenTheMeasurementsThatFollowHaveNoSolutionBesideIt() {
-      var calibration = fasterOnlyCalibration().build();
-      calibration.fit(measuredAloneAtSpeed(large, 300_000));
-
-      assertThat(predictedAloneSpeed(calibration, large)).as("once accepted").isGreaterThan(1000);
-
-      // One running encode reports the same load again and again.
-      var hevcHdr = large.toBuilder().sourceDecoder(SOFTWARE_HEVC).toneMapping(ToneMapping.PQ);
+        shouldLearnNothingFromAMeasurementWhenItCostsLessThanAHundredThousandthOfACpuSecondPerMegapixel(
+            WorkerCalibration.WorkerCalibrationBuilder worker,
+            ProductionMeasurement ordinary,
+            ProductionMeasurement tooCheap) {
+      var calibration = worker.build();
+      var withoutTheMeasurement = worker.build();
       for (var i = 0; i < 100; i++) {
-        calibration.fit(measuredAtCost(hevcHdr.build(), 4.0, 2));
+        calibration.fit(ordinary);
+        withoutTheMeasurement.fit(ordinary);
       }
 
-      assertThat(predictedAloneSpeed(calibration, large))
-          .as("at the benchmark's constants again")
-          .isCloseTo(6 / 2.5, within(0.05));
+      calibration.fit(tooCheap);
+
+      assertThat(calibration.constants()).isEqualTo(withoutTheMeasurement.constants());
+      assertThat(calibration.measuredConstants())
+          .isEqualTo(withoutTheMeasurement.measuredConstants());
+      assertThat(calibration.latestPredictions())
+          .isEqualTo(withoutTheMeasurement.latestPredictions());
+
+      calibration.fit(ordinary);
+      withoutTheMeasurement.fit(ordinary);
+
+      assertThat(calibration.constants())
+          .as("after the next measurement")
+          .isEqualTo(withoutTheMeasurement.constants());
     }
 
     @Test
-    @DisplayName(
-        "Should leave two new constants unknown when their one measurement is too fast to compute how far the nominal values move them")
-    void
-        shouldLeaveTwoNewConstantsUnknownWhenTheirOneMeasurementIsTooFastToComputeHowFarTheNominalValuesMoveThem() {
-      var calibration = calibrationWith(Map.of()).build();
+    @DisplayName("Should fit a measurement when it costs just over 1e-5 CPU seconds per megapixel")
+    void shouldFitAMeasurementWhenItCostsJustOverAHundredThousandthOfACpuSecondPerMegapixel() {
+      var calibration = fasterOnlyCalibration().build();
 
-      // A 3-second segment in 100 nanoseconds on one of ten cores: the weights of the nominal
-      // values round away.
-      calibration.fit(measuredAtCost(large, 1 / 30_000_000.0, 10));
+      calibration.fit(measuredAloneIn(LARGE, Duration.ofNanos(500_001)));
 
-      assertThat(calibration.constants().cpuSecondsPerMegapixel()).isEmpty();
+      assertThat(predictedAloneSpeed(calibration, LARGE)).isCloseTo(6000, withinPercentage(1));
+      assertThat(calibration.measuredConstants())
+          .containsExactlyInAnyOrder(LIBX264_FASTER, SOFTWARE_H264);
+      assertThat(calibration.latestPredictions().get(LARGE.configuration())).hasSize(1);
     }
   }
 

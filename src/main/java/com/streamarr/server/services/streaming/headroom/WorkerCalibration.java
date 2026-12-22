@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.headroom;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.headroom.CostConstant;
+import com.streamarr.server.domain.streaming.headroom.CostTerm;
 import com.streamarr.server.domain.streaming.headroom.CpuLimit;
 import com.streamarr.server.domain.streaming.headroom.DecodeBackend;
 import com.streamarr.server.domain.streaming.headroom.EncodeConfiguration;
@@ -44,6 +45,9 @@ public final class WorkerCalibration {
   private static final double STARTING_WEIGHT = 0.1;
   // A constant that no measurement supports any longer keeps its fitted value.
   private static final double CURRENT_WEIGHT = 0.01;
+  // CPU seconds per megapixel: 200 times below the smallest measured constant, and ten times above
+  // the costs whose weight is so large that rounding hides the other measurements.
+  private static final double SMALLEST_PLAUSIBLE_COST = 1e-5;
 
   private final CpuLimit cpuLimit;
   private final HeadroomConstants startingConstants;
@@ -78,9 +82,9 @@ public final class WorkerCalibration {
   }
 
   /**
-   * Checks the current constants against the measurement, then fits it. A hardware encode or
-   * decode, or unknown cores alone, hides the share of the cores, so the fit skips such a
-   * measurement. A measurement that leaves the fit without a solution changes no constant.
+   * Checks the current constants against the measurement, then fits it. A measurement counts for
+   * nothing when its cost is implausibly low, or when a hardware encode, a hardware decode or
+   * unknown cores alone hide its share. Without a sound solution, the constants stay.
    */
   public synchronized void fit(@NonNull ProductionMeasurement measurement) {
     var running = new ArrayList<JobAttemptLoad>();
@@ -97,6 +101,11 @@ public final class WorkerCalibration {
 
     var measuredCost = shares.get()[0] / measurement.productionSpeed();
     var terms = measurement.load().costTerms();
+    var megapixelsPerSecond = terms.stream().mapToDouble(CostTerm::megapixelsPerSecond).sum();
+    if (measuredCost / megapixelsPerSecond < SMALLEST_PLAUSIBLE_COST) {
+      return;
+    }
+
     constants
         .cpuSecondsPerMediaSecond(measurement.load())
         .ifPresent(cost -> {
