@@ -836,6 +836,8 @@ class LibraryManagementServiceTest {
     "Kids/Bluey (2018)/Season 1/Bluey (2018) - S01E01.mkv, Bluey, 2018",
     "A/Archer (2009)/Season 1/Archer.S01E01.mkv, Archer, 2009",
     "Kids/Bluey (2018)/Season 1/Other.S01E01.mkv, Kids,",
+    "Group/Harbor (2018)/Season 1/Harbor.2018.S01E01.mkv, Harbor, 2018",
+    "Group/Harbor (2018)/Season 1/Harbor.2049.S01E01.mkv, Group,",
     "Kids/Bluey/Season 1/Bluey.S01E01.mkv, Bluey,",
     "S/See/Season 01/See - S01E01 - Godflame.mkv, See,",
     "S/Sons of Anarchy/Season 01/Sons.of.Anarchy.S01E01.mkv, Sons of Anarchy,",
@@ -869,7 +871,10 @@ class LibraryManagementServiceTest {
         "Harbor (2018)/Season 1/Harbor (2019) - S01E01.mkv",
         "Harbor [tvdb-123]/Season 1/Harbor [tvdb-456] - S01E01.mkv",
         "Harbor (2018) [tvdb-123]/Season 1/Harbor (2018) [tmdb-123] - S01E01.mkv",
-        "Series 7 (2001)/Series 7 (2002) - S01E01.mkv"
+        "Series 7 (2001)/Series 7 (2002) - S01E01.mkv",
+        "Harbor (2018)/Season 1/Harbor 2018 (2019) - S01E01.mkv",
+        "Harbor (2018) [tvdb-123]/Season 1/Harbor.2018.[tvdb-456].S01E01.mkv",
+        "Kids/Bluey (2018) [tvdb-123]/Season 1/Bluey.2018.[tvdb-456].S01E01.mkv"
       })
   @DisplayName("Should leave an episode unmatched when its folder and filename identify two series")
   void shouldLeaveEpisodeUnmatchedWhenFolderAndFilenameIdentifyTwoSeries(String path)
@@ -995,7 +1000,9 @@ class LibraryManagementServiceTest {
         "Harbor/Season 1/Harbor (2018) [tmdb-12345] - S01E01.mkv",
         "Harbor/Harbor.(2018).[tmdb-12345].S01E01.mkv",
         "Harbor (2018)/Season 1/Harbor [tmdb-12345] - S01E01.mkv",
-        "Harbor [tmdb-12345]/Season 1/Harbor (2018) - S01E01.mkv"
+        "Harbor [tmdb-12345]/Season 1/Harbor (2018) - S01E01.mkv",
+        "Harbor (2018)/Season 1/Harbor.2018.[tmdb-12345].S01E01.mkv",
+        "Group/Harbor (2018)/Season 1/Harbor.2018.[tmdb-12345].S01E01.mkv"
       })
   @DisplayName("Should add the year and provider id when the filename repeats the folder title")
   void shouldAddYearAndProviderIdWhenFilenameRepeatsFolderTitle(String path) throws IOException {
@@ -1012,9 +1019,11 @@ class LibraryManagementServiceTest {
     assertDiscoveredEpisode(library, file, new ExpectedEpisode(search, 1, 1));
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(strings = {"Harbor.Relay.S03E05.mkv", "Harbor.Relay.2018.S03E05.mkv"})
   @DisplayName("Should add the library folder's year and id when a season file repeats its title")
-  void shouldAddLibraryFolderYearAndIdWhenSeasonFileRepeatsItsTitle() throws IOException {
+  void shouldAddLibraryFolderYearAndIdWhenSeasonFileRepeatsItsTitle(String filename)
+      throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var root = fileSystem.getPath("/media/Harbor Relay (2018) [tmdb-12345]");
     library.setFilepathUri(FilepathCodec.encode(root));
@@ -1027,9 +1036,7 @@ class LibraryManagementServiceTest {
             .build();
 
     assertDiscoveredEpisode(
-        library,
-        root.resolve("Season 03/Harbor.Relay.S03E05.mkv"),
-        new ExpectedEpisode(search, 3, 5));
+        library, root.resolve("Season 03").resolve(filename), new ExpectedEpisode(search, 3, 5));
   }
 
   @Test

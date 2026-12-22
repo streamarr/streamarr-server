@@ -115,7 +115,7 @@ public class SeriesFileProcessor {
     var season =
         nearest.filter(folder ->
             folder.index() > 0
-                || !seriesFolderNameParser.parse(folders.getFirst()).hasSameTitleAs(fileSeries));
+                || !namesSameSeries(seriesFolderNameParser.parse(folders.getFirst()), fileSeries));
     var series =
         season.filter(folder -> folder.index() == 0).isPresent()
             ? seriesAtLibraryRoot(discovery, fileSeries)
@@ -253,7 +253,7 @@ public class SeriesFileProcessor {
       return folder;
     }
 
-    if (folder.isEmpty() || !folder.get().hasSameTitleAs(fileSeries)) {
+    if (folder.isEmpty() || !namesSameSeries(folder.get(), fileSeries)) {
       return Optional.of(fileSeries);
     }
 
@@ -301,7 +301,7 @@ public class SeriesFileProcessor {
     }
 
     if (StringUtils.isNotBlank(fileSeries.title())) {
-      return Optional.of(nested).filter(fileSeries::hasSameTitleAs);
+      return Optional.of(nested).filter(folder -> namesSameSeries(folder, fileSeries));
     }
 
     if (hasYearOrId(nested) && !looksLikeSeason) {
@@ -318,15 +318,29 @@ public class SeriesFileProcessor {
       String filename, Optional<SeasonFolder> season, VideoFileParserResult nested) {
     return parseEpisode(filename, season)
         .map(this::seriesOf)
-        .filter(series -> nested.hasSameTitleAs(series) && compatibleIdentifiers(nested, series))
+        .filter(series -> namesSameSeries(nested, series) && compatibleIdentifiers(nested, series))
         .isPresent();
+  }
+
+  // Release names often repeat the folder's year without parentheses, as in Harbor.2018.S01E01.
+  private static boolean namesSameSeries(VideoFileParserResult folder, VideoFileParserResult file) {
+    if (folder.hasSameTitleAs(file)) {
+      return true;
+    }
+
+    if (folder.year() == null) {
+      return false;
+    }
+
+    var titleWithYear = folder.title() + " " + folder.year();
+    return folder.toBuilder().title(titleWithYear).build().hasSameTitleAs(file);
   }
 
   // A filename with the folder's title adds the fields the folder lacks. When the two disagree,
   // neither identifies the series.
   private static Optional<VideoFileParserResult> completeFromFilename(
       VideoFileParserResult folder, VideoFileParserResult file) {
-    if (!folder.hasSameTitleAs(file)) {
+    if (!namesSameSeries(folder, file)) {
       return Optional.of(folder);
     }
 
