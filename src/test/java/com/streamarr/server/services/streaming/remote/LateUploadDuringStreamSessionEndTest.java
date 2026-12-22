@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -55,8 +56,16 @@ class LateUploadDuringStreamSessionEndTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       try {
-        var stoppedUpload = pausedUpload(executor, stoppedStore, stopped, stoppedJob);
-        var lateUpload = pausedUpload(executor, lateStore, leaving, lateJob);
+        var stoppedUpload =
+            pausedUpload(
+                executor,
+                stoppedStore,
+                () -> stopped.upload(stopped.segmentOf(stoppedJob, "segment0.m4s")));
+        var lateUpload =
+            pausedUpload(
+                executor,
+                lateStore,
+                () -> leaving.upload(leaving.segmentOf(lateJob, "segment0.m4s")));
         var end =
             startBlocked(
                 new FutureTask<Void>(() -> sessions.destroyStreamSession(streamSessionId), null));
@@ -96,11 +105,11 @@ class LateUploadDuringStreamSessionEndTest {
   }
 
   private static Future<Status> pausedUpload(
-      ExecutorService executor, PausingSegmentStore store, ReportingWorker worker, VariantJob job)
+      ExecutorService executor, PausingSegmentStore store, Callable<Status> upload)
       throws InterruptedException {
     store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
-    var upload = executor.submit(() -> worker.upload(worker.segmentOf(job, "segment0.m4s")));
+    var pausedUpload = executor.submit(upload);
     store.awaitPausedPublication();
-    return upload;
+    return pausedUpload;
   }
 }
