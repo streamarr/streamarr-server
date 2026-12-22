@@ -586,9 +586,12 @@ public class ProducerLifecycleService {
         .ifPresent(session -> seekPriority.segmentRequestWaits(session, waiting.variantLabel()));
   }
 
-  /** The server answered the request, with or without its segment, so a seek it started ends. */
-  public void segmentRequestAnswered(SegmentRequest answered) {
-    seekPriority.segmentRequestAnswered(answered);
+  /**
+   * Ends the seek that the request started. Called once for each segment request when it ends, with
+   * its segment, without it or with a failure.
+   */
+  public void segmentRequestEnded(@NonNull SegmentRequest ended) {
+    seekPriority.segmentRequestEnded(ended);
   }
 
   /**

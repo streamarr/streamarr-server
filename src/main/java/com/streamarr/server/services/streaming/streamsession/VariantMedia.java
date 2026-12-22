@@ -103,11 +103,6 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     return stored(newest.segmentName()) && timeline().advertises(index + 1) ? index + 1 : index;
   }
 
-  record Position(
-      @NonNull SegmentRequest request,
-      @NonNull Move move,
-      @NonNull Optional<SegmentRequest> latest) {}
-
   enum Move {
     NONE,
     RESUME,

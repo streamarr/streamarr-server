@@ -139,9 +139,8 @@ public class SeekPriority {
   synchronized void seekStarted(@NonNull SegmentRequest starting) {
     var sessionId = starting.sessionId();
     var segmentIndex = SegmentNames.indexOf(starting.segmentName()).orElseThrow();
-    // The seek's own request, noted before the relocation, places the viewer until the next one.
-    // When a newer request was noted first, an older request relocates, so every position since
-    // stays.
+    // A video request, noted before its relocation, places the viewer until the next one. When a
+    // newer request was noted first, an older request relocates, so every position since stays.
     var position = segmentIndex;
     if (newestRequestedSegments.getOrDefault(sessionId, segmentIndex) != segmentIndex) {
       position = Math.max(position, highestRequestedSegments.getOrDefault(sessionId, position));
@@ -196,11 +195,11 @@ public class SeekPriority {
   }
 
   /**
-   * The server answered the request, with its segment or without it, which ends the seek that the
-   * request started. An audio rendition's request can have moved to another variant since.
+   * The request ended, with its segment, without it or with a failure, which ends the seek that it
+   * started. An audio rendition's request can have moved to another variant since.
    */
-  synchronized void segmentRequestAnswered(@NonNull SegmentRequest answered) {
-    endSeeks((_, seek) -> seek.arrival() == answered.arrival());
+  synchronized void segmentRequestEnded(@NonNull SegmentRequest ended) {
+    endSeeks((_, seek) -> seek.arrival() == ended.arrival());
   }
 
   /**

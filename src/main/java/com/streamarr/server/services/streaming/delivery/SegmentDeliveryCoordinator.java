@@ -80,8 +80,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
       return pass.outcome().get();
     } finally {
-      // Every way out ends the seek that the request started (ADR 0099).
-      producerLifecycle.segmentRequestAnswered(request);
+      producerLifecycle.segmentRequestEnded(request);
     }
   }
 

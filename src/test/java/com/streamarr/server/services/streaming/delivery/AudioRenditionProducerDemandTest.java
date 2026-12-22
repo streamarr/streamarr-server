@@ -294,6 +294,25 @@ class AudioRenditionProducerDemandTest {
 
   @Test
   @DisplayName(
+      "Should end a seek too early, which is a known limit, when the audio rendition's request that"
+          + " started it is answered as passed over before the video segment exists")
+  void shouldEndASeekTooEarlyAsAKnownLimitWhenItsAudioRequestIsPassedOverBeforeTheVideoExists()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(audio(seeking, "segment100.m4s"));
+    var picture = waiting(video(seeking, 100));
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+
+    uploadAudio(seeking, FIRST_LISTED_VARIANT, 101);
+
+    assertThat(seek.await(BOUND)).isInstanceOf(SegmentDelivery.PassedOver.class);
+    assertThat(lastYield()).isEmpty();
+    assertThat(picture.isDone()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
       "Should keep the seek that a video request started pending when an audio rendition's request"
           + " for the same position is answered as passed over")
   void shouldKeepAVideoRequestsSeekPendingWhenAnAudioRequestForTheSamePositionIsPassedOver()
@@ -349,6 +368,48 @@ class AudioRenditionProducerDemandTest {
 
   @Test
   @DisplayName(
+      "Should keep a seek pending until its video segment is delivered when another request for the"
+          + " same segment is interrupted")
+  void shouldKeepASeekPendingUntilItsVideoIsDeliveredWhenAnotherRequestForItIsInterrupted()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(video(seeking, 100));
+    var other = waiting(video(seeking, 100));
+
+    other.interrupt();
+
+    assertThat(other.await(BOUND)).isInstanceOf(SegmentDelivery.Cancelled.class);
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+    uploadVideo(seeking, FIRST_LISTED_VARIANT, 100);
+    assertDelivers(seek);
+    assertThat(lastYield()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a seek back pending until its video segment is delivered when a stored later"
+          + " segment is requested again")
+  void shouldKeepASeekBackPendingUntilItsVideoIsDeliveredWhenAStoredLaterSegmentIsRequestedAgain()
+      throws Exception {
+    var leading = leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var played = waiting(video(seeking, 150));
+    uploadVideo(seeking, FIRST_LISTED_VARIANT, 150);
+    assertDelivers(played);
+    var seek = waiting(video(seeking, 100));
+    assertThat(starts(seeking)).containsExactly("480p@0", "480p@150", "480p@100");
+
+    deliveredStoredVideo(seeking, FIRST_LISTED_VARIANT, 150);
+
+    assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+    uploadVideo(seeking, FIRST_LISTED_VARIANT, 100);
+    assertDelivers(seek);
+    assertThat(lastYield()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
       "Should keep a seek back pending when an earlier audio rendition's request for a later"
           + " segment is answered as passed over")
   void shouldKeepASeekBackPendingWhenAnEarlierAudioRequestForALaterSegmentIsPassedOver()
@@ -393,7 +454,6 @@ class AudioRenditionProducerDemandTest {
     assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
   }
 
-  // The audio request starts the seek on 480p and is answered while the player requests 1080p.
   @Test
   @DisplayName(
       "Should resume the job attempts that a seek paused when the audio rendition's request that"
@@ -444,16 +504,21 @@ class AudioRenditionProducerDemandTest {
   @Test
   @DisplayName(
       "Should resume the job attempts that a seek paused when the video request that started the"
-          + " seek is interrupted")
-  void shouldResumeWhatASeekPausedWhenTheVideoRequestThatStartedItIsInterrupted() throws Exception {
+          + " seek is interrupted and a retry still waits for the segment")
+  void shouldResumeWhatASeekPausedWhenTheRequestThatStartedItIsInterruptedAndARetryStillWaits()
+      throws Exception {
     var leading = leadingSession();
-    var seek = waiting(video(startedRenditionsLadderSession(), 100));
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(video(seeking, 100));
+    var retry = waiting(video(seeking, 100));
+    assertThat(starts(seeking)).containsExactly("480p@0", "480p@100");
     assertThat(lastYield()).containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
 
     seek.interrupt();
 
     assertThat(seek.await(BOUND)).isInstanceOf(SegmentDelivery.Cancelled.class);
     assertThat(lastYield()).isEmpty();
+    assertThat(retry.isDone()).isFalse();
   }
 
   @Test
@@ -596,8 +661,10 @@ class AudioRenditionProducerDemandTest {
   }
 
   private void deliveredStoredVideo(UUID sessionId, String variantLabel, int segmentIndex) {
-    assertThat(coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex)))
-        .isInstanceOf(SegmentDelivery.Ready.class);
+    var delivery =
+        coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex));
+
+    assertThat(StoredSegments.bytes(delivery)).containsExactly(1);
   }
 
   private void uploadVideoThrough(UUID sessionId, int lastSegmentIndex) {

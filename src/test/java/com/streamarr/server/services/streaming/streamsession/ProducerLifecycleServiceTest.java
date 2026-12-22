@@ -1097,7 +1097,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.prepareRequestedVariant(sessionId, StreamSession.defaultVariant(), "segment30.m4s");
     recover(older);
     publishDefaultSegments(relocated, 20, 31);
-    lifecycle.segmentRequestAnswered(older);
+    lifecycle.segmentRequestEnded(older);
     publishDefaultSegments(relocated, 32, 32);
     var seeking = startedSession();
 
@@ -1152,7 +1152,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.prepareRequestedVariant(sessionId, StreamSession.defaultVariant(), "segment25.m4s");
     recover(older);
     publishDefaultSegments(relocated, 20, 31);
-    lifecycle.segmentRequestAnswered(older);
+    lifecycle.segmentRequestEnded(older);
     publishDefaultSegments(relocated, 32, 32);
     var seeking = startedSession();
 
@@ -1181,7 +1181,7 @@ class ProducerLifecycleServiceTest {
             sessionId, StreamSession.defaultVariant(), "segment20.m4s");
     recover(seek);
     publishDefaultSegments(replaced, 20, 20);
-    lifecycle.segmentRequestAnswered(seek);
+    lifecycle.segmentRequestEnded(seek);
     storeDefaultSegments(replaced, 41, 41);
     publications.onMediaSegmentPublished(published(replaced, earlierAttempt, 41));
     var seeking = startedSession();
