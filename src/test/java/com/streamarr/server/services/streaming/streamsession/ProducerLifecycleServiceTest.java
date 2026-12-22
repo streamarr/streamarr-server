@@ -1437,8 +1437,8 @@ class ProducerLifecycleServiceTest {
     assertThat(transcodeExecutor.isRunning(donorId, "480p")).isTrue();
   }
 
-  private Duration timeUntilStall(StreamSession session) {
-    return lifecycle.timeUntilStall(session.getSessionId(), StreamSession.defaultVariant());
+  private Duration timeUntilNextCheck(StreamSession session) {
+    return lifecycle.timeUntilNextCheck(session.getSessionId(), StreamSession.defaultVariant());
   }
 
   @Test
@@ -1453,7 +1453,7 @@ class ProducerLifecycleServiceTest {
     recover(seek);
 
     assertThat(session.getHandle().orElseThrow().startSequenceNumber()).isEqualTo(20);
-    assertThat(timeUntilStall(session)).isEqualTo(Duration.ofSeconds(16));
+    assertThat(timeUntilNextCheck(session)).isEqualTo(Duration.ofSeconds(16));
   }
 
   @Test
@@ -1515,7 +1515,7 @@ class ProducerLifecycleServiceTest {
     clock.advance(Duration.ofSeconds(9));
     listener.onJobAttemptProgressed(progressOf(session, first.attemptId()));
 
-    assertThat(timeUntilStall(session)).isEqualTo(Duration.ofSeconds(1));
+    assertThat(timeUntilNextCheck(session)).isEqualTo(Duration.ofSeconds(1));
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
     clock.advance(Duration.ofSeconds(1));
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
@@ -1531,7 +1531,7 @@ class ProducerLifecycleServiceTest {
 
     lifecycle.restartStallClock(id, "480p", reuse.earlierAttempt());
 
-    assertThat(lifecycle.timeUntilStall(id, "480p")).isEqualTo(Duration.ofSeconds(16));
+    assertThat(lifecycle.timeUntilNextCheck(id, "480p")).isEqualTo(Duration.ofSeconds(16));
     assertThat(lifecycle.isRequestedVariant(id, "1080p")).isTrue();
   }
 
@@ -1591,7 +1591,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
 
     // The default 10 s stall threshold plus the 6 s target segment duration.
-    assertThat(timeUntilStall(session)).isEqualTo(Duration.ofSeconds(16));
+    assertThat(timeUntilNextCheck(session)).isEqualTo(Duration.ofSeconds(16));
   }
 
   @ParameterizedTest(name = "{0} at segment {1}")
@@ -1616,7 +1616,7 @@ class ProducerLifecycleServiceTest {
 
     // The default 10 s stall threshold, plus 6 s for the first segment, plus 6 s for the preroll
     // segment that an encoded job attempt starting after segment 0 encodes before it.
-    assertThat(lifecycle.timeUntilStall(session.getSessionId(), variantLabel))
+    assertThat(lifecycle.timeUntilNextCheck(session.getSessionId(), variantLabel))
         .isEqualTo(Duration.ofSeconds(expectedSeconds));
   }
 
@@ -1631,7 +1631,7 @@ class ProducerLifecycleServiceTest {
     clock.advance(Duration.ofSeconds(4));
 
     // Segment 0 took the attempt out of startup, so the 10 s stall threshold applies.
-    assertThat(timeUntilStall(session)).isEqualTo(Duration.ofSeconds(6));
+    assertThat(timeUntilNextCheck(session)).isEqualTo(Duration.ofSeconds(6));
   }
 
   // ADR 0037: each progress report that advances the output restarts the stall clock, so a long
@@ -1648,7 +1648,7 @@ class ProducerLifecycleServiceTest {
         .onJobAttemptProgressed(progressOf(session, session.getHandle().orElseThrow().attemptId()));
     clock.advance(Duration.ofSeconds(8));
 
-    assertThat(timeUntilStall(session)).isEqualTo(Duration.ofSeconds(2));
+    assertThat(timeUntilNextCheck(session)).isEqualTo(Duration.ofSeconds(2));
   }
 
   // The startup allowance covers the first merged segment's whole span. Once the attempt reports
@@ -1666,7 +1666,7 @@ class ProducerLifecycleServiceTest {
         .onJobAttemptProgressed(progressOf(session, session.getHandle().orElseThrow().attemptId()));
     clock.advance(Duration.ofSeconds(4));
 
-    assertThat(timeUntilStall(session)).isEqualTo(Duration.ofSeconds(6));
+    assertThat(timeUntilNextCheck(session)).isEqualTo(Duration.ofSeconds(6));
   }
 
   @Test
@@ -1681,7 +1681,7 @@ class ProducerLifecycleServiceTest {
     clock.advance(Duration.ofSeconds(4));
     recover(session);
 
-    assertThat(timeUntilStall(session)).isEqualTo(Duration.ofSeconds(6));
+    assertThat(timeUntilNextCheck(session)).isEqualTo(Duration.ofSeconds(6));
   }
 
   @Test
@@ -1698,7 +1698,7 @@ class ProducerLifecycleServiceTest {
         .onJobAttemptProgressed(progressOf(session, UUID.randomUUID()));
     clock.advance(Duration.ofSeconds(8));
 
-    assertThat(timeUntilStall(session)).isZero();
+    assertThat(timeUntilNextCheck(session)).isZero();
   }
 
   private static JobAttemptProgressedEvent progressOf(StreamSession session, UUID jobAttemptId) {
@@ -1718,7 +1718,7 @@ class ProducerLifecycleServiceTest {
 
     clock.advance(Duration.ofSeconds(20));
 
-    assertThat(timeUntilStall(session)).isZero();
+    assertThat(timeUntilNextCheck(session)).isZero();
   }
 
   @Test
@@ -1999,7 +1999,7 @@ class ProducerLifecycleServiceTest {
 
     assertThat(lifecycle.removeSessionIfLastAccessedBefore(id, cutoff)).isEmpty();
     assertThat(lifecycle.isRequestedVariant(id, "480p")).isFalse();
-    assertThat(lifecycle.timeUntilStall(id, "1080p")).isEqualTo(Duration.ofSeconds(19));
+    assertThat(lifecycle.timeUntilNextCheck(id, "1080p")).isEqualTo(Duration.ofSeconds(19));
   }
 
   private UUID takeOverOnStop() {

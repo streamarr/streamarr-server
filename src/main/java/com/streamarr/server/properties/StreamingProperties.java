@@ -35,6 +35,8 @@ public record StreamingProperties(
     Duration holdBackHighWater,
     Duration holdBackLowWater) {
 
+  private static final Duration SHORTEST_SESSION_TIMEOUT = Duration.ofSeconds(1);
+
   private static final Path SHARED_SEGMENT_FOLDER =
       Path.of(System.getProperty("java.io.tmpdir"), "streamarr-segments");
 
@@ -58,6 +60,16 @@ public record StreamingProperties(
 
     if (sessionTimeout == null) {
       sessionTimeout = Duration.ofSeconds(60);
+    }
+
+    // The sweep counts idle time in whole seconds. The server checks a held segment request twice
+    // in each session timeout, so a much shorter one would keep it checking all the time.
+    if (sessionTimeout.compareTo(SHORTEST_SESSION_TIMEOUT) < 0) {
+      throw new IllegalArgumentException(
+          "streaming.session-timeout must be at least "
+              + SHORTEST_SESSION_TIMEOUT
+              + ", got "
+              + sessionTimeout);
     }
 
     if (producerStallThreshold == null) {

@@ -268,9 +268,9 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     }
   }
 
-  // A stored segment, an ended job attempt or a destroyed session fires the wake; only a stall has
-  // no event, so the wait ends at the stall deadline. No attempt makes a segment past a short
-  // copy's normal end, so only the session's end wakes that request (ADR 0052).
+  // A stored segment, an ended job attempt or a destroyed session fires the wake; a stall and the
+  // session timeout have no event, so the wait ends in time for both. No attempt makes a segment
+  // past a short copy's normal end, so only the session's end wakes that request (ADR 0052).
   private void awaitNextPass(HeldSegmentRequests.Wake wake, SegmentRequest request)
       throws InterruptedException {
     if (producerLifecycle.liesPastTheNormalEnd(request.sessionId(), request.segmentName())) {
@@ -278,7 +278,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       return;
     }
 
-    wake.await(producerLifecycle.timeUntilStall(request.sessionId(), request.variantLabel()));
+    wake.await(producerLifecycle.timeUntilNextCheck(request.sessionId(), request.variantLabel()));
   }
 
   // The outcome is empty while the request waits for its next wake.
