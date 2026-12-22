@@ -9,20 +9,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** A request can start a stream session again while its playback session still closes. */
+/** Requests can still arrive for a playback session while its close ends its stream sessions. */
 @Tag("UnitTest")
 @DisplayName("Playback Session Restart During Close Tests")
 class PlaybackSessionRestartDuringCloseTest {
@@ -32,8 +36,13 @@ class PlaybackSessionRestartDuringCloseTest {
   private final MutableClock clock = new MutableClock();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
+  private final FakePlaybackAuthorityGate authority = new FakePlaybackAuthorityGate();
   private final PlaybackSessionService service =
-      playbackServiceBuilder(streams).clock(clock).eventPublisher(events).build();
+      playbackServiceBuilder(streams)
+          .clock(clock)
+          .eventPublisher(events)
+          .authorityGate(authority)
+          .build();
   private final StartPlaybackSessionCommand start = startPlaybackBuilder().build();
 
   @ParameterizedTest(name = "{0}")
@@ -68,6 +77,42 @@ class PlaybackSessionRestartDuringCloseTest {
     playAgain(startedAgain);
 
     assertThatThePlaybackSessionPlays(startedAgain);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer the owner without a live authority check when the playback session is"
+          + " closing")
+  void shouldAnswerTheOwnerWithoutALiveAuthorityCheckWhenThePlaybackSessionIsClosing() {
+    started();
+    var answersWhileClosing = new ArrayList<Optional<PlaybackSessionSnapshot>>();
+    streams.beforeNextDestroy(() -> {
+      authority.cannotDecide();
+      answersWhileClosing.add(service.access(request()));
+    });
+
+    service.close(request());
+
+    assertThat(answersWhileClosing).containsExactly(Optional.empty());
+  }
+
+  @Test
+  @DisplayName(
+      "Should acknowledge a repeated client stop without a live authority check when the playback"
+          + " session is closing")
+  void shouldAcknowledgeARepeatedClientStopWithoutALiveAuthorityCheckWhenItIsClosing() {
+    started();
+    var repeatedStopReturned = new AtomicBoolean();
+    streams.beforeNextDestroy(() -> {
+      authority.cannotDecide();
+      service.close(request());
+      repeatedStopReturned.set(true);
+    });
+
+    service.close(request());
+
+    assertThat(repeatedStopReturned).isTrue();
+    assertThat(streams.getAllSessions()).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")

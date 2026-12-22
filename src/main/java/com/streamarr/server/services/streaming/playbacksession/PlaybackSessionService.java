@@ -599,7 +599,8 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Optional<PlaybackSession> accessibleSession(
       UUID playbackSessionId, AuthenticatedIdentity identity) {
-    var owned = ownedSession(playbackSessionId, identity);
+    // A closed one answers as if it were gone, without a live check.
+    var owned = ownedSession(playbackSessionId, identity).filter(PlaybackSession::isOpen);
     owned.ifPresent(playback ->
         authorityGate.requireAllowed(identity, playback.identity().playbackAuthority()));
     return owned;
