@@ -34,6 +34,7 @@ public class FakeSegmentStore implements SegmentStore {
   private final AtomicInteger heldReaders = new AtomicInteger();
   private final AtomicInteger releasedReaders = new AtomicInteger();
   private volatile CountDownLatch readRelease = new CountDownLatch(0);
+  private final AtomicReference<Runnable> duringNextRead = new AtomicReference<>();
   private final AtomicReference<Runnable> afterNextMiss = new AtomicReference<>();
 
   @Override
@@ -43,18 +44,37 @@ public class FakeSegmentStore implements SegmentStore {
       awaitReadRelease();
     }
 
-    var segment =
-        Optional.ofNullable(sessions.getOrDefault(sessionId, Map.of()).get(segmentName))
-            .map(this::opened);
+    var segment = storedBytes(sessionId, segmentName).map(this::opened);
     if (held) {
       releasedReaders.incrementAndGet();
     }
 
     if (segment.isEmpty()) {
-      Optional.ofNullable(afterNextMiss.getAndSet(null)).ifPresent(Runnable::run);
+      runOnce(afterNextMiss);
     }
 
     return segment;
+  }
+
+  // An upload that is refused has already put its bytes into the ended stream session's map.
+  private Optional<byte[]> storedBytes(UUID sessionId, String segmentName) {
+    var session = sessions.get(sessionId);
+    if (session == null) {
+      return Optional.empty();
+    }
+
+    runOnce(duringNextRead);
+    var stored = Optional.ofNullable(session.get(segmentName));
+    return sessions.get(sessionId) == session ? stored : Optional.empty();
+  }
+
+  private static void runOnce(AtomicReference<Runnable> callback) {
+    Optional.ofNullable(callback.getAndSet(null)).ifPresent(Runnable::run);
+  }
+
+  /** Runs once in the next read, after it found the stream session and before the segment. */
+  public void duringNextRead(Runnable callback) {
+    duringNextRead.set(callback);
   }
 
   /** Runs once right after the next read that finds nothing, as uploads that land then would. */
@@ -159,12 +179,13 @@ public class FakeSegmentStore implements SegmentStore {
 
   @Override
   public boolean segmentExists(UUID sessionId, String segmentName) {
-    return sessions.getOrDefault(sessionId, Map.of()).containsKey(segmentName);
+    return storedBytes(sessionId, segmentName).isPresent();
   }
 
   @Override
   public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
     var appended = new ByteArrayOutputStream();
+    var session = sessions.computeIfAbsent(sessionId, _ -> new ConcurrentHashMap<>());
     return new PreparedSegment() {
       @Override
       public void append(ByteBuffer bytes) {
@@ -176,12 +197,19 @@ public class FakeSegmentStore implements SegmentStore {
       @Override
       public SegmentPublication publish() {
         var data = appended.toByteArray();
-        if (SegmentNames.isInitSegment(segmentName)) {
-          return publishInitialization(sessionId, segmentName, data);
+        var stored = session.putIfAbsent(segmentName, data);
+        if (sessions.get(sessionId) != session) {
+          return SegmentPublication.STREAM_SESSION_ENDED;
         }
 
-        addSegmentUnlessStored(sessionId, segmentName, data);
-        return SegmentPublication.PUBLISHED;
+        if (stored == null) {
+          segmentStored(sessionId, segmentName, data);
+          return SegmentPublication.PUBLISHED;
+        }
+
+        return SegmentNames.isInitSegment(segmentName) && !Arrays.equals(stored, data)
+            ? SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS
+            : SegmentPublication.PUBLISHED;
       }
 
       @Override
@@ -191,32 +219,18 @@ public class FakeSegmentStore implements SegmentStore {
     };
   }
 
-  private SegmentPublication publishInitialization(
-      UUID sessionId, String segmentName, byte[] data) {
-    var stored =
-        sessions
-            .computeIfAbsent(sessionId, id -> new ConcurrentHashMap<>())
-            .putIfAbsent(segmentName, data);
-    if (stored == null || Arrays.equals(stored, data)) {
-      return SegmentPublication.PUBLISHED;
-    }
-
-    return SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS;
-  }
-
   @Override
   public void deleteSession(UUID sessionId) {
     sessions.remove(sessionId);
   }
 
-  private synchronized void addSegmentUnlessStored(
-      UUID sessionId, String segmentName, byte[] data) {
-    if (!segmentExists(sessionId, segmentName)) {
-      addSegment(sessionId, segmentName, data);
-    }
-  }
-
   public void addSegment(UUID sessionId, String segmentName, byte[] data) {
     sessions.computeIfAbsent(sessionId, id -> new ConcurrentHashMap<>()).put(segmentName, data);
+    segmentStored(sessionId, segmentName, data);
+  }
+
+  /** Runs after each segment that the running stream session stored. */
+  protected void segmentStored(UUID sessionId, String segmentName, byte[] data) {
+    // This store tells nobody. A subclass overrides the method to wait for a segment.
   }
 }

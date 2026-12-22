@@ -4,7 +4,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
-import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import java.util.List;
 import java.util.OptionalInt;
 import lombok.NonNull;

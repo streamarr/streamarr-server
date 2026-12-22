@@ -53,6 +53,8 @@ import com.streamarr.server.services.artwork.ArtworkRunWaiter;
 import com.streamarr.server.services.concurrency.Sleeper;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.validation.IgnoredFileValidator;
+import com.streamarr.server.services.validation.VideoExtensionValidator;
 import com.streamarr.server.support.ArtworkSchedulerStarter;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.LibraryOperationSchedulerStarter;
@@ -305,6 +307,8 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
             .build();
     var fileDiscoveryRuns =
         FileDiscoveryRuns.builder()
+            .ignoredFiles(applicationContext.getBean(IgnoredFileValidator.class))
+            .videoExtensions(applicationContext.getBean(VideoExtensionValidator.class))
             .artworkRequestService(applicationContext.getBean(ArtworkRequestService.class))
             .artworkRunWaiter(artworkRunWaiter)
             .probeRuns(applicationContext.getBean(ProbeRuns.class))

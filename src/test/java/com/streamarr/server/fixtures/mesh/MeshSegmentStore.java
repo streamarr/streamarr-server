@@ -21,8 +21,7 @@ final class MeshSegmentStore extends FakeSegmentStore {
   }
 
   @Override
-  public void addSegment(UUID sessionId, String segmentName, byte[] data) {
-    super.addSegment(sessionId, segmentName, data);
+  protected void segmentStored(UUID sessionId, String segmentName, byte[] data) {
     if (segmentName.equals(SegmentNames.mediaSegmentName(0))) {
       firstSegments
           .computeIfAbsent(sessionId, _ -> new CompletableFuture<>())

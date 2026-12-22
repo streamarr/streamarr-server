@@ -38,21 +38,22 @@ import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
-import com.streamarr.server.services.streaming.MediaSegmentPublicationListener;
-import com.streamarr.server.services.streaming.ProducerLifecycleService;
-import com.streamarr.server.services.streaming.RecoveryResult;
-import com.streamarr.server.services.streaming.ShortCopyListener;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
+import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
+import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -879,7 +880,7 @@ class SegmentDeliveryCoordinatorTest {
 
     // Let the delivery reach its wait loop, then suspend the session out from under it.
     var delivery = heldDelivery(session.getSessionId(), "segment2.m4s");
-    lifecycle.suspend(session.getSessionId());
+    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
     upload(session.getSessionId(), "segment2.m4s", new byte[] {2});
 
@@ -1382,7 +1383,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldRecoverThroughExecutionTargetsWhenSuspendedSessionFailsToResume() throws Exception {
     var session = startedSession();
     var sessionId = session.getSessionId();
-    lifecycle.suspend(session.getSessionId());
+    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
     transcodeExecutor.failUntargetedStarts();
 
     var delivery = deliverAsync(sessionId, "segment1.m4s");
@@ -1398,7 +1399,7 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should exhaust to unrecoverable when a failed resume has no willing target")
   void shouldExhaustToUnrecoverableWhenFailedResumeHasNoWillingTarget() {
     var session = startedSession();
-    lifecycle.suspend(session.getSessionId());
+    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
     transcodeExecutor.failUntargetedStarts();
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
 
@@ -1720,7 +1721,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStartTheRequestedVariantAndDropTheSuspendedVariantWhenASuspendedStreamSessionReceivesAMediaRequestForAnotherVariant()
           throws Exception {
     var session = startedLadderSession();
-    lifecycle.suspend(session.getSessionId());
+    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var delivery = deliverAsync(session.getSessionId(), "1080p", "1080p/segment4.m4s");
@@ -2161,7 +2162,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = ladderSessionPlayingFirstListedVariant(3);
     var sessionId = session.getSessionId();
     lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment3.m4s");
-    lifecycle.suspend(sessionId);
+    lifecycle.suspendIfLastAccessedBefore(sessionId, Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var resumed = deliverAsync(sessionId, "1080p", "1080p/segment3.m4s");
@@ -2185,7 +2186,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = ladderSessionPlayingFirstListedVariant(3);
     var sessionId = session.getSessionId();
     lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment3.m4s");
-    lifecycle.suspend(sessionId);
+    lifecycle.suspendIfLastAccessedBefore(sessionId, Instant.MAX);
     assertThat(session.getVariantHandles().values())
         .extracting(TranscodeHandle::status)
         .containsOnly(TranscodeStatus.SUSPENDED)
@@ -3280,7 +3281,7 @@ class SegmentDeliveryCoordinatorTest {
   private StreamSession suspended(StreamSession session) {
     runtimeRegistry.save(session);
     lifecycle.startFirstListedVariant(session);
-    lifecycle.suspend(session.getSessionId());
+    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
     return session;
   }
 

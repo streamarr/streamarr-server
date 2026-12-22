@@ -1,6 +1,6 @@
 package com.streamarr.server.graphql.dto;
 
-import com.streamarr.server.services.streaming.StreamSessionDetails;
+import com.streamarr.server.services.streaming.playbacksession.StreamSessionDetails;
 import java.util.List;
 import java.util.function.Supplier;
 import lombok.Builder;

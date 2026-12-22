@@ -241,8 +241,7 @@ public class LibraryFileWalk {
   private AdmittedTaskReport processAdmittedFile(FileDiscovery discovery, ListedFile listed)
       throws InterruptedException {
     var taskDiscovery =
-        new FileDiscovery(
-            discovery.library(), discovery.artworkRun().openTaskRun(), discovery.probeRun());
+        discovery.toBuilder().artworkRun(discovery.artworkRun().openTaskRun()).build();
     MatchingOutcome outcome;
     try (taskDiscovery) {
       outcome = processListedFile(taskDiscovery, listed);

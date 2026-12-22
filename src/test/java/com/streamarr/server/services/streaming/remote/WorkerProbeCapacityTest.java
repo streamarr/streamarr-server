@@ -9,7 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
-import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.services.streaming.probe.ProbeCapacity;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;

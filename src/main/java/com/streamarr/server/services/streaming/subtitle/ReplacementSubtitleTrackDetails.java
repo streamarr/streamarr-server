@@ -1,8 +1,8 @@
 package com.streamarr.server.services.streaming.subtitle;
 
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
-import com.streamarr.server.services.streaming.StreamSessionDetails;
+import com.streamarr.server.services.streaming.playbacksession.ReplacementSubtitleTracks;
+import com.streamarr.server.services.streaming.playbacksession.StreamSessionDetails;
 import java.util.List;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;

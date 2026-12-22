@@ -1,7 +1,7 @@
 package com.streamarr.server.services.library;
 
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
-import com.streamarr.server.services.streaming.RemovedMediaFileSessions;
+import com.streamarr.server.services.streaming.playbacksession.RemovedMediaFileSessions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;

@@ -6,7 +6,7 @@ import static org.mockito.Mockito.mock;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.graphql.subscriptions.ActiveStreamBroadcaster;
 import com.streamarr.server.services.authorization.AuthorizationService;
-import com.streamarr.server.services.streaming.ActiveStreamService;
+import com.streamarr.server.services.streaming.activestream.ActiveStreamService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

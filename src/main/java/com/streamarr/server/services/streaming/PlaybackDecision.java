@@ -57,7 +57,7 @@ public record PlaybackDecision(
    * that an earlier format attempt's failure, or an audio switch away from direct play, gives this
    * one, which comes before the stream decision's own reasons.
    */
-  static PlaybackDecision of(
+  public static PlaybackDecision of(
       int formatAttempt, @NonNull StreamSession session, @NonNull Optional<DecisionReason> cause) {
     var source = session.getMediaProbe();
     if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
@@ -77,7 +77,7 @@ public record PlaybackDecision(
 
   // This decision with the audio rendition the client last fetched as its audio track (ADR 0043).
   // A direct-play session holds no transcode decision, so its delivery is checked first.
-  Optional<PlaybackDecision> withFetchedAudioTrack(
+  public Optional<PlaybackDecision> withFetchedAudioTrack(
       @NonNull StreamSession session, int streamIndex) {
     if (session.getDelivery() != StreamDelivery.HLS) {
       return Optional.empty();

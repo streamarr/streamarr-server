@@ -2,8 +2,10 @@ package com.streamarr.server.fakes;
 
 import com.streamarr.server.services.metadata.TheMovieDatabaseHttpService;
 import com.streamarr.server.services.metadata.TmdbImageDownloader;
+import com.streamarr.server.services.metadata.tmdb.TmdbAlternativeTitles;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.metadata.tmdb.TmdbSearchResults;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvAlternativeTitles;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResults;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeason;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeries;
@@ -12,8 +14,10 @@ import java.io.IOException;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 
@@ -30,11 +34,24 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
   private long delayMillis;
   private final AtomicInteger downloadCount = new AtomicInteger();
 
-  // --- Movie search: year (null key = no year) → results ---
+  // --- Movie search: year (null key = no year) → results, or an interrupt for every search ---
   private final Map<String, TmdbSearchResults> movieSearchResponses = new HashMap<>();
+  private InterruptedException movieSearchInterruption;
 
   // --- TV search: year (null key = no year) → results ---
   private final Map<String, TmdbTvSearchResults> tvSearchResponses = new HashMap<>();
+
+  // --- Movie alternative titles: movieId → titles, failures and the requests TMDB received ---
+  private final Map<String, TmdbAlternativeTitles> movieAlternativeTitles = new HashMap<>();
+  private final Map<String, IOException> movieAlternativeTitlesFailures = new HashMap<>();
+  private final Map<String, InterruptedException> movieAlternativeTitlesInterruptions =
+      new HashMap<>();
+  private final List<String> movieAlternativeTitlesRequests = new CopyOnWriteArrayList<>();
+
+  // --- TV alternative titles: seriesId → titles, failures and the requests TMDB received ---
+  private final Map<String, TmdbTvAlternativeTitles> tvAlternativeTitles = new HashMap<>();
+  private final Map<String, IOException> tvAlternativeTitlesFailures = new HashMap<>();
+  private final List<String> tvAlternativeTitlesRequests = new CopyOnWriteArrayList<>();
 
   // --- TV series metadata: seriesId → metadata ---
   private final Map<String, TmdbTvSeries> tvSeriesMetadata = new HashMap<>();
@@ -97,8 +114,43 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
     movieSearchResponses.put(year, results);
   }
 
+  public void setMovieSearchInterruption(InterruptedException interruption) {
+    movieSearchInterruption = interruption;
+  }
+
   public void setTvSearchResponse(String year, TmdbTvSearchResults results) {
     tvSearchResponses.put(year, results);
+  }
+
+  // --- Alternative title setters ---
+
+  public void setMovieAlternativeTitles(String movieId, TmdbAlternativeTitles titles) {
+    movieAlternativeTitles.put(movieId, titles);
+  }
+
+  public void setMovieAlternativeTitlesFailure(String movieId, IOException failure) {
+    movieAlternativeTitlesFailures.put(movieId, failure);
+  }
+
+  public void setMovieAlternativeTitlesInterruption(
+      String movieId, InterruptedException interruption) {
+    movieAlternativeTitlesInterruptions.put(movieId, interruption);
+  }
+
+  public List<String> getMovieAlternativeTitlesRequests() {
+    return List.copyOf(movieAlternativeTitlesRequests);
+  }
+
+  public void setTvAlternativeTitles(String seriesId, TmdbTvAlternativeTitles titles) {
+    tvAlternativeTitles.put(seriesId, titles);
+  }
+
+  public void setTvAlternativeTitlesFailure(String seriesId, IOException failure) {
+    tvAlternativeTitlesFailures.put(seriesId, failure);
+  }
+
+  public List<String> getTvAlternativeTitlesRequests() {
+    return List.copyOf(tvAlternativeTitlesRequests);
   }
 
   // --- Metadata setters ---
@@ -165,13 +217,48 @@ public class FakeTmdbHttpService extends TheMovieDatabaseHttpService
   }
 
   @Override
-  public TmdbSearchResults searchForMovie(VideoFileParserResult videoFileParserResult) {
+  public TmdbSearchResults searchForMovie(VideoFileParserResult videoFileParserResult)
+      throws InterruptedException {
+    if (movieSearchInterruption != null) {
+      throw movieSearchInterruption;
+    }
+
     return movieSearchResponses.get(videoFileParserResult.year());
   }
 
   @Override
   public TmdbTvSearchResults searchForTvSeries(VideoFileParserResult parserResult) {
     return tvSearchResponses.get(parserResult.year());
+  }
+
+  @Override
+  public TmdbAlternativeTitles getMovieAlternativeTitles(String movieId)
+      throws IOException, InterruptedException {
+    movieAlternativeTitlesRequests.add(movieId);
+    var failure = movieAlternativeTitlesFailures.get(movieId);
+    if (failure != null) {
+      throw failure;
+    }
+
+    var interruption = movieAlternativeTitlesInterruptions.get(movieId);
+    if (interruption != null) {
+      throw interruption;
+    }
+
+    return movieAlternativeTitles.getOrDefault(
+        movieId, TmdbAlternativeTitles.builder().titles(List.of()).build());
+  }
+
+  @Override
+  public TmdbTvAlternativeTitles getTvSeriesAlternativeTitles(String seriesId) throws IOException {
+    tvAlternativeTitlesRequests.add(seriesId);
+    var failure = tvAlternativeTitlesFailures.get(seriesId);
+    if (failure != null) {
+      throw failure;
+    }
+
+    return tvAlternativeTitles.getOrDefault(
+        seriesId, TmdbTvAlternativeTitles.builder().results(List.of()).build());
   }
 
   @Override

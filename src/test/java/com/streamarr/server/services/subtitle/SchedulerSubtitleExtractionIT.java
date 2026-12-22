@@ -52,7 +52,7 @@ import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedE
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
-import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.services.streaming.probe.ProbeCapacity;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.ExecutionEnd;
 import com.streamarr.server.support.ExecutionThreads;

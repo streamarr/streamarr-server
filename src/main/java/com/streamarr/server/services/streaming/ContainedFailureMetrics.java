@@ -38,7 +38,7 @@ public class ContainedFailureMetrics {
   }
 
   /** The database did not store a stream end time that a completed job attempt reported. */
-  void countLearnedStreamEndStoreFailure() {
+  public void countLearnedStreamEndStoreFailure() {
     learnedStreamEndStoreFailures.increment();
   }
 
@@ -47,21 +47,21 @@ public class ContainedFailureMetrics {
     segmentUploadDiscardFailures.increment();
   }
 
-  void countRetentionReadFailure() {
+  public void countRetentionReadFailure() {
     retentionReadFailures.increment();
   }
 
-  void countDiskSpaceReadFailure() {
+  public void countDiskSpaceReadFailure() {
     diskSpaceReadFailures.increment();
   }
 
   /** The announcer could not check a stream session for its finished subtitle extraction. */
-  void countSubtitleExtractionNoticeFailure() {
+  public void countSubtitleExtractionNoticeFailure() {
     subtitleExtractionNoticeFailures.increment();
   }
 
   /** The database did not say which media files that sessions here play still exist. */
-  void countRemovedMediaFileReadFailure() {
+  public void countRemovedMediaFileReadFailure() {
     removedMediaFileReadFailures.increment();
   }
 }

@@ -14,10 +14,12 @@ import com.streamarr.server.services.metadata.RemoteSearchResult;
 import com.streamarr.server.services.metadata.TheMovieDatabaseHttpService;
 import com.streamarr.server.services.metadata.TmdbMetadataMapper;
 import com.streamarr.server.services.metadata.TmdbSearchDelegate;
+import com.streamarr.server.services.metadata.TmdbSearchDelegate.TextSearchSteps;
 import com.streamarr.server.services.metadata.TmdbSearchResultScorer;
 import com.streamarr.server.services.metadata.tmdb.TmdbCredits;
 import com.streamarr.server.services.metadata.tmdb.TmdbFindResults;
 import com.streamarr.server.services.metadata.tmdb.TmdbMovie;
+import com.streamarr.server.services.metadata.tmdb.TmdbSearchResult;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
 import com.streamarr.server.utils.TitleSortUtil;
 import java.io.IOException;
@@ -77,16 +79,23 @@ public class TMDBMovieProvider implements MetadataProvider<Movie> {
   private MetadataSearchOutcome searchByText(VideoFileParserResult videoInformation) {
     return searchDelegate.searchByText(
         videoInformation,
-        info -> theMovieDatabaseHttpService.searchForMovie(info).getResults(),
-        r ->
-            new TmdbSearchResultScorer.CandidateResult(
-                r.getTitle(), r.getOriginalTitle(), r.getReleaseDate()),
-        r ->
-            RemoteSearchResult.builder()
-                .externalSourceType(ExternalSourceType.TMDB)
-                .externalId(String.valueOf(r.getId()))
-                .title(r.getTitle())
-                .build());
+        TextSearchSteps.<TmdbSearchResult>builder()
+            .search(info -> theMovieDatabaseHttpService.searchForMovie(info).getResults())
+            .candidate(r ->
+                new TmdbSearchResultScorer.CandidateResult(
+                    r.getTitle(), r.getOriginalTitle(), r.getReleaseDate()))
+            .alternativeTitles(r ->
+                TmdbMetadataMapper.mapAlternativeTitles(
+                    theMovieDatabaseHttpService
+                        .getMovieAlternativeTitles(String.valueOf(r.getId()))
+                        .getTitles()))
+            .result(r ->
+                RemoteSearchResult.builder()
+                    .externalSourceType(ExternalSourceType.TMDB)
+                    .externalId(String.valueOf(r.getId()))
+                    .title(r.getTitle())
+                    .build())
+            .build());
   }
 
   public MetadataFetchOutcome<MetadataResult<Movie>> getMetadata(

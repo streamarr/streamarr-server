@@ -1,6 +1,6 @@
 package com.streamarr.server.graphql.mutation.streaming;
 
-import com.streamarr.server.services.streaming.PlaybackFormatFailure;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatFailure;
 import lombok.Builder;
 
 @Builder
