@@ -22,6 +22,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -274,6 +275,26 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
             "transcodeDecision.dynamicRangeChoice")
         .isEqualTo(firstJob);
     assertThat(playlistsOf(playing)).isEqualTo(playlists);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = VideoQuality.class,
+      names = {"AUTO", "ORIGINAL"})
+  @DisplayName("Should get a new registration when the stream session starts again")
+  void shouldGetANewRegistrationWhenTheStreamSessionStartsAgain(VideoQuality quality)
+      throws Exception {
+    var playing = play(quality);
+    var earlier = registrationOf(playing);
+    stop(playing);
+
+    get(playing.streamUrl());
+
+    assertThat(registrationOf(playing)).isNotEqualTo(earlier);
+  }
+
+  private StreamSessionRegistration registrationOf(Playing playing) {
+    return streamingService.findSession(playing.streamSessionId()).orElseThrow().getRegistration();
   }
 
   @Test

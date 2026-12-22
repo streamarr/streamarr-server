@@ -12,6 +12,7 @@ import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
@@ -456,7 +457,7 @@ public class HlsStreamingService implements StreamingService {
   private static StreamSession.StreamSessionBuilder sessionFor(
       CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
     return StreamSession.builder()
-        .sessionId(command.streamSessionId())
+        .registration(StreamSessionRegistration.forStartOf(command.streamSessionId()))
         .playbackSessionId(command.playbackSessionId())
         .mediaFileId(command.mediaFileId())
         .authority(command.identity().playbackAuthority())
