@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.headroom.SourceDecoder;
 import com.streamarr.server.domain.streaming.headroom.ToneMapping;
 import com.streamarr.server.fakes.MutableClock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -68,6 +70,45 @@ class WorkerCalibrationTest {
           .cpuSecondsPerMegapixel(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01))
           .coresAlone(Map.of(LIBX264_FASTER, 6.0))
           .build();
+
+  // The instant at which each test's clock starts.
+  private static final Instant NOW = new MutableClock().instant();
+  // Windows that the constants of fasterAndVeryfastCalibration() predict exactly.
+  private static final List<PredictionCheck> ACCURATE_AT_FASTER = twentyPredictions(1.5, 2.5);
+  private static final List<PredictionCheck> ACCURATE_AT_VERYFAST = twentyPredictions(1.0, 1.5);
+
+  /**
+   * Twenty concurrent predictions without error that alternate between the small and the large
+   * rung, measured now at these costs.
+   */
+  private static List<PredictionCheck> twentyPredictions(double smallCost, double largeCost) {
+    var small =
+        PredictionCheck.builder()
+            .relativeError(0)
+            .besideOtherEncodes(true)
+            .outputPixelRate(SMALL_OUTPUT)
+            .sourcePixelRate(SOURCE)
+            .measuredCpuSecondsPerMediaSecond(smallCost)
+            .measuredAt(NOW)
+            .build();
+    var large =
+        small.toBuilder()
+            .outputPixelRate(LARGE_OUTPUT)
+            .measuredCpuSecondsPerMediaSecond(largeCost)
+            .build();
+    return IntStream.range(0, 20).mapToObj(index -> index % 2 == 0 ? small : large).toList();
+  }
+
+  /** The same predictions, with recorded errors that cycle through these. */
+  private static List<PredictionCheck> missingBy(
+      List<PredictionCheck> predictions, double... relativeErrors) {
+    return IntStream.range(0, predictions.size())
+        .mapToObj(index ->
+            predictions.get(index).toBuilder()
+                .relativeError(relativeErrors[index % relativeErrors.length])
+                .build())
+        .toList();
+  }
 
   private static JobAttemptLoad.JobAttemptLoadBuilder libx264FasterLoad() {
     return JobAttemptLoad.builder()
@@ -1489,43 +1530,9 @@ class WorkerCalibrationTest {
   @DisplayName("Overprediction Margin Tests")
   class OverpredictionMarginTests {
 
-    private final MutableClock clock = new MutableClock();
     private final JobAttemptLoad faster = libx264FasterLoad().build();
     private final JobAttemptLoad veryfast =
         libx264FasterLoad().encoderAndPreset(LIBX264_VERYFAST).build();
-
-    /**
-     * Twenty concurrent predictions that alternate between the small and large rungs, whose errors
-     * cycle through these, and whose measured costs the current constants predict exactly.
-     */
-    private List<PredictionCheck> twentyPredictionsMissingBy(double... relativeErrors) {
-      var checks = new ArrayList<PredictionCheck>();
-      for (var i = 0; i < 20; i++) {
-        var check = smallRungPredictionMissingBy(relativeErrors[i % relativeErrors.length]);
-        if (i % 2 == 1) {
-          check =
-              check.toBuilder()
-                  .outputPixelRate(LARGE_OUTPUT)
-                  .measuredCpuSecondsPerMediaSecond(2.5)
-                  .build();
-        }
-
-        checks.add(check);
-      }
-
-      return checks;
-    }
-
-    private PredictionCheck smallRungPredictionMissingBy(double relativeError) {
-      return PredictionCheck.builder()
-          .relativeError(relativeError)
-          .besideOtherEncodes(true)
-          .outputPixelRate(SMALL_OUTPUT)
-          .sourcePixelRate(SOURCE)
-          .measuredCpuSecondsPerMediaSecond(1.5)
-          .measuredAt(clock.instant())
-          .build();
-    }
 
     @Test
     @DisplayName(
@@ -1534,9 +1541,8 @@ class WorkerCalibrationTest {
         shouldGiveTheLargestOverpredictionAmongTheLivePredictionsAsTheMarginWhenTheEncodeConfigurationIsValidated() {
       var calibration =
           tenCoreCalibration()
-              .clock(clock)
               .latestPrediction(
-                  faster.configuration(), twentyPredictionsMissingBy(0.02, -0.04, 0.08, -0.01))
+                  faster.configuration(), missingBy(ACCURATE_AT_FASTER, 0.02, -0.04, 0.08, -0.01))
               .build();
 
       assertThat(calibration.overpredictionMarginFor(List.of(faster)))
@@ -1548,8 +1554,7 @@ class WorkerCalibrationTest {
     void shouldGiveAMarginOfZeroWhenNoLivePredictionOverpredicted() {
       var calibration =
           tenCoreCalibration()
-              .clock(clock)
-              .latestPrediction(faster.configuration(), twentyPredictionsMissingBy(-0.02, -0.06))
+              .latestPrediction(faster.configuration(), missingBy(ACCURATE_AT_FASTER, -0.02, -0.06))
               .build();
 
       assertThat(calibration.overpredictionMarginFor(List.of(faster)))
@@ -1561,8 +1566,7 @@ class WorkerCalibrationTest {
     void shouldGiveNoMarginWhenAnEncodeConfigurationIsNotValidated() {
       var calibration =
           tenCoreCalibration()
-              .clock(clock)
-              .latestPrediction(faster.configuration(), twentyPredictionsMissingBy(0.02, -0.04))
+              .latestPrediction(faster.configuration(), missingBy(ACCURATE_AT_FASTER, 0.02, -0.04))
               .build();
       var otherSource = libx264FasterLoad().sourceDecoder(SOFTWARE_HEVC).build();
 
@@ -1576,17 +1580,10 @@ class WorkerCalibrationTest {
         shouldTakeTheAutomaticPresetsPredictionsIntoTheMarginWhenAnotherPresetSharesItsValidation() {
       var calibration =
           fasterAndVeryfastCalibration()
-              .clock(clock)
-              .latestPrediction(faster.configuration(), twentyPredictionsMissingBy(0.09, -0.03))
+              .latestPrediction(faster.configuration(), missingBy(ACCURATE_AT_FASTER, 0.09, -0.03))
               .latestPrediction(
                   veryfast.configuration(),
-                  List.of(
-                      smallRungPredictionMissingBy(0.02).toBuilder()
-                          .measuredCpuSecondsPerMediaSecond(1.0)
-                          .build(),
-                      smallRungPredictionMissingBy(-0.01).toBuilder()
-                          .measuredCpuSecondsPerMediaSecond(1.0)
-                          .build()))
+                  missingBy(ACCURATE_AT_VERYFAST.subList(0, 2), 0.02, -0.01))
               .build();
 
       assertThat(calibration.overpredictionMarginFor(List.of(veryfast)))
@@ -1600,9 +1597,9 @@ class WorkerCalibrationTest {
       var fromHevc = libx264FasterLoad().sourceDecoder(SOFTWARE_HEVC).build();
       var calibration =
           calibrationWith(Map.of(LIBX264_FASTER, 0.04, SOFTWARE_H264, 0.01, SOFTWARE_HEVC, 0.01))
-              .clock(clock)
-              .latestPrediction(faster.configuration(), twentyPredictionsMissingBy(0.03, -0.03))
-              .latestPrediction(fromHevc.configuration(), twentyPredictionsMissingBy(0.07, -0.02))
+              .latestPrediction(faster.configuration(), missingBy(ACCURATE_AT_FASTER, 0.03, -0.03))
+              .latestPrediction(
+                  fromHevc.configuration(), missingBy(ACCURATE_AT_FASTER, 0.07, -0.02))
               .build();
 
       assertThat(calibration.overpredictionMarginFor(List.of(faster, fromHevc)))
