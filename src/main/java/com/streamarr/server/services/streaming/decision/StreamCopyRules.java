@@ -15,8 +15,10 @@ import com.streamarr.server.domain.streaming.VideoCapabilityEntryRefusal;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoStreamCopy;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.segment.CountedAudioRendition;
 import com.streamarr.server.services.streaming.segment.KeyframeSegmentBoundaries;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
+import com.streamarr.server.services.streaming.streamcopy.CopyMediaPlaylist;
 import com.streamarr.server.services.streaming.streamcopy.VideoCopyBandwidth;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,8 +59,8 @@ final class StreamCopyRules {
   private StreamCopyRules() {}
 
   /**
-   * The first copy plan that a capability entry for HLS accepts, or why each plan is refused. The
-   * segment cap also counts the audio beside the copy, so {@link VideoCopyBandwidth} checks it.
+   * The first copy plan that a capability entry for HLS accepts, or why each plan is refused.
+   * {@link #segmentCapRefusal} can still refuse an accepted copy for the audio beside it.
    */
   static StreamCopyChoice choose(
       @NonNull StreamCopyRequest request, @NonNull StreamingProperties properties) {
@@ -78,6 +80,26 @@ final class StreamCopyRules {
     return keyframeRefusal(source, properties)
         .<StreamCopyChoice>map(StreamCopyChoice.Refused::counted)
         .orElse(choice);
+  }
+
+  /**
+   * Why no copy with these audio renditions fits the segment cap (ADR 0037), from the measured
+   * segments or, without a measurement, from their estimate. Empty when the copy fits.
+   */
+  static Optional<StreamCopyChoice.Refused> segmentCapRefusal(
+      @NonNull MediaProbe source,
+      @NonNull List<CountedAudioRendition> renditions,
+      @NonNull CopyMediaPlaylist playlist) {
+    if (VideoCopyBandwidth.exceedsSegmentCap(source, renditions, playlist)) {
+      return Optional.of(StreamCopyChoice.Refused.counted(StreamCopyRefusal.EXCEEDS_SEGMENT_CAP));
+    }
+
+    if (VideoCopyBandwidth.estimateExceedsSegmentCap(source, renditions, playlist)) {
+      return Optional.of(
+          StreamCopyChoice.Refused.counted(StreamCopyRefusal.ESTIMATE_EXCEEDS_SEGMENT_CAP));
+    }
+
+    return Optional.empty();
   }
 
   private static boolean endsBeforeTheChosenRendition(StreamCopyRequest request) {

@@ -478,8 +478,8 @@ public class TranscodeDecisionService {
         return new Refused(reasons, Optional.empty());
       }
 
-      static Refused counted(StreamCopyRefusal refusal) {
-        return new Refused(List.of(refusal.reason()), Optional.of(refusal));
+      static Refused of(StreamCopyChoice.Refused copy) {
+        return new Refused(copy.reasons(), copy.counted());
       }
     }
   }
@@ -530,22 +530,17 @@ public class TranscodeDecisionService {
     }
 
     var stepped = stepTrack.under(stepWithinMaximum.orElse(stepTrack.steps().sessionAudio()));
-    var countedRenditions = countedRenditions(request, stepped);
     return switch (StreamCopyRules.choose(copyRequest(request), properties)) {
-      case StreamCopyChoice.Refused(var reasons, var counted) ->
-          new VideoCopyChoice.Refused(reasons, counted);
+      case StreamCopyChoice.Refused refused -> VideoCopyChoice.Refused.of(refused);
       case StreamCopyChoice.Accepted(var plan, _)
           when !hasWorkerThatDeliversTheCopy(request, plan) ->
           VideoCopyChoice.Refused.because(DecisionReason.NO_WORKER_DELIVERS_COPY);
-      case StreamCopyChoice.Accepted _
-          when VideoCopyBandwidth.exceedsSegmentCap(source, countedRenditions, playlist) ->
-          VideoCopyChoice.Refused.counted(StreamCopyRefusal.EXCEEDS_SEGMENT_CAP);
-      case StreamCopyChoice.Accepted _
-          when VideoCopyBandwidth.estimateExceedsSegmentCap(source, countedRenditions, playlist) ->
-          VideoCopyChoice.Refused.counted(StreamCopyRefusal.ESTIMATE_EXCEEDS_SEGMENT_CAP);
       case StreamCopyChoice.Accepted(var plan, var leftOut) ->
-          new VideoCopyChoice.Copied(
-              stepped, withAssumedMatrixWhenSupported(request, plan), leftOut);
+          StreamCopyRules.segmentCapRefusal(source, countedRenditions(request, stepped), playlist)
+              .<VideoCopyChoice>map(VideoCopyChoice.Refused::of)
+              .orElseGet(() ->
+                  new VideoCopyChoice.Copied(
+                      stepped, withAssumedMatrixWhenSupported(request, plan), leftOut));
     };
   }
 
