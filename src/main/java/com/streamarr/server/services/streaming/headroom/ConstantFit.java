@@ -4,6 +4,8 @@ import com.streamarr.server.domain.streaming.headroom.CostConstant;
 import com.streamarr.server.domain.streaming.headroom.CostTerm;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -59,6 +61,14 @@ final class ConstantFit {
 
     double weight() {
       return fade / (measuredCost * measuredCost);
+    }
+
+    // The sum of the entries that the measurement adds to the diagonal of the normal matrix.
+    private double weightInNormalMatrix() {
+      return weight()
+          * terms.stream()
+              .mapToDouble(term -> term.megapixelsPerSecond() * term.megapixelsPerSecond())
+              .sum();
     }
   }
 
@@ -136,16 +146,36 @@ final class ConstantFit {
     this.forgetting = forgetting;
   }
 
-  void add(List<CostTerm> terms, double measuredCost) {
+  /**
+   * Fits a new measurement, or returns empty when it leaves the fit. A measurement far faster than
+   * the others can outweigh them until rounding hides them. So while a solve fails, the heaviest
+   * measurement leaves, whether it is the new one or an older one that the fit had accepted.
+   */
+  Optional<Map<CostConstant, Double>> fit(
+      List<CostTerm> terms, double measuredCost, Anchors anchors) {
     startingFade *= forgetting;
     measurements.replaceAll(
         older -> new Measured(older.terms(), older.measuredCost(), older.fade() * forgetting));
     measurements.removeIf(older -> older.fade() < FADED);
-    measurements.add(new Measured(terms, measuredCost, 1));
-    terms.forEach(term -> measured.add(term.constant()));
+    var newest = new Measured(terms, measuredCost, 1);
+    measurements.add(newest);
+
+    while (measurements.contains(newest)) {
+      var solved = solve(anchors);
+      if (solved.isPresent()) {
+        terms.forEach(term -> measured.add(term.constant()));
+        return solved;
+      }
+
+      measurements.remove(
+          Collections.max(
+              measurements, Comparator.comparingDouble(Measured::weightInNormalMatrix)));
+    }
+
+    return Optional.empty();
   }
 
-  /** The constants that a measurement has priced. */
+  /** The constants that a measurement in the fit has priced. */
   Set<CostConstant> measuredConstants() {
     return Set.copyOf(measured);
   }
@@ -155,7 +185,7 @@ final class ConstantFit {
    * cost that only the nominal values decide gives no constant a value. Empty when the solver finds
    * no solution or a wrong one, or when rounding hides how far the nominal values move it.
    */
-  Optional<Map<CostConstant, Double>> solve(Anchors anchors) {
+  private Optional<Map<CostConstant, Double>> solve(Anchors anchors) {
     var index = new HashMap<CostConstant, Integer>();
     anchors.constants().forEach(constant -> index.put(constant, index.size()));
     var newConstants =

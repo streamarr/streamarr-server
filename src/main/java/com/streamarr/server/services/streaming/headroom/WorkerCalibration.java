@@ -80,7 +80,8 @@ public final class WorkerCalibration {
   /**
    * Checks the current constants against the measurement, then fits the measurement. A measurement
    * whose job attempts include a hardware encode or decode, or one whose cores alone are unknown,
-   * cannot give a share of the cores, so the fit skips it.
+   * cannot give a share of the cores, so the fit skips it. A measurement that leaves no usable
+   * solution changes no constant.
    */
   public synchronized void fit(@NonNull ProductionMeasurement measurement) {
     var running = new ArrayList<JobAttemptLoad>();
@@ -112,8 +113,9 @@ public final class WorkerCalibration {
                       .measuredAt(clock.instant())
                       .build());
         });
-    fit.add(terms, measuredCost);
-    fit.solve(
+    fit.fit(
+            terms,
+            measuredCost,
             ConstantFit.Anchors.builder()
                 .starting(Map.copyOf(anchors))
                 .startingWeight(STARTING_WEIGHT)

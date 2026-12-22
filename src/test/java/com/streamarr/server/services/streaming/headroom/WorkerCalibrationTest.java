@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Worker Calibration Tests")
@@ -851,19 +852,51 @@ class WorkerCalibrationTest {
 
     @Test
     @DisplayName(
-        "Should keep the constants that a measurement does not price when its production time is too short for the solver")
-    void
-        shouldKeepTheConstantsThatAMeasurementDoesNotPriceWhenItsProductionTimeIsTooShortForTheSolver() {
+        "Should change no constant and count none as measured when a production time is too short for the solver")
+    void shouldChangeNoConstantAndCountNoneAsMeasuredWhenAProductionTimeIsTooShortForTheSolver() {
       var calibration = fasterOnlyCalibration().build();
+      var before = calibration.constants();
 
       // A 3-second segment in 30 microseconds.
       calibration.fit(measuredAloneAtSpeed(largeMediumFromHevc, 100_000));
 
-      assertThat(calibration.constants().cpuSecondsPerMegapixel())
-          .hasEntrySatisfying(
-              LIBX264_FASTER, faster -> assertThat(faster).isCloseTo(0.04, within(1e-6)))
-          .hasEntrySatisfying(
-              SOFTWARE_H264, h264 -> assertThat(h264).isCloseTo(0.01, within(1e-6)));
+      assertThat(calibration.constants()).isEqualTo(before);
+      assertThat(calibration.measuredConstants()).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0} times real time")
+    @ValueSource(doubles = {100_000, 30_000_000})
+    @DisplayName(
+        "Should learn the cost of the measurements that follow when a production time is too short for the solver")
+    void shouldLearnTheCostOfTheMeasurementsThatFollowWhenAProductionTimeIsTooShortForTheSolver(
+        double speed) {
+      var calibration = fasterOnlyCalibration().build();
+      calibration.fit(measuredAloneAtSpeed(largeMediumFromHevc, speed));
+
+      fitRungs(calibration, 300, 2);
+
+      assertThat(predictedAloneSpeed(calibration, large)).isCloseTo(6 / 5.0, within(0.05));
+    }
+
+    @Test
+    @DisplayName(
+        "Should give up an accepted measurement that is far too fast when the measurements that follow have no solution beside it")
+    void
+        shouldGiveUpAnAcceptedMeasurementThatIsFarTooFastWhenTheMeasurementsThatFollowHaveNoSolutionBesideIt() {
+      var calibration = fasterOnlyCalibration().build();
+      calibration.fit(measuredAloneAtSpeed(large, 300_000));
+
+      assertThat(predictedAloneSpeed(calibration, large)).as("once accepted").isGreaterThan(1000);
+
+      // One running encode reports the same load again and again.
+      var hevcHdr = large.toBuilder().sourceDecoder(SOFTWARE_HEVC).toneMapping(ToneMapping.PQ);
+      for (var i = 0; i < 100; i++) {
+        calibration.fit(measuredAtCost(hevcHdr.build(), 4.0, 2));
+      }
+
+      assertThat(predictedAloneSpeed(calibration, large))
+          .as("at the benchmark's constants again")
+          .isCloseTo(6 / 2.5, within(0.05));
     }
 
     @Test
@@ -874,8 +907,7 @@ class WorkerCalibrationTest {
       var calibration = calibrationWith(Map.of()).build();
 
       // A 3-second segment in 100 nanoseconds on one of ten cores: the weights of the nominal
-      // values
-      // round away.
+      // values round away.
       calibration.fit(measuredAtCost(large, 1 / 30_000_000.0, 10));
 
       assertThat(calibration.constants().cpuSecondsPerMegapixel()).isEmpty();
