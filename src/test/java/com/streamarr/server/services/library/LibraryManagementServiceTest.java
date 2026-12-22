@@ -885,25 +885,8 @@ class LibraryManagementServiceTest {
     var season = Files.createDirectories(root.resolve("Kids").resolve(folder).resolve("Season 1"));
     var named = Files.createFile(season.resolve("Bluey.S01E01.mkv"));
     var numbered = Files.createFile(season.resolve("S01E02.mkv"));
-    var result =
-        RemoteSearchResult.builder()
-            .title("Bluey")
-            .externalId("2001")
-            .externalSourceType(ExternalSourceType.TMDB)
-            .build();
-    var provider =
-        seriesMetadataProvider(
-            library,
-            result,
-            seasonDetailsBuilder()
-                .seasonNumber(1)
-                .episodes(
-                    List.of(
-                        episodeDetailsBuilder().episodeNumber(1).build(),
-                        episodeDetailsBuilder().episodeNumber(2).build()))
-                .build());
     var search = VideoFileParserResult.builder().title("Bluey").year(year).build();
-    provider.willReturnSearchResultFor(search, result);
+    var provider = threeEpisodeSeriesProvider(library, search, "2001");
     var service =
         libraryManagementServiceWith(movieFileProcessor, seriesFileProcessorWith(provider));
 
@@ -2348,6 +2331,25 @@ class LibraryManagementServiceTest {
           number,
           TmdbTvSeason.builder().name("Season " + number).seasonNumber(number).build());
     }
+  }
+
+  private RecordingSeriesMetadataProvider threeEpisodeSeriesProvider(
+      Library library, VideoFileParserResult search, String externalId) {
+    var result =
+        RemoteSearchResult.builder()
+            .title(search.title())
+            .externalId(externalId)
+            .externalSourceType(ExternalSourceType.TMDB)
+            .build();
+    var episodes =
+        Stream.of(1, 2, 3)
+            .map(number -> episodeDetailsBuilder().episodeNumber(number).build())
+            .toList();
+    var provider =
+        seriesMetadataProvider(
+            library, result, seasonDetailsBuilder().seasonNumber(1).episodes(episodes).build());
+    provider.willReturnSearchResultFor(search, result);
+    return provider;
   }
 
   private static SeasonDetails.SeasonDetailsBuilder seasonDetailsBuilder() {
