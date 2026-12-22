@@ -118,8 +118,14 @@ public final class FakeStreamingService implements StreamingService {
 
   @Override
   public void destroySession(UUID sessionId) {
-    registry.removeById(sessionId);
+    removeSession(sessionId);
+  }
+
+  /** Destroys the stream session and returns whether this call removed it. */
+  boolean removeSession(UUID sessionId) {
+    var removed = registry.removeById(sessionId).isPresent();
     destroyedIds.add(sessionId);
+    return removed;
   }
 
   @Override
