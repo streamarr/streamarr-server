@@ -25,7 +25,10 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
     sessions.computeIfPresent(
         sessionId,
         (_, session) -> {
-          session.setLastAccessedAt(accessedAt);
+          if (accessedAt.isAfter(session.getLastAccessedAt())) {
+            session.setLastAccessedAt(accessedAt);
+          }
+
           return session;
         });
   }

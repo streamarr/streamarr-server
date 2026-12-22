@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -36,6 +37,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   @NonNull private final RuntimeStreamSessionRegistry runtimeRegistry;
   @NonNull private final AnsweredWithoutSegmentMetrics answeredWithoutSegment;
   @NonNull private final PassedOverAudioSegments passedOverAudioSegments;
+  @NonNull private final NanoClock nanoClock;
 
   private final ConcurrentHashMap<UUID, FetchedAudioTrack> fetchedAudioTracks =
       new ConcurrentHashMap<>();
@@ -278,7 +280,29 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       return;
     }
 
-    wake.await(producerLifecycle.timeUntilStall(request.sessionId(), request.variantLabel()));
+    awaitWakeOrStall(wake, request);
+  }
+
+  // Only a wake or the stall deadline ends this wait, because the next pass can run recovery, which
+  // can move the job attempt that another request waits for. The time until the stall is read only
+  // once: before recovery tracks a job attempt, every reading is the full time.
+  private void awaitWakeOrStall(
+      @NonNull HeldSegmentRequests.Wake wake, @NonNull SegmentRequest request)
+      throws InterruptedException {
+    var untilStall = producerLifecycle.timeUntilStall(request.sessionId(), request.variantLabel());
+    var waitStarted = nanoClock.nanoTime();
+    var untilAccess = producerLifecycle.timeBetweenAccesses();
+    var remaining = untilStall;
+    while (remaining.compareTo(untilAccess) > 0) {
+      if (wake.await(untilAccess)) {
+        return;
+      }
+
+      producerLifecycle.countAsAccess(request.sessionId());
+      remaining = untilStall.minusNanos(nanoClock.nanoTime() - waitStarted);
+    }
+
+    wake.await(remaining);
   }
 
   // The outcome is empty while the request waits for its next wake.

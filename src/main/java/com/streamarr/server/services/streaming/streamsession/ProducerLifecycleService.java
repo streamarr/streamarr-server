@@ -51,6 +51,7 @@ public class ProducerLifecycleService {
   private final Clock clock;
   private final VariantDispatcher dispatch;
   private final VariantMedia.Source media;
+  private final Duration timeBetweenAccesses;
   private final AtomicLong requestArrivals = new AtomicLong();
   private final ConcurrentHashMap<UUID, SessionVariants> sessions = new ConcurrentHashMap<>();
   private final Set<UUID> awaitingCleanup = ConcurrentHashMap.newKeySet();
@@ -72,6 +73,7 @@ public class ProducerLifecycleService {
     this.seekPriority = seekPriority;
     this.clock = clock == null ? Clock.systemUTC() : clock;
     this.media = new VariantMedia.Source(segmentStore, properties, seekPriority);
+    this.timeBetweenAccesses = properties.sessionTimeout().dividedBy(2);
     var requests = new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
     this.dispatch =
         VariantDispatcher.builder()
@@ -244,6 +246,19 @@ public class ProducerLifecycleService {
               .map(current -> owner.timeUntilStall(media.of(current, variantLabel)))
               .orElseGet(media::untrackedTimeout);
         });
+  }
+
+  /**
+   * The longest timed wait of a held segment request before it counts as access again: half the
+   * session timeout, which leaves room for delays before a sweep finds the stream session idle.
+   */
+  public Duration timeBetweenAccesses() {
+    return timeBetweenAccesses;
+  }
+
+  /** Counts a held segment request as access, as recovery does, without looking at its variant. */
+  public void countAsAccess(@NonNull UUID sessionId) {
+    runtimeRegistry.touch(sessionId, clock.instant());
   }
 
   void registerHls(@NonNull StreamSession session) {
