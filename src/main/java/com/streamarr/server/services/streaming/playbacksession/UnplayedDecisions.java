@@ -14,6 +14,10 @@ import lombok.NonNull;
 record UnplayedDecisions(@NonNull Set<Integer> positions) {
 
   UnplayedDecisions {
+    if (positions.stream().anyMatch(position -> position < 0)) {
+      throw new IllegalArgumentException("A decision's position cannot be negative");
+    }
+
     positions = Set.copyOf(positions);
   }
 
@@ -25,6 +29,10 @@ record UnplayedDecisions(@NonNull Set<Integer> positions) {
    * Adds each decision since the {@code first} of a failed switch, up to the {@code count} held.
    */
   UnplayedDecisions withThoseSince(int first, int count) {
+    if (first < 0 || first > count) {
+      throw new IllegalArgumentException("The first unplayed decision must be within those held");
+    }
+
     var since = IntStream.range(first, count).boxed();
     return new UnplayedDecisions(
         Stream.concat(positions.stream(), since).collect(toUnmodifiableSet()));
