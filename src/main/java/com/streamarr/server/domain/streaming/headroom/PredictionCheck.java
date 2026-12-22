@@ -37,6 +37,14 @@ public record PredictionCheck(
 
   /** How far constants that price the measured job attempt at this cost miss its measured speed. */
   public double relativeErrorAtCost(double cpuSecondsPerMediaSecond) {
-    return measuredCpuSecondsPerMediaSecond / cpuSecondsPerMediaSecond - 1;
+    return relativeErrorOf(measuredCpuSecondsPerMediaSecond, cpuSecondsPerMediaSecond);
+  }
+
+  /**
+   * How far a prediction at the predicted cost misses the measured speed. It subtracts before it
+   * divides, because rounding could otherwise push an error of exactly 10 % past that limit.
+   */
+  public static double relativeErrorOf(double measuredCost, double predictedCost) {
+    return (measuredCost - predictedCost) / predictedCost;
   }
 }

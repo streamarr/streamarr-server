@@ -95,8 +95,7 @@ public final class WorkerCalibration {
       return;
     }
 
-    var share = shares.get()[0];
-    var measuredSpeed = measurement.productionSpeed();
+    var measuredCost = shares.get()[0] / measurement.productionSpeed();
     var terms = measurement.load().costTerms();
     constants
         .cpuSecondsPerMediaSecond(measurement.load())
@@ -105,15 +104,15 @@ public final class WorkerCalibration {
           windowOf(load.configuration())
               .keep(
                   PredictionCheck.builder()
-                      .relativeError(share / cost / measuredSpeed - 1)
+                      .relativeError(PredictionCheck.relativeErrorOf(measuredCost, cost))
                       .besideOtherEncodes(!measurement.otherEncodes().isEmpty())
                       .outputPixelRate(load.outputPixelRate())
                       .sourcePixelRate(load.sourcePixelRate())
-                      .measuredCpuSecondsPerMediaSecond(share / measuredSpeed)
+                      .measuredCpuSecondsPerMediaSecond(measuredCost)
                       .measuredAt(clock.instant())
                       .build());
         });
-    fit.add(terms, share / measuredSpeed);
+    fit.add(terms, measuredCost);
     fit.solve(
             ConstantFit.Anchors.builder()
                 .starting(Map.copyOf(anchors))

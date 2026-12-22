@@ -1181,6 +1181,48 @@ class WorkerCalibrationTest {
   }
 
   @Nested
+  @DisplayName("Validation Limit Tests")
+  class ValidationLimitTests {
+
+    private final JobAttemptLoad load = libx264FasterLoad().build();
+
+    // Small output: 0.2 x 25 + 0.1 x 50 = 10 CPU s per media s. Large output: 15. A miss of 10 % of
+    // either cost is exact in floating point.
+    private WorkerCalibration.WorkerCalibrationBuilder calibrationAtCostsTenAndFifteen() {
+      return calibrationWith(Map.of(LIBX264_FASTER, 0.2, SOFTWARE_H264, 0.1));
+    }
+
+    @ParameterizedTest(name = "{0} and {1} CPU s per media s against 10 and 15: {2}")
+    @CsvSource({"11, 16.5, true", "9, 13.5, true", "11.01, 16.515, false", "8.99, 13.485, false"})
+    @DisplayName(
+        "Should accept the current constants when their median miss of the measured costs is at most 10 %")
+    void shouldAcceptTheCurrentConstantsWhenTheirMedianMissOfTheMeasuredCostsIsAtMost10Percent(
+        double smallCost, double largeCost, boolean validated) {
+      var calibration =
+          calibrationAtCostsTenAndFifteen()
+              .latestPrediction(load.configuration(), twentyPredictions(smallCost, largeCost))
+              .build();
+
+      assertThat(calibration.isValidatedFor(List.of(load))).isEqualTo(validated);
+    }
+
+    @ParameterizedTest(name = "{0} CPU s per media s against 10: {1}")
+    @CsvSource({"11, 0.1", "9, -0.1"})
+    @DisplayName(
+        "Should record an error of exactly 10 % when the measured cost is 10 % from the predicted cost")
+    void shouldRecordAnErrorOfExactly10PercentWhenTheMeasuredCostIs10PercentFromThePredictedCost(
+        double measuredCost, double error) {
+      var calibration = calibrationAtCostsTenAndFifteen().build();
+
+      calibration.fit(measuredAtCost(load, measuredCost, 2));
+
+      assertThat(calibration.latestPredictions().get(load.configuration()))
+          .extracting(PredictionCheck::relativeError)
+          .containsExactly(error);
+    }
+  }
+
+  @Nested
   @DisplayName("Unmeasured Preset Tests")
   class UnmeasuredPresetTests {
 
