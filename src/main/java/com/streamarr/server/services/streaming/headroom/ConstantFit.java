@@ -44,8 +44,9 @@ final class ConstantFit {
       NEW_CONSTANT_WEIGHT / (NEW_CONSTANT * NEW_CONSTANT);
   // Each set of these constants held at the floor costs one more inversion of the normal matrix.
   private static final int MOST_CONSTANTS_NEAR_FLOOR = 6;
-  // The share of a row that a solution may miss. A sound solution misses at most 3e-5 of a row. A
-  // wrong one, which the solver can still call optimal, misses most of a row.
+  // The share of a row that a solution may miss. For ordinary measurements, solutions miss at most
+  // 3e-5 of a row. A wrong solution, which the solver can still call optimal, mostly misses nearly
+  // a whole row.
   private static final double OPTIMALITY_TOLERANCE = 1e-4;
   // A measurement whose weight has faded below this no longer counts.
   private static final double FADED = 1e-6;
