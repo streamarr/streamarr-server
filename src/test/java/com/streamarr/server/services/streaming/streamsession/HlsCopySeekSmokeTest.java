@@ -234,6 +234,7 @@ class HlsCopySeekSmokeTest {
             .runtimeRegistry(sessionRegistry)
             .passedOverAudioSegments(new PassedOverAudioSegments(sessionRegistry))
             .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
+            .nanoClock(System::nanoTime)
             .build();
     mediaFileRepository = new FakeMediaFileRepository();
     probeRepository = new FakeMediaFileContainerInfoRepository();

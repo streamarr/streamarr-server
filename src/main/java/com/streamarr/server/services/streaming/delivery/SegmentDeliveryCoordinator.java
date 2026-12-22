@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -36,6 +37,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   @NonNull private final RuntimeStreamSessionRegistry runtimeRegistry;
   @NonNull private final AnsweredWithoutSegmentMetrics answeredWithoutSegment;
   @NonNull private final PassedOverAudioSegments passedOverAudioSegments;
+  @NonNull private final NanoClock nanoClock;
 
   private final ConcurrentHashMap<UUID, FetchedAudioTrack> fetchedAudioTracks =
       new ConcurrentHashMap<>();
@@ -288,7 +290,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       @NonNull HeldSegmentRequests.Wake wake, @NonNull SegmentRequest request)
       throws InterruptedException {
     var untilStall = producerLifecycle.timeUntilStall(request.sessionId(), request.variantLabel());
-    var waitStarted = System.nanoTime();
+    var waitStarted = nanoClock.nanoTime();
     var untilAccess = producerLifecycle.timeBetweenAccesses();
     var remaining = untilStall;
     while (remaining.compareTo(untilAccess) > 0) {
@@ -297,7 +299,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       }
 
       producerLifecycle.countAsAccess(request.sessionId());
-      remaining = untilStall.minusNanos(System.nanoTime() - waitStarted);
+      remaining = untilStall.minusNanos(nanoClock.nanoTime() - waitStarted);
     }
 
     wake.await(remaining);

@@ -250,6 +250,7 @@ class SegmentRecoveryConcurrencyTest {
             .runtimeRegistry(registry)
             .passedOverAudioSegments(new PassedOverAudioSegments(registry))
             .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
+            .nanoClock(System::nanoTime)
             .build();
     var session = defaultSessionBuilder().build();
     var sessionId = session.getSessionId();
