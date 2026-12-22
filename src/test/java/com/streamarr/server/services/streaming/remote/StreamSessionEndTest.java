@@ -6,11 +6,15 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
@@ -19,8 +23,10 @@ import io.grpc.stub.StreamObserver;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -87,7 +93,9 @@ class StreamSessionEndTest {
       executor.submit(() -> publishPausedSegment(worker));
       try {
         store.awaitPausedPublication();
-        var end = startBlocked(endOfStreamSession());
+        var end =
+            startBlocked(
+                new FutureTask<Void>(() -> sessions.destroyStreamSession(streamSessionId), null));
 
         assertThat(executor.submit(() -> event.happen(this, worker, other)))
             .as("%s while the end waits", event)
@@ -124,31 +132,39 @@ class StreamSessionEndTest {
 
   @Test
   @DisplayName(
-      "Should keep no failure of an ended stream session when its failure report and its end wait"
-          + " for the same segment publication")
-  void shouldKeepNoFailureOfAnEndedStreamSessionWhenItsReportAndItsEndWaitForTheSamePublication()
+      "Should keep no failure of an ended stream session when it ends while the server classifies"
+          + " the failure")
+  void shouldKeepNoFailureOfAnEndedStreamSessionWhenItEndsWhileTheServerClassifiesTheFailure()
       throws Exception {
     var worker = connectAndStart(job);
+    var classifying = new CountDownLatch(1);
+    var classified = new CountDownLatch(1);
+    var failed = mock(JobAttemptFailed.class);
+    when(failed.getJobAttemptId()).thenReturn(job.getJobAttemptId());
+    when(failed.getFailure())
+        .thenAnswer(_ -> {
+          classifying.countDown();
+          assertThat(classified.await(5, TimeUnit.SECONDS)).isTrue();
+          return JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
+        });
 
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      executor.submit(() -> publishPausedSegment(worker));
-      try {
-        store.awaitPausedPublication();
-        var report =
-            startBlocked(
-                new FutureTask<Void>(() -> worker.reportFailed(outputMismatch(job)), null));
-        var end = startBlocked(endOfStreamSession());
+    try (var report = BoundedTask.start(() -> worker.reportFailed(failed))) {
+      assertThat(classifying.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+      try (var end = BoundedTask.start(() -> sessions.destroyStreamSession(streamSessionId))) {
+        try {
+          await().atMost(BOUND).until(() -> end.isBlockedOnAMonitor() || end.isDone());
+        } finally {
+          classified.countDown();
+        }
 
-        store.releasePublication();
-
-        assertThat(report).succeedsWithin(BOUND);
-        assertThat(end).succeedsWithin(BOUND);
-      } finally {
-        store.releasePublication();
+        report.await(BOUND);
+        end.await(BOUND);
       }
     }
 
-    assertThat(sessions.isRunning(streamSessionId, "720p")).isFalse();
+    assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
+        .as("the server accepted the failure before the end")
+        .hasSize(1);
     assertThat(sessions.terminalFailure(streamSessionId)).isEmpty();
   }
 
@@ -170,10 +186,6 @@ class StreamSessionEndTest {
   private void publishPausedSegment(ReportingWorker worker) {
     store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
     worker.upload(worker.segmentOf(job, "segment0.m4s"));
-  }
-
-  private FutureTask<Void> endOfStreamSession() {
-    return new FutureTask<>(() -> sessions.destroyStreamSession(streamSessionId), null);
   }
 
   private static JobAttemptFailed outputMismatch(VariantJob failed) {
