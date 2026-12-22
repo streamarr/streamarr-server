@@ -768,6 +768,7 @@ class WorkerCalibrationTest {
 
       assertThat(predictedAloneSpeed(calibration, libx264FasterLoad().build()))
           .isCloseTo(6 / 3.0, within(0.1));
+      assertThat(calibration.measuredConstants()).contains(SOFTWARE_HEVC, ToneMapping.PQ);
       assertThat(calibration.constants().cpuSecondsPerMegapixel())
           .doesNotContainKeys(SOFTWARE_HEVC, ToneMapping.PQ);
     }
@@ -797,7 +798,7 @@ class WorkerCalibrationTest {
           .hasEntrySatisfying(
               LIBX264_VERYFAST,
               constant -> assertThat(constant).isCloseTo(0.04, withinPercentage(2)))
-          .as("while veryfast only follows faster")
+          .as("while veryfast is measured only together with PQ")
           .doesNotContainKey(ToneMapping.PQ);
 
       // Veryfast at 0.04 with H264 decode at 0.02: 1.0 + 1.0 and 2.0 + 1.0.

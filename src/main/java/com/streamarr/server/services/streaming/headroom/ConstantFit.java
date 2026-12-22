@@ -175,7 +175,7 @@ final class ConstantFit {
     return Optional.empty();
   }
 
-  /** The constants that a measurement in the fit has priced. */
+  /** The constants that an accepted measurement named, even those without a value yet. */
   Set<CostConstant> measuredConstants() {
     return Set.copyOf(measured);
   }

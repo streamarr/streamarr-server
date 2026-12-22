@@ -78,10 +78,9 @@ public final class WorkerCalibration {
   }
 
   /**
-   * Checks the current constants against the measurement, then fits the measurement. A measurement
-   * whose job attempts include a hardware encode or decode, or one whose cores alone are unknown,
-   * cannot give a share of the cores, so the fit skips it. A measurement that leaves no usable
-   * solution changes no constant.
+   * Checks the current constants against the measurement, then fits it. A hardware encode or
+   * decode, or unknown cores alone, hides the share of the cores, so the fit skips such a
+   * measurement. A measurement that leaves the fit without a solution changes no constant.
    */
   public synchronized void fit(@NonNull ProductionMeasurement measurement) {
     var running = new ArrayList<JobAttemptLoad>();
@@ -135,8 +134,8 @@ public final class WorkerCalibration {
   }
 
   /**
-   * The constants that a measurement has priced, in this calibration or in the kept calibration it
-   * started from, as a kept calibration stores them.
+   * The constants that an accepted measurement named, even those that the fit cannot give a value
+   * yet. A kept calibration stores them, so they include those of the one this started from.
    */
   public synchronized Set<CostConstant> measuredConstants() {
     var all = new HashSet<>(restoredMeasuredConstants);
@@ -298,8 +297,8 @@ public final class WorkerCalibration {
   }
 
   /**
-   * A preset's constant that no measurement has priced keeps the benchmark's ratio to the constant
-   * of its encoder's Automatic preset, but never falls below the smallest constant.
+   * A preset's constant that no accepted measurement named keeps the benchmark's ratio to the
+   * constant of its encoder's Automatic preset, but never falls below the smallest constant.
    */
   private Map<CostConstant, Double> withUnmeasuredPresetsFollowingAutomatic(
       Map<CostConstant, Double> solved) {
