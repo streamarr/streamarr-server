@@ -23,6 +23,9 @@ final class PredictionWindow {
   private static final int CONCURRENT_REQUIRED = 5;
   private static final int FAILING_REQUIRED = 5;
   private static final double VALIDATED_MEDIAN_ERROR = 0.10;
+  // A measured cost is rounded before its error is computed, so an error of exactly the limit can
+  // come out about 1e-16 above it. One more nanosecond of production time adds far more than this.
+  private static final double ROUNDING_TOLERANCE = 1e-12;
   // Within one encode configuration, two rungs this far apart separate the encode term from the
   // source terms.
   private static final double REQUIRED_RATIO_SPREAD = 2;
@@ -59,12 +62,12 @@ final class PredictionWindow {
    */
   Verdict verdict(Instant now, ToDoubleFunction<PredictionCheck> currentError) {
     var live = live(now);
-    if (!live.isEmpty() && medianError(live, currentError) > VALIDATED_MEDIAN_ERROR) {
+    if (!live.isEmpty() && isOverLimit(medianError(live, currentError))) {
       return Verdict.FAILED;
     }
 
     if (live.size() >= FAILING_REQUIRED
-        && medianError(live, PredictionCheck::relativeError) > VALIDATED_MEDIAN_ERROR) {
+        && isOverLimit(medianError(live, PredictionCheck::relativeError))) {
       return Verdict.FAILED;
     }
 
@@ -73,6 +76,10 @@ final class PredictionWindow {
     }
 
     return Verdict.VALIDATED;
+  }
+
+  private static boolean isOverLimit(double medianError) {
+    return medianError > VALIDATED_MEDIAN_ERROR + ROUNDING_TOLERANCE;
   }
 
   private static boolean isConcurrentAndSpread(List<PredictionCheck> live) {

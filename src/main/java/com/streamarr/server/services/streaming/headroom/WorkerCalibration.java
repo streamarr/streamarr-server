@@ -113,7 +113,7 @@ public final class WorkerCalibration {
           windowOf(load.configuration())
               .keep(
                   PredictionCheck.builder()
-                      .relativeError(PredictionCheck.relativeErrorOf(measuredCost, cost))
+                      .relativeError(measuredCost / cost - 1)
                       .besideOtherEncodes(!measurement.otherEncodes().isEmpty())
                       .outputPixelRate(load.outputPixelRate())
                       .sourcePixelRate(load.sourcePixelRate())

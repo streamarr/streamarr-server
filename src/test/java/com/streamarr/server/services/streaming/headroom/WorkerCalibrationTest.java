@@ -1451,20 +1451,15 @@ class WorkerCalibrationTest {
 
     private final JobAttemptLoad load = libx264FasterLoad().build();
 
-    // Small output: 0.2 x 25 + 0.1 x 50 = 10 CPU s per media s. Large output: 15. A miss of 10 % of
-    // either cost is exact in floating point.
-    private WorkerCalibration.WorkerCalibrationBuilder calibrationAtCostsTenAndFifteen() {
-      return calibrationWith(Map.of(LIBX264_FASTER, 0.2, SOFTWARE_H264, 0.1));
-    }
-
     @ParameterizedTest(name = "{0} and {1} CPU s per media s against 10 and 15: {2}")
     @CsvSource({"11, 16.5, true", "9, 13.5, true", "11.01, 16.515, false", "8.99, 13.485, false"})
     @DisplayName(
         "Should accept the current constants when their median miss of the measured costs is at most 10 %")
     void shouldAcceptTheCurrentConstantsWhenTheirMedianMissOfTheMeasuredCostsIsAtMost10Percent(
         double smallCost, double largeCost, boolean validated) {
+      // Small output: 0.2 x 25 + 0.1 x 50 = 10 CPU s per media s. Large output: 15.
       var calibration =
-          calibrationAtCostsTenAndFifteen()
+          calibrationWith(Map.of(LIBX264_FASTER, 0.2, SOFTWARE_H264, 0.1))
               .latestPrediction(load.configuration(), twentyPredictions(smallCost, largeCost))
               .build();
 
@@ -1534,19 +1529,67 @@ class WorkerCalibrationTest {
       assertThat(calibration.isValidatedFor(List.of(load))).isEqualTo(validated);
     }
 
-    @ParameterizedTest(name = "{0} CPU s per media s against 10: {1}")
-    @CsvSource({"11, 0.1", "9, -0.1"})
+    @ParameterizedTest(name = "1.1 s {0} ns: {1}")
+    @CsvSource({"-1, true", "0, true", "1, false"})
     @DisplayName(
-        "Should record an error of exactly 10 % when the measured cost is 10 % from the predicted cost")
-    void shouldRecordAnErrorOfExactly10PercentWhenTheMeasuredCostIs10PercentFromThePredictedCost(
-        double measuredCost, double error) {
-      var calibration = calibrationAtCostsTenAndFifteen().build();
+        "Should accept a production time when it brings the median miss to at most 10 % to the nanosecond")
+    void shouldAcceptAProductionTimeWhenItBringsTheMedianMissToAtMost10PercentToTheNanosecond(
+        long nanosecondsMore, boolean validated) {
+      var veryfast = libx264FasterLoad().encoderAndPreset(LIBX264_VERYFAST).build();
+      var calibration =
+          fasterAndVeryfastCalibration()
+              .cpuLimit(new CpuLimit(6))
+              .latestPrediction(load.configuration(), ACCURATE_AT_FASTER)
+              .latestPrediction(
+                  veryfast.configuration(),
+                  missingBy(
+                      Collections.nCopies(4, ACCURATE_AT_VERYFAST.getFirst()), 0, 0, 0.2, 0.2))
+              .build();
 
-      calibration.fit(measuredAtCost(load, measuredCost, 2));
+      // On three of the six cores, a cost of 1 CPU s per media s predicts one second.
+      calibration.fit(
+          ProductionMeasurement.builder()
+              .load(veryfast)
+              .otherEncodes(List.of(veryfast))
+              .mediaDuration(SEGMENT)
+              .productionTime(Duration.ofMillis(1100).plusNanos(nanosecondsMore))
+              .build());
 
-      assertThat(calibration.latestPredictions().get(load.configuration()))
-          .extracting(PredictionCheck::relativeError)
-          .containsExactly(error);
+      assertThat(calibration.isValidatedFor(List.of(veryfast))).isEqualTo(validated);
+    }
+
+    @Test
+    @DisplayName(
+        "Should validate the encode configuration when every measured production time is 10 % longer than predicted")
+    void
+        shouldValidateTheEncodeConfigurationWhenEveryMeasuredProductionTimeIs10PercentLongerThanPredicted() {
+      // Small output: 0.03125 x 16 + 0.015625 x 32 = 1 CPU s per media s. Large output: 1.5.
+      var worker =
+          calibrationWith(Map.of(LIBX264_FASTER, 0.03125, SOFTWARE_H264, 0.015625))
+              .cpuLimit(new CpuLimit(1));
+      var small =
+          load.toBuilder()
+              .outputPixelRate(new PixelRate(16_000_000))
+              .sourcePixelRate(new PixelRate(32_000_000))
+              .build();
+      var large = small.toBuilder().outputPixelRate(new PixelRate(32_000_000)).build();
+      var predictions = new ArrayList<PredictionCheck>();
+      for (var i = 0; i < 20; i++) {
+        // Half a core each, against the benchmark's own constants.
+        var benchmark = worker.build();
+        benchmark.fit(
+            ProductionMeasurement.builder()
+                .load(i < 11 ? small : large)
+                .otherEncodes(List.of(small))
+                .mediaDuration(SEGMENT)
+                .productionTime(Duration.ofMillis(i < 11 ? 6600 : 9900))
+                .build());
+        predictions.addAll(benchmark.latestPredictions().get(load.configuration()));
+      }
+
+      var calibration = worker.latestPrediction(load.configuration(), predictions).build();
+
+      assertThat(calibration.isValidatedFor(List.of(load))).isTrue();
     }
   }
 
