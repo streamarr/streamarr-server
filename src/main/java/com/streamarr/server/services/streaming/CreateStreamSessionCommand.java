@@ -51,7 +51,7 @@ public record CreateStreamSessionCommand(
     streamsEndingEarly = Set.copyOf(streamsEndingEarly);
   }
 
-  TranscodeDecisionRequest.TranscodeDecisionRequestBuilder decisionFor(
+  public TranscodeDecisionRequest.TranscodeDecisionRequestBuilder decisionFor(
       @NonNull MediaProbe probe, @NonNull List<WorkerVerifiedCodecFamilies> workers) {
     return TranscodeDecisionRequest.builder()
         .source(probe)

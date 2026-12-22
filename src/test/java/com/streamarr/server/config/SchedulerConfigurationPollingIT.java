@@ -19,7 +19,7 @@ import com.streamarr.server.services.library.KeyframePacketScanExecution;
 import com.streamarr.server.services.library.LibraryOperationExecution;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.scheduler.ServerScheduler;
-import com.streamarr.server.services.streaming.ProbeCapacitySource;
+import com.streamarr.server.services.streaming.probe.ProbeCapacitySource;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
 import com.streamarr.server.services.subtitle.SubtitleExtractionExecution;
 import io.micrometer.core.instrument.Counter;

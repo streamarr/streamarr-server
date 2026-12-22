@@ -10,7 +10,7 @@ import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.fakes.MutableNanoClock;
 import com.streamarr.server.fixtures.SchedulerChecksFixture;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
-import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.services.streaming.probe.ProbeCapacity;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.UUID;

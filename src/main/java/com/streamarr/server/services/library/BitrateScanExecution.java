@@ -15,7 +15,7 @@ import com.streamarr.server.exceptions.ProbeTimedOutException;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
-import com.streamarr.server.services.streaming.BitrateScanner;
+import com.streamarr.server.services.streaming.probe.BitrateScanner;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.FileSystem;
