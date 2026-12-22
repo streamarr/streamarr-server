@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.yaml.snakeyaml.Yaml;
+import tools.jackson.databind.ObjectMapper;
 
 @Tag("UnitTest")
 @DisplayName("Preview Workflow Tests")
@@ -224,7 +225,8 @@ class PreviewWorkflowTest {
       strings = {
         "linux/amd64:",
         "linux/amd64:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "linux/amd64:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+        "linux/amd64:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n",
+        "linux/amd64:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\u0000",
         "linux/arm64:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       })
   @DisplayName("Should withhold the archive when the image platform or revision is wrong")
@@ -302,15 +304,27 @@ class PreviewWorkflowTest {
     assertThat(map(archive.get("env")))
         .containsEntry("BUILD_IMAGE", "${{ steps.package.outputs.image }}");
 
+    // The label is JSON-escaped in each case so that it can include a NUL byte.
+    var label = '"' + metadata.substring(metadata.indexOf(':') + 1) + '"';
+    Files.writeString(directory.resolve("label.json"), label);
+    Files.writeString(
+        directory.resolve("label"), new ObjectMapper().readValue(label, String.class));
     var docker =
         """
         docker() {
+          [[ "$5" == "$LOCAL_IMAGE" ]] || return 1
           case "$1 $2" in
             'image inspect')
               local platform='{{.Os}}/{{.Architecture}}'
-              local label='{{index .Config.Labels "org.opencontainers.image.revision"}}'
-              local rendered=${4//"$platform"/${IMAGE_METADATA%%:*}}
-              printf '%s\n' "${rendered//"$label"/${IMAGE_METADATA#*:}}"
+              local field='index .Config.Labels "org.opencontainers.image.revision"'
+              local template="{{$field}}" value=label
+              if [[ "$4" == *"{{json ($field)}}"* ]]; then
+                template="{{json ($field)}}" value=label.json
+              fi
+              local format=${4/"$platform"/$IMAGE_PLATFORM}
+              printf '%s' "${format%%"$template"*}"
+              cat "$value"
+              printf '%s\n' "${format#*"$template"}"
               ;;
             'image save') printf '%s' "$5" > "$4" ;;
             *) return 23 ;;
@@ -323,8 +337,10 @@ class PreviewWorkflowTest {
         Map.of(
             "BUILD_IMAGE",
             verifiedImage,
-            "IMAGE_METADATA",
-            metadata,
+            "LOCAL_IMAGE",
+            verifiedImage,
+            "IMAGE_PLATFORM",
+            metadata.substring(0, metadata.indexOf(':')),
             "PREVIEW_REVISION",
             REVISION));
   }
