@@ -210,5 +210,7 @@ public class FakeSegmentStore implements SegmentStore {
   }
 
   /** Runs after each segment that the running stream session stored. */
-  protected void segmentStored(UUID sessionId, String segmentName, byte[] data) {}
+  protected void segmentStored(UUID sessionId, String segmentName, byte[] data) {
+    // This store tells nobody. A subclass overrides the method to wait for a segment.
+  }
 }
