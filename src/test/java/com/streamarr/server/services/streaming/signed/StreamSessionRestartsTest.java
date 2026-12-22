@@ -84,12 +84,17 @@ class StreamSessionRestartsTest {
       StreamDelivery delivery) throws Exception {
     var missing = missingSessionThatDelivers(delivery);
 
-    try (var starting = startingRequest(missing);
-        var waiting = waitingRequest(missing)) {
-      heldRequests.wakeEveryRequestForShutdown();
+    try (var starting = request(missing)) {
+      awaitAuthorityCheck();
 
-      assertThatThrownBy(() -> waiting.await(BOUND))
-          .isInstanceOf(StreamSessionStartsLaterException.class);
+      try (var waiting = request(missing)) {
+        awaitHeld(waiting);
+        heldRequests.wakeEveryRequestForShutdown();
+
+        assertThatThrownBy(() -> waiting.await(BOUND))
+            .isInstanceOf(StreamSessionStartsLaterException.class);
+      }
+
       assertThat(starting.isDone()).isFalse();
     }
   }
@@ -102,7 +107,8 @@ class StreamSessionRestartsTest {
       throws Exception {
     var missing = missingSessionThatDelivers(StreamDelivery.HLS);
 
-    try (var starting = startingRequest(missing)) {
+    try (var starting = request(missing)) {
+      awaitAuthorityCheck();
       heldRequests.wakeEveryRequestForShutdown();
 
       try (var late = request(missing)) {
@@ -122,28 +128,28 @@ class StreamSessionRestartsTest {
       throws Exception {
     var missing = missingSessionThatDelivers(StreamDelivery.HLS);
 
-    try (var starting = startingRequest(missing);
-        var waiting = waitingRequest(missing)) {
-      // Only a request that looks for the stream session again after its wake runs this.
-      streams.afterNextSnapshot(() -> letItEnd(starting));
+    try (var starting = request(missing)) {
+      awaitAuthorityCheck();
 
-      heldRequests.wakeEveryRequestForShutdown();
+      try (var waiting = request(missing)) {
+        awaitHeld(waiting);
+        // Only a request that looks for the stream session again after its wake runs this.
+        streams.afterNextSnapshot(() -> letItEnd(starting));
 
-      assertThatThrownBy(() -> waiting.await(BOUND))
-          .isInstanceOf(StreamSessionStartsLaterException.class);
+        heldRequests.wakeEveryRequestForShutdown();
+
+        assertThatThrownBy(() -> waiting.await(BOUND))
+            .isInstanceOf(StreamSessionStartsLaterException.class);
+      }
     }
   }
 
-  private BoundedTask<Void> startingRequest(StreamSession missing) throws InterruptedException {
-    var starting = request(missing);
+  private void awaitAuthorityCheck() throws InterruptedException {
     assertThat(checksAuthority.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-    return starting;
   }
 
-  private BoundedTask<Void> waitingRequest(StreamSession missing) {
-    var waiting = request(missing);
-    await().atMost(BOUND).until(waiting::isAwaitingALatchWithoutDeadline);
-    return waiting;
+  private static void awaitHeld(BoundedTask<Void> request) {
+    await().atMost(BOUND).until(request::isAwaitingALatchWithoutDeadline);
   }
 
   private BoundedTask<Void> request(StreamSession missing) {
