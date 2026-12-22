@@ -12,8 +12,8 @@ sealed interface LeftVariantReclaim {
 
   record NothingStopped() implements LeftVariantReclaim {}
 
-  // The stop freed a job slot on a worker that refused as full, so every full worker gets its try.
-  record FreedAJobSlot() implements LeftVariantReclaim {}
+  // An encode stopped on a worker that refused as full, so every full worker gets its try.
+  record FreedRoomForAnEncode() implements LeftVariantReclaim {}
 
   // A left copy stopped on the worker that refused, so the next replacement attempt tries that
   // worker once more, even when recovery has already tried it.
@@ -25,7 +25,7 @@ sealed interface LeftVariantReclaim {
     }
 
     if (needsRoom.copyClaim().isEmpty()) {
-      return new FreedAJobSlot();
+      return new FreedRoomForAnEncode();
     }
 
     // A copy place shortage names only the refusing worker.
@@ -38,7 +38,7 @@ sealed interface LeftVariantReclaim {
 
   default boolean madeRoom() {
     return switch (this) {
-      case FreedAJobSlot _, FreedACopyPlace _ -> true;
+      case FreedRoomForAnEncode _, FreedACopyPlace _ -> true;
       case MayAskForRoom _, NothingStopped _ -> false;
     };
   }
@@ -46,7 +46,7 @@ sealed interface LeftVariantReclaim {
   default Optional<ExecutionTargetId> retryTarget() {
     return switch (this) {
       case FreedACopyPlace(var refusingWorker) -> Optional.of(refusingWorker);
-      case MayAskForRoom _, NothingStopped _, FreedAJobSlot _ -> Optional.empty();
+      case MayAskForRoom _, NothingStopped _, FreedRoomForAnEncode _ -> Optional.empty();
     };
   }
 }

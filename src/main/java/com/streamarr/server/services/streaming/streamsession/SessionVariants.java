@@ -257,7 +257,7 @@ final class SessionVariants {
       return settled;
     }
 
-    var freed = new LeftVariantReclaim.FreedAJobSlot();
+    var freed = new LeftVariantReclaim.FreedRoomForAnEncode();
     return variant.recover(media, new RecoveryRequest(request, switches, freed));
   }
 }
