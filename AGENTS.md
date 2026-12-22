@@ -16,6 +16,8 @@ dispatches probe and transcode jobs over gRPC. FFmpeg runs in a standalone worke
 - **Changing a contract** — breaking changes are acceptable during pre-production.
   Evolve contracts in place and update development clients. Never add versioned mutations
   or adapters solely for old development clients. Define supported clients before production.
+- **Changing a method or type** — find its callers with a text search.
+  Name the affected callers in the PR.
 - **Planning changes** — separate structural work from behavior changes. Do structural
   work first, with tests green before and after. Land characterization tests before extraction.
 - **Fixing a bug** — reproduce it with a failing public API test, then the smallest failing
@@ -24,34 +26,6 @@ dispatches probe and transcode jobs over gRPC. FFmpeg runs in a standalone worke
   sleep, longer timeout, defensive check or caller workaround addresses it.
 - **TDD** — start every feature and fix with a failing test. Make the smallest change
   that gets all relevant tests green. Only then refactor and remove duplication.
-
-<!-- gitnexus:start -->
-## GitNexus
-
-- **CLI setup** — follow [the pinned setup](.claude/skills/gitnexus-cli/SKILL.md)
-  before using `node .gitnexus/run.cjs <command>`. Its automatic fallback can fetch
-  an unpinned version. Use `analyze --index-only` for new worktrees and refreshes.
-  A full `analyze` can overwrite this section and the tracked skills.
-- For MCP, bind the checkout with `list_repos`. When multiple repos are indexed, pass `repo`
-  (registered absolute path if the name is ambiguous). For `detect_changes` from outside
-  this linked worktree, also pass its absolute `worktree`. Use `--repo .` in the CLI.
-- **Exploring code** — start with `query` for flows, `context` for symbols and `impact`
-  for callers. Reserve text search for literals, empty or unresolved results.
-- **Before editing a symbol** — run upstream `impact` via MCP or CLI. Report callers,
-  processes and risk. Warn before HIGH or CRITICAL changes regardless of `riskSharedAxes`.
-  Treat UNKNOWN or zero callers as unresolved. Confirm with text search before proceeding.
-  Use graph-aware `rename` for symbol renames.
-- **Before committing** — run `detect_changes({scope: "all"})` or CLI equivalent.
-  For regression review use `detect_changes({scope: "compare", base_ref: "main"})`
-  or CLI `detect-changes --scope compare --base-ref main --repo .`. Rerun partial or
-  truncated checks. Text search cannot replace either graph check.
-- **Security review** — use `explain` for source-to-sink findings on a `--pdg` index.
-- Read the matching skill for [exploration](.claude/skills/gitnexus-exploring/SKILL.md),
-  [impact and review](.claude/skills/gitnexus-impact-analysis/SKILL.md),
-  [debugging](.claude/skills/gitnexus-debugging/SKILL.md),
-  [refactoring](.claude/skills/gitnexus-refactoring/SKILL.md) or
-  [tools and resources](.claude/skills/gitnexus-guide/SKILL.md).
-<!-- gitnexus:end -->
 
 ## Rules that cross layers
 
@@ -95,7 +69,7 @@ markers out of the root because Paketo treats them as application dependencies.
 
 ## Commits and pull requests
 
-- Commit only after all tests pass, warnings are resolved and graph checks are complete.
+- Commit only after all tests pass and warnings are resolved.
   Sign with `git commit -S`. Keep each commit to one small logical change and its
   message under 200 words.
 - Prefix subjects and squash PR titles with `structural:` or `behavioral:`. Keep each
