@@ -66,6 +66,8 @@ class WorkerCalibrationTest {
       new SourceDecoder("h264", DecodeBackend.SOFTWARE);
   private static final SourceDecoder SOFTWARE_HEVC =
       new SourceDecoder("hevc", DecodeBackend.SOFTWARE);
+  private static final SourceDecoder SOFTWARE_VP9 =
+      new SourceDecoder("vp9", DecodeBackend.SOFTWARE);
 
   // Small output: 0.04 x 25 + 0.01 x 50 = 1.5 CPU s per media s. Large output: 2.5.
   private static final HeadroomConstants ACCURATE =
@@ -844,7 +846,6 @@ class WorkerCalibrationTest {
     void
         shouldGiveANewConstantItsValueWhenTwoOtherNewConstantsThatOnlyAppearTogetherCannotBeSeparated() {
       var calibration = tenCoreCalibration().build();
-      var softwareVp9 = new SourceDecoder("vp9", DecodeBackend.SOFTWARE);
       calibration.fit(
           measuredAtCost(
               libx264FasterLoad().sourceDecoder(SOFTWARE_HEVC).toneMapping(ToneMapping.PQ).build(),
@@ -853,12 +854,12 @@ class WorkerCalibrationTest {
 
       // 0.04 x 25 + 0.02 x 50 = 2.0 CPU s per media s.
       calibration.fit(
-          measuredAtCost(libx264FasterLoad().sourceDecoder(softwareVp9).build(), 2.0, 1));
+          measuredAtCost(libx264FasterLoad().sourceDecoder(SOFTWARE_VP9).build(), 2.0, 1));
 
       assertThat(calibration.constants().cpuSecondsPerMegapixel())
           .doesNotContainKeys(SOFTWARE_HEVC, ToneMapping.PQ)
           .hasEntrySatisfying(
-              softwareVp9, constant -> assertThat(constant).isCloseTo(0.02, within(1e-3)));
+              SOFTWARE_VP9, constant -> assertThat(constant).isCloseTo(0.02, within(1e-3)));
     }
 
     @Test
@@ -886,6 +887,35 @@ class WorkerCalibrationTest {
       assertThat(constants).doesNotContainKeys(SOFTWARE_HEVC, ToneMapping.PQ);
       assertThat(constants.values()).allSatisfy(constant -> assertThat(constant).isPositive());
       assertThat(constants.get(LIBX264_MEDIUM)).isStrictlyBetween(0.06, 0.08);
+    }
+
+    @Test
+    @DisplayName(
+        "Should leave a new constant unknown when more than six constants are near the positive floor")
+    void shouldLeaveANewConstantUnknownWhenMoreThanSixConstantsAreNearThePositiveFloor() {
+      // HEVC decode and PQ, which only appear together, are near the floor too.
+      assertThat(constantsAfterVp9BesideDecodersAtTheFloor(4))
+          .as("six near the floor")
+          .hasEntrySatisfying(
+              SOFTWARE_VP9, constant -> assertThat(constant).isCloseTo(0.02, within(1e-4)));
+      assertThat(constantsAfterVp9BesideDecodersAtTheFloor(5))
+          .as("seven near the floor")
+          .doesNotContainKey(SOFTWARE_VP9);
+    }
+
+    private Map<CostConstant, Double> constantsAfterVp9BesideDecodersAtTheFloor(int decoders) {
+      var starting = new HashMap<>(ACCURATE.cpuSecondsPerMegapixel());
+      Stream.of("mpeg1video", "mpeg2video", "h263", "vp8", "mjpeg")
+          .limit(decoders)
+          .forEach(codec -> starting.put(new SourceDecoder(codec, DecodeBackend.SOFTWARE), 1e-6));
+      var calibration = calibrationWith(starting).build();
+      var hevcHdr = libx264FasterLoad().sourceDecoder(SOFTWARE_HEVC).toneMapping(ToneMapping.PQ);
+
+      calibration.fit(measuredAtCost(hevcHdr.build(), 3.0, 2));
+      // 0.04 x 25 + 0.02 x 50 = 2.0 CPU s per media s.
+      calibration.fit(
+          measuredAtCost(libx264FasterLoad().sourceDecoder(SOFTWARE_VP9).build(), 2.0, 2));
+      return calibration.constants().cpuSecondsPerMegapixel();
     }
   }
 
@@ -1749,7 +1779,7 @@ class WorkerCalibrationTest {
           libx264FasterLoad()
               .encoderAndPreset(LIBX264_MEDIUM)
               .outputPixelRate(PixelRate.of(640, 360, 24))
-              .sourceDecoder(new SourceDecoder("vp9", DecodeBackend.SOFTWARE))
+              .sourceDecoder(SOFTWARE_VP9)
               .sourcePixelRate(PixelRate.of(3840, 2160, 24))
               .build();
       for (var i = 0; i < 200; i++) {
