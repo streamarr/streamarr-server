@@ -1045,37 +1045,35 @@ class WorkerCalibrationTest {
 
     @Test
     @DisplayName(
-        "Should keep the constants and give up only the newest measurement when the solver's solution with it is wrong")
+        "Should fit later measurements as if the rejected ones had never arrived when the solver's solution with them is wrong")
     void
-        shouldKeepTheConstantsAndGiveUpOnlyTheNewestMeasurementWhenTheSolversSolutionWithItIsWrong() {
+        shouldFitLaterMeasurementsAsIfTheRejectedOnesHadNeverArrivedWhenTheSolversSolutionWithThemIsWrong() {
       // Faster starts almost free. Its first measurement therefore moves veryfast, which follows
-      // it, to about 160 CPU s per megapixel.
+      // it, to hundreds of CPU s per megapixel.
       var worker =
           calibrationWith(
               Map.of(LIBX264_FASTER, 1e-6, LIBX264_VERYFAST, 0.02, SOFTWARE_H264, 0.01));
       var calibration = worker.build();
-      var withoutTheNewest = worker.build();
+      var withoutTheRejected = worker.build();
+      fitRungs(calibration, 4, 1);
+      fitRungs(withoutTheRejected, 4, 1);
+
       var mediumFromHevc =
           LARGE.toBuilder().encoderAndPreset(LIBX264_MEDIUM).sourceDecoder(SOFTWARE_HEVC).build();
-      for (var each : List.of(calibration, withoutTheNewest)) {
-        each.fit(measuredAtCost(mediumFromHevc, 0.002, 2));
-        each.fit(measuredAtCost(LARGE, 2.0, 2));
+      for (var i = 0; i < 100; i++) {
+        calibration.fit(measuredAtCost(mediumFromHevc, 0.002, 2));
       }
 
-      calibration.fit(
-          measuredAtCost(LARGE.toBuilder().toneMapping(ToneMapping.PQ).build(), 0.5, 2));
+      assertThat(calibration.constants()).isEqualTo(withoutTheRejected.constants());
+      assertThat(calibration.measuredConstants()).isEqualTo(withoutTheRejected.measuredConstants());
 
-      assertThat(calibration.constants()).isEqualTo(withoutTheNewest.constants());
-      assertThat(calibration.measuredConstants()).isEqualTo(withoutTheNewest.measuredConstants());
+      var twiceAsCostly = measuredAtCost(LARGE, 5.0, 2);
+      calibration.fit(twiceAsCostly);
+      withoutTheRejected.fit(twiceAsCostly);
 
-      // With veryfast's own measurement, the solver finds a sound solution again.
-      for (var each : List.of(calibration, withoutTheNewest)) {
-        each.fit(measuredAtCost(veryfastFromHevcAt(SOURCE), 1.5, 2));
-      }
-
-      assertThat(predictedAloneSpeed(calibration, LARGE))
-          .isCloseTo(predictedAloneSpeed(withoutTheNewest, LARGE), withinPercentage(1));
-      assertThat(calibration.measuredConstants()).contains(LIBX264_VERYFAST);
+      assertThat(calibration.constants())
+          .as("after the next measurement")
+          .isEqualTo(withoutTheRejected.constants());
     }
   }
 

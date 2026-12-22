@@ -52,14 +52,18 @@ final class ConstantFit {
   private static final double FADED = 1e-6;
 
   private final double forgetting;
-  private final List<Measured> measurements = new ArrayList<>();
   private final Set<CostConstant> measured = new HashSet<>();
+  private List<Measured> measurements = List.of();
   private double startingFade = 1;
 
   private record Measured(List<CostTerm> terms, double measuredCost, double fade) {
 
     double weight() {
       return fade / (measuredCost * measuredCost);
+    }
+
+    Measured fadedBy(double forgetting) {
+      return new Measured(terms, measuredCost, fade * forgetting);
     }
   }
 
@@ -138,23 +142,27 @@ final class ConstantFit {
   }
 
   /**
-   * Fits a new measurement. When no sound solution exists with it, it leaves the fit again and the
-   * result is empty, while the earlier measurements stay.
+   * Fits a new measurement, and lets the earlier ones fade. When no sound solution exists with it,
+   * the result is empty and nothing changes, so that rejected measurements never erase the others.
    */
   Optional<Map<CostConstant, Double>> fit(
       List<CostTerm> terms, double measuredCost, Anchors anchors) {
-    startingFade *= forgetting;
-    measurements.replaceAll(
-        older -> new Measured(older.terms(), older.measuredCost(), older.fade() * forgetting));
-    measurements.removeIf(older -> older.fade() < FADED);
-    measurements.add(new Measured(terms, measuredCost, 1));
+    var withNewest =
+        new ArrayList<>(
+            measurements.stream()
+                .map(older -> older.fadedBy(forgetting))
+                .filter(older -> older.fade() >= FADED)
+                .toList());
+    withNewest.add(new Measured(terms, measuredCost, 1));
+    var fadedStart = startingFade * forgetting;
 
-    var solved = solve(anchors);
+    var solved = solve(withNewest, fadedStart, anchors);
     if (solved.isEmpty()) {
-      measurements.removeLast();
       return Optional.empty();
     }
 
+    measurements = withNewest;
+    startingFade = fadedStart;
     terms.forEach(term -> measured.add(term.constant()));
     return solved;
   }
@@ -169,7 +177,8 @@ final class ConstantFit {
    * cost that only the nominal values decide gives no constant a value. Empty when the solver finds
    * no solution or a wrong one, or when rounding hides how far the nominal values move it.
    */
-  private Optional<Map<CostConstant, Double>> solve(Anchors anchors) {
+  private static Optional<Map<CostConstant, Double>> solve(
+      List<Measured> measurements, double startingFade, Anchors anchors) {
     var index = new HashMap<CostConstant, Integer>();
     anchors.constants().forEach(constant -> index.put(constant, index.size()));
     var newConstants =
