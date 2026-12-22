@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.headroom;
 import com.streamarr.server.domain.streaming.headroom.CostConstant;
 import com.streamarr.server.domain.streaming.headroom.CostTerm;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -152,7 +153,7 @@ final class ConstantFit {
   /**
    * Every anchored constant, and every new constant that the measurements settle. A split of one
    * cost that only the nominal values decide gives no constant a value. Empty when the solver finds
-   * no solution or a wrong one.
+   * no solution or a wrong one, or when rounding hides how far the nominal values move it.
    */
   Optional<Map<CostConstant, Double>> solve(Anchors anchors) {
     var index = new HashMap<CostConstant, Integer>();
@@ -179,16 +180,18 @@ final class ConstantFit {
     newRows.forEach(row -> equations.pull(row, NEW_CONSTANT, NEW_CONSTANT_WEIGHT));
 
     return smallestPositiveSolution(equations)
-        .map(values -> {
-          var nominalPull = nominalPull(equations.normal, values, newRows);
-          var solved = new HashMap<CostConstant, Double>();
-          index.forEach((constant, row) -> {
-            if (!newConstants.contains(constant) || isSettled(values[row], nominalPull[row])) {
-              solved.put(constant, values[row]);
-            }
-          });
-          return solved;
-        });
+        .flatMap(values ->
+            nominalPull(equations.normal, values, newRows)
+                .map(nominalPull -> {
+                  var solved = new HashMap<CostConstant, Double>();
+                  index.forEach((constant, row) -> {
+                    if (!newConstants.contains(constant)
+                        || isSettled(values[row], nominalPull[row])) {
+                      solved.put(constant, values[row]);
+                    }
+                  });
+                  return solved;
+                }));
   }
 
   private static boolean isSettled(double value, double nominalPull) {
@@ -200,34 +203,46 @@ final class ConstantFit {
    * set of constants stays at the floor, so the pull is the largest move over every set that can
    * reach or leave it. With too many such constants, the pull is the coarser move bound.
    */
-  private static double[] nominalPull(double[][] normal, double[] values, Set<Integer> newRows) {
-    var moveBound = moveBound(normal, newRows);
+  private static Optional<double[]> nominalPull(
+      double[][] normal, double[] values, Set<Integer> newRows) {
+    var allRows = IntStream.range(0, values.length).boxed().toList();
+    var inverse = inverseOver(normal, allRows);
+    if (inverse.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var moveBound = moveBound(inverse.get(), newRows);
     var nearFloor =
-        IntStream.range(0, values.length)
+        allRows.stream()
             .filter(row -> values[row] - moveBound[row] < 2 * SMALLEST_CONSTANT)
-            .boxed()
             .toList();
     if (nearFloor.size() > MOST_CONSTANTS_NEAR_FLOOR) {
-      return moveBound;
+      return Optional.of(moveBound);
     }
 
     var pull = new double[values.length];
     for (var held = 0; held < 1 << nearFloor.size(); held++) {
-      var heldRows = new HashSet<Integer>();
-      for (var bit = 0; bit < nearFloor.size(); bit++) {
-        if ((held >> bit & 1) == 1) {
-          heldRows.add(nearFloor.get(bit));
-        }
+      var moving = rowsExceptHeld(allRows, nearFloor, held);
+      var movingInverse = inverseOver(normal, moving);
+      if (movingInverse.isEmpty()) {
+        return Optional.empty();
       }
 
-      var moving = IntStream.range(0, values.length).filter(row -> !heldRows.contains(row));
-      var moves = nominalMoves(normal, moving.boxed().toList(), newRows);
-      for (var row = 0; row < pull.length; row++) {
-        pull[row] = Math.max(pull[row], moves[row]);
+      var moves = nominalMoves(movingInverse.get(), moving, newRows);
+      for (var index = 0; index < moves.length; index++) {
+        pull[moving.get(index)] = Math.max(pull[moving.get(index)], moves[index]);
       }
     }
 
-    return pull;
+    return Optional.of(pull);
+  }
+
+  // Each bit of held holds one of the constants near the floor.
+  private static List<Integer> rowsExceptHeld(
+      List<Integer> allRows, List<Integer> nearFloor, int held) {
+    return allRows.stream()
+        .filter(row -> !nearFloor.contains(row) || (held >> nearFloor.indexOf(row) & 1) == 0)
+        .toList();
   }
 
   /**
@@ -235,8 +250,7 @@ final class ConstantFit {
    * solution in the norm of N, which never lengthens a move, and a move of length L in that norm
    * moves a constant by at most L times the root of its diagonal entry of N^-1.
    */
-  private static double[] moveBound(double[][] normal, Set<Integer> newRows) {
-    var inverse = inverseOver(normal, IntStream.range(0, normal.length).boxed().toList());
+  private static double[] moveBound(MatrixStore<Double> inverse, Set<Integer> newRows) {
     var spread = 0.0;
     for (var row : newRows) {
       for (var column : newRows) {
@@ -245,27 +259,22 @@ final class ConstantFit {
     }
 
     var longestMove = NOMINAL_ERROR * NOMINAL_PRECISION * Math.sqrt(spread);
-    var bound = new double[normal.length];
-    for (var row = 0; row < normal.length; row++) {
+    var bound = new double[(int) inverse.countRows()];
+    for (var row = 0; row < bound.length; row++) {
       bound[row] = Math.sqrt(inverse.doubleValue(row, row)) * longestMove;
     }
 
     return bound;
   }
 
-  /** How far the nominal values can move each constant while only these rows move. */
+  /** How far the nominal values can move each of these constants while only these move. */
   private static double[] nominalMoves(
-      double[][] normal, List<Integer> moving, Set<Integer> newRows) {
-    var moves = new double[normal.length];
-    if (moving.isEmpty()) {
-      return moves;
-    }
-
-    var inverse = inverseOver(normal, moving);
-    for (var row = 0; row < moving.size(); row++) {
-      for (var column = 0; column < moving.size(); column++) {
+      MatrixStore<Double> inverse, List<Integer> moving, Set<Integer> newRows) {
+    var moves = new double[moving.size()];
+    for (var row = 0; row < moves.length; row++) {
+      for (var column = 0; column < moves.length; column++) {
         if (newRows.contains(moving.get(column))) {
-          moves[moving.get(row)] +=
+          moves[row] +=
               NOMINAL_ERROR * NOMINAL_PRECISION * Math.abs(inverse.doubleValue(row, column));
         }
       }
@@ -274,7 +283,8 @@ final class ConstantFit {
     return moves;
   }
 
-  private static MatrixStore<Double> inverseOver(double[][] normal, List<Integer> rows) {
+  /** Empty when the rows' scales differ so much that rounding leaves no usable inverse. */
+  private static Optional<MatrixStore<Double>> inverseOver(double[][] normal, List<Integer> rows) {
     var matrix = R064Store.FACTORY.make(rows.size(), rows.size());
     for (var row = 0; row < rows.size(); row++) {
       for (var column = 0; column < rows.size(); column++) {
@@ -283,8 +293,12 @@ final class ConstantFit {
     }
 
     var cholesky = Cholesky.R064.make();
-    cholesky.decompose(matrix);
-    return cholesky.getInverse();
+    if (!cholesky.decompose(matrix)) {
+      return Optional.empty();
+    }
+
+    return Optional.of(cholesky.getInverse())
+        .filter(inverse -> Arrays.stream(inverse.toRawCopy1D()).allMatch(Double::isFinite));
   }
 
   /**

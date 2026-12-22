@@ -865,6 +865,21 @@ class WorkerCalibrationTest {
           .hasEntrySatisfying(
               SOFTWARE_H264, h264 -> assertThat(h264).isCloseTo(0.01, within(1e-6)));
     }
+
+    @Test
+    @DisplayName(
+        "Should leave two new constants unknown when their one measurement is too fast to compute how far the nominal values move them")
+    void
+        shouldLeaveTwoNewConstantsUnknownWhenTheirOneMeasurementIsTooFastToComputeHowFarTheNominalValuesMoveThem() {
+      var calibration = calibrationWith(Map.of()).build();
+
+      // A 3-second segment in 100 nanoseconds on one of ten cores: the weights of the nominal
+      // values
+      // round away.
+      calibration.fit(measuredAtCost(large, 1 / 30_000_000.0, 10));
+
+      assertThat(calibration.constants().cpuSecondsPerMegapixel()).isEmpty();
+    }
   }
 
   @Nested
