@@ -615,6 +615,7 @@ class LibraryManagementServiceTest {
   @ParameterizedTest
   @CsvSource({
     "Season 03/Relay.S01E05.1080p/Relay.S01E05.mkv, 3",
+    "Season 03/Relay.S01.E05.1080p/Relay.S01.E05.mkv, 3",
     "Season 07/Relay.S03.1080p.WEB-DL-GRP/Relay.S01E05.mkv, 3",
     "Season 07/Series.S03.1080p.WEB-DL-GRP/Relay.S01E05.mkv, 3",
     "Relay.S03.1080p.WEB-DL-GRP/Disc 1/Relay.S01E05.mkv, 3",

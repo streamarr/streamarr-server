@@ -67,7 +67,9 @@ class SeasonPathMetadataParserTest {
         "Preseason 1 - Trailer",
         "Show.Complete.S01-S03.1080p",
         "S01.S02",
-        "Show.S01E02.1080p.WEB-DL-GRP"
+        "Show.S01E02.1080p.WEB-DL-GRP",
+        "Signal.S01.E05.1080p",
+        "Signal S01 Episode 05"
       })
   @DisplayName("Should ignore episode releases and unrelated suffixes when identifying seasons")
   void shouldIgnoreEpisodeReleasesAndUnrelatedSuffixesWhenIdentifyingSeasons(String folder) {

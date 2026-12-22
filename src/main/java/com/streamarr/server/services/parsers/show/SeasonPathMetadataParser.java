@@ -20,6 +20,9 @@ public class SeasonPathMetadataParser implements MetadataParser<SeasonPathMetada
               + String.join("|", SEASON_FOLDER_NAMES)
               + ")\\s*+\\d++\\s++(?:-\\s++\\S.*|\\(\\d{4}\\))");
 
+  private static final Pattern EPISODE_RELEASE =
+      Pattern.compile("s\\d++[._ -]*+e(?:p(?:isode)?+[._ -]*+)?+\\d");
+
   public record Result(OptionalInt seasonNumber, boolean isSeasonFolder) {
     @Builder
     // compact constructor for @Builder
@@ -62,10 +65,7 @@ public class SeasonPathMetadataParser implements MetadataParser<SeasonPathMetada
       return folderEvaluationResult.get();
     }
 
-    var parts = directoryName.split("[._ -]", -1);
-    var partsEvaluationResult = evaluatePathUsingParts(parts);
-
-    return partsEvaluationResult
+    return evaluatePathUsingParts(directoryName)
         .or(() -> folderEvaluationResult)
         .orElseGet(
             () -> Result.builder().seasonNumber(OptionalInt.empty()).isSeasonFolder(false).build());
@@ -179,9 +179,13 @@ public class SeasonPathMetadataParser implements MetadataParser<SeasonPathMetada
     return end;
   }
 
-  private Optional<Result> evaluatePathUsingParts(String[] parts) {
+  private Optional<Result> evaluatePathUsingParts(String path) {
+    if (EPISODE_RELEASE.matcher(path).find()) {
+      return Optional.empty();
+    }
+
     var seasons =
-        Arrays.stream(parts)
+        Arrays.stream(path.split("[._ -]", -1))
             .map(this::tryGetSeasonNumberFromPart)
             .flatMapToInt(OptionalInt::stream)
             .distinct()
