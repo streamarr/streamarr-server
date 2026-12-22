@@ -3,8 +3,9 @@ package com.streamarr.server.services.streaming.headroom;
 import com.streamarr.server.domain.streaming.headroom.PredictionCheck;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.ToDoubleFunction;
 
@@ -26,19 +27,27 @@ final class PredictionWindow {
   // source terms.
   private static final double REQUIRED_RATIO_SPREAD = 2;
 
-  private final ArrayDeque<PredictionCheck> checks = new ArrayDeque<>();
+  // Oldest first.
+  private final List<PredictionCheck> checks = new ArrayList<>();
 
+  /** Keeps the latest predictions by the time of their measurement, whatever order they come in. */
   void keep(PredictionCheck check) {
-    checks.addLast(check);
+    checks.add(check);
+    checks.sort(Comparator.comparing(PredictionCheck::measuredAt));
     if (checks.size() > SIZE) {
       checks.removeFirst();
     }
   }
 
-  /** The predictions measured within the lifetime before this time, oldest first. */
+  /**
+   * The predictions measured within the lifetime before this time, oldest first. A kept calibration
+   * can come from a server whose clock runs ahead, so a prediction can be dated after now.
+   */
   List<PredictionCheck> live(Instant now) {
     var oldest = now.minus(LIFETIME);
-    return checks.stream().filter(check -> check.measuredAt().isAfter(oldest)).toList();
+    return checks.stream()
+        .filter(check -> check.measuredAt().isAfter(oldest) && !check.measuredAt().isAfter(now))
+        .toList();
   }
 
   /**

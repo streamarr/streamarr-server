@@ -1032,35 +1032,55 @@ class WorkerCalibrationTest {
           });
     }
 
+    // Predictions of one instant keep the order in which they arrived.
+    @ParameterizedTest(name = "{0} seconds apart, newest first: {1}")
+    @CsvSource({"60, false", "60, true", "0, false"})
+    @DisplayName(
+        "Should keep an encode configuration's latest 20 predictions, oldest first, when a kept calibration brings 25")
+    void shouldKeepAnEncodeConfigurationsLatest20PredictionsOldestFirstWhenAKeptCalibrationBrings25(
+        int secondsApart, boolean newestFirst) {
+      var oldestFirst =
+          IntStream.range(0, 25)
+              .mapToObj(index ->
+                  ACCURATE_AT_FASTER.getFirst().toBuilder()
+                      .relativeError(index / 100.0)
+                      .measuredAt(NOW.minusSeconds((24L - index) * secondsApart))
+                      .build())
+              .toList();
+
+      var calibration =
+          tenCoreCalibration()
+              .latestPrediction(
+                  load.configuration(), newestFirst ? oldestFirst.reversed() : oldestFirst)
+              .build();
+
+      assertThat(calibration.latestPredictions().get(load.configuration()))
+          .containsExactlyElementsOf(oldestFirst.subList(5, 25));
+    }
+
     @Test
     @DisplayName(
-        "Should keep only an encode configuration's latest 20 predictions when a kept calibration brings more")
-    void shouldKeepOnlyAnEncodeConfigurationsLatest20PredictionsWhenAKeptCalibrationBringsMore() {
+        "Should count predictions as live only once the clock reaches them when they are dated after now")
+    void shouldCountPredictionsAsLiveOnlyOnceTheClockReachesThemWhenTheyAreDatedAfterNow() {
       var clock = new MutableClock();
-      var kept = new ArrayList<PredictionCheck>();
-      for (var i = 0; i < 25; i++) {
-        kept.add(
-            PredictionCheck.builder()
-                .relativeError(i / 100.0)
-                .besideOtherEncodes(true)
-                .outputPixelRate(SMALL_OUTPUT)
-                .sourcePixelRate(SOURCE)
-                .measuredCpuSecondsPerMediaSecond(1.5)
-                .measuredAt(clock.instant())
-                .build());
-      }
-
-      var predictions =
+      var fromAFasterClock =
+          ACCURATE_AT_FASTER.stream()
+              .map(check -> check.toBuilder().measuredAt(NOW.plusSeconds(1)).build())
+              .toList();
+      var calibration =
           tenCoreCalibration()
               .clock(clock)
-              .latestPrediction(load.configuration(), kept)
-              .build()
-              .latestPredictions()
-              .get(load.configuration());
+              .latestPrediction(load.configuration(), fromAFasterClock)
+              .build();
 
-      assertThat(predictions).hasSize(20);
-      assertThat(predictions.getFirst().relativeError()).isCloseTo(0.05, within(1e-12));
-      assertThat(predictions.getLast().relativeError()).isCloseTo(0.24, within(1e-12));
+      assertThat(calibration.latestPredictions().get(load.configuration()))
+          .as("live predictions one second early")
+          .isEmpty();
+      assertThat(calibration.isValidatedFor(List.of(load))).as("one second early").isFalse();
+
+      clock.advance(Duration.ofSeconds(1));
+
+      assertThat(calibration.isValidatedFor(List.of(load))).as("on time").isTrue();
     }
 
     @Test
