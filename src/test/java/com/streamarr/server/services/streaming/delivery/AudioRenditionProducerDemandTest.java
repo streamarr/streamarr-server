@@ -540,6 +540,42 @@ class AudioRenditionProducerDemandTest {
     assertThat(lastYield()).isEmpty();
   }
 
+  @Test
+  @DisplayName(
+      "Should close a stored segment that it does not deliver when the end of the seek fails")
+  void shouldCloseAStoredSegmentThatItDoesNotDeliverWhenTheEndOfTheSeekFails() {
+    leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(video(seeking, 100));
+    var yieldFailure = new IllegalStateException("Simulated yield failure");
+    transcodeExecutor.failNextYield(yieldFailure);
+
+    uploadVideo(seeking, FIRST_LISTED_VARIANT, 100);
+
+    assertThatThrownBy(() -> seek.await(BOUND)).isSameAs(yieldFailure);
+    assertThat(segmentStore.openSegmentCount()).isZero();
+  }
+
+  @Test
+  @DisplayName("Should report why a delivery failed when the end of the seek fails too")
+  void shouldReportWhyADeliveryFailedWhenTheEndOfTheSeekFailsToo() {
+    leadingSession();
+    var seeking = startedRenditionsLadderSession();
+    var seek = waiting(video(seeking, 100));
+    var recoveryFailure = new IllegalStateException("Simulated recovery failure");
+    transcodeExecutor.beforeNextTerminalFailureRead(() -> {
+      throw recoveryFailure;
+    });
+    var yieldFailure = new IllegalStateException("Simulated yield failure");
+    transcodeExecutor.failNextYield(yieldFailure);
+
+    transcodeExecutor.heldSegmentRequests().wakeVariant(seeking, FIRST_LISTED_VARIANT);
+
+    assertThatThrownBy(() -> seek.await(BOUND))
+        .isSameAs(recoveryFailure)
+        .hasSuppressedException(yieldFailure);
+  }
+
   private BoundedTask<SegmentDelivery> requestEarlierVideoWhileSwitching(UUID sessionId) {
     waiting(video(sessionId, SWITCHED_VARIANT, 150));
     var seek = waiting(video(sessionId, SWITCHED_VARIANT, 100));

@@ -72,15 +72,23 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   }
 
   private SegmentDelivery deliverUntilStored(SegmentRequest request, HeldRequest held) {
-    try (held) {
-      var pass = nextPass(request, held);
+    var pass = new Pass(request, Optional.empty());
+    try (RequestEnd _ = () -> producerLifecycle.segmentRequestEnded(request);
+        held) {
       while (pass.outcome().isEmpty()) {
         pass = nextPass(pass.request(), held);
       }
+    } catch (RuntimeException e) {
+      pass.outcome().ifPresent(SegmentDeliveryCoordinator::closeUndelivered);
+      throw e;
+    }
 
-      return pass.outcome().get();
-    } finally {
-      producerLifecycle.segmentRequestEnded(request);
+    return pass.outcome().orElseThrow();
+  }
+
+  private static void closeUndelivered(SegmentDelivery outcome) {
+    if (outcome instanceof SegmentDelivery.Ready(var segment)) {
+      segment.close();
     }
   }
 
@@ -271,6 +279,12 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
   // The outcome is empty while the request waits for its next wake.
   private record Pass(SegmentRequest request, Optional<SegmentDelivery> outcome) {}
+
+  private interface RequestEnd extends AutoCloseable {
+
+    @Override
+    void close();
+  }
 
   private interface HeldRequest extends AutoCloseable {
 
