@@ -32,6 +32,7 @@ class PreviewWorkflowTest {
   @ParameterizedTest
   @CsvSource({
     "ci.yml, publish_snapshot, publish-image.yml",
+    "publish-release.yml, validate_release, validate-release.yml",
     "publish-release.yml, publish_release, publish-image.yml",
     "preview.yml, authorize_preview, authorize-preview.yml",
     "preview.yml, publish_preview, publish-preview.yml",
@@ -45,8 +46,8 @@ class PreviewWorkflowTest {
     var workflows = "streamarr/streamarr-workflows/.github/workflows/";
 
     assertThat(revision).matches("[a-f0-9]{40}");
-    assertThat(job(caller, jobId).get("uses"))
-        .isEqualTo(workflows + sharedWorkflow + "@" + revision);
+    assertThat(job(caller, jobId))
+        .containsEntry("uses", workflows + sharedWorkflow + "@" + revision);
   }
 
   @Test
