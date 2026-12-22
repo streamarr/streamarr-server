@@ -136,40 +136,25 @@ class FilepathCodecTest {
   }
 
   @Test
-  @DisplayName("Should decode the containing directory name when given a filepath URI")
-  void shouldDecodeContainingDirectoryNameWhenGivenFilepathUri() {
+  @DisplayName("Should decode every folder name and the filename when given a filepath URI")
+  void shouldDecodeEveryFolderNameAndFilenameWhenGivenFilepathUri() {
     assertThat(
-            FilepathCodec.parentNameOf(
-                "file:///media/movies/Caf%C3%A9%20Meridian%20(2006)/movie.mkv"))
-        .contains("Café Meridian (2006)");
-  }
-
-  @Test
-  @DisplayName("Should decode the grandparent directory name when given a filepath URI")
-  void shouldDecodeGrandparentDirectoryNameWhenGivenFilepathUri() {
-    assertThat(
-            FilepathCodec.grandparentNameOf(
+            FilepathCodec.namesOf(
                 "file:///media/Lumi%C3%A8re%20Harbor%20(2001)/S%C3%A6son%203/episode.mkv"))
-        .contains("Lumière Harbor (2001)");
+        .containsExactly("media", "Lumière Harbor (2001)", "Sæson 3", "episode.mkv");
   }
 
   @Test
-  @DisplayName("Should return no parent name when the file sits at the filesystem root")
-  void shouldReturnNoParentNameWhenFileSitsAtFilesystemRoot() {
-    assertThat(FilepathCodec.parentNameOf("file:///movie.mkv")).isEmpty();
+  @DisplayName("Should return only the filename when the file sits at the filesystem root")
+  void shouldReturnOnlyFilenameWhenFileSitsAtFilesystemRoot() {
+    assertThat(FilepathCodec.namesOf("file:///movie.mkv")).containsExactly("movie.mkv");
   }
 
   @Test
-  @DisplayName("Should return no grandparent name when nothing sits two directories above")
-  void shouldReturnNoGrandparentNameWhenNothingSitsTwoDirectoriesAbove() {
-    assertThat(FilepathCodec.grandparentNameOf("file:///media/movie.mkv")).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should ignore a trailing slash when naming the containing directory")
-  void shouldIgnoreTrailingSlashWhenNamingContainingDirectory() {
-    assertThat(FilepathCodec.parentNameOf("file:///media/movies/Caf%C3%A9%20Meridian%20(2001)/"))
-        .contains("movies");
+  @DisplayName("Should ignore a trailing slash when naming the folders of a directory")
+  void shouldIgnoreTrailingSlashWhenNamingFoldersOfDirectory() {
+    assertThat(FilepathCodec.namesOf("file:///media/movies/Caf%C3%A9%20Meridian%20(2001)/"))
+        .containsExactly("media", "movies", "Café Meridian (2001)");
   }
 
   @Test

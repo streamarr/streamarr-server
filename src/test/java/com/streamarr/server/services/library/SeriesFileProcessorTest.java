@@ -89,7 +89,9 @@ class SeriesFileProcessorTest {
         fakeMediaFileRepository.save(
             MediaFile.builder()
                 .libraryId(library.getId())
-                .filepathUri("file:///library/Breaking%20Bad/Season%2001/Breaking.Bad.S01E01.mkv")
+                .filepathUri(
+                    library.getFilepathUri()
+                        + "/Breaking%20Bad/Season%2001/Breaking.Bad.S01E01.mkv")
                 .filename("Breaking.Bad.S01E01.mkv")
                 .status(MediaFileStatus.UNMATCHED)
                 .build());
@@ -173,7 +175,8 @@ class SeriesFileProcessorTest {
             MediaFile.builder()
                 .libraryId(library.getId())
                 .filepathUri(
-                    "file:///library/The%20Daily%20Show/Season%202020/The.Daily.Show.S01E01.mkv")
+                    library.getFilepathUri()
+                        + "/The%20Daily%20Show/Season%202020/The.Daily.Show.S01E01.mkv")
                 .filename("The.Daily.Show.S01E01.mkv")
                 .status(MediaFileStatus.UNMATCHED)
                 .build());
@@ -212,7 +215,8 @@ class SeriesFileProcessorTest {
             MediaFile.builder()
                 .libraryId(library.getId())
                 .filepathUri(
-                    "file:///library/Justice%20League/Season%2004/Justice.League.S04E01.mkv")
+                    library.getFilepathUri()
+                        + "/Justice%20League/Season%2004/Justice.League.S04E01.mkv")
                 .filename("Justice.League.S04E01.mkv")
                 .status(MediaFileStatus.UNMATCHED)
                 .build());
@@ -246,12 +250,13 @@ class SeriesFileProcessorTest {
   @DisplayName("Should mark metadata parsing failed when path has no episode info")
   void shouldMarkMetadataParsingFailedWhenPathHasNoEpisodeInfo() {
     var library = LibraryFixtureCreator.buildFakeSeriesLibrary();
+    library.setFilepathUri("file:///library/1-12");
 
     var mediaFile =
         fakeMediaFileRepository.save(
             MediaFile.builder()
                 .libraryId(library.getId())
-                .filepathUri("file:///library/Nature%20Documentary/beach.mkv")
+                .filepathUri(library.getFilepathUri() + "/Nature%20Documentary/beach.mkv")
                 .filename("beach.mkv")
                 .status(MediaFileStatus.UNMATCHED)
                 .build());
@@ -271,7 +276,9 @@ class SeriesFileProcessorTest {
         fakeMediaFileRepository.save(
             MediaFile.builder()
                 .libraryId(library.getId())
-                .filepathUri("file:///library/Unknown%20Show/Season%2001/Unknown.Show.S01E01.mkv")
+                .filepathUri(
+                    library.getFilepathUri()
+                        + "/Unknown%20Show/Season%2001/Unknown.Show.S01E01.mkv")
                 .filename("Unknown.Show.S01E01.mkv")
                 .status(MediaFileStatus.UNMATCHED)
                 .build());
@@ -294,7 +301,8 @@ class SeriesFileProcessorTest {
         fakeMediaFileRepository.save(
             MediaFile.builder()
                 .libraryId(library.getId())
-                .filepathUri("file:///library/Slow%20Show/Season%2001/Slow.Show.S01E01.mkv")
+                .filepathUri(
+                    library.getFilepathUri() + "/Slow%20Show/Season%2001/Slow.Show.S01E01.mkv")
                 .filename("Slow.Show.S01E01.mkv")
                 .status(MediaFileStatus.UNMATCHED)
                 .build());
@@ -404,7 +412,9 @@ class SeriesFileProcessorTest {
         files.save(
             MediaFile.builder()
                 .libraryId(library.getId())
-                .filepathUri("file:///library/Breaking%20Bad/Season%2001/Breaking.Bad.S01E01.mkv")
+                .filepathUri(
+                    library.getFilepathUri()
+                        + "/Breaking%20Bad/Season%2001/Breaking.Bad.S01E01.mkv")
                 .filename("Breaking.Bad.S01E01.mkv")
                 .status(MediaFileStatus.UNMATCHED)
                 .build());
@@ -436,7 +446,7 @@ class SeriesFileProcessorTest {
     return fakeMediaFileRepository.save(
         MediaFile.builder()
             .libraryId(library.getId())
-            .filepathUri("file:///library/" + relativeUri)
+            .filepathUri(library.getFilepathUri() + "/" + relativeUri)
             .filename(relativeUri.substring(relativeUri.lastIndexOf('/') + 1))
             .status(MediaFileStatus.UNMATCHED)
             .build());
