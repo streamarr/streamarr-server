@@ -22,7 +22,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -274,6 +273,12 @@ class WorkerCalibrationTest {
           .build();
     }
 
+    private static double medianOf(List<Double> evenlyManyErrors) {
+      var sorted = evenlyManyErrors.stream().sorted().toList();
+      var middle = sorted.size() / 2;
+      return (sorted.get(middle - 1) + sorted.get(middle)) / 2;
+    }
+
     private ProductionMeasurement recordedMeasurement(
         RecordedCapacityRuns.RecordedRun run, RecordedCapacityRuns.RecordedVariant variant) {
       return ProductionMeasurement.builder()
@@ -314,18 +319,16 @@ class WorkerCalibrationTest {
                     / variant.productionSpeed()));
       }
 
-      errors.sort(Comparator.naturalOrder());
-      // Equal parts of the cores predict these runs with a median error of about 5 % and a largest
-      // error of about 21 %.
       assertThat(errors).hasSize(180);
-      assertThat(errors.get(errors.size() / 2)).as("median relative error").isLessThan(0.10);
-      assertThat(errors.getLast()).as("largest relative error").isLessThan(0.25);
+      assertThat(medianOf(errors)).as("median relative error").isLessThan(0.10);
+      assertThat(Collections.max(errors)).as("largest relative error").isLessThan(0.25);
     }
 
     @Test
     @DisplayName(
-        "Should predict the recorded production speeds within the validation bound before fitting each one")
-    void shouldPredictTheRecordedProductionSpeedsWithinTheValidationBoundBeforeFittingEachOne() {
+        "Should predict the recorded production speeds within the validation bound when predicting before each fit")
+    void
+        shouldPredictTheRecordedProductionSpeedsWithinTheValidationBoundWhenPredictingBeforeEachFit() {
       var calibration = recordedHostCalibrationWithoutCostConstants();
       var errors = new ArrayList<Double>();
       for (var run : RecordedCapacityRuns.load()) {
@@ -344,12 +347,11 @@ class WorkerCalibrationTest {
         }
       }
 
-      errors.sort(Comparator.naturalOrder());
       // Of 180 measurements of five presets, only each preset's first finds its constant without a
       // value, and the first preset's second finds its encode and decode constants not yet
       // separated.
       assertThat(errors).hasSize(174);
-      assertThat(errors.get(errors.size() / 2)).as("median relative error").isLessThan(0.10);
+      assertThat(medianOf(errors)).as("median relative error").isLessThan(0.10);
     }
 
     @Test
@@ -577,6 +579,12 @@ class WorkerCalibrationTest {
   @DisplayName("New Constant Tests")
   class NewConstantTests {
 
+    private static void assertPqAtThePositiveFloor(WorkerCalibration calibration) {
+      assertThat(calibration.constants().cpuSecondsPerMegapixel().get(ToneMapping.PQ))
+          .as("PQ after its first measurement")
+          .isCloseTo(1e-6, within(1e-9));
+    }
+
     @Test
     @DisplayName(
         "Should leave a new tone-mapping constant unknown when another new constant's nominal value could drive a new decode constant to the positive floor")
@@ -666,9 +674,11 @@ class WorkerCalibrationTest {
         "Should keep fitting the known constants when a new constant has learned a cost close to zero")
     void shouldKeepFittingTheKnownConstantsWhenANewConstantHasLearnedACostCloseToZero() {
       var calibration = tenCoreCalibration().build();
-      // PQ adds 2e-9 CPU s per media s, so its constant comes out near 4e-11.
+      // PQ adds 2e-9 CPU s per media s, so its constant comes out at the positive floor.
       calibration.fit(
           measuredAtCost(libx264FasterLoad().toneMapping(ToneMapping.PQ).build(), 1.5 + 2e-9, 1));
+
+      assertPqAtThePositiveFloor(calibration);
 
       fitRungs(calibration, 300, 2);
 
@@ -684,6 +694,8 @@ class WorkerCalibrationTest {
       var calibration = tenCoreCalibration().build();
       var pq = libx264FasterLoad().toneMapping(ToneMapping.PQ);
       calibration.fit(measuredAtCost(pq.build(), 1.5 + 2e-9, 1));
+
+      assertPqAtThePositiveFloor(calibration);
 
       // PQ truly costs 0.02 CPU s per megapixel: 1.0 more at either rung.
       for (var i = 0; i < 1000; i++) {
@@ -1094,8 +1106,9 @@ class WorkerCalibrationTest {
 
     @Test
     @DisplayName(
-        "Should check each prediction against constants that had not yet fitted that measurement")
-    void shouldCheckEachPredictionAgainstConstantsThatHadNotYetFittedThatMeasurement() {
+        "Should check the prediction against the constants from before the fit when the measurement changes them")
+    void
+        shouldCheckThePredictionAgainstTheConstantsFromBeforeTheFitWhenTheMeasurementChangesThem() {
       var calibration = tenCoreCalibration().build();
 
       calibration.fit(measuredAtCost(load, 3.0, 1));
@@ -1352,9 +1365,8 @@ class WorkerCalibrationTest {
 
     @Test
     @DisplayName(
-        "Should count another preset as validated while the Automatic preset is validated and the other preset has no predictions of its own")
-    void
-        shouldCountAnotherPresetAsValidatedWhileTheAutomaticPresetIsValidatedAndTheOtherPresetHasNoPredictionsOfItsOwn() {
+        "Should count another preset as validated when only the validated Automatic preset has predictions")
+    void shouldCountAnotherPresetAsValidatedWhenOnlyTheValidatedAutomaticPresetHasPredictions() {
       var calibration = fasterAndVeryfastCalibration().build();
 
       fitRungs(calibration, 20, 1);

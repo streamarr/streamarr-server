@@ -25,8 +25,8 @@ class PixelRateTest {
 
   @Test
   @DisplayName(
-      "Should rate a 60 fps source 2.5 times a 24 fps source of the same size when both are 1080p")
-  void shouldRateA60FpsSource25TimesA24FpsSourceOfTheSameSizeWhenBothAre1080p() {
+      "Should rate a 60 fps source two and a half times a 24 fps source of the same size when both are 1080p")
+  void shouldRateA60FpsSourceTwoAndAHalfTimesA24FpsSourceOfTheSameSizeWhenBothAre1080p() {
     var film = PixelRate.of(1920, 1080, 24);
     var sport = PixelRate.of(1920, 1080, 60);
 
