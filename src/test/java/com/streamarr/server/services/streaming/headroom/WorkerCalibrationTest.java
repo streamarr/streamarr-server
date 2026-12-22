@@ -1038,6 +1038,41 @@ class WorkerCalibrationTest {
           .containsExactlyInAnyOrder(LIBX264_FASTER, SOFTWARE_H264);
       assertThat(calibration.latestPredictions().get(LARGE.configuration())).hasSize(1);
     }
+
+    @Test
+    @DisplayName(
+        "Should keep the constants and give up only the newest measurement when the solver's solution with it is wrong")
+    void
+        shouldKeepTheConstantsAndGiveUpOnlyTheNewestMeasurementWhenTheSolversSolutionWithItIsWrong() {
+      // Faster starts almost free. Its first measurement therefore moves veryfast, which follows
+      // it, to about 160 CPU s per megapixel.
+      var worker =
+          calibrationWith(
+              Map.of(LIBX264_FASTER, 1e-6, LIBX264_VERYFAST, 0.02, SOFTWARE_H264, 0.01));
+      var calibration = worker.build();
+      var withoutTheNewest = worker.build();
+      var mediumFromHevc =
+          LARGE.toBuilder().encoderAndPreset(LIBX264_MEDIUM).sourceDecoder(SOFTWARE_HEVC).build();
+      for (var each : List.of(calibration, withoutTheNewest)) {
+        each.fit(measuredAtCost(mediumFromHevc, 0.002, 2));
+        each.fit(measuredAtCost(LARGE, 2.0, 2));
+      }
+
+      calibration.fit(
+          measuredAtCost(LARGE.toBuilder().toneMapping(ToneMapping.PQ).build(), 0.5, 2));
+
+      assertThat(calibration.constants()).isEqualTo(withoutTheNewest.constants());
+      assertThat(calibration.measuredConstants()).isEqualTo(withoutTheNewest.measuredConstants());
+
+      // With veryfast's own measurement, the solver finds a sound solution again.
+      for (var each : List.of(calibration, withoutTheNewest)) {
+        each.fit(measuredAtCost(veryfastFromHevcAt(SOURCE), 1.5, 2));
+      }
+
+      assertThat(predictedAloneSpeed(calibration, LARGE))
+          .isCloseTo(predictedAloneSpeed(withoutTheNewest, LARGE), withinPercentage(1));
+      assertThat(calibration.measuredConstants()).contains(LIBX264_VERYFAST);
+    }
   }
 
   @Nested

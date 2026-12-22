@@ -4,8 +4,6 @@ import com.streamarr.server.domain.streaming.headroom.CostConstant;
 import com.streamarr.server.domain.streaming.headroom.CostTerm;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -61,14 +59,6 @@ final class ConstantFit {
 
     double weight() {
       return fade / (measuredCost * measuredCost);
-    }
-
-    // The sum of the entries that the measurement adds to the diagonal of the normal matrix.
-    private double weightInNormalMatrix() {
-      return weight()
-          * terms.stream()
-              .mapToDouble(term -> term.megapixelsPerSecond() * term.megapixelsPerSecond())
-              .sum();
     }
   }
 
@@ -147,9 +137,8 @@ final class ConstantFit {
   }
 
   /**
-   * Fits a new measurement, or returns empty when it leaves the fit. A measurement far faster than
-   * the others can outweigh them until rounding hides them. So while a solve fails, the heaviest
-   * measurement leaves, whether it is the new one or an older one that the fit had accepted.
+   * Fits a new measurement. When no sound solution exists with it, it leaves the fit again and the
+   * result is empty, while the earlier measurements stay.
    */
   Optional<Map<CostConstant, Double>> fit(
       List<CostTerm> terms, double measuredCost, Anchors anchors) {
@@ -157,22 +146,16 @@ final class ConstantFit {
     measurements.replaceAll(
         older -> new Measured(older.terms(), older.measuredCost(), older.fade() * forgetting));
     measurements.removeIf(older -> older.fade() < FADED);
-    var newest = new Measured(terms, measuredCost, 1);
-    measurements.add(newest);
+    measurements.add(new Measured(terms, measuredCost, 1));
 
-    while (measurements.contains(newest)) {
-      var solved = solve(anchors);
-      if (solved.isPresent()) {
-        terms.forEach(term -> measured.add(term.constant()));
-        return solved;
-      }
-
-      measurements.remove(
-          Collections.max(
-              measurements, Comparator.comparingDouble(Measured::weightInNormalMatrix)));
+    var solved = solve(anchors);
+    if (solved.isEmpty()) {
+      measurements.removeLast();
+      return Optional.empty();
     }
 
-    return Optional.empty();
+    terms.forEach(term -> measured.add(term.constant()));
+    return solved;
   }
 
   /** The constants that an accepted measurement named, even those without a value yet. */
