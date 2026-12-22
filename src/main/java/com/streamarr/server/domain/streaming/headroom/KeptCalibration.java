@@ -10,8 +10,8 @@ import lombok.NonNull;
 
 /**
  * The last calibration that the server keeps for one calibration key: the fitted constants, each
- * encode configuration's live predictions, the constants that a measurement has priced, and when
- * the server kept it.
+ * encode configuration's predictions that have not expired, the constants that an accepted
+ * measurement named, and when the server kept it.
  */
 @Builder(toBuilder = true)
 public record KeptCalibration(
