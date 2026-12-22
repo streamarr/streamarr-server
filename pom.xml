@@ -730,6 +730,9 @@
                 <configuration>
                     <argLine>${failsafe.jacoco.args} ${native.access.args}</argLine>
                     <excludedGroups>${failsafe.excludedGroups}</excludedGroups>
+                    <systemPropertyVariables>
+                        <streamarr.test.maven.home>${maven.home}</streamarr.test.maven.home>
+                    </systemPropertyVariables>
                 </configuration>
                 <executions>
                     <execution>
