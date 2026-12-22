@@ -424,7 +424,7 @@ public class ProducerLifecycleService {
     }
 
     var sessionId = request.sessionId();
-    seekPriority.mediaSegmentRequested(sessionId, index, request.arrival());
+    seekPriority.mediaSegmentRequested(sessionId, index);
     var owner = lookup.find();
     if (owner.isEmpty()) {
       return;
@@ -586,14 +586,9 @@ public class ProducerLifecycleService {
         .ifPresent(session -> seekPriority.segmentRequestWaits(session, waiting.variantLabel()));
   }
 
-  /** The player received the request's segment, which ends a seek that waited for it. */
-  public void segmentDelivered(SegmentRequest delivered) {
-    seekPriority.requestAnswered(delivered);
-  }
-
-  /** No job attempt will store the request's segment, so a seek that waited for it ends. */
-  public void segmentPassedOver(@NonNull SegmentRequest passedOver) {
-    seekPriority.requestAnswered(passedOver);
+  /** The server answered the request, with or without its segment, so a seek it started ends. */
+  public void segmentRequestAnswered(SegmentRequest answered) {
+    seekPriority.segmentRequestAnswered(answered);
   }
 
   /**

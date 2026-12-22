@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 import java.util.function.IntPredicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -63,7 +64,6 @@ public class SeekPriority {
   // Guarded by this monitor.
   private final Map<VariantKey, PendingSeek> pendingSeeks = new HashMap<>();
   private final Map<UUID, Integer> highestRequestedSegments = new HashMap<>();
-  private final Map<UUID, Long> newestArrivals = new HashMap<>();
   private final Map<UUID, Integer> newestRequestedSegments = new HashMap<>();
   private final Map<UUID, Instant> latestSeeks = new HashMap<>();
   private final Map<ExecutionTargetId, Set<UUID>> yielding = new HashMap<>();
@@ -121,30 +121,13 @@ public class SeekPriority {
     }
   }
 
-  // Requests up to arrivalFloor came before the seek, so only its first segment ends the seek when
-  // they deliver it. The target is the worker whose pauses the seek holds, empty before the seek's
-  // first attempt runs and the earlier seek's worker until the new one runs; then it is announced.
-  @Builder(toBuilder = true)
-  private record PendingSeek(
-      int segmentIndex,
-      boolean startedByAudioRequest,
-      long arrivalFloor,
-      Optional<ExecutionTargetId> target,
-      boolean announced) {
+  // The arrival names the request that started the seek. The target is the worker whose pauses the
+  // seek holds, empty before the seek's first attempt runs and the earlier seek's worker until the
+  // new one runs; then it is announced.
+  private record PendingSeek(long arrival, Optional<ExecutionTargetId> target, boolean announced) {
 
     private PendingSeek announcedOn(ExecutionTargetId running) {
-      return toBuilder().target(Optional.of(running)).announced(true).build();
-    }
-
-    // An audio request's answer says nothing of the video segment that a video request waits for.
-    private boolean endsWith(SegmentRequest answered) {
-      if (answered.isAudioRendition() && !startedByAudioRequest) {
-        return false;
-      }
-
-      return SegmentNames.indexOf(answered.segmentName()).stream()
-          .anyMatch(index ->
-              index == segmentIndex || (index > segmentIndex && answered.arrival() > arrivalFloor));
+      return new PendingSeek(arrival, Optional.of(running), true);
     }
   }
 
@@ -168,15 +151,7 @@ public class SeekPriority {
     latestSeeks.put(sessionId, clock.instant());
     var key = new VariantKey(sessionId, starting.variantLabel());
     var earlierWorker = Optional.ofNullable(pendingSeeks.get(key)).flatMap(PendingSeek::target);
-    pendingSeeks.put(
-        key,
-        PendingSeek.builder()
-            .segmentIndex(segmentIndex)
-            .startedByAudioRequest(starting.isAudioRendition())
-            .arrivalFloor(newestArrivals.getOrDefault(sessionId, Long.MIN_VALUE))
-            .target(earlierWorker)
-            .announced(false)
-            .build());
+    pendingSeeks.put(key, new PendingSeek(starting.arrival(), earlierWorker, false));
   }
 
   /**
@@ -204,14 +179,9 @@ public class SeekPriority {
    * stored media can move the viewer past the lead of a job attempt that a yield named, so the
    * yield is sent again without it.
    */
-  synchronized void mediaSegmentRequested(@NonNull UUID sessionId, int segmentIndex, long arrival) {
+  synchronized void mediaSegmentRequested(@NonNull UUID sessionId, int segmentIndex) {
     highestRequestedSegments.merge(sessionId, segmentIndex, Math::max);
-    var newest = newestArrivals.get(sessionId);
-    if (newest == null || arrival > newest) {
-      newestArrivals.put(sessionId, arrival);
-      newestRequestedSegments.put(sessionId, segmentIndex);
-    }
-
+    newestRequestedSegments.put(sessionId, segmentIndex);
     var attempts =
         runtimeRegistry.findById(sessionId).stream()
             .flatMap(session -> session.getVariantHandles().values().stream())
@@ -226,19 +196,11 @@ public class SeekPriority {
   }
 
   /**
-   * The server delivered the request's segment or passed it over. The seek's first segment ends the
-   * seek, and so does a later one of a request that arrived after the seek. An audio rendition's
-   * request ends only a seek that such a request started.
+   * The server answered the request, with its segment or without it, which ends the seek that the
+   * request started. An audio rendition's request can have moved to another variant since.
    */
-  synchronized void requestAnswered(@NonNull SegmentRequest answered) {
-    var key = new VariantKey(answered.sessionId(), answered.variantLabel());
-    var pending = pendingSeeks.get(key);
-    if (pending == null || !pending.endsWith(answered)) {
-      return;
-    }
-
-    pendingSeeks.remove(key);
-    pending.target().ifPresent(this::sendYields);
+  synchronized void segmentRequestAnswered(@NonNull SegmentRequest answered) {
+    endSeeks((_, seek) -> seek.arrival() == answered.arrival());
   }
 
   /**
@@ -441,11 +403,15 @@ public class SeekPriority {
     highestRequestedSegments.remove(sessionId);
     newestRequestedSegments.remove(sessionId);
     ownOutputs.keySet().removeIf(key -> key.sessionId().equals(sessionId));
-    newestArrivals.remove(sessionId);
     latestSeeks.remove(sessionId);
+    endSeeks((key, _) -> key.sessionId().equals(sessionId));
+  }
+
+  // Guarded by this monitor.
+  private void endSeeks(BiPredicate<VariantKey, PendingSeek> ends) {
     var ended =
         pendingSeeks.entrySet().stream()
-            .filter(entry -> entry.getKey().sessionId().equals(sessionId))
+            .filter(entry -> ends.test(entry.getKey(), entry.getValue()))
             .toList();
     ended.forEach(entry -> pendingSeeks.remove(entry.getKey()));
     ended.stream()

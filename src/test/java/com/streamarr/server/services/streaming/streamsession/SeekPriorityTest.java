@@ -77,8 +77,7 @@ class SeekPriorityTest {
       await().atMost(BOUND).until(() -> lookupWaits.getCount() == 0);
 
       try (var request =
-          BoundedTask.start(
-              () -> seekPriority.mediaSegmentRequested(other.getSessionId(), 3, 1L))) {
+          BoundedTask.start(() -> seekPriority.mediaSegmentRequested(other.getSessionId(), 3))) {
 
         assertThatCode(() -> request.await(BOUND)).doesNotThrowAnyException();
         lookupMayAnswer.countDown();

@@ -79,6 +79,9 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       }
 
       return pass.outcome().get();
+    } finally {
+      // Every way out ends the seek that the request started (ADR 0099).
+      producerLifecycle.segmentRequestAnswered(request);
     }
   }
 
@@ -162,11 +165,6 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
   private SegmentDelivery completed(
       SegmentRequest request, SegmentDelivery outcome, HeldRequest held) {
-    if (outcome instanceof SegmentDelivery.PassedOver) {
-      producerLifecycle.segmentPassedOver(request);
-      return outcome;
-    }
-
     if (!(outcome instanceof SegmentDelivery.Ready(var segment))) {
       return outcome;
     }
@@ -309,7 +307,6 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     @Override
     public void complete(SegmentRequest delivered) {
-      producerLifecycle.segmentDelivered(delivered);
       producerLifecycle.completeVariantSwitch(delivered);
     }
 
@@ -353,7 +350,6 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     // No variant switch completes with a rendition's segment (ADR 0043).
     @Override
     public void complete(SegmentRequest delivered) {
-      producerLifecycle.segmentDelivered(delivered);
       if (SegmentNames.indexOf(delivered.segmentName()).isEmpty()) {
         // An initialization segment carries no audio, so it never changes the fetched track.
         return;
