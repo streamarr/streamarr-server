@@ -599,6 +599,8 @@ NATS requests a 10 GiB `ReadWriteOnce` JetStream volume from the default storage
 Helm reports success before any pod is ready, so wait for the server instances.
 Then check that the library claim is `Bound`. A storage class with `WaitForFirstConsumer` binding leaves the claim `Pending` until a pod that mounts it is scheduled.
 
+Keep any correctly configured Secrets prepared earlier or retained after a previous attempt or uninstall, especially the token signing key, and omit each corresponding `kubectl create secret` command in full.
+
 [source,bash]
 ----
 helm dependency update deploy/kubernetes/streamarr &&
