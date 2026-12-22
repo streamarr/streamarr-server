@@ -6,8 +6,4 @@ public class InvalidCalibrationDocumentException extends RuntimeException {
   InvalidCalibrationDocumentException(String message, Throwable cause) {
     super(message, cause);
   }
-
-  InvalidCalibrationDocumentException(String message) {
-    super(message);
-  }
 }

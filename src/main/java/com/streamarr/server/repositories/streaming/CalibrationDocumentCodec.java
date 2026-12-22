@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.stream.Collectors;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -54,7 +53,11 @@ final class CalibrationDocumentCodec {
     return mapper.writeValueAsString(document);
   }
 
-  /** A builder that carries the document's state; the caller sets the key and the kept time. */
+  /**
+   * A builder that carries the document's state; the caller sets the key and the kept time. Any
+   * document that the server cannot read fails with {@link InvalidCalibrationDocumentException},
+   * whatever step rejects it.
+   */
   KeptCalibration.KeptCalibrationBuilder decode(@NonNull String json) {
     try {
       var document = mapper.readValue(json, Document.class);
@@ -92,7 +95,7 @@ final class CalibrationDocumentCodec {
                               predictions.checks().stream()
                                   .map(Check::toPredictionCheck)
                                   .toList())));
-    } catch (JacksonException | IllegalArgumentException e) {
+    } catch (RuntimeException e) {
       throw new InvalidCalibrationDocumentException("Unreadable calibration document", e);
     }
   }
@@ -123,13 +126,13 @@ final class CalibrationDocumentCodec {
       case ConstantJson.SOURCE_DECODER -> sourceDecoder(json);
       case ConstantJson.TONE_MAPPING -> ToneMapping.valueOf(json.toneMapping());
       case null, default ->
-          throw new InvalidCalibrationDocumentException("Unknown constant kind: " + json.kind());
+          throw new IllegalArgumentException("Unknown constant kind: " + json.kind());
     };
   }
 
   private static EncoderAndPreset encoderAndPreset(ConstantJson json) {
     if (!ConstantJson.ENCODER_AND_PRESET.equals(json.kind())) {
-      throw new InvalidCalibrationDocumentException("Not an encoder and preset: " + json.kind());
+      throw new IllegalArgumentException("Not an encoder and preset: " + json.kind());
     }
 
     return new EncoderAndPreset(
@@ -143,7 +146,7 @@ final class CalibrationDocumentCodec {
 
   private static SourceDecoder sourceDecoder(ConstantJson json) {
     if (!ConstantJson.SOURCE_DECODER.equals(json.kind())) {
-      throw new InvalidCalibrationDocumentException("Not a source decoder: " + json.kind());
+      throw new IllegalArgumentException("Not a source decoder: " + json.kind());
     }
 
     return new SourceDecoder(json.codecFamily(), DecodeBackend.valueOf(json.decodeBackend()));

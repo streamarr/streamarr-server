@@ -14,5 +14,10 @@ public interface WorkerCalibrationRepository {
    */
   boolean keep(KeptCalibration calibration);
 
+  /**
+   * The calibration kept for this key.
+   *
+   * @throws InvalidCalibrationDocumentException when the server cannot read what it stored
+   */
   Optional<KeptCalibration> findByKey(CalibrationKey key);
 }

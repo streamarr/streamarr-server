@@ -24,6 +24,8 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.json.JsonMapper;
 
 @Tag("UnitTest")
@@ -114,16 +116,33 @@ class CalibrationDocumentCodecTest {
     assertThat(decoded).isEqualTo(original);
   }
 
-  @Test
-  @DisplayName("Should reject the document when a constant names an unknown kind")
-  void shouldRejectTheDocumentWhenAConstantNamesAnUnknownKind() {
-    var document =
-        """
-        {"constants": [{"constant": {"kind": "RESAMPLING"}, "cpuSecondsPerMegapixel": 0.01}],
-         "coresAlone": [], "measuredConstants": [], "predictions": []}
-        """;
+  // Each case changes every match of a pattern in a document that the server can read.
+  @ParameterizedTest(name = "{0}")
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          no JSON                      | ^.*$                           | calibration
+          a JSON null                  | ^.*$                           | null
+          an unknown kind of constant  | "kind":"TONE_MAPPING"          | "kind":"RESAMPLING"
+          an unknown preset            | "preset":"FASTER"              | "preset":"FASTISH"
+          a preset that is null        | "preset":"FASTER"              | "preset":null
+          no list of constants         | "constants":                   | "other":
+          checks that are null         | "checks":\\[[^]]*]            | "checks":null
+          a check that is null         | "checks":\\[                   | "checks":[null,
+          the same configuration twice | "predictions":\\[(.*)]         | "predictions":[$1,$1]
+          a negative constant          | "cpuSecondsPerMegapixel":      | "cpuSecondsPerMegapixel":-
+          an infinite number of cores  | "cores":[^,}]*                 | "cores":1e999
+          a pixel rate that is missing | "outputPixelsPerSecond":       | "other":
+          a time that is no instant    | "measuredAt":"[^"]*"           | "measuredAt":"yesterday"
+          a time that is null          | "measuredAt":"[^"]*"           | "measuredAt":null
+          """)
+  @DisplayName("Should reject the document when the server cannot read all of it")
+  void shouldRejectTheDocumentWhenTheServerCannotReadAllOfIt(
+      String problem, String pattern, String replacement) {
+    var unreadable = codec.encode(calibration()).replaceAll(pattern, replacement);
 
-    assertThatThrownBy(() -> codec.decode(document))
+    assertThatThrownBy(() -> codec.decode(unreadable))
         .isInstanceOf(InvalidCalibrationDocumentException.class);
   }
 }
