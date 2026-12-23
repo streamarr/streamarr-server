@@ -8516,6 +8516,7 @@ class HlsStreamingServiceTest {
     var created = accepted(service.createSession(command));
     var stored = service.accessSession(playbackRequest(created)).orElseThrow();
 
+    assertThat(stored.getRegistration()).isEqualTo(created.getRegistration());
     assertThat(stored.getHandle()).isPresent();
     assertThat(created.getHandle()).isEqualTo(stored.getHandle());
     assertThat(stored.getCurrentSegment()).isEqualTo(created.getCurrentSegment());
@@ -8556,6 +8557,9 @@ class HlsStreamingServiceTest {
                 .orElseThrow()
                 .startSequenceNumber())
         .isEqualTo(40);
+    assertThat(registry.findById(id))
+        .map(StreamSession::getRegistration)
+        .contains(session.getRegistration());
   }
 
   private static FakeRuntimeStreamSessionRegistry detachedRegistry() {
@@ -8571,7 +8575,7 @@ class HlsStreamingServiceTest {
     var copy =
         StreamSession.builder()
             .playbackSessionId(source.getPlaybackSessionId())
-            .sessionId(source.getSessionId())
+            .registration(source.getRegistration())
             .mediaFileId(source.getMediaFileId())
             .authority(source.getAuthority())
             .sourcePath(source.getSourcePath())
