@@ -776,7 +776,7 @@ record PlaybackSessionState(
     return switch (outcome) {
       case FormatRecovery.PlaybackEnds(_, var reason) -> learned.failing(reason);
       case FormatRecovery.AnotherFormatAttempt(_, var next) -> learned.recoveringWith(next);
-      case FormatRecovery.SoftwareContinuation(_, var next) ->
+      case FormatRecovery.ContinueInSoftware(_, var next) ->
           learned.recoveringWith(next).continuingASwitchInSoftware(current.registration(), next);
     };
   }

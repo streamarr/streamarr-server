@@ -29,7 +29,7 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
       implements Outcome {}
 
   /** The encode goes on in software, which spends no format attempt (ADR 0044). */
-  record SoftwareContinuation(
+  record ContinueInSoftware(
       @NonNull FormatRecovery learned, @NonNull CurrentFormatAttempt.Pending next)
       implements Outcome {}
 
@@ -144,7 +144,7 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
       case AnotherFormatAttempt(var learned, var next) ->
           new AnotherFormatAttempt(
               learned, next.toBuilder().failedContinuation(Optional.of(reason)).build());
-      case PlaybackEnds _, SoftwareContinuation _ -> outcome;
+      case PlaybackEnds _, ContinueInSoftware _ -> outcome;
     };
   }
 
@@ -190,7 +190,7 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
       CurrentFormatAttempt current, StreamSessionRegistration next) {
     var encode = FailedFormatAttempt.Encode.in(current.output()).orElseThrow();
     var planned = FormatAttemptPlanner.planASoftwareContinuation(next, current, encode);
-    return new SoftwareContinuation(
+    return new ContinueInSoftware(
         withoutTheHardwareEncoderOf(encode),
         pendingAfter(current, planned, DecisionReason.HARDWARE_ENCODER_FAILED));
   }
