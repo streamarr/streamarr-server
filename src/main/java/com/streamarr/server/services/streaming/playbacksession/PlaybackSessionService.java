@@ -866,19 +866,16 @@ public class PlaybackSessionService implements AutoCloseable {
       }
 
       streamingService.destroySession(work.retired());
-      var pendingAttempt =
-          work.next().filter(attempt -> playback.isPending(attempt.registration()));
-      if (pendingAttempt.isEmpty()) {
+      var next = work.next().flatMap(playback::commandFor);
+      if (next.isEmpty()) {
         return;
       }
 
-      var next = pendingAttempt.orElseThrow();
-      var outcome = createStreamSession(playback.commandFor(next));
-      switch (outcome) {
+      switch (createStreamSession(next.get())) {
         case Outcome.Accepted(var session) -> settle(playback, session);
         case Outcome.Rejected(var rejections) -> {
           refused(work, switchStreamSession, rejections.getFirst());
-          streamingService.destroySession(next.registration());
+          streamingService.destroySession(next.get().registration());
         }
       }
     } catch (RuntimeException failure) {
@@ -902,10 +899,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return true;
     }
 
-    var afterTheFailedEncode =
-        work.next()
-            .map(PlannedStreamSession::registration)
-            .flatMap(playback::softwareContinuationFailedToStart);
+    var afterTheFailedEncode = work.next().flatMap(playback::softwareContinuationFailedToStart);
     if (afterTheFailedEncode.isEmpty()) {
       return false;
     }
@@ -919,12 +913,11 @@ public class PlaybackSessionService implements AutoCloseable {
   // fails to start returns the earlier choices (ADR 0106).
   private static Optional<StreamSessionRegistration> switchStreamSessionOf(
       FormatAttemptReservation work) {
-    var next = work.next().map(PlannedStreamSession::registration);
     if (work.trackSwitch().isPresent()) {
-      return next;
+      return work.next();
     }
 
-    return next.filter(work.playback()::startsATrackSwitch);
+    return work.next().filter(work.playback()::startsATrackSwitch);
   }
 
   // The refusal of a switch's stream session after its encode ended belongs to that switch.
@@ -942,7 +935,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return;
     }
 
-    var refusedRegistration = work.next().orElseThrow().registration();
+    var refusedRegistration = work.next().orElseThrow();
     var afterTheFailedEncode = playback.softwareContinuationRefused(refusedRegistration, rejection);
     if (afterTheFailedEncode.isPresent()) {
       scheduleAfterChange(afterTheFailedEncode.get());
@@ -969,10 +962,12 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void failFormatAttempt(
       FormatAttemptReservation work, RuntimeException failure, boolean retireOld) {
-    var next = work.next().map(PlannedStreamSession::registration);
-    next.ifPresent(registration -> failedToStart(work.playback(), registration));
     var children = new HashSet<StreamSessionRegistration>();
-    next.ifPresent(children::add);
+    work.next()
+        .ifPresent(next -> {
+          failedToStart(work.playback(), next);
+          children.add(next);
+        });
     if (retireOld) {
       children.add(work.retired());
     }

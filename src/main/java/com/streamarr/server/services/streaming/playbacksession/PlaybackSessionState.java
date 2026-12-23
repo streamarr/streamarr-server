@@ -551,6 +551,12 @@ record PlaybackSessionState(
     return Optional.empty();
   }
 
+  /** The command that starts {@code registration} while the current format attempt waits for it. */
+  Optional<CreateStreamSessionCommand> commandFor(@NonNull StreamSessionRegistration registration) {
+    return pendingOn(registration)
+        .map(pending -> FormatAttemptPlanner.commandFor(pending.planned(), basis()));
+  }
+
   private boolean isCurrentAttempt(StreamSessionRegistration registration) {
     return !isClosed()
         && current.registration().equals(registration)

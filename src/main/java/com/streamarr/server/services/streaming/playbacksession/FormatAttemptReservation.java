@@ -14,5 +14,5 @@ import lombok.NonNull;
 record FormatAttemptReservation(
     PlaybackSession playback,
     StreamSessionRegistration retired,
-    Optional<PlannedStreamSession> next,
+    Optional<StreamSessionRegistration> next,
     @NonNull Optional<TrackSwitchId> trackSwitch) {}

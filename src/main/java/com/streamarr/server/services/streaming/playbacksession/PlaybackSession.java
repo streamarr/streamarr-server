@@ -228,10 +228,6 @@ class PlaybackSession {
     return true;
   }
 
-  boolean isPending(StreamSessionRegistration registration) {
-    return locked(() -> pending(registration));
-  }
-
   private boolean pending(StreamSessionRegistration registration) {
     return state.pendingOn(registration).isPresent();
   }
@@ -241,12 +237,20 @@ class PlaybackSession {
     liveStreamSessions.keySet().retainAll(state.streamSessionsWhoseFindingsCount());
   }
 
-  /** The command that starts {@code planned} on what the playback session holds now. */
-  CreateStreamSessionCommand commandFor(PlannedStreamSession planned) {
+  /** The command that starts {@code first}, also after a stop that came before it. */
+  CreateStreamSessionCommand commandFor(PlannedStreamSession first) {
+    return locked(() -> FormatAttemptPlanner.commandFor(first, state.basis()));
+  }
+
+  /**
+   * The command that starts stream session {@code registration} on what the playback session holds
+   * now, or empty when no format attempt waits for it any more.
+   */
+  Optional<CreateStreamSessionCommand> commandFor(StreamSessionRegistration registration) {
     return locked(() -> {
       // The retired format attempt can take a report until it is destroyed, just before this.
       forgetTheStartPositionOncePlaybackMoved();
-      return FormatAttemptPlanner.commandFor(planned, state.basis());
+      return state.commandFor(registration);
     });
   }
 
@@ -351,7 +355,7 @@ class PlaybackSession {
       return FormatAttemptReservation.builder()
           .playback(this)
           .retired(trackSwitch.replaced())
-          .next(Optional.of(trackSwitch.planned()))
+          .next(Optional.of(trackSwitch.planned().registration()))
           .trackSwitch(Optional.of(id))
           .build();
     });
@@ -542,7 +546,7 @@ class PlaybackSession {
         FormatAttemptReservation.builder()
             .playback(this)
             .retired(before.registration())
-            .next(state.awaited())
+            .next(state.awaited().map(PlannedStreamSession::registration))
             .trackSwitch(Optional.empty())
             .build());
   }
