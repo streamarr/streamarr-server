@@ -97,7 +97,10 @@ record PlaybackSessionState(
             || !retired.containsKey(current.registration()),
         "A stream session that plays is not retired");
     requireRule(
-        startsBesideWhatPlays(trackSwitches, current),
+        trackSwitches.beside().stream()
+            .allMatch(change ->
+                current instanceof CurrentFormatAttempt.Ready
+                    && change.replaced().equals(current.registration())),
         "A switch starts beside the stream session that plays");
   }
 
@@ -105,17 +108,6 @@ record PlaybackSessionState(
     if (!holds) {
       throw new IllegalArgumentException(rule);
     }
-  }
-
-  private static boolean startsBesideWhatPlays(
-      OpenTrackSwitches trackSwitches, CurrentFormatAttempt current) {
-    return trackSwitches
-        .beside()
-        .map(OpenTrackSwitch::replaced)
-        .filter(replaced ->
-            !(current instanceof CurrentFormatAttempt.Ready)
-                || !replaced.equals(current.registration()))
-        .isEmpty();
   }
 
   /**
@@ -1112,6 +1104,17 @@ record PlaybackSessionState(
       return refusingAtOnce(request.id(), replaced).countingAsAccess();
     }
 
+    // One track switch at a time starts beside what plays.
+    if (trackSwitches.beside().isPresent() || playing().isEmpty()) {
+      return Transition.quiet(this);
+    }
+
+    // The declaration decides which image track a stream session burns in, so a playback session
+    // started again answers a switch only for a source without one (ADR 0119).
+    if (origin.startedAgain() && !offer.imageSubtitleTracks().isEmpty()) {
+      return needingAnotherPlaybackSession(request.id());
+    }
+
     return switch (request) {
       case TrackSwitchRequest.Audio audio -> afterTheRequest(audio);
       case TrackSwitchRequest.Subtitle subtitle -> afterTheRequest(subtitle);
@@ -1120,37 +1123,34 @@ record PlaybackSessionState(
 
   private Transition afterTheRequest(TrackSwitchRequest.Audio request) {
     var id = request.id();
-    return switch (needOf(request.selection(), request.position())) {
+    var need =
+        mediaPlayedBy(playing().orElseThrow())
+            .needOf(request.selection(), request.position(), viewerChoices.subtitleTrackChoice());
+    return switch (need) {
       case AudioTrackNeed.Refused(var failure) -> refusingAtOnce(id, failure);
       case AudioTrackNeed.Nothing() -> Transition.quiet(this);
-      case AudioTrackNeed.AnotherPlaybackSession() -> needingAnotherPlaybackSession(id);
       case AudioTrackNeed.AnotherRendition rendition -> choosingTheRendition(rendition);
-      case AudioTrackNeed.AnotherStreamSession need when endedAtOrBefore(need.track()) ->
+      case AudioTrackNeed.AnotherStreamSession _ when origin.startedAgain() ->
+          needingAnotherPlaybackSession(id);
+      case AudioTrackNeed.AnotherStreamSession(var track, _) when endedAtOrBefore(track) ->
           refusingAtOnce(id, new TrackSwitchError.AudioTrackEnded());
-      case AudioTrackNeed.AnotherStreamSession need -> startingUnlessItsCopyEnded(need, request);
+      case AudioTrackNeed.AnotherStreamSession another ->
+          startingUnlessItsCopyEnded(another, request);
     };
   }
 
   private Transition afterTheRequest(TrackSwitchRequest.Subtitle request) {
-    var id = request.id();
     var choice = request.track().choice();
-    if (acceptsNoTrackSwitch()) {
-      return Transition.quiet(this);
-    }
-
-    if (burnsInWithoutTheDeclaration()) {
-      return needingAnotherPlaybackSession(id);
-    }
-
-    if (showsAlready(choice)) {
+    var media = mediaPlayedBy(playing().orElseThrow());
+    if (media.shows(choice, viewerChoices.audioTrackPosition())) {
       return Transition.quiet(with(viewerChoices.withSubtitleTrack(choice)));
     }
 
     if (origin.startedAgain()) {
-      return needingAnotherPlaybackSession(id);
+      return needingAnotherPlaybackSession(request.id());
     }
 
-    return starting(id, request.track(), request.next());
+    return starting(request.id(), request.track(), request.next());
   }
 
   // A switch that names a replaced stream session is refused, or the client would take the answer
@@ -1185,42 +1185,6 @@ record PlaybackSessionState(
         opening(id, track, next),
         Place.IN_THE_CALL,
         opened -> Transition.startingBeside(opened, next));
-  }
-
-  // One track switch at a time starts beside what plays.
-  private boolean acceptsNoTrackSwitch() {
-    return trackSwitches.beside().isPresent() || playing().isEmpty();
-  }
-
-  // The declaration decides which image track a stream session burns in, so a playback session
-  // started again answers a switch only for a source without one (ADR 0119).
-  private boolean burnsInWithoutTheDeclaration() {
-    return origin.startedAgain() && !offer.imageSubtitleTracks().isEmpty();
-  }
-
-  private boolean showsAlready(SubtitleTrackChoice choice) {
-    return playing()
-        .filter(playing -> mediaPlayedBy(playing).shows(choice, viewerChoices.audioTrackPosition()))
-        .isPresent();
-  }
-
-  private AudioTrackNeed needOf(
-      SwitchPlaybackAudioTrackCommand.Selection selection, Duration position) {
-    if (acceptsNoTrackSwitch()) {
-      return new AudioTrackNeed.Nothing();
-    }
-
-    if (burnsInWithoutTheDeclaration()) {
-      return new AudioTrackNeed.AnotherPlaybackSession();
-    }
-
-    var tracks = mediaPlayedBy(playing().orElseThrow());
-    var need = tracks.needOf(selection, position, viewerChoices.subtitleTrackChoice());
-    if (origin.startedAgain() && need instanceof AudioTrackNeed.AnotherStreamSession) {
-      return new AudioTrackNeed.AnotherPlaybackSession();
-    }
-
-    return need;
   }
 
   // The source has nothing left to play of the track at the viewer's position.
