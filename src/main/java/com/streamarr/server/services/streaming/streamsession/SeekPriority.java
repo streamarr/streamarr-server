@@ -559,7 +559,7 @@ public class SeekPriority {
 
   private boolean isStored(StreamSession session, String variantLabel, int index) {
     return segmentStore.segmentExists(
-        session.getSessionId(),
+        session.getRegistration(),
         SegmentNames.storedSegmentName(variantLabel, SegmentNames.mediaSegmentName(index)));
   }
 

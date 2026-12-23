@@ -89,7 +89,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   }
 
   boolean stored(String name) {
-    return source.store().segmentExists(session.getSessionId(), name);
+    return source.store().segmentExists(registration(), name);
   }
 
   boolean unadvertised(String name) {
@@ -165,7 +165,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     return source
         .store()
         .segmentExists(
-            session.getSessionId(),
+            registration(),
             SegmentNames.storedSegmentName(label, SegmentNames.mediaSegmentName(index)));
   }
 
@@ -228,7 +228,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
             source
                 .store()
                 .segmentExists(
-                    session.getSessionId(),
+                    registration(),
                     SegmentNames.storedAudioRenditionSegmentName(
                         streamIndex, SegmentNames.mediaSegmentName(index))));
   }
