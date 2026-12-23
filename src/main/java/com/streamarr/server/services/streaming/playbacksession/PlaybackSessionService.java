@@ -824,7 +824,7 @@ public class PlaybackSessionService implements AutoCloseable {
         : Optional.empty();
   }
 
-  // A stop that fails joins the failure of the start in the log. A listener's failure leaves the
+  // An end that fails joins the failure of the start in the log. A listener's failure leaves the
   // call, as after any other event.
   private void carryOutAfter(RuntimeException failure, PlaybackSession playback, NextStep step) {
     carryOut(
@@ -981,7 +981,7 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void carryOut(
-      PlaybackSession playback, NextStep step, Consumer<Set<StreamSessionRegistration>> stops) {
+      PlaybackSession playback, NextStep step, Consumer<Set<StreamSessionRegistration>> ends) {
     switch (step) {
       case NextStep.DoNothing() -> {
         // Nothing changed that a subscriber or a stream session must hear of.
@@ -990,27 +990,27 @@ public class PlaybackSessionService implements AutoCloseable {
       case NextStep.LookUpCopiedAudioEnd(var request, var query) ->
           carryOut(playback, playback.request(request.with(query.askedOf(streamingService))));
       case NextStep.StartStreamSession(var registration) -> startBeside(playback, registration);
-      case NextStep.EndStreamSessions end -> end(playback, end, stops);
+      case NextStep.EndStreamSessions end -> end(playback, end, ends);
     }
   }
 
   // When a change could not be announced, nothing succeeds its stream session, and only the call
-  // that started it stops it.
+  // that started it ends it.
   private void end(
       PlaybackSession playback,
       NextStep.EndStreamSessions step,
-      Consumer<Set<StreamSessionRegistration>> stops) {
+      Consumer<Set<StreamSessionRegistration>> ends) {
     Runnable retirement = () -> step.retirement().ifPresent(retiring -> retire(playback, retiring));
     switch (step.announcement()) {
-      case NONE -> stops.accept(step.registrations());
-      case BEFORE_THE_STOPS -> {
+      case NONE -> ends.accept(step.registrations());
+      case BEFORE_THE_END -> {
         changed(playback);
-        stops.accept(step.registrations());
+        ends.accept(step.registrations());
         retirement.run();
       }
-      case AFTER_THE_STOPS ->
+      case AFTER_THE_END ->
           runBoth(
-              () -> stops.accept(step.registrations()),
+              () -> ends.accept(step.registrations()),
               () -> {
                 changed(playback);
                 retirement.run();

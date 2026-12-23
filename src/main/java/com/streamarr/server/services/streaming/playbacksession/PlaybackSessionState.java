@@ -166,7 +166,7 @@ record PlaybackSessionState(
           Transition.quiet(this);
       // A client stop that came before the stream session was registered found nothing to end.
       case PlaybackSessionEvent.StartedAgain() when isClosed() ->
-          Transition.stoppingQuietly(this, origin.firstStreamSession());
+          Transition.endingQuietly(this, origin.firstStreamSession());
       case PlaybackSessionEvent.StreamSessionFindings(var shortCopy, var playbackMoved) ->
           Transition.quiet(knowing(shortCopy, playbackMoved));
       case StreamSessionStarted started -> afterTheStart(started);
@@ -193,8 +193,7 @@ record PlaybackSessionState(
               ? Transition.announcing(withStatus(Status.SHOWS_ACTIVITY))
               : Transition.quiet(this);
       case PlaybackSessionEvent.Closed() ->
-          Transition.stopping(
-              withStatus(Status.CLOSED), streamSessions, Announcement.BEFORE_THE_STOPS);
+          Transition.ending(withStatus(Status.CLOSED), streamSessions, Announcement.BEFORE_THE_END);
     };
   }
 
@@ -289,7 +288,7 @@ record PlaybackSessionState(
       case CurrentFormatAttempt.Pending pending ->
           withSourceOfferOf(started).afterTheStartOf(pending, event);
       case CurrentFormatAttempt.Ready _, RetiredStreamSession _, Unknown _ ->
-          Transition.stoppingQuietly(withSourceOfferOf(started), started.registration());
+          Transition.endingQuietly(withSourceOfferOf(started), started.registration());
     };
   }
 
@@ -358,7 +357,7 @@ record PlaybackSessionState(
     var step =
         EndStreamSessions.builder()
             .registrations(Set.of(beside.trackSwitch().replaced()))
-            .announcement(Announcement.AFTER_THE_STOPS)
+            .announcement(Announcement.AFTER_THE_END)
             .retirement(completed.retirementIn(continued, Place.ON_THE_EXECUTOR))
             .build();
     return Transition.to(continued, step).countingAsAccess();
@@ -373,7 +372,7 @@ record PlaybackSessionState(
     var step =
         EndStreamSessions.builder()
             .registrations(Set.of(beside.trackSwitch().planned().registration()))
-            .announcement(recovery.isPresent() ? Announcement.AFTER_THE_STOPS : Announcement.NONE)
+            .announcement(recovery.isPresent() ? Announcement.AFTER_THE_END : Announcement.NONE)
             .retirement(recovery)
             .build();
     var ended = Transition.to(abandoned, step);
@@ -387,7 +386,7 @@ record PlaybackSessionState(
           endingWithoutCompleting(beside, TrackSwitchError.after(event.cause()), event.next());
       case CurrentFormatAttempt.Pending pending -> afterNoStartOf(pending, event);
       case CurrentFormatAttempt.Ready _, RetiredStreamSession _, Unknown _ ->
-          Transition.stoppingQuietly(tellingTheSwitchThatWaits(event), registration);
+          Transition.endingQuietly(tellingTheSwitchThatWaits(event), registration);
     };
   }
 
@@ -430,10 +429,10 @@ record PlaybackSessionState(
 
   private Transition endingPlaybackAfter(
       CurrentFormatAttempt.Pending pending, StreamSessionNotStarted event) {
-    return Transition.stopping(
+    return Transition.ending(
         failing(pending.whyPlaybackEndsAfter(event.cause())),
         Set.of(event.registration()),
-        Announcement.BEFORE_THE_STOPS);
+        Announcement.BEFORE_THE_END);
   }
 
   // The stored extraction can change after its tracks were listed, so a switch's stream session or

@@ -199,7 +199,7 @@ class PlaybackSessionTransitionsTest {
     start(recovery);
     var step = start(copyOf(firstRegistration));
 
-    assertThat(step).isEqualTo(stoppingQuietly(firstRegistration));
+    assertThat(step).isEqualTo(endingQuietly(firstRegistration));
     assertThat(playback.snapshot().orElseThrow().imageSubtitleTracks())
         .isNotEmpty()
         .isEqualTo(ImageSubtitleTrack.allOf(PROBE));
@@ -215,7 +215,7 @@ class PlaybackSessionTransitionsTest {
     var step = start(copyOf(firstRegistration));
     start(recovery);
 
-    assertThat(step).isEqualTo(stoppingQuietly(firstRegistration));
+    assertThat(step).isEqualTo(endingQuietly(firstRegistration));
     assertThat(playback.snapshot().orElseThrow().imageSubtitleTracks())
         .isNotEmpty()
         .isEqualTo(ImageSubtitleTrack.allOf(PROBE));
@@ -241,7 +241,7 @@ class PlaybackSessionTransitionsTest {
 
     var step = start(copyOf(firstRegistration));
 
-    assertThat(step).isEqualTo(stoppingQuietly(firstRegistration));
+    assertThat(step).isEqualTo(endingQuietly(firstRegistration));
     assertThat(playback.snapshot().orElseThrow().currentFormatAttempt())
         .isEqualTo(new PlaybackFormatAttempt.Ready(copy));
   }
@@ -261,7 +261,7 @@ class PlaybackSessionTransitionsTest {
         .isEqualTo(
             new NextStep.EndStreamSessions(
                 Set.of(recoveryRegistration),
-                NextStep.Announcement.BEFORE_THE_STOPS,
+                NextStep.Announcement.BEFORE_THE_END,
                 Optional.empty()));
     assertThat(playback.snapshot().orElseThrow().currentFormatAttempt())
         .isEqualTo(
@@ -269,7 +269,7 @@ class PlaybackSessionTransitionsTest {
                 recoveryRegistration, new PlaybackSessionFailure.CreationRejected(NO_CAPACITY)));
     assertThat(owners.ownerOf(recoveryRegistration)).isEmpty();
     assertThat(start(encodeOf(recoveryRegistration)))
-        .isEqualTo(stoppingQuietly(recoveryRegistration));
+        .isEqualTo(endingQuietly(recoveryRegistration));
   }
 
   // The answer and its mark come from one critical section, so a continuation that becomes current
@@ -372,7 +372,7 @@ class PlaybackSessionTransitionsTest {
         .isEqualTo(
             new NextStep.EndStreamSessions(
                 Set.of(firstRegistration, beside),
-                NextStep.Announcement.BEFORE_THE_STOPS,
+                NextStep.Announcement.BEFORE_THE_END,
                 Optional.empty()));
     assertThat(owners.ownerOf(firstRegistration)).isEmpty();
     assertThat(owners.ownerOf(beside)).isEmpty();
@@ -420,7 +420,7 @@ class PlaybackSessionTransitionsTest {
               throw new IllegalStateException("The stream sessions are unavailable");
             });
 
-    assertThat(step).isEqualTo(stoppingQuietly(beside));
+    assertThat(step).isEqualTo(endingQuietly(beside));
   }
 
   @Test
@@ -434,7 +434,7 @@ class PlaybackSessionTransitionsTest {
 
     var step = startedAgain.apply(new PlaybackSessionEvent.StartedAgain());
 
-    assertThat(step).isEqualTo(stoppingQuietly(playing.getRegistration()));
+    assertThat(step).isEqualTo(endingQuietly(playing.getRegistration()));
     assertThat(startedAgain.isOpen()).isFalse();
     assertThat(startedAgain.observedState()).isEmpty();
     assertThat(startedAgain.activity()).isEmpty();
@@ -534,7 +534,7 @@ class PlaybackSessionTransitionsTest {
         .isEqualTo(
             new NextStep.EndStreamSessions(
                 Set.of(),
-                NextStep.Announcement.BEFORE_THE_STOPS,
+                NextStep.Announcement.BEFORE_THE_END,
                 Optional.of(
                     new NextStep.Retirement(
                         firstRegistration, successorIn(step), NextStep.Place.ON_THE_EXECUTOR))));
@@ -793,7 +793,7 @@ class PlaybackSessionTransitionsTest {
         registration, cause, StreamSessionRegistration.forNewStreamSession());
   }
 
-  private static NextStep stoppingQuietly(StreamSessionRegistration registration) {
+  private static NextStep endingQuietly(StreamSessionRegistration registration) {
     return new NextStep.EndStreamSessions(
         Set.of(registration), NextStep.Announcement.NONE, Optional.empty());
   }

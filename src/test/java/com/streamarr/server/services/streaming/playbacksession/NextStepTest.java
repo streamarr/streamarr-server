@@ -40,7 +40,7 @@ class NextStepTest {
     var step =
         EndStreamSessions.builder()
             .registrations(Set.of())
-            .announcement(Announcement.BEFORE_THE_STOPS)
+            .announcement(Announcement.BEFORE_THE_END)
             .retirement(Optional.empty());
 
     assertThatIllegalArgumentException().isThrownBy(step::build);

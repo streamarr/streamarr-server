@@ -35,7 +35,7 @@ sealed interface NextStep {
 
     public EndStreamSessions {
       if (registrations.isEmpty() && retirement.isEmpty()) {
-        throw new IllegalArgumentException("A step that stops stream sessions names one");
+        throw new IllegalArgumentException("A step that ends stream sessions names one");
       }
 
       if (announcement == Announcement.NONE && retirement.isPresent()) {
@@ -46,7 +46,7 @@ sealed interface NextStep {
   }
 
   /**
-   * Stops {@code retired}, which can hold the transcode slot that its {@code successor} needs, and
+   * Ends {@code retired}, which can hold the transcode slot that its {@code successor} needs, and
    * then starts that one. Nothing succeeds a stream session whose failure ended playback.
    */
   record Retirement(
@@ -63,9 +63,9 @@ sealed interface NextStep {
 
   enum Announcement {
     NONE,
-    /** A stop can hang, so subscribers hear of the change first. */
-    BEFORE_THE_STOPS,
+    /** An end can hang, so subscribers hear of the change first. */
+    BEFORE_THE_END,
     /** A switch ended, and so has the stream session that it replaced or gave up. */
-    AFTER_THE_STOPS
+    AFTER_THE_END
   }
 }

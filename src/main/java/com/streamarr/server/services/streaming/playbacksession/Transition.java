@@ -38,12 +38,12 @@ record Transition(
   }
 
   /** Nobody waits for {@code registration}, so no subscriber hears of its end. */
-  static Transition stoppingQuietly(
+  static Transition endingQuietly(
       PlaybackSessionState state, StreamSessionRegistration registration) {
-    return stopping(state, Set.of(registration), Announcement.NONE);
+    return ending(state, Set.of(registration), Announcement.NONE);
   }
 
-  static Transition stopping(
+  static Transition ending(
       PlaybackSessionState state,
       Set<StreamSessionRegistration> registrations,
       Announcement announcement) {
@@ -53,7 +53,7 @@ record Transition(
   /** Another format attempt takes the place of a stream session, or its failure ended playback. */
   static Transition retiring(PlaybackSessionState state, Retirement retirement) {
     var step =
-        new EndStreamSessions(Set.of(), Announcement.BEFORE_THE_STOPS, Optional.of(retirement));
+        new EndStreamSessions(Set.of(), Announcement.BEFORE_THE_END, Optional.of(retirement));
     return to(state, step).countingAsAccess();
   }
 

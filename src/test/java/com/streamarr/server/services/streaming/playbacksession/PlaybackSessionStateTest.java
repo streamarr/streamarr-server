@@ -211,7 +211,7 @@ class PlaybackSessionStateTest {
     assertThat(refused.state().current().registration()).isEqualTo(LATER);
     assertThat(refused.state().failureOf(request.request().id()))
         .contains(new TrackSwitchError.StreamSessionRefused(NO_CAPACITY));
-    assertThat(refused.step()).isEqualTo(Transition.stoppingQuietly(refused.state(), NEXT).step());
+    assertThat(refused.step()).isEqualTo(Transition.endingQuietly(refused.state(), NEXT).step());
   }
 
   // The switch held back the failure of the copy that played, so its own refusal lets that recover.
@@ -326,7 +326,7 @@ class PlaybackSessionStateTest {
 
     assertThat(refused.state().failureOf(request.request().id()))
         .contains(new TrackSwitchError.StreamSessionRefused(NO_CAPACITY));
-    assertThat(refused.step()).isEqualTo(Transition.stoppingQuietly(refused.state(), NEXT).step());
+    assertThat(refused.step()).isEqualTo(Transition.endingQuietly(refused.state(), NEXT).step());
   }
 
   @Test
@@ -343,7 +343,7 @@ class PlaybackSessionStateTest {
 
     assertThat(failed.state().failureOf(request.request().id()))
         .contains(new TrackSwitchError.StreamSessionFailed());
-    assertThat(failed.step()).isEqualTo(Transition.stoppingQuietly(failed.state(), NEXT).step());
+    assertThat(failed.step()).isEqualTo(Transition.endingQuietly(failed.state(), NEXT).step());
   }
 
   static Stream<Named<StreamSessionFacts>> streamSessionsThatASwitchReplaces() {
