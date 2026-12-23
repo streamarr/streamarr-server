@@ -458,13 +458,21 @@ class PlaybackSessionTransitionsTest {
             .flatMap(List::stream)
             .toList();
 
+    var completedSwitches = 0;
     for (var order : orders) {
       var run = new Run(scenario, order);
       order.forEach(run::apply);
       run.assertEveryCreatedStreamSessionIsCurrentOrNamedToEndOnceTheRecoveriesRan();
+      if (run.completedTheSwitch()) {
+        completedSwitches++;
+      }
     }
 
     assertThat(orders).hasSize(1008 + 144);
+    // Without a completed switch, the orders test nothing that follows one.
+    if (scenario.switchEnd().result() == SwitchResult.STARTS) {
+      assertThat(completedSwitches).as("orders that complete the switch").isPositive();
+    }
   }
 
   // Every failure of the replaced stream session meets every end of the switch's stream session,
@@ -845,6 +853,8 @@ class PlaybackSessionTransitionsTest {
     private final Map<VideoFormatConstraint, VideoFormatConstraint> constraintByWidest =
         new EnumMap<>(VideoFormatConstraint.class);
     private PlaybackSessionSnapshot last;
+    private boolean completedBeside;
+    private boolean playedAfterTheEncode;
 
     private Run(Scenario scenario, List<Event> order) {
       this.scenario = scenario;
@@ -1042,7 +1052,18 @@ class PlaybackSessionTransitionsTest {
         return;
       }
 
+      if (switchStream.filter(started.getRegistration()::equals).isPresent()) {
+        playedAfterTheEncode = true;
+      }
+
       settled.continuation().ifPresent(this::queue);
+    }
+
+    // A switch replaces direct play and a copy beside them, and an encode only after it ended.
+    private boolean completedTheSwitch() {
+      return scenario.replacedFailure().output() == Output.ENCODE
+          ? playedAfterTheEncode
+          : completedBeside;
     }
 
     private void answer(TrackSwitchId id) {
@@ -1053,6 +1074,7 @@ class PlaybackSessionTransitionsTest {
     private void end(EndedReplacement ended) {
       switch (ended) {
         case EndedReplacement.Completed(var replaced, var continuation) -> {
+          completedBeside = true;
           name(replaced);
           continuation.ifPresent(this::queue);
         }
