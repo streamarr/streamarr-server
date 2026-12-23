@@ -658,7 +658,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   @EventListener
   public void onShortCopyEndedNormally(@NonNull ShortCopyEndedNormallyEvent event) {
-    tellTheOwnerOf(
+    applyToOwnerOf(
         event.registration(),
         new PlaybackSessionEvent.ShortCopyEndedNormally(event.registration()));
   }
@@ -963,7 +963,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  private void tellTheOwnerOf(StreamSessionRegistration registration, PlaybackSessionEvent event) {
+  private void applyToOwnerOf(StreamSessionRegistration registration, PlaybackSessionEvent event) {
     streamOwners
         .ownerOf(registration)
         .ifPresent(playback -> carryOut(playback, playback.apply(event)));
@@ -1076,7 +1076,7 @@ public class PlaybackSessionService implements AutoCloseable {
   @EventListener
   public void onMediaSegmentStored(@NonNull MediaSegmentStoredEvent event) {
     // A switch whose stream session stored a segment keeps its track when a later one fails.
-    tellTheOwnerOf(
+    applyToOwnerOf(
         event.registration(), new PlaybackSessionEvent.MediaSegmentStored(event.registration()));
     announceProducedRangeMayHaveMoved(event.registration());
   }
@@ -1093,7 +1093,7 @@ public class PlaybackSessionService implements AutoCloseable {
    */
   @EventListener
   public void onFetchedAudioTrackChanged(@NonNull FetchedAudioTrackChangedEvent event) {
-    tellTheOwnerOf(
+    applyToOwnerOf(
         event.registration(),
         new PlaybackSessionEvent.AudioTrackFetched(event.registration(), event.streamIndex()));
   }
