@@ -154,7 +154,7 @@ record TrackSwitching(
       return Optional.of(new TrackSwitchError.StreamSessionFailed());
     }
 
-    var replaced = StreamSessionOutput.of(beside.playing().streamSession());
+    var replaced = StreamSessionOutput.of(playing.streamSession());
     var track = beside.trackSwitch().track();
     if (track instanceof ChosenTrack.Audio(_, var position, _)
         && !(replaced instanceof FailedFormatAttempt.DirectPlay())
