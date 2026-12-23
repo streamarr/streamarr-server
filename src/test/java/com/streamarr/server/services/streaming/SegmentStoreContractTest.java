@@ -40,7 +40,7 @@ class SegmentStoreContractTest {
   private final UUID sessionId = UUID.randomUUID();
   private final StreamSessionRegistration restarted =
       StreamSessionRegistration.forStartOf(sessionId);
-  private final AtomicReference<Runnable> duringNextRead = new AtomicReference<>();
+  private final AtomicReference<Runnable> interruption = new AtomicReference<>();
   private final AtomicReference<SegmentPublication> latePublication = new AtomicReference<>();
 
   private static Stream<Named<Function<Path, SegmentStore>>> stores() {
@@ -49,26 +49,28 @@ class SegmentStoreContractTest {
         Named.of("the fake", _ -> new FakeSegmentStore()));
   }
 
-  // Each store runs the callback in a read, between finding the stream session and the segment.
+  // Each store runs the callback in its next read and in its first preparation, after it found the
+  // stream session and before it uses a segment.
   private static Stream<Named<BiFunction<Path, Runnable, SegmentStore>>> interruptedStores() {
     return Stream.of(
         Named.of("the store on disk", SegmentStoreContractTest::interruptedStoreOnDisk),
-        Named.of("the fake", (_, duringRead) -> interruptedFake(duringRead)));
+        Named.of("the fake", (_, interrupt) -> interruptedFake(interrupt)));
   }
 
-  private static SegmentStore interruptedStoreOnDisk(Path segmentFolder, Runnable duringRead) {
+  private static SegmentStore interruptedStoreOnDisk(Path segmentFolder, Runnable interrupt) {
     var hooks =
         Hooks.builder()
-            .beforeFileOpens(_ -> duringRead.run())
-            .beforeAccessCheck(_ -> duringRead.run())
+            .beforeFileOpens(_ -> interrupt.run())
+            .beforeAccessCheck(_ -> interrupt.run())
             .build();
     var volume = ThrowingFileSystemWrapper.withHooks(segmentFolder.getFileSystem(), hooks);
     return new LocalSegmentStore(volume.getPath(segmentFolder.toString()));
   }
 
-  private static SegmentStore interruptedFake(Runnable duringRead) {
+  private static SegmentStore interruptedFake(Runnable interrupt) {
     var fake = new FakeSegmentStore();
-    fake.duringNextRead(duringRead);
+    fake.duringNextRead(interrupt);
+    fake.duringNextPreparation(interrupt);
     return fake;
   }
 
@@ -121,10 +123,10 @@ class SegmentStoreContractTest {
           + " during the read")
   void shouldOpenNothingWhenTheStreamSessionRestartsAndAnEarlierUploadIsRefusedDuringTheRead(
       BiFunction<Path, Runnable, SegmentStore> newStore) {
-    var store = newStore.apply(segmentFolder, this::runDuringNextRead);
+    var store = newStore.apply(segmentFolder, this::interruptOnce);
     store.startSession(reg(sessionId));
     try (var late = prepared(store, EARLIER)) {
-      duringNextRead.set(() -> restartThenPublish(store, late));
+      interruption.set(() -> restartThenPublish(store, late));
 
       assertThat(store.openSegment(reg(sessionId), MEDIA_SEGMENT)).isEmpty();
     }
@@ -139,10 +141,10 @@ class SegmentStoreContractTest {
           + " during the lookup")
   void shouldReportNoSegmentWhenTheStreamSessionRestartsAndAnEarlierUploadIsRefusedDuringTheLookup(
       BiFunction<Path, Runnable, SegmentStore> newStore) {
-    var store = newStore.apply(segmentFolder, this::runDuringNextRead);
+    var store = newStore.apply(segmentFolder, this::interruptOnce);
     store.startSession(reg(sessionId));
     try (var late = prepared(store, EARLIER)) {
-      duringNextRead.set(() -> restartThenPublish(store, late));
+      interruption.set(() -> restartThenPublish(store, late));
 
       assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
     }
@@ -162,6 +164,23 @@ class SegmentStoreContractTest {
 
     assertThat(store.storeSegment(reg(sessionId), MEDIA_SEGMENT, EARLIER))
         .isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
+
+    assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("interruptedStores")
+  @DisplayName(
+      "Should store nothing when the stream session's deletion runs while a segment is prepared")
+  void shouldStoreNothingWhenTheSessionsDeletionRunsWhileASegmentIsPrepared(
+      BiFunction<Path, Runnable, SegmentStore> newStore) {
+    var store = newStore.apply(segmentFolder, this::interruptOnce);
+    store.startSession(reg(sessionId));
+    interruption.set(() -> store.deleteSession(reg(sessionId)));
+
+    try (var late = prepared(store, EARLIER)) {
+      assertThat(late.publish()).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
+    }
 
     assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
   }
@@ -201,8 +220,8 @@ class SegmentStoreContractTest {
     assertThat(StoredSegments.bytes(store, restarted, MEDIA_SEGMENT)).isEqualTo(LATER);
   }
 
-  private void runDuringNextRead() {
-    Optional.ofNullable(duringNextRead.getAndSet(null)).ifPresent(Runnable::run);
+  private void interruptOnce() {
+    Optional.ofNullable(interruption.getAndSet(null)).ifPresent(Runnable::run);
   }
 
   private void restartThenPublish(SegmentStore store, PreparedSegment late) {

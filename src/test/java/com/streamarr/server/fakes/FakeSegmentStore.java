@@ -28,15 +28,18 @@ public class FakeSegmentStore implements SegmentStore {
 
   private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
 
+  // In the place of an ended start's segments, so that one look at the map tells both.
+  private static final Map<String, byte[]> ENDED = Map.of();
+
   private final Map<StreamSessionRegistration, Map<String, byte[]>> sessions =
       new ConcurrentHashMap<>();
-  private final Set<StreamSessionRegistration> ended = ConcurrentHashMap.newKeySet();
   private final Set<StoredSegment> openSegments = ConcurrentHashMap.newKeySet();
   private final Set<String> heldReadNames = ConcurrentHashMap.newKeySet();
   private final AtomicInteger heldReaders = new AtomicInteger();
   private final AtomicInteger releasedReaders = new AtomicInteger();
   private volatile CountDownLatch readRelease = new CountDownLatch(0);
   private final AtomicReference<Runnable> duringNextRead = new AtomicReference<>();
+  private final AtomicReference<Runnable> duringNextPreparation = new AtomicReference<>();
   private final AtomicReference<Runnable> afterNextMiss = new AtomicReference<>();
 
   @Override
@@ -61,8 +64,8 @@ public class FakeSegmentStore implements SegmentStore {
 
   // An upload that is refused has already put its bytes into the ended stream session's map.
   private Optional<byte[]> storedBytes(StreamSessionRegistration registration, String segmentName) {
-    var session = sessions.get(registration);
-    if (session == null) {
+    var session = sessions.getOrDefault(registration, ENDED);
+    if (session == ENDED) {
       return Optional.empty();
     }
 
@@ -78,6 +81,11 @@ public class FakeSegmentStore implements SegmentStore {
   /** Runs once in the next read, after it found the stream session and before the segment. */
   public void duringNextRead(Runnable callback) {
     duringNextRead.set(callback);
+  }
+
+  /** Runs once in the next preparation, after it found the stream session. */
+  public void duringNextPreparation(Runnable callback) {
+    duringNextPreparation.set(callback);
   }
 
   /** Runs once right after the next read that finds nothing, as uploads that land then would. */
@@ -187,15 +195,14 @@ public class FakeSegmentStore implements SegmentStore {
 
   @Override
   public void startSession(StreamSessionRegistration registration) {
-    ended.remove(registration);
-    sessions.putIfAbsent(registration, new ConcurrentHashMap<>());
+    sessions.compute(
+        registration,
+        (_, stored) -> stored == null || stored == ENDED ? new ConcurrentHashMap<>() : stored);
   }
 
   // Worker tests upload for stream sessions that they never start, so only an ended one is refused.
   private Map<String, byte[]> sessionToStoreInto(StreamSessionRegistration registration) {
-    return ended.contains(registration)
-        ? new ConcurrentHashMap<>()
-        : sessions.computeIfAbsent(registration, _ -> new ConcurrentHashMap<>());
+    return sessions.computeIfAbsent(registration, _ -> new ConcurrentHashMap<>());
   }
 
   @Override
@@ -203,6 +210,7 @@ public class FakeSegmentStore implements SegmentStore {
       StreamSessionRegistration registration, String segmentName) {
     var appended = new ByteArrayOutputStream();
     var session = sessionToStoreInto(registration);
+    runOnce(duringNextPreparation);
     return new PreparedSegment() {
       @Override
       public void append(ByteBuffer bytes) {
@@ -213,6 +221,10 @@ public class FakeSegmentStore implements SegmentStore {
 
       @Override
       public SegmentPublication publish() {
+        if (session == ENDED) {
+          return SegmentPublication.STREAM_SESSION_ENDED;
+        }
+
         var data = appended.toByteArray();
         var stored = session.putIfAbsent(segmentName, data);
         if (sessions.get(registration) != session) {
@@ -238,13 +250,19 @@ public class FakeSegmentStore implements SegmentStore {
 
   @Override
   public void deleteSession(StreamSessionRegistration registration) {
-    ended.add(registration);
-    sessions.remove(registration);
+    sessions.put(registration, ENDED);
   }
 
   public void addSegment(StreamSessionRegistration registration, String segmentName, byte[] data) {
-    sessionToStoreInto(registration).put(segmentName, data);
-    segmentStored(registration, segmentName, data);
+    var session = sessionToStoreInto(registration);
+    if (session == ENDED) {
+      return;
+    }
+
+    session.put(segmentName, data);
+    if (sessions.get(registration) == session) {
+      segmentStored(registration, segmentName, data);
+    }
   }
 
   /** Runs after each segment that the running stream session stored. */
