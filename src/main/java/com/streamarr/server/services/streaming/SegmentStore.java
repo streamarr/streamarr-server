@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.nio.ByteBuffer;
 import java.util.Optional;
+import lombok.NonNull;
 
 /** The stored segments of each start of a stream session, which no other start finds (ADR 0129). */
 public interface SegmentStore {
@@ -28,7 +29,7 @@ public interface SegmentStore {
   PreparedSegment prepareSegment(StreamSessionRegistration registration, String segmentName);
 
   default SegmentPublication storeSegment(
-      StreamSessionRegistration registration, String segmentName, byte[] data) {
+      @NonNull StreamSessionRegistration registration, @NonNull String segmentName, byte[] data) {
     try (var prepared = prepareSegment(registration, segmentName)) {
       prepared.append(ByteBuffer.wrap(data));
       return prepared.publish();
