@@ -270,11 +270,9 @@ record PlaybackSessionState(
     return isClosed() ? Set.of() : retired.keySet();
   }
 
-  /**
-   * {@code next} takes the place of the current format attempt. A stream session that played until
-   * then retires, unless it found its normal end (ADR 0107).
-   */
-  PlaybackSessionState followedBy(@NonNull CurrentFormatAttempt next) {
+  // The next one takes the place of the current format attempt. A stream session that played until
+  // then retires, unless it found its normal end (ADR 0107).
+  private PlaybackSessionState followedBy(CurrentFormatAttempt next) {
     if (!(current instanceof CurrentFormatAttempt.Ready replaced) || replaced.endedNormally()) {
       return toBuilder().current(next).build();
     }
@@ -1427,7 +1425,7 @@ record PlaybackSessionState(
         streamSession, origin.command().map(StartPlaybackSessionCommand::capabilityDeclaration));
   }
 
-  PlaybackSessionState withStreamSession(@NonNull StreamSessionRegistration started) {
+  private PlaybackSessionState withStreamSession(StreamSessionRegistration started) {
     var withIt = new HashSet<>(streamSessions);
     withIt.add(started);
     return toBuilder().streamSessions(withIt).build();
@@ -1439,7 +1437,7 @@ record PlaybackSessionState(
     return toBuilder().streamSessions(withoutIt).build();
   }
 
-  PlaybackSessionState with(@NonNull CurrentFormatAttempt changed) {
+  private PlaybackSessionState with(CurrentFormatAttempt changed) {
     return toBuilder().current(changed).build();
   }
 
@@ -1459,7 +1457,7 @@ record PlaybackSessionState(
     return toBuilder().decisions(changed).build();
   }
 
-  PlaybackSessionState with(@NonNull OpenTrackSwitches changed) {
+  private PlaybackSessionState with(OpenTrackSwitches changed) {
     return toBuilder().trackSwitches(changed).build();
   }
 
