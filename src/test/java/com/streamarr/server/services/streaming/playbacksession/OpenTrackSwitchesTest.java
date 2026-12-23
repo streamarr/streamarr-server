@@ -10,6 +10,7 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import org.junit.jupiter.api.DisplayName;
@@ -163,6 +164,25 @@ class OpenTrackSwitchesTest {
 
     assertThat(switches.find(starting.id())).contains(starting);
     assertThat(switches.find(beside.id())).contains(beside.failedBeside());
+  }
+
+  @Test
+  @DisplayName("Should keep why it refused a switch at once until the call of that switch read it")
+  void shouldKeepWhyItRefusedASwitchAtOnceUntilTheCallOfThatSwitchReadIt() {
+    var refused = TrackSwitchId.random();
+    var failure = new ReplacementFailure.AudioTrackEnded();
+    switches = switches.refusingAtOnce(refused, failure);
+    var starting = besideTheReplaced().completed();
+
+    switches = switches.opening(starting, onTheSwitch);
+    switches = switches.answered(starting.id(), onTheSwitch);
+
+    assertThat(switches.refusedAtOnce()).containsExactly(Map.entry(refused, failure));
+
+    switches = switches.answered(refused, onTheSwitch);
+
+    assertThat(switches.refusedAtOnce()).isEmpty();
+    assertThat(switches.find(starting.id())).isPresent();
   }
 
   @Test

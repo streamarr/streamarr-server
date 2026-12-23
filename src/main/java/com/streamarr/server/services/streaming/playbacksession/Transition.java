@@ -23,6 +23,11 @@ record Transition(
     return new Transition(state, new NextStep.AnnounceChange(), false);
   }
 
+  static Transition startingBeside(
+      PlaybackSessionState state, StreamSessionRegistration registration) {
+    return new Transition(state, new NextStep.StartStreamSession(registration), false);
+  }
+
   /** Nobody waits for {@code registration}, so no subscriber hears of its end. */
   static Transition stoppingQuietly(
       PlaybackSessionState state, StreamSessionRegistration registration) {

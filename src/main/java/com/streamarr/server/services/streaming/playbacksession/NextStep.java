@@ -14,6 +14,9 @@ sealed interface NextStep {
   /** Subscribers read the playback session again. */
   record AnnounceChange() implements NextStep {}
 
+  /** Starts {@code registration} beside what plays. */
+  record StartStreamSession(@NonNull StreamSessionRegistration registration) implements NextStep {}
+
   /** Stops {@code registrations}, and last, after the announcement too, what retires. */
   @Builder
   record StopStreamSessions(

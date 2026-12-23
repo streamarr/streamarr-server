@@ -1,9 +1,13 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
+import lombok.Builder;
 import lombok.NonNull;
 
 /**
@@ -11,6 +15,13 @@ import lombok.NonNull;
  * next} registration.
  */
 sealed interface PlaybackSessionEvent {
+
+  /**
+   * What the live stream sessions found as they played: where the current copy ran short, and
+   * whether playback moved from the start position. It comes before every other event.
+   */
+  record StreamSessionsFound(@NonNull Optional<ShortCopy> shortCopy, boolean playbackMoved)
+      implements PlaybackSessionEvent {}
 
   /**
    * The streaming service started {@code streamSession}. It is no longer {@code stillRegistered}
@@ -59,6 +70,30 @@ sealed interface PlaybackSessionEvent {
       @NonNull ReportedStreamSession reported,
       @NonNull StreamSessionRegistration next)
       implements PlaybackSessionEvent {}
+
+  /** The viewer chose the audio track of {@code selection} while {@code streamSessionId} played. */
+  @Builder(toBuilder = true)
+  record AudioTrackSwitchRequested(
+      @NonNull TrackSwitchId id,
+      @NonNull UUID streamSessionId,
+      @NonNull SwitchPlaybackAudioTrackCommand.Selection selection,
+      @NonNull Duration position,
+      // Where a copy of the track ends, if the streaming service knows and it matters.
+      @NonNull Optional<Duration> copiedAudioEnd,
+      @NonNull StreamSessionRegistration next)
+      implements PlaybackSessionEvent {}
+
+  /** The viewer chose the subtitle track {@code track} while {@code streamSessionId} played. */
+  @Builder
+  record SubtitleTrackSwitchRequested(
+      @NonNull TrackSwitchId id,
+      @NonNull UUID streamSessionId,
+      @NonNull ChosenTrack.Subtitle track,
+      @NonNull StreamSessionRegistration next)
+      implements PlaybackSessionEvent {}
+
+  /** The call of the switch ended, also when it threw before it read an answer. */
+  record TrackSwitchAnswered(@NonNull TrackSwitchId id) implements PlaybackSessionEvent {}
 
   record FirstMediaSegmentStored(@NonNull StreamSessionRegistration registration)
       implements PlaybackSessionEvent {}

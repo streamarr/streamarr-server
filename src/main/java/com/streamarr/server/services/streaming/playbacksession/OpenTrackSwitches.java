@@ -1,7 +1,9 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -10,24 +12,34 @@ import lombok.NonNull;
 
 /**
  * The track switches of one playback session that a reader can still find: the call that waits for
- * a switch's answer, a rule for a starting stream session, or the snapshot.
+ * a switch's answer, a rule for a starting stream session, or the snapshot. A switch that is {@code
+ * refusedAtOnce} opened nothing, so only its call reads it.
  */
-record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
+record OpenTrackSwitches(
+    @NonNull List<OpenTrackSwitch> switches,
+    @NonNull Map<TrackSwitchId, ReplacementFailure> refusedAtOnce) {
 
   OpenTrackSwitches {
     switches = List.copyOf(switches);
+    refusedAtOnce = Map.copyOf(refusedAtOnce);
     if (switches.stream().filter(OpenTrackSwitches::startsBeside).count() > 1) {
       throw new IllegalArgumentException("One switch at a time starts beside what plays");
     }
   }
 
   static OpenTrackSwitches none() {
-    return new OpenTrackSwitches(List.of());
+    return new OpenTrackSwitches(List.of(), Map.of());
   }
 
   OpenTrackSwitches opening(OpenTrackSwitch opened, CurrentFormatAttempt current) {
     var kept = withoutWhatNoReaderFinds(current).switches.stream();
-    return new OpenTrackSwitches(Stream.concat(kept, Stream.of(opened)).toList());
+    return new OpenTrackSwitches(Stream.concat(kept, Stream.of(opened)).toList(), refusedAtOnce);
+  }
+
+  OpenTrackSwitches refusingAtOnce(TrackSwitchId id, ReplacementFailure failure) {
+    var refused = new HashMap<>(refusedAtOnce);
+    refused.put(id, failure);
+    return new OpenTrackSwitches(switches, refused);
   }
 
   Optional<OpenTrackSwitch> find(TrackSwitchId id) {
@@ -95,9 +107,12 @@ record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
   }
 
   OpenTrackSwitches answered(TrackSwitchId id, CurrentFormatAttempt current) {
+    var refused = new HashMap<>(refusedAtOnce);
+    refused.remove(id);
+    var waiting = new OpenTrackSwitches(switches, refused);
     return find(id)
-        .map(trackSwitch -> replacing(trackSwitch.answeredByItsCall()))
-        .orElse(this)
+        .map(trackSwitch -> waiting.replacing(trackSwitch.answeredByItsCall()))
+        .orElse(waiting)
         .withoutWhatNoReaderFinds(current);
   }
 
@@ -107,11 +122,12 @@ record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
         switches.stream()
             .filter(
                 trackSwitch -> !trackSwitch.answered() || trackSwitch.staysAfterItsAnswer(current))
-            .toList());
+            .toList(),
+        refusedAtOnce);
   }
 
   private OpenTrackSwitches changing(UnaryOperator<OpenTrackSwitch> change) {
-    return new OpenTrackSwitches(switches.stream().map(change).toList());
+    return new OpenTrackSwitches(switches.stream().map(change).toList(), refusedAtOnce);
   }
 
   private Optional<OpenTrackSwitch> first(Predicate<OpenTrackSwitch> condition) {

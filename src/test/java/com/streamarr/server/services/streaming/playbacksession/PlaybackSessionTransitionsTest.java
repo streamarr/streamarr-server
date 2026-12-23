@@ -35,7 +35,9 @@ import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.AudioTrackSwitchRequested;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.NotStarted;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.SubtitleTrackSwitchRequested;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -232,7 +234,8 @@ class PlaybackSessionTransitionsTest {
             Failure.COPIED_AUDIO_WITHOUT_SAMPLES.of(firstRegistration), copyOf(firstRegistration));
     var copy = copyOf(recovery);
     start(copy);
-    var beside = streamSessionBeside(switchToTheImageTrackFrom(copy));
+    var imageTrack = new SubtitleTrackChoice.AtPosition(1);
+    var beside = startedBesideBy(playback.apply(requestFor(imageTrack, copy.getSessionId())));
     report(Failure.A_COPY_OUTPUT_MISMATCH.of(copy.getRegistration()), copy);
     copy.tryMarkShortCopy(new ShortCopy(19, Duration.ofSeconds(120), true));
     playback.apply(notStarted(beside, new NotStarted.FailedToStart()));
@@ -279,17 +282,13 @@ class PlaybackSessionTransitionsTest {
   void shouldKeepTheChosenTrackWhenAContinuationLacksItRightAfterTheSwitchReadItsAnswer() {
     start(encodeOf(firstRegistration));
     var textTrack = new SubtitleTrackChoice.AtPosition(TEXT_TRACK.position());
-    var trackSwitch =
-        startingAfterTheEncode(
-            playback.switchSubtitleTrack(
-                firstRegistration.streamSessionId(),
-                new ChosenTrack.Subtitle(textTrack, Duration.ZERO)));
+    var request = requestFor(textTrack, firstRegistration.streamSessionId());
     var replacement =
-        encodeBuilder(nextOf(trackSwitch))
+        encodeBuilder(successorIn(playback.apply(request)).orElseThrow())
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(TEXT_TRACK)))
             .build();
     start(replacement);
-    var answer = playback.answerOf(trackSwitch);
+    var answer = playback.answerTo(request.id());
 
     var next =
         pendingAfter(
@@ -298,13 +297,12 @@ class PlaybackSessionTransitionsTest {
     start(continuation);
 
     assertThat(answer).isInstanceOf(Outcome.Accepted.class);
-    var audioSwitch =
-        startingAfterTheEncode(
-            playback.switchAudioTrack(
-                continuation.getSessionId(),
-                new SwitchPlaybackAudioTrackCommand.AtPosition(FRENCH_AUDIO),
-                Duration.ZERO));
-    var command = playback.commandFor(nextOf(audioSwitch)).orElseThrow();
+    var atTheStart =
+        requestFor(FRENCH_AUDIO, continuation.getSessionId()).toBuilder()
+            .position(Duration.ZERO)
+            .build();
+    var afterTheAudioSwitch = successorIn(playback.apply(atTheStart)).orElseThrow();
+    var command = playback.commandFor(afterTheAudioSwitch).orElseThrow();
     assertThat(command.subtitleTrackChoice()).isEqualTo(textTrack);
   }
 
@@ -339,7 +337,8 @@ class PlaybackSessionTransitionsTest {
           + " closes")
   void shouldNameEveryStreamSessionToEndAndChangeNothingLaterWhenThePlaybackSessionCloses() {
     start(directPlayOf(firstRegistration));
-    var beside = streamSessionBeside(switchTo(FRENCH_AUDIO));
+    var request = requestFor(FRENCH_AUDIO, firstRegistration.streamSessionId());
+    var beside = startedBesideBy(playback.apply(request));
 
     var step = playback.apply(new PlaybackSessionEvent.Closed());
 
@@ -369,7 +368,8 @@ class PlaybackSessionTransitionsTest {
           + " closes")
   void shouldNotNameTheStreamSessionOfASwitchThatGaveUpWhenThePlaybackSessionCloses() {
     start(directPlayOf(firstRegistration));
-    var beside = streamSessionBeside(switchTo(FRENCH_AUDIO));
+    var request = requestFor(FRENCH_AUDIO, firstRegistration.streamSessionId());
+    var beside = startedBesideBy(playback.apply(request));
     playback.apply(notStarted(beside, new NotStarted.FailedToStart()));
 
     var toEnd = stoppedBy(playback.apply(new PlaybackSessionEvent.Closed()));
@@ -738,43 +738,33 @@ class PlaybackSessionTransitionsTest {
     return successorIn(report(failure, failed)).orElseThrow();
   }
 
-  private TrackSwitchId switchTo(int audioTrackPosition) {
-    return startingBeside(
-        playback.switchAudioTrack(
-            firstRegistration.streamSessionId(),
-            new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition),
-            VIEWER_POSITION));
-  }
-
-  private TrackSwitchId switchToTheImageTrackFrom(StreamSession playing) {
-    return startingBeside(
-        playback.switchSubtitleTrack(
-            playing.getRegistration().streamSessionId(),
-            new ChosenTrack.Subtitle(new SubtitleTrackChoice.AtPosition(1), VIEWER_POSITION)));
-  }
-
-  private static <R> TrackSwitchId startingBeside(Outcome<TrackSwitch, R> outcome) {
-    if (outcome instanceof Outcome.Accepted(TrackSwitch.StartsBeside(var id))) {
-      return id;
+  private static StreamSessionRegistration startedBesideBy(NextStep step) {
+    if (step instanceof NextStep.StartStreamSession(var beside)) {
+      return beside;
     }
 
-    throw new AssertionError("The switch starts beside what plays: " + outcome);
+    throw new AssertionError("The switch starts beside what plays: " + step);
   }
 
-  private static <R> TrackSwitchId startingAfterTheEncode(Outcome<TrackSwitch, R> outcome) {
-    if (outcome instanceof Outcome.Accepted(TrackSwitch.StartsAfter(var id))) {
-      return id;
-    }
-
-    throw new AssertionError("The switch starts after the encode: " + outcome);
+  private static SubtitleTrackSwitchRequested requestFor(
+      SubtitleTrackChoice choice, UUID playingStreamSessionId) {
+    return new SubtitleTrackSwitchRequested(
+        TrackSwitchId.random(),
+        playingStreamSessionId,
+        new ChosenTrack.Subtitle(choice, VIEWER_POSITION),
+        StreamSessionRegistration.forNewStreamSession());
   }
 
-  private StreamSessionRegistration nextOf(TrackSwitchId id) {
-    return playback.encodeReplacedBy(id).successor().orElseThrow();
-  }
-
-  private StreamSessionRegistration streamSessionBeside(TrackSwitchId id) {
-    return playback.commandBeside(id).registration();
+  private static AudioTrackSwitchRequested requestFor(
+      int audioTrackPosition, UUID playingStreamSessionId) {
+    return AudioTrackSwitchRequested.builder()
+        .id(TrackSwitchId.random())
+        .streamSessionId(playingStreamSessionId)
+        .selection(new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition))
+        .position(VIEWER_POSITION)
+        .copiedAudioEnd(Optional.empty())
+        .next(StreamSessionRegistration.forNewStreamSession())
+        .build();
   }
 
   private NextStep reportAFormatErrorIn(StreamSessionRegistration registration) {
@@ -1139,74 +1129,73 @@ class PlaybackSessionTransitionsTest {
     }
 
     private void requestTheSwitch() {
-      switch (request(FRENCH_AUDIO)) {
-        case TrackSwitch.Unchanged(),
-            TrackSwitch.AudioSelectionChanged(),
-            TrackSwitch.NewPlaybackSessionNeeded() ->
-            assertTheFormatAttemptStays("the request");
-        case TrackSwitch.StartsBeside(var id) -> openBeside(id);
-        case TrackSwitch.StartsAfter(var id) -> openAfterTheEncode(id);
+      var request = request(FRENCH_AUDIO);
+      switch (session.apply(request)) {
+        case NextStep.DoNothing(), NextStep.AnnounceChange() ->
+            assertThatNothingStarted(request.id(), "the request");
+        case NextStep.StartStreamSession(var beside) -> openBeside(request.id(), beside);
+        case NextStep.StopStreamSessions(_, _, var encode) ->
+            openAfterTheEncode(request.id(), encode.orElseThrow());
       }
     }
 
     private void requestASecondSwitch() {
-      switch (request(ENGLISH_AUDIO)) {
-        case TrackSwitch.Unchanged(),
-            TrackSwitch.AudioSelectionChanged(),
-            TrackSwitch.NewPlaybackSessionNeeded() ->
-            assertTheFormatAttemptStays("the second request");
-        case TrackSwitch.StartsBeside(var id) -> {
+      var request = request(ENGLISH_AUDIO);
+      switch (session.apply(request)) {
+        case NextStep.DoNothing(), NextStep.AnnounceChange() ->
+            assertThatNothingStarted(request.id(), "the second request");
+        case NextStep.StartStreamSession(var beside) -> {
           expected.secondSwitchStarts();
-          var beside = commandBeside(id, Output.ENCODE).registration();
+          create(beside, Output.ENCODE);
           carryOut(startIn(session, returned(created.get(beside))));
-          assertTheSecondSwitchTook(session.answerOf(id));
-          session.answered(id);
+          assertTheSecondSwitchTook(request.id());
         }
-        case TrackSwitch.StartsAfter(var id) -> {
+        case NextStep.StopStreamSessions(_, _, var encode) -> {
           expected.secondSwitchStarts();
-          retire(session.encodeReplacedBy(id));
-          assertTheSecondSwitchTook(session.answerOf(id));
-          session.answered(id);
+          retire(encode.orElseThrow());
+          assertTheSecondSwitchTook(request.id());
         }
       }
     }
 
-    private TrackSwitch request(int audioTrackPosition) {
-      var playing = last.currentFormatAttempt().streamSessionId();
-      var outcome =
-          session.switchAudioTrack(
-              playing,
-              new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition),
-              VIEWER_POSITION);
-      if (!(outcome instanceof Outcome.Accepted(var trackSwitch))) {
-        throw new AssertionError(described("the request was rejected: " + outcome));
-      }
-
-      if (closedWith.isPresent()) {
-        assertThat(trackSwitch)
-            .as(described("a request after the close"))
-            .isEqualTo(new TrackSwitch.Unchanged());
-      }
-
-      return trackSwitch;
+    private AudioTrackSwitchRequested request(int audioTrackPosition) {
+      return requestFor(audioTrackPosition, last.currentFormatAttempt().streamSessionId());
     }
 
-    // A request that starts no stream session leaves the current format attempt playing.
-    private void assertTheFormatAttemptStays(String request) {
-      if (closedWith.isPresent()) {
-        return;
+    // A request that starts no stream session leaves the current format attempt as it is. What
+    // plays is its answer, or what ended playback before the request.
+    private void assertThatNothingStarted(TrackSwitchId id, String request) {
+      var snapshot = session.snapshot();
+      var expected =
+          whatEndedPlayback(snapshot)
+              .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::rejected)
+              .orElseGet(() -> Outcome.accepted(snapshot.orElseThrow()));
+      assertThat(session.answerTo(id)).as(described(request)).isEqualTo(expected);
+      session.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
+      snapshot.ifPresent(now ->
+          assertThat(now.currentFormatAttempt())
+              .as(described(request))
+              .isEqualTo(last.currentFormatAttempt()));
+    }
+
+    private static Optional<ReplacementFailure> whatEndedPlayback(
+        Optional<PlaybackSessionSnapshot> snapshot) {
+      if (snapshot.isEmpty()) {
+        return Optional.of(new ReplacementFailure.PlaybackSessionClosed());
       }
 
-      assertThat(session.snapshot().orElseThrow().currentFormatAttempt())
-          .as(described(request))
-          .isEqualTo(last.currentFormatAttempt());
+      return snapshot.get().currentFormatAttempt()
+              instanceof PlaybackFormatAttempt.Failed(_, var reason)
+          ? Optional.of(new ReplacementFailure.PlaybackSessionFailed(reason))
+          : Optional.empty();
     }
 
     // A stream session that starts exists before the switch hears of it, so its failure and its
     // first segment can reach the playback session first.
-    private void openBeside(TrackSwitchId id) {
+    private void openBeside(TrackSwitchId id, StreamSessionRegistration beside) {
+      assertThat(closedWith).as(described("a start after the close")).isEmpty();
       expected.switchStartsBeside();
-      var beside = commandBeside(id, scenario.switchEnd().output()).registration();
+      create(beside, scenario.switchEnd().output());
       switchBeside = Optional.of(id);
       switchStream = Optional.of(beside);
       if (scenario.switchEnd().result() != SwitchResult.STARTS) {
@@ -1216,9 +1205,9 @@ class PlaybackSessionTransitionsTest {
 
     // The encode ends before the switch's stream session starts. An order without that event ends
     // it at once.
-    private void openAfterTheEncode(TrackSwitchId id) {
+    private void openAfterTheEncode(TrackSwitchId id, NextStep.Retirement encode) {
+      assertThat(closedWith).as(described("work after the close")).isEmpty();
       expected.switchBecomesCurrent();
-      var encode = session.encodeReplacedBy(id);
       name(encode.retired());
       var next = encode.successor().orElseThrow();
       planned.add(next);
@@ -1304,10 +1293,12 @@ class PlaybackSessionTransitionsTest {
     }
 
     // The second switch's stream session starts within its call, so nothing can fail it first.
-    private void assertTheSecondSwitchTook(
-        Outcome<PlaybackSessionSnapshot, ReplacementFailure> answer) {
+    private void assertTheSecondSwitchTook(TrackSwitchId id) {
       var now = session.snapshot().orElseThrow();
-      assertThat(answer).as(described("the second answer")).isEqualTo(Outcome.accepted(now));
+      assertThat(session.answerTo(id))
+          .as(described("the second answer"))
+          .isEqualTo(Outcome.accepted(now));
+      session.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
       assertThat(now.chosenAudioTrackPosition())
           .as(described("the second"))
           .hasValue(ENGLISH_AUDIO);
@@ -1332,8 +1323,8 @@ class PlaybackSessionTransitionsTest {
               .whyTheSwitchFails()
               .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::rejected)
               .orElseGet(() -> Outcome.accepted(session.snapshot().orElseThrow()));
-      assertThat(session.answerOf(id)).as(described("the answer")).isEqualTo(answer);
-      session.answered(id);
+      assertThat(session.answerTo(id)).as(described("the answer")).isEqualTo(answer);
+      session.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
       switchToAnswer = Optional.empty();
     }
 
@@ -1361,6 +1352,8 @@ class PlaybackSessionTransitionsTest {
         case NextStep.DoNothing(), NextStep.AnnounceChange() -> {
           // No stream session starts or ends.
         }
+        case NextStep.StartStreamSession(var beside) ->
+            throw new AssertionError(described("only a request starts " + beside));
         case NextStep.StopStreamSessions(var registrations, _, var retirement) -> {
           registrations.forEach(this::name);
           retirement.ifPresent(this::retire);
@@ -1420,11 +1413,9 @@ class PlaybackSessionTransitionsTest {
       return command;
     }
 
-    private CreateStreamSessionCommand commandBeside(TrackSwitchId id, Output output) {
-      var command = remember(session.commandBeside(id));
-      planned.add(command.registration());
-      created.put(command.registration(), output.of(command));
-      return command;
+    private void create(StreamSessionRegistration beside, Output output) {
+      planned.add(beside);
+      created.put(beside, output.of(commandFor(beside).orElseThrow()));
     }
 
     // What a failure ruled out for the video stays ruled out. An encode that continues in software
