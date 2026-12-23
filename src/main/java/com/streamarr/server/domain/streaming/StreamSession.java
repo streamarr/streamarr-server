@@ -126,11 +126,13 @@ public class StreamSession {
   public StreamSessionFacts facts() {
     return StreamSessionFacts.builder()
         .registration(registration)
-        .delivery(delivery)
         .mediaProbe(mediaProbe)
-        .transcodeDecision(transcodeDecision)
         .fixedMediaEnd(fixedMediaEnd)
-        .variants(variants)
+        .delivery(
+            switch (delivery) {
+              case HLS -> new StreamSessionFacts.Hls(transcodeDecision, variants);
+              case DIRECT_PLAY -> new StreamSessionFacts.DirectPlay();
+            })
         .build();
   }
 

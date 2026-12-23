@@ -16,8 +16,8 @@ record FailedFormatAttempt(@NonNull PlaybackSessionFailure reason, @NonNull Outp
   sealed interface StreamSessionOutput extends Output {
     static StreamSessionOutput of(@NonNull StreamSessionFacts session) {
       return switch (session.delivery()) {
-        case DIRECT_PLAY -> new DirectPlay();
-        case HLS -> ofHls(session.transcodeDecision());
+        case StreamSessionFacts.DirectPlay() -> new DirectPlay();
+        case StreamSessionFacts.Hls(var decision, _) -> ofHls(decision);
       };
     }
 

@@ -14,14 +14,24 @@ import lombok.NonNull;
 @Builder
 public record StreamSessionFacts(
     @NonNull StreamSessionRegistration registration,
-    @NonNull StreamDelivery delivery,
-    MediaProbe mediaProbe,
-    TranscodeDecision transcodeDecision,
+    @NonNull MediaProbe mediaProbe,
     @NonNull Optional<Duration> fixedMediaEnd,
-    @NonNull List<QualityVariant> variants) {
+    @NonNull Delivery delivery) {
 
-  public StreamSessionFacts {
-    variants = List.copyOf(variants);
+  /** How the stream session sends the media. */
+  public sealed interface Delivery {}
+
+  /** It sends the source file itself (ADR 0045), so it holds no transcode decision. */
+  public record DirectPlay() implements Delivery {}
+
+  /** It sends what {@code transcodeDecision} says, and an encode in each of the variants. */
+  public record Hls(
+      @NonNull TranscodeDecision transcodeDecision, @NonNull List<QualityVariant> variants)
+      implements Delivery {
+
+    public Hls {
+      variants = List.copyOf(variants);
+    }
   }
 
   public UUID streamSessionId() {
@@ -35,8 +45,8 @@ public record StreamSessionFacts(
    */
   public Duration mediaEnd() {
     return switch (delivery) {
-      case HLS -> fixedMediaEnd.orElseGet(mediaProbe::mediaEnd);
-      case DIRECT_PLAY -> mediaProbe.directPlayMediaEnd();
+      case Hls _ -> fixedMediaEnd.orElseGet(mediaProbe::mediaEnd);
+      case DirectPlay() -> mediaProbe.directPlayMediaEnd();
     };
   }
 }
