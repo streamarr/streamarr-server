@@ -453,6 +453,14 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     return result;
   }
 
+  @Override
+  public boolean isRunningWithoutFailure(
+      StreamSessionRegistration registration, String variantLabel) {
+    return isRunning(registration, variantLabel)
+        && terminalFailure(registration).isEmpty()
+        && !hasHardwareEncoderFailed(registration, variantLabel);
+  }
+
   /**
    * The variant's job attempt ends right after the next look at its liveness, which still finds it
    * running, as a job attempt that reaches the end of its file between two looks does.

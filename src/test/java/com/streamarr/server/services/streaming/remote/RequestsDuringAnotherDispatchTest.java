@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSe
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED;
+import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_STARTUP_FAILED;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,6 +22,7 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
@@ -28,6 +30,7 @@ import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
+import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
 import com.streamarr.transcode.v1.WorkerRegistration;
@@ -36,6 +39,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
@@ -43,8 +47,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-// Another stream session's dispatch holds the monitor of the worker sessions. A request that starts
-// or stops a job attempt decides once it has the monitor, so a report during its wait counts.
+// Another stream session's dispatch holds the monitor of the worker sessions. A request for which
+// nothing starts or stops passes it, and every other request decides again when it has the monitor.
 @Tag("UnitTest")
 @DisplayName("Requests During Another Dispatch Tests")
 class RequestsDuringAnotherDispatchTest {
@@ -60,7 +64,7 @@ class RequestsDuringAnotherDispatchTest {
 
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final MutableClock clock = new MutableClock();
-  private final FakeSegmentStore store = new FakeSegmentStore();
+  private final PausingSegmentStore store = new PausingSegmentStore(new FakeSegmentStore());
   private final InProcessListener listener =
       InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
   private final WorkerSessions workerSessions = listener.sessions();
@@ -78,6 +82,107 @@ class RequestsDuringAnotherDispatchTest {
           .clock(clock)
           .build();
   private final ProducerLifecycleService lifecycle = rig.lifecycle();
+
+  @Test
+  @DisplayName(
+      "Should deliver a segment as soon as it is stored when another stream session's dispatch is"
+          + " still being sent")
+  void shouldDeliverASegmentAsSoonAsItIsStoredWhenAnotherDispatchIsStillBeingSent()
+      throws Exception {
+    var worker = ReportingWorker.connect(listener, softwareWorker(1));
+    var session = watching480p();
+    var job = startedJobs(worker).getFirst();
+    reportStarted(worker, job);
+
+    try (var otherDispatch = GatedDispatch.sending(listener);
+        var request =
+            BoundedTask.start(() ->
+                rig.coordinator().deliver(session.getSessionId(), "480p", "480p/segment0.m4s"))) {
+      await().atMost(BOUND).until(request::isAwaitingALatchWithDeadline);
+      worker.upload(worker.segmentOf(job, "segment0.m4s"));
+
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+      assertThat(otherDispatch.isSending()).isTrue();
+      otherDispatch.release();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a request waiting for its running variant when the end of another stream session"
+          + " waits for a segment publication")
+  void shouldKeepARequestWaitingWhenTheEndOfAnotherStreamSessionWaitsForAPublication()
+      throws Exception {
+    var worker = ReportingWorker.connect(listener, softwareWorker(2));
+    var ending = watching480p();
+    var endingJob = startedJobs(worker).getFirst();
+    reportStarted(worker, endingJob);
+    var session = watching480p();
+    var request =
+        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s");
+    store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
+
+    try (var upload =
+        BoundedTask.start(() -> worker.upload(worker.segmentOf(endingJob, "segment0.m4s")))) {
+      store.awaitPausedPublication();
+      try (var end =
+              BoundedTask.start(() -> {
+                workerSessions.destroyStreamSession(ending.getRegistration());
+                return true;
+              });
+          var recovery = BoundedTask.start(() -> lifecycle.recoverResolved(request).result())) {
+        try {
+          await().atMost(BOUND).until(end::isBlockedOnAMonitor);
+
+          assertThat(recovery.await(BOUND)).isEqualTo(RecoveryResult.WAITING);
+          assertThat(end.isDone()).isFalse();
+        } finally {
+          store.releasePublication();
+        }
+
+        end.await(BOUND);
+      }
+
+      upload.await(BOUND);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the request for a running variant when another variant of the stream session"
+          + " failed for good")
+  void shouldEndTheRequestForARunningVariantWhenAnotherVariantFailedForGood() {
+    var worker = ReportingWorker.connect(listener, softwareWorker(2));
+    var session = switchingFrom480pTo1080p();
+    reportFailed(worker, attemptOf(session, "1080p"), JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
+    var back =
+        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment1.m4s");
+    assertThat(isRunning(session, "480p")).isTrue();
+
+    assertThat(lifecycle.recoverResolved(back).result()).isEqualTo(RecoveryResult.EXHAUSTED);
+  }
+
+  // The report of the failure and the dispatch of the replacement can pass each other.
+  @Test
+  @DisplayName(
+      "Should answer the hardware failure when another job attempt of the variant already runs")
+  void shouldAnswerTheHardwareFailureWhenAnotherJobAttemptOfTheVariantAlreadyRuns() {
+    var worker = ReportingWorker.connect(listener, hardwareWorker());
+    var session = watching480p();
+    var request =
+        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s");
+    var failed = startedJobs(worker).getFirst();
+    reportFailed(worker, attemptOf(session, "480p"), JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED);
+    var replacement = failed.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
+    assertThat(
+            workerSessions.dispatch(
+                new StreamSessionJob(session.getRegistration(), replacement), Optional.empty()))
+        .isPresent();
+    assertThat(isRunning(session, "480p")).isTrue();
+
+    assertThat(lifecycle.recoverResolved(request).result())
+        .isEqualTo(RecoveryResult.HARDWARE_ENCODER_FAILED);
+  }
 
   // The two variants take both job slots, so the new viewer's start looks for a left variant.
   @Test
@@ -315,6 +420,14 @@ class RequestsDuringAnotherDispatchTest {
 
   private static UUID attemptOf(StreamSession session, String variantLabel) {
     return session.getVariantHandle(variantLabel).orElseThrow().attemptId();
+  }
+
+  private static void reportStarted(ReportingWorker worker, VariantJob job) {
+    worker.reportStarted(
+        JobAttemptStarted.newBuilder()
+            .setJobAttemptId(job.getJobAttemptId())
+            .setEncoderBackend(SOFTWARE_ENCODER.getBackend())
+            .build());
   }
 
   private static void reportStartupFailed(

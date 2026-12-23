@@ -291,6 +291,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(end.get());
     }
 
+    if (canWaitForTheRunningAttempt(media, request)) {
+      return new Finished(RecoveryResult.WAITING);
+    }
+
     if (executor().terminalFailure(media.registration()).isPresent()) {
       media.handle().ifPresent(handle -> exhaust(media, handle.attemptId()));
       return new Finished(RecoveryResult.EXHAUSTED);
@@ -324,6 +328,23 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     return recoverPositioned(media, request);
+  }
+
+  // Nothing starts or stops for such a request, so it does not wait for another stream session's
+  // dispatch. A wake that the request took before this answer tells it when the job attempt ends.
+  private boolean canWaitForTheRunningAttempt(VariantMedia media, RecoveryRequest request) {
+    var name = request.segment().segmentName();
+    var handle = media.handle();
+    if (handle.isEmpty()
+        || request.reclaim().madeRoom()
+        || media.unadvertised(name)
+        || media.moveFor(name) != VariantMedia.Move.NONE) {
+      return false;
+    }
+
+    tracking().syncProgress(handle.get(), media::stored, clock.instant());
+    return runsWithoutStall(
+        executor().isRunningWithoutFailure(media.registration(), media.label()), media);
   }
 
   private Settled recoverPositioned(VariantMedia media, RecoveryRequest request) {

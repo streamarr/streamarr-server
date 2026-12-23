@@ -100,6 +100,12 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
+  public boolean isRunningWithoutFailure(
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
+    return sessions.isRunningWithoutFailure(registration, variantLabel);
+  }
+
+  @Override
   public Optional<ExecutionTargetId> runningExecutionTarget(
       @NonNull StreamSessionRegistration registration, String variantLabel) {
     return sessions.runningExecutionTarget(registration, variantLabel);
