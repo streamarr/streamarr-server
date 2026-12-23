@@ -397,7 +397,7 @@ public class HlsStreamingService implements StreamingService {
     var sessionId = registration.streamSessionId();
     var failures = new ArrayList<RuntimeException>();
     runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(registration));
-    runCollectingFailure(failures, () -> segmentStore.deleteSession(sessionId));
+    runCollectingFailure(failures, () -> segmentStore.deleteSession(registration));
     runCollectingFailure(failures, () -> countUnservedSegments.accept(sessionId));
     runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(sessionId));
     return failures;
