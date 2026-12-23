@@ -213,11 +213,12 @@ record PlaybackSessionState(
 
   // A client stop that came before the stream session was registered found nothing to end.
   private Transition showingItsActivity() {
-    if (isClosed()) {
-      return Transition.stoppingQuietly(this, origin.firstStreamSession());
-    }
-
-    return Transition.announcing(toBuilder().status(Status.SHOWS_ACTIVITY).build());
+    return switch (status) {
+      case WAITS_FOR_ITS_STREAM_SESSION ->
+          Transition.announcing(toBuilder().status(Status.SHOWS_ACTIVITY).build());
+      case SHOWS_ACTIVITY -> Transition.quiet(this);
+      case CLOSED -> Transition.stoppingQuietly(this, origin.firstStreamSession());
+    };
   }
 
   private Transition closing() {

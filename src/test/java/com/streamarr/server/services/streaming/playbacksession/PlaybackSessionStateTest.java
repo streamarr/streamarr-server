@@ -215,6 +215,16 @@ class PlaybackSessionStateTest {
     assertThat(knowing.after(findings).state()).isSameAs(knowing);
   }
 
+  @Test
+  @DisplayName("Should change nothing when it starts again while it already shows its activity")
+  void shouldChangeNothingWhenItStartsAgainWhileItAlreadyShowsItsActivity() {
+    var showing = startedAgain().after(new PlaybackSessionEvent.StartedAgain()).state();
+
+    var after = showing.after(new PlaybackSessionEvent.StartedAgain());
+
+    assertThat(after).isEqualTo(Transition.quiet(showing));
+  }
+
   // The viewer switches to a subtitle track that the copy does not serve.
   private static PlaybackSessionState switching() {
     return playing().after(aSwitchToEnglishSubtitles()).state();
