@@ -40,7 +40,7 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
     return sampleRateHz >= FLAC_FRAMES_PER_SECOND;
   }
 
-  /** The average before segment framing, the same for both written depths (ADR 0116). */
+  /** The average before segment framing, the same for both written depths (ADR 0118). */
   public long averageBitrate(int channels) {
     return AVERAGE_BITS_PER_SAMPLE_PER_CHANNEL * sampleRateHz * channels;
   }

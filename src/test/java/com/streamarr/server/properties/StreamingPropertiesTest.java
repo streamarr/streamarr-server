@@ -84,6 +84,17 @@ class StreamingPropertiesTest {
   }
 
   @ParameterizedTest
+  @ValueSource(longs = {999, 0, -1000})
+  @DisplayName("Should reject session timeout when shorter than one second")
+  void shouldRejectSessionTimeoutWhenShorterThanOneSecond(long milliseconds) {
+    var builder = StreamingProperties.builder().sessionTimeout(Duration.ofMillis(milliseconds));
+
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("streaming.session-timeout");
+  }
+
+  @ParameterizedTest
   @ValueSource(longs = {0, -1})
   @DisplayName("Should reject producer stall threshold when not positive")
   void shouldRejectProducerStallThresholdWhenNotPositive(long seconds) {

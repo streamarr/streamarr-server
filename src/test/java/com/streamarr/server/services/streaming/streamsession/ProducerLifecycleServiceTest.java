@@ -1990,6 +1990,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should retain the switch and its deadline when a request prevents eviction")
   void shouldRetainTheSwitchAndItsDeadlineWhenARequestPreventsEviction() {
     var session = startedLadderSession();
+    session.setLastAccessedAt(clock.instant());
     var id = session.getSessionId();
     var request = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment2.m4s");
     recover(request);

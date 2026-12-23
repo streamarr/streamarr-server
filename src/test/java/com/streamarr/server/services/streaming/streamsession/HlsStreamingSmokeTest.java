@@ -107,11 +107,7 @@ class HlsStreamingSmokeTest {
                   if [[ -f /media/limit-source-read ]]; then
                     set -- -t 18 "$@"
                   fi
-                  ffmpeg "$@" || exit $?
-                  while IFS= read -r -n 1 input; do
-                    if [[ "$input" == q ]]; then exit 0; fi
-                  done
-                  exit 0
+                  run_ffmpeg_and_wait_for_stop "$@"
                 fi
                 if [[ -f /media/verbose-stderr ]]; then
                   for ((line=0; line<4096; line++)); do

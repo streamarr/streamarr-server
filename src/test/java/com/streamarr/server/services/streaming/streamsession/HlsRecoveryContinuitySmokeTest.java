@@ -134,6 +134,7 @@ class HlsRecoveryContinuitySmokeTest {
             .runtimeRegistry(runtimeRegistry)
             .passedOverAudioSegments(new PassedOverAudioSegments(runtimeRegistry))
             .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
+            .nanoClock(System::nanoTime)
             .build();
   }
 

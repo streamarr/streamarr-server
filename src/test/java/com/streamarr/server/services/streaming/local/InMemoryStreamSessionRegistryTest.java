@@ -73,6 +73,18 @@ class InMemoryStreamSessionRegistryTest {
   }
 
   @Test
+  @DisplayName("Should keep the later access when an earlier one is recorded after it")
+  void shouldKeepTheLaterAccessWhenAnEarlierOneIsRecordedAfterIt() {
+    var session = StreamSessionFixture.buildActiveSession();
+    session.setLastAccessedAt(CUTOFF);
+    registry.save(session);
+
+    registry.touch(session.getSessionId(), CUTOFF.minusMillis(1));
+
+    assertThat(session.getLastAccessedAt()).isEqualTo(CUTOFF);
+  }
+
+  @Test
   @DisplayName("Should keep a session when a timeline report reached it at or after the cutoff")
   void shouldKeepSessionWhenTimelineReportReachedItAtOrAfterCutoff() {
     var session = StreamSessionFixture.buildActiveSession();

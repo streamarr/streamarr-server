@@ -1,7 +1,9 @@
 package com.streamarr.server;
 
+import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.library.v1.LibraryEvent;
@@ -29,6 +31,7 @@ import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ReportingLibraryWatcher;
+import com.streamarr.server.fixtures.RequestHeldAfterItsServlet;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -52,6 +55,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -62,6 +66,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -296,6 +301,49 @@ class ServerShutdownIT extends AbstractIntegrationTest {
     }
   }
 
+  // A graceful shutdown stops waiting for a request once its servlet and the filters have returned.
+  // Without ResponseCompletionFilter, Tomcat then still holds the whole short answer and the last
+  // chunk of the long answer. Spring Security writes the refusal, outside the handlers.
+  @Test
+  @DisplayName(
+      "Should answer every request when the web server stops its connector right after the"
+          + " requests' servlets have returned")
+  void shouldAnswerEveryRequestWhenTheWebServerStopsItsConnectorRightAfterTheirServletsReturned()
+      throws Exception {
+    var administrator = auth.createAdminIdentity();
+    identities.add(administrator);
+    var held = new RequestHeldAfterItsServlet(3);
+    var server = startServerWith(held);
+    // One client could send a request on a held connection, where the server does not read it.
+    try (var remover = HttpClient.newHttpClient();
+        var reader = HttpClient.newHttpClient();
+        var stranger = HttpClient.newHttpClient()) {
+      var removal =
+          remover.sendAsync(removeLibrary(server, administrator), BodyHandlers.ofString());
+      var longAnswer = reader.sendAsync(longQuery(server, administrator), BodyHandlers.ofString());
+      var refusal = stranger.sendAsync(withoutCredentials(server), BodyHandlers.ofString());
+      held.awaitServletsReturned();
+
+      BoundedTask.runWithin(STOP_BOUND, server::close);
+
+      assertThat(removal)
+          .as("The short answer")
+          .succeedsWithin(STOP_BOUND)
+          .extracting(HttpResponse::body, STRING)
+          .contains("\"removedLibraryId\":\"" + libraryId + "\"");
+      assertThat(longAnswer)
+          .as("The long answer")
+          .succeedsWithin(STOP_BOUND)
+          .extracting(HttpResponse::body, STRING)
+          .endsWith("\"last\":\"Query\"}}");
+      assertThat(refusal)
+          .as("The refusal")
+          .succeedsWithin(STOP_BOUND)
+          .extracting(HttpResponse::body, STRING)
+          .contains("AUTHENTICATION_REQUIRED");
+    }
+  }
+
   // The other server instance checks for due probes at its start, when prompted and once an hour.
   // Its worker's capacity prompts a check before the shutdown, so only the wake-up that the release
   // sends can start the probe there within the bound. The stopping instance sent no earlier one.
@@ -437,6 +485,18 @@ class ServerShutdownIT extends AbstractIntegrationTest {
   // The server runs as a process runs it, with db-scheduler on. Spring Boot's test initializer
   // keeps the test's own configuration classes out of its component scan.
   private ConfigurableApplicationContext startServer(String... settings) {
+    return startServer(new SpringApplicationBuilder(StreamarrServerApplication.class), settings);
+  }
+
+  private ConfigurableApplicationContext startServerWith(RequestHeldAfterItsServlet held) {
+    return startServer(
+        new SpringApplicationBuilder(StreamarrServerApplication.class)
+            .initializers(context ->
+                context.getBeanFactory().registerSingleton("requestHeldAfterItsServlet", held)));
+  }
+
+  private ConfigurableApplicationContext startServer(
+      SpringApplicationBuilder application, String... settings) {
     var arguments =
         Stream.concat(
                 Stream.of(
@@ -449,10 +509,7 @@ class ServerShutdownIT extends AbstractIntegrationTest {
                     "--spring.main.banner-mode=off"),
                 Stream.of(settings))
             .toArray(String[]::new);
-    var server =
-        new SpringApplicationBuilder(StreamarrServerApplication.class)
-            .profiles("test")
-            .run(arguments);
+    var server = application.profiles("test").run(arguments);
     servers.add(server);
     return server;
   }
@@ -544,17 +601,35 @@ class ServerShutdownIT extends AbstractIntegrationTest {
 
   private HttpRequest removeLibrary(
       ConfigurableApplicationContext server, AuthTestSupport.TestIdentity administrator) {
-    var port = server.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
     var mutation =
         """
         {"query": "mutation { removeLibrary(input: {libraryId: \\"%s\\"}) { removedLibraryId } }"}
         """
             .formatted(libraryId);
-    return HttpRequest.newBuilder(URI.create("http://localhost:%d/graphql".formatted(port)))
+    return graphQl(server, mutation)
         .header(HttpHeaders.AUTHORIZATION, "Bearer " + auth.profileBearer(administrator))
-        .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-        .POST(HttpRequest.BodyPublishers.ofString(mutation))
         .build();
+  }
+
+  // The answer is longer than Tomcat's response buffer of 8 KiB, so Tomcat sends it in chunks.
+  private HttpRequest longQuery(
+      ConfigurableApplicationContext server, AuthTestSupport.TestIdentity administrator) {
+    var fields =
+        IntStream.range(0, 1000).mapToObj("field%d: __typename "::formatted).collect(joining());
+    return graphQl(server, "{\"query\": \"{ " + fields + "last: __typename }\"}")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + auth.profileBearer(administrator))
+        .build();
+  }
+
+  private static HttpRequest withoutCredentials(ConfigurableApplicationContext server) {
+    return graphQl(server, "{\"query\": \"{ __typename }\"}").build();
+  }
+
+  private static HttpRequest.Builder graphQl(ConfigurableApplicationContext server, String body) {
+    var port = server.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
+    return HttpRequest.newBuilder(URI.create("http://localhost:%d/graphql".formatted(port)))
+        .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+        .POST(HttpRequest.BodyPublishers.ofString(body));
   }
 
   private static Optional<UUID> nextLibraryRemoval(Subscription libraryEvents) throws Exception {

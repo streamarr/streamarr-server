@@ -139,6 +139,7 @@ class HlsEncodedEndSmokeTest {
             .runtimeRegistry(runtimeRegistry)
             .passedOverAudioSegments(new PassedOverAudioSegments(runtimeRegistry))
             .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
+            .nanoClock(System::nanoTime)
             .build();
     playlistService = new HlsPlaylistService(properties);
     decisionService = new TranscodeDecisionService(properties, new SimpleMeterRegistry());

@@ -21,8 +21,8 @@ import org.springframework.http.ResponseEntity;
  */
 final class TomcatSendfile {
 
-  // Spring flushes an answer's headers only when it opened the answer's body; otherwise Tomcat
-  // sends them once the request has ended, after every filter has returned. This empty body makes
+  // Spring flushes an answer's headers only when it opened the answer's body; otherwise they go
+  // out once every filter inside ResponseCompletionFilter has returned. This empty body makes
   // Spring flush the headers as soon as the controller returns.
   private static final Resource HEADERS_ONLY = new ByteArrayResource(new byte[0]);
 
