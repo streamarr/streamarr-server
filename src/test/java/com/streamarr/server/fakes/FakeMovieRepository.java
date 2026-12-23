@@ -2,6 +2,7 @@ package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.domain.pagination.MediaFileFilter;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.Position;
@@ -36,7 +37,14 @@ public class FakeMovieRepository extends FakeJpaRepository<Movie> implements Mov
 
   private Stream<Movie> listed(MediaFilter filter) {
     return filterByStartLetter(filterByLibrary(filter), filter)
-        .filter(movie -> !filter.isPlayableOnly() || !movie.getFiles().isEmpty());
+        .filter(movie -> passes(filter.getFileFilter(), movie));
+  }
+
+  private static boolean passes(MediaFileFilter fileFilter, Movie movie) {
+    return switch (fileFilter) {
+      case ANY -> true;
+      case WITH_FILES -> !movie.getFiles().isEmpty();
+    };
   }
 
   private static Position positionOf(Movie movie, MediaFilter filter) {

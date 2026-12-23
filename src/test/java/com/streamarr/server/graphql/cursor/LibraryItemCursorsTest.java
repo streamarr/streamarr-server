@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.AlphabetLetter;
+import com.streamarr.server.domain.pagination.MediaFileFilter;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.Position;
@@ -114,6 +115,7 @@ class LibraryItemCursorsTest {
         change("profile", b -> b.profileId(UUID.randomUUID())),
         change("sort field", b -> b.sortBy(OrderMediaBy.RELEASE_DATE)),
         change("sort direction", b -> b.sortDirection(SortDirection.DESC)),
+        change("media files", b -> b.fileFilter(MediaFileFilter.WITH_FILES)),
         change("genres", b -> b.genreIds(List.of(UUID.randomUUID()))),
         change("no genres", b -> b.genreIds(null)),
         change("years", b -> b.years(List.of(1999))),

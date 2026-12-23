@@ -18,6 +18,7 @@ import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.metadata.Genre;
 import com.streamarr.server.domain.metadata.Person;
+import com.streamarr.server.domain.pagination.MediaFileFilter;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.SortDirection;
@@ -29,6 +30,7 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
+import com.streamarr.server.services.library.EpisodeArrivals;
 import com.streamarr.server.services.metadata.MetadataResult;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -53,6 +55,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
 
   @Autowired private ArtworkRequestService artworkRequestService;
   @Autowired private SeriesService seriesService;
+  @Autowired private EpisodeArrivals episodeArrivals;
   @Autowired private SeriesRepository seriesRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
   @Autowired private SeasonRepository seasonRepository;
@@ -1260,6 +1263,50 @@ class SeriesServiceIT extends AbstractIntegrationTest {
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
           .containsExactly("Drama Series");
+    }
+
+    @Test
+    @DisplayName(
+        "Should return only series with an episode's file when the file filter asks for files")
+    void shouldReturnOnlySeriesWithAnEpisodesFileWhenTheFileFilterAsksForFiles() {
+      var library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+      episodeArrivals.attach(newEpisode(library, "Stored Show").getId(), unsavedFile(library));
+      newEpisode(library, "Fileless Show");
+      // A file attached to the series itself belongs to none of its episodes.
+      seriesService.saveSeriesWithMediaFile(
+          Series.builder().title("Loose File Show").library(library).build(), unsavedFile(library));
+
+      var filter =
+          MediaFilter.builder()
+              .libraryId(library.getId())
+              .fileFilter(MediaFileFilter.WITH_FILES)
+              .build();
+
+      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+
+      assertThat(result.rows())
+          .extracting(pi -> pi.item().getTitle())
+          .containsExactly("Stored Show");
+    }
+
+    private Episode newEpisode(Library library, String seriesTitle) {
+      var series =
+          seriesRepository.saveAndFlush(
+              Series.builder().title(seriesTitle).library(library).build());
+      var season =
+          seasonRepository.saveAndFlush(
+              Season.builder().series(series).library(library).seasonNumber(1).build());
+      return episodeRepository.saveAndFlush(
+          Episode.builder().season(season).library(library).episodeNumber(1).build());
+    }
+
+    private static MediaFile unsavedFile(Library library) {
+      return MediaFile.builder()
+          .libraryId(library.getId())
+          .filepathUri("file:///library/" + UUID.randomUUID() + "/Show.S01E01.mkv")
+          .filename("Show.S01E01.mkv")
+          .status(MediaFileStatus.MATCHED)
+          .build();
     }
   }
 

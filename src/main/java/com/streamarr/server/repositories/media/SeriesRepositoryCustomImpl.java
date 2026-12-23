@@ -19,6 +19,7 @@ import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.pagination.MediaFileFilter;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
@@ -73,8 +74,16 @@ public class SeriesRepositoryCustomImpl implements SeriesRepositoryCustom {
     return JooqQueryHelper.libraryCondition(filter.getLibraryId())
         .and(
             JooqQueryHelper.startLetterFilterCondition(filter.getStartLetter(), filter.getSortBy()))
-        .and(filter.isPlayableOnly() ? BASE_COLLECTABLE.ADDED_AT.isNotNull() : noCondition())
+        .and(fileCondition(filter.getFileFilter()))
         .and(filterConditions(filter));
+  }
+
+  // A series has an added time exactly while one of its episodes has a file (ADR 0124).
+  private static Condition fileCondition(MediaFileFilter fileFilter) {
+    return switch (fileFilter) {
+      case ANY -> noCondition();
+      case WITH_FILES -> BASE_COLLECTABLE.ADDED_AT.isNotNull();
+    };
   }
 
   @Override

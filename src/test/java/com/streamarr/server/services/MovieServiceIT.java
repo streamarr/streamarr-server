@@ -17,6 +17,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.metadata.Company;
 import com.streamarr.server.domain.metadata.Genre;
 import com.streamarr.server.domain.metadata.Person;
+import com.streamarr.server.domain.pagination.MediaFileFilter;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.SortDirection;
@@ -1852,6 +1853,39 @@ class MovieServiceIT extends AbstractIntegrationTest {
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
           .containsExactly("Unmatched Movie");
+    }
+
+    @Test
+    @DisplayName("Should return only movies with a file when the file filter asks for files")
+    void shouldReturnOnlyMoviesWithAFileWhenTheFileFilterAsksForFiles() {
+      var library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+      var added = Instant.parse("2018-01-01T00:00:00Z");
+      var stored =
+          movieRepository.saveAndFlush(
+              Movie.builder().title("Stored Movie").library(library).addedAt(added).build());
+      mediaFileRepository.saveAndFlush(
+          MediaFile.builder()
+              .libraryId(library.getId())
+              .mediaId(stored.getId())
+              .filepathUri("file:///library/" + UUID.randomUUID() + "/Stored Movie.mkv")
+              .filename("Stored Movie.mkv")
+              .status(MediaFileStatus.MATCHED)
+              .build());
+      // A movie that lost its last file keeps its added time.
+      movieRepository.saveAndFlush(
+          Movie.builder().title("Fileless Movie").library(library).addedAt(added).build());
+
+      var filter =
+          MediaFilter.builder()
+              .libraryId(library.getId())
+              .fileFilter(MediaFileFilter.WITH_FILES)
+              .build();
+
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+
+      assertThat(result.rows())
+          .extracting(pi -> pi.item().getTitle())
+          .containsExactly("Stored Movie");
     }
   }
 

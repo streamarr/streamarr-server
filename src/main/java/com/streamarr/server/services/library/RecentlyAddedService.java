@@ -5,6 +5,7 @@ import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.EpisodeGroup;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.pagination.MediaFileFilter;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.Row;
@@ -91,7 +92,7 @@ public class RecentlyAddedService {
         .profileId(profileId)
         .sortBy(OrderMediaBy.ADDED)
         .sortDirection(SortDirection.DESC)
-        .playableOnly(true)
+        .fileFilter(MediaFileFilter.WITH_FILES)
         .build();
   }
 

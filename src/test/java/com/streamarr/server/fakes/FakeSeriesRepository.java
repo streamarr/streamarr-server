@@ -2,6 +2,7 @@ package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.pagination.MediaFileFilter;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.Position;
@@ -36,7 +37,14 @@ public class FakeSeriesRepository extends FakeJpaRepository<Series> implements S
 
   private Stream<Series> listed(MediaFilter filter) {
     return filterByStartLetter(filterByLibrary(filter), filter)
-        .filter(series -> !filter.isPlayableOnly() || series.getAddedAt() != null);
+        .filter(series -> passes(filter.getFileFilter(), series));
+  }
+
+  private static boolean passes(MediaFileFilter fileFilter, Series series) {
+    return switch (fileFilter) {
+      case ANY -> true;
+      case WITH_FILES -> series.getAddedAt() != null;
+    };
   }
 
   private static Position positionOf(Series item, MediaFilter filter) {
