@@ -71,12 +71,11 @@ public class PlaybackSessionService implements AutoCloseable {
   private final Clock clock;
   private final ApplicationEventPublisher eventPublisher;
   private final ConcurrentHashMap<UUID, PlaybackSession> sessions = new ConcurrentHashMap<>();
-  private final StreamSessionOwners streamOwners;
+  private final StreamSessionOwners streamOwners = new StreamSessionOwners();
   private final Object startLock = new Object();
   private boolean closed;
 
   @Builder
-  @SuppressWarnings("java:S107") // The builder names each argument at the call site.
   PlaybackSessionService(
       @NonNull StreamingService streamingService,
       StreamUrlLimit streamUrlLimit,
@@ -84,7 +83,6 @@ public class PlaybackSessionService implements AutoCloseable {
       Executor executor,
       int maximumFormatAttempts,
       Clock clock,
-      StreamSessionOwners streamOwners,
       @NonNull ApplicationEventPublisher eventPublisher) {
     this.eventPublisher = eventPublisher;
     this.recoveryPolicy = new FormatRecoveryPolicy(maximumFormatAttempts);
@@ -93,7 +91,6 @@ public class PlaybackSessionService implements AutoCloseable {
     this.streamUrlLimit = streamUrlLimit == null ? _ -> true : streamUrlLimit;
     this.authorityGate = authorityGate;
     this.clock = clock == null ? Clock.systemUTC() : clock;
-    this.streamOwners = streamOwners == null ? new StreamSessionOwners() : streamOwners;
     if (executor == null) {
       var owned = Executors.newVirtualThreadPerTaskExecutor();
       this.executor = owned;
@@ -207,22 +204,19 @@ public class PlaybackSessionService implements AutoCloseable {
               .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
-      return hold(playback, first.registration());
+      return hold(playback);
     }
   }
 
   // Only for a caller that holds the start lock, so no other start takes the ID in between. The
-  // owner entry comes first, because a close removes it. After a close between the two steps, an
-  // entry added later would stay for good.
-  private Optional<PlaybackSession> hold(
-      PlaybackSession playback, StreamSessionRegistration registration) {
+  // lock of the new playback session comes inside it, and is free because nobody can see it yet.
+  private Optional<PlaybackSession> hold(PlaybackSession playback) {
     var holder = Optional.ofNullable(sessions.get(playback.id()));
     if (holder.isPresent() && !holder.get().hasClosed()) {
       return Optional.empty();
     }
 
-    streamOwners.add(registration, playback);
-    sessions.put(playback.id(), playback);
+    playback.ownItsFirstStreamSessionInOneStepWith(() -> sessions.put(playback.id(), playback));
     return Optional.of(playback);
   }
 
@@ -284,7 +278,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
-      return hold(playback, playing.getRegistration());
+      return hold(playback);
     }
   }
 

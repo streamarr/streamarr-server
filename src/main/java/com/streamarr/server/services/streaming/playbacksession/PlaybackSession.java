@@ -192,6 +192,17 @@ class PlaybackSession {
     });
   }
 
+  /**
+   * Owns its first stream session in one step with {@code publication}, which lets others find this
+   * playback session. A close between the two steps would leave the owner entry behind.
+   */
+  void ownItsFirstStreamSessionInOneStepWith(Runnable publication) {
+    runLocked(() -> {
+      streamOwners.add(firstStreamSession, this);
+      publication.run();
+    });
+  }
+
   private <T> T locked(Supplier<T> action) {
     lock.lock();
     try {

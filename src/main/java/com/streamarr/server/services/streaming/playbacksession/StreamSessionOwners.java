@@ -5,7 +5,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** The playback session that the events of each stream session reach. */
-class StreamSessionOwners {
+final class StreamSessionOwners {
   private final ConcurrentHashMap<StreamSessionRegistration, PlaybackSession> owners =
       new ConcurrentHashMap<>();
   // Only a failure report resolves the playback session of a retired stream session.
