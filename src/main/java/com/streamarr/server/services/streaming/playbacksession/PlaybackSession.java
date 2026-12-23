@@ -201,18 +201,26 @@ class PlaybackSession {
     return locked(() -> state.commandFor(registration));
   }
 
-  // The answer, the snapshot that it carries and the mark that its call read it come from one
-  // critical section, so no return to the earlier choice falls between them (ADR 0106).
-  Outcome<PlaybackSessionSnapshot, TrackSwitchError> answerTo(TrackSwitchId id) {
+  // Reads and marks in one locked step, with the snapshot that the answer carries. A failure
+  // between two steps could return the viewer to the earlier track after the call reported success
+  // (ADR 0106).
+  Outcome<PlaybackSessionSnapshot, TrackSwitchError> takeAnswerTo(TrackSwitchId id) {
     return locked(() -> {
-      var answer =
-          state
-              .failureOf(id)
-              .<Outcome<PlaybackSessionSnapshot, TrackSwitchError>>map(Outcome::rejected)
-              .orElseGet(() -> Outcome.accepted(readSnapshot()));
-      applyNow(new PlaybackSessionEvent.TrackSwitchAnswered(id));
+      var answer = answerTo(id);
+      markAnswered(id);
       return answer;
     });
+  }
+
+  private Outcome<PlaybackSessionSnapshot, TrackSwitchError> answerTo(TrackSwitchId id) {
+    return state
+        .failureOf(id)
+        .<Outcome<PlaybackSessionSnapshot, TrackSwitchError>>map(Outcome::rejected)
+        .orElseGet(() -> Outcome.accepted(readSnapshot()));
+  }
+
+  private void markAnswered(TrackSwitchId id) {
+    applyNow(new PlaybackSessionEvent.TrackSwitchAnswered(id));
   }
 
   /** What the playback session plays now. Reading it counts as the client's access. */

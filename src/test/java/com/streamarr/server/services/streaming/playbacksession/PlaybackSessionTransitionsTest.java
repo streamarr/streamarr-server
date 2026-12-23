@@ -287,7 +287,7 @@ class PlaybackSessionTransitionsTest {
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(TEXT_TRACK)))
             .build();
     start(replacement);
-    var answer = playback.answerTo(request.id());
+    var answer = playback.takeAnswerTo(request.id());
 
     var next =
         pendingAfter(
@@ -319,7 +319,7 @@ class PlaybackSessionTransitionsTest {
     playback.request(request);
     playback.apply(new PlaybackSessionEvent.Closed());
 
-    assertThat(playback.answerTo(request.id()))
+    assertThat(playback.takeAnswerTo(request.id()))
         .isEqualTo(Outcome.rejected(new TrackSwitchError.StreamSessionReplaced(played)));
   }
 
@@ -1273,7 +1273,7 @@ class PlaybackSessionTransitionsTest {
               .or(() -> whatReplaced(named.streamSessionId(), snapshot.orElseThrow()))
               .<Outcome<PlaybackSessionSnapshot, TrackSwitchError>>map(Outcome::rejected)
               .orElseGet(() -> Outcome.accepted(snapshot.orElseThrow()));
-      assertThat(session.answerTo(id)).as(described(request)).isEqualTo(expected);
+      assertThat(session.takeAnswerTo(id)).as(described(request)).isEqualTo(expected);
       session.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
       snapshot.ifPresent(now ->
           assertThat(now.currentFormatAttempt())
@@ -1405,7 +1405,7 @@ class PlaybackSessionTransitionsTest {
     // The second switch's stream session starts within its call, so nothing can fail it first.
     private void assertTheSecondSwitchTook(TrackSwitchId id) {
       var now = session.snapshot().orElseThrow();
-      assertThat(session.answerTo(id))
+      assertThat(session.takeAnswerTo(id))
           .as(described("the second answer"))
           .isEqualTo(Outcome.accepted(now));
       session.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
@@ -1433,7 +1433,7 @@ class PlaybackSessionTransitionsTest {
               .whyTheSwitchFails()
               .<Outcome<PlaybackSessionSnapshot, TrackSwitchError>>map(Outcome::rejected)
               .orElseGet(() -> Outcome.accepted(session.snapshot().orElseThrow()));
-      assertThat(session.answerTo(id)).as(described("the answer")).isEqualTo(answer);
+      assertThat(session.takeAnswerTo(id)).as(described("the answer")).isEqualTo(answer);
       session.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
       switchToAnswer = Optional.empty();
     }

@@ -468,7 +468,7 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, TrackSwitchRequest request) {
     try {
       carryOut(playback, playback.request(request));
-      return playback.answerTo(request.id());
+      return playback.takeAnswerTo(request.id());
     } finally {
       playback.apply(new PlaybackSessionEvent.TrackSwitchAnswered(request.id()));
     }
