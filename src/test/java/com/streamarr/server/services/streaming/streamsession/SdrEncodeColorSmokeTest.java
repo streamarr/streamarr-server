@@ -255,8 +255,8 @@ class SdrEncodeColorSmokeTest {
     var storedName = SegmentNames.storedSegmentName(SOURCE_SIZE_VARIANT, segmentName);
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var delivery =
-          executor.submit(
-              () -> coordinator.deliver(session.getSessionId(), SOURCE_SIZE_VARIANT, storedName));
+          executor.submit(() ->
+              coordinator.deliver(session.getRegistration(), SOURCE_SIZE_VARIANT, storedName));
       try {
         assertThat(delivery).as("the delivery of %s", storedName).succeedsWithin(DELIVERY_LIMIT);
         return StoredSegments.bytes(delivery.get());

@@ -119,7 +119,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
     var initial = accepted(playback.start(command));
     var failed = sessionOf(initial);
     assertThat(renditionModes(failed)).containsExactly(AudioMode.COPY, AudioMode.COPY);
-    var held = heldAudio(failed.getSessionId());
+    var held = heldAudio(failed);
 
     workers.failTerminally(failed.getSessionId(), TranscodeFailure.COPIED_STREAMS_WITHOUT_SAMPLES);
     assertThat(answer(held)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
@@ -132,7 +132,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
     var next = sessionOf(recovered);
     assertThat(next.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
     assertThat(renditionModes(next)).containsExactly(AudioMode.COPY, AudioMode.TRANSCODE);
-    var delivery = audioAsync(next.getSessionId());
+    var delivery = audioAsync(next);
     uploadRendition(next);
     assertThat(StoredSegments.bytes(answer(delivery))).isEqualTo(renditionBytes());
   }
@@ -184,16 +184,17 @@ class CopiedAudioWithoutSamplesRecoveryTest {
   }
 
   // Returns once the request has looked at the stream session's job attempt and found no segment.
-  private BoundedTask<SegmentDelivery> heldAudio(UUID sessionId) {
+  private BoundedTask<SegmentDelivery> heldAudio(StreamSession session) {
     var looks = workers.livenessChecks();
-    var delivery = audioAsync(sessionId);
+    var delivery = audioAsync(session);
     workers.awaitLivenessCheckCount(looks + 1);
     return delivery;
   }
 
-  private BoundedTask<SegmentDelivery> audioAsync(UUID sessionId) {
+  private BoundedTask<SegmentDelivery> audioAsync(StreamSession session) {
     var task =
-        BoundedTask.start(() -> coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, SEGMENT));
+        BoundedTask.start(() ->
+            coordinator.deliverAudioRendition(session.getRegistration(), OTHER_TRACK, SEGMENT));
     requests.add(task);
     return task;
   }

@@ -289,12 +289,13 @@ class OnDemandVariantsIT {
   }
 
   private PendingRequest request(UUID sessionId, String variantLabel, String segmentName) {
+    var registration = registry.registrationOf(sessionId);
     return new PendingRequest(
         sessionId,
         variantLabel,
         segmentName,
         CompletableFuture.supplyAsync(
-            () -> coordinator.deliver(sessionId, variantLabel, segmentName)));
+            () -> coordinator.deliver(registration, variantLabel, segmentName)));
   }
 
   // The loopback worker uploads nothing, so the test stores each segment after the server has

@@ -2,6 +2,7 @@ package com.streamarr.server.controllers;
 
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
@@ -146,7 +147,9 @@ public class StreamController {
     }
 
     return serveSegment(
-        sessionId, StreamSession.defaultVariant(), SegmentNames.INITIALIZATION_SEGMENT_NAME);
+        session.get().getRegistration(),
+        StreamSession.defaultVariant(),
+        SegmentNames.INITIALIZATION_SEGMENT_NAME);
   }
 
   @GetMapping("/" + MEDIA_SEGMENT_PATH_VARIABLE)
@@ -174,7 +177,8 @@ public class StreamController {
       return ResponseEntity.notFound().build();
     }
 
-    return serveSegment(sessionId, StreamSession.defaultVariant(), segmentName);
+    return serveSegment(
+        session.get().getRegistration(), StreamSession.defaultVariant(), segmentName);
   }
 
   @GetMapping("/{variantLabel}/stream.m3u8")
@@ -231,7 +235,7 @@ public class StreamController {
     }
 
     return serveSegment(
-        sessionId,
+        s.getRegistration(),
         variantLabel,
         SegmentNames.storedSegmentName(variantLabel, SegmentNames.INITIALIZATION_SEGMENT_NAME));
   }
@@ -270,7 +274,9 @@ public class StreamController {
     }
 
     return serveSegment(
-        sessionId, variantLabel, SegmentNames.storedSegmentName(variantLabel, segmentName));
+        s.getRegistration(),
+        variantLabel,
+        SegmentNames.storedSegmentName(variantLabel, segmentName));
   }
 
   @GetMapping("/audio/{streamIndex}/stream.m3u8")
@@ -353,7 +359,8 @@ public class StreamController {
     }
 
     return serveDelivery(
-        deliveryCoordinator.deliverAudioRendition(sessionId, streamIndex, segmentName));
+        deliveryCoordinator.deliverAudioRendition(
+            session.get().getRegistration(), streamIndex, segmentName));
   }
 
   /**
@@ -663,8 +670,8 @@ public class StreamController {
   }
 
   private ResponseEntity<Resource> serveSegment(
-      UUID sessionId, String variantLabel, String segmentName) {
-    return serveDelivery(deliveryCoordinator.deliver(sessionId, variantLabel, segmentName));
+      StreamSessionRegistration registration, String variantLabel, String segmentName) {
+    return serveDelivery(deliveryCoordinator.deliver(registration, variantLabel, segmentName));
   }
 
   private static ResponseEntity<Resource> serveDelivery(SegmentDelivery delivery) {

@@ -582,7 +582,7 @@ class SessionReaperTest {
           awaitWithinBound(sweepStopsTheJobAttempt);
           registry.touch(session.getSessionId(), clock.instant());
           return rig.coordinator()
-              .deliver(session.getSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
+              .deliver(session.getRegistration(), StreamSession.defaultVariant(), "segment5.m4s");
         })) {
       reaperBuilder().build().reapSessions();
 

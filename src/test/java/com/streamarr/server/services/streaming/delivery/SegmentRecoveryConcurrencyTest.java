@@ -86,7 +86,7 @@ class SegmentRecoveryConcurrencyTest {
     rig.lifecycle()
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
-                .sessionId(sessionId)
+                .registration(reg(sessionId))
                 .segmentName("init.mp4")
                 .build())
         .result();
@@ -98,7 +98,7 @@ class SegmentRecoveryConcurrencyTest {
         rig.lifecycle()
             .recoverResolved(
                 earliestArrivingSegmentRequestBuilder()
-                    .sessionId(sessionId)
+                    .registration(reg(sessionId))
                     .segmentName("init.mp4")
                     .build())
             .result();
@@ -107,7 +107,8 @@ class SegmentRecoveryConcurrencyTest {
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(replacementAttempt);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
     assertThat(executor.getStoppedVariants()).isEmpty();
-    assertThat(rig.coordinator().deliver(sessionId, StreamSession.defaultVariant(), "init.mp4"))
+    assertThat(
+            rig.coordinator().deliver(reg(sessionId), StreamSession.defaultVariant(), "init.mp4"))
         .isInstanceOf(SegmentDelivery.Ready.class);
   }
 
@@ -125,7 +126,7 @@ class SegmentRecoveryConcurrencyTest {
     rig.lifecycle()
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
-                .sessionId(sessionId)
+                .registration(reg(sessionId))
                 .segmentName("init.mp4")
                 .build())
         .result();
@@ -137,7 +138,7 @@ class SegmentRecoveryConcurrencyTest {
         rig.lifecycle()
             .recoverResolved(
                 earliestArrivingSegmentRequestBuilder()
-                    .sessionId(sessionId)
+                    .registration(reg(sessionId))
                     .segmentName("init.mp4")
                     .build())
             .result();
@@ -172,7 +173,7 @@ class SegmentRecoveryConcurrencyTest {
                 rig.lifecycle()
                     .recoverResolved(
                         earliestArrivingSegmentRequestBuilder()
-                            .sessionId(sessionId)
+                            .registration(reg(sessionId))
                             .segmentName("segment0.m4s")
                             .build())
                     .result());
@@ -182,7 +183,7 @@ class SegmentRecoveryConcurrencyTest {
               rig.lifecycle()
                   .recoverResolved(
                       earliestArrivingSegmentRequestBuilder()
-                          .sessionId(sessionId)
+                          .registration(reg(sessionId))
                           .segmentName("segment50.m4s")
                           .build())
                   .result();
@@ -202,7 +203,7 @@ class SegmentRecoveryConcurrencyTest {
                 rig.lifecycle()
                     .recoverResolved(
                         earliestArrivingSegmentRequestBuilder()
-                            .sessionId(sessionId)
+                            .registration(reg(sessionId))
                             .segmentName("segment50.m4s")
                             .build())
                     .result())
@@ -211,7 +212,7 @@ class SegmentRecoveryConcurrencyTest {
         store.addSegment(reg(sessionId), "segment50.m4s", new byte[] {0x47});
         assertThat(
                 rig.coordinator()
-                    .deliver(sessionId, StreamSession.defaultVariant(), "segment50.m4s"))
+                    .deliver(reg(sessionId), StreamSession.defaultVariant(), "segment50.m4s"))
             .isInstanceOf(SegmentDelivery.Ready.class);
       } finally {
         executor.proceed.countDown();
@@ -261,7 +262,7 @@ class SegmentRecoveryConcurrencyTest {
     lifecycle
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
-                .sessionId(sessionId)
+                .registration(reg(sessionId))
                 .segmentName("segment0.m4s")
                 .build())
         .result();
@@ -280,7 +281,7 @@ class SegmentRecoveryConcurrencyTest {
               race.first = Thread.currentThread();
               try {
                 return coordinator.deliver(
-                    sessionId, StreamSession.defaultVariant(), "segment0.m4s");
+                    reg(sessionId), StreamSession.defaultVariant(), "segment0.m4s");
               } finally {
                 race.firstFinished.countDown();
               }
@@ -289,7 +290,8 @@ class SegmentRecoveryConcurrencyTest {
         var second =
             threads.submit(() -> {
               race.second = Thread.currentThread();
-              return coordinator.deliver(sessionId, StreamSession.defaultVariant(), "segment0.m4s");
+              return coordinator.deliver(
+                  reg(sessionId), StreamSession.defaultVariant(), "segment0.m4s");
             });
 
         assertThat(first.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);

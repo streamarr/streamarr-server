@@ -385,11 +385,10 @@ class HevcEncodeSmokeTest {
 
   // The variant's first media segment starts its job attempt, unless the stream session started it.
   private byte[] producedInitializationSegment(StreamSession session, QualityVariant variant) {
-    var sessionId = session.getSessionId();
     var label = variant.label();
     var initialization =
         SegmentNames.storedSegmentName(label, SegmentNames.INITIALIZATION_SEGMENT_NAME);
-    coordinator.deliver(sessionId, label, SegmentNames.mediaSegmentName(0));
+    coordinator.deliver(session.getRegistration(), label, SegmentNames.mediaSegmentName(0));
     await("the initialization segment of " + label)
         .atMost(DELIVERY_LIMIT)
         .until(() -> segmentStore.segmentExists(session.getRegistration(), initialization));

@@ -711,13 +711,13 @@ class HlsStreamingSmokeTest {
     assertThat(audio.renditions()).hasSize(2);
     var second = audio.renditions().getLast().streamIndex();
     var sessionId = session.getSessionId();
-    var initialization = requestAudio(sessionId, second, "init.mp4");
-    assertThat(requestAudio(sessionId, second, "segment0.m4s")).isNotEmpty();
+    var initialization = requestAudio(session, second, "init.mp4");
+    assertThat(requestAudio(session, second, "segment0.m4s")).isNotEmpty();
     Files.delete(limit);
     assertThat(original.startSequenceNumber()).isZero();
     assertThat(workerFixture.worker().processRunning(original.attemptId())).isTrue();
 
-    var distant = requestAudio(sessionId, second, "segment8.m4s");
+    var distant = requestAudio(session, second, "segment8.m4s");
     var relocated = session.getHandle().orElseThrow();
     assertThat(relocated.attemptId()).isNotEqualTo(original.attemptId());
     assertThat(relocated.startSequenceNumber()).isEqualTo(8);
@@ -730,7 +730,7 @@ class HlsStreamingSmokeTest {
     assertThat(rig.passedOverAudioSegments().passedOver(sessionId, second, 8)).isTrue();
     assertThat(workerFixture.worker().processRunning(relocated.attemptId())).isTrue();
 
-    var preceding = requestAudio(sessionId, second, "segment7.m4s");
+    var preceding = requestAudio(session, second, "segment7.m4s");
     assertThat(storedAtEight.startSequenceNumber()).isEqualTo(8);
     var previous = session.getHandle().orElseThrow();
     assertThat(previous.attemptId()).isNotIn(original.attemptId(), relocated.attemptId());
@@ -741,11 +741,13 @@ class HlsStreamingSmokeTest {
         .containsExactlyElementsOf(interval(mono, 42, 48));
   }
 
-  private byte[] requestAudio(UUID sessionId, int streamIndex, String segment) throws Exception {
+  private byte[] requestAudio(StreamSession session, int streamIndex, String segment)
+      throws Exception {
     try (var request =
         BoundedTask.start(() ->
             StoredSegments.bytes(
-                rig.coordinator().deliverAudioRendition(sessionId, streamIndex, segment)))) {
+                rig.coordinator()
+                    .deliverAudioRendition(session.getRegistration(), streamIndex, segment)))) {
       return request.await(Duration.ofSeconds(30));
     }
   }

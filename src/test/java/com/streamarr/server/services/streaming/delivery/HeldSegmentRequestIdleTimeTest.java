@@ -144,7 +144,7 @@ class HeldSegmentRequestIdleTimeTest {
     startPlaying(sessionWithAFirstSegmentOf90Seconds(), StreamingProperties.builder().build());
 
     lifecycle.recoverResolved(
-        lifecycle.prepareRequestedVariant(sessionId(), ONLY_VARIANT, FIRST_SEGMENT));
+        lifecycle.prepareRequestedVariant(reg(sessionId()), ONLY_VARIANT, FIRST_SEGMENT));
 
     assertThat(lifecycle.timeBetweenAccesses()).isEqualTo(Duration.ofSeconds(30));
     // The 10 s stall threshold after the 90 s that the first segment may take.
@@ -303,7 +303,9 @@ class HeldSegmentRequestIdleTimeTest {
             .holdBackHighWater(Duration.ofMillis(17_800))
             .build());
     uploadVideo(0, 3);
-    assertThat(bytes(coordinator.deliver(sessionId(), FIRST_VARIANT, videoName(FIRST_VARIANT, 0))))
+    assertThat(
+            bytes(
+                coordinator.deliver(reg(sessionId()), FIRST_VARIANT, videoName(FIRST_VARIANT, 0))))
         .containsExactly(1);
 
     try (var request = requestVideo(SWITCHED_VARIANT, 3)) {
@@ -356,7 +358,7 @@ class HeldSegmentRequestIdleTimeTest {
 
   private BoundedTask<SegmentDelivery> requestVideo(String variantLabel, int segmentIndex) {
     return BoundedTask.start(() ->
-        coordinator.deliver(sessionId(), variantLabel, videoName(variantLabel, segmentIndex)));
+        coordinator.deliver(reg(sessionId()), variantLabel, videoName(variantLabel, segmentIndex)));
   }
 
   private static String videoName(String variantLabel, int segmentIndex) {
@@ -367,7 +369,7 @@ class HeldSegmentRequestIdleTimeTest {
   private BoundedTask<SegmentDelivery> requestOtherAudio(int segmentIndex) {
     return BoundedTask.start(() ->
         coordinator.deliverAudioRendition(
-            sessionId(), OTHER_TRACK, SegmentNames.mediaSegmentName(segmentIndex)));
+            reg(sessionId()), OTHER_TRACK, SegmentNames.mediaSegmentName(segmentIndex)));
   }
 
   private static void awaitHeld(BoundedTask<SegmentDelivery> request) {

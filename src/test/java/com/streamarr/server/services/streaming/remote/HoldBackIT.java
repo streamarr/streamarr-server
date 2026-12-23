@@ -528,7 +528,7 @@ class HoldBackIT {
     var first =
         BoundedTask.start(() ->
             coordinator.deliver(
-                playing.sessionId(),
+                session.getRegistration(),
                 label,
                 SegmentNames.storedSegmentName(label, SegmentNames.mediaSegmentName(0))));
     requests.add(first);
@@ -598,7 +598,8 @@ class HoldBackIT {
   }
 
   private BoundedTask<SegmentDelivery> request(UUID sessionId, String segmentName) {
-    var delivery = BoundedTask.start(() -> coordinator.deliver(sessionId, "480p", segmentName));
+    var registration = registry.registrationOf(sessionId);
+    var delivery = BoundedTask.start(() -> coordinator.deliver(registration, "480p", segmentName));
     requests.add(delivery);
     return delivery;
   }
