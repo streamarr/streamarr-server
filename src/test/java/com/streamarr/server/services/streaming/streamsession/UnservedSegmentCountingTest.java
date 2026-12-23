@@ -144,15 +144,18 @@ class UnservedSegmentCountingTest {
       "Should count the stream session's unserved segment when it ends after a duplicate"
           + " registration of its ID was refused")
   void shouldCountTheSessionsUnservedSegmentWhenItEndsAfterADuplicateRegistrationWasRefused() {
-    var command =
+    var commandBuilder =
         newStreamSessionCommandBuilder()
             .mediaFileId(seedMediaFile().getId())
-            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
-            .build();
-    var session = accepted(service.createSession(command));
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()));
+    var session = accepted(service.createSession(commandBuilder.build()));
     store(session, 0);
+    var duplicate =
+        commandBuilder
+            .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
+            .build();
 
-    assertThatThrownBy(() -> service.createSession(command))
+    assertThatThrownBy(() -> service.createSession(duplicate))
         .isInstanceOf(IllegalStateException.class);
     service.destroySession(session.getSessionId());
 
@@ -456,14 +459,14 @@ class UnservedSegmentCountingTest {
           + " first start registered it and a media segment of it is announced late")
   void shouldCountNothingAtShutdownWhenASessionEndedRightAfterItsFirstStartRegisteredIt() {
     var ended = new AtomicReference<StreamSession>();
-    var streamSessionId = UUID.randomUUID();
+    var registration = StreamSessionRegistration.forNewStreamSession();
     var command =
         createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-            .streamSessionId(streamSessionId)
+            .registration(registration)
             .build();
     mutexes.afterThisThreadsNextUnlock(() -> {
-      ended.set(registry.findById(streamSessionId).orElseThrow());
-      service.destroySession(streamSessionId);
+      ended.set(registry.find(registration).orElseThrow());
+      service.destroySession(registration.streamSessionId());
     });
     assertThatThrownBy(() -> service.createSession(command))
         .isInstanceOf(SessionNotFoundException.class);

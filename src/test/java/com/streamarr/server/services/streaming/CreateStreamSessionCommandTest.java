@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthori
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import java.util.List;
@@ -39,7 +40,7 @@ class CreateStreamSessionCommandTest {
     var command =
         CreateStreamSessionCommand.builder()
             .playbackSessionId(UUID.randomUUID())
-            .streamSessionId(UUID.randomUUID())
+            .registration(StreamSessionRegistration.forNewStreamSession())
             .mediaFileId(UUID.randomUUID())
             .identity(identityFor(playbackAuthorityFor(UUID.randomUUID())))
             .options(StreamingOptions.builder().quality(VideoQuality.AUTO).build());

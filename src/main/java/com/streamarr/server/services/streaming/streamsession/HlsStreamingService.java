@@ -149,7 +149,7 @@ public class HlsStreamingService implements StreamingService {
       case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
       case StartDecision.NeedsRoom(var busy, var askAgain) ->
           carryOut(
-              askAgain.apply(stopALeftVariantFor(busy, command.streamSessionId())),
+              askAgain.apply(stopALeftVariantFor(busy, command.registration().streamSessionId())),
               command,
               newSession);
     };
@@ -176,13 +176,13 @@ public class HlsStreamingService implements StreamingService {
     var sessionId = session.getSessionId();
     var mediaFileId = session.getMediaFileId();
     if (session.getNormalEnd().isPresent()) {
-      producerLifecycle.registerHls(session);
+      producerLifecycle.register(session);
       return Outcome.accepted(session);
     }
 
     startAtTheStartSegment(session);
     // A refused stream ID must leave its earlier stream session's state and producers alone.
-    producerLifecycle.registerHls(session);
+    producerLifecycle.register(session);
     try {
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (NoFreeJobSlotException _) {
@@ -276,7 +276,7 @@ public class HlsStreamingService implements StreamingService {
   private static StreamSession.StreamSessionBuilder sessionFor(
       CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
     return StreamSession.builder()
-        .registration(StreamSessionRegistration.forStartOf(command.streamSessionId()))
+        .registration(command.registration())
         .playbackSessionId(command.playbackSessionId())
         .mediaFileId(command.mediaFileId())
         .authority(command.identity().playbackAuthority())

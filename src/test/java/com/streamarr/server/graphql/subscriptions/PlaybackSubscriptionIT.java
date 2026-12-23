@@ -1,7 +1,6 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -13,6 +12,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -287,7 +287,9 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
             () ->
                 eventPublisher.publishEvent(
                     new VideoCopyOutputMismatchEvent(
-                        reg(stream), UUID.randomUUID(), StreamSession.defaultVariant())));
+                        registrationOf(stream),
+                        UUID.randomUUID(),
+                        StreamSession.defaultVariant())));
     var result = nextState(socket);
     assertThat(result).isEqualTo(currentState(id));
     var attempt = result.path("currentFormatAttempt");
@@ -447,6 +449,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var id = startPlayback(savedMovieFile());
     var socket = observe(id);
     var stream = currentStream(id);
+    var registration = registrationOf(stream);
     var attempt = UUID.randomUUID();
     streams
         .findSession(stream)
@@ -454,13 +457,13 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
         .setHandle(TranscodeHandle.remoteDispatch(attempt, TranscodeStatus.ACTIVE, 0));
     var completion =
         JobAttemptCompletedEvent.builder()
-            .registration(reg(stream))
+            .registration(registration)
             .jobAttemptId(attempt)
             .variantLabel(StreamSession.defaultVariant())
             .build();
     try {
-      segments.startSession(reg(stream));
-      segments.storeSegment(reg(stream), SegmentNames.mediaSegmentName(0), new byte[] {1});
+      segments.startSession(registration);
+      segments.storeSegment(registration, SegmentNames.mediaSegmentName(0), new byte[] {1});
       eventPublisher.publishEvent(completion);
       eventPublisher.publishEvent(completion);
 
@@ -472,7 +475,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
       destroy(id);
       assertThat(socket.nextMessageFor(CHANGED).path("type").asString()).isEqualTo("complete");
     } finally {
-      segments.deleteSession(reg(stream));
+      segments.deleteSession(registration);
     }
   }
 
@@ -503,8 +506,9 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var stream = currentStream(id);
 
     eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(stream));
-    eventPublisher.publishEvent(new MediaSegmentStoredEvent(reg(stream), "segment0.m4s"));
-    eventPublisher.publishEvent(new RequestedVariantChangedEvent(reg(stream)));
+    eventPublisher.publishEvent(
+        new MediaSegmentStoredEvent(registrationOf(stream), "segment0.m4s"));
+    eventPublisher.publishEvent(new RequestedVariantChangedEvent(registrationOf(stream)));
     fail(stream);
 
     assertThat(nextState(socket)).isEqualTo(currentState(id));
@@ -632,10 +636,14 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     openPlaybacks.remove(id);
   }
 
+  private StreamSessionRegistration registrationOf(UUID stream) {
+    return streams.findSession(stream).orElseThrow().getRegistration();
+  }
+
   private void fail(UUID stream) {
     eventPublisher.publishEvent(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(stream))
+            .registration(registrationOf(stream))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)

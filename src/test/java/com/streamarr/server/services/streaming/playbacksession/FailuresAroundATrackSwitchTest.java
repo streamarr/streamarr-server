@@ -3152,7 +3152,7 @@ class FailuresAroundATrackSwitchTest {
     }
 
     streams.whileNextSessionStarts(() -> {
-      switchsId = creations.getLast().streamSessionId();
+      switchsId = creations.getLast().registration().streamSessionId();
       failAt(Moment.WHILE_THE_SWITCH_STARTS);
       throwWhenTheCreationFails();
     });
@@ -3282,7 +3282,7 @@ class FailuresAroundATrackSwitchTest {
 
   private CreateStreamSessionCommand commandOf(UUID id) {
     return creations.stream()
-        .filter(creation -> creation.streamSessionId().equals(id))
+        .filter(creation -> creation.registration().streamSessionId().equals(id))
         .findFirst()
         .orElseThrow();
   }

@@ -1,6 +1,5 @@
 package com.streamarr.server.graphql.subscriptions;
 
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.support.GraphQlResults.firstErrorCode;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
@@ -18,6 +17,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fixtures.ImageFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
@@ -155,11 +155,12 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
   @Autowired private DataSource dataSource;
   @Autowired private SegmentStore segmentStore;
   @Autowired private ApplicationEventPublisher eventPublisher;
+  @Autowired private RuntimeStreamSessionRegistry streamSessions;
 
   private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
   private final List<String> openPlaybacks = new ArrayList<>();
-  private final List<UUID> streamsWithSegments = new ArrayList<>();
+  private final List<StreamSessionRegistration> streamsWithSegments = new ArrayList<>();
   private ActiveSubscriptions activeSubscriptions;
   private GraphQlHttpTestClient http;
   private AuthTestSupport.TestIdentity viewer;
@@ -183,7 +184,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
         CreateStreamSessionCommand command) {
       var session =
           defaultSessionBuilder()
-              .registration(reg(command.streamSessionId()))
+              .registration(command.registration())
               .playbackSessionId(command.playbackSessionId())
               .mediaFileId(command.mediaFileId())
               .authority(command.identity().playbackAuthority())
@@ -251,7 +252,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     var viewerBearer = authTestSupport.profileBearer(viewer);
     openPlaybacks.forEach(
         id -> http.executeForPlaybackSession(viewerBearer, id, destroyMutation(id)));
-    streamsWithSegments.forEach(id -> segmentStore.deleteSession(reg(id)));
+    streamsWithSegments.forEach(segmentStore::deleteSession);
     sockets.forEach(GraphQlTransportWsTestClient::close);
     http.close();
     activeSubscriptions.awaitNoneActive();
@@ -359,7 +360,8 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
             playback.path("currentFormatAttempt").path("streamSession").path("id").asString());
 
     storeMediaSegments(streamId, 0);
-    eventPublisher.publishEvent(new MediaSegmentStoredEvent(reg(streamId), "segment0.m4s"));
+    eventPublisher.publishEvent(
+        new MediaSegmentStoredEvent(registrationOf(streamId), "segment0.m4s"));
 
     var produced = nextChange(socket, playbackId).path("activeStream");
     assertProducedRange("subscription", produced.path("producedRange"), 0, 6);
@@ -374,12 +376,16 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
   }
 
   private void storeMediaSegments(UUID streamSessionId, int... mediaSegmentIndexes) {
-    streamsWithSegments.add(streamSessionId);
-    segmentStore.startSession(reg(streamSessionId));
+    var registration = registrationOf(streamSessionId);
+    streamsWithSegments.add(registration);
+    segmentStore.startSession(registration);
     for (var index : mediaSegmentIndexes) {
-      segmentStore.storeSegment(
-          reg(streamSessionId), SegmentNames.mediaSegmentName(index), new byte[] {1});
+      segmentStore.storeSegment(registration, SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
+  }
+
+  private StreamSessionRegistration registrationOf(UUID streamSessionId) {
+    return streamSessions.findById(streamSessionId).orElseThrow().getRegistration();
   }
 
   @Test

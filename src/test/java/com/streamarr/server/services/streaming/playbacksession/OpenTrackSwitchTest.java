@@ -488,7 +488,7 @@ class OpenTrackSwitchTest {
         .replacedId(replacedId)
         .planned(
             PlannedStreamSession.builder()
-                .streamSessionId(switchStreamId)
+                .registration(reg(switchStreamId))
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(PlayingChoice.requested(VideoQuality.ORIGINAL))
@@ -499,7 +499,7 @@ class OpenTrackSwitchTest {
 
   private static PlannedStreamSession continuation() {
     return PlannedStreamSession.builder()
-        .streamSessionId(CONTINUATION_ID)
+        .registration(reg(CONTINUATION_ID))
         .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
         .softwareContinuation(Optional.of(new SoftwareContinuation("h264", EncodeFormat.SDR_8_BIT)))
         .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))
