@@ -168,10 +168,11 @@ class UnservedSegmentCountingTest {
           + " its job attempts failed")
   void shouldCountAStreamSessionsUnservedSegmentsWhenItEndsAlthoughStoppingItsJobAttemptsFailed() {
     var session = startStreamSession();
+    var registration = session.getRegistration();
     store(session, 0);
     transcodeExecutor.failOnStop(session.getSessionId());
 
-    assertThatThrownBy(() -> service.destroySession(session.getRegistration()))
+    assertThatThrownBy(() -> service.destroySession(registration))
         .isInstanceOf(TranscodeException.class);
 
     assertThat(unservedSegments("session_ended")).isEqualTo(1);
@@ -185,9 +186,10 @@ class UnservedSegmentCountingTest {
     segmentStore = new DeletionFailingSegmentStore();
     startServer();
     var session = startStreamSession();
+    var registration = session.getRegistration();
     store(session, 0);
 
-    assertThatThrownBy(() -> service.destroySession(session.getRegistration()))
+    assertThatThrownBy(() -> service.destroySession(registration))
         .isInstanceOf(UncheckedIOException.class);
 
     assertThat(unservedSegments("session_ended")).isEqualTo(1);
