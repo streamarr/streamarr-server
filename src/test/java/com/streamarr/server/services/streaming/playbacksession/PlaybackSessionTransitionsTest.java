@@ -795,11 +795,12 @@ class PlaybackSessionTransitionsTest {
 
   private static TrackSwitchRequest.Subtitle requestFor(
       SubtitleTrackChoice choice, UUID playingStreamSessionId) {
-    return new TrackSwitchRequest.Subtitle(
-        TrackSwitchId.random(),
-        playingStreamSessionId,
-        new ChosenTrack.Subtitle(choice, VIEWER_POSITION),
-        StreamSessionRegistration.forNewStreamSession());
+    return TrackSwitchRequest.Subtitle.builder()
+        .id(TrackSwitchId.random())
+        .streamSessionId(playingStreamSessionId)
+        .track(new ChosenTrack.Subtitle(choice, VIEWER_POSITION))
+        .next(StreamSessionRegistration.forNewStreamSession())
+        .build();
   }
 
   private static TrackSwitchRequest.Audio requestFor(

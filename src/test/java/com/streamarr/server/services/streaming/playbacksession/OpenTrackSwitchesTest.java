@@ -167,8 +167,9 @@ class OpenTrackSwitchesTest {
   }
 
   @Test
-  @DisplayName("Should keep why it refused a switch at once until the call of that switch read it")
-  void shouldKeepWhyItRefusedASwitchAtOnceUntilTheCallOfThatSwitchReadIt() {
+  @DisplayName(
+      "Should forget why it refused a switch at once only when the call of that switch read it")
+  void shouldForgetWhyItRefusedASwitchAtOnceOnlyWhenTheCallOfThatSwitchReadIt() {
     var refused = TrackSwitchId.random();
     var failure = new TrackSwitchError.AudioTrackEnded();
     switches = switches.refusingAtOnce(refused, failure);

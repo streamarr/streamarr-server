@@ -1,13 +1,15 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import lombok.NonNull;
 
 /** Why a track switch did not complete. Each switch names it in a rejection of its own. */
 sealed interface TrackSwitchError {
   record PlaybackSessionClosed() implements TrackSwitchError {}
 
   /** The switch named a stream session that no longer played. {@code playing} did then. */
-  record StreamSessionReplaced(PlaybackSessionSnapshot playing) implements TrackSwitchError {}
+  record StreamSessionReplaced(@NonNull PlaybackSessionSnapshot playing)
+      implements TrackSwitchError {}
 
   record AudioTrackNotInFile() implements TrackSwitchError {}
 
@@ -17,11 +19,12 @@ sealed interface TrackSwitchError {
 
   sealed interface Refusal extends TrackSwitchError {}
 
-  record StreamSessionRefused(CreateStreamSessionRejection rejection) implements Refusal {}
+  record StreamSessionRefused(@NonNull CreateStreamSessionRejection rejection) implements Refusal {}
 
   record AudioTrackEnded() implements Refusal {}
 
   record TrackNotServed() implements TrackSwitchError {}
 
-  record PlaybackSessionFailed(PlaybackSessionFailure failure) implements TrackSwitchError {}
+  record PlaybackSessionFailed(@NonNull PlaybackSessionFailure failure)
+      implements TrackSwitchError {}
 }
