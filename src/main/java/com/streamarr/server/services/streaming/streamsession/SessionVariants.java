@@ -69,9 +69,9 @@ final class SessionVariants {
         .filter(sibling -> lifecycle(sibling).canProduceWithoutRelocation(sibling, index))
         .ifPresent(sibling -> kept.add(sibling.label()));
     if (kept.size() > 1) {
-      switches.keepCandidate();
+      switches.startKeepingLeftVariant();
     } else {
-      switches.dropCandidate();
+      switches.stopKeepingLeftVariant();
     }
 
     // A suspended variant holds no job slot. Until the requested variant has a job attempt, whose
@@ -132,7 +132,7 @@ final class SessionVariants {
   boolean stopLeft(VariantMedia requested, RoomSearch search) {
     var left = leftVariant(requested.session());
     if (left.isEmpty()) {
-      switches.dropCandidate();
+      switches.stopKeepingLeftVariant();
       return false;
     }
 
@@ -166,7 +166,7 @@ final class SessionVariants {
       return false;
     }
 
-    switches.dropCandidate();
+    switches.stopKeepingLeftVariant();
     dispatch.getRegistry().save(media.session());
     log.info(
         "Stopped left variant {} of session {} to free a slot for another stream session",
@@ -194,7 +194,7 @@ final class SessionVariants {
             .collect(Collectors.toSet());
     var stopped = stopExcept(requested, kept);
     if (leftVariant(requested.session()).isEmpty()) {
-      switches.dropCandidate();
+      switches.stopKeepingLeftVariant();
     }
 
     if (stopped.isEmpty()) {
