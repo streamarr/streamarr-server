@@ -57,7 +57,7 @@ sealed interface NextStep {
     NONE,
     /** A stop can hang, so subscribers hear of the change first. */
     BEFORE_THE_STOPS,
-    /** Another stream session plays on. */
+    /** A switch ended, and so has the stream session that it replaced or gave up. */
     AFTER_THE_STOPS
   }
 }
