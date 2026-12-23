@@ -25,8 +25,11 @@ import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fixtures.PlaybackSessionFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.streaming.AudioFormat;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import com.streamarr.server.services.streaming.PlaybackDecision.TrackDelivery;
+import com.streamarr.server.services.streaming.PlaybackDelivery;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.NotStarted;
@@ -40,6 +43,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -99,9 +104,12 @@ class PlaybackSessionStateTest {
                   audioStreamBuilder("ac3").index(ENGLISH).build(),
                   audioStreamBuilder("ac3")
                       .index(FRENCH)
+                      .channels(OptionalInt.of(6))
                       .endTime(Optional.of(VIEWER_POSITION))
                       .build()))
           .build();
+  private static final AudioFormat FRENCH_AC3 =
+      new AudioFormat("ac3", OptionalInt.of(6), OptionalLong.empty());
   private static final TrackSwitchRequest.Audio REQUEST_FOR_FRENCH =
       TrackSwitchRequest.Audio.builder()
           .id(TrackSwitchId.random())
@@ -408,7 +416,7 @@ class PlaybackSessionStateTest {
   @Test
   @DisplayName("Should start on no chosen delivery when the viewer chose a copied audio rendition")
   void shouldStartOnNoChosenDeliveryWhenTheViewerChoseACopiedAudioRendition() {
-    var playing = aCopyWithRenditions(PLAYING, AudioDecision.stereoAac(), COPIED_AUDIO);
+    var playing = aCopyThatEncodes(ENGLISH, PLAYING);
 
     var command = commandAfterTheFailureOf(playing, choosingFrenchDuring(playing));
 
@@ -421,7 +429,7 @@ class PlaybackSessionStateTest {
   @Test
   @DisplayName("Should keep the delivery and its end when the viewer chose an encoded rendition")
   void shouldKeepTheDeliveryAndItsEndWhenTheViewerChoseAnEncodedRendition() {
-    var playing = aCopyWithRenditions(PLAYING, COPIED_AUDIO, AudioDecision.stereoAac());
+    var playing = aCopyThatEncodes(FRENCH, PLAYING);
 
     var command = commandAfterTheFailureOf(playing, choosingFrenchDuring(playing));
 
@@ -433,7 +441,7 @@ class PlaybackSessionStateTest {
   @Test
   @DisplayName("Should keep no delivery when the replacement starts on another audio track")
   void shouldKeepNoDeliveryWhenTheReplacementStartsOnAnotherAudioTrack() {
-    var onEnglish = aCopyWithRenditions(NEXT, AudioDecision.stereoAac(), COPIED_AUDIO);
+    var onEnglish = aCopyThatEncodes(ENGLISH, NEXT);
 
     var command = commandAfterTheFailureOf(onEnglish, choosingFrenchBefore(onEnglish));
 
@@ -444,16 +452,17 @@ class PlaybackSessionStateTest {
   @Test
   @DisplayName("Should change only the fetched stream session's decision when another one plays")
   void shouldChangeOnlyTheFetchedStreamSessionsDecisionWhenAnotherOnePlays() {
-    var onEnglish = aCopyWithRenditions(NEXT, AudioDecision.stereoAac(), COPIED_AUDIO);
-    var state = choosingFrenchBefore(onEnglish);
-    var before = state.snapshot(SHOWN).decisions();
+    var state = recoveredOnto(aCopyThatEncodes(ENGLISH, NEXT));
+    var lastDecision = state.snapshot(SHOWN).decisions().getLast();
 
-    var fetched = state.after(new PlaybackSessionEvent.AudioTrackFetched(PLAYING, FRENCH)).state();
+    var fetched = state.after(new PlaybackSessionEvent.AudioTrackFetched(PLAYING, FRENCH));
 
-    var decisions = fetched.snapshot(SHOWN).decisions();
+    assertThat(fetched.step()).isEqualTo(new NextStep.AnnounceChange());
+    var decisions = fetched.state().snapshot(SHOWN).decisions();
     assertThat(decisions).hasSize(2);
-    assertThat(decisions.getFirst()).isNotEqualTo(before.getFirst());
-    assertThat(decisions.getLast()).isEqualTo(before.getLast());
+    assertThat(decisions.getFirst().audio())
+        .contains(new TrackDelivery<>(PlaybackDelivery.COPY, FRENCH_AC3, FRENCH_AC3));
+    assertThat(decisions.getLast()).isEqualTo(lastDecision);
   }
 
   @Test
@@ -550,9 +559,20 @@ class PlaybackSessionStateTest {
 
   // The first copy failed after the viewer chose French, and {@code replacement} plays now.
   private static PlaybackSessionState choosingFrenchBefore(StreamSessionFacts replacement) {
-    var playing = aCopyWithRenditions(PLAYING, AudioDecision.stereoAac(), COPIED_AUDIO);
+    var playing = aCopyThatEncodes(ENGLISH, PLAYING);
     var failed = aFailedCopyOn(PLAYING, replacement.registration());
     return choosingFrenchDuring(playing).after(failed).state().after(startOf(replacement)).state();
+  }
+
+  // The first copy failed, and {@code replacement} plays now.
+  private static PlaybackSessionState recoveredOnto(StreamSessionFacts replacement) {
+    return starting()
+        .after(startOf(aCopyThatEncodes(ENGLISH, PLAYING)))
+        .state()
+        .after(aFailedCopyOn(PLAYING, replacement.registration()))
+        .state()
+        .after(startOf(replacement))
+        .state();
   }
 
   private static CreateStreamSessionCommand commandAfterTheFailureOf(
@@ -696,7 +716,7 @@ class PlaybackSessionStateTest {
 
   // It plays the first audio track, and a switch to the other one starts a stream session.
   private static StreamSessionFacts aCopyOf(MediaProbe probe) {
-    var remux = copySessionBuilder(probe).build().getTranscodeDecision();
+    var decision = copySessionBuilder(probe).build().getTranscodeDecision();
     var english = probe.audioStreamsInStreamOrder().getFirst().index();
     var french = probe.audioStreamsInStreamOrder().getLast().index();
     var audio =
@@ -707,25 +727,30 @@ class PlaybackSessionStateTest {
             .build();
     return copySessionBuilder(probe)
         .registration(PLAYING)
-        .transcodeDecision(remux.toBuilder().audioDelivery(audio).build())
+        .transcodeDecision(decision.toBuilder().audioDelivery(audio).build())
         .build()
         .facts();
   }
 
-  // It has an audio rendition of each track, and the English one is its default.
-  private static StreamSessionFacts aCopyWithRenditions(
-      StreamSessionRegistration registration, AudioDecision english, AudioDecision french) {
-    var remux = copySessionBuilder(ENGLISH_AND_SHORT_FRENCH).build().getTranscodeDecision();
+  // English is its default audio rendition. It copies the audio track that it does not encode.
+  private static StreamSessionFacts aCopyThatEncodes(
+      int encodedTrack, StreamSessionRegistration registration) {
+    var decision = copySessionBuilder(ENGLISH_AND_SHORT_FRENCH).build().getTranscodeDecision();
+    var renditions =
+        Stream.of(ENGLISH, FRENCH)
+            .map(track ->
+                new AudioRendition(
+                    track, track == encodedTrack ? AudioDecision.stereoAac() : COPIED_AUDIO))
+            .toList();
     var audio =
         SessionAudioDelivery.Renditions.builder()
             .defaultTrackStreamIndex(ENGLISH)
-            .renditions(
-                List.of(new AudioRendition(ENGLISH, english), new AudioRendition(FRENCH, french)))
+            .renditions(renditions)
             .replacementAudioTrackStreamIndexes(List.of())
             .build();
     return copySessionBuilder(ENGLISH_AND_SHORT_FRENCH)
         .registration(registration)
-        .transcodeDecision(remux.toBuilder().audioDelivery(audio).build())
+        .transcodeDecision(decision.toBuilder().audioDelivery(audio).build())
         .build()
         .facts();
   }
