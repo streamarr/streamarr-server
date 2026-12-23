@@ -178,6 +178,28 @@ class SeekPriorityTest {
     assertThat(transcodeExecutor.yields().getLast().jobAttemptIds()).containsExactly(attemptId);
   }
 
+  // The job attempt starts at segment 20 and makes segment 31 a second time, so its own media ends
+  // there, however far its uploads go.
+  @Test
+  @DisplayName(
+      "Should never name a job attempt that has passed media stored before it started when an"
+          + " earlier job attempt's upload arrives beyond its output")
+  void shouldNeverNameAJobAttemptThatHasPassedEarlierMediaWhenAnEarlierAttemptsUploadArrives() {
+    var steady = playingAheadOfItsViewer();
+    var passing = playingFrom(20);
+    publishFromAnotherAttempt(passing, 31, 31);
+    seekPriority.jobAttemptStarted(
+        passing, StreamSession.defaultVariant(), passing.getHandle().orElseThrow());
+    seekPriority.mediaSegmentRequested(passing.getSessionId(), 20);
+    publish(passing, 20, 36);
+    publishFromAnotherAttempt(passing, 60, 60);
+
+    seek();
+
+    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
+        .containsExactly(steady.getHandle().orElseThrow().attemptId());
+  }
+
   @Test
   @DisplayName(
       "Should record how long the server took to send a yield to a seek when a seek pauses a job"

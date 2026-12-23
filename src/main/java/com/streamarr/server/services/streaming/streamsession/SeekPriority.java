@@ -25,9 +25,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableSet;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.BiPredicate;
 import java.util.function.IntPredicate;
@@ -121,34 +123,73 @@ public class SeekPriority {
 
   private record VariantKey(UUID sessionId, String variantLabel) {}
 
-  // The segments that uploads of any of the variant's job attempts stored, and its newest job
-  // attempt's own output, unknown while the first uploads come before that attempt's start is
-  // noted.
+  // The segments that uploads of the variant's job attempts stored, its newest job attempt's apart
+  // from all others. The newest is unknown while its first uploads come before its start is noted.
   private static final class VariantOutput {
 
-    private final Set<Integer> stored = new HashSet<>();
+    private final NavigableSet<Integer> storedByOthers = new TreeSet<>();
+    private final Set<Integer> storedByNewest = new HashSet<>();
     private Optional<OwnOutput> newest = Optional.empty();
+
+    private void start(TranscodeHandle handle) {
+      storedByOthers.addAll(storedByNewest);
+      storedByNewest.clear();
+      newest = Optional.of(OwnOutput.atStart(handle));
+    }
+
+    private void store(MediaSegmentPublishedEvent published) {
+      var own = newest.filter(output -> output.attemptId().equals(published.jobAttemptId()));
+      if (own.isEmpty()) {
+        storedByOthers.add(published.segmentIndex());
+        return;
+      }
+
+      storedByNewest.add(published.segmentIndex());
+      newest = own.map(output -> output.storedBy(published));
+    }
+
+    // Empty once the variant has started another job attempt.
+    private Optional<OwnOutput> of(TranscodeHandle handle) {
+      return newest.filter(output -> output.attemptId().equals(handle.attemptId()));
+    }
+
+    private boolean contains(int index) {
+      return storedByNewest.contains(index) || storedByOthers.contains(index);
+    }
+
+    // The job attempt passes media that others stored right after its start. Past a gap, such
+    // media ends what counts as its own, however late the server learns of it.
+    private int ownThrough(OwnOutput own) {
+      var firstMissing = own.start() + 1;
+      while (storedByOthers.contains(firstMissing)) {
+        firstMissing++;
+      }
+
+      var nextStored = storedByOthers.higher(firstMissing);
+      if (nextStored == null) {
+        return own.storedThrough();
+      }
+
+      return Math.min(own.storedThrough(), nextStored - 1);
+    }
   }
 
   // A job attempt's own output: the segments its uploads stored, from its start through
-  // storedThrough, short of nextStored, past which lies media found stored beyond a gap. Another
-  // attempt's upload, even a disconnected worker's late one, credits it nothing.
+  // storedThrough. Another attempt's upload, even a disconnected worker's late one, credits it
+  // nothing.
   private record OwnOutput(
-      UUID attemptId, int storedThrough, int nextStored, Optional<ExecutionTargetId> uploadedFrom) {
+      UUID attemptId, int start, int storedThrough, Optional<ExecutionTargetId> uploadedFrom) {
 
-    private boolean includes(int index) {
-      return index <= storedThrough && index < nextStored;
+    private static OwnOutput atStart(TranscodeHandle handle) {
+      var start = handle.startSequenceNumber();
+      return new OwnOutput(handle.attemptId(), start, start - 1, Optional.empty());
     }
 
     private OwnOutput storedBy(MediaSegmentPublishedEvent published) {
-      if (!published.jobAttemptId().equals(attemptId)) {
-        return this;
-      }
-
       return new OwnOutput(
           attemptId,
+          start,
           Math.max(storedThrough, published.segmentIndex()),
-          nextStored,
           Optional.of(published.executionTarget()));
     }
   }
@@ -331,11 +372,10 @@ public class SeekPriority {
   }
 
   private void noteStart(StreamSession session, String variantLabel, TranscodeHandle handle) {
-    var output = outputOf(new VariantKey(session.getSessionId(), variantLabel));
-    output.newest = Optional.of(ownOutputAtStart(session, variantLabel, handle));
+    noteOutput(new VariantKey(session.getSessionId(), variantLabel)).start(handle);
   }
 
-  private VariantOutput outputOf(VariantKey key) {
+  private VariantOutput noteOutput(VariantKey key) {
     return outputs.computeIfAbsent(key, _ -> new VariantOutput());
   }
 
@@ -349,9 +389,7 @@ public class SeekPriority {
     // An upload can end after its stream session, which has left the registry before it is
     // forgotten here.
     if (runtimeRegistry.findById(sessionId).isPresent()) {
-      var output = outputOf(new VariantKey(sessionId, published.variantLabel()));
-      output.stored.add(published.segmentIndex());
-      output.newest = output.newest.map(own -> own.storedBy(published));
+      noteOutput(new VariantKey(sessionId, published.variantLabel())).store(published);
     }
 
     reconsiderHoldBacks(sessionId);
@@ -436,27 +474,6 @@ public class SeekPriority {
     }
 
     return longest;
-  }
-
-  private OwnOutput ownOutputAtStart(
-      StreamSession session, String variantLabel, TranscodeHandle handle) {
-    var timeline = MediaSegmentTimelines.of(session, properties);
-    var firstMissing = handle.startSequenceNumber() + 1;
-    while (timeline.advertises(firstMissing) && isStored(session, variantLabel, firstMissing)) {
-      firstMissing++;
-    }
-
-    var nextStored = firstMissing;
-    while (timeline.advertises(nextStored) && !isStored(session, variantLabel, nextStored)) {
-      nextStored++;
-    }
-
-    if (!timeline.advertises(nextStored)) {
-      nextStored = Integer.MAX_VALUE;
-    }
-
-    return new OwnOutput(
-        handle.attemptId(), handle.startSequenceNumber() - 1, nextStored, Optional.empty());
   }
 
   /** The stream session ended, so its seeks wait for nothing. */
@@ -566,12 +583,14 @@ public class SeekPriority {
     return ownOutput(session, variantLabel, handle).flatMap(OwnOutput::uploadedFrom);
   }
 
-  // Guarded by this monitor. Empty once the variant has started another job attempt.
   private Optional<OwnOutput> ownOutput(
       StreamSession session, String variantLabel, TranscodeHandle handle) {
-    return Optional.ofNullable(outputs.get(new VariantKey(session.getSessionId(), variantLabel)))
-        .flatMap(output -> output.newest)
-        .filter(output -> output.attemptId().equals(handle.attemptId()));
+    return outputOf(session, variantLabel).flatMap(output -> output.of(handle));
+  }
+
+  // Guarded by this monitor.
+  private Optional<VariantOutput> outputOf(StreamSession session, String variantLabel) {
+    return Optional.ofNullable(outputs.get(new VariantKey(session.getSessionId(), variantLabel)));
   }
 
   // The attempt's own gapless stored media past the viewer's segment outlasts the hold limit, the
@@ -618,20 +637,17 @@ public class SeekPriority {
   // another job attempt's upload stored, counts once its own upload publishes that segment again.
   private IntPredicate ownOutputOf(
       StreamSession session, String variantLabel, TranscodeHandle handle) {
-    var output = ownOutput(session, variantLabel, handle);
-    if (output.isEmpty()) {
-      return _ -> false;
-    }
-
-    return index -> output.get().includes(index) && isStored(session, variantLabel, index);
+    return outputOf(session, variantLabel)
+        .flatMap(output -> output.of(handle).map(output::ownThrough))
+        .<IntPredicate>map(
+            ownThrough -> index -> index <= ownThrough && isStored(session, variantLabel, index))
+        .orElse(_ -> false);
   }
 
   // Guarded by this monitor. Uploads tell it what the segment store holds, because a disk that
   // answers slowly for one stream session must not hold up the others here.
   private boolean isStored(StreamSession session, String variantLabel, int index) {
-    return Optional.ofNullable(outputs.get(new VariantKey(session.getSessionId(), variantLabel)))
-        .filter(output -> output.stored.contains(index))
-        .isPresent();
+    return outputOf(session, variantLabel).filter(output -> output.contains(index)).isPresent();
   }
 
   // The farther of the reported position and the highest requested segment: a seek within stored
