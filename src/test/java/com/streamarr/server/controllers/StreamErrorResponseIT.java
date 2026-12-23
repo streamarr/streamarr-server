@@ -4,9 +4,11 @@ import static com.streamarr.server.support.StreamPaths.resourceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -39,7 +41,9 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
 
   private static final String FAILURE_DETAIL =
       "worker connection 7 failed: direct memory exhausted";
-  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService();
+  private static final FakeRuntimeStreamSessionRegistry REGISTRY =
+      new FakeRuntimeStreamSessionRegistry();
+  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService(REGISTRY);
   private static final FakeTranscodeExecutor FAKE_EXECUTOR = new FakeTranscodeExecutor();
 
   @LocalServerPort private int port;
@@ -47,6 +51,7 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport authTestSupport;
 
   @TestBean StreamingService streamingService;
+  @TestBean RuntimeStreamSessionRegistry streamSessionRegistry;
   @TestBean SegmentStore segmentStore;
   @TestBean TranscodeExecutor transcodeExecutor;
 
@@ -54,6 +59,10 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
 
   static StreamingService streamingService() {
     return STUB_SERVICE;
+  }
+
+  static RuntimeStreamSessionRegistry streamSessionRegistry() {
+    return REGISTRY;
   }
 
   static SegmentStore segmentStore() {
@@ -103,7 +112,9 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should answer a server error when a playlist request fails unexpectedly")
   void shouldAnswerServerErrorWhenPlaylistRequestFailsUnexpectedly() throws Exception {
-    var sessionId = UUID.randomUUID();
+    var session = StreamSessionFixture.buildActiveSession();
+    var sessionId = session.getSessionId();
+    STUB_SERVICE.addSession(session);
     STUB_SERVICE.failAccess(sessionId, new IllegalStateException(FAILURE_DETAIL));
     var token = playbackToken(sessionId);
 
