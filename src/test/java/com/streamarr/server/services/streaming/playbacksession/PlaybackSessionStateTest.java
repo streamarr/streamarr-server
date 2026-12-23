@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -14,6 +15,7 @@ import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fixtures.PlaybackSessionFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionState.PlaybackSessionStateBuilder;
@@ -43,6 +45,8 @@ class PlaybackSessionStateTest {
       StreamSessionRegistration.forNewStreamSession();
   private static final StreamSessionRegistration LATER =
       StreamSessionRegistration.forNewStreamSession();
+  private static final CreateStreamSessionRejection NO_CAPACITY =
+      new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
   private static final ShortCopy EVERY_SOURCE_STREAM_ENDED =
       new ShortCopy(4, Duration.ofSeconds(24), true);
 
@@ -130,6 +134,32 @@ class PlaybackSessionStateTest {
     var after = next.recoveringOrHoldingBack(report, Optional.empty(), LATER);
 
     assertThat(after).isEqualTo(next);
+  }
+
+  // ADR 0106: a switch's stream session that fails before its first media segment changed no
+  // format, also when the streaming service refused it.
+  @Test
+  @DisplayName("Should learn nothing when a worker fails the refused start of a track switch")
+  void shouldLearnNothingWhenAWorkerFailsTheRefusedStartOfATrackSwitch() {
+    var trackSwitch = switchTo(PLAYING).stage(new OpenTrackSwitch.Starting()).build();
+    var starting =
+        playing()
+            .with(pendingOn(PLAYING))
+            .with(OpenTrackSwitches.none().opening(trackSwitch, pendingOn(PLAYING)));
+    var refused =
+        starting.refusing(
+            trackSwitch, new ReplacementFailure.StreamSessionRefused(NO_CAPACITY), NEXT);
+    var failure =
+        new StreamSessionFailure.TranscodeFailedTerminally(
+            PLAYING, new PlaybackSessionFailure.InvalidSpecification());
+
+    var after =
+        refused.recoveringOrHoldingBack(
+            failure,
+            Optional.of(new FailedFormatAttempt.Encode("h264", EncodeFormat.SDR_8_BIT)),
+            LATER);
+
+    assertThat(after).isEqualTo(refused);
   }
 
   @Test
@@ -236,19 +266,21 @@ class PlaybackSessionStateTest {
             .heldBackFailure(Optional.empty())
             .streamSessionStatus(OpenTrackSwitch.StreamSessionStatus.STARTING)
             .build();
-    var trackSwitch =
-        OpenTrackSwitch.builder()
-            .id(TrackSwitchId.random())
-            .track(new ChosenTrack.Audio(1, Duration.ofSeconds(95)))
-            .earlierChoices(
-                ViewerChoices.startingOn(
-                    new SubtitleTrackChoice.LanguagePreferences(), Optional.empty()))
-            .earlierEnds(KnownMediaEnds.none())
-            .earlierFormatChange(Optional.empty())
-            .replaced(replaced)
-            .planned(planned(NEXT))
-            .stage(beside)
-            .build();
+    var trackSwitch = switchTo(NEXT).replaced(replaced).stage(beside).build();
     return OpenTrackSwitches.none().opening(trackSwitch, pendingOn(replaced));
+  }
+
+  private static OpenTrackSwitch.OpenTrackSwitchBuilder switchTo(
+      StreamSessionRegistration registration) {
+    return OpenTrackSwitch.builder()
+        .id(TrackSwitchId.random())
+        .track(new ChosenTrack.Audio(1, Duration.ofSeconds(95)))
+        .earlierChoices(
+            ViewerChoices.startingOn(
+                new SubtitleTrackChoice.LanguagePreferences(), Optional.empty()))
+        .earlierEnds(KnownMediaEnds.none())
+        .earlierFormatChange(Optional.empty())
+        .replaced(StreamSessionRegistration.forNewStreamSession())
+        .planned(planned(registration));
   }
 }

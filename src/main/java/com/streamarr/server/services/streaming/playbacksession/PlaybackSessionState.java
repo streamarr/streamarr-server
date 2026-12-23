@@ -307,12 +307,12 @@ record PlaybackSessionState(
       @NonNull OpenTrackSwitch trackSwitch,
       @NonNull ReplacementFailure.Refusal refusal,
       @NonNull StreamSessionRegistration next) {
-    var refused = with(trackSwitches.replacing(trackSwitch.refused(refusal)));
-    if (pendingOn(trackSwitch.planned().registration()).isEmpty()) {
-      return refused;
-    }
-
-    return refused.playingTheEarlierTrackOf(trackSwitch, next);
+    // The refused start retires as its starting switch's before that switch moves on.
+    var returning =
+        pendingOn(trackSwitch.planned().registration()).isPresent()
+            ? playingTheEarlierTrackOf(trackSwitch, next)
+            : this;
+    return returning.with(returning.trackSwitches.replacing(trackSwitch.refused(refusal)));
   }
 
   /**
