@@ -121,7 +121,7 @@ final class MeshMediaHandler implements HttpHandler {
             .exactSegmentStarts(FIXTURE_TIMELINE.exactStarts())
             .build());
     try {
-      return segments.awaitFirstDecodableMedia(sessionId);
+      return segments.awaitFirstDecodableMedia(reg(sessionId));
     } finally {
       executor.stop(reg(sessionId));
       segments.deleteSession(reg(sessionId));

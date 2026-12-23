@@ -25,7 +25,7 @@ class MeshSegmentStoreTest {
     store.storeSegment(reg(sessionId), "segment1.m4s", "later".getBytes(StandardCharsets.UTF_8));
     store.storeSegment(reg(sessionId), "segment0.m4s", "first".getBytes(StandardCharsets.UTF_8));
 
-    assertThat(store.awaitFirstDecodableMedia(sessionId))
+    assertThat(store.awaitFirstDecodableMedia(reg(sessionId)))
         .isEqualTo("init first".getBytes(StandardCharsets.UTF_8));
   }
 
@@ -41,7 +41,7 @@ class MeshSegmentStoreTest {
     store.storeSegment(restarted, "init.mp4", "init ".getBytes(StandardCharsets.UTF_8));
     store.storeSegment(restarted, "segment0.m4s", "next".getBytes(StandardCharsets.UTF_8));
 
-    assertThat(store.awaitFirstDecodableMedia(sessionId))
+    assertThat(store.awaitFirstDecodableMedia(restarted))
         .isEqualTo("init next".getBytes(StandardCharsets.UTF_8));
   }
 }
