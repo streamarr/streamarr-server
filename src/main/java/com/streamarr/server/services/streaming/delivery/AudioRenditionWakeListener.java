@@ -16,6 +16,6 @@ public class AudioRenditionWakeListener {
 
   @EventListener
   public void onRequestedVariantChanged(@NonNull RequestedVariantChangedEvent event) {
-    heldRequests.wakeAudioRenditions(event.streamSessionId());
+    heldRequests.wakeAudioRenditions(event.registration());
   }
 }

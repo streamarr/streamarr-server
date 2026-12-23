@@ -641,7 +641,6 @@ class HardwareEncoderFailureRegistryTest {
         ReportingWorker.connect(listener, nvencWorker(workerId, 1), runningOnFirstStop(onStop));
     var dispatched = registered(h264Encode(false));
     var registration = dispatched.registration();
-    var streamSessionId = registration.streamSessionId();
     assertThat(sessions.dispatch(dispatched, Optional.empty())).isPresent();
     worker.reportVideoEncoders(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
     var requests = sessions.heldSegmentRequests();
@@ -650,11 +649,11 @@ class HardwareEncoderFailureRegistryTest {
       assertThat(sessions.hasHardwareEncoderFailed(registration, "720p")).isTrue();
       var reconnect =
           BoundedTask.start(() -> ReportingWorker.connect(listener, nvencWorker(workerId, 1)));
-      await().atMost(BOUND).until(() -> !requests.holdsRequestsOn(streamSessionId, "720p"));
+      await().atMost(BOUND).until(() -> !requests.holdsRequestsOn(registration, "720p"));
       reconnecting.complete(reconnect);
     });
 
-    try (var _ = requests.nextWake(streamSessionId, "720p")) {
+    try (var _ = requests.nextWake(registration, "720p")) {
       worker.reportStarted(startedOn(dispatched.job(), LIBX264));
     }
 

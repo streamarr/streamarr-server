@@ -250,7 +250,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private TranscodeHandle refuseStart(
       TranscodeRequest request, ExecutionTargetId target, Map<UUID, RefusedStart> refusals) {
     refusals.put(request.attemptId(), new RefusedStart(request.sessionId(), target));
-    heldRequests.wakeVariant(request.sessionId(), request.variantLabel());
+    heldRequests.wakeVariant(request.registration(), request.variantLabel());
     signalObservation();
     return new TranscodeHandle(
         1L, request.attemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
@@ -448,8 +448,9 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private synchronized void end(ProcessKey key) {
     runningTargets.remove(key);
     runningCopies.remove(key);
-    if (running.remove(key) != null) {
-      heldRequests.wakeVariant(key.sessionId(), key.variantLabel());
+    var ended = running.remove(key);
+    if (ended != null) {
+      heldRequests.wakeVariant(ended.registration(), key.variantLabel());
     }
   }
 

@@ -379,7 +379,7 @@ class HeldSegmentRequestConcurrencyIT {
     var released =
         sessions
             .heldSegmentRequests()
-            .nextWake(session.getSessionId(), StreamSession.defaultVariant());
+            .nextWake(session.getRegistration(), StreamSession.defaultVariant());
     worker.reportFailedWithoutSamples(job, named);
     assertThat(released.await(BOUND)).as("the server released the job attempt").isTrue();
 
@@ -521,7 +521,7 @@ class HeldSegmentRequestConcurrencyIT {
     var released =
         sessions
             .heldSegmentRequests()
-            .nextWake(session.getSessionId(), StreamSession.defaultVariant());
+            .nextWake(session.getRegistration(), StreamSession.defaultVariant());
     worker.reportFailed(job);
     try {
       assertThat(released.await(BOUND)).as("the server released the job attempt").isTrue();

@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.HeldRequestQuery;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -10,6 +11,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.NonNull;
 
@@ -26,13 +28,19 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
 
   // Audio rendition wakes, indexed by stream session: waking one of a session's variants wakes
   // every rendition of the session in one lookup (ADR 0043).
-  private final ConcurrentHashMap<UUID, ConcurrentHashMap<RenditionKey, WakeState>> renditionWakes =
-      new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<
+          StreamSessionRegistration, ConcurrentHashMap<RenditionKey, WakeState>>
+      renditionWakes = new ConcurrentHashMap<>();
 
   // The audio rendition requests that wait on each variant's job attempt, counted per variant: a
   // rendition's request waits on the requested variant's attempt, not on a wake of its own
   // (ADR 0043).
   private final ConcurrentHashMap<VariantKey, Integer> renditionDemands = new ConcurrentHashMap<>();
+
+  // The requests that wait for a start of the stream session with the identifier. They wait before
+  // the start has a registration.
+  private final ConcurrentHashMap<UUID, WakeState> startWakes = new ConcurrentHashMap<>();
+
   private volatile boolean shuttingDown;
 
   public HeldSegmentRequests(@NonNull MeterRegistry meterRegistry) {
@@ -45,8 +53,8 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
    * Takes the wake that the variant's next stored segment or ended job attempt fires. The request
    * closes the wake when it stops waiting on it.
    */
-  public Wake nextWake(UUID sessionId, String variantLabel) {
-    var key = new VariantKey(sessionId, variantLabel);
+  public Wake nextWake(@NonNull StreamSessionRegistration registration, String variantLabel) {
+    var key = new VariantKey(registration, variantLabel);
     return new Wake(
         wakes.compute(key, (_, current) -> withOneMoreHolder(current)),
         state -> wakes.computeIfPresent(key, (_, current) -> withoutHolderOf(current, state)));
@@ -56,24 +64,43 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
    * Takes the wake that the rendition's next stored segment, any variant of the session waking or
    * the session waking fires. The request closes the wake when it stops waiting on it.
    */
-  public Wake nextAudioRenditionWake(@NonNull UUID sessionId, int streamIndex) {
-    var key = new RenditionKey(sessionId, streamIndex);
+  public Wake nextAudioRenditionWake(
+      @NonNull StreamSessionRegistration registration, int streamIndex) {
+    var key = new RenditionKey(registration, streamIndex);
     var taken = new WakeState[1];
     renditionWakes.compute(
-        sessionId,
+        registration,
         (_, current) -> {
           var renditions =
               current == null ? new ConcurrentHashMap<RenditionKey, WakeState>() : current;
           taken[0] = takeRenditionWake(renditions, key);
           return renditions;
         });
-    return new Wake(taken[0], state -> forgetRenditionWake(sessionId, key, state));
+    return new Wake(taken[0], state -> forgetRenditionWake(registration, key, state));
+  }
+
+  /**
+   * Takes the wake that the end of the running start of the stream session fires. The request
+   * closes the wake when it stops waiting on it.
+   */
+  public Wake nextStartWake(@NonNull UUID streamSessionId) {
+    return new Wake(
+        startWakes.compute(streamSessionId, (_, current) -> withOneMoreHolder(current)),
+        state ->
+            startWakes.computeIfPresent(
+                streamSessionId, (_, current) -> withoutHolderOf(current, state)));
+  }
+
+  /** Wakes the requests that wait for a start of the stream session, because the start ended. */
+  public void wakeStart(@NonNull UUID streamSessionId) {
+    fire(startWakes.remove(streamSessionId));
   }
 
   /** Wakes every held request because the server shuts down. */
   public void wakeEveryRequestForShutdown() {
     shuttingDown = true;
     wakes.keySet().forEach(key -> fire(wakes.remove(key)));
+    startWakes.keySet().forEach(this::wakeStart);
     renditionWakes.keySet().forEach(this::fireRenditionWakes);
   }
 
@@ -87,8 +114,9 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
    * attempt as an audio rendition's request does: a player waits on it.
    */
   @Override
-  public boolean holdsRequestsOn(UUID sessionId, String variantLabel) {
-    var key = new VariantKey(sessionId, variantLabel);
+  public boolean holdsRequestsOn(
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
+    var key = new VariantKey(registration, variantLabel);
     return wakes.containsKey(key) || renditionDemands.containsKey(key);
   }
 
@@ -96,20 +124,20 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
    * Wakes the requests held on the variant and on every audio rendition of the session: one of its
    * segments is stored, a job attempt ended or its progress advanced.
    */
-  public void wakeVariant(UUID sessionId, String variantLabel) {
-    fire(wakes.remove(new VariantKey(sessionId, variantLabel)));
-    fireRenditionWakes(sessionId);
+  public void wakeVariant(@NonNull StreamSessionRegistration registration, String variantLabel) {
+    fire(wakes.remove(new VariantKey(registration, variantLabel)));
+    fireRenditionWakes(registration);
   }
 
   /**
    * Wakes the requests held on the rendition: its next segment is stored. It fires no variant's
    * wake.
    */
-  public void wakeAudioRendition(@NonNull UUID sessionId, int streamIndex) {
+  public void wakeAudioRendition(@NonNull StreamSessionRegistration registration, int streamIndex) {
     renditionWakes.computeIfPresent(
-        sessionId,
+        registration,
         (_, renditions) -> {
-          fire(renditions.remove(new RenditionKey(sessionId, streamIndex)));
+          fire(renditions.remove(new RenditionKey(registration, streamIndex)));
           return renditions.isEmpty() ? null : renditions;
         });
   }
@@ -118,17 +146,17 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
    * Wakes the requests held on every audio rendition of the session: its requested variant changed.
    * It fires no variant's wake.
    */
-  public void wakeAudioRenditions(@NonNull UUID sessionId) {
-    fireRenditionWakes(sessionId);
+  public void wakeAudioRenditions(@NonNull StreamSessionRegistration registration) {
+    fireRenditionWakes(registration);
   }
 
   /** Wakes every request held on the stream session, such as when the session is destroyed. */
-  public void wakeSession(UUID sessionId) {
+  public void wakeSession(@NonNull StreamSessionRegistration registration) {
     wakes.keySet().stream()
-        .filter(key -> key.sessionId().equals(sessionId))
+        .filter(key -> key.registration().equals(registration))
         .map(wakes::remove)
         .forEach(HeldSegmentRequests::fire);
-    fireRenditionWakes(sessionId);
+    fireRenditionWakes(registration);
   }
 
   /**
@@ -136,19 +164,21 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
    * attempt's lead back and keeps a yield from naming it until the request stops waiting (ADR
    * 0043).
    */
-  public void holdRenditionDemand(@NonNull UUID sessionId, @NonNull String variantLabel) {
+  public void holdRenditionDemand(
+      @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
     // Counted inside the map: a demand released to zero cannot orphan a count landing after it.
-    renditionDemands.merge(new VariantKey(sessionId, variantLabel), 1, Integer::sum);
+    renditionDemands.merge(new VariantKey(registration, variantLabel), 1, Integer::sum);
   }
 
   /** Ends one audio rendition's request's count on the variant's job attempt. */
-  public void releaseRenditionDemand(@NonNull UUID sessionId, @NonNull String variantLabel) {
+  public void releaseRenditionDemand(
+      @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
     renditionDemands.computeIfPresent(
-        new VariantKey(sessionId, variantLabel), (_, count) -> count == 1 ? null : count - 1);
+        new VariantKey(registration, variantLabel), (_, count) -> count == 1 ? null : count - 1);
   }
 
-  private void fireRenditionWakes(UUID sessionId) {
-    fireEvery(renditionWakes.remove(sessionId));
+  private void fireRenditionWakes(StreamSessionRegistration registration) {
+    fireEvery(renditionWakes.remove(registration));
   }
 
   private static void fireEvery(ConcurrentHashMap<RenditionKey, WakeState> renditions) {
@@ -196,9 +226,10 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
 
   // A closed holder leaves its rendition's wake, and the session's entry leaves when its last wake
   // leaves, so no empty entry outlives the wakes it held.
-  private void forgetRenditionWake(UUID sessionId, RenditionKey key, WakeState closed) {
+  private void forgetRenditionWake(
+      StreamSessionRegistration registration, RenditionKey key, WakeState closed) {
     renditionWakes.computeIfPresent(
-        sessionId,
+        registration,
         (_, renditions) -> {
           if (withoutHolderOf(renditions.get(key), closed) == null) {
             renditions.remove(key);
@@ -211,14 +242,15 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
   private double heldRequestCount() {
     var renditionWakeStates =
         renditionWakes.values().stream().flatMap(renditions -> renditions.values().stream());
-    return Stream.concat(wakes.values().stream(), renditionWakeStates)
+    return Stream.of(wakes.values().stream(), startWakes.values().stream(), renditionWakeStates)
+        .flatMap(Function.identity())
         .mapToInt(wake -> wake.holders.get())
         .sum();
   }
 
-  private record VariantKey(UUID sessionId, String variantLabel) {}
+  private record VariantKey(StreamSessionRegistration registration, String variantLabel) {}
 
-  private record RenditionKey(UUID sessionId, int streamIndex) {}
+  private record RenditionKey(StreamSessionRegistration registration, int streamIndex) {}
 
   private static final class WakeState {
 

@@ -314,7 +314,7 @@ class AudioRenditionUploadTest {
       throws Exception {
     var worker = RenditionWorker.connect(segmentFolder);
     var job = worker.dispatch(ENCODED_VARIANT);
-    var wake = worker.heldRequests().nextWake(worker.streamSessionId(), ENCODED_VARIANT);
+    var wake = worker.heldRequests().nextWake(reg(worker.streamSessionId()), ENCODED_VARIANT);
 
     var answer =
         worker.upload(
@@ -338,8 +338,8 @@ class AudioRenditionUploadTest {
       throws Exception {
     var worker = RenditionWorker.connect(segmentFolder);
     var job = worker.dispatch(ENCODED_VARIANT);
-    var surround = worker.heldRequests().nextAudioRenditionWake(worker.streamSessionId(), 2);
-    var stereo = worker.heldRequests().nextAudioRenditionWake(worker.streamSessionId(), 1);
+    var surround = worker.heldRequests().nextAudioRenditionWake(reg(worker.streamSessionId()), 2);
+    var stereo = worker.heldRequests().nextAudioRenditionWake(reg(worker.streamSessionId()), 1);
 
     var answer =
         worker.upload(

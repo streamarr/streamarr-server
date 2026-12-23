@@ -91,7 +91,7 @@ class JobFailureRegistryTest {
   void shouldWakeWithTerminalStateAndAcceptAnotherReportWhenPublicationIsBlocked()
       throws Exception {
     var job = start(streamCopyDecision());
-    try (var wake = sessions.heldSegmentRequests().nextWake(session, VARIANT);
+    try (var wake = sessions.heldSegmentRequests().nextWake(reg(session), VARIANT);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
@@ -124,7 +124,7 @@ class JobFailureRegistryTest {
   @DisplayName("Should expose the hardware failure to held requests when publication is blocked")
   void shouldExposeTheHardwareFailureToHeldRequestsWhenPublicationIsBlocked() throws Exception {
     var job = start(HARDWARE_ENCODE);
-    try (var wake = sessions.heldSegmentRequests().nextWake(session, VARIANT);
+    try (var wake = sessions.heldSegmentRequests().nextWake(reg(session), VARIANT);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
@@ -143,7 +143,7 @@ class JobFailureRegistryTest {
   @DisplayName("Should expose the refusing target without publishing when a copy reaches its cap")
   void shouldExposeTheRefusingTargetWithoutPublishingWhenACopyReachesItsCap() throws Exception {
     var job = start(streamCopyDecision());
-    try (var wake = sessions.heldSegmentRequests().nextWake(session, VARIANT);
+    try (var wake = sessions.heldSegmentRequests().nextWake(reg(session), VARIANT);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();

@@ -560,7 +560,7 @@ class SessionReaperTest {
             var handle = super.start(request);
             var firstSegment = SegmentNames.mediaSegmentName(request.startSequenceNumber());
             store.addSegment(request.registration(), firstSegment, new byte[] {1});
-            heldRequests.wakeVariant(request.sessionId(), request.variantLabel());
+            heldRequests.wakeVariant(request.registration(), request.variantLabel());
             return handle;
           }
         };

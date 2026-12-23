@@ -113,9 +113,8 @@ final class WorkerUploads implements SegmentUploadSessions {
     // attempt's output.
     var published = outcome.filter(AuthorizedPublication::isPublished);
     published.ifPresent(_ -> publishMediaSegment(connection, attempt, metadata));
-    outcome.ifPresent(_ ->
-        heldRequests.wakeVariant(
-            attempt.registration.streamSessionId(), metadata.getVariantLabel()));
+    outcome.ifPresent(
+        _ -> heldRequests.wakeVariant(attempt.registration, metadata.getVariantLabel()));
     published.ifPresent(
         _ -> capacityMeters.segmentPublished(authenticatedWorkerId, connection, metadata));
     published
@@ -150,6 +149,6 @@ final class WorkerUploads implements SegmentUploadSessions {
             .streamIndex(streamIndex)
             .segmentName(metadata.getSegmentName())
             .build());
-    heldRequests.wakeAudioRendition(registration.streamSessionId(), streamIndex);
+    heldRequests.wakeAudioRendition(registration, streamIndex);
   }
 }

@@ -47,9 +47,6 @@ import org.springframework.transaction.CannotCreateTransactionException;
 @RequiredArgsConstructor
 public class StreamSessionRestarts implements MissingStreamSessions {
 
-  // The wake that a request waiting for the start holds, beside its stream session's variants.
-  private static final String START_WAKE = "starting";
-
   @NonNull private final SignedDecisionsService signedDecisionsService;
   @NonNull private final StreamingService streamingService;
   @NonNull private final PlaybackSessionService playbackSessions;
@@ -97,14 +94,14 @@ public class StreamSessionRestarts implements MissingStreamSessions {
       startAgain(url, identity);
     } finally {
       starting.remove(streamSessionId, start);
-      heldRequests.wakeSession(streamSessionId);
+      heldRequests.wakeStart(streamSessionId);
     }
   }
 
   // Takes the wake before it looks, so a start that ends or a shutdown that begins meanwhile still
   // wakes it. A shutdown ends the request even when the start ended first (ADR 0019).
   private void awaitTheStart(UUID streamSessionId) {
-    try (var wake = heldRequests.nextWake(streamSessionId, START_WAKE)) {
+    try (var wake = heldRequests.nextStartWake(streamSessionId)) {
       if (starting.containsKey(streamSessionId) && !heldRequests.isShuttingDown()) {
         wake.await();
       }

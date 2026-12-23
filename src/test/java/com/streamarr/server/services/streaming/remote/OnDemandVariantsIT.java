@@ -304,7 +304,9 @@ class OnDemandVariantsIT {
   private SegmentDelivery storeAndAwait(PendingRequest pending) throws Exception {
     segmentStore.addSegment(
         registry.registrationOf(pending.sessionId()), pending.segmentName(), SEGMENT_BYTES);
-    sessions.heldSegmentRequests().wakeVariant(pending.sessionId(), pending.variantLabel());
+    sessions
+        .heldSegmentRequests()
+        .wakeVariant(registry.registrationOf(pending.sessionId()), pending.variantLabel());
     return pending.delivery().get(5, TimeUnit.SECONDS);
   }
 
