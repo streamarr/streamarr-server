@@ -25,15 +25,15 @@ sealed interface NextStep {
   /** Starts {@code registration} beside what plays. */
   record StartStreamSession(@NonNull StreamSessionRegistration registration) implements NextStep {}
 
-  /** Stops {@code registrations}, and last, after the announcement too, what retires. */
+  /** Ends {@code registrations}, and last, after the announcement too, what retires. */
   @Builder
-  record StopStreamSessions(
+  record EndStreamSessions(
       @NonNull Set<StreamSessionRegistration> registrations,
       @NonNull Announcement announcement,
       @NonNull Optional<Retirement> retirement)
       implements NextStep {
 
-    public StopStreamSessions {
+    public EndStreamSessions {
       if (registrations.isEmpty() && retirement.isEmpty()) {
         throw new IllegalArgumentException("A step that stops stream sessions names one");
       }

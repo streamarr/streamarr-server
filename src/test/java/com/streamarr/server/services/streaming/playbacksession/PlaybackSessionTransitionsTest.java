@@ -259,7 +259,7 @@ class PlaybackSessionTransitionsTest {
 
     assertThat(step)
         .isEqualTo(
-            new NextStep.StopStreamSessions(
+            new NextStep.EndStreamSessions(
                 Set.of(recoveryRegistration),
                 NextStep.Announcement.BEFORE_THE_STOPS,
                 Optional.empty()));
@@ -370,7 +370,7 @@ class PlaybackSessionTransitionsTest {
 
     assertThat(step)
         .isEqualTo(
-            new NextStep.StopStreamSessions(
+            new NextStep.EndStreamSessions(
                 Set.of(firstRegistration, beside),
                 NextStep.Announcement.BEFORE_THE_STOPS,
                 Optional.empty()));
@@ -398,7 +398,7 @@ class PlaybackSessionTransitionsTest {
     var beside = startedBesideBy(playback.request(request));
     playback.apply(notStarted(beside, new NotStarted.FailedToStart()));
 
-    var toEnd = stoppedBy(playback.apply(new PlaybackSessionEvent.Closed()));
+    var toEnd = endedBy(playback.apply(new PlaybackSessionEvent.Closed()));
 
     assertThat(toEnd).containsExactly(firstRegistration);
   }
@@ -480,7 +480,7 @@ class PlaybackSessionTransitionsTest {
     assertThat(playback.closeIfItPlaysOneOf(Set.of(UUID.randomUUID()))).isEqualTo(NOTHING);
     assertThat(playback.isOpen()).isTrue();
 
-    assertThat(stoppedBy(playback.closeIfItPlaysOneOf(Set.of(START.mediaFileId()))))
+    assertThat(endedBy(playback.closeIfItPlaysOneOf(Set.of(START.mediaFileId()))))
         .containsExactly(firstRegistration);
     assertThat(playback.isOpen()).isFalse();
   }
@@ -492,7 +492,7 @@ class PlaybackSessionTransitionsTest {
     assertThat(playback.isOpen()).isTrue();
 
     var later = STARTED_AT.plus(RETENTION).plusSeconds(1);
-    assertThat(stoppedBy(playback.closeIfInactive(later, RETENTION)))
+    assertThat(endedBy(playback.closeIfInactive(later, RETENTION)))
         .containsExactly(firstRegistration);
     assertThat(playback.isOpen()).isFalse();
   }
@@ -532,7 +532,7 @@ class PlaybackSessionTransitionsTest {
             .orElseGet(() -> new PlaybackFormatAttempt.Pending(successorIn(step).orElseThrow()));
     assertThat(step)
         .isEqualTo(
-            new NextStep.StopStreamSessions(
+            new NextStep.EndStreamSessions(
                 Set.of(),
                 NextStep.Announcement.BEFORE_THE_STOPS,
                 Optional.of(
@@ -794,7 +794,7 @@ class PlaybackSessionTransitionsTest {
   }
 
   private static NextStep stoppingQuietly(StreamSessionRegistration registration) {
-    return new NextStep.StopStreamSessions(
+    return new NextStep.EndStreamSessions(
         Set.of(registration), NextStep.Announcement.NONE, Optional.empty());
   }
 
@@ -909,18 +909,17 @@ class PlaybackSessionTransitionsTest {
   }
 
   private Set<StreamSessionRegistration> streamsToEndAfter(StreamSessionRegistration ended) {
-    return stoppedBy(
-        playback.closeInOneStepWith(ended, () -> Optional.of(copyOf(ended))).nextStep());
+    return endedBy(playback.closeInOneStepWith(ended, () -> Optional.of(copyOf(ended))).nextStep());
   }
 
-  private static Set<StreamSessionRegistration> stoppedBy(NextStep step) {
-    return step instanceof NextStep.StopStreamSessions(var registrations, _, _)
+  private static Set<StreamSessionRegistration> endedBy(NextStep step) {
+    return step instanceof NextStep.EndStreamSessions(var registrations, _, _)
         ? registrations
         : Set.of();
   }
 
   private static Optional<StreamSessionRegistration> successorIn(NextStep step) {
-    return step instanceof NextStep.StopStreamSessions(_, _, var retirement)
+    return step instanceof NextStep.EndStreamSessions(_, _, var retirement)
         ? retirement.flatMap(NextStep.Retirement::successor)
         : Optional.empty();
   }
@@ -1210,7 +1209,7 @@ class PlaybackSessionTransitionsTest {
         case NextStep.LookUpCopiedAudioEnd(var asking, var query) ->
             lookUp(asking.with(new CopiedAudioEnd(query, Optional.empty())));
         case NextStep.StartStreamSession(var beside) -> openBeside(request.id(), beside);
-        case NextStep.StopStreamSessions(_, _, var encode) ->
+        case NextStep.EndStreamSessions(_, _, var encode) ->
             openAfterTheEncode(request.id(), encode.orElseThrow());
       }
     }
@@ -1252,7 +1251,7 @@ class PlaybackSessionTransitionsTest {
           carryOut(startIn(session, returned(created.get(beside))));
           assertTheSecondSwitchTook(request.id());
         }
-        case NextStep.StopStreamSessions(_, _, var encode) -> {
+        case NextStep.EndStreamSessions(_, _, var encode) -> {
           expected.secondSwitchStarts();
           retire(encode.orElseThrow());
           assertTheSecondSwitchTook(request.id());
@@ -1465,7 +1464,7 @@ class PlaybackSessionTransitionsTest {
         }
         case NextStep.LookUpCopiedAudioEnd _, NextStep.StartStreamSession _ ->
             throw new AssertionError(described("only a request leads to " + step));
-        case NextStep.StopStreamSessions(var registrations, _, var retirement) -> {
+        case NextStep.EndStreamSessions(var registrations, _, var retirement) -> {
           registrations.forEach(this::name);
           retirement.ifPresent(this::retire);
         }
@@ -1487,7 +1486,7 @@ class PlaybackSessionTransitionsTest {
     private static boolean announces(NextStep step) {
       return switch (step) {
         case NextStep.AnnounceChange() -> true;
-        case NextStep.StopStreamSessions(_, var announcement, _) ->
+        case NextStep.EndStreamSessions(_, var announcement, _) ->
             announcement != Announcement.NONE;
         case NextStep.DoNothing(), NextStep.LookUpCopiedAudioEnd _, NextStep.StartStreamSession _ ->
             false;
@@ -1590,7 +1589,7 @@ class PlaybackSessionTransitionsTest {
 
     private void close() {
       expected.closes();
-      var toEnd = stoppedBy(announced(session.apply(new PlaybackSessionEvent.Closed())));
+      var toEnd = endedBy(announced(session.apply(new PlaybackSessionEvent.Closed())));
       if (closedWith.isPresent()) {
         assertThat(toEnd).as(described("a second close")).isEmpty();
         return;

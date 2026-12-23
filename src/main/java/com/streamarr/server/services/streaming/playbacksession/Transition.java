@@ -2,8 +2,8 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Announcement;
+import com.streamarr.server.services.streaming.playbacksession.NextStep.EndStreamSessions;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Retirement;
-import com.streamarr.server.services.streaming.playbacksession.NextStep.StopStreamSessions;
 import java.util.Optional;
 import java.util.Set;
 import lombok.NonNull;
@@ -47,13 +47,13 @@ record Transition(
       PlaybackSessionState state,
       Set<StreamSessionRegistration> registrations,
       Announcement announcement) {
-    return to(state, new StopStreamSessions(registrations, announcement, Optional.empty()));
+    return to(state, new EndStreamSessions(registrations, announcement, Optional.empty()));
   }
 
   /** Another format attempt takes the place of a stream session, or its failure ended playback. */
   static Transition retiring(PlaybackSessionState state, Retirement retirement) {
     var step =
-        new StopStreamSessions(Set.of(), Announcement.BEFORE_THE_STOPS, Optional.of(retirement));
+        new EndStreamSessions(Set.of(), Announcement.BEFORE_THE_STOPS, Optional.of(retirement));
     return to(state, step).countingAsAccess();
   }
 

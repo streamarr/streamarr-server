@@ -12,9 +12,9 @@ import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Announcement;
+import com.streamarr.server.services.streaming.playbacksession.NextStep.EndStreamSessions;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Place;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Retirement;
-import com.streamarr.server.services.streaming.playbacksession.NextStep.StopStreamSessions;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.NotStarted;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.StreamSessionNotStarted;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.StreamSessionStarted;
@@ -356,7 +356,7 @@ record PlaybackSessionState(
             ? completed.continuingInSoftwareAsItStarted(event)
             : completed;
     var step =
-        StopStreamSessions.builder()
+        EndStreamSessions.builder()
             .registrations(Set.of(beside.trackSwitch().replaced()))
             .announcement(Announcement.AFTER_THE_STOPS)
             .retirement(completed.retirementIn(continued, Place.ON_THE_EXECUTOR))
@@ -371,7 +371,7 @@ record PlaybackSessionState(
     var abandoned = abandoning(beside, failure, next);
     var recovery = retirementIn(abandoned, Place.ON_THE_EXECUTOR);
     var step =
-        StopStreamSessions.builder()
+        EndStreamSessions.builder()
             .registrations(Set.of(beside.trackSwitch().planned().registration()))
             .announcement(recovery.isPresent() ? Announcement.AFTER_THE_STOPS : Announcement.NONE)
             .retirement(recovery)

@@ -247,7 +247,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // No subscriber saw this playback session start, so it leaves without a change. A close that
   // came first still ends the stream session, so only that close frees this ID.
   private void forgetQuietly(PlaybackSession playback) {
-    if (playback.apply(new PlaybackSessionEvent.Closed()) instanceof NextStep.StopStreamSessions) {
+    if (playback.apply(new PlaybackSessionEvent.Closed()) instanceof NextStep.EndStreamSessions) {
       sessions.remove(playback.id(), playback);
     }
   }
@@ -818,8 +818,8 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private static Optional<NextStep.Place> placeOfTheRetirementIn(NextStep step) {
-    return step instanceof NextStep.StopStreamSessions stops
-        ? stops.retirement().map(NextStep.Retirement::place)
+    return step instanceof NextStep.EndStreamSessions ends
+        ? ends.retirement().map(NextStep.Retirement::place)
         : Optional.empty();
   }
 
@@ -929,9 +929,9 @@ public class PlaybackSessionService implements AutoCloseable {
     changed(playback);
   }
 
-  // Only the first close has something to stop.
+  // Only the first close has something to end.
   private static Set<StreamSessionRegistration> streamsToEndOf(NextStep nextStep) {
-    return nextStep instanceof NextStep.StopStreamSessions stop ? stop.registrations() : Set.of();
+    return nextStep instanceof NextStep.EndStreamSessions end ? end.registrations() : Set.of();
   }
 
   // Neither a failure nor an Error stops a later item, because nothing else would end it. The first
@@ -984,15 +984,15 @@ public class PlaybackSessionService implements AutoCloseable {
       case NextStep.LookUpCopiedAudioEnd(var request, var query) ->
           carryOut(playback, playback.request(request.with(query.askedOf(streamingService))));
       case NextStep.StartStreamSession(var registration) -> startBeside(playback, registration);
-      case NextStep.StopStreamSessions stop -> stop(playback, stop, stops);
+      case NextStep.EndStreamSessions end -> end(playback, end, stops);
     }
   }
 
   // When a change could not be announced, nothing succeeds its stream session, and only the call
   // that started it stops it.
-  private void stop(
+  private void end(
       PlaybackSession playback,
-      NextStep.StopStreamSessions step,
+      NextStep.EndStreamSessions step,
       Consumer<Set<StreamSessionRegistration>> stops) {
     Runnable retirement = () -> step.retirement().ifPresent(retiring -> retire(playback, retiring));
     switch (step.announcement()) {
