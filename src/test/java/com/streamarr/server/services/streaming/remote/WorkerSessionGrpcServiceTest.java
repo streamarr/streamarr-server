@@ -6,8 +6,8 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.hardwareEncoder
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.softwareEncoderAskedFor;
-import static com.streamarr.server.services.streaming.remote.RegisteredJobs.registered;
 import static com.streamarr.server.services.streaming.remote.SegmentUploadRefusals.statusDetails;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -503,8 +503,7 @@ class WorkerSessionGrpcServiceTest {
                     runningAtCompletion.add(
                         sessionsHolder
                             .get()
-                            .isRunning(
-                                reg(completion.streamSessionId()), completion.variantLabel()));
+                            .isRunning(completion.registration(), completion.variantLabel()));
                   }
                 }));
     var sessions = listener.sessions();
@@ -560,7 +559,7 @@ class WorkerSessionGrpcServiceTest {
                     sessionsHolder
                         .get()
                         .stopVariant(
-                            reg(completion.streamSessionId()),
+                            completion.registration(),
                             completion.variantLabel(),
                             completion.jobAttemptId());
                     heldAfterTheSeek.set(
@@ -2069,7 +2068,7 @@ class WorkerSessionGrpcServiceTest {
         .allSatisfy(announced ->
             assertThat(
                     segmentStore.segmentExists(
-                        reg(announced.streamSessionId()), announced.storedSegmentName()))
+                        announced.registration(), announced.storedSegmentName()))
                 .as("the segment store keeps %s", announced.storedSegmentName())
                 .isTrue());
   }
