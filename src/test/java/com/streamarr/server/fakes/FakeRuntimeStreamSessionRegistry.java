@@ -2,6 +2,7 @@ package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegistry;
 import java.time.Instant;
 import java.util.Map;
@@ -9,13 +10,14 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 /** The in-memory registry, with callbacks at the moments that a test needs to interleave. */
 public class FakeRuntimeStreamSessionRegistry extends InMemoryStreamSessionRegistry {
 
   private final AtomicReference<Runnable> afterNextLookUp = new AtomicReference<>();
-  private Runnable beforeNextRemoval = () -> {};
-  private Runnable afterNextConditionalRemoval = () -> {};
+  private final AtomicReference<Runnable> beforeNextRemoval = new AtomicReference<>();
+  private final AtomicReference<Runnable> afterNextConditionalRemoval = new AtomicReference<>();
   private final Map<UUID, Runnable> beforeNextLookup = new ConcurrentHashMap<>();
 
   /** Runs once after the next look-up, before its caller uses what it found. */
@@ -25,7 +27,7 @@ public class FakeRuntimeStreamSessionRegistry extends InMemoryStreamSessionRegis
 
   /** Runs once just before the next removal decides, as a request that arrives then would. */
   public void beforeNextRemoval(Runnable callback) {
-    beforeNextRemoval = callback;
+    beforeNextRemoval.set(callback);
   }
 
   /** Runs once on the thread that next looks the stream session up, before it gets its answer. */
@@ -35,7 +37,7 @@ public class FakeRuntimeStreamSessionRegistry extends InMemoryStreamSessionRegis
 
   /** Runs once when the next conditional removal has removed, before its caller learns of it. */
   public void afterNextConditionalRemoval(Runnable callback) {
-    afterNextConditionalRemoval = callback;
+    afterNextConditionalRemoval.set(callback);
   }
 
   /** The registration of the running stream session, for a test that knows only its identifier. */
@@ -47,36 +49,36 @@ public class FakeRuntimeStreamSessionRegistry extends InMemoryStreamSessionRegis
   public Optional<StreamSession> findById(UUID sessionId) {
     Optional.ofNullable(beforeNextLookup.remove(sessionId)).ifPresent(Runnable::run);
     var found = super.findById(sessionId);
-    Optional.ofNullable(afterNextLookUp.getAndSet(null)).ifPresent(Runnable::run);
+    runOnce(afterNextLookUp);
     return found;
   }
 
   @Override
+  public StreamSessionAccess access(
+      UUID sessionId, Predicate<StreamSession> admitsRequest, Instant accessedAt) {
+    var access = super.access(sessionId, admitsRequest, accessedAt);
+    runOnce(afterNextLookUp);
+    return access;
+  }
+
+  @Override
   public Optional<StreamSession> removeById(UUID sessionId) {
-    runBeforeRemoval();
+    runOnce(beforeNextRemoval);
     return super.removeById(sessionId);
   }
 
   @Override
   public Optional<StreamSession> removeIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-    runBeforeRemoval();
+    runOnce(beforeNextRemoval);
     var removed = super.removeIfLastAccessedBefore(sessionId, cutoff);
     if (removed.isPresent()) {
-      runAfterConditionalRemoval();
+      runOnce(afterNextConditionalRemoval);
     }
 
     return removed;
   }
 
-  private void runAfterConditionalRemoval() {
-    var callback = afterNextConditionalRemoval;
-    afterNextConditionalRemoval = () -> {};
-    callback.run();
-  }
-
-  private void runBeforeRemoval() {
-    var callback = beforeNextRemoval;
-    beforeNextRemoval = () -> {};
-    callback.run();
+  private static void runOnce(AtomicReference<Runnable> callback) {
+    Optional.ofNullable(callback.getAndSet(null)).ifPresent(Runnable::run);
   }
 }

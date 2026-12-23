@@ -77,11 +77,10 @@ class HeldSegmentRequestIdleTimeTest {
   private final FakeRuntimeStreamSessionRegistry registry =
       new FakeRuntimeStreamSessionRegistry() {
         @Override
-        public boolean touch(StreamSessionRegistration registration, Instant accessedAt) {
+        public void touch(StreamSessionRegistration registration, Instant accessedAt) {
           Optional.ofNullable(beforeAccessAt.remove(accessedAt)).ifPresent(Runnable::run);
-          var touched = super.touch(registration, accessedAt);
+          super.touch(registration, accessedAt);
           Optional.ofNullable(afterAccessAt.remove(accessedAt)).ifPresent(Runnable::run);
-          return touched;
         }
       };
   private StreamSession session;

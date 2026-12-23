@@ -959,12 +959,13 @@ public class PlaybackSessionService implements AutoCloseable {
   // Find the failed stream session before the lock, because the access check can call the
   // authorization service.
   private Optional<StreamSession> findFailedStreamSession(PlaybackSession playback, UUID streamId) {
-    return streamingService.accessSession(
+    var request =
         PlaybackRequest.builder()
             .streamSessionId(streamId)
             .identity(playback.identity())
             .delivery(StreamDelivery.HLS)
-            .build());
+            .build();
+    return streamingService.accessSession(request).granted();
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {

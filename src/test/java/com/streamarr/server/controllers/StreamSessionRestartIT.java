@@ -65,6 +65,7 @@ import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -86,6 +87,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
@@ -264,6 +266,63 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
 
     assertThat(registrationOf(playing)).isNotEqualTo(swept);
+  }
+
+  @Test
+  @DisplayName("Should serve the playlist when a sweep races with recording the request's access")
+  void shouldServeThePlaylistWhenASweepRacesWithRecordingItsAccess() throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var reaper = reaperAfter(serverSettings.idleSegmentRetention().plusMinutes(1));
+    var recordsItsAccess = new CountDownLatch(1);
+    var removed = new CountDownLatch(1);
+    var answered = new CountDownLatch(1);
+    REGISTRY.afterNextConditionalRemoval(() -> {
+      removed.countDown();
+      awaitWithinTheTimeout(answered);
+    });
+    afterTheAccessLookUp(() -> {
+      recordsItsAccess.countDown();
+      awaitWithinTheTimeout(removed);
+    });
+
+    try (var sweep =
+        BoundedTask.start(() -> {
+          recordsItsAccess.await();
+          reaper.reapSessions();
+        })) {
+      assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+
+      answered.countDown();
+      sweep.await(ANSWER_TIMEOUT);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should start nothing when the stream session refuses the request's delivery just before a"
+          + " sweep ends it")
+  void shouldStartNothingWhenADeliveryMismatchCoincidesWithASweep() throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var reaper = reaperAfter(serverSettings.idleSegmentRetention().plusMinutes(1));
+    afterTheAccessLookUp(reaper::reapSessions);
+
+    assertThat(get(playing.resource("source.mp4")).statusCode()).isEqualTo(404);
+
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+    assertThat(playbackSessionService.holds(playing.playbackSessionId())).isFalse();
+  }
+
+  // A request looks for its stream session once to start a missing one, and once to access it.
+  private static void afterTheAccessLookUp(Runnable callback) {
+    REGISTRY.afterNextLookUp(() -> REGISTRY.afterNextLookUp(callback));
+  }
+
+  private static void awaitWithinTheTimeout(CountDownLatch latch) {
+    try {
+      assertThat(latch.await(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   // The worker sees the same job, and the player the same playlists, as before the restart.
