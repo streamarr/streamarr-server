@@ -1970,8 +1970,9 @@ class StreamControllerTest {
     }
 
     @Override
-    public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
-      return store.openSegment(sessionId, segmentName).map(this::counted);
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return store.openSegment(registration, segmentName).map(this::counted);
     }
 
     // A local segment store opens file-backed segments; the counted one stays file-backed, so
@@ -2006,18 +2007,19 @@ class StreamControllerTest {
     }
 
     @Override
-    public boolean segmentExists(UUID sessionId, String segmentName) {
-      return store.segmentExists(sessionId, segmentName);
+    public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
+      return store.segmentExists(registration, segmentName);
     }
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      return store.prepareSegment(sessionId, segmentName);
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return store.prepareSegment(registration, segmentName);
     }
 
     @Override
-    public void deleteSession(UUID sessionId) {
-      store.deleteSession(sessionId);
+    public void deleteSession(StreamSessionRegistration registration) {
+      store.deleteSession(registration);
     }
   }
 }

@@ -298,8 +298,8 @@ class HardwareEncoderFailureAfterARestartTest {
     }
 
     @Override
-    public void deleteSession(UUID sessionId) {
-      super.deleteSession(sessionId);
+    public void deleteSession(StreamSessionRegistration registration) {
+      super.deleteSession(registration);
       if (duringNextDeletion == null) {
         return;
       }

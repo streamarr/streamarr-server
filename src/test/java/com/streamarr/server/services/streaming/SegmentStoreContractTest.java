@@ -145,6 +145,37 @@ class SegmentStoreContractTest {
     assertThat(latePublication).hasValue(SegmentPublication.STREAM_SESSION_ENDED);
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("stores")
+  @DisplayName(
+      "Should find no segment for the earlier start when only the restarted stream session stored"
+          + " one under the name")
+  void shouldFindNoSegmentForTheEarlierStartWhenOnlyTheRestartStoredOneUnderTheName(
+      Function<Path, SegmentStore> newStore) {
+    var store = newStore.apply(segmentFolder);
+    store.storeSegment(restarted, MEDIA_SEGMENT, LATER);
+
+    assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
+    assertThat(store.openSegment(reg(sessionId), MEDIA_SEGMENT)).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("stores")
+  @DisplayName(
+      "Should keep the restarted stream session's segment when the segments of the start before it"
+          + " are deleted after the restart")
+  void shouldKeepTheRestartsSegmentWhenTheSegmentsOfTheStartBeforeItAreDeletedAfterTheRestart(
+      Function<Path, SegmentStore> newStore) {
+    var store = newStore.apply(segmentFolder);
+    store.storeSegment(reg(sessionId), MEDIA_SEGMENT, EARLIER);
+    store.storeSegment(restarted, MEDIA_SEGMENT, LATER);
+
+    store.deleteSession(reg(sessionId));
+
+    assertThat(store.openSegment(reg(sessionId), MEDIA_SEGMENT)).isEmpty();
+    assertThat(StoredSegments.bytes(store, restarted, MEDIA_SEGMENT)).isEqualTo(LATER);
+  }
+
   private void runDuringNextRead() {
     Optional.ofNullable(duringNextRead.getAndSet(null)).ifPresent(Runnable::run);
   }

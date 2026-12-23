@@ -784,8 +784,9 @@ class WorkerSessionServerIT {
     private final CountDownLatch release = new CountDownLatch(1);
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      var prepared = super.prepareSegment(sessionId, segmentName);
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      var prepared = super.prepareSegment(registration, segmentName);
       return new ForwardingPreparedSegment(prepared) {
         @Override
         public SegmentPublication publish() {
@@ -2944,7 +2945,8 @@ class WorkerSessionServerIT {
   private static final class FailingSegmentStore extends FakeSegmentStore {
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
       throw new IllegalStateException("Storage unavailable");
     }
   }

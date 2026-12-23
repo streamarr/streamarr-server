@@ -1606,7 +1606,8 @@ class WorkerSessionGrpcServiceTest {
     var unpreparable =
         new FakeSegmentStore() {
           @Override
-          public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
+          public PreparedSegment prepareSegment(
+              StreamSessionRegistration registration, String segmentName) {
             throw new IllegalStateException("Simulated storage outage");
           }
         };
@@ -1676,8 +1677,9 @@ class WorkerSessionGrpcServiceTest {
   private static final class WriteFailingSegmentStore extends FakeSegmentStore {
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      return new ForwardingPreparedSegment(super.prepareSegment(sessionId, segmentName)) {
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return new ForwardingPreparedSegment(super.prepareSegment(registration, segmentName)) {
         @Override
         public void append(ByteBuffer bytes) {
           throw new IllegalStateException("Simulated segment write failure");
@@ -1689,8 +1691,9 @@ class WorkerSessionGrpcServiceTest {
   private static final class CloseFailingSegmentStore extends FakeSegmentStore {
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      return failingOnClose(super.prepareSegment(sessionId, segmentName));
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return failingOnClose(super.prepareSegment(registration, segmentName));
     }
   }
 
@@ -2381,8 +2384,9 @@ class WorkerSessionGrpcServiceTest {
   private static final class CloseFailingBlockingSegmentStore extends BlockingSegmentStore {
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      return failingOnClose(super.prepareSegment(sessionId, segmentName));
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return failingOnClose(super.prepareSegment(registration, segmentName));
     }
   }
 
