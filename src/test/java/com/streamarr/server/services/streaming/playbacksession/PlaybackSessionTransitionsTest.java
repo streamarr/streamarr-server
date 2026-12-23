@@ -310,8 +310,8 @@ class PlaybackSessionTransitionsTest {
   @MethodSource("switchesThatNameAReplacedStreamSession")
   @DisplayName(
       "Should refuse a switch that names a replaced stream session with what played at its request"
-          + " when playback closes before the call reads the answer")
-  void shouldRefuseASwitchWithWhatPlayedAtItsRequestWhenPlaybackClosesBeforeTheAnswer(
+          + " when the playback session closes before the call reads the answer")
+  void shouldRefuseASwitchWithWhatPlayedAtItsRequestWhenThePlaybackSessionClosesBeforeTheAnswer(
       TrackSwitchRequest request) {
     start(directPlayOf(firstRegistration));
     var played = playback.snapshot().orElseThrow();

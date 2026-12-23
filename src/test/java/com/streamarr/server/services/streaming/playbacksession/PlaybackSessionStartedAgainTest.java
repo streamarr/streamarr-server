@@ -488,7 +488,8 @@ class PlaybackSessionStartedAgainTest {
   @DisplayName(
       "Should leave no stream session when the client stops the playback session before its stream"
           + " session registers again")
-  void shouldLeaveNoStreamSessionWhenTheClientStopsPlaybackBeforeItsStreamSessionRegistersAgain() {
+  void
+      shouldLeaveNoStreamSessionWhenTheClientStopsThePlaybackSessionBeforeItsStreamSessionRegistersAgain() {
     var playing = copy(defaultProbeBuilder().build());
     streams.whileStartingAgain(
         () -> service.close(new PlaybackSessionRequest(playbackSessionId, identity)));

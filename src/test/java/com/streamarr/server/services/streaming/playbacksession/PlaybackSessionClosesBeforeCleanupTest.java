@@ -177,8 +177,8 @@ class PlaybackSessionClosesBeforeCleanupTest {
   @DisplayName(
       "Should refuse no request when it finds the stream session ended before the sweep closed the"
           + " playback session")
-  void shouldRefuseNoRequestWhenItFindsTheStreamSessionEndedBeforeTheSweepClosedPlayback(End sweep)
-      throws Exception {
+  void shouldRefuseNoRequestWhenItFindsTheStreamSessionEndedBeforeTheSweepClosedThePlaybackSession(
+      End sweep) throws Exception {
     var ended = ownedSession(StreamSessionRegistration.forNewStreamSession());
     play(ended);
     segments.release();
@@ -210,9 +210,9 @@ class PlaybackSessionClosesBeforeCleanupTest {
 
   @Test
   @DisplayName(
-      "Should answer a restart when the client stops playback right after the stream session"
-          + " registered and the stop of its job attempt hangs")
-  void shouldAnswerARestartWhenTheClientStopsPlaybackAfterTheRegistrationAndTheStopHangs()
+      "Should answer a restart when the client stops the playback session right after the stream"
+          + " session registered and the stop of its job attempt hangs")
+  void shouldAnswerARestartWhenTheClientStopsThePlaybackSessionAfterTheRegistrationAndTheStopHangs()
       throws Exception {
     var restarted = ownedSession(StreamSessionRegistration.forNewStreamSession());
     segments.release();

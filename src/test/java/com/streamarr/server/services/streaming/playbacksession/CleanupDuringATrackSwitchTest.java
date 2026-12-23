@@ -102,9 +102,10 @@ class CleanupDuringATrackSwitchTest {
   @ParameterizedTest(name = "{0}")
   @EnumSource(End.class)
   @DisplayName(
-      "Should end both stream sessions and their held requests when playback ends during a track"
-          + " switch and the stop of a job attempt hangs")
-  void shouldEndBothStreamSessionsWhenPlaybackEndsDuringATrackSwitchAndAStopHangs(End end) {
+      "Should end both stream sessions and their held requests when the playback session ends"
+          + " during a track switch and the stop of a job attempt hangs")
+  void shouldEndBothStreamSessionsWhenThePlaybackSessionEndsDuringATrackSwitchAndAStopHangs(
+      End end) {
     try (var cleanup = new HangingCleanup(rig.transcodeExecutor()::duringNextDestruction)) {
       whileTheSwitchIsOpen =
           started -> {
@@ -127,9 +128,10 @@ class CleanupDuringATrackSwitchTest {
   @ParameterizedTest(name = "{0}")
   @EnumSource(End.class)
   @DisplayName(
-      "Should stop both job attempts when playback ends during a track switch and the deletion of"
-          + " the segments hangs")
-  void shouldStopBothJobAttemptsWhenPlaybackEndsDuringATrackSwitchAndTheDeletionHangs(End end) {
+      "Should stop both job attempts when the playback session ends during a track switch and the"
+          + " deletion of the segments hangs")
+  void shouldStopBothJobAttemptsWhenThePlaybackSessionEndsDuringATrackSwitchAndTheDeletionHangs(
+      End end) {
     try (var cleanup = new HangingCleanup(rig.segmentStore()::duringNextDeletion)) {
       whileTheSwitchIsOpen =
           _ -> {
@@ -149,10 +151,11 @@ class CleanupDuringATrackSwitchTest {
   @ParameterizedTest(name = "{0}")
   @EnumSource(End.class)
   @DisplayName(
-      "Should end both stream sessions when playback ends during a track switch and a listener of"
-          + " the change ends in an Error")
-  void shouldEndBothStreamSessionsWhenPlaybackEndsDuringATrackSwitchAndAListenerEndsInAnError(
-      End end) {
+      "Should end both stream sessions when the playback session ends during a track switch and a"
+          + " listener of the change ends in an Error")
+  void
+      shouldEndBothStreamSessionsWhenThePlaybackSessionEndsDuringATrackSwitchAndAListenerEndsInAnError(
+          End end) {
     var failure = new StackOverflowError("A listener of the change recurses");
     whileTheSwitchIsOpen =
         _ -> {
@@ -173,8 +176,9 @@ class CleanupDuringATrackSwitchTest {
   @Test
   @DisplayName(
       "Should count the unserved segments of both stream sessions as removed for the disk when a"
-          + " short disk ends playback during a track switch")
-  void shouldCountBothStreamSessionsForTheDiskWhenAShortDiskEndsPlaybackDuringATrackSwitch() {
+          + " short disk ends the playback session during a track switch")
+  void
+      shouldCountBothStreamSessionsForTheDiskWhenAShortDiskEndsThePlaybackSessionDuringATrackSwitch() {
     whileTheSwitchIsOpen =
         started -> {
           rig.storeUnservedSegment(earlier);

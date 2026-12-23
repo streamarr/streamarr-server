@@ -226,7 +226,7 @@ class SessionReaperDiskPressureTest {
       "Should play again at once when a request starts the stream session again while its eviction"
           + " closes the playback session")
   void
-      shouldPlayAgainAtOnceWhenARequestStartsTheStreamSessionAgainWhileItsEvictionClosesPlayback() {
+      shouldPlayAgainAtOnceWhenARequestStartsTheStreamSessionAgainWhileItsEvictionClosesThePlaybackSession() {
     var evicted = StreamSessionFixture.defaultSessionBuilder().build();
     var replacement = sameSessionStartedAgain(evicted);
     playAgain(evicted);

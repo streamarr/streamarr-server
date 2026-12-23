@@ -6835,8 +6835,8 @@ class HlsStreamingServiceTest {
   }
 
   @Test
-  @DisplayName("Should refuse direct play when the stream ID is still in use")
-  void shouldRefuseDirectPlayWhenTheStreamIdIsStillInUse() {
+  @DisplayName("Should refuse direct play when the stream session ID is still in use")
+  void shouldRefuseDirectPlayWhenTheStreamSessionIdIsStillInUse() {
     probeResults.setDefaultProbe(directPlayableProbeBuilder().build());
     var commandBuilder = directPlayCommand(seedMediaFile().getId());
     var first = accepted(service.createSession(commandBuilder.build()));
