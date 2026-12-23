@@ -122,7 +122,7 @@ public class LocalSegmentStore implements SegmentStore {
   @Override
   public PreparedSegment prepareSegment(
       @NonNull StreamSessionRegistration registration, @NonNull String segmentName) {
-    var folder = folderForAnUploadOf(registration);
+    var folder = assignFolderTo(registration);
     try {
       Files.createDirectories(baseDir);
       return new LocalPreparedSegment(folder, segmentName, PreparedSegmentFile.create(baseDir));
@@ -133,7 +133,7 @@ public class LocalSegmentStore implements SegmentStore {
 
   // Only names the folder. An upload creates it outside the map, so that no deletion waits here for
   // an upload's disk. A start that the map does not hold gets a folder that is never current.
-  private SessionFolder folderForAnUploadOf(StreamSessionRegistration registration) {
+  private SessionFolder assignFolderTo(StreamSessionRegistration registration) {
     var named = new SessionFolder(registration, baseDir.resolve(registration.id().toString()));
     sessionFolders.computeIfPresent(registration, (_, _) -> Optional.of(named));
     return named;
