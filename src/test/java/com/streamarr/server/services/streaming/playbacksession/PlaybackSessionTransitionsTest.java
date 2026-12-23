@@ -908,11 +908,12 @@ class PlaybackSessionTransitionsTest {
         case TrackSwitch.StartsBeside(var id) -> {
           var beside = commandBeside(id, Output.ENCODE).registration();
           end(session.replacementStarted(id, created.get(beside)));
-          answer(id);
+          assertTheSecondSwitchTook(session.answerOf(id));
+          session.answered(id);
         }
         case TrackSwitch.StartsAfter(var id) -> {
           startAtOnce(session.formatAttemptOf(id));
-          session.answerAfterTheEncode(id);
+          assertTheSecondSwitchTook(session.answerAfterTheEncode(id));
           session.answered(id);
         }
       }
@@ -925,10 +926,8 @@ class PlaybackSessionTransitionsTest {
               playing,
               new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition),
               VIEWER_POSITION);
-      assertThat(outcome)
-          .isNotEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackEnded()));
       if (!(outcome instanceof Outcome.Accepted(var trackSwitch))) {
-        return new TrackSwitch.Unchanged();
+        throw new AssertionError(described("the request was rejected: " + outcome));
       }
 
       if (closedWith.isPresent()) {
@@ -1003,7 +1002,8 @@ class PlaybackSessionTransitionsTest {
                     id, new ReplacementFailure.StreamSessionRefused(NO_CAPACITY)));
       }
 
-      answer(id);
+      assertTheAnswer(session.answerOf(id));
+      session.answered(id);
       switchBeside = Optional.empty();
     }
 
@@ -1018,7 +1018,7 @@ class PlaybackSessionTransitionsTest {
         case FAILS_TO_START -> failToStartAfterTheEncode(nextRegistration);
       }
 
-      session.answerAfterTheEncode(id);
+      assertTheAnswer(session.answerAfterTheEncode(id));
       session.answered(id);
       switchAfterTheEncode = Optional.empty();
     }
@@ -1058,9 +1058,68 @@ class PlaybackSessionTransitionsTest {
           : completedBeside;
     }
 
-    private void answer(TrackSwitchId id) {
-      session.answerOf(id);
-      session.answered(id);
+    // The second switch's stream session starts within its call, so nothing can fail it first.
+    private void assertTheSecondSwitchTook(
+        Outcome<PlaybackSessionSnapshot, ReplacementFailure> answer) {
+      var now = session.snapshot().orElseThrow();
+      assertThat(answer).as(described("the second answer")).isEqualTo(Outcome.accepted(now));
+      assertThat(now.chosenAudioTrackPosition())
+          .as(described("the second"))
+          .hasValue(ENGLISH_AUDIO);
+    }
+
+    private void assertTheAnswer(Outcome<PlaybackSessionSnapshot, ReplacementFailure> answer) {
+      var expected =
+          whyTheSwitchFailed()
+              .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::rejected)
+              .orElseGet(() -> Outcome.accepted(session.snapshot().orElseThrow()));
+      assertThat(answer).as(described("the answer")).isEqualTo(expected);
+    }
+
+    // What ended playback comes first, and only then why the switch's own stream session does not
+    // play (ADR 0106).
+    private Optional<ReplacementFailure> whyTheSwitchFailed() {
+      var snapshot = session.snapshot();
+      if (snapshot.isEmpty()) {
+        return Optional.of(whyTheSwitchFailedOnceClosed());
+      }
+
+      if (snapshot.get().currentFormatAttempt()
+          instanceof PlaybackFormatAttempt.Failed(_, var reason)) {
+        return Optional.of(new ReplacementFailure.PlaybackSessionFailed(reason));
+      }
+
+      return playsTheSwitchsTrack(snapshot.get())
+          ? Optional.empty()
+          : Optional.of(whyItsStreamSessionDoesNotPlay());
+    }
+
+    // A failure of the switch's stream session that came before the close stays its answer.
+    private ReplacementFailure whyTheSwitchFailedOnceClosed() {
+      var refused = scenario.switchEnd().result() == SwitchResult.IS_REFUSED;
+      var failedBeside =
+          scenario.switchEnd().result() == SwitchResult.FAILS_TO_START && switchBeside.isPresent();
+      if (refused || failedBeside || last.trackSwitchFailure().isPresent()) {
+        return whyItsStreamSessionDoesNotPlay();
+      }
+
+      return new ReplacementFailure.PlaybackSessionClosed();
+    }
+
+    private ReplacementFailure whyItsStreamSessionDoesNotPlay() {
+      return switch (scenario.switchEnd().result()) {
+        case IS_REFUSED -> new ReplacementFailure.StreamSessionRefused(NO_CAPACITY);
+        case STARTS, FAILS_TO_START -> new ReplacementFailure.StreamSessionFailed();
+      };
+    }
+
+    // The recovery from a failure that the switch held back plays its track too.
+    private boolean playsTheSwitchsTrack(PlaybackSessionSnapshot now) {
+      var refusedAfterTheEncode =
+          scenario.switchEnd().result() == SwitchResult.IS_REFUSED
+              && switchAfterTheEncode.isPresent();
+      var replacedPlaysOn = now.currentFormatAttempt().registration().equals(firstStream);
+      return !refusedAfterTheEncode && !replacedPlaysOn && now.trackSwitchFailure().isEmpty();
     }
 
     private void end(EndedReplacement ended) {
