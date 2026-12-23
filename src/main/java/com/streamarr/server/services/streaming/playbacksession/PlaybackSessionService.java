@@ -790,7 +790,7 @@ public class PlaybackSessionService implements AutoCloseable {
       executor.execute(() -> replace(playback, retirement));
     } catch (RejectedExecutionException failure) {
       var step = endingTheSuccessorAfter(failure, playback, retirement);
-      cleaningUpAfter(failure, () -> carryOut(playback, step));
+      carryOutAfter(failure, playback, step);
       cleaningUpAfter(failure, () -> streamingService.destroySession(retirement.retired()));
       log.warn("Format attempt failed for playback session {}", playback.id(), failure);
     }
@@ -809,9 +809,25 @@ public class PlaybackSessionService implements AutoCloseable {
           .ifPresent(command -> carryOut(playback, resultOf(playback, command)));
     } catch (RuntimeException failure) {
       var step = endingTheSuccessorAfter(failure, playback, retirement);
-      cleaningUpAfter(failure, () -> carryOut(playback, step));
+      carryOutAfter(failure, playback, step);
       logTheFailedStart(playback, step, failure);
     }
+  }
+
+  // A stop that fails joins the failure of the start in the log. A listener's failure leaves the
+  // call, as after any other event.
+  private void carryOutAfter(RuntimeException failure, PlaybackSession playback, NextStep step) {
+    if (!(step instanceof NextStep.StopStreamSessions stop)) {
+      carryOut(playback, step);
+      return;
+    }
+
+    if (stop.announcement() != NextStep.Announcement.NONE) {
+      changed(playback);
+    }
+
+    cleaningUpAfter(failure, () -> streamingService.destroySessions(stop.registrations()));
+    stop.retirement().ifPresent(retiring -> retire(playback, retiring));
   }
 
   // The answer of a switch names its failed start. Only a software encode has another successor.
