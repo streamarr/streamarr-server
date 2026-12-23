@@ -1,9 +1,9 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
@@ -25,7 +25,7 @@ import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.streamsession.HardwareEncoderFailureListener;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.time.Instant;
@@ -79,7 +79,7 @@ class HardwareEncoderFailureAfterARestartTest {
   private final UUID playbackSessionId = UUID.randomUUID();
   private final UUID streamSessionId = UUID.randomUUID();
   private SegmentDeliveryCoordinator coordinator;
-  private HlsStreamingService streaming;
+  private StreamSessionService streaming;
   private PlaybackSessionService playback;
   private BoundedTask<SegmentDelivery> request;
 
@@ -98,7 +98,7 @@ class HardwareEncoderFailureAfterARestartTest {
             .build();
     coordinator = rig.coordinator();
     streaming =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .transcodeExecutor(workers)
             .segmentStore(segments)
             .properties(PROPERTIES)

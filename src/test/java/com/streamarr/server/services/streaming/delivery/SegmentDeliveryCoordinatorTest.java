@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.delivery;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
@@ -10,6 +9,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.sessionWithDurationBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,11 +48,11 @@ import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.EndedStarts;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.HangingCleanup;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -197,8 +197,8 @@ class SegmentDeliveryCoordinatorTest {
     streamingService().destroySession(reg(sessionId));
   }
 
-  private HlsStreamingService streamingService() {
-    return hlsStreamingServiceBuilder()
+  private StreamSessionService streamingService() {
+    return streamSessionServiceBuilder()
         .meterRegistry(new SimpleMeterRegistry())
         .segmentStore(segmentStore)
         .runtimeRegistry(runtimeRegistry)
@@ -1642,7 +1642,7 @@ class SegmentDeliveryCoordinatorTest {
     rig.lifecycle().startFirstListedVariant(session);
     gatingExecutor.markDead(sessionId);
     var streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .transcodeExecutor(gatingExecutor)
             .segmentStore(segmentStore)

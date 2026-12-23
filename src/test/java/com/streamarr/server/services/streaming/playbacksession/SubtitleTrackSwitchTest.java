@@ -75,7 +75,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /**
  * Issue #508's replacement: the viewer's subtitle choice replaces the stream session inside the
  * playback session with one that serves the stored extraction. Each stream session starts on the
- * extraction that is stored then, as the HLS streaming service starts it.
+ * extraction that is stored then, as the stream session service starts it.
  */
 @Tag("UnitTest")
 @DisplayName("Subtitle Track Switch Tests")

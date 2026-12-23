@@ -1,11 +1,11 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -29,8 +29,8 @@ import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -60,7 +60,7 @@ class SessionReaperDiskPressureTest {
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final Map<UUID, Path> folders = new HashMap<>();
   private LocalSegmentStore segmentStore;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private final FakeTranscodeExecutor executor = new FakeTranscodeExecutor();
   private ProducerLifecycleService producerLifecycle;
   private final CapturingEventPublisher events = new CapturingEventPublisher();
@@ -84,7 +84,7 @@ class SessionReaperDiskPressureTest {
             .build();
     producerLifecycle = rig.lifecycle();
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .mediaFileRepository(new FakeMediaFileRepository())
             .transcodeExecutor(executor)
             .segmentStore(segmentStore)

@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
@@ -9,6 +8,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -42,8 +42,8 @@ import com.streamarr.server.services.streaming.remote.PausingSegmentStore.Public
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.Uuid;
@@ -106,7 +106,7 @@ class SeekPriorityIT {
   private WorkerSessions sessions;
   private RemoteTranscodeExecutor transcodeExecutor;
   private volatile MediaSegmentPublicationListener publications;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private SegmentDeliveryCoordinator coordinator;
   private MediaFile mediaFile;
 
@@ -154,7 +154,7 @@ class SeekPriorityIT {
                 .build());
     probeResults.setDefaultProbe(encodedProbe());
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)

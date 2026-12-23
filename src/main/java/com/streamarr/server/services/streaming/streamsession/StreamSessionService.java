@@ -48,7 +48,7 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
-public class HlsStreamingService implements StreamingService {
+public class StreamSessionService implements StreamingService {
 
   private final MediaFileRepository mediaFileRepository;
   private final SegmentStore segmentStore;
@@ -64,7 +64,7 @@ public class HlsStreamingService implements StreamingService {
 
   @Builder
   @SuppressWarnings("java:S107") // The builder names each argument at the call site.
-  private HlsStreamingService(
+  private StreamSessionService(
       MediaFileRepository mediaFileRepository,
       TranscodeExecutor transcodeExecutor,
       SegmentStore segmentStore,

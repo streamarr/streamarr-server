@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
@@ -8,6 +7,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChanne
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,7 +35,7 @@ import com.streamarr.server.services.streaming.decision.TranscodeDecisionService
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import io.grpc.ManagedChannel;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
@@ -73,7 +73,7 @@ class OnDemandVariantsIT {
   private WorkerSessions sessions;
   private ManagedChannel channel;
   private LoopbackWorker worker;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private SegmentDeliveryCoordinator coordinator;
   private MediaFile mediaFile;
 
@@ -122,7 +122,7 @@ class OnDemandVariantsIT {
             .bitrate(8_000_000L)
             .build());
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)

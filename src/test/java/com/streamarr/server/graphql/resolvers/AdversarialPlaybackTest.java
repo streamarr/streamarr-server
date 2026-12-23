@@ -1,12 +1,12 @@
 package com.streamarr.server.graphql.resolvers;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionBroadcasterFixture.changesThrough;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringAtOnce;
 import static com.streamarr.server.fixtures.ProbeFixture.completeProbe;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.common.jimfs.Configuration;
@@ -55,7 +55,7 @@ import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfigu
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
 import com.streamarr.server.services.watchprogress.WatchStatusService;
@@ -344,7 +344,7 @@ class AdversarialPlaybackTest {
             .build();
 
     @Bean
-    PlaybackSessionService playbackSessions(HlsStreamingService streaming) {
+    PlaybackSessionService playbackSessions(StreamSessionService streaming) {
       return PlaybackSessionService.builder()
           .eventPublisher(_ -> {})
           .streamingService(streaming)
@@ -445,7 +445,7 @@ class AdversarialPlaybackTest {
     }
 
     @Bean
-    HlsStreamingService streaming(
+    StreamSessionService streaming(
         WorkerSessions sessions,
         RemoteTranscodeExecutor executor,
         PersistedProbeReader reader,
@@ -459,7 +459,7 @@ class AdversarialPlaybackTest {
               .runtimeRegistry(registry)
               .heldRequests(sessions.heldSegmentRequests())
               .build();
-      return hlsStreamingServiceBuilder()
+      return streamSessionServiceBuilder()
           .meterRegistry(new SimpleMeterRegistry())
           .mediaFileRepository(files)
           .transcodeExecutor(executor)

@@ -1,10 +1,10 @@
 package com.streamarr.server.services.streaming.delivery;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
@@ -24,9 +24,9 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.EndedStarts;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.time.Instant;
@@ -73,7 +73,7 @@ class SegmentRequestAfterARestartTest {
   private SegmentDeliveryCoordinator coordinator;
   private ProducerLifecycleService lifecycle;
   private MediaSegmentPublicationListener publications;
-  private HlsStreamingService streaming;
+  private StreamSessionService streaming;
 
   @BeforeEach
   void setUp() {
@@ -90,7 +90,7 @@ class SegmentRequestAfterARestartTest {
     lifecycle = rig.lifecycle();
     publications = rig.mediaSegmentPublications();
     streaming =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .transcodeExecutor(workers)
             .segmentStore(segments)
             .properties(PROPERTIES)

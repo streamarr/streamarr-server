@@ -1,11 +1,11 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -44,7 +44,7 @@ import com.streamarr.server.services.streaming.decision.TranscodeDecisionService
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -277,7 +277,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
             .build());
   }
 
-  private HlsStreamingService streaming() {
+  private StreamSessionService streaming() {
     var meters = new SimpleMeterRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
@@ -288,7 +288,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
             .heldRequests(workers.heldSegmentRequests())
             .build();
     coordinator = rig.coordinator();
-    return hlsStreamingServiceBuilder()
+    return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFiles)
         .transcodeExecutor(workers)
         .segmentStore(segments)

@@ -2,11 +2,11 @@ package com.streamarr.server.services.streaming.subtitle;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.EMPTY_PGS_TRACK;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.PGS_TRACK;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.TEXT_TRACK_BESIDE_PGS;
@@ -59,7 +59,7 @@ import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolderSweeper;
@@ -142,7 +142,7 @@ class SubtitleLayerFilesTest {
   private final FakeServerSettingsRepository serverSettings = new FakeServerSettingsRepository();
   private final MutableClock clock = new MutableClock();
   private SubtitleDocumentStore documents;
-  private HlsStreamingService streaming;
+  private StreamSessionService streaming;
   private SubtitleLayerFiles layerFiles;
 
   @BeforeEach
@@ -676,7 +676,7 @@ class SubtitleLayerFilesTest {
         .build();
   }
 
-  private HlsStreamingService streamingService() {
+  private StreamSessionService streamingService() {
     var workers = new FakeTranscodeExecutor();
     var segmentStore = new FakeSegmentStore();
     var meters = new SimpleMeterRegistry();
@@ -688,7 +688,7 @@ class SubtitleLayerFilesTest {
             .runtimeRegistry(sessions)
             .heldRequests(workers.heldSegmentRequests())
             .build();
-    return hlsStreamingServiceBuilder()
+    return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFiles)
         .transcodeExecutor(workers)
         .segmentStore(segmentStore)

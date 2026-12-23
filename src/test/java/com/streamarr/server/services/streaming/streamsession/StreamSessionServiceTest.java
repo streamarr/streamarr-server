@@ -12,7 +12,6 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
@@ -26,6 +25,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessi
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.av1Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.hevcNvenc;
@@ -239,8 +239,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
 
 @Tag("UnitTest")
-@DisplayName("HLS Streaming Service Tests")
-class HlsStreamingServiceTest {
+@DisplayName("Stream Session Service Tests")
+class StreamSessionServiceTest {
 
   private static final StreamingOptions OVER_THE_MAXIMUM_BITRATE =
       StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(14_333_000).build();
@@ -262,7 +262,7 @@ class HlsStreamingServiceTest {
   private FakeLearnedStreamEndRepository learnedStreamEnds;
   private FakePlaybackAuthorityGate authorityGate;
   private FakeRuntimeStreamSessionRegistry runtimeRegistry;
-  private HlsStreamingService service;
+  private StreamSessionService service;
   private SegmentDeliveryCoordinator coordinator;
   private ProducerLifecycleService producerLifecycle;
   private SeekPriority seekPriority;
@@ -4018,7 +4018,7 @@ class HlsStreamingServiceTest {
         .build();
   }
 
-  private HlsStreamingService serviceWith(
+  private StreamSessionService serviceWith(
       FakeTranscodeExecutor executor, RuntimeStreamSessionRegistry registry) {
     var properties = streamingProperties();
     var rig =
@@ -4033,7 +4033,7 @@ class HlsStreamingServiceTest {
     coordinator = rig.coordinator();
     producerLifecycle = rig.lifecycle();
     seekPriority = rig.seekPriority();
-    return hlsStreamingServiceBuilder()
+    return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(executor)
         .segmentStore(segmentStore)
@@ -6615,7 +6615,7 @@ class HlsStreamingServiceTest {
 
   static Stream<Named<EndOfAStart>> endsOfAStart() {
     return Stream.of(
-        Named.of("destroy", HlsStreamingService::destroySession),
+        Named.of("destroy", StreamSessionService::destroySession),
         Named.of(
             "retention",
             (service, registration) ->
@@ -6627,7 +6627,7 @@ class HlsStreamingServiceTest {
   }
 
   private interface EndOfAStart {
-    void end(HlsStreamingService service, StreamSessionRegistration registration);
+    void end(StreamSessionService service, StreamSessionRegistration registration);
   }
 
   @Test
@@ -8173,7 +8173,7 @@ class HlsStreamingServiceTest {
 
   private interface EndOfAnIdleSession {
     void end(
-        HlsStreamingService service,
+        StreamSessionService service,
         StreamSessionRegistration registration,
         PlaybackSessionClose close);
   }
@@ -8703,7 +8703,7 @@ class HlsStreamingServiceTest {
     return new FakeRuntimeStreamSessionRegistry() {
       @Override
       public Optional<StreamSession> findById(UUID id) {
-        return super.findById(id).map(HlsStreamingServiceTest::detachedSession);
+        return super.findById(id).map(StreamSessionServiceTest::detachedSession);
       }
     };
   }

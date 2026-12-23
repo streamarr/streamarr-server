@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -267,7 +267,7 @@ class IdleSessionEndTest {
             .runtimeRegistry(registry)
             .sessionMutex(mutexes)
             .build();
-    return hlsStreamingServiceBuilder()
+    return streamSessionServiceBuilder()
         .transcodeExecutor(executor)
         .segmentStore(segmentStore)
         .properties(properties)

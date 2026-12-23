@@ -1,12 +1,12 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.defaultIdentityBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -63,7 +63,7 @@ class StreamRequestActivityTest {
   private final FakePlaybackAuthorityGate liveCheck = new FakePlaybackAuthorityGate();
   private final CountDownLatch liveCheckWaitsOnPostgres = new CountDownLatch(1);
   private final CountDownLatch postgresAnswers = new CountDownLatch(1);
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private SessionReaper reaper;
 
   @BeforeEach
@@ -87,7 +87,7 @@ class StreamRequestActivityTest {
     var probeResults = new FakeMediaFileContainerInfoRepository();
     probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("hevc").build());
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .mediaFileRepository(mediaFileRepository)
             .transcodeExecutor(worker)
             .segmentStore(segmentStore)

@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.StreamPaths.resourceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -170,7 +170,7 @@ class HlsCopyPlaylistApiSmokeTest {
   private volatile StreamSession playing;
   private WorkerStreamingSmokeFixture workerFixture;
   private RemoteFfprobeService probes;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private PlaybackSessionService playbackSessions;
   private MockMvc streamEndpoints;
   private volatile ProducerLifecycleService producerLifecycle;
@@ -212,7 +212,7 @@ class HlsCopyPlaylistApiSmokeTest {
     producerLifecycle = rig.lifecycle();
     workerFixture.creditUploadsTo(rig.mediaSegmentPublications());
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)

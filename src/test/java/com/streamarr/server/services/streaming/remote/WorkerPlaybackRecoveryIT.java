@@ -1,11 +1,11 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,9 +56,9 @@ import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.LearnedStreamEndListener;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.ByteArrayOutputStream;
@@ -537,7 +537,7 @@ class WorkerPlaybackRecoveryIT {
   }
 
   private final class PlaybackRig implements AutoCloseable {
-    private final HlsStreamingService streams;
+    private final StreamSessionService streams;
     private final PlaybackSessionService sessions;
     private final StartPlaybackSessionCommand command;
     private final SegmentDeliveryCoordinator delivery;
@@ -582,7 +582,7 @@ class WorkerPlaybackRecoveryIT {
               .build();
       delivery = lifecycle.coordinator();
       streams =
-          hlsStreamingServiceBuilder()
+          streamSessionServiceBuilder()
               .meterRegistry(new SimpleMeterRegistry())
               .mediaFileRepository(files)
               .transcodeExecutor(executor)

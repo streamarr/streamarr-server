@@ -13,7 +13,7 @@ import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegistry;
 import com.streamarr.server.services.streaming.signed.StreamSessionRestarts;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
 import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
@@ -46,14 +46,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 class StreamSessionRegistrationArchitectureTest {
 
   // The only calls that may name an identifier. A client names it in a stream URL or in a timeline
-  // report. HlsStreamingService answers the calls for a stream URL. The two look-ups of a
+  // report. StreamSessionService answers the calls for a stream URL. The two look-ups of a
   // registration start from its identifier, and a restart gives a known one a new registration.
   private static final Set<Call> EDGES =
       Set.of(
           new Call(StreamController.class, "accessStreamSession", "accessSession"),
-          new Call(HlsStreamingService.class, "accessSession", "access"),
+          new Call(StreamSessionService.class, "accessSession", "access"),
           new Call(StreamSessionRestarts.class, "holds", "findSession"),
-          new Call(HlsStreamingService.class, "findSession", "findById"),
+          new Call(StreamSessionService.class, "findSession", "findById"),
           new Call(SessionProgressService.class, "reportStreamSessionTimeline", "findById"),
           new Call(SessionProgressService.class, "playbackSessionOf", "findById"),
           new Call(StreamingService.class, "findSession", "findSession"),
@@ -224,7 +224,7 @@ class StreamSessionRegistrationArchitectureTest {
     }
   }
 
-  private record FindsThroughTheStreamingImplementation(HlsStreamingService streams) {
+  private record FindsThroughTheStreamingImplementation(StreamSessionService streams) {
     Optional<?> find(UUID streamSessionId) {
       return streams.findSession(streamSessionId);
     }

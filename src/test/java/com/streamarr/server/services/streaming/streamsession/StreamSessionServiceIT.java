@@ -84,8 +84,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
-@DisplayName("HLS Streaming Service Integration Tests")
-class HlsStreamingServiceIT extends AbstractIntegrationTest {
+@DisplayName("Stream Session Service Integration Tests")
+class StreamSessionServiceIT extends AbstractIntegrationTest {
 
   @Autowired private StreamingService streamingService;
   @Autowired private ProbeTaskRequests probeTaskRequests;

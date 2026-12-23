@@ -268,8 +268,8 @@ com.streamarr.server.services.streaming.remote.SeekPriorityIT	0.78
 com.streamarr.server.services.streaming.remote.WorkerDispatchFlowControlIT	0.44
 com.streamarr.server.services.streaming.remote.WorkerPlaybackRecoveryIT	30.46
 com.streamarr.server.services.streaming.remote.WorkerSessionServerIT	3.71
-com.streamarr.server.services.streaming.streamsession.HlsStreamingServiceIT	2.12
 com.streamarr.server.services.streaming.streamsession.LivePlaybackAccessIT	0.12
+com.streamarr.server.services.streaming.streamsession.StreamSessionServiceIT	2.12
 com.streamarr.server.services.watchprogress.ContinueWatchingPageConsistencyIT	2.70
 com.streamarr.server.services.watchprogress.ContinueWatchingPagedListIT	0.48
 com.streamarr.server.services.watchprogress.ContinueWatchingPaginationWorkIT	0.64

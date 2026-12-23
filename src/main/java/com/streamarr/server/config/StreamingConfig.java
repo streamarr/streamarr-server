@@ -30,13 +30,13 @@ import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.StreamRequestSizeLimit;
 import com.streamarr.server.services.streaming.streamsession.HardwareEncoderFailureListener;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.JobAttemptProgressListener;
 import com.streamarr.server.services.streaming.streamsession.LearnedStreamEndListener;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.SeekPriority;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
@@ -200,7 +200,7 @@ public class StreamingConfig {
       ServerSettingsService serverSettingsService,
       UnservedSegments unservedSegments,
       SessionMediaChooser sessionMedia) {
-    return HlsStreamingService.builder()
+    return StreamSessionService.builder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(transcodeExecutor)
         .segmentStore(segmentStore)

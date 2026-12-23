@@ -1,9 +1,9 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -51,7 +51,7 @@ class SegmentStorageOfAStartTest {
   private final AtomicReference<CountDownLatch> diskAnswers =
       new AtomicReference<>(new CountDownLatch(0));
   private LocalSegmentStore store;
-  private HlsStreamingService streaming;
+  private StreamSessionService streaming;
   private UnservedSegments unservedSegments;
 
   @BeforeEach
@@ -70,7 +70,7 @@ class SegmentStorageOfAStartTest {
             .build();
     unservedSegments = rig.unservedSegments();
     streaming =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .transcodeExecutor(workers)
             .segmentStore(store)
             .properties(properties)

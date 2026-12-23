@@ -1,8 +1,8 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.StoredSegments.bytes;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -42,7 +42,7 @@ class StreamSessionRestartDuringCleanupTest {
   private final CountDownLatch cleanupReached = new CountDownLatch(1);
   private final CountDownLatch cleanupMayGoOn = new CountDownLatch(1);
   private SegmentDeliveryCoordinator coordinator;
-  private HlsStreamingService streaming;
+  private StreamSessionService streaming;
 
   @BeforeEach
   void setUp() {
@@ -58,7 +58,7 @@ class StreamSessionRestartDuringCleanupTest {
             .build();
     coordinator = rig.coordinator();
     streaming =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .transcodeExecutor(workers)
             .segmentStore(segments)
             .properties(properties)
