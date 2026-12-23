@@ -17,6 +17,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.LeftVariantStop;
@@ -32,6 +33,7 @@ import com.streamarr.transcode.v1.JobAttemptFailure;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VariantSpec;
+import com.streamarr.transcode.v1.VideoEncodersChanged;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import io.grpc.stub.StreamObserver;
@@ -65,6 +67,7 @@ class FailureDuringLockWaitTest {
   private static final Duration BOUND = Duration.ofSeconds(2);
 
   private final CapturingEventPublisher events = new CapturingEventPublisher();
+  private final MutableClock clock = new MutableClock();
   private final PausingSegmentStore store = new PausingSegmentStore(new FakeSegmentStore());
   private final InProcessListener listener =
       InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
@@ -80,6 +83,7 @@ class FailureDuringLockWaitTest {
           .runtimeRegistry(streamSessions)
           .heldRequests(workerSessions.heldSegmentRequests())
           .eventPublisher(events)
+          .clock(clock)
           .build();
 
   // The two variants take both job slots, so the new viewer's start looks for a left variant.
@@ -137,6 +141,7 @@ class FailureDuringLockWaitTest {
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     }
 
+    assertThat(worker.commands()).filteredOn(HAS_START).hasSize(1);
     assertThat(spare.commands()).noneMatch(HAS_START);
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
         .containsExactly(
@@ -144,6 +149,38 @@ class FailureDuringLockWaitTest {
                 .streamSessionId(session.getSessionId())
                 .variantLabel("480p")
                 .build());
+  }
+
+  // The job attempt has stalled, and its worker is the only one with the hardware encoder.
+  @Test
+  @DisplayName(
+      "Should answer the hardware failure when it arrives while recovery waits for the list of"
+          + " eligible workers")
+  void shouldAnswerTheHardwareFailureWhenItArrivesWhileRecoveryWaitsForTheEligibleWorkers()
+      throws Exception {
+    var worker = ReportingWorker.connect(listener, hardwareWorker());
+    var session = registeredLadderSession();
+    var lifecycle = rig.lifecycle();
+    lifecycle.startFirstListedVariant(session);
+    var request =
+        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s");
+    lifecycle.recoverResolved(request);
+    clock.advance(Duration.ofHours(1));
+
+    try (var otherDispatch = GatedDispatch.sending(listener);
+        var recovery = BoundedTask.start(() -> lifecycle.recoverResolved(request).result())) {
+      await()
+          .atMost(BOUND)
+          .until(() -> recovery.isBlockedEntering(WorkerSessions.class, "eligibleWorkers"));
+      worker.reportVideoEncoders(VideoEncodersChanged.getDefaultInstance());
+      reportFailed(
+          worker,
+          attemptOf(session, "480p"),
+          JobAttemptFailure.JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED);
+      otherDispatch.release();
+
+      assertThat(recovery.await(BOUND)).isEqualTo(RecoveryResult.HARDWARE_ENCODER_FAILED);
+    }
   }
 
   // The only worker has replaced 480p once since its last stored segment, so recovery has no other
