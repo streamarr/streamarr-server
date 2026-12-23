@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -121,8 +122,8 @@ class ProducerLifecycleDestroyRaceTest {
     }
 
     @Override
-    public void stop(UUID sessionId) {
-      super.stop(sessionId);
+    public void stop(StreamSessionRegistration registration) {
+      super.stop(registration);
       raceGate.destroyStoppedProducers();
     }
 

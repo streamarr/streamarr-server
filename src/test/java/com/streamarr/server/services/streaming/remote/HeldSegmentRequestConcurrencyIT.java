@@ -22,6 +22,7 @@ import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -564,9 +565,9 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public boolean isRunning(UUID sessionId, String variantLabel) {
+    public boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
       looks.release();
-      var running = delegate.isRunning(sessionId, variantLabel);
+      var running = delegate.isRunning(registration, variantLabel);
       var action = afterNextLook.getAndSet(null);
       if (action != null) {
         action.run();
@@ -576,8 +577,9 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public Optional<ExecutionTargetId> runningExecutionTarget(UUID sessionId, String variantLabel) {
-      return delegate.runningExecutionTarget(sessionId, variantLabel);
+    public Optional<ExecutionTargetId> runningExecutionTarget(
+        StreamSessionRegistration registration, String variantLabel) {
+      return delegate.runningExecutionTarget(registration, variantLabel);
     }
 
     @Override
@@ -591,18 +593,19 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public void stop(UUID sessionId) {
-      delegate.stop(sessionId);
+    public void stop(StreamSessionRegistration registration) {
+      delegate.stop(registration);
     }
 
     @Override
-    public void destroySession(UUID sessionId) {
-      delegate.destroySession(sessionId);
+    public void destroySession(StreamSessionRegistration registration) {
+      delegate.destroySession(registration);
     }
 
     @Override
-    public void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
-      delegate.stopVariant(sessionId, variantLabel, attemptId);
+    public void stopVariant(
+        StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+      delegate.stopVariant(registration, variantLabel, attemptId);
     }
 
     @Override
@@ -616,13 +619,14 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public Optional<TranscodeFailure> terminalFailure(UUID sessionId) {
-      return delegate.terminalFailure(sessionId);
+    public Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
+      return delegate.terminalFailure(registration);
     }
 
     @Override
-    public boolean hasHardwareEncoderFailed(UUID sessionId, String variantLabel) {
-      return delegate.hasHardwareEncoderFailed(sessionId, variantLabel);
+    public boolean hasHardwareEncoderFailed(
+        StreamSessionRegistration registration, String variantLabel) {
+      return delegate.hasHardwareEncoderFailed(registration, variantLabel);
     }
 
     @Override

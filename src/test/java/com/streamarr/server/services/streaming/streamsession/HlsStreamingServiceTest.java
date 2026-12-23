@@ -101,6 +101,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -10060,8 +10061,8 @@ class HlsStreamingServiceTest {
     }
 
     @Override
-    public void stop(UUID sessionId) {
-      super.stop(sessionId);
+    public void stop(StreamSessionRegistration registration) {
+      super.stop(registration);
       if (failOnStop) {
         throw new TranscodeException("Simulated rollback cleanup failure");
       }

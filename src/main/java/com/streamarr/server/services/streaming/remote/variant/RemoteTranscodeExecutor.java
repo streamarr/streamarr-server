@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote.variant;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -63,18 +64,19 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public void stop(UUID sessionId) {
-    sessions.stopStreamSession(sessionId);
+  public void stop(StreamSessionRegistration registration) {
+    sessions.stopStreamSession(registration.streamSessionId());
   }
 
   @Override
-  public void destroySession(UUID sessionId) {
-    sessions.destroyStreamSession(sessionId);
+  public void destroySession(StreamSessionRegistration registration) {
+    sessions.destroyStreamSession(registration.streamSessionId());
   }
 
   @Override
-  public void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
-    sessions.stopVariant(sessionId, variantLabel, attemptId);
+  public void stopVariant(
+      StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+    sessions.stopVariant(registration.streamSessionId(), variantLabel, attemptId);
   }
 
   @Override
@@ -92,23 +94,25 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public boolean isRunning(UUID sessionId, String variantLabel) {
-    return sessions.isRunning(sessionId, variantLabel);
+  public boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
+    return sessions.isRunning(registration.streamSessionId(), variantLabel);
   }
 
   @Override
-  public Optional<ExecutionTargetId> runningExecutionTarget(UUID sessionId, String variantLabel) {
-    return sessions.runningExecutionTarget(sessionId, variantLabel);
+  public Optional<ExecutionTargetId> runningExecutionTarget(
+      StreamSessionRegistration registration, String variantLabel) {
+    return sessions.runningExecutionTarget(registration.streamSessionId(), variantLabel);
   }
 
   @Override
-  public Optional<TranscodeFailure> terminalFailure(UUID sessionId) {
-    return sessions.terminalFailure(sessionId);
+  public Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
+    return sessions.terminalFailure(registration.streamSessionId());
   }
 
   @Override
-  public boolean hasHardwareEncoderFailed(UUID sessionId, String variantLabel) {
-    return sessions.hasHardwareEncoderFailed(sessionId, variantLabel);
+  public boolean hasHardwareEncoderFailed(
+      StreamSessionRegistration registration, String variantLabel) {
+    return sessions.hasHardwareEncoderFailed(registration.streamSessionId(), variantLabel);
   }
 
   @Override

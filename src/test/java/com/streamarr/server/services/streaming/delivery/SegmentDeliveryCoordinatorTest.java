@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -3817,14 +3818,15 @@ class SegmentDeliveryCoordinatorTest {
     }
 
     @Override
-    public void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
-      if (heldSessionIds.remove(sessionId)) {
+    public void stopVariant(
+        StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+      if (heldSessionIds.remove(registration.streamSessionId())) {
         var release = new CountDownLatch(1);
         heldStops.add(release);
         awaitRelease(release);
       }
 
-      super.stopVariant(sessionId, variantLabel, attemptId);
+      super.stopVariant(registration, variantLabel, attemptId);
     }
 
     private static void awaitRelease(CountDownLatch release) {
@@ -3914,13 +3916,14 @@ class SegmentDeliveryCoordinatorTest {
     }
 
     @Override
-    public void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
-      if (sessionId.equals(failingSessionId)) {
+    public void stopVariant(
+        StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+      if (registration.streamSessionId().equals(failingSessionId)) {
         throw new UncheckedIOException(
             new IOException("Simulated unexpected variant stop failure"));
       }
 
-      super.stopVariant(sessionId, variantLabel, attemptId);
+      super.stopVariant(registration, variantLabel, attemptId);
     }
   }
 
