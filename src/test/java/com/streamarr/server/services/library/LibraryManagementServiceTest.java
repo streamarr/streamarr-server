@@ -39,7 +39,7 @@ import com.streamarr.server.exceptions.LibraryOperationNotScheduledException;
 import com.streamarr.server.exceptions.LibraryOperationNotStartedException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CountingSleeper;
-import com.streamarr.server.fakes.FakeDepartureRepository;
+import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeLibraryMetadataRepository;
@@ -223,7 +223,7 @@ class LibraryManagementServiceTest {
   private final FileSystem fileSystem = Jimfs.newFileSystem(Configuration.unix());
   private final MutableClock probeClock = new MutableClock();
   private final AddedTimes addedTimes =
-      new AddedTimes(new FakeDepartureRepository(fakeLibraryRepository), probeClock);
+      new AddedTimes(new FakeDeletedItemAddedTimeRepository(fakeLibraryRepository), probeClock);
   private final MovieService movieService =
       MovieService.builder()
           .movieRepository(fakeMovieRepository)
@@ -3212,7 +3212,7 @@ class LibraryManagementServiceTest {
     service.processDiscoveredFile(savedLibraryId, first);
     removeFile(library, first);
     probeClock.advance(Duration.ofDays(1).plusSeconds(1));
-    addedTimes.purgeExpiredDepartures();
+    addedTimes.purgeExpiredDeletedItemAddedTimes();
 
     service.processDiscoveredFile(
         savedLibraryId, harborVersion(root, "720p", original.minusSeconds(5)));

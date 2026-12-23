@@ -11,7 +11,7 @@ import com.streamarr.server.jooq.generated.tables.AuthSession;
 import com.streamarr.server.jooq.generated.tables.BaseCollectable;
 import com.streamarr.server.jooq.generated.tables.Company;
 import com.streamarr.server.jooq.generated.tables.CredentialAttempt;
-import com.streamarr.server.jooq.generated.tables.DepartedTitle;
+import com.streamarr.server.jooq.generated.tables.DeletedItemAddedTime;
 import com.streamarr.server.jooq.generated.tables.DeviceAuthorization;
 import com.streamarr.server.jooq.generated.tables.DeviceRegistration;
 import com.streamarr.server.jooq.generated.tables.Episode;
@@ -124,7 +124,7 @@ public class Public extends SchemaImpl {
             BaseCollectable.BASE_COLLECTABLE,
             Company.COMPANY,
             CredentialAttempt.CREDENTIAL_ATTEMPT,
-            DepartedTitle.DEPARTED_TITLE,
+            DeletedItemAddedTime.DELETED_ITEM_ADDED_TIME,
             DeviceAuthorization.DEVICE_AUTHORIZATION,
             DeviceRegistration.DEVICE_REGISTRATION,
             Episode.EPISODE,

@@ -4,10 +4,10 @@ import com.google.common.base.Ascii;
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.FirstScanPeriod;
-import com.streamarr.server.domain.media.Departure;
+import com.streamarr.server.domain.media.DeletedItemAddedTime;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.MediaFile;
-import com.streamarr.server.repositories.DepartureRepository;
+import com.streamarr.server.repositories.DeletedItemAddedTimeRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,18 +21,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class AddedTimes {
-  private final DepartureRepository departures;
+  private final DeletedItemAddedTimeRepository deletedItemAddedTimes;
   private final Clock clock;
 
-  public void remember(BaseCollectable<?> item) {
+  public void save(BaseCollectable<?> item) {
     if (item.getAddedAt() == null) {
       return;
     }
 
     key(item)
         .ifPresent(id ->
-            departures.remember(
-                new Departure(
+            deletedItemAddedTimes.save(
+                new DeletedItemAddedTime(
                     id,
                     item.getAddedAt(),
                     item.getLeftAt() == null ? clock.instant() : item.getLeftAt())));
@@ -52,20 +52,20 @@ public class AddedTimes {
       return;
     }
 
-    var departure = key(item).flatMap(departures::take);
-    item.setReturned(departure.isPresent());
+    var deletedItemAddedTime = key(item).flatMap(deletedItemAddedTimes::consume);
+    item.setReturned(deletedItemAddedTime.isPresent());
     item.setAddedAt(
-        departure
+        deletedItemAddedTime
             .map(previous -> restored(previous.leftAt(), previous.addedAt(), discovered))
             .orElse(file.getModifiedAt() == null ? discovered : file.getModifiedAt()));
   }
 
-  private static Optional<Departure.Key> key(BaseCollectable<?> item) {
+  private static Optional<DeletedItemAddedTime.Key> key(BaseCollectable<?> item) {
     if (item instanceof Episode episode) {
       var season = episode.getSeason();
       return key(season.getSeries())
           .map(series ->
-              new Departure.Key(
+              new DeletedItemAddedTime.Key(
                   series.libraryId(),
                   series.providerId()
                       + "/"
@@ -76,7 +76,7 @@ public class AddedTimes {
 
     return item.getExternalIds().stream()
         .filter(id -> id.getExternalSourceType() == ExternalSourceType.TMDB)
-        .map(id -> new Departure.Key(item.getLibrary().getId(), id.getExternalId()))
+        .map(id -> new DeletedItemAddedTime.Key(item.getLibrary().getId(), id.getExternalId()))
         .findFirst();
   }
 
@@ -86,8 +86,8 @@ public class AddedTimes {
 
   @Scheduled(initialDelayString = "PT5M", fixedDelayString = "PT1H")
   @Transactional
-  public void purgeExpiredDepartures() {
-    departures.deleteExpiredBefore(clock.instant().minus(Duration.ofDays(1)));
+  public void purgeExpiredDeletedItemAddedTimes() {
+    deletedItemAddedTimes.deleteExpiredBefore(clock.instant().minus(Duration.ofDays(1)));
   }
 
   private static void includeVersion(BaseCollectable<?> item, Instant modified) {

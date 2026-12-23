@@ -96,7 +96,7 @@ public class MovieService {
     return movieRepository
         .findForUpdateById(movieId)
         .map(movie -> {
-          addedTimes.remember(movie);
+          addedTimes.save(movie);
           deleteMovies(List.of(movie));
           events.publishEvent(LibraryItemRemovedEvent.of(movie, MediaType.MOVIE));
           return true;

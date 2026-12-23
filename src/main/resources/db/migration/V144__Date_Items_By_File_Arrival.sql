@@ -34,7 +34,7 @@ WITH arrivals AS (
 UPDATE base_collectable item SET added_at = parents.newest
 FROM parents WHERE item.id = parents.id;
 
-CREATE TABLE departed_title (
+CREATE TABLE deleted_item_added_time (
     library_id UUID NOT NULL REFERENCES library ON DELETE CASCADE,
     provider_id TEXT NOT NULL,
     added_at TIMESTAMPTZ NOT NULL,
@@ -42,7 +42,7 @@ CREATE TABLE departed_title (
     PRIMARY KEY (library_id, provider_id)
 );
 
-CREATE INDEX departed_title_left_at ON departed_title (left_at);
+CREATE INDEX deleted_item_added_time_left_at ON deleted_item_added_time (left_at);
 
 -- Both directions seek on an ascending tuple. Negate only the exact epoch seconds for newest first.
 -- Infinity sorts missing dates after every finite date while leaving the title and ID comparable.

@@ -29,7 +29,7 @@ import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.PaginationDirection;
 import com.streamarr.server.domain.pagination.SortDirection;
-import com.streamarr.server.fakes.FakeDepartureRepository;
+import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
 import com.streamarr.server.fakes.FakeTmdbHttpService;
@@ -93,7 +93,8 @@ class MovieServiceTest {
             .artworkRequestService(artworkRequestService)
             .imageService(imageService)
             .events(_ -> {})
-            .addedTimes(new AddedTimes(new FakeDepartureRepository(), new MutableClock()))
+            .addedTimes(
+                new AddedTimes(new FakeDeletedItemAddedTimeRepository(), new MutableClock()))
             .build();
   }
 

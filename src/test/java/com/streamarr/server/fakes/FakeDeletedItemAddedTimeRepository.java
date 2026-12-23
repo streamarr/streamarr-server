@@ -1,8 +1,8 @@
 package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.FirstScanPeriod;
-import com.streamarr.server.domain.media.Departure;
-import com.streamarr.server.repositories.DepartureRepository;
+import com.streamarr.server.domain.media.DeletedItemAddedTime;
+import com.streamarr.server.repositories.DeletedItemAddedTimeRepository;
 import com.streamarr.server.repositories.LibraryRepository;
 import java.time.Instant;
 import java.util.Map;
@@ -11,21 +11,22 @@ import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 
 @RequiredArgsConstructor
-public class FakeDepartureRepository implements DepartureRepository {
-  private final Map<Departure.Key, Departure> records = new ConcurrentHashMap<>();
+public class FakeDeletedItemAddedTimeRepository implements DeletedItemAddedTimeRepository {
+  private final Map<DeletedItemAddedTime.Key, DeletedItemAddedTime> records =
+      new ConcurrentHashMap<>();
   private final LibraryRepository libraries;
 
-  public FakeDepartureRepository() {
+  public FakeDeletedItemAddedTimeRepository() {
     this(new FakeLibraryRepository());
   }
 
   @Override
-  public void remember(Departure departure) {
-    records.put(departure.key(), departure);
+  public void save(DeletedItemAddedTime deletedItemAddedTime) {
+    records.put(deletedItemAddedTime.key(), deletedItemAddedTime);
   }
 
   @Override
-  public Optional<Departure> take(Departure.Key key) {
+  public Optional<DeletedItemAddedTime> consume(DeletedItemAddedTime.Key key) {
     return Optional.ofNullable(records.remove(key));
   }
 
@@ -33,10 +34,10 @@ public class FakeDepartureRepository implements DepartureRepository {
   public void deleteExpiredBefore(Instant cutoff) {
     records
         .values()
-        .removeIf(departure ->
-            departure.leftAt().isBefore(cutoff)
+        .removeIf(deletedItemAddedTime ->
+            deletedItemAddedTime.leftAt().isBefore(cutoff)
                 && libraries
-                    .findById(departure.key().libraryId())
+                    .findById(deletedItemAddedTime.key().libraryId())
                     .map(library -> library.getFirstScanPeriod() == FirstScanPeriod.CLOSED)
                     .orElse(true));
   }

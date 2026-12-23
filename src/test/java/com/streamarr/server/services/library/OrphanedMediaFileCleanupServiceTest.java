@@ -10,7 +10,7 @@ import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
-import com.streamarr.server.fakes.FakeDepartureRepository;
+import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
 import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
@@ -47,7 +47,7 @@ class OrphanedMediaFileCleanupServiceTest {
           .movieRepository(fakeMovieRepository)
           .imageService(mock(ImageService.class))
           .events(_ -> {})
-          .addedTimes(new AddedTimes(new FakeDepartureRepository(), new MutableClock()))
+          .addedTimes(new AddedTimes(new FakeDeletedItemAddedTimeRepository(), new MutableClock()))
           .build();
   private final FileSystem fileSystem = Jimfs.newFileSystem(Configuration.unix());
 

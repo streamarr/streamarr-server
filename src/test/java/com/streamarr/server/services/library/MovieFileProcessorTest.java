@@ -16,7 +16,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.metadata.Person;
-import com.streamarr.server.fakes.FakeDepartureRepository;
+import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
@@ -332,7 +332,8 @@ class MovieFileProcessorTest {
                     .build())
             .artworkRequestService(artworkRequestService)
             .events(_ -> {})
-            .addedTimes(new AddedTimes(new FakeDepartureRepository(), new MutableClock()))
+            .addedTimes(
+                new AddedTimes(new FakeDeletedItemAddedTimeRepository(), new MutableClock()))
             .build();
 
     return new MovieFileProcessor(

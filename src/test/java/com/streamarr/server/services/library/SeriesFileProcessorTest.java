@@ -17,7 +17,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
-import com.streamarr.server.fakes.FakeDepartureRepository;
+import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -84,7 +84,8 @@ class SeriesFileProcessorTest {
           .events(_ -> {})
           .arrivals(
               EpisodeArrivals.builder()
-                  .addedTimes(new AddedTimes(new FakeDepartureRepository(), Clock.systemUTC()))
+                  .addedTimes(
+                      new AddedTimes(new FakeDeletedItemAddedTimeRepository(), Clock.systemUTC()))
                   .episodes(fakeEpisodeRepository)
                   .files(fakeMediaFileRepository)
                   .events(_ -> {})
@@ -448,7 +449,8 @@ class SeriesFileProcessorTest {
             .events(events::add)
             .arrivals(
                 EpisodeArrivals.builder()
-                    .addedTimes(new AddedTimes(new FakeDepartureRepository(), Clock.systemUTC()))
+                    .addedTimes(
+                        new AddedTimes(new FakeDeletedItemAddedTimeRepository(), Clock.systemUTC()))
                     .episodes(fakeEpisodeRepository)
                     .files(files)
                     .events(events::add)

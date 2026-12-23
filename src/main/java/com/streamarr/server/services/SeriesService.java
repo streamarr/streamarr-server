@@ -279,7 +279,7 @@ public class SeriesService {
                   .flatMap(season ->
                       episodeRepository.findBySeasonIdOrderByEpisodeNumber(season.getId()).stream())
                   .toList();
-          episodes.forEach(addedTimes::remember);
+          episodes.forEach(addedTimes::save);
           episodeRepository.deleteAll(episodes);
           seasonRepository.deleteAll(seasons);
           deleteSeries(List.of(series));
