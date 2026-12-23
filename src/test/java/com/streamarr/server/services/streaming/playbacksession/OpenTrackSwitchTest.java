@@ -126,7 +126,6 @@ class OpenTrackSwitchTest {
 
     assertThat(completed.stage()).isEqualTo(new OpenTrackSwitch.Starting());
     assertThat(completed.startsOn(switchStream)).isTrue();
-    assertThat(completed.formatAttemptRegistration()).contains(switchStream);
   }
 
   @Test
@@ -158,7 +157,6 @@ class OpenTrackSwitchTest {
     assertThat(continued.stage()).isEqualTo(new OpenTrackSwitch.Starting());
     assertThat(continued.startsOn(CONTINUATION)).isTrue();
     assertThat(continued.startsOn(switchStream)).isFalse();
-    assertThat(continued.formatAttemptRegistration()).contains(CONTINUATION);
     assertThat(continued.afterTheFirstMediaSegmentOf(CONTINUATION).stage())
         .isEqualTo(new OpenTrackSwitch.Started());
   }
@@ -191,7 +189,6 @@ class OpenTrackSwitchTest {
     var returned = starting().returnedTo(RETURN);
 
     assertThat(returned.completed()).isEqualTo(returned);
-    assertThat(returned.formatAttemptRegistration()).isEmpty();
   }
 
   @Test
@@ -362,23 +359,23 @@ class OpenTrackSwitchTest {
   }
 
   @ParameterizedTest
-  @MethodSource("stagesWhileItsStreamSessionIsAFormatAttempt")
-  @DisplayName("Should name its stream session as a format attempt when it starts or started")
-  void shouldNameItsStreamSessionAsAFormatAttemptWhenItStartsOrStarted(
+  @MethodSource("stagesThatWhatPlaysAnswers")
+  @DisplayName("Should wait on what plays when it starts or started and its call has no answer")
+  void shouldWaitOnWhatPlaysWhenItStartsOrStartedAndItsCallHasNoAnswer(
       OpenTrackSwitch.Stage stage) {
     var trackSwitch = audioSwitch().stage(stage).build();
 
-    assertThat(trackSwitch.formatAttemptRegistration()).contains(switchStream);
+    assertThat(trackSwitch.waitsOnWhatPlays()).isTrue();
+    assertThat(trackSwitch.answeredByItsCall().waitsOnWhatPlays()).isFalse();
   }
 
   @ParameterizedTest
-  @MethodSource("stagesWithoutItsStreamSessionAsAFormatAttempt")
-  @DisplayName("Should name no format attempt when its stream session is not the current one")
-  void shouldNameNoFormatAttemptWhenItsStreamSessionIsNotTheCurrentOne(
-      OpenTrackSwitch.Stage stage) {
+  @MethodSource("stagesThatWhatPlaysDoesNotAnswer")
+  @DisplayName("Should not wait on what plays when that never answers it")
+  void shouldNotWaitOnWhatPlaysWhenThatNeverAnswersIt(OpenTrackSwitch.Stage stage) {
     var trackSwitch = audioSwitch().stage(stage).build();
 
-    assertThat(trackSwitch.formatAttemptRegistration()).isEmpty();
+    assertThat(trackSwitch.waitsOnWhatPlays()).isFalse();
   }
 
   @ParameterizedTest
@@ -401,11 +398,11 @@ class OpenTrackSwitchTest {
     assertThat(trackSwitch.namesItsReturnDuring(pendingOn(RETURN))).isFalse();
   }
 
-  private static Stream<OpenTrackSwitch.Stage> stagesWhileItsStreamSessionIsAFormatAttempt() {
+  private static Stream<OpenTrackSwitch.Stage> stagesThatWhatPlaysAnswers() {
     return Stream.of(new OpenTrackSwitch.Starting(), new OpenTrackSwitch.Started());
   }
 
-  private static Stream<OpenTrackSwitch.Stage> stagesWithoutItsStreamSessionAsAFormatAttempt() {
+  private static Stream<OpenTrackSwitch.Stage> stagesThatWhatPlaysDoesNotAnswer() {
     return Stream.of(
         besideACopy(),
         new OpenTrackSwitch.Returned(RETURN),

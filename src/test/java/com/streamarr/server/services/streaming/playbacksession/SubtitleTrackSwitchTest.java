@@ -40,6 +40,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackDelivery;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
 import com.streamarr.server.services.streaming.events.CopiedVariantRanShortEvent;
 import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
@@ -69,6 +70,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Issue #508's replacement: the viewer's subtitle choice replaces the stream session inside the
@@ -1271,6 +1273,130 @@ class SubtitleTrackSwitchTest {
         .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
     assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
         .contains("h264");
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+  }
+
+  // The replacement itself still has the track, so it takes the place of the copy that played on.
+  @ParameterizedTest(name = "after its first media segment: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should refuse a switch from a copy when only the software continuation of the replacement"
+          + " lacks the chosen track")
+  void shouldRefuseASwitchFromACopyWhenOnlyTheSoftwareContinuationLacksTheTrack(
+      boolean afterItsFirstMediaSegment) {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    nextShape = session -> session.transcodeDecision(fullTranscodeDecision("h264"));
+    streams.whileNextSessionStarts(() -> {
+      var replacement = creations.getLast().registration();
+      if (afterItsFirstMediaSegment) {
+        storeTheFirstMediaSegmentOf(replacement);
+      }
+
+      loseTheFrenchTrack();
+      failTheHardwareEncoderOf(replacement);
+    });
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations.getLast().softwareContinuation()).isPresent();
+    assertThatTheNextStreamSessionKeepsTheEarlierSubtitleChoice(started);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a switch from an encode when the replacement stored its first media segment and"
+          + " only its software continuation lacks the chosen track")
+  void shouldRefuseASwitchFromAnEncodeWhenOnlyTheSoftwareContinuationLacksTheTrack() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> {
+          var replacement = creations.getLast().registration();
+          storeTheFirstMediaSegmentOf(replacement);
+          loseTheFrenchTrack();
+          failTheHardwareEncoderOf(replacement);
+        });
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations.getLast().softwareContinuation()).isPresent();
+    assertThatTheNextStreamSessionKeepsTheEarlierSubtitleChoice(encoding);
+  }
+
+  // These failures do not return a switch to the earlier track (ADR 0094, ADR 0106).
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresThatARecoveryOnTheChosenTrackFollows")
+  @DisplayName(
+      "Should refuse the switch when a recovery takes the place of the replacement before the switch"
+          + " answers and only the recovery lacks the chosen track")
+  void shouldRefuseTheSwitchWhenOnlyTheRecoveryFromTheReplacementLacksTheTrack(
+      BiConsumer<PlaybackSessionService, StreamSessionRegistration> failing) {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> {
+          loseTheFrenchTrack();
+          failing.accept(playback, creations.getLast().registration());
+        });
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(current(started).formatAttemptCount()).isEqualTo(2);
+    assertThatTheNextStreamSessionKeepsTheEarlierSubtitleChoice(started);
+  }
+
+  private static Stream<Arguments> failuresThatARecoveryOnTheChosenTrackFollows() {
+    return Stream.of(
+        jobFailure(
+            "copied audio without samples",
+            (service, registration) ->
+                service.onCopiedStreamsWithoutSamples(copiedAudioWithoutSamplesIn(registration))),
+        jobFailure(
+            "copied audio without samples, after the first media segment",
+            (service, registration) -> {
+              service.onMediaSegmentStored(firstMediaSegmentOf(registration));
+              service.onCopiedStreamsWithoutSamples(copiedAudioWithoutSamplesIn(registration));
+            }),
+        jobFailure(
+            "a failed copy, after the first media segment",
+            (service, registration) -> {
+              service.onMediaSegmentStored(firstMediaSegmentOf(registration));
+              service.onVideoCopyOutputMismatch(
+                  new VideoCopyOutputMismatchEvent(registration, UUID.randomUUID(), "default"));
+            }));
+  }
+
+  private static CopiedStreamsWithoutSamplesEvent copiedAudioWithoutSamplesIn(
+      StreamSessionRegistration registration) {
+    return CopiedStreamsWithoutSamplesEvent.builder()
+        .registration(registration)
+        .jobAttemptId(UUID.randomUUID())
+        .variantLabel("default")
+        .streamIndexes(Set.of(ENGLISH_STREAM_INDEX))
+        .namesCopiedVideoOrMultiplexedTrack(false)
+        .build();
+  }
+
+  // The extraction changes, so the next stream session serves no French subtitles.
+  private void loseTheFrenchTrack() {
+    storeExtraction(ENGLISH);
+    nextShape = SubtitleTrackSwitchTest::servingOnlyEnglish;
+  }
+
+  // A switch to another audio track starts a stream session with the subtitle choice as it is.
+  private void assertThatTheNextStreamSessionKeepsTheEarlierSubtitleChoice(
+      PlaybackSessionSnapshot started) {
+    accepted(playback.switchAudioTrack(audioSwitchTo(current(started), FRENCH_AUDIO)));
+
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH_AUDIO);
     assertThat(creations.getLast().subtitleTrackChoice())
         .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
   }
@@ -2531,7 +2657,12 @@ class SubtitleTrackSwitchTest {
   }
 
   private void storeTheFirstMediaSegmentOf(StreamSessionRegistration registration) {
-    playback.onMediaSegmentStored(new MediaSegmentStoredEvent(registration, "segment0.m4s"));
+    playback.onMediaSegmentStored(firstMediaSegmentOf(registration));
+  }
+
+  private static MediaSegmentStoredEvent firstMediaSegmentOf(
+      StreamSessionRegistration registration) {
+    return new MediaSegmentStoredEvent(registration, "segment0.m4s");
   }
 
   private Optional<PlaybackSessionSnapshot> reportTheFormatFailureOf(
