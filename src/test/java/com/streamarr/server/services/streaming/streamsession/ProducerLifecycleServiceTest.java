@@ -241,7 +241,7 @@ class ProducerLifecycleServiceTest {
             .runningExecutionTarget(session.getRegistration(), StreamSession.defaultVariant())
             .orElse(DEPARTED_WORKER);
     return MediaSegmentPublishedEvent.builder()
-        .streamSessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .jobAttemptId(attemptId)
         .variantLabel(StreamSession.defaultVariant())
         .segmentIndex(index)
@@ -586,7 +586,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment0.m4s");
     lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment1.m4s");
 
-    var changed = new RequestedVariantChangedEvent(sessionId);
+    var changed = new RequestedVariantChangedEvent(reg(sessionId));
     assertThat(events.getEventsOfType(RequestedVariantChangedEvent.class))
         .containsExactly(changed, changed);
   }
@@ -1748,7 +1748,7 @@ class ProducerLifecycleServiceTest {
 
   private static JobAttemptProgressedEvent progressOf(StreamSession session, UUID jobAttemptId) {
     return JobAttemptProgressedEvent.builder()
-        .streamSessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .jobAttemptId(jobAttemptId)
         .variantLabel(StreamSession.defaultVariant())
         .build();

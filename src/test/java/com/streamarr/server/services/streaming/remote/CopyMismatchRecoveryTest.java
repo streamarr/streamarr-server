@@ -264,7 +264,8 @@ class CopyMismatchRecoveryTest {
         .contains(TranscodeFailure.OUTPUT_MISMATCH);
     assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
         .containsExactly(
-            new VideoCopyOutputMismatchEvent(stream, fromProto(failed.getJobAttemptId()), LABEL));
+            new VideoCopyOutputMismatchEvent(
+                reg(stream), fromProto(failed.getJobAttemptId()), LABEL));
     assertThat(scheduled).hasSize(1);
     scheduled.remove().run();
 

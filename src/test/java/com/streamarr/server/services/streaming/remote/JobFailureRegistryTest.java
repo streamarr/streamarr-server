@@ -96,7 +96,8 @@ class JobFailureRegistryTest {
 
     assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
         .containsExactly(
-            new VideoCopyOutputMismatchEvent(session, fromProto(job.getJobAttemptId()), VARIANT));
+            new VideoCopyOutputMismatchEvent(
+                reg(session), fromProto(job.getJobAttemptId()), VARIANT));
     assertThat(
             meters
                 .get("streamarr.streaming.terminal_job_attempt_failures")

@@ -1,6 +1,7 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -286,7 +287,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
             () ->
                 eventPublisher.publishEvent(
                     new VideoCopyOutputMismatchEvent(
-                        stream, UUID.randomUUID(), StreamSession.defaultVariant())));
+                        reg(stream), UUID.randomUUID(), StreamSession.defaultVariant())));
     var result = nextState(socket);
     assertThat(result).isEqualTo(currentState(id));
     var attempt = result.path("currentFormatAttempt");
@@ -453,7 +454,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
         .setHandle(TranscodeHandle.remoteDispatch(attempt, TranscodeStatus.ACTIVE, 0));
     var completion =
         JobAttemptCompletedEvent.builder()
-            .streamSessionId(stream)
+            .registration(reg(stream))
             .jobAttemptId(attempt)
             .variantLabel(StreamSession.defaultVariant())
             .build();
@@ -501,8 +502,8 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var stream = currentStream(id);
 
     eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(stream));
-    eventPublisher.publishEvent(new MediaSegmentStoredEvent(stream, "segment0.m4s"));
-    eventPublisher.publishEvent(new RequestedVariantChangedEvent(stream));
+    eventPublisher.publishEvent(new MediaSegmentStoredEvent(reg(stream), "segment0.m4s"));
+    eventPublisher.publishEvent(new RequestedVariantChangedEvent(reg(stream)));
     fail(stream);
 
     assertThat(nextState(socket)).isEqualTo(currentState(id));
@@ -633,7 +634,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
   private void fail(UUID stream) {
     eventPublisher.publishEvent(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(stream)
+            .registration(reg(stream))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)

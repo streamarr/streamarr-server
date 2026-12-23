@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -70,7 +71,7 @@ class ShortCopyListenerTest {
     listener.onJobAttemptCompleted(completion);
 
     assertThat(events.getEventsOfType(ShortCopyEndedNormallyEvent.class))
-        .containsExactly(new ShortCopyEndedNormallyEvent(copy.getSessionId()));
+        .containsExactly(new ShortCopyEndedNormallyEvent(copy.getRegistration()));
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
   }
 
@@ -104,7 +105,7 @@ class ShortCopyListenerTest {
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class))
         .containsExactly(
             CopiedVariantRanShortEvent.builder()
-                .streamSessionId(completion.streamSessionId())
+                .registration(reg(completion.streamSessionId()))
                 .jobAttemptId(completion.jobAttemptId())
                 .variantLabel(completion.variantLabel())
                 .build());
@@ -191,7 +192,7 @@ class ShortCopyListenerTest {
 
     listener.onJobAttemptCompleted(
         JobAttemptCompletedEvent.builder()
-            .streamSessionId(encode.getSessionId())
+            .registration(encode.getRegistration())
             .jobAttemptId(encode.getVariantHandle(variant).orElseThrow().attemptId())
             .variantLabel(variant)
             .build());
@@ -363,7 +364,7 @@ class ShortCopyListenerTest {
   private static JobAttemptCompletedEvent.JobAttemptCompletedEventBuilder completionBuilderOf(
       StreamSession session) {
     return JobAttemptCompletedEvent.builder()
-        .streamSessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .jobAttemptId(session.getHandle().orElseThrow().attemptId())
         .variantLabel(StreamSession.defaultVariant());
   }

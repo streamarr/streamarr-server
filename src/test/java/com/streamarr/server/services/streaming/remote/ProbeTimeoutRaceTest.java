@@ -88,7 +88,7 @@ class ProbeTimeoutRaceTest {
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
           .containsExactly(
               new VideoCopyOutputMismatchEvent(
-                  stream, fromProto(primary.job().getJobAttemptId()), LABEL));
+                  reg(stream), fromProto(primary.job().getJobAttemptId()), LABEL));
       assertThat(sessions.dispatch(registered(copy()), Optional.empty())).isEmpty();
     }
   }

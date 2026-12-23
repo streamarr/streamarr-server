@@ -532,7 +532,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(completions)
         .containsExactly(
             JobAttemptCompletedEvent.builder()
-                .streamSessionId(fromProto(job.getStreamSessionId()))
+                .registration(reg(fromProto(job.getStreamSessionId())))
                 .jobAttemptId(fromProto(job.getJobAttemptId()))
                 .variantLabel(job.getVariant().getVariantLabel())
                 .startSequenceNumber(7)
@@ -1996,7 +1996,7 @@ class WorkerSessionGrpcServiceTest {
 
     var progressed =
         JobAttemptProgressedEvent.builder()
-            .streamSessionId(fromProto(job.getStreamSessionId()))
+            .registration(reg(fromProto(job.getStreamSessionId())))
             .jobAttemptId(fromProto(job.getJobAttemptId()))
             .variantLabel(job.getVariant().getVariantLabel())
             .build();
@@ -2064,8 +2064,8 @@ class WorkerSessionGrpcServiceTest {
     var streamSessionId = fromProto(job.getStreamSessionId());
     assertThat(events.getEventsOfType(MediaSegmentStoredEvent.class))
         .containsExactly(
-            new MediaSegmentStoredEvent(streamSessionId, "720p/segment0.m4s"),
-            new MediaSegmentStoredEvent(streamSessionId, "720p/segment1.m4s"))
+            new MediaSegmentStoredEvent(reg(streamSessionId), "720p/segment0.m4s"),
+            new MediaSegmentStoredEvent(reg(streamSessionId), "720p/segment1.m4s"))
         .allSatisfy(announced ->
             assertThat(
                     segmentStore.segmentExists(
@@ -2158,7 +2158,7 @@ class WorkerSessionGrpcServiceTest {
 
     var progressed =
         JobAttemptProgressedEvent.builder()
-            .streamSessionId(fromProto(job.getStreamSessionId()))
+            .registration(reg(fromProto(job.getStreamSessionId())))
             .jobAttemptId(fromProto(job.getJobAttemptId()))
             .variantLabel(job.getVariant().getVariantLabel())
             .build();

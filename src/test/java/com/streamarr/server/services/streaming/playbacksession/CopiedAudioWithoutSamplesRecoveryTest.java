@@ -161,7 +161,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
   private static CopiedStreamsWithoutSamplesEvent withoutSamples(
       StreamSession session, Set<Integer> streamIndexes) {
     return CopiedStreamsWithoutSamplesEvent.builder()
-        .streamSessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .jobAttemptId(UUID.randomUUID())
         .variantLabel(StreamSession.defaultVariant())
         .streamIndexes(streamIndexes)

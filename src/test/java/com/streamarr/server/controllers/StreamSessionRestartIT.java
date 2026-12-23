@@ -1,5 +1,6 @@
 package com.streamarr.server.controllers;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.cancelOnceBlocked;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
@@ -880,7 +881,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     FAKE_EXECUTOR.failTerminally(job.sessionId(), TranscodeFailure.OUTPUT_MISMATCH);
     eventPublisher.publishEvent(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(job.sessionId())
+            .registration(reg(job.sessionId()))
             .jobAttemptId(job.attemptId())
             .variantLabel(job.variantLabel())
             .failure(TranscodeFailure.OUTPUT_MISMATCH)

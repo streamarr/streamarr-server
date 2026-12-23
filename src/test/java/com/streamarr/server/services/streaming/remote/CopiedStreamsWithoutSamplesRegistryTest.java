@@ -172,7 +172,7 @@ class CopiedStreamsWithoutSamplesRegistryTest {
     assertThat(events.getEventsOfType(CopiedStreamsWithoutSamplesEvent.class))
         .containsExactly(
             CopiedStreamsWithoutSamplesEvent.builder()
-                .streamSessionId(streamSessionId)
+                .registration(reg(streamSessionId))
                 .jobAttemptId(fromProto(job.getJobAttemptId()))
                 .variantLabel("720p")
                 .streamIndexes(report.streamIndexes())

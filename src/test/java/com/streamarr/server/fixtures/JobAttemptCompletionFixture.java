@@ -1,5 +1,7 @@
 package com.streamarr.server.fixtures;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
+
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -37,7 +39,7 @@ public final class JobAttemptCompletionFixture {
             .orElseThrow();
     var completion =
         JobAttemptCompletedEvent.builder()
-            .streamSessionId(sessionId)
+            .registration(reg(sessionId))
             .jobAttemptId(attempt.attemptId())
             .variantLabel(label)
             .startSequenceNumber(attempt.startSequenceNumber())

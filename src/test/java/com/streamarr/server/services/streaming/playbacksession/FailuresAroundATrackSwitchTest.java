@@ -12,6 +12,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
@@ -3105,7 +3106,7 @@ class FailuresAroundATrackSwitchTest {
     var answer = requestTheSwitch();
     failAt(Moment.AFTER_THE_SWITCH_ANSWERED);
     if (row.failsAt(Moment.AFTER_THE_FIRST_SEGMENT)) {
-      playback.onMediaSegmentStored(new MediaSegmentStoredEvent(switchsId, "segment0.m4s"));
+      playback.onMediaSegmentStored(new MediaSegmentStoredEvent(reg(switchsId), "segment0.m4s"));
       failAt(Moment.AFTER_THE_FIRST_SEGMENT);
     }
 
@@ -3239,11 +3240,11 @@ class FailuresAroundATrackSwitchTest {
                   .build());
       case A_COPY_OUTPUT_MISMATCH ->
           playback.onVideoCopyOutputMismatch(
-              new VideoCopyOutputMismatchEvent(id, UUID.randomUUID(), VARIANT));
+              new VideoCopyOutputMismatchEvent(reg(id), UUID.randomUUID(), VARIANT));
       case A_COPIED_VARIANT_THAT_RAN_SHORT -> {
-        playback.onMediaSegmentStored(new MediaSegmentStoredEvent(id, "segment0.m4s"));
+        playback.onMediaSegmentStored(new MediaSegmentStoredEvent(reg(id), "segment0.m4s"));
         playback.onCopiedVariantRanShort(
-            new CopiedVariantRanShortEvent(id, UUID.randomUUID(), VARIANT));
+            new CopiedVariantRanShortEvent(reg(id), UUID.randomUUID(), VARIANT));
       }
       case COPIED_AUDIO_WITHOUT_SAMPLES ->
           playback.onCopiedStreamsWithoutSamples(withoutSamples(id, audioStreamOf(id), false));
@@ -3251,7 +3252,7 @@ class FailuresAroundATrackSwitchTest {
           playback.onCopiedStreamsWithoutSamples(withoutSamples(id, 0, true));
       case A_FAILED_DOLBY_VISION_CONVERSION ->
           playback.onDolbyVisionConversionFailed(
-              new DolbyVisionConversionFailedEvent(id, UUID.randomUUID(), VARIANT));
+              new DolbyVisionConversionFailedEvent(reg(id), UUID.randomUUID(), VARIANT));
       case AN_INVALID_SPECIFICATION -> terminal(id, TranscodeFailure.INVALID_SPECIFICATION);
       case A_SEGMENT_OVER_THE_CAP -> terminal(id, TranscodeFailure.SEGMENT_CAP_EXCEEDED);
       case A_HARDWARE_ENCODER_FAILURE ->
@@ -3266,7 +3267,7 @@ class FailuresAroundATrackSwitchTest {
   private static CopiedStreamsWithoutSamplesEvent withoutSamples(
       UUID id, int streamIndex, boolean video) {
     return CopiedStreamsWithoutSamplesEvent.builder()
-        .streamSessionId(id)
+        .registration(reg(id))
         .jobAttemptId(UUID.randomUUID())
         .variantLabel(VARIANT)
         .streamIndexes(Set.of(streamIndex))
@@ -3289,7 +3290,7 @@ class FailuresAroundATrackSwitchTest {
   private void terminal(UUID id, TranscodeFailure failure) {
     playback.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(id)
+            .registration(reg(id))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel(VARIANT)
             .failure(failure)

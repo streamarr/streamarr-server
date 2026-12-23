@@ -941,7 +941,7 @@ class SeekPriorityIT {
         .ifPresent(handle ->
             publications.onMediaSegmentPublished(
                 MediaSegmentPublishedEvent.builder()
-                    .streamSessionId(sessionId)
+                    .registration(reg(sessionId))
                     .jobAttemptId(handle.attemptId())
                     .variantLabel(variantLabel)
                     .segmentIndex(index)

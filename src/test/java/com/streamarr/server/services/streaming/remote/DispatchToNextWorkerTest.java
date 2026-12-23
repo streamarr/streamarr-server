@@ -138,7 +138,7 @@ class DispatchToNextWorkerTest {
 
   private static JobAttemptProgressedEvent progressOf(VariantJob job) {
     return JobAttemptProgressedEvent.builder()
-        .streamSessionId(fromProto(job.getStreamSessionId()))
+        .registration(reg(fromProto(job.getStreamSessionId())))
         .jobAttemptId(fromProto(job.getJobAttemptId()))
         .variantLabel(job.getVariant().getVariantLabel())
         .build();

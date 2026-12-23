@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferenceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.services.streaming.streamsession.ImageSubtitleSessions.EVERY_BURN_IN_FORMAT;
@@ -354,7 +355,7 @@ class StartingSubtitleTrackTest {
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            snapshot.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            reg(snapshot.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
   }
 
   private Outcome<PlaybackSessionSnapshot, StartPlaybackSessionRejection> startOn(

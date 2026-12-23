@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.events;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.util.UUID;
 import lombok.NonNull;
 
@@ -9,4 +10,8 @@ import lombok.NonNull;
  * again under a name leaves the stored segment untouched and still announces it.
  */
 public record MediaSegmentStoredEvent(
-    @NonNull UUID streamSessionId, @NonNull String storedSegmentName) {}
+    @NonNull StreamSessionRegistration registration, @NonNull String storedSegmentName) {
+  public UUID streamSessionId() {
+    return registration.streamSessionId();
+  }
+}

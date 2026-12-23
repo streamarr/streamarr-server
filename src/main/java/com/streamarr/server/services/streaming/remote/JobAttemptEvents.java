@@ -93,7 +93,7 @@ final class JobAttemptEvents {
     var job = attempt.job;
     eventPublisher.publishEvent(
         HardwareEncoderFailedEvent.builder()
-            .streamSessionId(attempt.registration.streamSessionId())
+            .registration(attempt.registration)
             .jobAttemptId(fromProto(job.getJobAttemptId()))
             .variantLabel(job.getVariant().getVariantLabel())
             .build());
@@ -107,7 +107,7 @@ final class JobAttemptEvents {
             "reason",
             failure.reason().name().toLowerCase(Locale.ROOT))
         .increment();
-    var streamSessionId = attempt.registration.streamSessionId();
+    var registration = attempt.registration;
     var jobAttemptId = fromProto(job.getJobAttemptId());
     var variantLabel = job.getVariant().getVariantLabel();
     log.warn(
@@ -115,19 +115,19 @@ final class JobAttemptEvents {
             + " attempt would repeat",
         jobAttemptId,
         variantLabel,
-        streamSessionId,
+        registration.streamSessionId(),
         failure.reason());
     switch (failure) {
       case JobFailure.Copy.OUTPUT_MISMATCH ->
           eventPublisher.publishEvent(
-              new VideoCopyOutputMismatchEvent(streamSessionId, jobAttemptId, variantLabel));
+              new VideoCopyOutputMismatchEvent(registration, jobAttemptId, variantLabel));
       case JobFailure.Copy.DOLBY_VISION_CONVERSION_FAILED ->
           eventPublisher.publishEvent(
-              new DolbyVisionConversionFailedEvent(streamSessionId, jobAttemptId, variantLabel));
+              new DolbyVisionConversionFailedEvent(registration, jobAttemptId, variantLabel));
       case JobFailure.MissingSamples(var indexes, var videoOrMultiplexed) ->
           eventPublisher.publishEvent(
               CopiedStreamsWithoutSamplesEvent.builder()
-                  .streamSessionId(streamSessionId)
+                  .registration(registration)
                   .jobAttemptId(jobAttemptId)
                   .variantLabel(variantLabel)
                   .streamIndexes(indexes)
@@ -136,7 +136,7 @@ final class JobAttemptEvents {
       case JobFailure.General(var reason) ->
           eventPublisher.publishEvent(
               TerminalTranscodeFailureEvent.builder()
-                  .streamSessionId(streamSessionId)
+                  .registration(registration)
                   .jobAttemptId(jobAttemptId)
                   .variantLabel(variantLabel)
                   .failure(reason)
@@ -203,22 +203,21 @@ final class JobAttemptEvents {
   // session, so progress on a long merged segment wakes the requests held on the variant. The
   // synchronous event restarts the stall clock first, so a woken pass never sees the old deadline.
   void publishProgress(ActiveJobAttempt attempt) {
-    var streamSessionId = attempt.registration.streamSessionId();
     var variantLabel = attempt.job.getVariant().getVariantLabel();
     eventPublisher.publishEvent(
         JobAttemptProgressedEvent.builder()
-            .streamSessionId(streamSessionId)
+            .registration(attempt.registration)
             .jobAttemptId(attempt.id)
             .variantLabel(variantLabel)
             .build());
-    heldRequests.wakeVariant(streamSessionId, variantLabel);
+    heldRequests.wakeVariant(attempt.registration.streamSessionId(), variantLabel);
   }
 
   private void publishCompletion(ActiveJobAttempt attempt, JobAttemptCompleted completed) {
     var job = attempt.job;
     eventPublisher.publishEvent(
         JobAttemptCompletedEvent.builder()
-            .streamSessionId(attempt.registration.streamSessionId())
+            .registration(attempt.registration)
             .jobAttemptId(fromProto(job.getJobAttemptId()))
             .variantLabel(job.getVariant().getVariantLabel())
             .startSequenceNumber(job.getExecution().getStartSequenceNumber())

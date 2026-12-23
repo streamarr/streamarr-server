@@ -383,7 +383,7 @@ class UnservedSegmentCountingTest {
 
   private void announceStored(StreamSession session, String storedSegmentName) {
     unservedSegments.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(session.getSessionId(), storedSegmentName));
+        new MediaSegmentStoredEvent(session.getRegistration(), storedSegmentName));
   }
 
   // Answers a viewer's request for the media segment and reads the answer to its end.
@@ -425,7 +425,8 @@ class UnservedSegmentCountingTest {
       var name =
           SegmentNames.storedSegmentName(request.variantLabel(), SegmentNames.mediaSegmentName(0));
       segmentStore.addSegment(request.sessionId(), name, new byte[] {1});
-      unservedSegments.onMediaSegmentStored(new MediaSegmentStoredEvent(request.sessionId(), name));
+      unservedSegments.onMediaSegmentStored(
+          new MediaSegmentStoredEvent(request.registration(), name));
       throw new TranscodeException("The worker disconnected during the start");
     }
   }

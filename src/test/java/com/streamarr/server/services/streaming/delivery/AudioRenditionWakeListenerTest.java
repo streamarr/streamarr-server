@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -34,7 +35,7 @@ class AudioRenditionWakeListenerTest {
     var video = heldRequests.nextWake(sessionId, "720p");
     var otherSession = heldRequests.nextAudioRenditionWake(UUID.randomUUID(), 2);
 
-    listener.onRequestedVariantChanged(new RequestedVariantChangedEvent(sessionId));
+    listener.onRequestedVariantChanged(new RequestedVariantChangedEvent(reg(sessionId)));
 
     assertThat(firstTrack.await(BOUNDED_WAIT)).isTrue();
     assertThat(secondTrack.await(BOUNDED_WAIT)).isTrue();

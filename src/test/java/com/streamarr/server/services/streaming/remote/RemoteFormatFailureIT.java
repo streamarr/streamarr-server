@@ -618,7 +618,7 @@ class RemoteFormatFailureIT {
   private static TerminalTranscodeFailureEvent terminalEventFor(
       VariantJob job, TranscodeFailure failure) {
     return TerminalTranscodeFailureEvent.builder()
-        .streamSessionId(fromProto(job.getStreamSessionId()))
+        .registration(reg(fromProto(job.getStreamSessionId())))
         .jobAttemptId(fromProto(job.getJobAttemptId()))
         .variantLabel(job.getVariant().getVariantLabel())
         .failure(failure)
@@ -627,14 +627,14 @@ class RemoteFormatFailureIT {
 
   private static VideoCopyOutputMismatchEvent eventFor(VariantJob job) {
     return new VideoCopyOutputMismatchEvent(
-        fromProto(job.getStreamSessionId()),
+        reg(fromProto(job.getStreamSessionId())),
         fromProto(job.getJobAttemptId()),
         job.getVariant().getVariantLabel());
   }
 
   private static DolbyVisionConversionFailedEvent conversionEventFor(VariantJob job) {
     return new DolbyVisionConversionFailedEvent(
-        fromProto(job.getStreamSessionId()),
+        reg(fromProto(job.getStreamSessionId())),
         fromProto(job.getJobAttemptId()),
         job.getVariant().getVariantLabel());
   }

@@ -435,7 +435,8 @@ public class ProducerLifecycleService {
   }
 
   private void requestMedia(SegmentRequest request, int index, SessionVariantsLookup lookup) {
-    if (offered(request).isEmpty()) {
+    var found = offered(request);
+    if (found.isEmpty()) {
       return;
     }
 
@@ -447,7 +448,7 @@ public class ProducerLifecycleService {
     }
 
     if (switches.requested(request)) {
-      eventPublisher.publishEvent(new RequestedVariantChangedEvent(sessionId));
+      eventPublisher.publishEvent(new RequestedVariantChangedEvent(found.get().registration()));
     }
 
     offered(request).ifPresent(variant -> owner.get().keepForSwitchBack(variant, index));

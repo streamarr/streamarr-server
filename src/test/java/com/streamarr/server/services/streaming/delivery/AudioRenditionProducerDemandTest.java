@@ -737,7 +737,7 @@ class AudioRenditionProducerDemandTest {
         new byte[] {1});
     passedOverAudioSegments.onAudioRenditionSegmentStored(
         AudioRenditionSegmentStoredEvent.builder()
-            .streamSessionId(sessionId)
+            .registration(reg(sessionId))
             .jobAttemptId(attempt.attemptId())
             .startSequenceNumber(attempt.startSequenceNumber())
             .streamIndex(OTHER_TRACK)
