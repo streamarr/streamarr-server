@@ -327,7 +327,7 @@ record PlaybackSessionState(
       return returningInTheCall(refused, event.next());
     }
 
-    var adopted = adopting(started, pending).keepingWhatItServes(started);
+    var adopted = adopting(started, pending).revertingIfTrackMissing(started);
     var continued =
         pending.hardwareEncoderFailed() ? adopted.continuingInSoftwareAsItStarted(event) : adopted;
     return retiringFor(continued, Place.ON_THE_EXECUTOR, Transition::announcing);
@@ -439,7 +439,7 @@ record PlaybackSessionState(
   // The stored extraction can change after its tracks were listed, so a switch's stream session or
   // a recovery of it can lack the named track. It plays on, and later format attempts keep the
   // earlier choice. No message takes back a switch that answered, so that one keeps its track.
-  private PlaybackSessionState keepingWhatItServes(StreamSessionFacts started) {
+  private PlaybackSessionState revertingIfTrackMissing(StreamSessionFacts started) {
     return trackSwitches
         .waitingForATrackThatIsNotIn(origin.mediaPlayedBy(started), chosenMedia.choices())
         .map(trackSwitch ->
