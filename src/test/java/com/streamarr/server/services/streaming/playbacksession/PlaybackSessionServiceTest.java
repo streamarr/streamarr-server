@@ -6029,6 +6029,26 @@ class PlaybackSessionServiceTest {
                 refused, new PlaybackSessionFailure.CreationRejected(streams.rejection)));
   }
 
+  @Test
+  @DisplayName(
+      "Should let a listener's failure leave the call when it cannot hear that the next format"
+          + " attempt failed to start")
+  void shouldLetAListenersFailureLeaveTheCallWhenItCannotHearThatTheNextFormatAttemptFailed() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    streams.duringNextCreation =
+        _ -> {
+          events.whilePublishing(_ -> {
+            throw new IllegalStateException("The subscriptions are unavailable");
+          });
+          throw new IllegalStateException("The server failed");
+        };
+    var report = report(initial, command).build();
+
+    assertThatThrownBy(() -> service.reportFormatFailure(report))
+        .hasMessage("The subscriptions are unavailable");
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   @DisplayName("Should discard a late replacement when its playback closes during creation")
