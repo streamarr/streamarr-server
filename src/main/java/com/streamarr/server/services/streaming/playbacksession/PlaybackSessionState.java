@@ -166,7 +166,11 @@ record PlaybackSessionState(
         .retired(Map.of());
   }
 
-  /** The state after {@code event}, and what the service does next. */
+  /**
+   * The state after {@code event}, and what the service does next. {@link PlaybackSession} keeps
+   * the four conditions of a close. The service closes a start without the subtitle track that the
+   * viewer named.
+   */
   Transition after(@NonNull PlaybackSessionEvent event) {
     return switch (event) {
       case PlaybackSessionEvent.StreamSessionsFound(var shortCopy, var playbackMoved) ->
