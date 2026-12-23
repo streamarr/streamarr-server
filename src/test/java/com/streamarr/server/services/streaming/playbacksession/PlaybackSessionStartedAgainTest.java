@@ -421,7 +421,7 @@ class PlaybackSessionStartedAgainTest {
     service.close(new PlaybackSessionRequest(playbackSessionId, identity));
 
     assertThat(service.holds(playbackSessionId)).isFalse();
-    assertThat(streams.getDestroyedIds()).containsExactly(playing.getStreamSessionId());
+    assertThat(streams.getEndedIds()).containsExactly(playing.getStreamSessionId());
   }
 
   @Test
@@ -453,7 +453,7 @@ class PlaybackSessionStartedAgainTest {
 
     assertThat(service.holds(playbackSessionId)).isFalse();
     assertThat(streams.getAllSessions()).singleElement().isSameAs(earlier);
-    assertThat(streams.getDestroyedIds()).isEmpty();
+    assertThat(streams.getEndedIds()).isEmpty();
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
   }
 
@@ -520,7 +520,7 @@ class PlaybackSessionStartedAgainTest {
     assertThat(snapshot().currentFormatAttempt())
         .isEqualTo(new PlaybackFormatAttempt.Ready(playing));
     assertThat(streams.getAllSessions()).containsExactly(playing);
-    assertThat(streams.getDestroyedIds()).isEmpty();
+    assertThat(streams.getEndedIds()).isEmpty();
   }
 
   private PlaybackSessionSnapshot snapshot() {

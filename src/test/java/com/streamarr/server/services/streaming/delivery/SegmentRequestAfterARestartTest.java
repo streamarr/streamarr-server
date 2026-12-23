@@ -142,7 +142,7 @@ class SegmentRequestAfterARestartTest {
   void shouldServeTheRestartsSegmentsUpToTheEndOfItsMediaOnlyToItsOwnRequests(Requested requested)
       throws Exception {
     var ended = started(oneMinuteOfMedia());
-    streaming.destroySession(ended.getRegistration());
+    streaming.endStreamSession(ended.getRegistration());
     var restarted = started(oneMinuteOfMedia());
     for (var index : List.of(9, 10)) {
       segments.addSegment(
@@ -260,7 +260,7 @@ class SegmentRequestAfterARestartTest {
 
     var delivery =
         deliverPausedBeforeItMakesRoom(
-            ended, () -> streaming.destroySession(ended.getRegistration()));
+            ended, () -> streaming.endStreamSession(ended.getRegistration()));
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
     assertThat(runningVariants(other)).containsExactly("1080p", "480p");
@@ -294,8 +294,8 @@ class SegmentRequestAfterARestartTest {
         deliverPausedOnceItMakesRoom(
             ended,
             () -> {
-              streaming.destroySession(ended.getRegistration());
-              streaming.destroySession(third.getRegistration());
+              streaming.endStreamSession(ended.getRegistration());
+              streaming.endStreamSession(third.getRegistration());
               workers.limitJobSlots(2);
               switchTo1080p(other);
             });
@@ -575,7 +575,7 @@ class SegmentRequestAfterARestartTest {
     streaming
         .findSession(streamSessionId)
         .map(StreamSession::getRegistration)
-        .ifPresent(streaming::destroySession);
+        .ifPresent(streaming::endStreamSession);
     return started();
   }
 

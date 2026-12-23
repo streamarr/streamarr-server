@@ -178,8 +178,8 @@ class HeldSegmentRequestConcurrencyIT {
       segmentStore.releasePublication();
     }
 
-    // Destroying each session wakes any request still held, so no request thread outlives the test.
-    startedSessionIds.forEach(this::destroy);
+    // Ending each session wakes any request still held, so no request thread outlives the test.
+    startedSessionIds.forEach(this::end);
     requests.close();
 
     if (worker != null) {
@@ -237,8 +237,8 @@ class HeldSegmentRequestConcurrencyIT {
   }
 
   @Test
-  @DisplayName("Should hold no request when destroying the session ends every held request")
-  void shouldHoldNoRequestWhenDestroyingTheSessionEndsEveryHeldRequest() throws Exception {
+  @DisplayName("Should hold no request when ending the stream session ends every held request")
+  void shouldHoldNoRequestWhenEndingTheStreamSessionEndsEveryHeldRequest() throws Exception {
     var session = startedSession();
     worker.nextJob();
 
@@ -249,7 +249,7 @@ class HeldSegmentRequestConcurrencyIT {
 
     transcodeExecutor.awaitLooks(HELD_REQUEST_COUNT);
 
-    destroy(session.getStreamSessionId());
+    end(session.getStreamSessionId());
 
     for (var delivery : deliveries) {
       assertThat(delivery.get(BOUND.toSeconds(), TimeUnit.SECONDS))
@@ -509,8 +509,8 @@ class HeldSegmentRequestConcurrencyIT {
             .deliver(session.getRegistration(), StreamSession.defaultVariant(), SEGMENT_NAME));
   }
 
-  // Removes the session and forgets it, as destroying the session does.
-  private void destroy(UUID sessionId) {
+  // Removes the session and forgets it, as ending the session does.
+  private void end(UUID sessionId) {
     registry.remove(reg(sessionId));
     rig.coordinator().wakeHeldRequests(reg(sessionId));
     rig.coordinator().forgetSession(reg(sessionId));

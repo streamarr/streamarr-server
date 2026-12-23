@@ -87,7 +87,7 @@ class SegmentStorageOfAStartTest {
           + " restart arrive after the restart")
   void shouldStoreOnlyTheRestartsSegmentWhenUploadsOfBothStartsArriveAfterTheRestart() {
     var ended = started();
-    streaming.destroySession(ended.getRegistration());
+    streaming.endStreamSession(ended.getRegistration());
     var restarted = started();
 
     assertThat(upload(ended, EARLIER)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
@@ -102,7 +102,7 @@ class SegmentStorageOfAStartTest {
       "Should store nothing when the stream session ended right after its start registered it")
   void shouldStoreNothingWhenTheStreamSessionEndedRightAfterItsStartRegisteredIt() {
     var ended = nextStart();
-    mutexes.afterThisThreadsNextUnlock(() -> streaming.destroySession(ended.getRegistration()));
+    mutexes.afterThisThreadsNextUnlock(() -> streaming.endStreamSession(ended.getRegistration()));
     assertThat(streaming.startAgain(ended)).isTrue();
 
     assertThat(upload(ended, EARLIER)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);

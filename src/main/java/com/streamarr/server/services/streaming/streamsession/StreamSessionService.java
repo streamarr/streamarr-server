@@ -295,7 +295,7 @@ public class StreamSessionService implements StreamingService {
   }
 
   private void discardRefusedStartup(StreamSessionRegistration registration) {
-    destroyEach(Set.of(registration), unservedSegments::countAfterSessionStartFailed);
+    endEach(Set.of(registration), unservedSegments::countAfterSessionStartFailed);
   }
 
   private void rollbackFailedStartup(
@@ -333,11 +333,11 @@ public class StreamSessionService implements StreamingService {
   }
 
   @Override
-  public void destroySessions(@NonNull Collection<StreamSessionRegistration> registrations) {
-    destroyEach(registrations, unservedSegments::countAfterSessionEnded);
+  public void endStreamSessions(@NonNull Collection<StreamSessionRegistration> registrations) {
+    endEach(registrations, unservedSegments::countAfterSessionEnded);
   }
 
-  private void destroyEach(
+  private void endEach(
       Collection<StreamSessionRegistration> registrations,
       Consumer<StreamSessionRegistration> countUnservedSegments) {
     var failures = new ArrayList<Throwable>();

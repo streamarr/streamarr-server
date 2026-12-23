@@ -150,8 +150,8 @@ class RemoteFormatFailureIT {
   }
 
   @Test
-  @DisplayName("Should discard a terminal copy failure when the stream session is destroyed")
-  void shouldDiscardTerminalCopyFailureWhenStreamSessionIsDestroyed() throws Exception {
+  @DisplayName("Should discard a terminal copy failure when the stream session ends")
+  void shouldDiscardTerminalCopyFailureWhenStreamSessionEnds() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
         var worker = new TestWorker(rig)) {
       rig.session.setHandle(rig.executor.start(rig.requestBuilder().build()));
@@ -167,7 +167,7 @@ class RemoteFormatFailureIT {
               .segmentStore(rig.segments)
               .build();
 
-      service.destroySession(rig.session.getRegistration());
+      service.endStreamSession(rig.session.getRegistration());
 
       assertThat(rig.registry.findById(rig.session.getStreamSessionId())).isEmpty();
       assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();

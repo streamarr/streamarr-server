@@ -1599,13 +1599,13 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should not resurrect a destroyed session when suspending it")
-  void shouldNotResurrectDestroyedSessionWhenSuspending() {
+  @DisplayName("Should not resurrect an ended stream session when suspending it")
+  void shouldNotResurrectEndedStreamSessionWhenSuspending() {
     var session = startedSession();
     var sessionId = session.getStreamSessionId();
     lifecycle.removeSession(session.getRegistration());
 
-    // The reaper iterates a snapshot, so it can still hold a reference to a destroyed session.
+    // The reaper iterates a snapshot, so it can still hold a reference to an ended session.
     assertThat(lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX))
         .isFalse();
 

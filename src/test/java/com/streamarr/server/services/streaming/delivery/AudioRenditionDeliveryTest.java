@@ -84,7 +84,7 @@ class AudioRenditionDeliveryTest {
     coordinator = rig.coordinator();
   }
 
-  // Destroying each session ends every request still held on it, so no request outlives its test.
+  // Ending each session ends every request still held on it, so no request outlives its test.
   @AfterEach
   void tearDown() {
     sessionIds.forEach(sessionId -> {

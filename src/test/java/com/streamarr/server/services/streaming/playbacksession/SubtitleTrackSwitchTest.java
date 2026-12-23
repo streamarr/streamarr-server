@@ -181,7 +181,7 @@ class SubtitleTrackSwitchTest {
   void shouldAnnounceASubtitleSwitchWhenTheCleanupOfTheReplacedStreamSessionFailsWithAnError() {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       throw new LinkageError("The cleanup is unavailable");
     });
     var english = OptionalInt.of(0);
@@ -790,7 +790,7 @@ class SubtitleTrackSwitchTest {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
     streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
-    streams.beforeNextDestroy(
+    streams.beforeNextEnd(
         () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(started))));
 
     var outcome = switchTo(started, OptionalInt.of(0));
@@ -919,7 +919,7 @@ class SubtitleTrackSwitchTest {
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
   }
 
-  // The failed replacement's stream session is destroyed outside the playback session's lock, and
+  // The failed replacement's stream session ends outside the playback session's lock, and
   // a second switch arrives then. The copy's failure must not be lost to it.
   @Test
   @DisplayName(
@@ -935,7 +935,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () -> {
           failTheCopyOf(started);
-          streams.beforeNextDestroy(() -> switchTo(started, OptionalInt.of(1)));
+          streams.beforeNextEnd(() -> switchTo(started, OptionalInt.of(1)));
         };
 
     var recovered = accepted(switchTo(started, OptionalInt.of(0)));
@@ -966,7 +966,7 @@ class SubtitleTrackSwitchTest {
     assertThat(liveAtEachChange.getLast()).containsExactly(streamIdOf(started));
   }
 
-  // The recovery is reserved before the failed replacement's stream session is destroyed, so a
+  // The recovery is reserved before the failed replacement's stream session ends, so a
   // cleanup that throws cannot leave it reserved and never started.
   @Test
   @DisplayName(
@@ -978,7 +978,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () -> {
           failTheCopyOf(started);
-          streams.failNextDestroy(creations.getLast().registration().streamSessionId());
+          streams.failNextEnd(creations.getLast().registration().streamSessionId());
         };
 
     var english = OptionalInt.of(0);
@@ -1004,7 +1004,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () -> {
           failTheCopyOf(started);
-          streams.beforeNextDestroy(() -> {
+          streams.beforeNextEnd(() -> {
             throw new LinkageError("The cleanup is unavailable");
           });
         };
@@ -2004,8 +2004,7 @@ class SubtitleTrackSwitchTest {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
     var startedBefore = creations.size();
-    streams.beforeNextDestroy(
-        () -> reportTheFormatFailureOf(encoding, streamIdOf(current(encoding))));
+    streams.beforeNextEnd(() -> reportTheFormatFailureOf(encoding, streamIdOf(current(encoding))));
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
@@ -2533,7 +2532,7 @@ class SubtitleTrackSwitchTest {
   private Runnable failTheReplacementWhileTheReplacedStreamSessionEnds() {
     return () -> {
       var replacement = creations.getLast().registration();
-      streams.beforeNextDestroy(
+      streams.beforeNextEnd(
           () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacement)));
     };
   }

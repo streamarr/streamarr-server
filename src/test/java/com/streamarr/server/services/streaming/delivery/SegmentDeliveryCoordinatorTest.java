@@ -191,10 +191,10 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.awaitLivenessCheckCount(looks + 1);
   }
 
-  // Destroys the session as the service does. Its removal waits for the session mutex, so a
-  // replacement in flight cannot save the destroyed session back into the registry.
-  private void destroy(UUID sessionId) {
-    streamingService().destroySession(reg(sessionId));
+  // Ends the session as the service does. Its removal waits for the session mutex, so a
+  // replacement in flight cannot save the ended session back into the registry.
+  private void end(UUID sessionId) {
+    streamingService().endStreamSession(reg(sessionId));
   }
 
   private StreamSessionService streamingService() {
@@ -312,8 +312,8 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   @Test
-  @DisplayName("Should hold no request when a request reaches a destroyed session")
-  void shouldHoldNoRequestWhenARequestReachesADestroyedSession() {
+  @DisplayName("Should hold no request when a request reaches an ended stream session")
+  void shouldHoldNoRequestWhenARequestReachesAnEndedStreamSession() {
     var meterRegistry = new SimpleMeterRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
@@ -354,17 +354,19 @@ class SegmentDeliveryCoordinatorTest {
 
   @Test
   @DisplayName(
-      "Should return session ended without entering recovery when destruction follows the initial session lookup")
-  void shouldReturnSessionEndedWithoutEnteringRecoveryWhenDestructionFollowsInitialSessionLookup()
-      throws Exception {
-    var destroyRaceRegistry = new DestroyAfterLookupRegistry();
-    runtimeRegistry = destroyRaceRegistry;
+      "Should return session ended without entering recovery when the stream session ends after the"
+          + " initial session lookup")
+  void
+      shouldReturnSessionEndedWithoutEnteringRecoveryWhenTheStreamSessionEndsAfterInitialSessionLookup()
+          throws Exception {
+    var endRaceRegistry = new EndAfterLookupRegistry();
+    runtimeRegistry = endRaceRegistry;
     var rig = rigWith(transcodeExecutor, segmentStore);
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
-    destroyRaceRegistry.destroyAfterNextLookup(() -> {
+    endRaceRegistry.endAfterNextLookup(() -> {
       runtimeRegistry.remove(session.getRegistration());
       rig.coordinator().forgetSession(reg(sessionId));
     });
@@ -372,7 +374,7 @@ class SegmentDeliveryCoordinatorTest {
     var outcome = new AtomicReference<SegmentDelivery>();
     var delivery =
         Thread.ofVirtual()
-            .name("delivery-destroy-race")
+            .name("delivery-end-race")
             .start(() ->
                 outcome.set(
                     rig.coordinator()
@@ -447,7 +449,7 @@ class SegmentDeliveryCoordinatorTest {
           .extracting(StoredSegments::bytes)
           .isEqualTo(new byte[] {2});
       assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
-      destroy(sessionId);
+      end(sessionId);
       assertThat(pastTheEnd.await(Duration.ofSeconds(2)))
           .isEqualTo(new SegmentDelivery.SessionEnded());
     }
@@ -469,7 +471,7 @@ class SegmentDeliveryCoordinatorTest {
 
     try (var held = deliveryHeldWithoutDeadline(sessionId, segmentName)) {
       assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-      destroy(sessionId);
+      end(sessionId);
       assertThat(held.await(Duration.ofSeconds(2))).isEqualTo(new SegmentDelivery.SessionEnded());
     }
   }
@@ -521,9 +523,7 @@ class SegmentDeliveryCoordinatorTest {
         var request =
             BoundedTask.start(() -> {
               beforeThisThreadsLock(
-                  mutexes,
-                  earlierLocks,
-                  () -> end.begin(() -> destroy(session.getStreamSessionId())));
+                  mutexes, earlierLocks, () -> end.begin(() -> end(session.getStreamSessionId())));
               return coordinator.deliver(
                   session.getRegistration(), StreamSession.defaultVariant(), "segment1.m4s");
             })) {
@@ -552,7 +552,7 @@ class SegmentDeliveryCoordinatorTest {
         var request =
             BoundedTask.start(() -> {
               beforeThisThreadsLock(
-                  mutexes, 1, () -> end.begin(() -> destroy(session.getStreamSessionId())));
+                  mutexes, 1, () -> end.begin(() -> end(session.getStreamSessionId())));
               return coordinator.deliver(registration, "1080p", "1080p/segment1.m4s");
             })) {
       assertThat(StoredSegments.bytes(request.await(Duration.ofSeconds(2)))).containsExactly(1);
@@ -590,11 +590,11 @@ class SegmentDeliveryCoordinatorTest {
                   session.getRegistration(), Instant.MAX, _ -> hang.run());
       case STOP_OF_THE_JOB_ATTEMPTS -> {
         transcodeExecutor.duringNextDestruction(hang);
-        destroy(session.getStreamSessionId());
+        end(session.getStreamSessionId());
       }
       case DELETION_OF_THE_SEGMENTS -> {
         segmentStore.duringNextDeletion(hang);
-        destroy(session.getStreamSessionId());
+        end(session.getStreamSessionId());
       }
     }
   }
@@ -671,7 +671,7 @@ class SegmentDeliveryCoordinatorTest {
 
       awaitWaitWithoutDeadline(waiting);
       assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
-      destroy(sessionId);
+      end(sessionId);
       assertThat(waiting.await(Duration.ofSeconds(2)))
           .isEqualTo(new SegmentDelivery.SessionEnded());
     }
@@ -960,7 +960,7 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore);
     // End the wait deterministically: cancel(true) cannot interrupt the supplier thread, and an
     // abandoned deliver would keep waiting for the rest of the JVM.
-    destroy(session.getStreamSessionId());
+    end(session.getStreamSessionId());
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
   }
 
@@ -987,7 +987,7 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(transcodeExecutor.getStoppedVariants()).hasSize(1);
     // End the wait deterministically: cancel(true) cannot interrupt the supplier thread, and an
     // abandoned deliver would keep waiting for the rest of the JVM.
-    destroy(session.getStreamSessionId());
+    end(session.getStreamSessionId());
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
   }
 
@@ -1360,7 +1360,7 @@ class SegmentDeliveryCoordinatorTest {
       assertThat(transcodeExecutor.isRunning(reg(sessionId), StreamSession.defaultVariant()))
           .isFalse();
     } finally {
-      destroy(sessionId);
+      end(sessionId);
       delivery.get(2, TimeUnit.SECONDS);
     }
   }
@@ -1401,7 +1401,7 @@ class SegmentDeliveryCoordinatorTest {
           .extracting(TranscodeRequest::variantLabel, TranscodeRequest::startSequenceNumber)
           .containsExactly(tuple("1080p", 20), tuple("1080p", 20));
     } finally {
-      destroy(sessionId);
+      end(sessionId);
       delivery.get(2, TimeUnit.SECONDS);
     }
   }
@@ -1430,21 +1430,21 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   @Test
-  @DisplayName("Should end the wait promptly when the session is destroyed")
-  void shouldEndTheWaitPromptlyWhenTheSessionIsDestroyed() throws Exception {
+  @DisplayName("Should end the wait promptly when the stream session ends")
+  void shouldEndTheWaitPromptlyWhenTheStreamSessionEnds() throws Exception {
     var session = startedSession();
 
-    // Let the delivery reach its wait, then destroy the session; the destruction wakes it.
+    // Let the delivery reach its wait, then end the session; its end wakes it.
     var delivery = heldDelivery(session.getStreamSessionId(), "segment1.m4s");
-    destroy(session.getStreamSessionId());
+    end(session.getStreamSessionId());
 
     assertThat(delivery.get(1, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
   }
 
   @Test
   @DisplayName(
-      "Should end a held request when its session is destroyed while recovery replaces the producer")
-  void shouldEndHeldRequestWhenItsSessionIsDestroyedWhileRecoveryReplacesTheProducer()
+      "Should end a held request when its stream session ends while recovery replaces the producer")
+  void shouldEndHeldRequestWhenItsStreamSessionEndsWhileRecoveryReplacesTheProducer()
       throws Exception {
     var gatingExecutor = new EvidenceGatingExecutor();
     var sessionMutex = new ContendedSessionMutex();
@@ -1460,7 +1460,7 @@ class SegmentDeliveryCoordinatorTest {
 
     var delivery = deliverAsync(sessionId, "segment0.m4s");
     gatingExecutor.awaitTargetedStartEntered();
-    var destroy = CompletableFuture.runAsync(() -> destroy(sessionId), Thread::startVirtualThread);
+    var ended = CompletableFuture.runAsync(() -> end(sessionId), Thread::startVirtualThread);
     try {
       sessionMutex.awaitContention();
     } finally {
@@ -1468,7 +1468,7 @@ class SegmentDeliveryCoordinatorTest {
     }
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
-    destroy.get(2, TimeUnit.SECONDS);
+    ended.get(2, TimeUnit.SECONDS);
   }
 
   @Test
@@ -1630,8 +1630,8 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   @Test
-  @DisplayName("Should not resurrect a destroyed session when a replace races the destroy")
-  void shouldNotResurrectDestroyedSessionWhenReplaceRacesTheDestroy() throws Exception {
+  @DisplayName("Should not resurrect an ended stream session when a replace races its end")
+  void shouldNotResurrectEndedStreamSessionWhenReplaceRacesItsEnd() throws Exception {
     var gatingExecutor = new EvidenceGatingExecutor();
     var sessionMutex = new ContendedSessionMutex();
     var rig =
@@ -1665,10 +1665,10 @@ class SegmentDeliveryCoordinatorTest {
                 .result());
     gatingExecutor.awaitTargetedStartEntered();
 
-    // The replace's dispatch holds the session mutex, so the destroy waits for it there.
-    var destroy =
+    // The replace's dispatch holds the session mutex, so the end waits for it there.
+    var ended =
         CompletableFuture.runAsync(
-            () -> streamingService.destroySession(reg(sessionId)), Thread::startVirtualThread);
+            () -> streamingService.endStreamSession(reg(sessionId)), Thread::startVirtualThread);
     try {
       sessionMutex.awaitContention();
     } finally {
@@ -1676,7 +1676,7 @@ class SegmentDeliveryCoordinatorTest {
     }
 
     replace.get(5, TimeUnit.SECONDS);
-    destroy.get(5, TimeUnit.SECONDS);
+    ended.get(5, TimeUnit.SECONDS);
 
     assertThat(runtimeRegistry.findById(sessionId)).isEmpty();
     assertThat(gatingExecutor.getStopped()).contains(sessionId);
@@ -2461,13 +2461,14 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   @Test
-  @DisplayName("Should forget the requested variant when a switch completes after destroy")
-  void shouldForgetTheRequestedVariantWhenASwitchCompletesAfterDestroy() {
+  @DisplayName(
+      "Should forget the requested variant when a switch completes after the stream session ended")
+  void shouldForgetTheRequestedVariantWhenASwitchCompletesAfterTheStreamSessionEnded() {
     var sessionId = ladderSessionPlayingFirstListedVariant(3).getStreamSessionId();
     var switched = lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/segment3.m4s");
     assertThat(lifecycle.isRequestedVariant(reg(sessionId), "480p")).isFalse();
 
-    destroy(sessionId);
+    end(sessionId);
     lifecycle.completeVariantSwitch(switched);
 
     assertThat(lifecycle.isRequestedVariant(reg(sessionId), "480p")).isTrue();
@@ -4090,22 +4091,22 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   /**
-   * Removes a session immediately after returning one lookup result, reproducing a destroy race.
+   * Removes a session immediately after returning one lookup result, as when it ends concurrently.
    */
-  private static final class DestroyAfterLookupRegistry extends FakeRuntimeStreamSessionRegistry {
+  private static final class EndAfterLookupRegistry extends FakeRuntimeStreamSessionRegistry {
 
-    private Runnable destroyAction;
+    private Runnable endAction;
 
-    private void destroyAfterNextLookup(Runnable action) {
-      destroyAction = action;
+    private void endAfterNextLookup(Runnable action) {
+      endAction = action;
     }
 
     @Override
     public Optional<StreamSession> findById(UUID sessionId) {
       var result = super.findById(sessionId);
-      var action = destroyAction;
+      var action = endAction;
       if (action != null) {
-        destroyAction = null;
+        endAction = null;
         action.run();
       }
 

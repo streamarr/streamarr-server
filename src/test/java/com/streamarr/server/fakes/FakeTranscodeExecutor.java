@@ -563,7 +563,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     awaitObservation(() -> startedRequests.size() >= count, "started request count " + count);
   }
 
-  /** The stops of one stream session so far: a destroy stops it after it leaves the registry. */
+  /** The stops of one stream session so far: its end stops it after it leaves the registry. */
   public int stopCount(UUID sessionId) {
     return stopCounts.getOrDefault(sessionId, 0);
   }

@@ -208,7 +208,7 @@ class StreamSessionRegistrationArchitectureTest {
     void end(UUID streamSessionId) {
       streams
           .findSession(streamSessionId)
-          .ifPresent(session -> streams.destroySession(session.getRegistration()));
+          .ifPresent(session -> streams.endStreamSession(session.getRegistration()));
     }
   }
 
@@ -237,12 +237,12 @@ class StreamSessionRegistrationArchitectureTest {
   }
 
   private interface EndingByIdentifier extends StreamingService {
-    void destroySession(UUID streamSessionId);
+    void endStreamSession(UUID streamSessionId);
   }
 
   private record EndsThroughANewMethod(EndingByIdentifier streams) {
     void end(UUID streamSessionId) {
-      streams.destroySession(streamSessionId);
+      streams.endStreamSession(streamSessionId);
     }
   }
 
@@ -298,13 +298,13 @@ class StreamSessionRegistrationArchitectureTest {
 
   private record InventsARegistration(StreamingService streams) {
     void end(UUID streamSessionId) {
-      streams.destroySession(StreamSessionRegistration.forStartOf(streamSessionId));
+      streams.endStreamSession(StreamSessionRegistration.forStartOf(streamSessionId));
     }
   }
 
   private record BuildsARegistration(StreamingService streams) {
     void end(UUID streamSessionId) {
-      streams.destroySession(new StreamSessionRegistration(streamSessionId, UUID.randomUUID()));
+      streams.endStreamSession(new StreamSessionRegistration(streamSessionId, UUID.randomUUID()));
     }
   }
 }

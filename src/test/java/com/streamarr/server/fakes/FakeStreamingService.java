@@ -21,7 +21,7 @@ import lombok.NonNull;
 public final class FakeStreamingService implements StreamingService {
 
   private final FakeRuntimeStreamSessionRegistry registry;
-  private final List<UUID> destroyedIds = new CopyOnWriteArrayList<>();
+  private final List<UUID> endedIds = new CopyOnWriteArrayList<>();
   private final Map<UUID, RuntimeException> accessFailures = new ConcurrentHashMap<>();
   private RuntimeException startAgainFailure;
   private Runnable whileStartingAgain = () -> {};
@@ -62,8 +62,8 @@ public final class FakeStreamingService implements StreamingService {
     beforeNextAccess = callback;
   }
 
-  public List<UUID> getDestroyedIds() {
-    return List.copyOf(destroyedIds);
+  public List<UUID> getEndedIds() {
+    return List.copyOf(endedIds);
   }
 
   @Override
@@ -103,14 +103,14 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   @Override
-  public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+  public void endStreamSessions(Collection<StreamSessionRegistration> registrations) {
     registrations.forEach(this::removeSession);
   }
 
-  /** Destroys the stream session and returns whether this call removed it. */
+  /** Ends the stream session and returns whether this call removed it. */
   boolean removeSession(StreamSessionRegistration registration) {
     var removed = registry.remove(registration).isPresent();
-    destroyedIds.add(registration.streamSessionId());
+    endedIds.add(registration.streamSessionId());
     return removed;
   }
 
@@ -129,8 +129,8 @@ public final class FakeStreamingService implements StreamingService {
     try {
       close.afterTheRemovalOf(removed);
     } finally {
-      destroySessions(close.othersToEnd());
-      destroyedIds.add(removed.getStreamSessionId());
+      endStreamSessions(close.othersToEnd());
+      endedIds.add(removed.getStreamSessionId());
     }
   }
 

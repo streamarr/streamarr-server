@@ -4838,8 +4838,8 @@ class StreamingResolverTest {
   }
 
   @Test
-  @DisplayName("Should destroy the accepted session when playback token issuance fails")
-  void shouldDestroyTheAcceptedSessionWhenPlaybackTokenIssuanceFails() {
+  @DisplayName("Should end the accepted stream session when playback token issuance fails")
+  void shouldEndTheAcceptedStreamSessionWhenPlaybackTokenIssuanceFails() {
     var sessionId = UUID.randomUUID();
     STUB_SERVICE.setNextResult(buildSessionOwnedBy(sessionId, UUID.randomUUID()));
 
@@ -6048,7 +6048,7 @@ class StreamingResolverTest {
     }
 
     @Override
-    public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+    public void endStreamSessions(Collection<StreamSessionRegistration> registrations) {
       registrations.stream()
           .flatMap(registration -> findSession(registration).stream())
           .forEach(ended -> sessions.remove(ended.getStreamSessionId()));
@@ -6062,7 +6062,7 @@ class StreamingResolverTest {
               () -> Optional.ofNullable(sessions.remove(registration.streamSessionId())));
       removed.ifPresent(session -> {
         close.afterTheRemovalOf(session);
-        destroySessions(close.othersToEnd());
+        endStreamSessions(close.othersToEnd());
       });
       return removed.isPresent();
     }

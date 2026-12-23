@@ -56,7 +56,7 @@ class PlaybackSessionRestartDuringCloseTest {
     var earlier = started();
     var current = playedAfterAFormatFailureOf(earlier);
     var startedAgain = sameSessionStartedAgain(earlier);
-    streams.beforeNextDestroy(() -> playAgain(startedAgain));
+    streams.beforeNextEnd(() -> playAgain(startedAgain));
 
     close.of(this, current);
     playAgain(startedAgain);
@@ -72,7 +72,7 @@ class PlaybackSessionRestartDuringCloseTest {
     var earlier = started();
     var current = playedAfterAFormatFailureOf(earlier);
     var startedAgain = sameSessionStartedAgain(earlier);
-    streams.failNextDestroy(current.getStreamSessionId());
+    streams.failNextEnd(current.getStreamSessionId());
 
     assertThatThrownBy(() -> close.of(this, current)).hasMessage("Child cleanup failed");
 
@@ -106,7 +106,7 @@ class PlaybackSessionRestartDuringCloseTest {
   void shouldAnswerTheOwnerWithoutALiveAuthorityCheckWhenThePlaybackSessionIsClosing() {
     started();
     var answersWhileClosing = new ArrayList<Optional<PlaybackSessionSnapshot>>();
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       authority.cannotDecide();
       answersWhileClosing.add(service.access(request()));
     });
@@ -123,7 +123,7 @@ class PlaybackSessionRestartDuringCloseTest {
   void shouldAcknowledgeARepeatedClientStopWithoutALiveAuthorityCheckWhenItIsClosing() {
     started();
     var repeatedStopReturned = new AtomicBoolean();
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       authority.cannotDecide();
       service.close(request());
       repeatedStopReturned.set(true);
@@ -147,7 +147,7 @@ class PlaybackSessionRestartDuringCloseTest {
     var changesAtTheCleanup = new ArrayList<Integer>();
     events.clear();
     events.whilePublishing(_ -> heldAtTheChange.add(service.holds(start.playbackSessionId())));
-    streams.beforeNextDestroy(() -> changesAtTheCleanup.add(publishedChanges().size()));
+    streams.beforeNextEnd(() -> changesAtTheCleanup.add(publishedChanges().size()));
 
     close.of(this, current);
 

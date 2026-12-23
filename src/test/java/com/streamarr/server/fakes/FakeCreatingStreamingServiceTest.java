@@ -23,10 +23,10 @@ class FakeCreatingStreamingServiceTest {
   @Test
   @DisplayName("Should fail the cleanup when the stream session starts just before its removal")
   void shouldFailTheCleanupWhenTheStreamSessionStartsJustBeforeItsRemoval() {
-    streams.failNextDestroy(id);
+    streams.failNextEnd(id);
     registry.beforeNextRemoval(() -> streams.startAgain(session));
 
-    assertThatThrownBy(() -> streams.destroySession(session.getRegistration()))
+    assertThatThrownBy(() -> streams.endStreamSession(session.getRegistration()))
         .hasMessage("Child cleanup failed");
 
     assertThat(streams.getAllSessions()).isEmpty();
@@ -38,14 +38,14 @@ class FakeCreatingStreamingServiceTest {
           + " this one")
   void shouldKeepTheFailureForTheNextRemovalWhenTheStreamSessionLeavesJustBeforeThisOne() {
     streams.addSession(session);
-    streams.failNextDestroy(id);
+    streams.failNextEnd(id);
     registry.beforeNextRemoval(() -> registry.remove(session.getRegistration()));
 
-    assertThatCode(() -> streams.destroySession(session.getRegistration()))
+    assertThatCode(() -> streams.endStreamSession(session.getRegistration()))
         .doesNotThrowAnyException();
 
     streams.addSession(session);
-    assertThatThrownBy(() -> streams.destroySession(session.getRegistration()))
+    assertThatThrownBy(() -> streams.endStreamSession(session.getRegistration()))
         .hasMessage("Child cleanup failed");
   }
 }

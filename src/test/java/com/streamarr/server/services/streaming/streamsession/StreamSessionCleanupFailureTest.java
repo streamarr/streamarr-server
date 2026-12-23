@@ -93,7 +93,7 @@ class StreamSessionCleanupFailureTest {
     failNext(step, failure);
 
     assertThatThrownBy(() ->
-            streaming.destroySessions(List.of(first.getRegistration(), second.getRegistration())))
+            streaming.endStreamSessions(List.of(first.getRegistration(), second.getRegistration())))
         .isInstanceOf(failure.type)
         .hasMessage(FAILURE);
 

@@ -35,7 +35,7 @@ import lombok.RequiredArgsConstructor;
 public final class FakeCreatingStreamingService implements StreamingService {
   private final FakeRuntimeStreamSessionRegistry registry;
   private final FakeStreamingService streams;
-  private Runnable beforeNextDestroy = () -> {};
+  private Runnable beforeNextEnd = () -> {};
   private Runnable whileNextSessionStarts = () -> {};
   private Runnable afterNextSnapshot = () -> {};
   private Runnable duringNextCopiedAudioEnd = () -> {};
@@ -57,8 +57,8 @@ public final class FakeCreatingStreamingService implements StreamingService {
     streams = new FakeStreamingService(registry);
   }
 
-  public void beforeNextDestroy(Runnable callback) {
-    beforeNextDestroy = callback;
+  public void beforeNextEnd(Runnable callback) {
+    beforeNextEnd = callback;
   }
 
   public void afterNextSnapshot(Runnable callback) {
@@ -79,7 +79,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   /** The stream session leaves, then its cleanup throws, as in the streaming service. */
-  public void failNextDestroy(UUID sessionId) {
+  public void failNextEnd(UUID sessionId) {
     failingDestructions.add(sessionId);
   }
 
@@ -187,13 +187,13 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   @Override
-  public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+  public void endStreamSessions(Collection<StreamSessionRegistration> registrations) {
     // The real service ends nothing then.
     if (registrations.isEmpty()) {
       return;
     }
 
-    runBeforeNextDestroy();
+    runBeforeNextEnd();
     failCleanupsAsked(registrations.stream().filter(streams::removeSession).toList());
   }
 
@@ -214,9 +214,9 @@ public final class FakeCreatingStreamingService implements StreamingService {
     throw first;
   }
 
-  private void runBeforeNextDestroy() {
-    var callback = beforeNextDestroy;
-    beforeNextDestroy = () -> {};
+  private void runBeforeNextEnd() {
+    var callback = beforeNextEnd;
+    beforeNextEnd = () -> {};
     callback.run();
   }
 
@@ -249,7 +249,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
       try {
         close.afterTheRemovalOf(removed);
       } finally {
-        runBeforeNextDestroy();
+        runBeforeNextEnd();
         failCleanupsAsked(
             Stream.concat(Stream.of(removed.getRegistration()), othersToEnd().stream()).toList());
       }

@@ -73,8 +73,8 @@ public class PassedOverAudioSegments {
     return sessions.compute(registration, (_, live) -> evidenceWhileLive(registration, live));
   }
 
-  // Destruction removes the session from the registry before forgetSession drops its entry, so
-  // looking inside the entry's compute never recreates a destroyed session's entry.
+  // A stream session leaves the registry before forgetSession drops its entry, so looking inside
+  // the entry's compute never recreates an ended stream session's entry.
   private SessionEvidence evidenceWhileLive(
       StreamSessionRegistration registration, SessionEvidence live) {
     if (live != null || runtimeRegistry.find(registration).isEmpty()) {

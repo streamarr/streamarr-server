@@ -76,7 +76,7 @@ class FetchedAudioTrackAnnouncementTest {
     coordinator = rig.coordinator();
   }
 
-  // Destroying each session ends every request still held on it, so no request outlives its test.
+  // Ending each session ends every request still held on it, so no request outlives its test.
   @AfterEach
   void tearDown() {
     events.releaseHeldAnnouncement();
@@ -249,9 +249,9 @@ class FetchedAudioTrackAnnouncementTest {
 
   @Test
   @DisplayName(
-      "Should announce no fetched audio track when the stream session is destroyed while an audio"
-          + " rendition request reads its segment")
-  void shouldAnnounceNoFetchedAudioTrackWhenTheStreamSessionIsDestroyedWhileARequestReads()
+      "Should announce no fetched audio track when the stream session ends while an audio rendition"
+          + " request reads its segment")
+  void shouldAnnounceNoFetchedAudioTrackWhenTheStreamSessionEndsWhileARequestReads()
       throws Exception {
     var sessionId = startedRenditionsSession();
     storeRendition(sessionId, OTHER_TRACK, "segment3.m4s");

@@ -96,10 +96,10 @@ class PassedOverAudioSegmentTest {
     passedOverAudioSegments = rig.passedOverAudioSegments();
   }
 
-  // Destroying each session ends every request still held on it, so no request outlives its test.
+  // Ending each session ends every request still held on it, so no request outlives its test.
   @AfterEach
   void tearDown() throws InterruptedException {
-    sessionIds.forEach(this::destroy);
+    sessionIds.forEach(this::end);
     requests.shutdownNow();
     assertThat(requests.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
   }
@@ -497,7 +497,7 @@ class PassedOverAudioSegmentTest {
 
       assertThat(registered(sessionId).getNormalEnd()).isPresent();
       assertThat(passedOverAnswers()).isZero();
-      destroy(sessionId);
+      end(sessionId);
       assertThat(pastTheEnd.await(Duration.ofSeconds(2)))
           .isEqualTo(new SegmentDelivery.SessionEnded());
     }
@@ -520,18 +520,18 @@ class PassedOverAudioSegmentTest {
     assertThat(passedOverAnswers()).isZero();
   }
 
-  // Registering a destroyed stream session again shows that no evidence of its job attempts
+  // Registering an ended stream session again shows that no evidence of its job attempts
   // outlived it.
   @Test
   @DisplayName(
-      "Should hold and then serve an audio rendition's segment when the stream session was"
-          + " destroyed after its job attempt stored a later segment and is registered again")
-  void shouldHoldAndServeAnAudioSegmentWhenTheSessionWasDestroyedAfterALaterSegmentWasStored()
+      "Should hold and then serve an audio rendition's segment when the stream session ended after"
+          + " its job attempt stored a later segment and is registered again")
+  void shouldHoldAndServeAnAudioSegmentWhenTheStreamSessionEndedAfterALaterSegmentWasStored()
       throws Exception {
     var sessionId = startedRenditionsSession().getStreamSessionId();
     var registered = registered(sessionId);
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
-    destroy(sessionId);
+    end(sessionId);
     runtimeRegistry.save(registered);
 
     var delivery = heldAudio(sessionId, OTHER_TRACK, 3);
@@ -541,18 +541,17 @@ class PassedOverAudioSegmentTest {
     assertThat(passedOverAnswers()).isZero();
   }
 
-  // An upload or a completion still in flight when its stream session is destroyed is announced
-  // late.
+  // An upload or a completion still in flight when its stream session ends is announced late.
   @Test
   @DisplayName(
       "Should hold and then serve an audio rendition's segment when a later segment and the"
-          + " completion of its job attempt are announced after the stream session is destroyed")
+          + " completion of its job attempt are announced after the stream session ended")
   void shouldHoldAndServeAnAudioSegmentWhenTheAttemptsEvidenceIsAnnouncedAfterTheSessionIsGone()
       throws Exception {
     var sessionId = startedRenditionsSession().getStreamSessionId();
     var registered = registered(sessionId);
     var attempt = runningAttempt(sessionId);
-    destroy(sessionId);
+    end(sessionId);
     storeRendition(sessionId, OTHER_TRACK, 5);
 
     passedOverAudioSegments.onAudioRenditionSegmentStored(
@@ -575,7 +574,7 @@ class PassedOverAudioSegmentTest {
     var ended = startedRenditionsSession();
     var sessionId = ended.getStreamSessionId();
     var attempt = runningAttempt(sessionId);
-    destroy(sessionId);
+    end(sessionId);
     var restarted =
         started(
             defaultLadderSessionBuilder()
@@ -703,8 +702,8 @@ class PassedOverAudioSegmentTest {
         .complete();
   }
 
-  // Destroyed as the streaming service destroys a session: the registry forgets it first.
-  private void destroy(UUID sessionId) {
+  // Ends as the streaming service ends a session: the registry forgets it first.
+  private void end(UUID sessionId) {
     runtimeRegistry
         .findById(sessionId)
         .map(StreamSession::getRegistration)

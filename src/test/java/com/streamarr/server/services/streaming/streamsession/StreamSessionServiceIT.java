@@ -157,21 +157,21 @@ class StreamSessionServiceIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should remove session when session is destroyed")
-  void shouldRemoveSessionWhenSessionIsDestroyed() {
+  @DisplayName("Should remove stream session when it ends")
+  void shouldRemoveStreamSessionWhenItEnds() {
     storeProbe(defaultProbeBuilder().build());
     var session = createSession(savedMediaFile.getId(), UUID.randomUUID(), defaultOptions());
 
-    streamingService.destroySession(session.getRegistration());
+    streamingService.endStreamSession(session.getRegistration());
 
     assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
   @DisplayName(
-      "Should count a stored media segment as unserved when its stream session is destroyed"
-          + " before any request was answered with the segment")
-  void shouldCountAStoredMediaSegmentAsUnservedWhenItsStreamSessionIsDestroyedBeforeAnyAnswer() {
+      "Should count a stored media segment as unserved when its stream session ends before any"
+          + " request was answered with the segment")
+  void shouldCountAStoredMediaSegmentAsUnservedWhenItsStreamSessionEndsBeforeAnyAnswer() {
     storeProbe(defaultProbeBuilder().build());
     var session = createSession(savedMediaFile.getId(), UUID.randomUUID(), defaultOptions());
     var storedSegmentName = SegmentNames.mediaSegmentName(0);
@@ -180,7 +180,7 @@ class StreamSessionServiceIT extends AbstractIntegrationTest {
     eventPublisher.publishEvent(
         new MediaSegmentStoredEvent(session.getRegistration(), storedSegmentName));
 
-    streamingService.destroySession(session.getRegistration());
+    streamingService.endStreamSession(session.getRegistration());
 
     assertThat(unservedSegmentsOfEndedSessions() - countedBefore).isEqualTo(1);
   }
@@ -542,7 +542,7 @@ class StreamSessionServiceIT extends AbstractIntegrationTest {
   void cleanUpPlayback() {
     streamingService.getAllSessions().stream()
         .filter(session -> session.getMediaFileId().equals(savedMediaFile.getId()))
-        .forEach(session -> streamingService.destroySession(session.getRegistration()));
+        .forEach(session -> streamingService.endStreamSession(session.getRegistration()));
     jdbc.update(
         "DELETE FROM scheduled_tasks WHERE task_instance = ?", savedMediaFile.getId().toString());
   }

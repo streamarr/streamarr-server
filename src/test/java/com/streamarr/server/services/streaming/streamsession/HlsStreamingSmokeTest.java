@@ -221,7 +221,7 @@ class HlsStreamingSmokeTest {
       if (streamingService != null) {
         streamingService
             .getAllSessions()
-            .forEach(session -> streamingService.destroySession(session.getRegistration()));
+            .forEach(session -> streamingService.endStreamSession(session.getRegistration()));
       }
     } finally {
       if (workerFixture != null) {
@@ -589,8 +589,8 @@ class HlsStreamingSmokeTest {
   }
 
   @Test
-  @DisplayName("Should terminate FFmpeg process when session is destroyed")
-  void shouldTerminateFfmpegProcessWhenSessionIsDestroyed() throws Exception {
+  @DisplayName("Should terminate FFmpeg process when stream session ends")
+  void shouldTerminateFfmpegProcessWhenStreamSessionEnds() throws Exception {
     Files.createFile(testVideo.getParent().resolve("hold-producer"));
     var file = seedMediaFile();
     var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
@@ -605,7 +605,7 @@ class HlsStreamingSmokeTest {
     assertThat(handle.status()).isEqualTo(TranscodeStatus.ACTIVE);
     assertThat(workerFixture.worker().processRunning(handle.attemptId())).isTrue();
 
-    streamingService.destroySession(session.getRegistration());
+    streamingService.endStreamSession(session.getRegistration());
 
     await()
         .atMost(Duration.ofSeconds(30))
@@ -614,8 +614,8 @@ class HlsStreamingSmokeTest {
   }
 
   @Test
-  @DisplayName("Should remove session state when session is destroyed")
-  void shouldRemoveSessionStateWhenSessionIsDestroyed() {
+  @DisplayName("Should remove session state when stream session ends")
+  void shouldRemoveSessionStateWhenStreamSessionEnds() {
     var file = seedMediaFile();
     var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
 
@@ -625,7 +625,7 @@ class HlsStreamingSmokeTest {
         .atMost(Duration.ofSeconds(30))
         .until(() -> segmentStore.segmentExists(session.getRegistration(), "segment0.m4s"));
 
-    streamingService.destroySession(session.getRegistration());
+    streamingService.endStreamSession(session.getRegistration());
 
     assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }

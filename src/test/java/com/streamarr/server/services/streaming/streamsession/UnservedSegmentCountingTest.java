@@ -134,7 +134,7 @@ class UnservedSegmentCountingTest {
     store(session, 1);
     serve(session, 0);
 
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
     assertThat(unservedSegments("session_ended")).isEqualTo(1);
   }
@@ -157,7 +157,7 @@ class UnservedSegmentCountingTest {
 
     assertThatThrownBy(() -> service.createSession(duplicate))
         .isInstanceOf(IllegalStateException.class);
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
     assertThat(unservedSegments("session_ended")).isEqualTo(1);
   }
@@ -172,7 +172,7 @@ class UnservedSegmentCountingTest {
     store(session, 0);
     transcodeExecutor.failOnStop(session.getStreamSessionId());
 
-    assertThatThrownBy(() -> service.destroySession(registration))
+    assertThatThrownBy(() -> service.endStreamSession(registration))
         .isInstanceOf(TranscodeException.class);
 
     assertThat(unservedSegments("session_ended")).isEqualTo(1);
@@ -189,7 +189,7 @@ class UnservedSegmentCountingTest {
     var registration = session.getRegistration();
     store(session, 0);
 
-    assertThatThrownBy(() -> service.destroySession(registration))
+    assertThatThrownBy(() -> service.endStreamSession(registration))
         .isInstanceOf(UncheckedIOException.class);
 
     assertThat(unservedSegments("session_ended")).isEqualTo(1);
@@ -205,7 +205,7 @@ class UnservedSegmentCountingTest {
     serve(session, 0);
     announceStored(session, name);
 
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
     assertThat(unservedSegments("session_ended")).isZero();
   }
@@ -220,7 +220,7 @@ class UnservedSegmentCountingTest {
     serve(session, 0);
     announceStored(session, name);
 
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
     assertThat(unservedSegments("session_ended")).isZero();
   }
@@ -233,7 +233,7 @@ class UnservedSegmentCountingTest {
     var name = store(session, 0);
     announceStored(session, name);
 
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
     assertThat(unservedSegments("session_ended")).isEqualTo(1);
   }
@@ -331,7 +331,7 @@ class UnservedSegmentCountingTest {
     store(session, 0);
     unservedSegments.serverShutsDown();
 
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
     assertThat(unservedSegments("server_shutdown")).isEqualTo(1);
     assertThat(unservedSegments("session_ended")).isZero();
@@ -342,7 +342,7 @@ class UnservedSegmentCountingTest {
       "Should count nothing when a media segment is announced after its stream session ended")
   void shouldCountNothingWhenAMediaSegmentIsAnnouncedAfterItsStreamSessionEnded() {
     var session = startStreamSession();
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
     announceStored(session, storedName(session, 0));
     unservedSegments.serverShutsDown();
@@ -357,11 +357,11 @@ class UnservedSegmentCountingTest {
           + " before the restart is announced late")
   void shouldCountNothingForARestartWhenASegmentFromBeforeItIsAnnouncedLate() {
     var ended = startStreamSession();
-    service.destroySession(ended.getRegistration());
+    service.endStreamSession(ended.getRegistration());
     var restarted = startAgain(ended);
 
     announceStored(ended, storedName(ended, 0));
-    service.destroySession(restarted.getRegistration());
+    service.endStreamSession(restarted.getRegistration());
 
     assertThat(unservedSegments("session_ended")).isZero();
   }
@@ -373,14 +373,14 @@ class UnservedSegmentCountingTest {
   void shouldCountARestartsSegmentWhenOnlyARequestFromBeforeTheRestartAskedForIt() {
     var ended = startStreamSession();
     registry.afterNextLookUp(() -> {
-      service.destroySession(ended.getRegistration());
+      service.endStreamSession(ended.getRegistration());
       store(startAgain(ended), 0);
     });
 
     var delivery =
         coordinator.deliver(ended.getRegistration(), firstVariant(ended), storedName(ended, 0));
     assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
-    service.destroySession(registry.registrationOf(ended.getStreamSessionId()));
+    service.endStreamSession(registry.registrationOf(ended.getStreamSessionId()));
 
     assertThat(unservedSegments("session_ended")).isEqualTo(1);
   }
@@ -391,13 +391,13 @@ class UnservedSegmentCountingTest {
           + " that a request from before the restart did not get")
   void shouldCountNothingForARestartWhenItServesTheSegmentThatAnEarlierRequestDidNotGet() {
     var ended = startStreamSession();
-    service.destroySession(ended.getRegistration());
+    service.endStreamSession(ended.getRegistration());
     var restarted = startAgain(ended);
     store(restarted, 0);
     coordinator.deliver(ended.getRegistration(), firstVariant(ended), storedName(ended, 0));
 
     serve(restarted, 0);
-    service.destroySession(restarted.getRegistration());
+    service.endStreamSession(restarted.getRegistration());
 
     assertThat(unservedSegments("session_ended")).isZero();
   }
@@ -413,13 +413,13 @@ class UnservedSegmentCountingTest {
     var ended = startStreamSession();
     store(ended, 0);
     store.afterNextRead(() -> {
-      service.destroySession(ended.getRegistration());
+      service.endStreamSession(ended.getRegistration());
       store(startAgain(ended), 0);
     });
 
     serve(ended, 0);
     var countedForTheEndedStart = unservedSegments("session_ended");
-    service.destroySession(registry.registrationOf(ended.getStreamSessionId()));
+    service.endStreamSession(registry.registrationOf(ended.getStreamSessionId()));
 
     assertThat(unservedSegments("session_ended") - countedForTheEndedStart).isEqualTo(1);
   }
@@ -433,7 +433,7 @@ class UnservedSegmentCountingTest {
     assertThat(service.startAgain(session)).isTrue();
 
     announceStored(session, "segment0.m4s");
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
     assertThat(unservedSegments("session_ended")).isZero();
   }
@@ -444,7 +444,7 @@ class UnservedSegmentCountingTest {
           + " restart registered it and a media segment of it is announced late")
   void shouldCountNothingAtShutdownWhenASessionEndedRightAfterItsRestartRegisteredIt() {
     var session = defaultLadderSessionBuilder().build();
-    mutexes.afterThisThreadsNextUnlock(() -> service.destroySession(session.getRegistration()));
+    mutexes.afterThisThreadsNextUnlock(() -> service.endStreamSession(session.getRegistration()));
     assertThat(service.startAgain(session)).isTrue();
 
     announceStored(session, storedName(session, 0));
@@ -466,7 +466,7 @@ class UnservedSegmentCountingTest {
             .build();
     mutexes.afterThisThreadsNextUnlock(() -> {
       ended.set(registry.find(registration).orElseThrow());
-      service.destroySession(registration);
+      service.endStreamSession(registration);
     });
     assertThatThrownBy(() -> service.createSession(command))
         .isInstanceOf(SessionNotFoundException.class);

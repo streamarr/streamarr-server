@@ -56,7 +56,7 @@ class SupersededSegmentRequestTest {
     useSegmentDuration(Duration.ofSeconds(6));
   }
 
-  // Destroying each session ends every request still held on it, so no request outlives its test.
+  // Ending each session ends every request still held on it, so no request outlives its test.
   @AfterEach
   void tearDown() throws InterruptedException {
     sessionIds.forEach(sessionId -> {

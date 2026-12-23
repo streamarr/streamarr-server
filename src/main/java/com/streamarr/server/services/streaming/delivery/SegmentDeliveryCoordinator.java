@@ -276,7 +276,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     }
   }
 
-  // A stored segment, an ended job attempt or a destroyed session fires the wake; only a stall has
+  // A stored segment, an ended job attempt or an ended session fires the wake; only a stall has
   // no event, so the wait ends at the stall deadline. No attempt makes a segment past a short
   // copy's normal end, so only the session's end wakes that request (ADR 0052).
   private void awaitNextPass(HeldSegmentRequests.Wake wake, SegmentRequest request)
@@ -415,8 +415,8 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       heldRequests.releaseRenditionDemand(registration, demanded);
     }
 
-    // Destruction removes the session from the registry before forgetSession drops its entry, so
-    // looking inside the entry's compute never recreates a destroyed session's entry.
+    // A stream session leaves the registry before forgetSession drops its entry, so looking inside
+    // the entry's compute never recreates an ended stream session's entry.
     private FetchedAudioTrack trackedWhileLive(FetchedAudioTrack tracked) {
       if (tracked != null || runtimeRegistry.find(registration).isEmpty()) {
         return tracked;

@@ -737,8 +737,8 @@ public class ProducerLifecycleService {
 
   /**
    * Removes the start from the registry under the session mutex and returns it, so an in-flight
-   * replace either completes (and its saved session is removed here) or observes the removal — a
-   * destroyed session can never be resurrected by a racing save. A later start stays.
+   * replace either completes (and its saved session is removed here) or observes the removal — an
+   * ended session can never be resurrected by a racing save. A later start stays.
    */
   public Optional<StreamSession> removeSession(@NonNull StreamSessionRegistration registration) {
     return removeFromRegistry(registration, () -> runtimeRegistry.remove(registration));

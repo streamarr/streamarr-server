@@ -142,7 +142,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
   void tearDown() {
     runtimeRegistry
         .findAll()
-        .forEach(session -> streamingService.destroySession(session.getRegistration()));
+        .forEach(session -> streamingService.endStreamSession(session.getRegistration()));
     authTestSupport.deleteIdentity(identity);
     client.close();
   }

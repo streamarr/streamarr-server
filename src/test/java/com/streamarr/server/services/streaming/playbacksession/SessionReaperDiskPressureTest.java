@@ -272,8 +272,8 @@ class SessionReaperDiskPressureTest {
   }
 
   @Test
-  @DisplayName("Should keep evicting the next idle session when destroying one fails")
-  void shouldKeepEvictingNextIdleSessionWhenDestroyingOneFails() {
+  @DisplayName("Should keep evicting the next idle session when ending one fails")
+  void shouldKeepEvictingNextIdleSessionWhenEndingOneFails() {
     var failing = storedSession(Duration.ofMinutes(50), 40);
     var next = storedSession(Duration.ofMinutes(30), 40);
     var idleFiveMinutes = storedSession(Duration.ofMinutes(5), 400);
@@ -291,9 +291,8 @@ class SessionReaperDiskPressureTest {
 
   @Test
   @DisplayName(
-      "Should still destroy expired sessions and count the failure when the free space cannot be"
-          + " read")
-  void shouldStillDestroyExpiredSessionsAndCountFailureWhenFreeSpaceCannotBeRead() {
+      "Should still end expired sessions and count the failure when the free space cannot be read")
+  void shouldStillEndExpiredSessionsAndCountFailureWhenFreeSpaceCannotBeRead() {
     var expired = storedSession(Duration.ofMinutes(61), 100);
     var idle = storedSession(Duration.ofMinutes(5), 100);
 

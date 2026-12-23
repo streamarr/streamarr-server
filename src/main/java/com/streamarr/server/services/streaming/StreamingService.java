@@ -54,23 +54,23 @@ public interface StreamingService {
   }
 
   /**
-   * System destroy of one start, which leaves a later start of the same stream session playing. It
+   * System end of one start, which leaves a later start of the same stream session playing. It
    * takes no caller identity; playback sessions, the reaper, cleanup and shutdown use it.
    */
-  default void destroySession(StreamSessionRegistration registration) {
-    destroySessions(Set.of(registration));
+  default void endStreamSession(StreamSessionRegistration registration) {
+    endStreamSessions(Set.of(registration));
   }
 
   /**
-   * {@link #destroySession} for starts that end together. A cleanup can hang, so before the first
+   * {@link #endStreamSession} for starts that end together. A cleanup can hang, so before the first
    * one each start is gone and its held requests wake.
    */
-  void destroySessions(Collection<StreamSessionRegistration> registrations);
+  void endStreamSessions(Collection<StreamSessionRegistration> registrations);
 
   /**
-   * System destroy of a start that no request reached since the cutoff; returns whether it did.
-   * {@code close} closes its playback session in the step that removes the stream session, so no
-   * request finds the one ended and the other open.
+   * System end of a start that no request reached since the cutoff; returns whether it did. {@code
+   * close} closes its playback session in the step that removes the stream session, so no request
+   * finds the one ended and the other open.
    */
   boolean endSessionIfLastAccessedBefore(
       StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close);

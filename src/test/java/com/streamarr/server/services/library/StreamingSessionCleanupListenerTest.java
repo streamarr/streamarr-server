@@ -49,7 +49,7 @@ class StreamingSessionCleanupListenerTest {
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
     streams.addSession(buildSessionForMediaFile(command.mediaFileId()));
-    streams.failNextDestroy(initial.currentFormatAttempt().streamSessionId());
+    streams.failNextEnd(initial.currentFormatAttempt().streamSessionId());
 
     new StreamingSessionCleanupListener(
             removedMediaFileSessionsBuilder(streams).playbackSessionService(playback).build())
@@ -75,7 +75,7 @@ class StreamingSessionCleanupListenerTest {
     var oldChild = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(oldChild, UUID.randomUUID(), "default"));
-    streams.destroySession(oldChild);
+    streams.endStreamSession(oldChild);
     assertThat(
             playback.access(playbackRequest(initial, removed)).orElseThrow().currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Pending.class);
@@ -188,7 +188,7 @@ class StreamingSessionCleanupListenerTest {
     }
 
     @Override
-    public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+    public void endStreamSessions(Collection<StreamSessionRegistration> registrations) {
       registrations.forEach(registration -> sessions.remove(registration.streamSessionId()));
     }
 

@@ -133,7 +133,7 @@ public class PlaybackSessionService implements AutoCloseable {
       var outcome = createStreamSession(playback.commandFor(first));
       return switch (outcome) {
         case Outcome.Accepted(var session) when !holdsTheNamedSubtitleTrack(command, session) -> {
-          streamingService.destroySession(session.getRegistration());
+          streamingService.endStreamSession(session.getRegistration());
           discard(playback);
           yield Outcome.rejected(new StartPlaybackSessionRejection.SubtitleTrackNotExtracted());
         }
@@ -159,7 +159,7 @@ public class PlaybackSessionService implements AutoCloseable {
       CreateStreamSessionCommand command) {
     var outcome = streamingService.createSession(command);
     if (outcome instanceof Outcome.Accepted(var session) && !streamUrlLimit.admits(session)) {
-      streamingService.destroySession(session.getRegistration());
+      streamingService.endStreamSession(session.getRegistration());
       return Outcome.rejected(new CreateStreamSessionRejection.StreamUrlTooLong());
     }
 
@@ -783,7 +783,7 @@ public class PlaybackSessionService implements AutoCloseable {
     } catch (RejectedExecutionException failure) {
       var step = endingTheSuccessorAfter(failure, playback, retirement);
       carryOutAfter(failure, playback, step);
-      cleaningUpAfter(failure, () -> streamingService.destroySession(retirement.retired()));
+      cleaningUpAfter(failure, () -> streamingService.endStreamSession(retirement.retired()));
       log.warn("Format attempt failed for playback session {}", playback.id(), failure);
     }
   }
@@ -794,7 +794,7 @@ public class PlaybackSessionService implements AutoCloseable {
         return;
       }
 
-      streamingService.destroySession(retirement.retired());
+      streamingService.endStreamSession(retirement.retired());
       retirement
           .successor()
           .flatMap(playback::commandFor)
@@ -833,7 +833,7 @@ public class PlaybackSessionService implements AutoCloseable {
     carryOut(
         playback,
         nextStep,
-        ended -> cleaningUpAfter(failure, () -> streamingService.destroySessions(ended)));
+        ended -> cleaningUpAfter(failure, () -> streamingService.endStreamSessions(ended)));
   }
 
   private NextStep endingTheSuccessorAfter(
@@ -927,7 +927,7 @@ public class PlaybackSessionService implements AutoCloseable {
         List.<Runnable>of(
             () -> remove(playback),
             () -> announceTheEndOf(playback),
-            () -> streamingService.destroySessions(streamsToEnd)),
+            () -> streamingService.endStreamSessions(streamsToEnd)),
         Runnable::run);
   }
 
@@ -981,7 +981,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /** Carries out what the state of {@code playback} decided, without its lock. */
   private void carryOut(PlaybackSession playback, NextStep nextStep) {
-    carryOut(playback, nextStep, streamingService::destroySessions);
+    carryOut(playback, nextStep, streamingService::endStreamSessions);
   }
 
   private void carryOut(

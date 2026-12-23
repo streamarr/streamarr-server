@@ -205,7 +205,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+    public void endStreamSessions(Collection<StreamSessionRegistration> registrations) {
       registrations.forEach(registry::remove);
     }
 
@@ -216,7 +216,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
           close.inOneStepWith(() -> registry.removeIfLastAccessedBefore(registration, cutoff));
       removed.ifPresent(session -> {
         close.afterTheRemovalOf(session);
-        destroySessions(close.othersToEnd());
+        endStreamSessions(close.othersToEnd());
       });
       return removed.isPresent();
     }

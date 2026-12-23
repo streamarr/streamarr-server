@@ -630,8 +630,8 @@ class LocalSegmentStoreTest {
       var occupiedStore = new LocalSegmentStore(occupiedVolume.getPath("/segments"));
       var registration = reg(acceptedStreamSessionIn(occupiedStore));
 
-      // Deliberately NOT TranscodeException: the delivery loop swallows that type as a destroy
-      // race, so a genuine storage failure must surface as UncheckedIOException instead.
+      // Deliberately NOT TranscodeException: the delivery loop swallows that type as a stream
+      // session's end, so a genuine storage failure must surface as UncheckedIOException instead.
       assertThatThrownBy(
               () -> occupiedStore.storeSegment(registration, "segment0.m4s", new byte[] {0x47}))
           .isInstanceOf(UncheckedIOException.class)

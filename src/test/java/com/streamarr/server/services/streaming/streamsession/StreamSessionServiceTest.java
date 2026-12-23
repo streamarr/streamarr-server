@@ -657,7 +657,7 @@ class StreamSessionServiceTest {
     var profileId = UUID.randomUUID();
     probeResults.setDefaultProbe(probe.framerate(OptionalDouble.of(23.976)).build());
     var encoded = createSession(file.getId(), profileId, options);
-    service.destroySession(encoded.getRegistration());
+    service.endStreamSession(encoded.getRegistration());
     var startedRequests = List.copyOf(transcodeExecutor.getStartedRequests());
     probeResults.setDefaultProbe(probe.framerate(OptionalDouble.empty()).build());
 
@@ -6592,7 +6592,7 @@ class StreamSessionServiceTest {
   void shouldKeepTheRestartedStreamSessionItsJobAndItsSegmentsWhenTheEndedStartIsEndedAgain(
       EndOfAStart ending) {
     var ended = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    service.destroySession(ended.getRegistration());
+    service.endStreamSession(ended.getRegistration());
     var restarted =
         defaultSessionBuilder()
             .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
@@ -6615,7 +6615,7 @@ class StreamSessionServiceTest {
 
   static Stream<Named<EndOfAStart>> endsOfAStart() {
     return Stream.of(
-        Named.of("destroy", StreamSessionService::destroySession),
+        Named.of("end", StreamSessionService::endStreamSession),
         Named.of(
             "retention",
             (service, registration) ->
@@ -6788,7 +6788,7 @@ class StreamSessionServiceTest {
     var session = directPlaySessionBuilder().build();
     runtimeRegistry.save(session);
 
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
     assertThat(runtimeRegistry.findById(session.getStreamSessionId())).isEmpty();
   }
@@ -8067,14 +8067,14 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should not resurrect a session when destroyed during a segment request")
-  void shouldNotResurrectSessionWhenDestroyedDuringSegmentRequest() {
+  @DisplayName("Should not resurrect a stream session when it ends during a segment request")
+  void shouldNotResurrectStreamSessionWhenItEndsDuringSegmentRequest() {
     var file = seedMediaFile();
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
     var sessionId = session.getStreamSessionId();
-    // The gate runs between accessSession's registry read and its write-back, so destroying here
-    // lands inside the check-then-act window a concurrent destroy would occupy.
-    authorityGate.onNextCheck(() -> service.destroySession(session.getRegistration()));
+    // The gate runs between accessSession's registry read and its write-back, so ending it here
+    // lands inside the check-then-act window a concurrent end would occupy.
+    authorityGate.onNextCheck(() -> service.endStreamSession(session.getRegistration()));
 
     accessSession(session);
 
@@ -8082,12 +8082,12 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should remove session and stop transcode when session is destroyed")
-  void shouldRemoveSessionAndStopTranscodeWhenSessionIsDestroyed() {
+  @DisplayName("Should remove session and stop transcode when stream session ends")
+  void shouldRemoveSessionAndStopTranscodeWhenStreamSessionEnds() {
     var file = seedMediaFile();
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
 
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
     assertThat(accessSession(session)).isEmpty();
     assertThat(transcodeExecutor.getStopped()).contains(session.getStreamSessionId());
@@ -8097,8 +8097,9 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should delete stored segments when destroy fails to stop the transcode")
-  void shouldDeleteStoredSegmentsWhenDestroyFailsToStopTranscode() {
+  @DisplayName(
+      "Should delete stored segments when ending a stream session fails to stop the transcode")
+  void shouldDeleteStoredSegmentsWhenEndingAStreamSessionFailsToStopTranscode() {
     var file = seedMediaFile();
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
     var registration = session.getRegistration();
@@ -8106,7 +8107,7 @@ class StreamSessionServiceTest {
     transcodeExecutor.failTerminally(registration, TranscodeFailure.OUTPUT_MISMATCH);
     transcodeExecutor.failOnStop(session.getStreamSessionId());
 
-    assertThatThrownBy(() -> service.destroySession(registration))
+    assertThatThrownBy(() -> service.endStreamSession(registration))
         .isInstanceOf(TranscodeException.class);
 
     assertThat(accessSession(session)).isEmpty();
@@ -8116,9 +8117,10 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should throw the stop failure with the deletion failure suppressed when destroying a session"
-          + " fails at both")
-  void shouldThrowTheStopFailureWithTheDeletionFailureSuppressedWhenDestroyFailsAtBoth() {
+      "Should throw the stop failure with the deletion failure suppressed when ending a stream"
+          + " session fails at both")
+  void
+      shouldThrowTheStopFailureWithTheDeletionFailureSuppressedWhenEndingAStreamSessionFailsAtBoth() {
     segmentStore = new DeletionFailingSegmentStore();
     service = serviceWith(transcodeExecutor, runtimeRegistry);
     var command =
@@ -8131,10 +8133,10 @@ class StreamSessionServiceTest {
     var sessionId = session.getStreamSessionId();
     transcodeExecutor.failOnStop(sessionId);
 
-    var destroyFailure = catchThrowable(() -> service.destroySession(session.getRegistration()));
+    var endFailure = catchThrowable(() -> service.endStreamSession(session.getRegistration()));
 
-    assertThat(destroyFailure).hasMessage("Simulated stop failure for session: " + sessionId);
-    assertThat(destroyFailure.getSuppressed())
+    assertThat(endFailure).hasMessage("Simulated stop failure for session: " + sessionId);
+    assertThat(endFailure.getSuppressed())
         .extracting(Throwable::getMessage)
         .containsExactly("Simulated segment deletion failure");
   }
@@ -8568,14 +8570,14 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should not restore the session when it is destroyed during its first dispatch")
-  void shouldNotRestoreTheSessionWhenItIsDestroyedDuringItsFirstDispatch() {
+  @DisplayName("Should not restore the stream session when it ends during its first dispatch")
+  void shouldNotRestoreTheStreamSessionWhenItEndsDuringItsFirstDispatch() {
     var closingExecutor =
         new FakeTranscodeExecutor() {
           @Override
           public TranscodeHandle start(TranscodeRequest request) {
             var handle = super.start(request);
-            service.destroySession(request.registration());
+            service.endStreamSession(request.registration());
             return handle;
           }
         };
@@ -8592,15 +8594,14 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName(
-      "Should not start a producer when the session is destroyed before its first dispatch")
-  void shouldNotStartAProducerWhenTheSessionIsDestroyedBeforeItsFirstDispatch() {
+  @DisplayName("Should not start a producer when the stream session ends before its first dispatch")
+  void shouldNotStartAProducerWhenTheStreamSessionEndsBeforeItsFirstDispatch() {
     var closingRegistry =
         new FakeRuntimeStreamSessionRegistry() {
           @Override
           public boolean register(StreamSession session) {
             var registered = super.register(session);
-            service.destroySession(session.getRegistration());
+            service.endStreamSession(session.getRegistration());
             return registered;
           }
         };
@@ -8632,7 +8633,7 @@ class StreamSessionServiceTest {
                 StreamSessionRegistration.forStartOf(command.registration().streamSessionId()))
             .build();
     mutex.afterThisThreadsNextUnlock(() -> {
-      service.destroySession(command.registration());
+      service.endStreamSession(command.registration());
       assertThat(service.startAgain(restarted)).isTrue();
     });
 
@@ -8955,9 +8956,9 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should not throw when destroying nonexistent session")
-  void shouldNotThrowWhenDestroyingNonexistentSession() {
-    service.destroySession(reg(UUID.randomUUID()));
+  @DisplayName("Should not throw when ending nonexistent stream session")
+  void shouldNotThrowWhenEndingNonexistentStreamSession() {
+    service.endStreamSession(reg(UUID.randomUUID()));
 
     assertThat(transcodeExecutor.getStopped()).isEmpty();
   }
@@ -8983,7 +8984,7 @@ class StreamSessionServiceTest {
     var session1 = createSession(file1.getId(), UUID.randomUUID(), defaultOptions());
     createSession(file2.getId(), UUID.randomUUID(), defaultOptions());
 
-    service.destroySession(session1.getRegistration());
+    service.endStreamSession(session1.getRegistration());
 
     assertThat(service.getActiveSessionCount()).isEqualTo(1);
   }
@@ -10061,7 +10062,7 @@ class StreamSessionServiceTest {
 
   private StreamSession restart(StreamSession session) {
     var restart = anotherStartOf(session);
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
     assertThat(service.startAgain(restart)).isTrue();
     return restart;
   }

@@ -152,7 +152,7 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
     fireRenditionWakes(registration);
   }
 
-  /** Wakes every request held on the stream session, such as when the session is destroyed. */
+  /** Wakes every request held on the stream session, such as when it ends. */
   public void wakeSession(@NonNull StreamSessionRegistration registration) {
     wakes.keySet().stream()
         .filter(key -> key.registration().equals(registration))

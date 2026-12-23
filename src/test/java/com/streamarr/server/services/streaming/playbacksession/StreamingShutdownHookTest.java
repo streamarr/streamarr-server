@@ -32,7 +32,7 @@ class StreamingShutdownHookTest {
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
     streams.addSession(StreamSessionFixture.buildActiveSession());
-    streams.failNextDestroy(initial.currentFormatAttempt().streamSessionId());
+    streams.failNextEnd(initial.currentFormatAttempt().streamSessionId());
     var hook = new StreamingShutdownHook(streams, playback, unservedSegments());
 
     assertThatNoException().isThrownBy(hook::onShutdown);
@@ -52,7 +52,7 @@ class StreamingShutdownHookTest {
     var child = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(child, UUID.randomUUID(), "default"));
-    streams.destroySession(child);
+    streams.endStreamSession(child);
     assertThat(
             playback.access(playbackRequest(initial, command)).orElseThrow().currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Pending.class);
@@ -78,7 +78,7 @@ class StreamingShutdownHookTest {
     var openDuringTheFirstCleanup = new ArrayList<Integer>();
     var startedByARecovery = new AtomicBoolean();
     streams.whileNextSessionStarts(() -> startedByARecovery.set(true));
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       openDuringTheFirstCleanup.add(playback.activity().size());
       recoveries.forEach(Runnable::run);
     });
@@ -98,8 +98,8 @@ class StreamingShutdownHookTest {
   }
 
   @Test
-  @DisplayName("Should destroy all active sessions when shutdown hook fires")
-  void shouldDestroyAllActiveSessionsWhenShutdownHookFires() {
+  @DisplayName("Should end all active stream sessions when shutdown hook fires")
+  void shouldEndAllActiveStreamSessionsWhenShutdownHookFires() {
     var service = new FakeStreamingService();
     var session1 = StreamSessionFixture.buildActiveSession();
     var session2 = StreamSessionFixture.buildActiveSession();
@@ -112,7 +112,7 @@ class StreamingShutdownHookTest {
     hook.onShutdown();
 
     assertThat(service.getActiveSessionCount()).isZero();
-    assertThat(service.getDestroyedIds())
+    assertThat(service.getEndedIds())
         .containsExactlyInAnyOrder(session1.getStreamSessionId(), session2.getStreamSessionId());
   }
 
@@ -127,6 +127,6 @@ class StreamingShutdownHookTest {
     hook.onShutdown();
 
     assertThat(service.getActiveSessionCount()).isZero();
-    assertThat(service.getDestroyedIds()).isEmpty();
+    assertThat(service.getEndedIds()).isEmpty();
   }
 }

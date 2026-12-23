@@ -43,7 +43,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
     var service = playbackServiceBuilder(streams).build();
     var failed = startedOn(service);
     var restarted = nextStartOf(failed);
-    streams.beforeNextDestroy(() -> stopAndPlayAgain(service, restarted));
+    streams.beforeNextEnd(() -> stopAndPlayAgain(service, restarted));
 
     service.reportFormatFailure(formatFailureOf(failed));
 
@@ -63,7 +63,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
             .build();
     var failed = startedOn(service);
     var restarted = nextStartOf(failed);
-    streams.beforeNextDestroy(() -> stopAndPlayAgain(service, restarted));
+    streams.beforeNextEnd(() -> stopAndPlayAgain(service, restarted));
 
     service.reportFormatFailure(formatFailureOf(failed));
 
@@ -79,7 +79,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
     var service = playbackServiceBuilder(streams).build();
     var replaced = startedOn(service);
     var restarted = nextStartOf(replaced);
-    streams.beforeNextDestroy(() -> stopAndPlayAgain(service, restarted));
+    streams.beforeNextEnd(() -> stopAndPlayAgain(service, restarted));
 
     service.switchAudioTrack(switchToTheSecondTrackOf(replaced));
 
@@ -96,7 +96,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
     var replaced = startedOn(service);
     var restarted = nextStartOf(replaced);
     streams.whileNextSessionStarts(() -> {
-      streams.beforeNextDestroy(() -> playAgain(service, restarted));
+      streams.beforeNextEnd(() -> playAgain(service, restarted));
       endBySweep(streams, service, replaced);
     });
 

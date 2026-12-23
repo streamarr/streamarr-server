@@ -82,7 +82,8 @@ class StreamSessionRestartDuringCleanupTest {
     assertThat(bytes(request(ended))).isEqualTo(EARLIER);
     workers.duringNextDestruction(this::hang);
 
-    try (var ending = BoundedTask.start(() -> streaming.destroySession(ended.getRegistration()))) {
+    try (var ending =
+        BoundedTask.start(() -> streaming.endStreamSession(ended.getRegistration()))) {
       awaitWithinBound(cleanupReached);
       var restarted = started();
 
