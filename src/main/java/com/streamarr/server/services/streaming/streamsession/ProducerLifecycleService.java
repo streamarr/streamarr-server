@@ -831,7 +831,7 @@ public class ProducerLifecycleService {
 
   /**
    * Whether the playlists of this start can list the segment. A start that ended advertises
-   * nothing, so no request of it reads what a later start stored.
+   * nothing, so a request that asks after the end reads nothing that a later start stored.
    */
   public boolean advertises(
       @NonNull StreamSessionRegistration registration, @NonNull String segmentName) {
