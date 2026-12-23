@@ -17,12 +17,15 @@ import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
@@ -75,6 +78,13 @@ class PlaybackSessionTransitionsTest {
   private static final int FRENCH_AUDIO = 1;
   private static final int ENGLISH_STREAM = 1;
   private static final int FRENCH_STREAM = 2;
+  private static final SubtitleRendition TEXT_TRACK =
+      SubtitleRendition.builder()
+          .trackNumber(0)
+          .position(0)
+          .name(new RenditionName("English", Set.of()))
+          .languageTag(Optional.empty())
+          .build();
   private static final CreateStreamSessionRejection NO_CAPACITY =
       new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
 
@@ -266,6 +276,45 @@ class PlaybackSessionTransitionsTest {
     assertThat(owners.ownerOf(recoveryRegistration)).isEmpty();
     assertThat(playback.streamSessionStarted(encodeOf(recoveryRegistration)))
         .isEqualTo(NOT_ADOPTED);
+  }
+
+  // The answer and its mark come from one critical section, so a continuation that becomes current
+  // after the answer finds a switch that succeeded.
+  @Test
+  @DisplayName(
+      "Should keep the chosen subtitle track when the software continuation that lacks it becomes"
+          + " current right after the switch read its answer")
+  void shouldKeepTheChosenTrackWhenAContinuationLacksItRightAfterTheSwitchReadItsAnswer() {
+    playback.streamSessionStarted(encodeOf(firstRegistration));
+    var textTrack = new SubtitleTrackChoice.AtPosition(TEXT_TRACK.position());
+    var trackSwitch =
+        startingAfterTheEncode(
+            playback.switchSubtitleTrack(
+                firstRegistration.streamSessionId(),
+                new ChosenTrack.Subtitle(textTrack, Duration.ZERO)));
+    var replacement =
+        encodeBuilder(nextOf(trackSwitch).registration())
+            .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(TEXT_TRACK)))
+            .build();
+    playback.streamSessionStarted(replacement);
+    var answer = playback.answerOf(trackSwitch);
+
+    var next =
+        reservationAfter(
+                Failure.A_HARDWARE_ENCODER_FAILURE.of(replacement.getRegistration()), replacement)
+            .next()
+            .orElseThrow();
+    var continuation = encodeFor(playback.commandFor(next));
+    playback.streamSessionStarted(continuation);
+
+    assertThat(answer).isInstanceOf(Outcome.Accepted.class);
+    var audioSwitch =
+        startingAfterTheEncode(
+            playback.switchAudioTrack(
+                continuation.getSessionId(),
+                new SwitchPlaybackAudioTrackCommand.AtPosition(FRENCH_AUDIO),
+                Duration.ZERO));
+    assertThat(playback.commandFor(nextOf(audioSwitch)).subtitleTrackChoice()).isEqualTo(textTrack);
   }
 
   // ADR 0100: only the format attempt right after a failed continuation tries a format in place of
@@ -675,6 +724,18 @@ class PlaybackSessionTransitionsTest {
     }
 
     throw new AssertionError("The switch starts beside what plays: " + outcome);
+  }
+
+  private static <R> TrackSwitchId startingAfterTheEncode(Outcome<TrackSwitch, R> outcome) {
+    if (outcome instanceof Outcome.Accepted(TrackSwitch.StartsAfter(var id))) {
+      return id;
+    }
+
+    throw new AssertionError("The switch starts after the encode: " + outcome);
+  }
+
+  private PlannedStreamSession nextOf(TrackSwitchId id) {
+    return playback.formatAttemptOf(id).next().orElseThrow();
   }
 
   private StreamSessionRegistration streamSessionBeside(TrackSwitchId id) {

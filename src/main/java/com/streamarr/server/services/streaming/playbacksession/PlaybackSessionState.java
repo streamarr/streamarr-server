@@ -256,12 +256,13 @@ record PlaybackSessionState(
     return adopted.continuingInSoftwareAsItStarted(started, next);
   }
 
-  // The stored extraction can change after its tracks were listed, so the stream session of a
-  // switch can lack the track that the viewer named. The encode before it ended, so it plays on,
-  // and later format attempts keep the earlier choice.
+  // The stored extraction can change after its tracks were listed, so a switch's stream session can
+  // lack the track that the viewer named. It plays on, and later format attempts keep the earlier
+  // choice. No message takes back a switch that answered, so that one keeps its track.
   private PlaybackSessionState keepingWhatItServes(StreamSessionFacts started) {
     return trackSwitches
         .ofTheFormatAttemptOn(started.registration())
+        .filter(trackSwitch -> !trackSwitch.answered())
         .filter(trackSwitch -> !mediaPlayedBy(started).includes(trackSwitch.track()))
         .map(trackSwitch ->
             withTheEarlierTrackOf(trackSwitch)
