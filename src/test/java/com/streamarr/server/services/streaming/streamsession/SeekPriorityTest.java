@@ -202,6 +202,21 @@ class SeekPriorityTest {
 
   @Test
   @DisplayName(
+      "Should resume the job attempts of other players when the stream session whose seek paused"
+          + " them ends")
+  void shouldResumeTheJobAttemptsOfOtherPlayersWhenTheStreamSessionWhoseSeekPausedThemEnds() {
+    var steady = playingAheadOfItsViewer();
+    var seeking = seek();
+
+    seekPriority.forgetSession(seeking.getSessionId());
+
+    assertThat(transcodeExecutor.yields())
+        .extracting(FakeTranscodeExecutor.Yield::jobAttemptIds)
+        .containsExactly(Set.of(steady.getHandle().orElseThrow().attemptId()), Set.of());
+  }
+
+  @Test
+  @DisplayName(
       "Should record how long the server took to send a yield to a seek when a seek pauses a job"
           + " attempt")
   void shouldRecordHowLongTheServerTookToSendAYieldToASeekWhenASeekPausesAJobAttempt() {
@@ -289,29 +304,36 @@ class SeekPriorityTest {
     return session;
   }
 
-  private void seek() {
+  private StreamSession seek() {
     var seeking = playingFrom(100);
-    seekPriority.seekStarted(
-        SegmentRequest.builder()
-            .registration(seeking.getRegistration())
-            .variantLabel(StreamSession.defaultVariant())
-            .segmentName("segment100.m4s")
-            .build());
+    seekPriority.seekStarted(requestOf(seeking, "segment100.m4s"));
     seekPriority.variantChanged(seeking, StreamSession.defaultVariant());
+    return seeking;
+  }
+
+  private static SegmentRequest requestOf(StreamSession session, String segmentName) {
+    return SegmentRequest.builder()
+        .registration(session.getRegistration())
+        .variantLabel(StreamSession.defaultVariant())
+        .segmentName(segmentName)
+        .build();
   }
 
   private StreamSession playingFrom(int startSequenceNumber) {
     var session = defaultSessionBuilder().build();
-    session.setHandle(
-        transcodeExecutor.start(
-            TranscodeRequest.builder()
-                .registration(session.getRegistration())
-                .sourcePath(session.getSourcePath())
-                .transcodeDecision(session.getTranscodeDecision())
-                .startSequenceNumber(startSequenceNumber)
-                .build()));
+    session.setHandle(startedFrom(session, startSequenceNumber));
     runtimeRegistry.save(session);
     return session;
+  }
+
+  private TranscodeHandle startedFrom(StreamSession session, int startSequenceNumber) {
+    return transcodeExecutor.start(
+        TranscodeRequest.builder()
+            .registration(session.getRegistration())
+            .sourcePath(session.getSourcePath())
+            .transcodeDecision(session.getTranscodeDecision())
+            .startSequenceNumber(startSequenceNumber)
+            .build());
   }
 
   private void publish(StreamSession session, int firstSegment, int lastSegment) {

@@ -34,6 +34,7 @@ import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
@@ -73,6 +74,9 @@ import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
+import com.streamarr.server.support.BoundedTask;
+import io.micrometer.core.instrument.Clock;
+import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -87,6 +91,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -114,6 +119,7 @@ class ProducerLifecycleServiceTest {
   private static final ExecutionTargetId NVENC_WORKER = new ExecutionTargetId("nvenc-worker");
   private static final ExecutionTargetId UNVERIFIED_LIBX264_WORKER =
       new ExecutionTargetId("unverified-libx264-worker");
+  private static final Duration BOUND = Duration.ofSeconds(10);
   private static final String MP4 = "mov,mp4,m4a,3gp,3g2,mj2";
   private static final String MATROSKA = "matroska,webm";
   private static final String MPEG_TS = "mpegts";
@@ -126,6 +132,7 @@ class ProducerLifecycleServiceTest {
   private SegmentDeliveryCoordinator coordinator;
   private MutableClock clock;
   private final CapturingEventPublisher events = new CapturingEventPublisher();
+  private final ParkingMeterClock meterClock = new ParkingMeterClock();
   private SimpleMeterRegistry meters;
 
   @BeforeEach
@@ -134,7 +141,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor = new FakeTranscodeExecutor();
     segmentStore = new FakeSegmentStore();
     runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
-    meters = new SimpleMeterRegistry();
+    meters = new SimpleMeterRegistry(SimpleConfig.DEFAULT, meterClock);
     var rig =
         StreamingRigFixture.streamingRigBuilder()
             .meterRegistry(meters)
@@ -146,6 +153,7 @@ class ProducerLifecycleServiceTest {
                     .sessionTimeout(Duration.ofSeconds(60))
                     .build())
             .clock(clock)
+            .seekPriorityClock(clock)
             .runtimeRegistry(runtimeRegistry)
             .eventPublisher(events)
             .build();
@@ -1214,6 +1222,32 @@ class ProducerLifecycleServiceTest {
         .containsExactly(steady.getHandle().orElseThrow().attemptId());
   }
 
+  // The player was at 300 s, segment 50, and seeks back to segment 10. The report has the system's
+  // time, so the server's clock goes on from there.
+  @Test
+  @DisplayName(
+      "Should name the job attempt of a player that seeks back when its last timeline report is from"
+          + " before that seek")
+  void shouldNameTheJobAttemptOfAPlayerThatSeeksBackWhenItsLastReportIsFromBeforeThatSeek() {
+    var steady = startedSession();
+    recoverAt(steady.getSessionId(), StreamSession.defaultVariant(), "segment50.m4s");
+    steady.updatePlaybackState(300, PlaybackState.PAUSED);
+    var reportedAt = steady.getLatestTimelineReport().orElseThrow().reportedAt();
+    clock.advance(Duration.between(clock.instant(), reportedAt.plusSeconds(1)));
+    var seekBack =
+        lifecycle.prepareRequestedVariant(
+            steady.getRegistration(), StreamSession.defaultVariant(), "segment10.m4s");
+    recover(seekBack);
+    publishDefaultSegments(steady, 10, 19);
+    lifecycle.segmentRequestEnded(seekBack);
+    var seeking = startedSession();
+
+    recoverAt(seeking.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+
+    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
+        .containsExactly(steady.getHandle().orElseThrow().attemptId());
+  }
+
   @Test
   @DisplayName(
       "Should not credit a job attempt with media when an earlier job attempt's upload stores it"
@@ -1297,6 +1331,104 @@ class ProducerLifecycleServiceTest {
         .containsExactly(
             new HeldBack(ExecutionTargetId.LOCAL, Map.of(attemptId, Duration.ofSeconds(36))));
     assertThat(transcodeExecutor.yields().getLast().jobAttemptIds()).containsExactly(attemptId);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a restarted stream session's job attempt held back when an upload from before"
+          + " the restart is about to take the pause lock while the restart goes on")
+  void
+      shouldKeepARestartedStreamSessionsJobAttemptHeldBackWhenAnUploadFromBeforeTheRestartIsAboutToTakeThePauseLock()
+          throws Exception {
+    var ended = startedSession();
+    var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
+    var restartIsHeldBack = new CountDownLatch(1);
+    meterClock.parkNextReaderUntil(restartIsHeldBack);
+
+    try (var announcement =
+        BoundedTask.start(() -> publications.onMediaSegmentPublished(lateUpload))) {
+      meterClock.awaitParkedReader();
+      var restarted = restartedAheadOfItsViewer(ended);
+      restartIsHeldBack.countDown();
+      announcement.await(BOUND);
+
+      assertThat(transcodeExecutor.holdBacks())
+          .containsExactly(heldBackFor(restarted, Duration.ofSeconds(36)));
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should send no other hold for a restarted stream session's job attempt when an upload from"
+          + " before the restart is announced after the hold ended")
+  void
+      shouldSendNoOtherHoldForARestartedStreamSessionsJobAttemptWhenAnUploadFromBeforeTheRestartIsAnnouncedAfterTheHoldEnded() {
+    var ended = startedSession();
+    var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
+    var restarted = restartedAheadOfItsViewer(ended);
+    clock.advance(Duration.ofSeconds(37));
+
+    publications.onMediaSegmentPublished(lateUpload);
+
+    assertThat(transcodeExecutor.holdBacks())
+        .containsExactly(heldBackFor(restarted, Duration.ofSeconds(36)));
+  }
+
+  // The viewer is at segment 0. Segments 1 to 11 hold 66 s, and a hold ends when 30 s are left.
+  private StreamSession restartedAheadOfItsViewer(StreamSession session) {
+    end(session);
+    var restarted = defaultSessionBuilder().sessionId(session.getSessionId()).build();
+    lifecycle.register(restarted);
+    lifecycle.startFirstListedVariant(restarted);
+    lifecycle.prepareRequestedVariant(
+        restarted.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
+    publishDefaultSegments(restarted, 0, 11);
+    return restarted;
+  }
+
+  private static HeldBack heldBackFor(StreamSession session, Duration releaseAfter) {
+    var attemptId = session.getHandle().orElseThrow().attemptId();
+    return new HeldBack(ExecutionTargetId.LOCAL, Map.of(attemptId, releaseAfter));
+  }
+
+  /**
+   * Parks the next thread that reads a meter's time. A thread that needs the pause lock reads it
+   * just before it waits for the lock.
+   */
+  private static final class ParkingMeterClock implements Clock {
+
+    private final AtomicReference<CountDownLatch> nextReaderWaitsFor = new AtomicReference<>();
+    private final CountDownLatch readerParked = new CountDownLatch(1);
+
+    private void parkNextReaderUntil(CountDownLatch latch) {
+      nextReaderWaitsFor.set(latch);
+    }
+
+    private void awaitParkedReader() throws InterruptedException {
+      assertThat(readerParked.await(BOUND.toSeconds(), TimeUnit.SECONDS))
+          .as("a thread must read the meter's time")
+          .isTrue();
+    }
+
+    @Override
+    public long wallTime() {
+      return Clock.SYSTEM.wallTime();
+    }
+
+    @Override
+    public long monotonicTime() {
+      Optional.ofNullable(nextReaderWaitsFor.getAndSet(null)).ifPresent(this::parkUntil);
+      return Clock.SYSTEM.monotonicTime();
+    }
+
+    private void parkUntil(CountDownLatch latch) {
+      readerParked.countDown();
+      try {
+        latch.await();
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+    }
   }
 
   private void end(StreamSession session) {
