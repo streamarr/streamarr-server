@@ -35,6 +35,7 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -618,6 +619,11 @@ class HeldSegmentRequestConcurrencyIT {
     public void stopVariant(
         StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
       delegate.stopVariant(registration, variantLabel, attemptId);
+    }
+
+    @Override
+    public boolean stopLeftVariant(LeftVariantStop stop) {
+      return delegate.stopLeftVariant(stop);
     }
 
     @Override

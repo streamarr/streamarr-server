@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import java.time.Clock;
 import java.time.Duration;
@@ -121,7 +122,7 @@ final class SessionVariants {
         delivered.segmentName());
   }
 
-  boolean stopLeft(VariantMedia requested, SlotShortage shortage) {
+  boolean stopLeft(VariantMedia requested, RoomSearch search) {
     var left = leftVariant(requested.session());
     if (left.isEmpty()) {
       switches.dropCandidate(requested.registration());
@@ -129,18 +130,24 @@ final class SessionVariants {
     }
 
     var media = requested.sibling(left.get());
-    var attempt = media.handle().orElseThrow();
     if (!dispatch.getExecutor().isRunning(requested.registration(), requested.label())
         || dispatch
             .getExecutor()
             .runningExecutionTarget(media.registration(), media.label())
             .isEmpty()
-        || !freesTakenSlots(media, shortage)) {
+        || !freesTakenSlots(media, search.shortage())) {
       return false;
     }
 
+    var stop =
+        LeftVariantStop.builder()
+            .registration(media.registration())
+            .leftLabel(media.label())
+            .attemptId(media.handle().orElseThrow().attemptId())
+            .roomStillNeeded(search.stillNeeded())
+            .build();
     try {
-      if (!lifecycle(media).stop(media, attempt.attemptId())) {
+      if (!lifecycle(media).stopLeft(media, stop)) {
         return false;
       }
     } catch (IllegalStateException | TranscodeException e) {
