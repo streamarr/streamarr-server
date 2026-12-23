@@ -69,15 +69,6 @@ record OpenTrackSwitches(
             && !played.includes(trackSwitch.track()));
   }
 
-  /**
-   * The switch that waits for {@code registration} in place of its ended encode, also once a
-   * failure returned the earlier track. A software continuation of its stream session is not that.
-   */
-  Optional<OpenTrackSwitch> waitingFor(StreamSessionRegistration registration) {
-    return first(trackSwitch ->
-        trackSwitch.plans(registration) && !trackSwitch.planned().continuesInSoftware());
-  }
-
   /** The switch that waits for a refused stream session, with the refusal as its answer. */
   Optional<OpenTrackSwitch> refusedBy(StreamSessionNotStarted event) {
     if (!(event.cause() instanceof NotStarted.Refused(var rejection))) {
@@ -136,6 +127,13 @@ record OpenTrackSwitches(
                 trackSwitch -> !trackSwitch.answered() || trackSwitch.staysAfterItsAnswer(current))
             .toList(),
         refusedAtOnce);
+  }
+
+  // The switch that waits for the stream session in place of its ended encode, also once a
+  // failure returned the earlier track. A software continuation of its stream session is not that.
+  private Optional<OpenTrackSwitch> waitingFor(StreamSessionRegistration registration) {
+    return first(trackSwitch ->
+        trackSwitch.plans(registration) && !trackSwitch.planned().continuesInSoftware());
   }
 
   private OpenTrackSwitches changing(UnaryOperator<OpenTrackSwitch> change) {
