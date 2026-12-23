@@ -1,10 +1,10 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import jakarta.annotation.PreDestroy;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -22,25 +22,26 @@ public class UnservedSegments {
 
   @NonNull private final UnservedSegmentMetrics metrics;
 
-  private final ConcurrentHashMap<UUID, SessionSegments> followedBySession =
+  private final ConcurrentHashMap<StreamSessionRegistration, SessionSegments> followed =
       new ConcurrentHashMap<>();
   private volatile boolean serverShuttingDown;
 
   /** Call before the stream session's first job attempt starts, so before it stores a segment. */
-  public void streamSessionStarts(UUID sessionId) {
-    followedBySession.put(sessionId, SessionSegments.none());
+  public void streamSessionStarts(@NonNull StreamSessionRegistration registration) {
+    followed.put(registration, SessionSegments.none());
   }
 
   @EventListener
   public void onMediaSegmentStored(@NonNull MediaSegmentStoredEvent event) {
-    var segments = followedBySession.get(event.streamSessionId());
+    var segments = followed.get(event.registration());
     if (segments != null) {
       segments.stored().add(event.storedSegmentName());
     }
   }
 
-  public void served(UUID sessionId, String storedSegmentName) {
-    var segments = followedBySession.get(sessionId);
+  public void served(
+      @NonNull StreamSessionRegistration registration, @NonNull String storedSegmentName) {
+    var segments = followed.get(registration);
     if (segments != null) {
       segments.served().add(storedSegmentName);
     }
@@ -54,8 +55,8 @@ public class UnservedSegments {
     serverShuttingDown = true;
   }
 
-  public void countAfterSessionEnded(UUID sessionId) {
-    var unserved = stopFollowing(sessionId);
+  public void countAfterSessionEnded(@NonNull StreamSessionRegistration registration) {
+    var unserved = stopFollowing(registration);
     if (serverShuttingDown) {
       metrics.countAtServerShutdown(unserved);
       return;
@@ -64,12 +65,12 @@ public class UnservedSegments {
     metrics.countAfterSessionEnded(unserved);
   }
 
-  public void countAfterDiskPressureEviction(UUID sessionId) {
-    metrics.countAfterDiskPressureEviction(stopFollowing(sessionId));
+  public void countAfterDiskPressureEviction(@NonNull StreamSessionRegistration registration) {
+    metrics.countAfterDiskPressureEviction(stopFollowing(registration));
   }
 
-  public void countAfterSessionStartFailed(UUID sessionId) {
-    metrics.countAfterSessionStartFailed(stopFollowing(sessionId));
+  public void countAfterSessionStartFailed(@NonNull StreamSessionRegistration registration) {
+    metrics.countAfterSessionStartFailed(stopFollowing(registration));
   }
 
   /**
@@ -79,13 +80,13 @@ public class UnservedSegments {
    */
   @PreDestroy
   public void serverShutsDown() {
-    List.copyOf(followedBySession.keySet())
-        .forEach(sessionId -> metrics.countAtServerShutdown(stopFollowing(sessionId)));
+    List.copyOf(followed.keySet())
+        .forEach(registration -> metrics.countAtServerShutdown(stopFollowing(registration)));
   }
 
   // The map hands a session's segments to one caller, so a session is counted once.
-  private int stopFollowing(UUID sessionId) {
-    var segments = followedBySession.remove(sessionId);
+  private int stopFollowing(StreamSessionRegistration registration) {
+    var segments = followed.remove(registration);
     if (segments == null) {
       return 0;
     }

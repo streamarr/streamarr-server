@@ -256,7 +256,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       return null;
     }
 
-    unservedSegments.served(request.sessionId(), request.segmentName());
+    unservedSegments.served(request.registration(), request.segmentName());
     return new SegmentDelivery.Ready(segment.get());
   }
 

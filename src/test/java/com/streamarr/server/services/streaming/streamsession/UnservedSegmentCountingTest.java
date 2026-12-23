@@ -9,6 +9,7 @@ import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerS
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
@@ -18,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.exceptions.TranscodeException;
@@ -337,6 +339,21 @@ class UnservedSegmentCountingTest {
     assertThat(unservedSegments("server_shutdown")).isZero();
   }
 
+  @Test
+  @DisplayName(
+      "Should count no unserved segment for a restarted stream session when a media segment from"
+          + " before the restart is announced late")
+  void shouldCountNothingForARestartWhenASegmentFromBeforeItIsAnnouncedLate() {
+    var ended = startStreamSession();
+    service.destroySession(ended.getSessionId());
+    startAgain(ended);
+
+    announceStored(ended, storedName(ended, 0));
+    service.destroySession(ended.getSessionId());
+
+    assertThat(unservedSegments("session_ended")).isZero();
+  }
+
   private double unservedSegments(String cause) {
     return meters.counter("streamarr.streaming.unserved_segments", "cause", cause).count();
   }
@@ -346,6 +363,15 @@ class UnservedSegmentCountingTest {
     var command =
         createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID()).build();
     return accepted(service.createSession(command));
+  }
+
+  private StreamSession startAgain(StreamSession ended) {
+    var restarted =
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+            .build();
+    assertThat(service.startAgain(restarted)).isTrue();
+    return restarted;
   }
 
   private MediaFile seedMediaFile() {
