@@ -146,10 +146,10 @@ public class JobAttemptPauser {
    * yielding at once.
    */
   void segmentRequestWaits(@NonNull StreamSession session, @NonNull String variantLabel) {
-    withPauseLock(() -> stopYielding(session, variantLabel));
+    withPauseLock(() -> releasePausesFor(session, variantLabel));
   }
 
-  private void stopYielding(StreamSession session, String variantLabel) {
+  private void releasePausesFor(StreamSession session, String variantLabel) {
     reconsiderHoldBacks(session.getRegistration());
     var attempt = session.getVariantHandle(variantLabel).map(TranscodeHandle::attemptId);
     if (attempt.isEmpty()) {
