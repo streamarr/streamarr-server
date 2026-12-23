@@ -10,6 +10,8 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -28,6 +30,7 @@ import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.TranscodeMode;
+import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VariantSpec;
 import com.streamarr.transcode.v1.VideoCodecFamily;
@@ -44,11 +47,14 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -61,6 +67,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Hardware Encoder Failure Registry Tests")
 class HardwareEncoderFailureRegistryTest {
 
+  private static final Duration BOUND = Duration.ofSeconds(5);
   private static final WorkerVerifiedVideoEncoder H264_NVENC =
       keyframeVerifiedHardwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "h264_nvenc");
   private static final WorkerVerifiedVideoEncoder LIBX264 =
@@ -503,6 +510,83 @@ class HardwareEncoderFailureRegistryTest {
     assertThat(sessions.hasHardwareEncoderFailed(restart, "720p")).isFalse();
   }
 
+  // The replacement drains the reporting worker session, so the end of the stream session finds no
+  // job attempt to stop and does not wait for the report.
+  @Test
+  @DisplayName(
+      "Should keep no hardware encoder failure of an ended stream session when its worker is"
+          + " replaced before the server records the failure")
+  void shouldKeepNoHardwareEncoderFailureWhenItsWorkerIsReplacedBeforeTheServerRecordsIt() {
+    var workerId = UUID.randomUUID();
+    var worker = ReportingWorker.connect(listener, nvencWorker(workerId, 1));
+    var video = observedHardwareEncode();
+    var dispatched = registered(encodeOf(UUID.randomUUID(), "720p", video));
+    assertThat(sessions.dispatch(dispatched, Optional.empty())).isPresent();
+    worker.reportVideoEncoders(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
+    beforeTheRecord(
+        video,
+        () ->
+            BoundedTask.runWithin(
+                BOUND,
+                () -> {
+                  ReportingWorker.connect(listener, nvencWorker(workerId, 1));
+                  sessions.destroyStreamSession(dispatched.registration());
+                }));
+
+    worker.reportStarted(startedOn(dispatched.job(), LIBX264));
+
+    assertThat(sessions.hasHardwareEncoderFailed(dispatched.registration(), "720p")).isFalse();
+  }
+
+  // The end of the stream session has found both job attempts and stops one of them when the worker
+  // reports that the other one runs in software.
+  @Test
+  @DisplayName(
+      "Should keep no hardware encoder failure of an ended stream session when a job attempt starts"
+          + " in software while the stream session ends")
+  void shouldKeepNoHardwareEncoderFailureWhenAJobAttemptStartsInSoftwareWhileItsStreamSessionEnds()
+      throws Exception {
+    var afterStop = new AtomicReference<Consumer<Uuid>>();
+    var worker =
+        ReportingWorker.connect(
+            listener, nvencWorker(UUID.randomUUID(), 2), runningOnFirstStop(afterStop));
+    var streamSessionId = UUID.randomUUID();
+    var video = observedHardwareEncode();
+    var jobs =
+        Stream.of("720p", "480p").map(label -> encodeOf(streamSessionId, label, video)).toList();
+    for (var job : jobs) {
+      assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
+    }
+
+    worker.reportVideoEncoders(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
+    var ending = new CompletableFuture<BoundedTask<Void>>();
+    var reporting = new CompletableFuture<BoundedTask<Void>>();
+    var recording = new CountDownLatch(1);
+    beforeTheRecord(
+        video,
+        () -> {
+          recording.countDown();
+          var end = ending.join();
+          await().atMost(BOUND).until(() -> end.isDone() || end.isBlockedOnAMonitor());
+        });
+    afterStop.set(stopped -> {
+      var other = jobs.stream().filter(job -> !job.getJobAttemptId().equals(stopped)).findFirst();
+      var report =
+          BoundedTask.start(() -> worker.reportStarted(startedOn(other.orElseThrow(), LIBX264)));
+      reporting.complete(report);
+      await().atMost(BOUND).until(() -> recording.getCount() == 0 || report.isBlockedOnAMonitor());
+    });
+
+    ending.complete(BoundedTask.start(() -> sessions.destroyStreamSession(reg(streamSessionId))));
+
+    ending.join().await(BOUND);
+    reporting.join().await(BOUND);
+    assertThat(recording.getCount()).isZero();
+    assertThat(jobs)
+        .extracting(job -> job.getVariant().getVariantLabel())
+        .noneMatch(label -> sessions.hasHardwareEncoderFailed(reg(streamSessionId), label));
+  }
+
   private static JobAttemptStarted startedOn(VariantJob job, WorkerVerifiedVideoEncoder encoder) {
     return JobAttemptStarted.newBuilder()
         .setJobAttemptId(job.getJobAttemptId())
@@ -559,6 +643,29 @@ class HardwareEncoderFailureRegistryTest {
         .build();
   }
 
+  private static VideoDecision observedHardwareEncode() {
+    return mock(VideoDecision.class, delegatesTo(h264Encode(false).getDecision().getVideo()));
+  }
+
+  // The server reads the codec family of a running job attempt only to record its failure.
+  private static void beforeTheRecord(VideoDecision video, BoundedTask.Action action) {
+    when(video.getCodecFamily())
+        .thenAnswer(_ -> {
+          action.run();
+          return VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
+        });
+  }
+
+  private static VariantJob encodeOf(
+      UUID streamSessionId, String variantLabel, VideoDecision video) {
+    var job =
+        h264Encode(false).toBuilder()
+            .setStreamSessionId(toProto(streamSessionId))
+            .setVariant(VariantSpec.newBuilder().setVariantLabel(variantLabel));
+    job.getDecisionBuilder().setVideo(video);
+    return job.build();
+  }
+
   private static JobAttemptFailed hardwareFailure(VariantJob job) {
     return JobAttemptFailed.newBuilder()
         .setJobAttemptId(job.getJobAttemptId())
@@ -574,6 +681,30 @@ class HardwareEncoderFailureRegistryTest {
       public void onNext(EstablishWorkerSessionResponse value) {
         if (value.hasStartVariant()) {
           action.get().run();
+        }
+      }
+
+      @Override
+      public void onError(Throwable throwable) {
+        throw new AssertionError("The worker should remain connected", throwable);
+      }
+
+      @Override
+      public void onCompleted() {
+        throw new AssertionError("The worker should remain connected");
+      }
+    };
+  }
+
+  // Runs the action once, as the first stop command reaches the worker.
+  private static StreamObserver<EstablishWorkerSessionResponse> runningOnFirstStop(
+      AtomicReference<Consumer<Uuid>> action) {
+    return new StreamObserver<>() {
+      @Override
+      public void onNext(EstablishWorkerSessionResponse value) {
+        if (value.hasStopVariant()) {
+          Optional.ofNullable(action.getAndSet(null))
+              .ifPresent(first -> first.accept(value.getStopVariant().getJobAttemptId()));
         }
       }
 
