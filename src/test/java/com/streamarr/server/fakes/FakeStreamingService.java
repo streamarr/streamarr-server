@@ -2,32 +2,26 @@ package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
 import lombok.NonNull;
 
 public final class FakeStreamingService implements StreamingService {
 
   private final FakeRuntimeStreamSessionRegistry registry;
-  private final MutexFactory<UUID> sessionMutex;
   private final List<UUID> destroyedIds = new CopyOnWriteArrayList<>();
-  private final Set<UUID> awaitingCleanup = ConcurrentHashMap.newKeySet();
   private final Map<UUID, RuntimeException> accessFailures = new ConcurrentHashMap<>();
   private RuntimeException startAgainFailure;
   private Runnable whileStartingAgain = () -> {};
@@ -38,13 +32,7 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   public FakeStreamingService(FakeRuntimeStreamSessionRegistry registry) {
-    this(registry, new MutexFactory<>());
-  }
-
-  public FakeStreamingService(
-      FakeRuntimeStreamSessionRegistry registry, MutexFactory<UUID> sessionMutex) {
     this.registry = registry;
-    this.sessionMutex = sessionMutex;
   }
 
   public void addSession(StreamSession session) {
@@ -103,7 +91,7 @@ public final class FakeStreamingService implements StreamingService {
   @Override
   public boolean startAgain(StreamSession session) {
     whileStartingAgain.run();
-    if (!tryRegister(session)) {
+    if (!registry.register(session)) {
       return false;
     }
 
@@ -114,23 +102,9 @@ public final class FakeStreamingService implements StreamingService {
     return true;
   }
 
-  private boolean tryRegister(StreamSession session) {
-    var id = session.getSessionId();
-    return withSessionLock(
-        id,
-        () -> {
-          if (awaitingCleanup.contains(id) || registry.findById(id).isPresent()) {
-            return false;
-          }
-
-          registry.save(session);
-          return true;
-        });
-  }
-
   @Override
-  public void destroySession(StreamSessionRegistration registration) {
-    removeSession(registration);
+  public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+    registrations.forEach(this::removeSession);
   }
 
   /** Destroys the stream session and returns whether this call removed it. */
@@ -144,42 +118,19 @@ public final class FakeStreamingService implements StreamingService {
   public boolean endSessionIfLastAccessedBefore(
       @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
-      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    var removed = removeAndReserve(registration, cutoff);
-    removed.ifPresent(session -> cleanUpAfter(closeOwningPlaybackSession, session));
+      @NonNull PlaybackSessionClose close) {
+    var removed =
+        close.inOneStepWith(() -> registry.removeIfLastAccessedBefore(registration, cutoff));
+    removed.ifPresent(session -> cleanUpAfter(close, session));
     return removed.isPresent();
   }
 
-  // One step against a start of the same stream ID, as in the streaming service.
-  private Optional<StreamSession> removeAndReserve(
-      StreamSessionRegistration registration, Instant cutoff) {
-    var id = registration.streamSessionId();
-    return withSessionLock(
-        id,
-        () -> {
-          var removed = registry.removeIfLastAccessedBefore(registration, cutoff);
-          removed.ifPresent(_ -> awaitingCleanup.add(id));
-          return removed;
-        });
-  }
-
-  private void cleanUpAfter(
-      Consumer<StreamSession> closeOwningPlaybackSession, StreamSession removed) {
+  private void cleanUpAfter(PlaybackSessionClose close, StreamSession removed) {
     try {
-      closeOwningPlaybackSession.accept(removed);
+      close.afterTheRemovalOf(removed);
     } finally {
+      destroySessions(close.othersToEnd());
       destroyedIds.add(removed.getSessionId());
-      awaitingCleanup.remove(removed.getSessionId());
-    }
-  }
-
-  private <T> T withSessionLock(UUID id, Supplier<T> action) {
-    var mutex = sessionMutex.getMutex(id);
-    mutex.lock();
-    try {
-      return action.get();
-    } finally {
-      mutex.unlock();
     }
   }
 
@@ -187,8 +138,8 @@ public final class FakeStreamingService implements StreamingService {
   public boolean evictSessionIfLastAccessedBefore(
       @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
-      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    return endSessionIfLastAccessedBefore(registration, cutoff, closeOwningPlaybackSession);
+      @NonNull PlaybackSessionClose close) {
+    return endSessionIfLastAccessedBefore(registration, cutoff, close);
   }
 
   @Override

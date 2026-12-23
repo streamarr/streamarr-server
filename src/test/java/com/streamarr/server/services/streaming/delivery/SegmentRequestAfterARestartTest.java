@@ -23,6 +23,7 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
+import com.streamarr.server.services.streaming.streamsession.EndedStarts;
 import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
@@ -476,16 +477,14 @@ class SegmentRequestAfterARestartTest {
         .containsExactly(Set.of(steadyAttempt), Set.of());
   }
 
-  // The server still refuses a restart until the cleanup has ended, so this one goes past it.
   private StreamSession startedAgainBeforeTheCleanup() {
     assertThat(lifecycle.removeSession(registry.registrationOf(streamSessionId))).isPresent();
-    var restarted = sessionOf(streamSessionId).build();
-    registry.save(restarted);
-    return restarted;
+    return started();
   }
 
   private void cleanUp(StreamSession ended) {
-    lifecycle.stopForDestroy(ended.getRegistration());
+    coordinator.wakeHeldRequests(ended.getRegistration());
+    EndedStarts.stopJobAttemptsOf(ended, lifecycle);
     coordinator.forgetSession(ended.getRegistration());
   }
 

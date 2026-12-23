@@ -33,6 +33,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
@@ -46,11 +47,14 @@ import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
+import com.streamarr.server.services.streaming.streamsession.EndedStarts;
+import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.HangingCleanup;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -78,6 +82,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
@@ -97,7 +102,7 @@ class SegmentDeliveryCoordinatorTest {
   private ProducerLifecycleService lifecycle;
   private MediaSegmentPublicationListener publications;
   private MutableClock clock;
-  private MutexFactory<UUID> sessionMutex;
+  private MutexFactory<StreamSessionRegistration> sessionMutex;
   private SegmentDeliveryCoordinator coordinator;
 
   @BeforeEach
@@ -189,15 +194,18 @@ class SegmentDeliveryCoordinatorTest {
   // Destroys the session as the service does. Its removal waits for the session mutex, so a
   // replacement in flight cannot save the destroyed session back into the registry.
   private void destroy(UUID sessionId) {
-    hlsStreamingServiceBuilder()
+    streamingService().destroySession(reg(sessionId));
+  }
+
+  private HlsStreamingService streamingService() {
+    return hlsStreamingServiceBuilder()
         .meterRegistry(new SimpleMeterRegistry())
         .segmentStore(segmentStore)
         .runtimeRegistry(runtimeRegistry)
         .producerLifecycle(lifecycle)
         .deliveryCoordinator(coordinator)
         .unservedSegments(UnservedSegmentsFixture.unservedSegments())
-        .build()
-        .destroySession(reg(sessionId));
+        .build();
   }
 
   // Completes the copy's job attempt after the default probe's streams, which state no end time,
@@ -463,6 +471,129 @@ class SegmentDeliveryCoordinatorTest {
       assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
       destroy(sessionId);
       assertThat(held.await(Duration.ofSeconds(2))).isEqualTo(new SegmentDelivery.SessionEnded());
+    }
+  }
+
+  // No deadline ends this wait, so a request that is woken after the cleanup hangs with it.
+  @ParameterizedTest
+  @EnumSource(HangingStep.class)
+  @DisplayName(
+      "Should end a request held past the normal end when a step after its stream session's end"
+          + " hangs")
+  void shouldEndARequestHeldPastTheNormalEndWhenAStepAfterItsStreamSessionsEndHangs(
+      HangingStep step) throws Exception {
+    var finished = defaultSessionBuilder().startPosition(Duration.ofDays(1)).build();
+    runtimeRegistry.save(finished);
+    var reached = new CountDownLatch(1);
+    var mayGoOn = new CountDownLatch(1);
+    Runnable hang =
+        () -> {
+          reached.countDown();
+          awaitTheRelease(mayGoOn);
+        };
+
+    try (var held = deliveryHeldWithoutDeadline(finished.getSessionId(), "segment0.m4s");
+        var ending = BoundedTask.start(() -> endWhile(finished, step, hang))) {
+      assertThat(reached.await(5, TimeUnit.SECONDS)).isTrue();
+
+      assertThat(held.await(Duration.ofSeconds(2))).isEqualTo(new SegmentDelivery.SessionEnded());
+
+      assertThat(ending.isDone()).isFalse();
+      mayGoOn.countDown();
+      ending.await(Duration.ofSeconds(5));
+    }
+  }
+
+  // A request takes the lock of its start to choose its variant, to look at its job attempt, and to
+  // read how long it may wait.
+  @ParameterizedTest(name = "after {0} locks")
+  @ValueSource(ints = {0, 1, 2})
+  @DisplayName(
+      "Should end a request when its stream session ends between two of its locks and the stop of"
+          + " the job attempt hangs")
+  void shouldEndARequestWhenItsStreamSessionEndsBetweenTwoOfItsLocksAndTheStopHangs(
+      int earlierLocks) throws Exception {
+    var mutexes = new PausingMutexFactory();
+    rebuildRig(mutexes);
+    var session = startedSession();
+
+    try (var end = new HangingCleanup(transcodeExecutor::duringNextDestruction);
+        var request =
+            BoundedTask.start(() -> {
+              beforeThisThreadsLock(
+                  mutexes, earlierLocks, () -> end.begin(() -> destroy(session.getSessionId())));
+              return coordinator.deliver(
+                  session.getRegistration(), StreamSession.defaultVariant(), "segment1.m4s");
+            })) {
+      assertThat(request.await(Duration.ofSeconds(2)))
+          .isEqualTo(new SegmentDelivery.SessionEnded());
+      end.finish();
+    }
+  }
+
+  // The player already has the segment's bytes when the request takes its second lock.
+  @Test
+  @DisplayName(
+      "Should deliver the segment that completes a variant switch when its stream session has ended"
+          + " and the stop of the job attempt hangs")
+  void shouldDeliverTheSegmentThatCompletesASwitchWhenItsStreamSessionEndedAndTheStopHangs()
+      throws Exception {
+    var mutexes = new PausingMutexFactory();
+    rebuildRig(mutexes);
+    var session = startedLadderSession();
+    var registration = session.getRegistration();
+    segmentStore.addSegment(registration, "480p/segment0.m4s", new byte[] {0});
+    segmentStore.addSegment(registration, "1080p/segment1.m4s", new byte[] {1});
+    StoredSegments.bytes(coordinator.deliver(registration, "480p", "480p/segment0.m4s"));
+
+    try (var end = new HangingCleanup(transcodeExecutor::duringNextDestruction);
+        var request =
+            BoundedTask.start(() -> {
+              beforeThisThreadsLock(
+                  mutexes, 1, () -> end.begin(() -> destroy(session.getSessionId())));
+              return coordinator.deliver(registration, "1080p", "1080p/segment1.m4s");
+            })) {
+      assertThat(StoredSegments.bytes(request.await(Duration.ofSeconds(2)))).containsExactly(1);
+      end.finish();
+    }
+  }
+
+  private static void beforeThisThreadsLock(
+      PausingMutexFactory mutexes, int earlierLocks, Runnable action) {
+    mutexes.beforeThisThreadsNextLock(
+        earlierLocks == 0
+            ? action
+            : () -> beforeThisThreadsLock(mutexes, earlierLocks - 1, action));
+  }
+
+  private static void awaitTheRelease(CountDownLatch mayGoOn) {
+    try {
+      assertThat(mayGoOn.await(10, TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private enum HangingStep {
+    END_OF_THE_PLAYBACK_SESSION,
+    STOP_OF_THE_JOB_ATTEMPTS,
+    DELETION_OF_THE_SEGMENTS
+  }
+
+  private void endWhile(StreamSession session, HangingStep step, Runnable hang) {
+    switch (step) {
+      case END_OF_THE_PLAYBACK_SESSION ->
+          streamingService()
+              .endSessionIfLastAccessedBefore(
+                  session.getRegistration(), Instant.MAX, _ -> hang.run());
+      case STOP_OF_THE_JOB_ATTEMPTS -> {
+        transcodeExecutor.duringNextDestruction(hang);
+        destroy(session.getSessionId());
+      }
+      case DELETION_OF_THE_SEGMENTS -> {
+        segmentStore.duringNextDeletion(hang);
+        destroy(session.getSessionId());
+      }
     }
   }
 
@@ -1896,7 +2027,7 @@ class SegmentDeliveryCoordinatorTest {
     var sessionId = session.getSessionId();
     var held = heldDelivery(sessionId, "480p", "480p/segment1.m4s");
 
-    transcodeExecutor.failHardwareEncoder(sessionId, "480p");
+    transcodeExecutor.failHardwareEncoder(reg(sessionId), "480p");
 
     assertThat(held.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(transcodeExecutor.getStartedRequests())
@@ -1918,7 +2049,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.awaitStartedRequestCount(2);
     upload(sessionId, "720p/segment1.m4s", new byte[] {1});
     assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
-    transcodeExecutor.failHardwareEncoder(sessionId, "480p");
+    transcodeExecutor.failHardwareEncoder(reg(sessionId), "480p");
 
     var returned = deliverAsync(sessionId, "480p", "480p/segment2.m4s");
 
@@ -1941,7 +2072,7 @@ class SegmentDeliveryCoordinatorTest {
     var held = heldDelivery(sessionId, "480p", "480p/segment1.m4s");
     lifecycle.prepareRequestedVariant(reg(sessionId), "720p", "720p/segment1.m4s");
 
-    transcodeExecutor.failHardwareEncoder(sessionId, "480p");
+    transcodeExecutor.failHardwareEncoder(reg(sessionId), "480p");
 
     assertThat(held.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class)).isEmpty();
@@ -2440,7 +2571,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStopTheStreamSessionsOwnLeftVariantToReplaceTheSwitchedVariantsDeadJobAttemptWhenNoWorkerJobSlotIsFree()
           throws Exception {
     var switching = switchingLadderSession();
-    var switchingMutex = sessionMutex.getMutex(switching.sessionId());
+    var switchingMutex = sessionMutex.getMutex(switching.session().getRegistration());
     startedLadderSession();
     transcodeExecutor.limitJobSlots(3);
 
@@ -2955,7 +3086,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
     var busy = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
-    var busyMutex = sessionMutex.getMutex(busy.sessionId());
+    var busyMutex = sessionMutex.getMutex(busy.session().getRegistration());
 
     busyMutex.lock();
     try {
@@ -2982,7 +3113,7 @@ class SegmentDeliveryCoordinatorTest {
     var idle = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
     var refusedId = refused.getSessionId();
-    var busyMutex = sessionMutex.getMutex(busy.sessionId());
+    var busyMutex = sessionMutex.getMutex(busy.session().getRegistration());
 
     busyMutex.lock();
     try {
@@ -3240,7 +3371,7 @@ class SegmentDeliveryCoordinatorTest {
       try (var removal =
           BoundedTask.start(() -> lifecycle.removeSession(refused.getRegistration()))) {
         assertThat(removal.await(Duration.ofSeconds(2))).containsSame(refused);
-        lifecycle.stopForDestroy(refused.getRegistration());
+        EndedStarts.stopJobAttemptsOf(refused, lifecycle);
         coordinator.forgetSession(reg(id));
       } finally {
         holding.releaseHeldStop();
@@ -3314,7 +3445,7 @@ class SegmentDeliveryCoordinatorTest {
     return session;
   }
 
-  private void rebuildRig(MutexFactory<UUID> sessionMutex) {
+  private void rebuildRig(MutexFactory<StreamSessionRegistration> sessionMutex) {
     this.sessionMutex = sessionMutex;
     var rig = rigBuilder(transcodeExecutor, segmentStore).build();
     lifecycle = rig.lifecycle();
@@ -3421,7 +3552,7 @@ class SegmentDeliveryCoordinatorTest {
     var sessionId = session.getSessionId();
     var switched = heldDelivery(sessionId, "480p", "480p/segment5.m4s");
     assertThat(runningVariants(session)).containsExactlyInAnyOrder("480p", "1080p");
-    var mutex = sessionMutex.getMutex(sessionId);
+    var mutex = sessionMutex.getMutex(session.getRegistration());
 
     StreamSession other;
     mutex.lock();
@@ -3496,7 +3627,7 @@ class SegmentDeliveryCoordinatorTest {
     var busy = switchingLadderSession();
     startedLadderSession();
     transcodeExecutor.limitJobSlots(3);
-    var busyMutex = sessionMutex.getMutex(busy.sessionId());
+    var busyMutex = sessionMutex.getMutex(busy.session().getRegistration());
 
     busyMutex.lock();
     try {
@@ -3523,7 +3654,7 @@ class SegmentDeliveryCoordinatorTest {
     var busy = switchingLadderSession();
     var idle = switchingLadderSession();
     transcodeExecutor.limitJobSlots(4);
-    var busyMutex = sessionMutex.getMutex(busy.sessionId());
+    var busyMutex = sessionMutex.getMutex(busy.session().getRegistration());
 
     busyMutex.lock();
     try {
@@ -3634,10 +3765,10 @@ class SegmentDeliveryCoordinatorTest {
       this.holdWhen = holdWhen;
     }
 
-    private MutexFactory<UUID> mutexFactory() {
+    private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return lock;
         }
       };
@@ -3879,11 +4010,13 @@ class SegmentDeliveryCoordinatorTest {
       this.requesterId = requesterId;
     }
 
-    private MutexFactory<UUID> mutexFactory() {
+    private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
-          return sessionId.equals(requesterId) ? lock : super.getMutex(sessionId);
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
+          return registration.streamSessionId().equals(requesterId)
+              ? lock
+              : super.getMutex(registration);
         }
 
         @Override
@@ -3982,10 +4115,10 @@ class SegmentDeliveryCoordinatorTest {
     private final CountDownLatch contended = new CountDownLatch(1);
     private final ReentrantLock lock = new ContentionSignalingLock();
 
-    private MutexFactory<UUID> mutexFactory() {
+    private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return lock;
         }
       };

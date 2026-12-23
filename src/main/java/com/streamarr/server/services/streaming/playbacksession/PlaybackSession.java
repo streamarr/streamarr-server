@@ -99,7 +99,8 @@ class PlaybackSession {
   private final List<PlaybackDecision> decisions = new ArrayList<>();
   private UnplayedDecisions unplayedDecisions = UnplayedDecisions.none();
   private final OpenTrackSwitches trackSwitches = new OpenTrackSwitches();
-  private Status status = Status.SHOWS_ACTIVITY;
+  // Volatile, because hasClosed() reads it without the lock.
+  private volatile Status status = Status.SHOWS_ACTIVITY;
   private final ReentrantLock lock = new ReentrantLock();
 
   /** A playback session whose first format attempt, {@code first}, is pending. */
@@ -188,6 +189,17 @@ class PlaybackSession {
       if (status == Status.WAITS_FOR_ITS_STREAM_SESSION) {
         status = Status.SHOWS_ACTIVITY;
       }
+    });
+  }
+
+  /**
+   * Owns its first stream session in one step with {@code publication}, which lets others find this
+   * playback session. A close between the two steps would leave the owner entry behind.
+   */
+  void ownItsFirstStreamSessionInOneStepWith(Runnable publication) {
+    runLocked(() -> {
+      streamOwners.add(firstStreamSession, this);
+      publication.run();
     });
   }
 
@@ -585,8 +597,17 @@ class PlaybackSession {
     return identity;
   }
 
+  // Waits for an end in progress, which first removes the stream session and then closes.
   boolean isOpen() {
     return locked(() -> !isClosed());
+  }
+
+  /**
+   * Whether the playback session has closed, without waiting for its lock. A track switch keeps
+   * that lock while it waits for the workers.
+   */
+  boolean hasClosed() {
+    return isClosed();
   }
 
   private boolean isClosed() {
@@ -683,18 +704,25 @@ class PlaybackSession {
   }
 
   /**
-   * Closes the playback session while {@code ended} is its current format attempt's. The playback
+   * Runs {@code removal} of the stream session {@code ending}, and closes the playback session in
+   * the same step when that took the stream session of its current format attempt. The playback
    * session of a later start of the same stream session stays open.
    */
-  Set<StreamSessionRegistration> closeIfCurrent(StreamSessionRegistration ended) {
+  RemovalOutcome closeInOneStepWith(
+      StreamSessionRegistration ending, Supplier<Optional<StreamSession>> removal) {
     return locked(() -> {
-      if (!current.registration().equals(ended)) {
-        return Set.of();
+      var removed = removal.get();
+      if (removed.isEmpty() || !current.registration().equals(ending)) {
+        return new RemovalOutcome(removed, Set.of());
       }
 
-      return closeNow();
+      return new RemovalOutcome(removed, closeNow());
     });
   }
+
+  /** {@code streamsToEnd} names every stream session of the closed playback session. */
+  record RemovalOutcome(
+      Optional<StreamSession> removed, Set<StreamSessionRegistration> streamsToEnd) {}
 
   /**
    * Closes the playback session when it started {@code started}, also after a later format attempt
@@ -1860,7 +1888,7 @@ class PlaybackSession {
   private Optional<ReplacementFailure> failureOf(
       OpenTrackSwitch trackSwitch, StreamSession replacement) {
     var beside = trackSwitch.beside().orElseThrow();
-    if (beside.failed()) {
+    if (beside.failed() || hasEnded(replacement)) {
       return Optional.of(new ReplacementFailure.StreamSessionFailed());
     }
 
@@ -1879,6 +1907,12 @@ class PlaybackSession {
     }
 
     return Optional.empty();
+  }
+
+  // A sweep can end a stream session that went idle before its switch completed. The sweep removes
+  // it under this playback session's lock, so it ends before this check or after the switch.
+  private boolean hasEnded(StreamSession replacement) {
+    return streamingService.findSession(replacement.getRegistration()).isEmpty();
   }
 
   // A failure of the replaced stream session that the replacement held back fails the replacement

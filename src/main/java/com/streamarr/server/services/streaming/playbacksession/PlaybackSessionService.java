@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.google.common.base.Throwables;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -14,6 +15,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.StreamUrlLimit;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -50,8 +52,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
@@ -201,20 +205,19 @@ public class PlaybackSessionService implements AutoCloseable {
               .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
-      return hold(playback, first.registration());
+      return hold(playback);
     }
   }
 
-  // The owner entry comes first, because a close removes it. After a close between the two steps,
-  // an entry added later would stay for good.
-  private Optional<PlaybackSession> hold(
-      PlaybackSession playback, StreamSessionRegistration registration) {
-    streamOwners.add(registration, playback);
-    if (sessions.putIfAbsent(playback.id(), playback) != null) {
-      streamOwners.remove(registration, playback);
+  // Only for a caller that holds the start lock, so no other start takes the ID in between. The
+  // lock of the new playback session comes inside it, and is free because nobody can see it yet.
+  private Optional<PlaybackSession> hold(PlaybackSession playback) {
+    var holder = Optional.ofNullable(sessions.get(playback.id()));
+    if (holder.isPresent() && !holder.get().hasClosed()) {
       return Optional.empty();
     }
 
+    playback.ownItsFirstStreamSessionInOneStepWith(() -> sessions.put(playback.id(), playback));
     return Optional.of(playback);
   }
 
@@ -240,6 +243,12 @@ public class PlaybackSessionService implements AutoCloseable {
       throw failure;
     }
 
+    // A client stop that came before the stream session was registered found nothing to end.
+    if (!playback.isOpen()) {
+      streamingService.destroySession(command.streamSession().getRegistration());
+      return;
+    }
+
     playback.streamSessionStartedAgain();
     changed(playback);
   }
@@ -259,10 +268,6 @@ public class PlaybackSessionService implements AutoCloseable {
         throw new StreamSessionStartsLaterException();
       }
 
-      if (sessions.containsKey(command.playbackSessionId())) {
-        return Optional.empty();
-      }
-
       var playing = command.streamSession();
       var playback =
           PlaybackSession.startedAgainBuilder()
@@ -274,7 +279,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
-      return hold(playback, playing.getRegistration());
+      return hold(playback);
     }
   }
 
@@ -287,11 +292,13 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Whether this process holds the playback session until its close ended every stream session,
-   * also after its playback failed. No stream session of a held one starts again.
+   * Whether this process holds the playback session and it is open, also after its playback failed.
+   * No stream session of an open one starts again.
    */
   public boolean holds(@NonNull UUID playbackSessionId) {
-    return sessions.containsKey(playbackSessionId);
+    return Optional.ofNullable(sessions.get(playbackSessionId))
+        .filter(PlaybackSession::isOpen)
+        .isPresent();
   }
 
   public Optional<PlaybackSessionSnapshot> access(@NonNull PlaybackSessionRequest request) {
@@ -663,15 +670,51 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  /** Closes the playback session that plays {@code ended}, which the caller has removed. */
-  public void closeOwningStream(@NonNull StreamSession ended) {
-    var owner = streamOwners.ownerOf(ended.getRegistration());
-    if (owner.isEmpty()) {
-      return;
+  /** Closes the playback session that plays {@code ending} in the step that removes it. */
+  public PlaybackSessionClose closeOf(@NonNull StreamSessionRegistration ending) {
+    return streamOwners
+        .ownerOf(ending)
+        .<PlaybackSessionClose>map(playback -> new CloseWithItsStreamSession(ending, playback))
+        .orElse(_ -> {});
+  }
+
+  @RequiredArgsConstructor
+  private final class CloseWithItsStreamSession implements PlaybackSessionClose {
+
+    private final StreamSessionRegistration ending;
+    private final PlaybackSession playback;
+    private Set<StreamSessionRegistration> streamsToEnd = Set.of();
+
+    @Override
+    public Optional<StreamSession> inOneStepWith(Supplier<Optional<StreamSession>> removal) {
+      var outcome = playback.closeInOneStepWith(ending, removal);
+      streamsToEnd = outcome.streamsToEnd();
+      return outcome.removed();
     }
 
-    var playback = owner.get();
-    endClosed(playback, playback.closeIfCurrent(ended.getRegistration()));
+    @Override
+    public Set<StreamSessionRegistration> othersToEnd() {
+      return streamsToEnd.stream()
+          .filter(registration -> !registration.equals(ending))
+          .collect(Collectors.toUnmodifiableSet());
+    }
+
+    // A failure here must not stop the cleanup of the stream sessions.
+    @Override
+    public void afterTheRemovalOf(StreamSession removed) {
+      if (streamsToEnd.isEmpty()) {
+        return;
+      }
+
+      try {
+        announceTheEndOf(playback);
+      } catch (RuntimeException failure) {
+        log.warn(
+            "Failed to close logical playback for expired stream {}",
+            removed.getSessionId(),
+            failure);
+      }
+    }
   }
 
   public void closeMediaFiles(@NonNull Set<UUID> mediaFileIds) {
@@ -943,7 +986,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     try {
-      destroyChildren(children);
+      streamingService.destroySessions(children);
     } catch (RuntimeException cleanupFailure) {
       suppress(failure, cleanupFailure);
     }
@@ -996,32 +1039,33 @@ public class PlaybackSessionService implements AutoCloseable {
     attemptEach(streamsToEnd.entrySet(), ended -> endClosed(ended.getKey(), ended.getValue()));
   }
 
-  // A closed playback session keeps its ID until its stream sessions ended, so that no request
-  // starts one of them again meanwhile. Only the call that closed it frees its ID.
+  // The cleanup of its stream sessions can hang, so its ID is free and its subscribers know before
+  // that. The cleanup names the starts of this playback session, so it ends no restart.
   private void endClosed(PlaybackSession playback, Set<StreamSessionRegistration> streamsToEnd) {
     if (streamsToEnd.isEmpty()) {
       return;
     }
 
-    try {
-      destroyChildren(streamsToEnd);
-    } finally {
-      sessions.remove(playback.id(), playback);
-      changed(playback);
-    }
+    attemptEach(
+        List.<Runnable>of(
+            () -> announceTheEndOf(playback), () -> streamingService.destroySessions(streamsToEnd)),
+        Runnable::run);
   }
 
-  private void destroyChildren(Set<StreamSessionRegistration> children) {
-    attemptEach(children, streamingService::destroySession);
+  private void announceTheEndOf(PlaybackSession playback) {
+    sessions.remove(playback.id(), playback);
+    changed(playback);
   }
 
-  // A failure stops no later item. The first one leaves with the others suppressed.
+  // Neither a failure nor an Error stops a later item, because nothing else would end it. The first
+  // one leaves with the others suppressed.
+  @SuppressWarnings("java:S1181")
   private static <T> void attemptEach(Collection<T> items, Consumer<T> action) {
-    RuntimeException failure = null;
+    Throwable failure = null;
     for (var item : items) {
       try {
         action.accept(item);
-      } catch (RuntimeException itemFailure) {
+      } catch (RuntimeException | Error itemFailure) {
         if (failure == null) {
           failure = itemFailure;
           continue;
@@ -1032,11 +1076,11 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     if (failure != null) {
-      throw failure;
+      Throwables.throwIfUnchecked(failure);
     }
   }
 
-  private static void suppress(RuntimeException failure, RuntimeException cleanupFailure) {
+  private static void suppress(Throwable failure, Throwable cleanupFailure) {
     if (failure != cleanupFailure) {
       failure.addSuppressed(cleanupFailure);
     }

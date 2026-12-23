@@ -44,6 +44,8 @@ import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.auth.TokenSigningKeys;
+import com.streamarr.server.services.concurrency.MutexFactory;
+import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
@@ -66,6 +68,7 @@ import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.HangingCleanup;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -87,14 +90,18 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import lombok.NonNull;
+import lombok.SneakyThrows;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -137,6 +144,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   private static final FakeTranscodeExecutor FAKE_EXECUTOR = new FakeTranscodeExecutor();
   private static final FakeRuntimeStreamSessionRegistry REGISTRY =
       new FakeRuntimeStreamSessionRegistry();
+  private static final PausingMutexes MUTEXES = new PausingMutexes();
   private static final AtomicReference<StreamSessionSubtitles> STORED_SUBTITLES =
       new AtomicReference<>(StreamSessionSubtitles.none());
 
@@ -182,6 +190,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   @TestBean TranscodeExecutor transcodeExecutor;
   @TestBean SubtitleRenditionSource subtitleRenditionSource;
   @TestBean RuntimeStreamSessionRegistry runtimeStreamSessionRegistry;
+  @TestBean MutexFactoryProvider mutexFactoryProvider;
 
   @TempDir private Path directory;
 
@@ -197,6 +206,10 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   static RuntimeStreamSessionRegistry runtimeStreamSessionRegistry() {
     return REGISTRY;
+  }
+
+  static MutexFactoryProvider mutexFactoryProvider() {
+    return MUTEXES;
   }
 
   static SubtitleRenditionSource subtitleRenditionSource() {
@@ -310,6 +323,179 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
     assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
     assertThat(playbackSessionService.holds(playing.playbackSessionId())).isFalse();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(End.class)
+  @DisplayName(
+      "Should serve every request from one restart when two arrive while the stop of the ended"
+          + " stream session's job attempt hangs")
+  void shouldServeEveryRequestFromOneRestartWhenTwoArriveWhileTheCleanupHangs(End end)
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var segment = firstSegmentOf(playing, 30);
+    var ended = registrationOf(playing);
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+
+    try (var cleanup =
+        HangingCleanup.of(FAKE_EXECUTOR::duringNextDestruction, () -> end.of(this, playing))) {
+      var answers = List.of(segmentRequest(segment), segmentRequest(segment));
+      FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
+      var job = FAKE_EXECUTOR.getStartedRequests().getLast();
+      assertThat(job.registration()).isNotEqualTo(ended);
+      storeAndWake(job, 30);
+
+      for (var answer : answers) {
+        var response = answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo(SEGMENT_BYTES);
+      }
+
+      cleanup.finish();
+
+      assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore + 1);
+      assertThat(FAKE_EXECUTOR.isRunning(job.registration(), job.variantLabel())).isTrue();
+      assertThat(registrationOf(playing)).isEqualTo(job.registration());
+      assertThat(segmentStore.segmentExists(job.registration(), storedName(job, 30))).isTrue();
+      assertThat(playbackSessionService.holds(playing.playbackSessionId())).isTrue();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve the requested bytes without a worker when a range request for direct play"
+          + " arrives while the cleanup of the ended stream session hangs")
+  void shouldServeTheRequestedBytesWhenARangeRequestArrivesWhileTheCleanupHangs() throws Exception {
+    var playing = play(VideoQuality.ORIGINAL);
+    var ended = registrationOf(playing);
+
+    try (var cleanup =
+        HangingCleanup.of(
+            FAKE_EXECUTOR::duringNextDestruction, () -> End.RETENTION.of(this, playing))) {
+      FAKE_EXECUTOR.setHealthy(false);
+
+      var response =
+          client.send(
+              HttpRequest.newBuilder(playing.streamUrl())
+                  .header("Range", "bytes=0-99")
+                  .timeout(ANSWER_TIMEOUT)
+                  .GET()
+                  .build(),
+              ofByteArray());
+      cleanup.finish();
+
+      assertThat(response.statusCode()).isEqualTo(206);
+      assertThat(response.body()).isEqualTo(Arrays.copyOfRange(sourceBytes, 0, 100));
+      assertThat(registrationOf(playing)).isNotEqualTo(ended);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer an empty 503 and serve the retry when the ended stream session's job attempt"
+          + " still holds the only job slot")
+  void shouldAnswerAnEmpty503AndServeTheRetryWhenTheEndedJobAttemptHoldsTheOnlyJobSlot()
+      throws Exception {
+    FAKE_EXECUTOR.limitJobSlots(1);
+    var playing = play(VideoQuality.HIGH_720P);
+    var segment = firstSegmentOf(playing, 0);
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+
+    try (var cleanup =
+        HangingCleanup.of(
+            FAKE_EXECUTOR::duringNextDestruction, () -> End.RETENTION.of(this, playing))) {
+      var refused = get(segment);
+
+      assertThat(refused.statusCode()).isEqualTo(503);
+      assertThat(refused.body()).isEmpty();
+      assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore);
+      cleanup.finish();
+    }
+
+    restartWith(segment);
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve the segment of the restart when a short disk ends the stream session after the"
+          + " request looked it up")
+  void shouldServeTheSegmentOfTheRestartWhenAShortDiskEndsTheStreamSessionAfterTheLookUp()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var segment = firstSegmentOf(playing, 0);
+    var restart = new CompletableFuture<TranscodeRequest>();
+    REGISTRY.afterNextLookUp(() -> {
+      End.SHORT_DISK.of(this, playing);
+      restart.complete(restartWith(segment));
+    });
+
+    var response = segmentRequest(segment).get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.body()).isEqualTo(SEGMENT_BYTES);
+    assertThat(restart).isCompleted();
+    assertThat(registrationOf(playing)).isEqualTo(restart.join().registration());
+  }
+
+  // The stop arrives after the playback session opened again and before its stream session started.
+  @Test
+  @DisplayName(
+      "Should start the stream session for a waiting request when a stop ends the one that another"
+          + " request starts")
+  void shouldStartTheStreamSessionForAWaitingRequestWhenAStopEndsTheOneThatAnotherRequestStarts()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    stop(playing);
+    var heldBefore = heldRequestCount();
+    var waiting = new CompletableFuture<CompletableFuture<HttpResponse<byte[]>>>();
+    MUTEXES.beforeTheNextLockOf(
+        playing.streamSessionId(),
+        () -> {
+          waiting.complete(segmentRequest(playing.streamUrl()));
+          await().atMost(ANSWER_TIMEOUT).until(() -> heldRequestCount() == heldBefore + 1);
+          destroyThePlaybackSessionOf(playing);
+        });
+
+    var starting = segmentRequest(playing.streamUrl());
+
+    assertThat(starting).succeedsWithin(ANSWER_TIMEOUT);
+    assertThat(waiting.join())
+        .succeedsWithin(ANSWER_TIMEOUT)
+        .extracting(HttpResponse::statusCode)
+        .isEqualTo(200);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isPresent();
+    assertThat(playbackSessionService.holds(playing.playbackSessionId())).isTrue();
+  }
+
+  enum End {
+    RETENTION {
+      @Override
+      void of(StreamSessionRestartIT test, Playing playing) {
+        test.idleFor(playing, test.serverSettings.idleSegmentRetention().plusMinutes(1));
+        test.reaperBuilder().build().reapSessions();
+      }
+    },
+    SHORT_DISK {
+      @Override
+      void of(StreamSessionRestartIT test, Playing playing) {
+        test.idleFor(playing, test.streamingProperties.sessionTimeout().plusSeconds(5));
+        test.reaperBuilder().segmentFolderSpace(() -> 0.05).build().reapSessions();
+      }
+    },
+    CLIENT_STOP {
+      @Override
+      void of(StreamSessionRestartIT test, Playing playing) {
+        test.destroyThePlaybackSessionOf(playing);
+      }
+    },
+    REMOVED_MEDIA_FILE {
+      @Override
+      void of(StreamSessionRestartIT test, Playing playing) {
+        test.playbackSessionService.closeMediaFiles(Set.of(test.mediaFile.getId()));
+      }
+    };
+
+    abstract void of(StreamSessionRestartIT test, Playing playing);
   }
 
   // A request looks for its stream session once to start a missing one, and once to access it.
@@ -842,6 +1028,25 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore);
   }
 
+  @Test
+  @DisplayName(
+      "Should answer 404 and start nothing when the playback session waits for its next format"
+          + " attempt")
+  void shouldAnswer404AndStartNothingWhenThePlaybackSessionWaitsForItsNextFormatAttempt()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var answeredWhileItWaits = new CompletableFuture<Integer>();
+    FAKE_EXECUTOR.runBeforeNextDecisionEncoderRead(() -> {
+      assertThat(currentFormatAttemptTypeOf(playing)).isEqualTo("PendingPlaybackFormatAttempt");
+      answeredWhileItWaits.complete(segmentRequest(playing.streamUrl()).join().statusCode());
+    });
+
+    reportFormatFailure(playing);
+
+    assertThat(answeredWhileItWaits).succeedsWithin(ANSWER_TIMEOUT).isEqualTo(404);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
   // The failed playback session stays held until the reaper ends it, so no request restarts it.
   @Test
   @DisplayName(
@@ -990,17 +1195,26 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   }
 
   // Starts the stream session again with a request for its first segment, and serves the segment.
-  private TranscodeRequest restartWith(URI firstSegment) throws Exception {
+  private TranscodeRequest restartWith(URI firstSegment) {
     var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
-    var answer =
-        client.sendAsync(HttpRequest.newBuilder(firstSegment).GET().build(), ofByteArray());
+    var answer = segmentRequest(firstSegment);
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
     var job = FAKE_EXECUTOR.getStartedRequests().getLast();
-    segmentStore.storeSegment(job.registration(), storedName(job, 0), SEGMENT_BYTES);
-    heldSegmentRequests.wakeVariant(job.registration(), job.variantLabel());
-    assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
+    storeAndWake(job, 0);
+    assertThat(answer)
+        .succeedsWithin(ANSWER_TIMEOUT)
+        .extracting(HttpResponse::statusCode)
         .isEqualTo(200);
     return job;
+  }
+
+  private void storeAndWake(TranscodeRequest job, int index) {
+    segmentStore.storeSegment(job.registration(), storedName(job, index), SEGMENT_BYTES);
+    heldSegmentRequests.wakeVariant(job.registration(), job.variantLabel());
+  }
+
+  private CompletableFuture<HttpResponse<byte[]>> segmentRequest(URI uri) {
+    return client.sendAsync(HttpRequest.newBuilder(uri).GET().build(), ofByteArray());
   }
 
   // The auth session is live again afterwards, so a later 404 has another cause.
@@ -1017,8 +1231,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   // A worker's report of a terminal failure, as the worker session receives it.
   private void failTerminally(TranscodeRequest job) {
-    FAKE_EXECUTOR.failTerminally(
-        job.registration().streamSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+    FAKE_EXECUTOR.failTerminally(job.registration(), TranscodeFailure.OUTPUT_MISMATCH);
     eventPublisher.publishEvent(
         TerminalTranscodeFailureEvent.builder()
             .registration(job.registration())
@@ -1041,7 +1254,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
             .formatted(playing.playbackSessionId(), playing.streamSessionId()));
   }
 
-  private String currentFormatAttemptTypeOf(Playing playing) throws Exception {
+  @SneakyThrows
+  private String currentFormatAttemptTypeOf(Playing playing) {
     return graphql(
             playing.playbackSessionId(),
             """
@@ -1053,7 +1267,14 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         .read("$.data.playbackSession.currentFormatAttempt['__typename']");
   }
 
-  private void stop(Playing playing) throws Exception {
+  private void stop(Playing playing) {
+    destroyThePlaybackSessionOf(playing);
+    assertThat(playbackSessionService.holds(playing.playbackSessionId())).isFalse();
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  @SneakyThrows
+  private void destroyThePlaybackSessionOf(Playing playing) {
     var answer =
         graphql(
             playing.playbackSessionId(),
@@ -1064,8 +1285,6 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
             """
                 .formatted(playing.playbackSessionId()));
     assertThat(answer.read("$.data.destroyPlaybackSession.userErrors", List.class)).isEmpty();
-    assertThat(playbackSessionService.holds(playing.playbackSessionId())).isFalse();
-    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
   }
 
   private DocumentContext graphql(UUID playbackSessionId, String query) throws Exception {
@@ -1192,7 +1411,19 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     return lock;
   }
 
+  // The reaper keeps the real clock, so a stream session that starts again meanwhile is not idle.
+  private void idleFor(Playing playing, Duration idle) {
+    streamingService
+        .findSession(playing.streamSessionId())
+        .orElseThrow()
+        .setLastAccessedAt(Instant.now().minus(idle));
+  }
+
   private SessionReaper reaperAfter(Duration elapsed) {
+    return reaperBuilder().clock(Clock.offset(Clock.systemUTC(), elapsed)).build();
+  }
+
+  private SessionReaper.SessionReaperBuilder reaperBuilder() {
     return SessionReaper.builder()
         .streamingService(streamingService)
         .properties(streamingProperties)
@@ -1202,8 +1433,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         .segmentFolderSpace(segmentFolderSpace)
         .meterRegistry(meterRegistry)
         .containedFailures(containedFailures)
-        .clock(Clock.offset(Clock.systemUTC(), elapsed))
-        .build();
+        .clock(Clock.systemUTC());
   }
 
   private SourceFileSnapshot snapshotOfTheSource() throws Exception {
@@ -1247,5 +1477,30 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
                     .videoProperties(
                         Optional.of(VideoPlaybackFactsFixture.h264HighPropertiesBuilder().build()))
                     .build()));
+  }
+
+  /** Stops a thread once, just before it takes the mutex of the given stream session's start. */
+  private static final class PausingMutexes extends MutexFactoryProvider {
+
+    private final Map<UUID, Runnable> pauses = new ConcurrentHashMap<>();
+
+    private void beforeTheNextLockOf(UUID streamSessionId, Runnable pause) {
+      pauses.put(streamSessionId, pause);
+    }
+
+    @Override
+    public <K> MutexFactory<K> getMutexFactory() {
+      return new MutexFactory<>() {
+        @Override
+        public ReentrantLock getMutex(@NonNull K key) {
+          if (key instanceof StreamSessionRegistration registration) {
+            Optional.ofNullable(pauses.remove(registration.streamSessionId()))
+                .ifPresent(Runnable::run);
+          }
+
+          return super.getMutex(key);
+        }
+      };
+    }
   }
 }

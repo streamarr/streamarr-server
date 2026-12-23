@@ -14,6 +14,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionBroadcasterFixture.ch
 import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.hlsStreamSessionDetailsBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.playbackSessionDetailsBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionEventBridgeFixture.unconnectedBridgeBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.OPERATION_BUFFER;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
@@ -125,6 +126,7 @@ import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -385,7 +387,9 @@ class StreamingResolverTest {
   void shouldReturnATypedClosedPayloadWhenPlaybackClosesDuringInitialCreation() {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
     STUB_SERVICE.duringNextCreate(command ->
-        playbackSessions.closeOwningStream(
+        endBySweep(
+            STUB_SERVICE,
+            playbackSessions,
             STUB_SERVICE.findSession(command.registration().streamSessionId()).orElseThrow()));
 
     var result = startPlayback(VideoQuality.AUTO);
@@ -6043,23 +6047,28 @@ class StreamingResolverTest {
     }
 
     @Override
-    public void destroySession(StreamSessionRegistration registration) {
-      findSession(registration).ifPresent(ended -> sessions.remove(ended.getSessionId()));
+    public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+      registrations.stream()
+          .flatMap(registration -> findSession(registration).stream())
+          .forEach(ended -> sessions.remove(ended.getSessionId()));
     }
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        StreamSessionRegistration registration,
-        Instant cutoff,
-        Consumer<StreamSession> closeOwningPlaybackSession) {
-      throw new UnsupportedOperationException();
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
+      var removed =
+          close.inOneStepWith(
+              () -> Optional.ofNullable(sessions.remove(registration.streamSessionId())));
+      removed.ifPresent(session -> {
+        close.afterTheRemovalOf(session);
+        destroySessions(close.othersToEnd());
+      });
+      return removed.isPresent();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        StreamSessionRegistration registration,
-        Instant cutoff,
-        Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
       throw new UnsupportedOperationException();
     }
 

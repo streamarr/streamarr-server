@@ -372,7 +372,7 @@ class PassedOverAudioSegmentTest {
       throws Exception {
     var sessionId = startedRenditionsSession().getSessionId();
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
-    transcodeExecutor.failTerminally(sessionId, TranscodeFailure.OUTPUT_MISMATCH);
+    transcodeExecutor.failTerminally(reg(sessionId), TranscodeFailure.OUTPUT_MISMATCH);
 
     var delivery = answer(audio(sessionId, OTHER_TRACK, 3));
 
@@ -389,7 +389,7 @@ class PassedOverAudioSegmentTest {
       throws Exception {
     var sessionId = startedRenditionsSession().getSessionId();
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
-    transcodeExecutor.failHardwareEncoder(sessionId, VARIANT);
+    transcodeExecutor.failHardwareEncoder(reg(sessionId), VARIANT);
 
     var delivery = answer(audio(sessionId, OTHER_TRACK, 3));
 
@@ -425,7 +425,7 @@ class PassedOverAudioSegmentTest {
     var sessionId = startedRenditionsSession().getSessionId();
     transcodeExecutor.beforeNextTerminalFailureRead(() -> {
       uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
-      transcodeExecutor.failTerminally(sessionId, TranscodeFailure.OUTPUT_MISMATCH);
+      transcodeExecutor.failTerminally(reg(sessionId), TranscodeFailure.OUTPUT_MISMATCH);
     });
 
     var delivery = answer(audio(sessionId, OTHER_TRACK, 3));
@@ -444,7 +444,7 @@ class PassedOverAudioSegmentTest {
     var sessionId = startedRenditionsSession().getSessionId();
     transcodeExecutor.beforeNextTerminalFailureRead(() -> {
       uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
-      transcodeExecutor.failHardwareEncoder(sessionId, VARIANT);
+      transcodeExecutor.failHardwareEncoder(reg(sessionId), VARIANT);
     });
 
     var delivery = answer(audio(sessionId, OTHER_TRACK, 3));
@@ -710,7 +710,10 @@ class PassedOverAudioSegmentTest {
         .map(StreamSession::getRegistration)
         .flatMap(runtimeRegistry::remove)
         .map(StreamSession::getRegistration)
-        .ifPresent(coordinator::forgetSession);
+        .ifPresent(registration -> {
+          coordinator.wakeHeldRequests(registration);
+          coordinator.forgetSession(registration);
+        });
   }
 
   private void seekTo(UUID sessionId, int segmentIndex) throws Exception {

@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildMatchedMediaFile;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
@@ -187,7 +188,7 @@ class SubtitleExtractionNoticeTest {
     events.whilePublishing(
         _ -> Optional.ofNullable(beforeTheClose.getAndSet(null)).ifPresent(Runnable::run));
 
-    playback.close(playbackRequest(started, command));
+    endBySweep(streams, playback, streamSessionOf(started));
 
     assertThat(streams.getAllSessions()).containsExactly(restarted);
     assertThat(told()).containsExactly(noticeFor(started), noticeFor(started));

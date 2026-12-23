@@ -22,6 +22,7 @@ public interface RuntimeStreamSessionRegistry {
    */
   boolean register(StreamSession session);
 
+  /** Saves a stream session unless another start of it is registered. */
   void save(StreamSession session);
 
   /**

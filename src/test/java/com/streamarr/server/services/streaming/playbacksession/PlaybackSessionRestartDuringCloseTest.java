@@ -1,10 +1,10 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -15,8 +15,8 @@ import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -135,26 +135,40 @@ class PlaybackSessionRestartDuringCloseTest {
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
+  // A cleanup can hang, and a subscriber waits for this change.
   @ParameterizedTest(name = "{0}")
   @MethodSource("closes")
   @DisplayName(
-      "Should publish the close once when its stream sessions have ended and its ID is free")
-  void shouldPublishTheCloseOnceWhenItsStreamSessionsHaveEndedAndItsIdIsFree(Close close) {
+      "Should publish the close once with its ID free when the cleanup of its stream sessions has"
+          + " yet to begin")
+  void shouldPublishTheCloseOnceWithItsIdFreeWhenTheCleanupHasYetToBegin(Close close) {
     var current = playedAfterAFormatFailureOf(started());
     var heldAtTheChange = new ArrayList<Boolean>();
-    var streamsAtTheChange = new ArrayList<StreamSession>();
+    var changesAtTheCleanup = new ArrayList<Integer>();
     events.clear();
-    events.whilePublishing(_ -> {
-      heldAtTheChange.add(service.holds(start.playbackSessionId()));
-      streamsAtTheChange.addAll(streams.getAllSessions());
-    });
+    events.whilePublishing(_ -> heldAtTheChange.add(service.holds(start.playbackSessionId())));
+    streams.beforeNextDestroy(() -> changesAtTheCleanup.add(publishedChanges().size()));
 
     close.of(this, current);
 
-    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
+    assertThat(publishedChanges())
         .containsExactly(new PlaybackSessionChangedEvent(start.playbackSessionId()));
     assertThat(heldAtTheChange).containsExactly(false);
-    assertThat(streamsAtTheChange).isEmpty();
+    assertThat(changesAtTheCleanup).containsExactly(1);
+  }
+
+  @Test
+  @DisplayName("Should end the stream session when the change of its closed playback session fails")
+  void shouldEndTheStreamSessionWhenTheChangeOfItsClosedPlaybackSessionFails() {
+    started();
+    events.whilePublishing(_ -> {
+      throw new IllegalStateException("The subscriptions are unavailable");
+    });
+
+    assertThatThrownBy(() -> service.close(request()))
+        .hasMessage("The subscriptions are unavailable");
+
+    assertThat(streams.getAllSessions()).isEmpty();
   }
 
   static Stream<Named<Close>> closes() {
@@ -167,13 +181,7 @@ class PlaybackSessionRestartDuringCloseTest {
                     test.start.playbackSessionId(), current.getRegistration())),
         Named.of(
             "expired stream session",
-            (test, current) ->
-                test.streams.endSessionIfLastAccessedBefore(
-                    current.getRegistration(),
-                    Instant.MAX,
-                    ended ->
-                        assertThatCode(() -> test.service.closeOwningStream(ended))
-                            .doesNotThrowAnyException())),
+            (test, current) -> endBySweep(test.streams, test.service, current)),
         Named.of(
             "expired playback session",
             (test, current) -> {
@@ -184,6 +192,10 @@ class PlaybackSessionRestartDuringCloseTest {
         Named.of(
             "removed media file",
             (test, _) -> test.service.closeMediaFiles(Set.of(test.start.mediaFileId()))));
+  }
+
+  private List<PlaybackSessionChangedEvent> publishedChanges() {
+    return events.getEventsOfType(PlaybackSessionChangedEvent.class);
   }
 
   private StreamSession started() {

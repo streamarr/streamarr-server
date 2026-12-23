@@ -10,8 +10,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 public interface StreamingService {
 
@@ -28,8 +28,8 @@ public interface StreamingService {
 
   /**
    * Holds a stream session that this process rebuilt from its signed decisions (ADR 0119), and
-   * answers false while its stream ID is still registered or awaits cleanup. It starts no job
-   * attempt: a segment request starts its variant at that segment, as after a relocation.
+   * answers false while its stream ID is still registered. It waits for no cleanup, and starts no
+   * job attempt: a segment request starts its variant at that segment, as after a relocation.
    */
   boolean startAgain(StreamSession session);
 
@@ -57,23 +57,27 @@ public interface StreamingService {
    * System destroy of one start, which leaves a later start of the same stream session playing. It
    * takes no caller identity; playback sessions, the reaper, cleanup and shutdown use it.
    */
-  void destroySession(StreamSessionRegistration registration);
+  default void destroySession(StreamSessionRegistration registration) {
+    destroySessions(Set.of(registration));
+  }
+
+  /**
+   * {@link #destroySession} for starts that end together. A cleanup can hang, so before the first
+   * one each start is gone and its held requests wake.
+   */
+  void destroySessions(Collection<StreamSessionRegistration> registrations);
 
   /**
    * System destroy of a start that no request reached since the cutoff; returns whether it did.
-   * {@code closeOwningPlaybackSession} closes the playback session of the session that it gets, and
-   * finishes that before it returns, because the stream ID can start again soon after.
+   * {@code close} closes its playback session in the step that removes the stream session, so no
+   * request finds the one ended and the other open.
    */
   boolean endSessionIfLastAccessedBefore(
-      StreamSessionRegistration registration,
-      Instant cutoff,
-      Consumer<StreamSession> closeOwningPlaybackSession);
+      StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close);
 
   /** {@link #endSessionIfLastAccessedBefore}, to free space in the segment folder. */
   boolean evictSessionIfLastAccessedBefore(
-      StreamSessionRegistration registration,
-      Instant cutoff,
-      Consumer<StreamSession> closeOwningPlaybackSession);
+      StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close);
 
   Collection<StreamSession> getAllSessions();
 

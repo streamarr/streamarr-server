@@ -239,13 +239,16 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     return new SegmentDelivery.Unrecoverable();
   }
 
-  /** Drops recovery state after session destruction and wakes the session's held requests. */
+  @Override
+  public void wakeHeldRequests(@NonNull StreamSessionRegistration registration) {
+    heldRequests.wakeSession(registration);
+  }
+
   @Override
   public void forgetSession(@NonNull StreamSessionRegistration registration) {
     fetchedAudioTracks.remove(registration);
     passedOverAudioSegments.forgetSession(registration);
     producerLifecycle.forgetRecovery(registration);
-    heldRequests.wakeSession(registration);
   }
 
   private SegmentDelivery tryRead(SegmentRequest request) {

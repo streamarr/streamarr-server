@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
@@ -14,6 +15,7 @@ import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.services.mutation.Outcome;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -73,26 +75,78 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
       "Should keep the restart playing when the stream session that a track switch replaced ends"
           + " after it")
   void shouldKeepTheRestartPlayingWhenTheStreamSessionThatATrackSwitchReplacedEndsAfterIt() {
-    streams.shapeSessions(session ->
-        session
-            .mediaProbe(probeWithTwoAudioTracks())
-            .transcodeDecision(
-                remuxDecisionBuilder().audioDelivery(theSecondTrackAsAReplacement()).build()));
+    streams.shapeSessions(PlaybackSessionRestartWhileAStreamSessionEndsTest::withASecondAudioTrack);
     var service = playbackServiceBuilder(streams).build();
     var replaced = startedOn(service);
     var restarted = nextStartOf(replaced);
     streams.beforeNextDestroy(() -> stopAndPlayAgain(service, restarted));
 
-    service.switchAudioTrack(
-        SwitchPlaybackAudioTrackCommand.builder()
-            .playbackSessionId(start.playbackSessionId())
-            .streamSessionId(replaced.getSessionId())
-            .identity(start.identity())
-            .audioTrackPosition(1)
-            .position(Duration.ofSeconds(30))
-            .build());
+    service.switchAudioTrack(switchToTheSecondTrackOf(replaced));
 
     assertThatOnlyTheRestartPlays(service, restarted);
+  }
+
+  @Test
+  @DisplayName(
+      "Should cancel the track switch and play the restart when a sweep ends the stream session"
+          + " that the switch replaces")
+  void shouldCancelTheTrackSwitchAndPlayTheRestartWhenASweepEndsTheStreamSessionItReplaces() {
+    streams.shapeSessions(PlaybackSessionRestartWhileAStreamSessionEndsTest::withASecondAudioTrack);
+    var service = playbackServiceBuilder(streams).build();
+    var replaced = startedOn(service);
+    var restarted = nextStartOf(replaced);
+    streams.whileNextSessionStarts(() -> {
+      streams.beforeNextDestroy(() -> playAgain(service, restarted));
+      endBySweep(streams, service, replaced);
+    });
+
+    var answer = service.switchAudioTrack(switchToTheSecondTrackOf(replaced));
+
+    assertThat(answer)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.PlaybackSessionClosed()));
+    assertThatOnlyTheRestartPlays(service, restarted);
+  }
+
+  // A stream session that starts for a switch can go idle before the switch completes.
+  @Test
+  @DisplayName(
+      "Should refuse the track switch and keep the earlier track playing when a sweep ends the"
+          + " stream session that the switch starts")
+  void shouldRefuseTheTrackSwitchAndKeepTheEarlierTrackWhenASweepEndsTheStreamSessionItStarts() {
+    streams.shapeSessions(PlaybackSessionRestartWhileAStreamSessionEndsTest::withASecondAudioTrack);
+    var service = playbackServiceBuilder(streams).build();
+    var earlier = startedOn(service);
+    streams.whileNextSessionStarts(() -> endBySweep(streams, service, theOneBeside(earlier)));
+
+    var answer = service.switchAudioTrack(switchToTheSecondTrackOf(earlier));
+
+    assertThat(answer)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionFailed()));
+    assertThat(streams.getAllSessions()).containsExactly(earlier);
+    assertThat(playing(service)).isSameAs(earlier);
+  }
+
+  @Test
+  @DisplayName(
+      "Should close the playback session when a sweep ends the stream session that a completed"
+          + " track switch started")
+  void shouldCloseThePlaybackSessionWhenASweepEndsTheStreamSessionOfACompletedTrackSwitch() {
+    streams.shapeSessions(PlaybackSessionRestartWhileAStreamSessionEndsTest::withASecondAudioTrack);
+    var service = playbackServiceBuilder(streams).build();
+    var earlier = startedOn(service);
+    service.switchAudioTrack(switchToTheSecondTrackOf(earlier));
+
+    endBySweep(streams, service, playing(service));
+
+    assertThat(streams.getAllSessions()).isEmpty();
+    assertThat(service.holds(start.playbackSessionId())).isFalse();
+  }
+
+  private StreamSession theOneBeside(StreamSession earlier) {
+    return streams.getAllSessions().stream()
+        .filter(session -> session != earlier)
+        .findFirst()
+        .orElseThrow();
   }
 
   private StreamSession startedOn(PlaybackSessionService service) {
@@ -111,6 +165,10 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
 
   private void stopAndPlayAgain(PlaybackSessionService service, StreamSession restarted) {
     service.close(request());
+    playAgain(service, restarted);
+  }
+
+  private void playAgain(PlaybackSessionService service, StreamSession restarted) {
     service.startAgain(
         StartPlaybackSessionAgainCommand.builder()
             .playbackSessionId(start.playbackSessionId())
@@ -142,6 +200,24 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
         .identity(start.identity())
         .reason(PlaybackFormatFailure.DECODE_ERROR)
         .build();
+  }
+
+  private SwitchPlaybackAudioTrackCommand switchToTheSecondTrackOf(StreamSession played) {
+    return SwitchPlaybackAudioTrackCommand.builder()
+        .playbackSessionId(start.playbackSessionId())
+        .streamSessionId(played.getSessionId())
+        .identity(start.identity())
+        .audioTrackPosition(1)
+        .position(Duration.ofSeconds(30))
+        .build();
+  }
+
+  private static StreamSession.StreamSessionBuilder withASecondAudioTrack(
+      StreamSession.StreamSessionBuilder session) {
+    return session
+        .mediaProbe(probeWithTwoAudioTracks())
+        .transcodeDecision(
+            remuxDecisionBuilder().audioDelivery(theSecondTrackAsAReplacement()).build());
   }
 
   private static MediaProbe probeWithTwoAudioTracks() {

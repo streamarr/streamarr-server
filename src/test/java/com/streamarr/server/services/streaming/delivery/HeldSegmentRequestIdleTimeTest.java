@@ -251,6 +251,7 @@ class HeldSegmentRequestIdleTimeTest {
             .registration(StreamSessionRegistration.forStartOf(sessionId()))
             .build();
     registry.remove(session.getRegistration());
+    coordinator.wakeHeldRequests(session.getRegistration());
     worker.destroySession(session.getRegistration());
     coordinator.forgetSession(session.getRegistration());
     register(restarted);

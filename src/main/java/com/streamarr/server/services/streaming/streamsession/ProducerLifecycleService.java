@@ -13,6 +13,7 @@ import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -41,14 +42,14 @@ import lombok.NonNull;
 import org.springframework.context.ApplicationEventPublisher;
 
 /**
- * Owns every producer mutation of a stream session, serialized on this service's per-session mutex,
- * startup included, since the session is published before its producers start. A thread holds at
- * most one session's mutex: it releases its own before taking a free one to stop a left variant.
+ * Owns every producer mutation of a stream session. One mutex for each start serializes them, its
+ * startup included, until the start leaves the registry. A thread holds at most one of these
+ * mutexes: it releases its own before taking a free one to stop a left variant.
  */
 public class ProducerLifecycleService {
 
   private final RuntimeStreamSessionRegistry runtimeRegistry;
-  private final MutexFactory<UUID> sessionMutex;
+  private final MutexFactory<StreamSessionRegistration> sessionMutex;
   private final ApplicationEventPublisher eventPublisher;
   private final SeekPriority seekPriority;
   private final UnservedSegments unservedSegments;
@@ -60,18 +61,13 @@ public class ProducerLifecycleService {
   private final ConcurrentHashMap<StreamSessionRegistration, SessionVariants> sessions =
       new ConcurrentHashMap<>();
 
-  // The start that holds a stream session identifier until its delivery cleanup has run. No later
-  // start gets the identifier before that (ADR 0129).
-  private final ConcurrentHashMap<UUID, StreamSessionRegistration> registrationByHeldIdentifier =
-      new ConcurrentHashMap<>();
-
   @Builder
   private ProducerLifecycleService(
       TranscodeExecutor transcodeExecutor,
       SegmentStore segmentStore,
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
-      MutexFactory<UUID> sessionMutex,
+      MutexFactory<StreamSessionRegistration> sessionMutex,
       @NonNull ApplicationEventPublisher eventPublisher,
       @NonNull SeekPriority seekPriority,
       @NonNull UnservedSegments unservedSegments,
@@ -103,7 +99,7 @@ public class ProducerLifecycleService {
   private <T> T withSessionVariants(
       StreamSessionRegistration registration, Function<SessionVariantsLookup, T> action) {
     return withSessionLock(
-        registration.streamSessionId(),
+        registration,
         () ->
             action.apply(() ->
                 runtimeRegistry
@@ -288,7 +284,7 @@ public class ProducerLifecycleService {
   public Duration timeUntilStall(
       @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
     return withSessionLock(
-        registration.streamSessionId(),
+        registration,
         () -> {
           var owner = sessions.get(registration);
           if (owner == null) {
@@ -318,29 +314,23 @@ public class ProducerLifecycleService {
   void register(@NonNull StreamSession session) {
     if (!tryRegister(session)) {
       throw new IllegalStateException(
-          "Stream session " + session.getSessionId() + " is still registered or awaiting cleanup");
+          "Stream session " + session.getSessionId() + " is still registered");
     }
   }
 
-  // Refuses a stream ID until its earlier stream session's delivery cleanup has run, so no
-  // lifecycle state of one registration reaches the next.
+  // Refuses a stream ID while a start of it is registered. The cleanup of an ended start keeps
+  // nobody waiting: it takes that start's own lock, and changes only what that start has.
   boolean tryRegister(@NonNull StreamSession session) {
-    return withSessionLock(session.getSessionId(), () -> registerAsHolder(session));
-  }
+    return withSessionLock(
+        session.getRegistration(),
+        () -> {
+          if (!runtimeRegistry.register(session)) {
+            return false;
+          }
 
-  private boolean registerAsHolder(StreamSession session) {
-    var id = session.getSessionId();
-    if (registrationByHeldIdentifier.putIfAbsent(id, session.getRegistration()) != null) {
-      return false;
-    }
-
-    if (!runtimeRegistry.register(session)) {
-      registrationByHeldIdentifier.remove(id);
-      return false;
-    }
-
-    createEntriesOf(session);
-    return true;
+          createEntriesOf(session);
+          return true;
+        });
   }
 
   // Only here, under the lock that the end of the stream session takes too, so an entry never comes
@@ -355,12 +345,7 @@ public class ProducerLifecycleService {
   }
 
   public void forgetRecovery(@NonNull StreamSessionRegistration registration) {
-    withSessionLock(registration.streamSessionId(), () -> forget(registration));
-  }
-
-  private void forget(StreamSessionRegistration registration) {
-    sessions.remove(registration);
-    registrationByHeldIdentifier.remove(registration.streamSessionId(), registration);
+    withSessionLock(registration, () -> sessions.remove(registration));
   }
 
   /**
@@ -649,7 +634,7 @@ public class ProducerLifecycleService {
   }
 
   private boolean tryStopLeftVariant(StreamSessionRegistration registration, RoomSearch search) {
-    var lock = sessionMutex.getMutex(registration.streamSessionId());
+    var lock = sessionMutex.getMutex(registration);
     if (!lock.tryLock()) {
       return false;
     }
@@ -711,7 +696,7 @@ public class ProducerLifecycleService {
 
     var registration = delivered.registration();
     withSessionLock(
-        registration.streamSessionId(),
+        registration,
         () -> {
           var owner = sessions.get(registration);
           if (owner != null) {
@@ -727,7 +712,7 @@ public class ProducerLifecycleService {
    */
   public boolean suspendIfLastAccessedBefore(
       @NonNull StreamSessionRegistration registration, @NonNull Instant cutoff) {
-    return withSessionLock(registration.streamSessionId(), () -> doSuspend(registration, cutoff));
+    return withSessionLock(registration, () -> doSuspend(registration, cutoff));
   }
 
   private boolean doSuspend(StreamSessionRegistration registration, Instant cutoff) {
@@ -756,23 +741,27 @@ public class ProducerLifecycleService {
     return retire(registration, () -> runtimeRegistry.remove(registration));
   }
 
-  /** {@link #removeSession}, but only when no request reached the session since the cutoff. */
+  /**
+   * {@link #removeSession}, but only when no request reached the session since the cutoff. Its
+   * playback session closes under the same mutex.
+   */
   Optional<StreamSession> removeSessionIfLastAccessedBefore(
-      StreamSessionRegistration registration, Instant cutoff) {
+      StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
     return retire(
-        registration, () -> runtimeRegistry.removeIfLastAccessedBefore(registration, cutoff));
+        registration,
+        () ->
+            close.inOneStepWith(
+                () -> runtimeRegistry.removeIfLastAccessedBefore(registration, cutoff)));
   }
 
   private Optional<StreamSession> retire(
       StreamSessionRegistration registration, Supplier<Optional<StreamSession>> removal) {
-    var id = registration.streamSessionId();
     return withSessionLock(
-        id,
+        registration,
         () -> {
           var removed = removal.get();
           if (removed.isPresent()) {
             dropCandidate(registration);
-            registrationByHeldIdentifier.put(id, registration);
           }
 
           return removed;
@@ -780,21 +769,18 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Stops every producer of a session already removed from the registry. Taking the mutex closes
-   * the window where a concurrent replace could start a producer for a destroyed session.
+   * Stops every producer of a start that {@link #removeSession} took out of the registry. The
+   * removal held the mutex, and under it no later action starts a producer of a start that is gone.
+   * This takes no mutex, because a stop can hang and nobody may wait for it.
    */
-  public void stopForDestroy(@NonNull StreamSessionRegistration registration) {
-    withSessionLock(
-        registration.streamSessionId(),
-        () -> {
-          try {
-            dispatch.getExecutor().destroySession(registration);
-          } finally {
-            // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
-            // registration.
-            seekPriority.forgetSession(registration);
-          }
-        });
+  void stopForDestroy(@NonNull StreamSessionRegistration registration) {
+    try {
+      dispatch.getExecutor().destroySession(registration);
+    } finally {
+      // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
+      // registration.
+      seekPriority.forgetSession(registration);
+    }
   }
 
   /**
@@ -867,22 +853,21 @@ public class ProducerLifecycleService {
         .isPresent();
   }
 
-  private void withSessionLock(UUID sessionId, Runnable action) {
+  private void withSessionLock(StreamSessionRegistration registration, Runnable action) {
     withSessionLock(
-        sessionId,
+        registration,
         () -> {
           action.run();
           return null;
         });
   }
 
-  // Two threads that each hold one stream session's mutex and wait for the other's wait forever.
-  private <T> T withSessionLock(UUID sessionId, Supplier<T> action) {
-    var lock = sessionMutex.getMutex(sessionId);
+  // Two threads that each hold one start's mutex and wait for the other's wait forever.
+  private <T> T withSessionLock(StreamSessionRegistration registration, Supplier<T> action) {
+    var lock = sessionMutex.getMutex(registration);
     if (!lock.isHeldByCurrentThread() && sessionMutex.isAnyMutexHeldByCurrentThread()) {
       throw new IllegalStateException(
-          "Another stream session's mutex is held while taking the mutex of stream session "
-              + sessionId);
+          "The mutex of another start is held while taking the mutex of " + registration);
     }
 
     lock.lock();

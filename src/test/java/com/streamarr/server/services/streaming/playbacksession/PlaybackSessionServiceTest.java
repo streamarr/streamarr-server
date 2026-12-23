@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.underANewPlaybackSessionId;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
@@ -78,6 +79,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackDecision;
 import com.streamarr.server.services.streaming.PlaybackDelivery;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -1392,7 +1394,7 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = copiedRenditions(1, 2);
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    authority.onNextCheck(() -> service.closeOwningStream(readySession(initial)));
+    authority.onNextCheck(() -> endBySweep(streams, service, readySession(initial)));
 
     service.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(2)));
 
@@ -4328,7 +4330,7 @@ class PlaybackSessionServiceTest {
   void shouldReportAClosedPlaybackSessionWhenTheReaperEndsDirectPlayDuringAnAudioSwitch() {
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
     var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
-    streams.duringNextCreation = _ -> service.closeOwningStream(readySession(directPlay));
+    streams.duringNextCreation = _ -> endBySweep(streams, service, readySession(directPlay));
 
     var outcome = service.switchAudioTrack(audioSwitch(directPlay, command, 1));
 
@@ -5618,14 +5620,7 @@ class PlaybackSessionServiceTest {
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "stream,true",
-    "stream,false",
-    "media,true",
-    "media,false",
-    "shutdown,true",
-    "shutdown,false"
-  })
+  @CsvSource({"stream,false", "media,true", "media,false", "shutdown,true", "shutdown,false"})
   @DisplayName("Should discard late creation when its logical playback closes during startup")
   void shouldDiscardLateCreationWhenItsLogicalPlaybackClosesDuringStartup(
       String closing, boolean beforeRegistration) {
@@ -5633,7 +5628,9 @@ class PlaybackSessionServiceTest {
         command -> {
           switch (closing) {
             case "stream" ->
-                service.closeOwningStream(
+                endBySweep(
+                    streams,
+                    service,
                     defaultSessionBuilder().registration(command.registration()).build());
             case "media" -> service.closeMediaFiles(Set.of(command.mediaFileId()));
             case "shutdown" -> service.closeAll();
@@ -5668,7 +5665,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var initial = accepted(playback.start(command));
     var pending = playback.reportFormatFailure(report(initial, command).build()).orElseThrow();
-    playback.closeOwningStream(readySession(initial));
+    endBySweep(streams, playback, readySession(initial));
     assertThat(playback.access(request(initial, command))).contains(pending);
     playback.close(request(initial, command));
     drain(work);
@@ -6064,7 +6061,7 @@ class PlaybackSessionServiceTest {
     var initial = accepted(service.start(command));
     service.close(request(initial, command));
     service.close(request(initial, command));
-    service.closeOwningStream(readySession(initial));
+    endBySweep(streams, service, readySession(initial));
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
             initial.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
@@ -6143,7 +6140,7 @@ class PlaybackSessionServiceTest {
   void shouldDiscardAFailureClaimWhenPlaybackClosesDuringItsAuthorityCheck() {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    authority.onNextCheck(() -> service.closeOwningStream(readySession(initial)));
+    authority.onNextCheck(() -> endBySweep(streams, service, readySession(initial)));
     assertThat(service.reportFormatFailure(report(initial, command).build())).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
   }
@@ -6515,8 +6512,8 @@ class PlaybackSessionServiceTest {
     }
 
     @Override
-    public void destroySession(StreamSessionRegistration registration) {
-      sessions.remove(registration.streamSessionId());
+    public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+      registrations.forEach(registration -> sessions.remove(registration.streamSessionId()));
       if (afterNextDestroy != null) {
         var callback = afterNextDestroy;
         afterNextDestroy = null;
@@ -6534,17 +6531,20 @@ class PlaybackSessionServiceTest {
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        StreamSessionRegistration registration,
-        Instant cutoff,
-        Consumer<StreamSession> closeOwningPlaybackSession) {
-      throw new UnsupportedOperationException();
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
+      var removed =
+          close.inOneStepWith(
+              () -> Optional.ofNullable(sessions.remove(registration.streamSessionId())));
+      removed.ifPresent(session -> {
+        close.afterTheRemovalOf(session);
+        destroySessions(close.othersToEnd());
+      });
+      return removed.isPresent();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        StreamSessionRegistration registration,
-        Instant cutoff,
-        Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
       throw new UnsupportedOperationException();
     }
 

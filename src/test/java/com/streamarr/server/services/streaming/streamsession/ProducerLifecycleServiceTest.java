@@ -75,6 +75,7 @@ import com.streamarr.server.services.streaming.events.RequestedVariantChangedEve
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.HangingCleanup;
 import io.micrometer.core.instrument.Clock;
 import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -93,10 +94,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -674,7 +677,8 @@ class ProducerLifecycleServiceTest {
         .contains(NVENC_WORKER);
   }
 
-  private ProducerLifecycleService lifecycleWith(MutexFactory<UUID> sessionMutex) {
+  private ProducerLifecycleService lifecycleWith(
+      MutexFactory<StreamSessionRegistration> sessionMutex) {
     return StreamingRigFixture.streamingRigBuilder()
         .transcodeExecutor(transcodeExecutor)
         .segmentStore(segmentStore)
@@ -979,11 +983,10 @@ class ProducerLifecycleServiceTest {
       "Should refuse to look for another stream session's left variant when the caller holds a stream session mutex")
   void
       shouldRefuseToLookForAnotherStreamSessionsLeftVariantWhenTheCallerHoldsAStreamSessionMutex() {
-    var sessionMutex = new MutexFactory<UUID>();
+    var sessionMutex = new MutexFactory<StreamSessionRegistration>();
     var guardedLifecycle = lifecycleWith(sessionMutex);
     var session = switchingLadderSession(guardedLifecycle);
-    var sessionId = session.getSessionId();
-    var held = sessionMutex.getMutex(sessionId);
+    var held = sessionMutex.getMutex(session.getRegistration());
     var requestingId = UUID.randomUUID();
     var decision = session.getTranscodeDecision();
 
@@ -1005,7 +1008,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName(
       "Should refuse a second stream session's mutex when an event listener asks for it under the first one's mutex")
   void shouldRefuseASecondStreamSessionsMutexWhenAnEventListenerAsksForItUnderTheFirstOnesMutex() {
-    var mutexes = new MutexFactory<UUID>();
+    var mutexes = new MutexFactory<StreamSessionRegistration>();
     lifecycle = lifecycleWith(mutexes);
     var session = startedLadderSession();
     var registration = session.getRegistration();
@@ -1042,9 +1045,9 @@ class ProducerLifecycleServiceTest {
    * Parks each registered thread right after it takes a stream session mutex that it tried to take
    * without waiting, until the test releases every parked thread.
    */
-  private static final class ParkingMutexFactory extends MutexFactory<UUID> {
+  private static final class ParkingMutexFactory extends MutexFactory<StreamSessionRegistration> {
 
-    private final Map<UUID, ReentrantLock> mutexes = new ConcurrentHashMap<>();
+    private final Map<StreamSessionRegistration, ReentrantLock> mutexes = new ConcurrentHashMap<>();
     private final Set<Thread> parkingThreads = ConcurrentHashMap.newKeySet();
     private final CountDownLatch parked;
     private final CountDownLatch released = new CountDownLatch(1);
@@ -1054,8 +1057,8 @@ class ProducerLifecycleServiceTest {
     }
 
     @Override
-    public ReentrantLock getMutex(UUID sessionId) {
-      return mutexes.computeIfAbsent(sessionId, _ -> new ParkingLock());
+    public ReentrantLock getMutex(StreamSessionRegistration registration) {
+      return mutexes.computeIfAbsent(registration, _ -> new ParkingLock());
     }
 
     @Override
@@ -2319,7 +2322,7 @@ class ProducerLifecycleServiceTest {
     clock.advance(Duration.ofSeconds(3));
     runtimeRegistry.beforeNextRemoval(() -> runtimeRegistry.touch(reg(id), clock.instant()));
 
-    assertThat(lifecycle.removeSessionIfLastAccessedBefore(reg(id), cutoff)).isEmpty();
+    assertThat(lifecycle.removeSessionIfLastAccessedBefore(reg(id), cutoff, _ -> {})).isEmpty();
     assertThat(lifecycle.isRequestedVariant(reg(id), "480p")).isFalse();
     assertThat(lifecycle.timeUntilStall(reg(id), "1080p")).isEqualTo(Duration.ofSeconds(19));
   }
@@ -2757,7 +2760,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     var attemptId = session.getHandle().orElseThrow().attemptId();
     var startedRequests = transcodeExecutor.getStartedRequests();
-    transcodeExecutor.failTerminally(session.getSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+    transcodeExecutor.failTerminally(session.getRegistration(), TranscodeFailure.OUTPUT_MISMATCH);
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
 
@@ -3188,10 +3191,65 @@ class ProducerLifecycleServiceTest {
     assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
   }
 
+  // Each action finds under the lock that the start is gone, so the stop does not hold that lock.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(LateAction.class)
+  @DisplayName(
+      "Should start no job attempt and wait for nothing when an action reaches an ended start whose"
+          + " stop hangs")
+  void shouldStartNoJobAttemptWhenAnActionReachesAnEndedStartWhoseStopHangs(LateAction late)
+      throws Exception {
+    var ended = switchingLadderSession(lifecycle);
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+
+    try (var cleanup =
+        HangingCleanup.of(transcodeExecutor::duringNextDestruction, () -> end(ended))) {
+      BoundedTask.runWithin(Duration.ofSeconds(2), () -> late.action.accept(lifecycle, ended));
+      cleanup.finish();
+    }
+
+    assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
+    assertThat(transcodeExecutor.getRunningCount()).isZero();
+    assertThat(runtimeRegistry.findAll()).isEmpty();
+  }
+
+  @RequiredArgsConstructor
+  private enum LateAction {
+    START_OF_THE_FIRST_VARIANT((producers, ended) ->
+        assertThatThrownBy(() -> producers.startFirstListedVariant(ended))
+            .isInstanceOf(SessionNotFoundException.class)),
+    VIDEO_REQUEST((producers, ended) ->
+        producers.prepareRequestedVariant(ended.getRegistration(), "720p", "720p/segment0.m4s")),
+    AUDIO_REQUEST((producers, ended) ->
+        producers.prepareAudioRenditionRequest(ended.getRegistration(), 1, "segment0.m4s")),
+    RECOVERY((producers, ended) ->
+        producers.recoverResolved(
+            earliestArrivingSegmentRequestBuilder()
+                .registration(ended.getRegistration())
+                .variantLabel("1080p")
+                .segmentName("1080p/segment100.m4s")
+                .build())),
+    PROGRESS((producers, ended) ->
+        producers.restartStallClock(
+            ended.getRegistration(),
+            "1080p",
+            ended.getVariantHandle("1080p").orElseThrow().attemptId())),
+    COMPLETION((producers, ended) ->
+        producers.settleCompletedJobAttempt(completionEndingEarly(ended, "1080p", 40))),
+    SUSPENSION((producers, ended) ->
+        producers.suspendIfLastAccessedBefore(ended.getRegistration(), Instant.MAX)),
+    ROOM_FOR_ANOTHER_STREAM_SESSION((producers, ended) ->
+        producers.stopLeftVariantOfAnotherStreamSession(
+            UUID.randomUUID(), ended.getTranscodeDecision()));
+
+    private final BiConsumer<ProducerLifecycleService, StreamSession> action;
+  }
+
   @Test
-  @DisplayName("Should stop every producer under the session mutex when destroying")
-  void shouldStopEveryProducerUnderTheSessionMutexWhenDestroying() {
+  @DisplayName("Should stop every producer when the ended start has left the registry")
+  void shouldStopEveryProducerWhenTheEndedStartHasLeftTheRegistry() {
     var session = startedSession();
+    lifecycle.removeSession(session.getRegistration());
 
     lifecycle.stopForDestroy(session.getRegistration());
 

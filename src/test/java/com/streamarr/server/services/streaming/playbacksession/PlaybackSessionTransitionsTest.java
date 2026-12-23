@@ -29,6 +29,7 @@ import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import java.time.Clock;
@@ -300,11 +301,21 @@ class PlaybackSessionTransitionsTest {
   @Test
   @DisplayName("Should close when the ended stream session is current")
   void shouldCloseWhenTheEndedStreamSessionIsCurrent() {
-    assertThat(playback.closeIfCurrent(StreamSessionRegistration.forNewStreamSession())).isEmpty();
+    assertThat(streamsToEndAfter(StreamSessionRegistration.forNewStreamSession())).isEmpty();
     assertThat(playback.isOpen()).isTrue();
 
-    assertThat(playback.closeIfCurrent(firstRegistration)).containsExactly(firstRegistration);
+    assertThat(streamsToEndAfter(firstRegistration)).containsExactly(firstRegistration);
     assertThat(playback.isOpen()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should stay open when its current stream session stays because a request used it")
+  void shouldStayOpenWhenItsCurrentStreamSessionStaysBecauseARequestUsedIt() {
+    var outcome = playback.closeInOneStepWith(firstRegistration, Optional::empty);
+
+    assertThat(outcome.removed()).isEmpty();
+    assertThat(outcome.streamsToEnd()).isEmpty();
+    assertThat(playback.isOpen()).isTrue();
   }
 
   @Test
@@ -314,10 +325,10 @@ class PlaybackSessionTransitionsTest {
     var earlier = StreamSessionRegistration.forStartOf(firstRegistration.streamSessionId());
     playback.streamSessionStarted(copyOf(firstRegistration), first.playsWhenEncoding());
 
-    assertThat(playback.closeIfCurrent(earlier)).isEmpty();
+    assertThat(streamsToEndAfter(earlier)).isEmpty();
     assertThat(playback.isOpen()).isTrue();
 
-    assertThat(playback.closeIfCurrent(firstRegistration)).containsExactly(firstRegistration);
+    assertThat(streamsToEndAfter(firstRegistration)).containsExactly(firstRegistration);
     assertThat(playback.isOpen()).isFalse();
   }
 
@@ -447,13 +458,21 @@ class PlaybackSessionTransitionsTest {
             .flatMap(List::stream)
             .toList();
 
+    var completedSwitches = 0;
     for (var order : orders) {
       var run = new Run(scenario, order);
       order.forEach(run::apply);
       run.assertEveryCreatedStreamSessionIsCurrentOrNamedToEndOnceTheRecoveriesRan();
+      if (run.completedTheSwitch()) {
+        completedSwitches++;
+      }
     }
 
     assertThat(orders).hasSize(1008 + 144);
+    // Without a completed switch, the orders test nothing that follows one.
+    if (scenario.switchEnd().result() == SwitchResult.STARTS) {
+      assertThat(completedSwitches).as("orders that complete the switch").isPositive();
+    }
   }
 
   // Every failure of the replaced stream session meets every end of the switch's stream session,
@@ -591,6 +610,11 @@ class PlaybackSessionTransitionsTest {
   }
 
   private static PlaybackSession startOn(PlannedStreamSession first, StreamSessionOwners owners) {
+    return startOn(first, owners, new FakeStreamingService());
+  }
+
+  private static PlaybackSession startOn(
+      PlannedStreamSession first, StreamSessionOwners owners, StreamingService streamingService) {
     return PlaybackSession.builder()
         .command(START)
         .requestedChoice(VideoQuality.AUTO)
@@ -600,7 +624,7 @@ class PlaybackSessionTransitionsTest {
         .first(first)
         .clock(Clock.fixed(STARTED_AT, ZoneOffset.UTC))
         .recoveryPolicy(new FormatRecoveryPolicy(3))
-        .streamingService(new FakeStreamingService())
+        .streamingService(streamingService)
         .streamOwners(owners)
         .build();
   }
@@ -625,6 +649,10 @@ class PlaybackSessionTransitionsTest {
 
   private static StreamSession directPlayOf(StreamSessionRegistration registration) {
     return directPlaySessionBuilder().registration(registration).mediaProbe(PROBE).build();
+  }
+
+  private Set<StreamSessionRegistration> streamsToEndAfter(StreamSessionRegistration ended) {
+    return playback.closeInOneStepWith(ended, () -> Optional.of(copyOf(ended))).streamsToEnd();
   }
 
   private static StreamSession copyOf(StreamSessionRegistration registration) {
@@ -808,7 +836,8 @@ class PlaybackSessionTransitionsTest {
         StreamSessionRegistration.forNewStreamSession();
     private final PlannedStreamSession firstAttempt =
         FormatAttemptPlanner.planTheFirstFormatAttempt(firstStream, VideoQuality.AUTO);
-    private final PlaybackSession session = startOn(firstAttempt, runOwners);
+    private final FakeStreamingService streams = new FakeStreamingService();
+    private final PlaybackSession session = startOn(firstAttempt, runOwners, streams);
     private final Map<StreamSessionRegistration, StreamSession> created = new HashMap<>();
     private final Set<StreamSessionRegistration> planned = new HashSet<>();
     private final Set<StreamSessionRegistration> namedToEnd = new HashSet<>();
@@ -824,6 +853,8 @@ class PlaybackSessionTransitionsTest {
     private final Map<VideoFormatConstraint, VideoFormatConstraint> constraintByWidest =
         new EnumMap<>(VideoFormatConstraint.class);
     private PlaybackSessionSnapshot last;
+    private boolean completedBeside;
+    private boolean playedAfterTheEncode;
 
     private Run(Scenario scenario, List<Event> order) {
       this.scenario = scenario;
@@ -1021,7 +1052,18 @@ class PlaybackSessionTransitionsTest {
         return;
       }
 
+      if (switchStream.filter(started.getRegistration()::equals).isPresent()) {
+        playedAfterTheEncode = true;
+      }
+
       settled.continuation().ifPresent(this::queue);
+    }
+
+    // A switch replaces direct play and a copy beside them, and an encode only after it ended.
+    private boolean completedTheSwitch() {
+      return scenario.replacedFailure().output() == Output.ENCODE
+          ? playedAfterTheEncode
+          : completedBeside;
     }
 
     private void answer(TrackSwitchId id) {
@@ -1032,6 +1074,7 @@ class PlaybackSessionTransitionsTest {
     private void end(EndedReplacement ended) {
       switch (ended) {
         case EndedReplacement.Completed(var replaced, var continuation) -> {
+          completedBeside = true;
           name(replaced);
           continuation.ifPresent(this::queue);
         }
@@ -1103,7 +1146,9 @@ class PlaybackSessionTransitionsTest {
     private CreateStreamSessionCommand commandBeside(TrackSwitchId id, Output output) {
       var command = remember(session.commandBeside(id));
       planned.add(command.registration());
-      created.put(command.registration(), output.of(command));
+      var started = output.of(command);
+      created.put(command.registration(), started);
+      streams.addSession(started);
       return command;
     }
 

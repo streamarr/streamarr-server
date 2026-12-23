@@ -4,17 +4,20 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
-import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -23,9 +26,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
-import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 
 public final class FakeCreatingStreamingService implements StreamingService {
   private final FakeRuntimeStreamSessionRegistry registry;
@@ -33,6 +38,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
   private Runnable beforeNextDestroy = () -> {};
   private Runnable whileNextSessionStarts = () -> {};
   private Runnable afterNextSnapshot = () -> {};
+  private Runnable duringNextCopiedAudioEnd = () -> {};
   private BiFunction<
           CreateStreamSessionCommand,
           StreamSession.StreamSessionBuilder,
@@ -47,13 +53,8 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   public FakeCreatingStreamingService(FakeRuntimeStreamSessionRegistry registry) {
-    this(registry, new MutexFactory<>());
-  }
-
-  public FakeCreatingStreamingService(
-      FakeRuntimeStreamSessionRegistry registry, MutexFactory<UUID> sessionMutex) {
     this.registry = registry;
-    streams = new FakeStreamingService(registry, sessionMutex);
+    streams = new FakeStreamingService(registry);
   }
 
   public void beforeNextDestroy(Runnable callback) {
@@ -62,6 +63,11 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   public void afterNextSnapshot(Runnable callback) {
     afterNextSnapshot = callback;
+  }
+
+  /** Runs once while the next end of a copied audio track is read, which asks the workers. */
+  public void duringNextCopiedAudioEnd(Runnable callback) {
+    duringNextCopiedAudioEnd = callback;
   }
 
   /**
@@ -160,6 +166,17 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   @Override
+  public Optional<Duration> copiedAudioEnd(
+      CreateStreamSessionCommand command,
+      MediaProbe source,
+      Optional<StreamInfo> selectedSubtitle) {
+    var callback = duringNextCopiedAudioEnd;
+    duringNextCopiedAudioEnd = () -> {};
+    callback.run();
+    return streams.copiedAudioEnd(command, source, selectedSubtitle);
+  }
+
+  @Override
   public StreamSessionAccess accessSession(PlaybackRequest request) {
     return streams.accessSession(request);
   }
@@ -170,11 +187,26 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   @Override
-  public void destroySession(StreamSessionRegistration registration) {
+  public void destroySessions(Collection<StreamSessionRegistration> registrations) {
     runBeforeNextDestroy();
-    if (streams.removeSession(registration)) {
-      failCleanupIfAsked(registration.streamSessionId());
+    failCleanupsAsked(registrations.stream().filter(streams::removeSession).toList());
+  }
+
+  // As in the streaming service, the first failure leaves with the others suppressed.
+  private void failCleanupsAsked(List<StreamSessionRegistration> ended) {
+    var failures =
+        ended.stream()
+            .map(StreamSessionRegistration::streamSessionId)
+            .filter(failingDestructions::remove)
+            .map(_ -> new IllegalStateException("Child cleanup failed"))
+            .toList();
+    if (failures.isEmpty()) {
+      return;
     }
+
+    var first = failures.getFirst();
+    failures.stream().skip(1).forEach(first::addSuppressed);
+    throw first;
   }
 
   private void runBeforeNextDestroy() {
@@ -183,36 +215,48 @@ public final class FakeCreatingStreamingService implements StreamingService {
     callback.run();
   }
 
-  private void failCleanupIfAsked(UUID sessionId) {
-    if (failingDestructions.remove(sessionId)) {
-      throw new IllegalStateException("Child cleanup failed");
-    }
-  }
-
   @Override
   public boolean endSessionIfLastAccessedBefore(
       @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
-      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+      @NonNull PlaybackSessionClose close) {
     return streams.endSessionIfLastAccessedBefore(
-        registration,
-        cutoff,
-        removed -> {
-          try {
-            closeOwningPlaybackSession.accept(removed);
-          } finally {
-            runBeforeNextDestroy();
-            failCleanupIfAsked(registration.streamSessionId());
-          }
-        });
+        registration, cutoff, new CloseBeforeTheCleanup(close));
+  }
+
+  @RequiredArgsConstructor
+  private final class CloseBeforeTheCleanup implements PlaybackSessionClose {
+
+    private final PlaybackSessionClose close;
+
+    @Override
+    public Optional<StreamSession> inOneStepWith(Supplier<Optional<StreamSession>> removal) {
+      return close.inOneStepWith(removal);
+    }
+
+    @Override
+    public Set<StreamSessionRegistration> othersToEnd() {
+      return close.othersToEnd();
+    }
+
+    @Override
+    public void afterTheRemovalOf(StreamSession removed) {
+      try {
+        close.afterTheRemovalOf(removed);
+      } finally {
+        runBeforeNextDestroy();
+        failCleanupsAsked(
+            Stream.concat(Stream.of(removed.getRegistration()), othersToEnd().stream()).toList());
+      }
+    }
   }
 
   @Override
   public boolean evictSessionIfLastAccessedBefore(
       @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
-      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    return endSessionIfLastAccessedBefore(registration, cutoff, closeOwningPlaybackSession);
+      @NonNull PlaybackSessionClose close) {
+    return endSessionIfLastAccessedBefore(registration, cutoff, close);
   }
 
   @Override
