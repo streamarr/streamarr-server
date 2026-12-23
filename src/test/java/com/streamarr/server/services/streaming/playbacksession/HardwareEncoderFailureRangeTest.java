@@ -709,7 +709,7 @@ class HardwareEncoderFailureRangeTest {
   // at the driver's session limit.
   private PlaybackSessionSnapshot refuseTheHardwareEncoderOf(PlaybackSessionSnapshot playing) {
     var job = workers.getStartedRequests().getLast();
-    workers.failHardwareEncoder(job.sessionId(), job.variantLabel());
+    workers.failHardwareEncoder(job.registration().streamSessionId(), job.variantLabel());
 
     var delivery =
         coordinator.deliver(

@@ -186,7 +186,9 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
     var start = doStart(request, Optional.of(target));
     // A recorded start names a job that already runs, so a test that awaits it can end the job.
-    var job = running.get(new ProcessKey(request.sessionId(), request.variantLabel()));
+    var job =
+        running.get(
+            new ProcessKey(request.registration().streamSessionId(), request.variantLabel()));
     if (job != null && job.attemptId().equals(request.attemptId())) {
       startedTargets.add(target);
     }
@@ -220,7 +222,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       return new TargetedStart.Accepted(refuseEncodeStart(request, runningTarget.orElseThrow()));
     }
 
-    var key = new ProcessKey(request.sessionId(), request.variantLabel());
+    var key = new ProcessKey(request.registration().streamSessionId(), request.variantLabel());
     if (!tryTakeJobSlot(key, runningTarget, request)) {
       jobSlotRefusals.incrementAndGet();
       signalObservation();
@@ -249,7 +251,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   private TranscodeHandle refuseStart(
       TranscodeRequest request, ExecutionTargetId target, Map<UUID, RefusedStart> refusals) {
-    refusals.put(request.attemptId(), new RefusedStart(request.sessionId(), target));
+    refusals.put(
+        request.attemptId(), new RefusedStart(request.registration().streamSessionId(), target));
     heldRequests.wakeVariant(request.registration(), request.variantLabel());
     signalObservation();
     return new TranscodeHandle(

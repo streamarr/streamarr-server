@@ -33,8 +33,4 @@ public record JobAttemptCompletedEvent(
         .sourceEndedEarly(Optional.empty())
         .streamEnds(List.of());
   }
-
-  public UUID streamSessionId() {
-    return registration.streamSessionId();
-  }
 }

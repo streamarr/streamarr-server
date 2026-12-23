@@ -14,8 +14,4 @@ import lombok.NonNull;
 public record JobAttemptProgressedEvent(
     @NonNull StreamSessionRegistration registration,
     @NonNull UUID jobAttemptId,
-    @NonNull String variantLabel) {
-  public UUID streamSessionId() {
-    return registration.streamSessionId();
-  }
-}
+    @NonNull String variantLabel) {}

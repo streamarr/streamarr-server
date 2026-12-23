@@ -110,7 +110,7 @@ final class SessionVariants {
       // must not fail the delivery.
       log.warn(
           "Could not stop the variants that session {} left once variant {} delivered {}: {}",
-          delivered.sessionId(),
+          delivered.registration().streamSessionId(),
           delivered.variantLabel(),
           delivered.segmentName(),
           e.getMessage());
@@ -124,7 +124,7 @@ final class SessionVariants {
     log.info(
         "Stopped variants {} of session {} once variant {} delivered {}",
         stopped,
-        delivered.sessionId(),
+        delivered.registration().streamSessionId(),
         delivered.variantLabel(),
         delivered.segmentName());
   }

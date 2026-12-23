@@ -246,7 +246,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var response = answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(response.body()).isEqualTo(SEGMENT_BYTES);
-    assertThat(job.sessionId()).isEqualTo(playing.streamSessionId());
+    assertThat(job.registration().streamSessionId()).isEqualTo(playing.streamSessionId());
     assertThat(job.startSequenceNumber()).isEqualTo(30);
   }
 
@@ -733,7 +733,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var response = answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(response.body()).isEqualTo(SEGMENT_BYTES);
-    assertThat(job.sessionId()).isEqualTo(playing.streamSessionId());
+    assertThat(job.registration().streamSessionId()).isEqualTo(playing.streamSessionId());
     assertThat(job.startSequenceNumber()).isEqualTo(30);
   }
 
@@ -1017,7 +1017,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   // A worker's report of a terminal failure, as the worker session receives it.
   private void failTerminally(TranscodeRequest job) {
-    FAKE_EXECUTOR.failTerminally(job.sessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+    FAKE_EXECUTOR.failTerminally(
+        job.registration().streamSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
     eventPublisher.publishEvent(
         TerminalTranscodeFailureEvent.builder()
             .registration(job.registration())

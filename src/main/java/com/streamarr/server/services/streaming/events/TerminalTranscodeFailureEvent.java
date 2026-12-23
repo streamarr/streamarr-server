@@ -16,8 +16,4 @@ public record TerminalTranscodeFailureEvent(
     @NonNull StreamSessionRegistration registration,
     @NonNull UUID jobAttemptId,
     @NonNull String variantLabel,
-    @NonNull TranscodeFailure failure) {
-  public UUID streamSessionId() {
-    return registration.streamSessionId();
-  }
-}
+    @NonNull TranscodeFailure failure) {}

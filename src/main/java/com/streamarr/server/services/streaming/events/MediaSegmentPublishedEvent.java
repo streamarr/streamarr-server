@@ -17,8 +17,4 @@ public record MediaSegmentPublishedEvent(
     @NonNull UUID jobAttemptId,
     @NonNull String variantLabel,
     int segmentIndex,
-    @NonNull ExecutionTargetId executionTarget) {
-  public UUID streamSessionId() {
-    return registration.streamSessionId();
-  }
-}
+    @NonNull ExecutionTargetId executionTarget) {}

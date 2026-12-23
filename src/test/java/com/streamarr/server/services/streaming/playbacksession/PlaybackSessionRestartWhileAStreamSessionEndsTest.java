@@ -12,6 +12,7 @@ import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import java.time.Duration;
 import java.util.List;
@@ -101,7 +102,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
 
   private StreamSession nextStartOf(StreamSession ended) {
     return defaultSessionBuilder()
-        .sessionId(ended.getSessionId())
+        .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
         .playbackSessionId(start.playbackSessionId())
         .mediaFileId(start.mediaFileId())
         .authority(start.identity().playbackAuthority())

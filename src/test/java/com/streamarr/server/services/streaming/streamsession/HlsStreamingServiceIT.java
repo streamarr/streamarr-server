@@ -499,7 +499,7 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
 
   private static List<TranscodeRequest> startedRequests(StreamSession session) {
     return FAKE_EXECUTOR.getStartedRequests().stream()
-        .filter(request -> request.sessionId().equals(session.getSessionId()))
+        .filter(request -> request.registration().streamSessionId().equals(session.getSessionId()))
         .toList();
   }
 

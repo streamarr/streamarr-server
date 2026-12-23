@@ -16,8 +16,4 @@ public record AudioRenditionSegmentStoredEvent(
     @NonNull UUID jobAttemptId,
     int startSequenceNumber,
     int streamIndex,
-    @NonNull String segmentName) {
-  public UUID streamSessionId() {
-    return registration.streamSessionId();
-  }
-}
+    @NonNull String segmentName) {}

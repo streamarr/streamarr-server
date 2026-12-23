@@ -1060,7 +1060,7 @@ class ForcedImageSubtitleTest {
     assertThat(playing.getStartPosition()).contains(position);
     assertThat(playing.getNormalEnd()).isEmpty();
     var job = rig.transcodeExecutor().getStartedRequests().getLast();
-    assertThat(job.sessionId()).isEqualTo(playing.getSessionId());
+    assertThat(job.registration().streamSessionId()).isEqualTo(playing.getSessionId());
     assertThat(rig.streamingService().getAllSessions()).containsExactly(playing);
     assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
     return playing;

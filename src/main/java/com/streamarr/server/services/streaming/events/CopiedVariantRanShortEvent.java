@@ -13,8 +13,4 @@ import lombok.NonNull;
 public record CopiedVariantRanShortEvent(
     @NonNull StreamSessionRegistration registration,
     @NonNull UUID jobAttemptId,
-    @NonNull String variantLabel) {
-  public UUID streamSessionId() {
-    return registration.streamSessionId();
-  }
-}
+    @NonNull String variantLabel) {}

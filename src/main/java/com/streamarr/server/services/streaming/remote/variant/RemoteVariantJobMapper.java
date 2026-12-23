@@ -60,7 +60,7 @@ final class RemoteVariantJobMapper {
 
   VariantJob map(TranscodeRequest request) {
     return VariantJob.newBuilder()
-        .setStreamSessionId(toProto(request.sessionId()))
+        .setStreamSessionId(toProto(request.registration().streamSessionId()))
         .setJobId(toProto(logicalJobId(request)))
         .setJobAttemptId(toProto(request.attemptId()))
         .setSource(sourceMapper.map(request.sourcePath()))
@@ -71,7 +71,7 @@ final class RemoteVariantJobMapper {
   }
 
   private static UUID logicalJobId(TranscodeRequest request) {
-    var name = request.sessionId() + "\0" + request.variantLabel();
+    var name = request.registration().streamSessionId() + "\0" + request.variantLabel();
     return UUID.nameUUIDFromBytes(name.getBytes(UTF_8));
   }
 
