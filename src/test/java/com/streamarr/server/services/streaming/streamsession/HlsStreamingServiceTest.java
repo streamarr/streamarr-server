@@ -6756,6 +6756,33 @@ class HlsStreamingServiceTest {
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
 
+  // Two starts with one identifier: the restart's registration must not replace the first start.
+  @Test
+  @DisplayName("Should preserve direct play when it finishes before a restart can write")
+  void shouldPreserveDirectPlayWhenItFinishesBeforeARestartCanWrite() {
+    probeResults.setDefaultProbe(directPlayableProbeBuilder().build());
+    var command = directPlayCommand(seedMediaFile().getId()).build();
+    var directPlay = new AtomicReference<StreamSession>();
+    var beforeNextRegistration =
+        new AtomicReference<Runnable>(
+            () -> directPlay.set(accepted(service.createSession(command))));
+    runtimeRegistry =
+        new FakeRuntimeStreamSessionRegistry() {
+          @Override
+          public boolean register(StreamSession session) {
+            Optional.ofNullable(beforeNextRegistration.getAndSet(null)).ifPresent(Runnable::run);
+            return super.register(session);
+          }
+        };
+    service = serviceWith(transcodeExecutor, runtimeRegistry);
+    var restart = directPlaySessionBuilder().sessionId(command.streamSessionId()).build();
+
+    assertThat(service.startAgain(restart)).isFalse();
+
+    assertThat(directPlay.get().getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+    assertThat(runtimeRegistry.findById(command.streamSessionId())).containsSame(directPlay.get());
+  }
+
   @Test
   @DisplayName("Should start HLS when the format attempt may not direct-play")
   void shouldStartHlsWhenTheFormatAttemptMayNotDirectPlay() {
@@ -7448,7 +7475,7 @@ class HlsStreamingServiceTest {
           + " its registration")
   void shouldAcceptOneStreamSessionWhenTwoCreationsWithTheSameStreamIdContendForItsRegistration()
       throws Exception {
-    var registry = new ParkingFirstSaveRegistry();
+    var registry = new ParkingFirstRegistrationRegistry();
     var mutex = new ContendedLock();
     sessionMutex = mutex.factory();
     service = serviceWith(transcodeExecutor, registry);
@@ -8502,9 +8529,10 @@ class HlsStreamingServiceTest {
     var closingRegistry =
         new FakeRuntimeStreamSessionRegistry() {
           @Override
-          public void save(StreamSession session) {
-            super.save(session);
+          public boolean register(StreamSession session) {
+            var registered = super.register(session);
             service.destroySession(session.getSessionId());
+            return registered;
           }
         };
     service = serviceWith(transcodeExecutor, closingRegistry);
@@ -9841,13 +9869,14 @@ class HlsStreamingServiceTest {
       "Should refuse a stream session for lack of capacity when another start takes the last worker job slot after its admission")
   void
       shouldRefuseAStreamSessionForLackOfCapacityWhenAnotherStartTakesTheLastWorkerJobSlotAfterItsAdmission() {
-    var startOnNextSave = new AtomicReference<Runnable>();
+    var startOnNextRegistration = new AtomicReference<Runnable>();
     runtimeRegistry =
         new FakeRuntimeStreamSessionRegistry() {
           @Override
-          public void save(StreamSession session) {
-            super.save(session);
-            Optional.ofNullable(startOnNextSave.getAndSet(null)).ifPresent(Runnable::run);
+          public boolean register(StreamSession session) {
+            var registered = super.register(session);
+            Optional.ofNullable(startOnNextRegistration.getAndSet(null)).ifPresent(Runnable::run);
+            return registered;
           }
         };
     service = serviceWith(transcodeExecutor, runtimeRegistry);
@@ -9860,7 +9889,8 @@ class HlsStreamingServiceTest {
         createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var interloperOutcome =
         new AtomicReference<Outcome<StreamSession, CreateStreamSessionRejection>>();
-    startOnNextSave.set(() -> interloperOutcome.set(createSessionOnAnotherThread(interloper)));
+    startOnNextRegistration.set(
+        () -> interloperOutcome.set(createSessionOnAnotherThread(interloper)));
 
     var outcome = service.createSession(refused);
 
@@ -9873,7 +9903,7 @@ class HlsStreamingServiceTest {
     assertThat(capacityRefusals("no_free_worker_slot")).isOne();
   }
 
-  // For a test that runs it during a save, which holds another stream session's mutex.
+  // For a test that runs it during a registration, which holds another stream session's mutex.
   private Outcome<StreamSession, CreateStreamSessionRejection> createSessionOnAnotherThread(
       CreateStreamSessionCommand command) {
     try (var start = BoundedTask.start(() -> service.createSession(command))) {
@@ -9995,31 +10025,31 @@ class HlsStreamingServiceTest {
     }
   }
 
-  // Holds the first save, which registers a stream session under the session mutex, until the test
-  // releases it.
-  private static final class ParkingFirstSaveRegistry extends FakeRuntimeStreamSessionRegistry {
+  // Holds the first registration, which runs under the session mutex, until the test releases it.
+  private static final class ParkingFirstRegistrationRegistry
+      extends FakeRuntimeStreamSessionRegistry {
 
     private final CountDownLatch parked = new CountDownLatch(1);
     private final CountDownLatch release = new CountDownLatch(1);
 
     @Override
-    public void save(StreamSession session) {
+    public boolean register(StreamSession session) {
       if (parked.getCount() > 0) {
         parked.countDown();
         awaitRelease();
       }
 
-      super.save(session);
+      return super.register(session);
     }
 
     private void awaitRelease() {
       try {
         if (!release.await(5, TimeUnit.SECONDS)) {
-          throw new AssertionError("The test never released the parked save");
+          throw new AssertionError("The test never released the parked registration");
         }
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
-        throw new AssertionError("Interrupted while the save was parked", e);
+        throw new AssertionError("Interrupted while the registration was parked", e);
       }
     }
   }

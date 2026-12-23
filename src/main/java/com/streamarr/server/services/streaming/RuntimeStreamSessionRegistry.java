@@ -9,6 +9,12 @@ import java.util.UUID;
 
 public interface RuntimeStreamSessionRegistry {
 
+  /**
+   * Registers a start unless a stream session with the same identifier is registered, and answers
+   * whether it did. The check and the registration are one step.
+   */
+  boolean register(StreamSession session);
+
   void save(StreamSession session);
 
   /**

@@ -274,15 +274,7 @@ public class ProducerLifecycleService {
   boolean tryRegister(@NonNull StreamSession session) {
     var id = session.getSessionId();
     return withSessionLock(
-        id,
-        () -> {
-          if (awaitingCleanup.contains(id) || runtimeRegistry.findById(id).isPresent()) {
-            return false;
-          }
-
-          runtimeRegistry.save(session);
-          return true;
-        });
+        id, () -> !awaitingCleanup.contains(id) && runtimeRegistry.register(session));
   }
 
   public void forgetRecovery(UUID sessionId) {
