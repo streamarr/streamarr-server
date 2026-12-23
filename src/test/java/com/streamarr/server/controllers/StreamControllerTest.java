@@ -1910,6 +1910,7 @@ class StreamControllerTest {
   private LocalSegmentStore storeSegmentLocally(Path segmentFolder, byte[] segmentData) {
     streamingService.setSession(buildSession());
     var store = new LocalSegmentStore(segmentFolder);
+    store.startSession(reg(SESSION_ID));
     store.storeSegment(reg(SESSION_ID), "segment0.m4s", segmentData);
     return store;
   }
@@ -2009,6 +2010,11 @@ class StreamControllerTest {
     @Override
     public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
       return store.segmentExists(registration, segmentName);
+    }
+
+    @Override
+    public void startSession(StreamSessionRegistration registration) {
+      store.startSession(registration);
     }
 
     @Override

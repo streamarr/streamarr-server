@@ -36,6 +36,16 @@ public final class StoredSegments {
     };
   }
 
+  /**
+   * The identifier of a new stream session whose start lets the store keep segments, as the start
+   * of a stream session does. The start has the registration {@code reg(id)}.
+   */
+  public static UUID startedStreamSessionIn(SegmentStore store) {
+    var streamSessionId = UUID.randomUUID();
+    store.startSession(reg(streamSessionId));
+    return streamSessionId;
+  }
+
   public static byte[] bytes(SegmentStore store, UUID sessionId, String segmentName) {
     return bytes(store, reg(sessionId), segmentName);
   }

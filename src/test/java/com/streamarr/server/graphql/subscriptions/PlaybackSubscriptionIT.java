@@ -459,6 +459,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
             .variantLabel(StreamSession.defaultVariant())
             .build();
     try {
+      segments.startSession(reg(stream));
       segments.storeSegment(reg(stream), SegmentNames.mediaSegmentName(0), new byte[] {1});
       eventPublisher.publishEvent(completion);
       eventPublisher.publishEvent(completion);

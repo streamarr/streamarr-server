@@ -80,6 +80,7 @@ class SegmentStoreContractTest {
   void shouldStoreNothingWhenASegmentPreparedBeforeItsSessionsDeletionIsPublishedAfterIt(
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
+    store.startSession(reg(sessionId));
     try (var late = prepared(store, EARLIER)) {
       store.deleteSession(reg(sessionId));
 
@@ -98,8 +99,10 @@ class SegmentStoreContractTest {
   void shouldStoreOnlyTheRestartedSessionsSegmentWhenAnUploadFromBeforeItIsPublishedFirst(
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
+    store.startSession(reg(sessionId));
     try (var late = prepared(store, EARLIER)) {
       store.deleteSession(reg(sessionId));
+      store.startSession(restarted);
       try (var current = prepared(store, restarted, LATER)) {
         assertThat(late.publish()).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
         assertThat(store.segmentExists(restarted, MEDIA_SEGMENT)).isFalse();
@@ -119,6 +122,7 @@ class SegmentStoreContractTest {
   void shouldOpenNothingWhenTheStreamSessionRestartsAndAnEarlierUploadIsRefusedDuringTheRead(
       BiFunction<Path, Runnable, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder, this::runDuringNextRead);
+    store.startSession(reg(sessionId));
     try (var late = prepared(store, EARLIER)) {
       duringNextRead.set(() -> restartThenPublish(store, late));
 
@@ -136,6 +140,7 @@ class SegmentStoreContractTest {
   void shouldReportNoSegmentWhenTheStreamSessionRestartsAndAnEarlierUploadIsRefusedDuringTheLookup(
       BiFunction<Path, Runnable, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder, this::runDuringNextRead);
+    store.startSession(reg(sessionId));
     try (var late = prepared(store, EARLIER)) {
       duringNextRead.set(() -> restartThenPublish(store, late));
 
@@ -148,11 +153,29 @@ class SegmentStoreContractTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("stores")
   @DisplayName(
+      "Should store nothing when a segment is prepared after its stream session's deletion")
+  void shouldStoreNothingWhenASegmentIsPreparedAfterItsSessionsDeletion(
+      Function<Path, SegmentStore> newStore) {
+    var store = newStore.apply(segmentFolder);
+    store.startSession(reg(sessionId));
+    store.deleteSession(reg(sessionId));
+
+    assertThat(store.storeSegment(reg(sessionId), MEDIA_SEGMENT, EARLIER))
+        .isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
+
+    assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("stores")
+  @DisplayName(
       "Should find no segment for the earlier start when only the restarted stream session stored"
           + " one under the name")
   void shouldFindNoSegmentForTheEarlierStartWhenOnlyTheRestartStoredOneUnderTheName(
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
+    store.startSession(reg(sessionId));
+    store.startSession(restarted);
     store.storeSegment(restarted, MEDIA_SEGMENT, LATER);
 
     assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
@@ -167,7 +190,9 @@ class SegmentStoreContractTest {
   void shouldKeepTheRestartsSegmentWhenTheSegmentsOfTheStartBeforeItAreDeletedAfterTheRestart(
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
+    store.startSession(reg(sessionId));
     store.storeSegment(reg(sessionId), MEDIA_SEGMENT, EARLIER);
+    store.startSession(restarted);
     store.storeSegment(restarted, MEDIA_SEGMENT, LATER);
 
     store.deleteSession(reg(sessionId));
@@ -182,6 +207,7 @@ class SegmentStoreContractTest {
 
   private void restartThenPublish(SegmentStore store, PreparedSegment late) {
     store.deleteSession(reg(sessionId));
+    store.startSession(restarted);
     store.storeSegment(restarted, NEXT_MEDIA_SEGMENT, LATER);
     latePublication.set(late.publish());
   }

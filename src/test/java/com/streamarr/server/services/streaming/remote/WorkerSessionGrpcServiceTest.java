@@ -1641,6 +1641,7 @@ class WorkerSessionGrpcServiceTest {
                 listener, registration(worker, sourceNamespaceId), new IgnoringResponseObserver())
             .workerSessionId();
     var job = variantJob(sourceNamespaceId);
+    segmentStore.startSession(registered(job).registration());
     assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var upload = upload(listener.service(), workerId, response);
     upload.onNext(
@@ -2151,6 +2152,7 @@ class WorkerSessionGrpcServiceTest {
                 listener, registration(worker, sourceNamespaceId), new IgnoringResponseObserver())
             .workerSessionId();
     var job = variantJob(sourceNamespaceId);
+    segmentStore.startSession(registered(job).registration());
     assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var service = listener.service();
 
