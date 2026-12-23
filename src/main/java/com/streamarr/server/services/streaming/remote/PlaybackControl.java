@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -10,7 +9,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
 
 final class PlaybackControl {
   private static final String YIELD_COMMANDS_METRIC = "streamarr.streaming.seek_yield_commands";
@@ -42,21 +40,6 @@ final class PlaybackControl {
         .filter(attempt -> registry.isCurrent(attempt.route))
         .map(jobAttempts::tryStop)
         .orElse(false);
-  }
-
-  // Asks before the stop, which can wait for a segment publication, and again when it is sent.
-  boolean stopLeftVariant(LeftVariantStop stop) {
-    var registration = stop.registration();
-    BooleanSupplier requestedRuns = () -> isRunning(registration, stop.requestedLabel());
-    if (!requestedRuns.getAsBoolean()) {
-      return false;
-    }
-
-    jobAttempts
-        .assignment(registration, stop.leftLabel(), stop.attemptId())
-        .filter(attempt -> registry.isCurrent(attempt.route))
-        .ifPresent(attempt -> jobAttempts.tryStopIf(attempt, requestedRuns));
-    return !isRunning(registration, stop.leftLabel());
   }
 
   void stopStreamSession(StreamSessionRegistration registration) {

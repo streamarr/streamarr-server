@@ -293,7 +293,8 @@ public class SeekPriority {
    * the seek needs, and ends when its job attempt stops.
    */
   void variantChanged(@NonNull StreamSession session, @NonNull String variantLabel) {
-    // Learned before this monitor, so no other stream session's request waits for the lookup.
+    // Learned before this monitor: the lookup can wait behind a stop that waits for a segment
+    // publication's file I/O, and no other stream session's request may wait with it.
     var running =
         new RunningVariant(
             session.getVariantHandle(variantLabel).map(TranscodeHandle::attemptId),

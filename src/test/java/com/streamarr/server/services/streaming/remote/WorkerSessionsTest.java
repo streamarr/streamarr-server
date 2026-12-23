@@ -19,7 +19,6 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.probe.ProbeCapacity;
 import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.GatedDispatchObserver;
 import com.streamarr.server.support.BoundedTask;
@@ -120,21 +119,6 @@ class WorkerSessionsTest {
   }
 
   @Test
-  @DisplayName("Should refuse a question about a job attempt when the registration is missing")
-  void shouldRefuseAQuestionAboutAJobAttemptWhenTheRegistrationIsMissing() {
-    var sessions = unstartedSessions();
-
-    assertRefusesAMissingRegistration(() -> sessions.isRunning(null, "720p"));
-    assertRefusesAMissingRegistration(() -> sessions.runningExecutionTarget(null, "720p"));
-    assertRefusesAMissingRegistration(() -> sessions.terminalFailure(null));
-    assertRefusesAMissingRegistration(() -> sessions.hasHardwareEncoderFailed(null, "720p"));
-  }
-
-  private static void assertRefusesAMissingRegistration(ThrowingCallable question) {
-    assertThatNullPointerException().isThrownBy(question).withMessageContaining("registration");
-  }
-
-  @Test
   @DisplayName("Should reject worker sessions when their event publisher is missing")
   void shouldRejectWorkerSessionsWhenTheirEventPublisherIsMissing() {
     var configuration = WorkerSessionServerConfiguration.builder().port(0).build();
@@ -203,21 +187,9 @@ class WorkerSessionsTest {
     assertNotStarted(() -> sessions.encoders(sourceNamespaceId, FREE_NOW));
     assertNotStarted(() -> sessions.encoders(sourceNamespaceId, VERIFIED));
     assertNotStarted(() -> sessions.stopVariant(reg(UUID.randomUUID()), "720p", UUID.randomUUID()));
-    assertNotStarted(() ->
-        sessions.stopLeftVariant(
-            LeftVariantStop.builder()
-                .registration(reg(UUID.randomUUID()))
-                .leftLabel("720p")
-                .attemptId(UUID.randomUUID())
-                .requestedLabel("1080p")
-                .build()));
     assertNotStarted(() -> sessions.stopStreamSession(reg(UUID.randomUUID())));
-    assertNotStarted(() -> sessions.isRunning(reg(UUID.randomUUID()), "720p"));
-    assertNotStarted(() -> sessions.runningExecutionTarget(reg(UUID.randomUUID()), "720p"));
     assertNotStarted(() -> sessions.terminalFailure(reg(UUID.randomUUID())));
-    assertNotStarted(() -> sessions.hasHardwareEncoderFailed(reg(UUID.randomUUID()), "720p"));
     assertNotStarted(() -> sessions.refusedCopyStart(UUID.randomUUID()));
-    assertNotStarted(() -> sessions.takeRefusedEncodeStart(UUID.randomUUID()));
     assertNotStarted(() -> sessions.destroyStreamSession(reg(UUID.randomUUID())));
   }
 

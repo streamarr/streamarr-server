@@ -87,21 +87,10 @@ final class WorkerCommands {
     return trySend(EstablishWorkerSessionResponse.newBuilder().setStartVariant(command).build());
   }
 
-  /**
-   * Sends the stop only if the condition holds once no other command is being written. Returns
-   * whether it held, also when the send fails.
-   */
-  boolean stopVariantIf(@NonNull Uuid jobAttemptId, @NonNull BooleanSupplier condition) {
+  void stopVariant(@NonNull Uuid jobAttemptId) {
     var command =
         StopVariantCommand.newBuilder().setTarget(worker).setJobAttemptId(jobAttemptId).build();
-    synchronized (sendLock) {
-      if (!condition.getAsBoolean()) {
-        return false;
-      }
-
-      trySend(EstablishWorkerSessionResponse.newBuilder().setStopVariant(command).build());
-      return true;
-    }
+    trySend(EstablishWorkerSessionResponse.newBuilder().setStopVariant(command).build());
   }
 
   boolean startProbe(@NonNull ProbeRequest request) {

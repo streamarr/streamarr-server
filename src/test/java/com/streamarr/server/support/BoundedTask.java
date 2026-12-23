@@ -71,17 +71,6 @@ public final class BoundedTask<T> implements AutoCloseable {
   }
 
   /**
-   * Returns whether the task's thread waits to enter the synchronized method, which another thread
-   * keeps it from. A wait for any other monitor never counts.
-   */
-  public boolean isBlockedEntering(Class<?> type, String methodName) {
-    var frames = List.of(thread.getStackTrace());
-    return !frames.isEmpty()
-        && isFrameOf(frames.getFirst(), type, methodName)
-        && isBlockedOnAMonitor();
-  }
-
-  /**
    * Returns whether the task's thread waits for a {@link CountDownLatch} without a deadline. One
    * snapshot of the thread's stack answers, so a lock wait or a wait with a deadline never counts,
    * even when it comes just before or after a latch wait.

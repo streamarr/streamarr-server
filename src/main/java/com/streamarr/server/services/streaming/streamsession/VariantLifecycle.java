@@ -9,7 +9,6 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.StartRefusal;
@@ -101,24 +100,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final boolean stop(VariantMedia media, UUID attemptId) {
-    executor().stopVariant(media.registration(), media.label(), attemptId);
-    return retire(media, attemptId);
-  }
-
-  /** As {@link #stop}, but only while the requested variant runs (ADR 0089). */
-  final boolean stopLeft(VariantMedia media, UUID attemptId, String requestedLabel) {
-    var stop =
-        LeftVariantStop.builder()
-            .registration(media.registration())
-            .leftLabel(media.label())
-            .attemptId(attemptId)
-            .requestedLabel(requestedLabel)
-            .build();
-    return executor().stopLeftVariant(stop) && retire(media, attemptId);
-  }
-
-  private static boolean retire(VariantMedia media, UUID attemptId) {
-    if (media.current(attemptId).isEmpty()) {
+    if (!stopAndCheckCurrentAttempt(media, attemptId)) {
       return false;
     }
 
@@ -389,11 +371,6 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     var request = pending.request();
     if (runsWithoutStall(running, media) || media.stored(request.segment().segmentName())) {
       return new Finished(RecoveryResult.WAITING);
-    }
-
-    // The hardware encoder can fail while recovery waits to stop a job attempt or for the targets.
-    if (executor().hasHardwareEncoderFailed(media.registration(), media.label())) {
-      return new Finished(RecoveryResult.HARDWARE_ENCODER_FAILED);
     }
 
     var copyPlace = waitForCopyPlace(handle.attemptId(), request, media.session());

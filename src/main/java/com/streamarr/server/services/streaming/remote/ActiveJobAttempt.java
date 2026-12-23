@@ -100,16 +100,12 @@ final class ActiveJobAttempt {
    * runs, so its slot stays taken until the worker has been told.
    */
   boolean stop() {
-    return stopIf(() -> true);
-  }
-
-  /** As {@link #stop}, if the condition holds once nothing delays the command any more. */
-  boolean stopIf(BooleanSupplier condition) {
     synchronized (operation) {
-      if (!isRunning() || !route.commands.stopVariantIf(job.getJobAttemptId(), condition)) {
+      if (!isRunning()) {
         return false;
       }
 
+      route.commands.stopVariant(job.getJobAttemptId());
       synchronized (stateLock) {
         if (state != State.RUNNING) {
           return false;

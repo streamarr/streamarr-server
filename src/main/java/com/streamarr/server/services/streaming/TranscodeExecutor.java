@@ -45,12 +45,6 @@ public interface TranscodeExecutor {
   void stopVariant(StreamSessionRegistration registration, String variantLabel, UUID attemptId);
 
   /**
-   * Stops the left variant's job attempt only if the requested variant still runs when the command
-   * is sent (ADR 0089). Answers whether the left variant gave up its job slot.
-   */
-  boolean stopLeftVariant(LeftVariantStop stop);
-
-  /**
    * Tells the execution target which of its job attempts to pause while a seek's first segment is
    * pending there, replacing the job attempts that it named before; an empty set resumes them all
    * (ADR 0044, seek priority). The target resumes each one after the hold limit at the latest.

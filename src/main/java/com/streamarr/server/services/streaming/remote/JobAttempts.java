@@ -20,7 +20,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.NonNull;
@@ -124,11 +123,7 @@ final class JobAttempts {
   }
 
   boolean tryStop(ActiveJobAttempt attempt) {
-    return tryStopIf(attempt, () -> true);
-  }
-
-  boolean tryStopIf(ActiveJobAttempt attempt, BooleanSupplier condition) {
-    if (!attempt.stopIf(condition)) {
+    if (!attempt.stop()) {
       return false;
     }
 
@@ -207,12 +202,6 @@ final class JobAttempts {
     return hardwareEncoderFailures
         .getOrDefault(registration.streamSessionId(), Set.of())
         .contains(variantLabel);
-  }
-
-  /** Whether a recorded failure rules out every later start of the variant. */
-  boolean refusesEveryStart(StreamSessionRegistration registration, String variantLabel) {
-    return terminalFailure(registration).isPresent()
-        || hasHardwareEncoderFailed(registration, variantLabel);
   }
 
   Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
