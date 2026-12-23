@@ -1010,8 +1010,8 @@ class ProducerLifecycleServiceTest {
     assertThat(mutexes.isAnyMutexHeldByCurrentThread()).isFalse();
     assertThat(lifecycle.isRequestedVariant(sessionId, "1080p")).isTrue();
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
-    assertThat(transcodeExecutor.isRunning(sessionId, "480p")).isTrue();
-    assertThat(transcodeExecutor.isRunning(sessionId, "1080p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "1080p")).isFalse();
   }
 
   @Test
