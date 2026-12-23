@@ -99,6 +99,7 @@ import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEve
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
@@ -597,6 +598,45 @@ class PlaybackSessionServiceTest {
         });
     assertThat(service.activity()).isEmpty();
     assertThat(service.activity(snapshot.playbackSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should show no decision when the next format attempt still starts")
+  void shouldShowNoDecisionWhenTheNextFormatAttemptStillStarts() {
+    var work = new ConcurrentLinkedQueue<Runnable>();
+    var playback = serviceRunning(work::add).maximumFormatAttempts(2).build();
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var directPlay = startDirectPlay(playback, command);
+
+    playback.reportFormatFailure(report(directPlay, command).build());
+
+    assertThat(playback.activity(directPlay.playbackSessionId()))
+        .hasValueSatisfying(starting -> {
+          assertThat(starting.currentFormatAttempt())
+              .isInstanceOf(PlaybackFormatAttempt.Pending.class);
+          assertThat(starting.decision()).isEmpty();
+        });
+    drain(work);
+    assertThat(playback.activity(directPlay.playbackSessionId()))
+        .hasValueSatisfying(ready -> assertThat(ready.decision()).isPresent());
+  }
+
+  @Test
+  @DisplayName("Should show no decision when playback failed")
+  void shouldShowNoDecisionWhenPlaybackFailed() {
+    var playing = accepted(service.start(startCommand().build()));
+    var registration = playing.currentFormatAttempt().registration();
+    assertThat(playing.decisions()).isNotEmpty();
+
+    service.onTerminalTranscodeFailure(
+        terminalFailure(registration, TranscodeFailure.INVALID_SPECIFICATION));
+
+    assertThat(service.activity(playing.playbackSessionId()))
+        .hasValueSatisfying(failed -> {
+          assertThat(failed.currentFormatAttempt())
+              .isInstanceOf(PlaybackFormatAttempt.Failed.class);
+          assertThat(failed.decision()).isEmpty();
+        });
   }
 
   private long changesOf(PlaybackSessionSnapshot snapshot) {
@@ -3105,6 +3145,35 @@ class PlaybackSessionServiceTest {
         });
   }
 
+  // The encode was the switch's own until its software continuation took its place (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should rule out no output when a format error of a switch's encode arrives after that encode"
+          + " continues in software")
+  void shouldRuleOutNoOutputWhenAFormatErrorOfASwitchsEncodeArrivesAfterItContinuesInSoftware() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var copy = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.copiesTheSource = false;
+    var encoding = accepted(service.switchAudioTrack(audioSwitch(copy, command, 1)));
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(encoding.currentFormatAttempt().registration()));
+    var continued = service.access(request(copy, command)).orElseThrow();
+    service.reportFormatFailure(report(encoding, command).build());
+
+    accepted(service.switchAudioTrack(audioSwitch(continued, command, 0)));
+
+    assertThat(streams.createdCommands)
+        .hasSize(4)
+        .last()
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+          assertThat(next.excludedEncodeCodecFamilies()).isEmpty();
+        });
+  }
+
   // ADR 0106 keeps only the failures that return to the earlier track out of the history.
   @Test
   @DisplayName(
@@ -3395,6 +3464,14 @@ class PlaybackSessionServiceTest {
                 new AudioRendition(
                     defaultStreamIndex, remuxDecisionBuilder().build().audioDecision())))
         .replacementAudioTrackStreamIndexes(List.of(replacementStreamIndex))
+        .build();
+  }
+
+  private static SessionAudioDelivery anEncodedRendition() {
+    return SessionAudioDelivery.Renditions.builder()
+        .defaultTrackStreamIndex(1)
+        .renditions(List.of(new AudioRendition(1, fullTranscodeDecision("h264").audioDecision())))
+        .replacementAudioTrackStreamIndexes(List.of())
         .build();
   }
 
@@ -4529,6 +4606,23 @@ class PlaybackSessionServiceTest {
     var replacement = streams.createdCommands.getLast();
     assertThat(replacement.audioTrackPosition()).hasValue(1);
     assertThat(replacement.fixedMediaEnd()).isEmpty();
+  }
+
+  // An encoded rendition plays to the end of its group, including any silence (ADR 0043).
+  @Test
+  @DisplayName(
+      "Should keep the media end of the stream session when a copy with an encoded audio rendition"
+          + " fails")
+  void shouldKeepTheMediaEndOfTheStreamSessionWhenACopyWithAnEncodedAudioRenditionFails() {
+    var command = startCommand().build();
+    streams.audioDelivery = anEncodedRendition();
+    var copy = accepted(service.start(command));
+    assertThat(readySession(copy).getFixedMediaEnd()).isEmpty();
+
+    service.reportFormatFailure(report(copy, command).build()).orElseThrow();
+
+    assertThat(streams.createdCommands.getLast().fixedMediaEnd())
+        .contains(readySession(copy).getMediaEnd());
   }
 
   // The stream session that plays on keeps its own end, and the next format attempt chooses one
@@ -5927,6 +6021,32 @@ class PlaybackSessionServiceTest {
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
+  // A subscriber reads the playback session at each announced change.
+  @Test
+  @DisplayName(
+      "Should let a subscriber read the refusal last when the server refuses the next format"
+          + " attempt")
+  void shouldLetASubscriberReadTheRefusalLastWhenTheServerRefusesTheNextFormatAttempt() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    streams.rejection = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
+    var readAtEachChange = new ArrayList<PlaybackFormatAttempt>();
+    events.whilePublishing(_ ->
+        service
+            .observe(request(initial, command))
+            .map(PlaybackSessionSnapshot::currentFormatAttempt)
+            .ifPresent(readAtEachChange::add));
+
+    service.reportFormatFailure(report(initial, command).build());
+
+    var refused = streams.createdCommands.getLast().registration();
+    assertThat(readAtEachChange)
+        .containsExactly(
+            new PlaybackFormatAttempt.Pending(refused),
+            new PlaybackFormatAttempt.Failed(
+                refused, new PlaybackSessionFailure.CreationRejected(streams.rejection)));
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   @DisplayName("Should discard a late replacement when its playback closes during creation")
@@ -5969,6 +6089,54 @@ class PlaybackSessionServiceTest {
     drain(work);
     assertThat(playback.access(request(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  // Nothing plays while a recovery starts, so the retention counts from the failure.
+  @Test
+  @DisplayName(
+      "Should keep playback open when a recovery starts after the client only streamed for longer"
+          + " than the retention")
+  void shouldKeepPlaybackOpenWhenARecoveryStartsAfterTheClientOnlyStreamedForLongerThanRetained() {
+    var work = new ConcurrentLinkedQueue<Runnable>();
+    var playback = serviceRunning(work::add).maximumFormatAttempts(2).build();
+    var command = startCommand().build();
+    var initial = accepted(playback.start(command));
+    clock.advance(Duration.ofHours(25));
+    readySession(initial).setLastAccessedAt(clock.instant());
+    playback.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(
+            initial.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
+
+    playback.reapExpired(clock.instant(), RETENTION);
+    drain(work);
+
+    assertThat(playback.access(request(initial, command)))
+        .hasValueSatisfying(recovered -> assertThat(recovered.formatAttemptCount()).isEqualTo(2));
+  }
+
+  // The client reads why playback ended with its next request, so the retention counts from the
+  // failure.
+  @Test
+  @DisplayName(
+      "Should keep why playback ended when it fails after the client only streamed for longer than"
+          + " the retention")
+  void shouldKeepWhyPlaybackEndedWhenItFailsAfterTheClientOnlyStreamedForLongerThanRetained() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var registration = initial.currentFormatAttempt().registration();
+    clock.advance(Duration.ofHours(25));
+    readySession(initial).setLastAccessedAt(clock.instant());
+    service.onTerminalTranscodeFailure(
+        terminalFailure(registration, TranscodeFailure.INVALID_SPECIFICATION));
+
+    service.reapExpired(clock.instant(), RETENTION);
+
+    assertThat(service.access(request(initial, command)))
+        .hasValueSatisfying(failed ->
+            assertThat(failed.currentFormatAttempt())
+                .isEqualTo(
+                    new PlaybackFormatAttempt.Failed(
+                        registration, new PlaybackSessionFailure.InvalidSpecification())));
   }
 
   @Test
@@ -6152,6 +6320,7 @@ class PlaybackSessionServiceTest {
     var initial = accepted(service.start(command));
     streams.afterNextDestroy = () -> service.close(request(initial, command));
     assertThat(service.reportFormatFailure(report(initial, command).build())).isEmpty();
+    assertThat(streams.createdCommands).hasSize(1);
     assertThat(streams.getAllSessions()).isEmpty();
   }
 

@@ -171,6 +171,22 @@ class PlaybackSessionRestartDuringCloseTest {
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
+  @Test
+  @DisplayName(
+      "Should end the stream session when the change of its closed playback session fails with an"
+          + " error")
+  void shouldEndTheStreamSessionWhenTheChangeOfItsClosedPlaybackSessionFailsWithAnError() {
+    started();
+    var request = request();
+    events.whilePublishing(_ -> {
+      throw new LinkageError("The subscriptions are unavailable");
+    });
+
+    assertThatThrownBy(() -> service.close(request)).isInstanceOf(LinkageError.class);
+
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
   static Stream<Named<Close>> closes() {
     return Stream.of(
         Named.of("client stop", (test, _) -> test.service.close(test.request())),
