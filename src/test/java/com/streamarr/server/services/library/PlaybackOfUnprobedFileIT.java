@@ -271,7 +271,7 @@ class PlaybackOfUnprobedFileIT extends AbstractProbeSchedulerIntegrationTest {
 
     assertThat(List.of(first.getMediaFileId(), second.getMediaFileId()))
         .containsOnly(file.mediaFileId());
-    assertThat(first.getSessionId()).isNotEqualTo(second.getSessionId());
+    assertThat(first.getStreamSessionId()).isNotEqualTo(second.getStreamSessionId());
     assertThat(worker.attempts(file)).isOne();
     assertThat(client.getScheduledExecution(instanceOf(file))).isEmpty();
   }

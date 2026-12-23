@@ -1,5 +1,9 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
+
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadSessions;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -27,8 +31,11 @@ public final class FakeSegmentUploadSessions implements SegmentUploadSessions {
   }
 
   @Override
-  public boolean authorizesUpload(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
-    return authorizes;
+  public Optional<StreamSessionRegistration> authorizeUpload(
+      UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
+    return authorizes
+        ? Optional.of(reg(fromProto(metadata.getStreamSessionId())))
+        : Optional.empty();
   }
 
   @Override

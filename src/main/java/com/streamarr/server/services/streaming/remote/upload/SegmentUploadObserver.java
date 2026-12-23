@@ -60,7 +60,9 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
       reject(Status.INVALID_ARGUMENT.withDescription("Segment metadata must appear exactly once"));
       return;
     }
-    if (!workerConnections.authorizesUpload(authenticatedWorkerId, incoming)) {
+
+    var registration = workerConnections.authorizeUpload(authenticatedWorkerId, incoming);
+    if (registration.isEmpty()) {
       reject(Status.PERMISSION_DENIED.withDescription("Segment upload is not connection-owned"));
       return;
     }
@@ -75,7 +77,7 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
 
     metadata = incoming;
     try {
-      prepared = segmentStore.prepareSegment(streamSessionId(), storedSegmentName());
+      prepared = segmentStore.prepareSegment(registration.get(), storedSegmentName());
     } catch (RuntimeException e) {
       rejectStorageFailure(e);
       return;

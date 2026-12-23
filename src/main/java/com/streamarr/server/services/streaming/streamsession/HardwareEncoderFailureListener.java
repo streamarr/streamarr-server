@@ -20,13 +20,13 @@ public class HardwareEncoderFailureListener {
 
   @EventListener
   public void onHardwareEncoderFailed(@NonNull HardwareEncoderFailedEvent event) {
-    if (!producerLifecycle.isRequestedVariant(event.streamSessionId(), event.variantLabel())) {
+    if (!producerLifecycle.isRequestedVariant(event.registration(), event.variantLabel())) {
       return;
     }
 
     eventPublisher.publishEvent(
         RequestedVariantHardwareEncoderFailedEvent.builder()
-            .streamSessionId(event.streamSessionId())
+            .registration(event.registration())
             .variantLabel(event.variantLabel())
             .build());
   }

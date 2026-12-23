@@ -4,6 +4,7 @@ import static com.google.protobuf.Duration.newBuilder;
 import static com.streamarr.server.domain.streaming.StreamMeasurements.CURRENT_VERSION;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -166,7 +167,7 @@ class RemoteFfprobeServiceIT {
               .backgroundProbeCapacity(2)
               .build()) {
         var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
-        assertThat(sessions.dispatch(variantJob(), Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(variantJob()), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().hasStartVariant()).isTrue();
 
         try (var oversized = BoundedTask.start(() -> service.probe(request().build()))) {

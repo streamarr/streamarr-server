@@ -3,7 +3,9 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
+import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -23,6 +25,7 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
@@ -164,7 +167,9 @@ class RemotePlaybackIT {
             });
 
     var handle = executor.start(transcodeRequest(streamSessionId, mediaFile));
-    segmentStore.publication(streamSessionId, "segment1.m4s").get(10, TimeUnit.SECONDS);
+    assertThat(segmentStore.publication(reg(streamSessionId), "segment1.m4s"))
+        .succeedsWithin(Duration.ofSeconds(10))
+        .isEqualTo(SegmentPublication.PUBLISHED);
     var playback =
         rig(
             PlaybackRigConfiguration.builder()
@@ -224,9 +229,9 @@ class RemotePlaybackIT {
     executor.start(transcodeRequest(streamSessionId, mediaFile));
     await()
         .atMost(5, TimeUnit.SECONDS)
-        .until(() -> !executor.isRunning(streamSessionId, StreamSession.defaultVariant()));
+        .until(() -> !executor.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
 
-    assertThat(segmentStore.segmentExists(streamSessionId, "init.mp4"))
+    assertThat(segmentStore.segmentExists(reg(streamSessionId), "init.mp4"))
         .as("An unfinished initialization segment must never become available to playback")
         .isFalse();
   }
@@ -244,7 +249,7 @@ class RemotePlaybackIT {
     var worker = shared.worker();
     var mediaFile = copyTestClip(mediaRoot.resolve("movie.mkv"));
     var streamSessionId = shared.newStreamSessionId();
-    segmentStore.holdPublicationUntilASegmentIsFoundMissing(streamSessionId);
+    segmentStore.holdPublicationUntilASegmentIsFoundMissing(reg(streamSessionId));
     var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
     var playback =
         rig(
@@ -265,7 +270,7 @@ class RemotePlaybackIT {
     var servedMedia =
         Files.write(
             tempDir.resolve("served-first-segment.mp4"),
-            Fmp4Fixture.withInitializationSegment(segmentStore, streamSessionId, served));
+            Fmp4Fixture.withInitializationSegment(segmentStore, reg(streamSessionId), served));
     assertThat(worker.decodedVideoFrameCount(servedMedia)).isPositive();
   }
 
@@ -294,7 +299,7 @@ class RemotePlaybackIT {
   private TranscodeRequest.TranscodeRequestBuilder executableRequestBuilder(
       SharedWorker shared, Path mediaFile) {
     return TranscodeRequest.builder()
-        .sessionId(shared.newStreamSessionId())
+        .registration(reg(shared.newStreamSessionId()))
         .sourcePath(mediaFile)
         .targetSegmentDuration(4)
         .width(1920)
@@ -323,7 +328,7 @@ class RemotePlaybackIT {
           .atMost(2, TimeUnit.SECONDS)
           .until(() -> worker.commandFor(handle.attemptId()).isPresent());
       commands.put(request, worker.commandFor(handle.attemptId()).orElseThrow());
-      executor.stop(request.sessionId());
+      executor.stop(request.registration());
       await()
           .atMost(5, TimeUnit.SECONDS)
           .until(() -> sessions.availableSlots(SOURCE_NAMESPACE_ID) == 1);
@@ -363,10 +368,11 @@ class RemotePlaybackIT {
     var executor = new RemoteTranscodeExecutor(shared.sessions(), SOURCE_NAMESPACE_ID, mediaRoot);
     executor.start(transcodeRequest(streamSessionId, mediaFile));
 
-    assertThat(segmentStore.publication(streamSessionId, "segment0.m4s"))
+    assertThat(segmentStore.publication(reg(streamSessionId), "segment0.m4s"))
         .as("first segment transcoded from the Unicode source")
-        .succeedsWithin(Duration.ofSeconds(30));
-    executor.stop(streamSessionId);
+        .succeedsWithin(Duration.ofSeconds(30))
+        .isEqualTo(SegmentPublication.PUBLISHED);
+    executor.stop(reg(streamSessionId));
   }
 
   @Test
@@ -424,7 +430,7 @@ class RemotePlaybackIT {
     var chosen = free.preferredFor(decision);
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(streamSessionId)
+            .registration(reg(streamSessionId))
             .sourcePath(mediaFile)
             .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
             .mediaSegmentCount(timeline.mediaSegmentCount())
@@ -442,12 +448,13 @@ class RemotePlaybackIT {
           assertThat(encoder.backend().encoder()).isEqualTo("libsvtav1");
           assertThat(encoder.keyframeVerified()).isTrue();
         });
-    assertThat(segmentStore.publication(streamSessionId, "segment0.m4s"))
+    assertThat(segmentStore.publication(reg(streamSessionId), "segment0.m4s"))
         .as("the first media segment of the AV1 encode")
-        .succeedsWithin(Duration.ofSeconds(60));
+        .succeedsWithin(Duration.ofSeconds(60))
+        .isEqualTo(SegmentPublication.PUBLISHED);
     await()
         .atMost(Duration.ofSeconds(60))
-        .until(() -> !executor.isRunning(streamSessionId, StreamSession.defaultVariant()));
+        .until(() -> !executor.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
     assertThat(encoderBackendMismatches.count() - encoderBackendMismatchesBefore)
         .as("job attempts stopped because the worker ran another encoder backend")
         .isZero();
@@ -515,7 +522,7 @@ class RemotePlaybackIT {
 
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(streamSessionId)
+            .registration(reg(streamSessionId))
             .sourcePath(mediaFile)
             .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
             .mediaSegmentCount(timeline.mediaSegmentCount())
@@ -526,9 +533,10 @@ class RemotePlaybackIT {
             .encoderPreset(Optional.of(EncoderPreset.FASTER))
             .build());
 
-    assertThat(segmentStore.publication(streamSessionId, "segment0.m4s"))
+    assertThat(segmentStore.publication(reg(streamSessionId), "segment0.m4s"))
         .as("the first media segment of the MP3 source")
-        .succeedsWithin(Duration.ofSeconds(30));
+        .succeedsWithin(Duration.ofSeconds(30))
+        .isEqualTo(SegmentPublication.PUBLISHED);
   }
 
   @Test
@@ -695,7 +703,7 @@ class RemotePlaybackIT {
     var session =
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
-            .sessionId(configuration.streamSessionId())
+            .registration(reg(configuration.streamSessionId()))
             .mediaFileId(UUID.randomUUID())
             .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))
             .sourcePath(configuration.sourcePath())
@@ -732,19 +740,17 @@ class RemotePlaybackIT {
             rig.coordinator(),
             authorizationService,
             new DirectPlaySourceService(
-                streamingService,
-                new RemoteTranscodeProperties(UUID.randomUUID(), "/media"),
-                directPlayMetrics),
+                new RemoteTranscodeProperties(UUID.randomUUID(), "/media"), directPlayMetrics),
             directPlayMetrics,
             new SubtitleSegments(subtitleDocuments, properties),
-            new SubtitleLayerFiles(streamingService, subtitleDocuments),
-            (_, _, _) -> {});
+            new SubtitleLayerFiles(subtitleDocuments),
+            (id, _, _) -> streamingService.findSession(id).isPresent());
     return new PlaybackRig(controller, session);
   }
 
   private TranscodeRequest transcodeRequest(UUID streamSessionId, Path mediaFile) {
     return TranscodeRequest.builder()
-        .sessionId(streamSessionId)
+        .registration(reg(streamSessionId))
         .sourcePath(mediaFile)
         .targetSegmentDuration(CLIP_TIMELINE.targetSegmentDurationSeconds())
         .mediaSegmentCount(CLIP_TIMELINE.mediaSegmentCount())
@@ -938,7 +944,7 @@ class RemotePlaybackIT {
 
     // reset() stops every job attempt that a test starts for this stream session.
     private UUID newStreamSessionId() {
-      var streamSessionId = UUID.randomUUID();
+      var streamSessionId = acceptedStreamSessionIn(segmentStore);
       streamSessionIds.add(streamSessionId);
       return streamSessionId;
     }
@@ -946,7 +952,7 @@ class RemotePlaybackIT {
     // Once stopped, a job attempt of an earlier test can neither upload nor hold the worker's one
     // slot in the next test. A copy holds no slot, so the slot wait cannot see a running one.
     private void reset() throws IOException {
-      streamSessionIds.forEach(sessions::destroyStreamSession);
+      streamSessionIds.forEach(id -> sessions.destroyStreamSession(reg(id)));
       streamSessionIds.clear();
       await()
           .pollDelay(Duration.ZERO)
@@ -966,42 +972,46 @@ class RemotePlaybackIT {
 
   private static final class PublishingSegmentStore extends LocalSegmentStore {
     private static final CountDownLatch NOT_HELD = new CountDownLatch(0);
-    private final Map<SessionSegment, CompletableFuture<Void>> publications =
+    private final Map<StoredName, CompletableFuture<SegmentPublication>> publications =
         new ConcurrentHashMap<>();
-    private final Map<UUID, CountDownLatch> heldPublications = new ConcurrentHashMap<>();
+    private final Map<StreamSessionRegistration, CountDownLatch> heldPublications =
+        new ConcurrentHashMap<>();
 
     private PublishingSegmentStore(Path baseDir) {
       super(baseDir);
     }
 
-    private CompletableFuture<Void> publication(UUID sessionId, String segmentName) {
+    private CompletableFuture<SegmentPublication> publication(
+        StreamSessionRegistration registration, String segmentName) {
       return publications.computeIfAbsent(
-          new SessionSegment(sessionId, segmentName), _ -> new CompletableFuture<>());
+          new StoredName(registration, segmentName), _ -> new CompletableFuture<>());
     }
 
-    private void holdPublicationUntilASegmentIsFoundMissing(UUID sessionId) {
-      heldPublications.put(sessionId, new CountDownLatch(1));
+    private void holdPublicationUntilASegmentIsFoundMissing(
+        StreamSessionRegistration registration) {
+      heldPublications.put(registration, new CountDownLatch(1));
     }
 
     @Override
-    public boolean segmentExists(UUID sessionId, String segmentName) {
-      var exists = super.segmentExists(sessionId, segmentName);
+    public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
+      var exists = super.segmentExists(registration, segmentName);
       if (!exists) {
-        heldPublications.getOrDefault(sessionId, NOT_HELD).countDown();
+        heldPublications.getOrDefault(registration, NOT_HELD).countDown();
       }
 
       return exists;
     }
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      var prepared = super.prepareSegment(sessionId, segmentName);
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      var prepared = super.prepareSegment(registration, segmentName);
       return new ForwardingPreparedSegment(prepared) {
         @Override
         public SegmentPublication publish() {
-          awaitMissingSegment(heldPublications.getOrDefault(sessionId, NOT_HELD));
+          awaitMissingSegment(heldPublications.getOrDefault(registration, NOT_HELD));
           var outcome = prepared.publish();
-          publication(sessionId, segmentName).complete(null);
+          publication(registration, segmentName).complete(outcome);
           return outcome;
         }
       };
@@ -1020,5 +1030,5 @@ class RemotePlaybackIT {
     }
   }
 
-  private record SessionSegment(UUID sessionId, String segmentName) {}
+  private record StoredName(StreamSessionRegistration registration, String segmentName) {}
 }

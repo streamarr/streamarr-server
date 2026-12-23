@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
@@ -23,8 +24,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Tells each playback session whose stream session started before its media file's subtitle
- * extraction was stored that the extraction finished (ADR 0097). It tells a stream session once,
- * however often the extraction's completion is replayed.
+ * extraction was stored that the extraction finished (ADR 0097). It tells each start of a stream
+ * session once, however often the extraction's completion is replayed.
  */
 public class SubtitleExtractionAnnouncer implements AutoCloseable {
 
@@ -42,11 +43,11 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
   private final ConcurrentHashMap<UUID, StoreRead> lastReads = new ConcurrentHashMap<>();
   private volatile boolean checksCancelled;
 
-  /** The stream session that a playback session's last check read the store for. */
-  private record StoreRead(UUID streamSessionId, boolean told) {}
+  /** The stream session start that a playback session's last check read the store for. */
+  private record StoreRead(StreamSessionRegistration registration, boolean told) {}
 
-  // One check at a time for each playback session, so a stream session is told once. A change
-  // during a check asks for one more, and a finished extraction for one that reads the store again.
+  // One check at a time for each playback session, so each start is told once. A change during a
+  // check asks for one more, and a finished extraction for one that reads the store again.
   private enum Check {
     CHECKING,
     READING,
@@ -173,7 +174,7 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
 
   private boolean needsARead(UUID playbackSessionId, StreamSession session, Check check) {
     var last = lastReads.get(playbackSessionId);
-    if (last == null || !last.streamSessionId().equals(session.getSessionId())) {
+    if (last == null || !last.registration().equals(session.getRegistration())) {
       return true;
     }
 
@@ -181,30 +182,31 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
   }
 
   private void readAndTell(UUID playbackSessionId, StreamSession session) {
-    var streamSessionId = session.getSessionId();
+    var registration = session.getRegistration();
     if (replacementTracks.of(session).isEmpty()) {
-      lastReads.put(playbackSessionId, new StoreRead(streamSessionId, false));
+      lastReads.put(playbackSessionId, new StoreRead(registration, false));
       return;
     }
 
     // The playback session may have ended or changed its stream session while the store was read,
     // and the announcer may have closed while either read waited.
-    if (!plays(playbackSessionId, streamSessionId) || checksCancelled) {
+    if (!plays(playbackSessionId, registration) || checksCancelled) {
       return;
     }
 
     eventPublisher.publishEvent(
-        new PlaybackSubtitleExtractionFinishedEvent(playbackSessionId, streamSessionId));
-    lastReads.put(playbackSessionId, new StoreRead(streamSessionId, true));
+        new PlaybackSubtitleExtractionFinishedEvent(
+            playbackSessionId, registration.streamSessionId()));
+    lastReads.put(playbackSessionId, new StoreRead(registration, true));
   }
 
-  private boolean plays(UUID playbackSessionId, UUID streamSessionId) {
+  private boolean plays(UUID playbackSessionId, StreamSessionRegistration registration) {
     return playbackSessions
         .activity(playbackSessionId)
         .map(PlaybackSessionActivity::currentFormatAttempt)
         .filter(PlaybackFormatAttempt.Ready.class::isInstance)
-        .map(PlaybackFormatAttempt::streamSessionId)
-        .filter(streamSessionId::equals)
+        .map(PlaybackFormatAttempt::registration)
+        .filter(registration::equals)
         .isPresent();
   }
 

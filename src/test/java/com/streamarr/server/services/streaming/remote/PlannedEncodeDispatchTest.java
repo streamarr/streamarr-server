@@ -70,10 +70,10 @@ class PlannedEncodeDispatchTest {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var worker = connect(listener, encode.features(), pgs.workerFormats);
-    var job = plan(sessions, encode, pgs);
+    var planned = plan(sessions, encode, pgs);
 
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
-    assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(job));
+    assertThat(sessions.dispatch(planned, Optional.empty())).isPresent();
+    assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(planned.job()));
   }
 
   static Stream<Arguments> withdrawnFeatures() {
@@ -104,7 +104,7 @@ class PlannedEncodeDispatchTest {
     assertThat(worker.starts()).isEmpty();
     var alternative = plan(sessions, encode.as8BitSdr(), pgs);
     assertThat(sessions.dispatch(alternative, Optional.empty())).isPresent();
-    assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(alternative));
+    assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(alternative.job()));
   }
 
   @ParameterizedTest
@@ -117,7 +117,7 @@ class PlannedEncodeDispatchTest {
     var sessions = listener.sessions();
     var originalWorker = connect(listener, encode.features(), Pgs.BURN_IN.workerFormats);
     var other = connect(listener, encode.features(), List.of(IMAGE_SUBTITLE_FORMAT_VOBSUB));
-    var job = plan(sessions, encode, Pgs.BURN_IN);
+    var planned = plan(sessions, encode, Pgs.BURN_IN);
 
     originalWorker.session().disconnect();
 
@@ -128,7 +128,7 @@ class PlannedEncodeDispatchTest {
                     sessions.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(),
                     Pgs.BURN_IN.layer)))
         .isInstanceOf(CreateStreamSessionRejection.NoEligibleVideoFormat.class);
-    assertThat(sessions.dispatch(job, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(planned, Optional.empty())).isEmpty();
     assertThat(originalWorker.starts()).isEmpty();
     assertThat(other.starts()).isEmpty();
   }
@@ -141,9 +141,9 @@ class PlannedEncodeDispatchTest {
     connect(listener, List.of(VIDEO_ENCODE_FEATURE_PQ), Pgs.BURN_IN.workerFormats);
     connect(listener, List.of(VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ), Pgs.BURN_IN.workerFormats);
 
-    var job = plan(sessions, DOLBY_VISION_TO_PQ.as8BitSdr(), Pgs.BURN_IN);
+    var planned = plan(sessions, DOLBY_VISION_TO_PQ.as8BitSdr(), Pgs.BURN_IN);
 
-    assertThat(job.getDecision().getVideo().getOutputBitDepth()).isEqualTo(8);
+    assertThat(planned.job().getDecision().getVideo().getOutputBitDepth()).isEqualTo(8);
   }
 
   @Test
@@ -154,18 +154,18 @@ class PlannedEncodeDispatchTest {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var eligible = connect(listener, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
-    var job = plan(sessions, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
+    var planned = plan(sessions, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
     eligible.session().disconnect();
     var pq = connect(listener, List.of(VIDEO_ENCODE_FEATURE_PQ), Pgs.BURN_IN.workerFormats);
     var conversion =
         connect(
             listener, List.of(VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ), Pgs.BURN_IN.workerFormats);
 
-    assertThat(sessions.dispatch(job, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(planned, Optional.empty())).isEmpty();
 
     var replacement = connect(listener, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
-    assertThat(replacement.starts()).containsExactly(softwareEncoderAskedFor(job));
+    assertThat(sessions.dispatch(planned, Optional.empty())).isPresent();
+    assertThat(replacement.starts()).containsExactly(softwareEncoderAskedFor(planned.job()));
     assertThat(eligible.starts()).isEmpty();
     assertThat(pq.starts()).isEmpty();
     assertThat(conversion.starts()).isEmpty();
@@ -179,20 +179,20 @@ class PlannedEncodeDispatchTest {
     var sessions = listener.sessions();
     var busy = connect(listener, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
     var free = connect(listener, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
-    var job = plan(sessions, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
+    var planned = plan(sessions, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
     var competing = plan(sessions, Av1EncodeCase.SDR_8_BIT, Pgs.CLIENT_LAYER);
     var target = busy.session().executionTarget();
     assertThat(sessions.dispatchTo(target, competing, Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
 
-    assertThat(sessions.dispatchTo(target, job, Optional.empty()))
+    assertThat(sessions.dispatchTo(target, planned, Optional.empty()))
         .isEqualTo(new JobDispatch.Refused(StartRefusal.NO_FREE_JOB_SLOT));
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
-    assertThat(busy.starts()).containsExactly(softwareEncoderAskedFor(competing));
-    assertThat(free.starts()).containsExactly(softwareEncoderAskedFor(job));
+    assertThat(sessions.dispatch(planned, Optional.empty())).isPresent();
+    assertThat(busy.starts()).containsExactly(softwareEncoderAskedFor(competing.job()));
+    assertThat(free.starts()).containsExactly(softwareEncoderAskedFor(planned.job()));
   }
 
-  private static VariantJob plan(WorkerSessions sessions, Av1EncodeCase encode, Pgs pgs) {
+  private static StreamSessionJob plan(WorkerSessions sessions, Av1EncodeCase encode, Pgs pgs) {
     var source = encode.source().session();
     var request =
         accepted(
@@ -226,7 +226,7 @@ class PlannedEncodeDispatchTest {
                   .build());
     }
 
-    return job;
+    return new StreamSessionJob(request.registration(), job);
   }
 
   private record Worker(ReportingWorker session, List<EstablishWorkerSessionResponse> responses) {

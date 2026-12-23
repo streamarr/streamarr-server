@@ -1,8 +1,9 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.google.common.base.Throwables;
 import com.streamarr.server.domain.streaming.MediaProbe;
-import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
@@ -14,7 +15,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
-import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.StreamUrlLimit;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -36,7 +37,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -51,8 +51,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
@@ -70,7 +72,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private final ApplicationEventPublisher eventPublisher;
   private final ConcurrentHashMap<UUID, PlaybackSession> sessions = new ConcurrentHashMap<>();
   private final StreamSessionOwners streamOwners = new StreamSessionOwners();
-  private final Object registration = new Object();
+  private final Object startLock = new Object();
   private boolean closed;
 
   @Builder
@@ -120,7 +122,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var first =
         FormatAttemptPlanner.planTheFirstFormatAttempt(
-            UUID.randomUUID(), requestedQuality(command));
+            newRegistration(), requestedQuality(command));
     var registered = register(command, first);
     if (registered.isEmpty()) {
       return Outcome.rejected(new StartPlaybackSessionRejection.PlaybackSessionIdInUse());
@@ -131,12 +133,12 @@ public class PlaybackSessionService implements AutoCloseable {
       var outcome = createStreamSession(playback.commandFor(first));
       return switch (outcome) {
         case Outcome.Accepted(var session) when !holdsTheNamedSubtitleTrack(command, session) -> {
-          streamingService.destroySession(session.getSessionId());
+          streamingService.endStreamSession(session.getRegistration());
           discard(playback);
           yield Outcome.rejected(new StartPlaybackSessionRejection.SubtitleTrackNotExtracted());
         }
         case Outcome.Accepted(var session) -> {
-          settle(playback, session, first.playsWhenEncoding());
+          carryOut(playback, started(playback, session));
           yield Outcome.accepted(
               playback.snapshot().orElseThrow(PlaybackSessionClosedException::new));
         }
@@ -157,7 +159,7 @@ public class PlaybackSessionService implements AutoCloseable {
       CreateStreamSessionCommand command) {
     var outcome = streamingService.createSession(command);
     if (outcome instanceof Outcome.Accepted(var session) && !streamUrlLimit.admits(session)) {
-      streamingService.destroySession(session.getSessionId());
+      streamingService.endStreamSession(session.getRegistration());
       return Outcome.rejected(new CreateStreamSessionRejection.StreamUrlTooLong());
     }
 
@@ -185,7 +187,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // The client chooses the playback session ID (ADR 0119), so a start can name one already in use.
   private Optional<PlaybackSession> register(
       StartPlaybackSessionCommand command, PlannedStreamSession first) {
-    synchronized (registration) {
+    synchronized (startLock) {
       if (closed) {
         throw new PlaybackSessionClosedException();
       }
@@ -199,16 +201,22 @@ public class PlaybackSessionService implements AutoCloseable {
               .first(first)
               .clock(clock)
               .recoveryPolicy(recoveryPolicy)
-              .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
-      if (sessions.putIfAbsent(playback.id(), playback) != null) {
-        return Optional.empty();
-      }
-
-      streamOwners.add(first.streamSessionId(), playback);
-      return Optional.of(playback);
+      return tryRegister(playback);
     }
+  }
+
+  // Only for a caller that holds the start lock, so no other start takes the ID in between. The
+  // lock of the new playback session comes inside it, and is free because nobody can see it yet.
+  private Optional<PlaybackSession> tryRegister(PlaybackSession playback) {
+    var holder = Optional.ofNullable(sessions.get(playback.id()));
+    if (holder.isPresent() && holder.get().isOpen()) {
+      return Optional.empty();
+    }
+
+    playback.registerIn(sessions);
+    return Optional.of(playback);
   }
 
   /**
@@ -233,27 +241,22 @@ public class PlaybackSessionService implements AutoCloseable {
       throw failure;
     }
 
-    playback.streamSessionStartedAgain();
-    changed(playback);
+    carryOut(playback, playback.apply(new PlaybackSessionEvent.StartedAgain()));
   }
 
   // No subscriber saw this playback session start, so it leaves without a change. A close that
-  // came first still ends the stream session by its ID, so only that close frees this ID.
+  // came first still ends the stream session, so only that close frees this ID.
   private void forgetQuietly(PlaybackSession playback) {
-    if (!playback.close().isEmpty()) {
-      sessions.remove(playback.id(), playback);
+    if (playback.apply(new PlaybackSessionEvent.Closed()) instanceof NextStep.EndStreamSessions) {
+      remove(playback);
     }
   }
 
   // Two stream sessions of one playback session can start again at once, and only one plays.
   private Optional<PlaybackSession> registerAgain(StartPlaybackSessionAgainCommand command) {
-    synchronized (registration) {
+    synchronized (startLock) {
       if (closed) {
         throw new StreamSessionStartsLaterException();
-      }
-
-      if (sessions.containsKey(command.playbackSessionId())) {
-        return Optional.empty();
       }
 
       var playing = command.streamSession();
@@ -264,12 +267,9 @@ public class PlaybackSessionService implements AutoCloseable {
               .playing(playing)
               .clock(clock)
               .recoveryPolicy(recoveryPolicy)
-              .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
-      sessions.put(playback.id(), playback);
-      streamOwners.add(playing.getSessionId(), playback);
-      return Optional.of(playback);
+      return tryRegister(playback);
     }
   }
 
@@ -282,11 +282,13 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Whether this process holds the playback session until its close ended every stream session,
-   * also after its playback failed. No stream session of a held one starts again.
+   * Whether this process holds the playback session and it is open, also after its playback failed.
+   * No stream session of an open one starts again.
    */
   public boolean holds(@NonNull UUID playbackSessionId) {
-    return sessions.containsKey(playbackSessionId);
+    return Optional.ofNullable(sessions.get(playbackSessionId))
+        .filter(PlaybackSession::isOpen)
+        .isPresent();
   }
 
   public Optional<PlaybackSessionSnapshot> access(@NonNull PlaybackSessionRequest request) {
@@ -340,11 +342,11 @@ public class PlaybackSessionService implements AutoCloseable {
         // session (ADR 0119).
         .filter(playback -> !playback.startedAgain())
         .flatMap(playback -> {
-          playback
-              .clientReportedAFormatError(
-                  new StreamSessionFailure.ClientReportedFormatError(
-                      command.streamSessionId(), command.reason()))
-              .ifPresent(this::scheduleAfterChange);
+          carryOut(
+              playback,
+              playback.apply(
+                  new PlaybackSessionEvent.FormatErrorReported(
+                      command.streamSessionId(), command.reason(), newRegistration())));
           return playback.snapshot();
         });
   }
@@ -355,7 +357,7 @@ public class PlaybackSessionService implements AutoCloseable {
     var source = session.getMediaProbe();
     var chosen =
         streamOwners
-            .ownerOf(session.getSessionId())
+            .ownerOf(session.getRegistration())
             .map(owner -> owner.chosenAudioFor(session))
             .orElseGet(OptionalInt::empty);
     return chosen.isPresent() ? source.withSessionAudioTrackAt(chosen.getAsInt()) : source;
@@ -380,33 +382,39 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var playback = accessible.get();
-    return switch (playback.switchAudioTrack(
-        command.streamSessionId(), command.selection(), command.position())) {
-      case Outcome.Accepted(var trackSwitch) ->
-          audioTrackSwitchOutcome(startTrackSwitch(playback, trackSwitch));
-      case Outcome.Rejected(var rejections) -> Outcome.rejected(rejections);
-    };
+    var request =
+        TrackSwitchRequest.Audio.builder()
+            .id(TrackSwitchId.random())
+            .streamSessionId(command.streamSessionId())
+            .selection(command.selection())
+            .position(command.position())
+            .lookedUp(List.of())
+            .next(newRegistration())
+            .build();
+    return answerTo(playback, request)
+        .fold(
+            Outcome::accepted,
+            failures -> Outcome.rejected(audioTrackRejectionOf(failures.getFirst())));
   }
 
-  private static Outcome<PlaybackSessionSnapshot, AudioTrackSwitchRejection>
-      audioTrackSwitchOutcome(Outcome<PlaybackSessionSnapshot, ReplacementFailure> outcome) {
-    return outcome.fold(
-        Outcome::accepted,
-        failures ->
-            Outcome.rejected(
-                switch (failures.getFirst()) {
-                  case ReplacementFailure.PlaybackSessionClosed() ->
-                      new AudioTrackSwitchRejection.PlaybackSessionClosed();
-                  case ReplacementFailure.StreamSessionFailed(),
-                      ReplacementFailure.TrackNotServed() ->
-                      new AudioTrackSwitchRejection.StreamSessionFailed();
-                  case ReplacementFailure.AudioTrackEnded() ->
-                      new AudioTrackSwitchRejection.AudioTrackEnded();
-                  case ReplacementFailure.StreamSessionRefused(var rejection) ->
-                      new AudioTrackSwitchRejection.StreamSessionRefused(rejection);
-                  case ReplacementFailure.PlaybackSessionFailed(var failure) ->
-                      new AudioTrackSwitchRejection.PlaybackSessionFailed(failure);
-                }));
+  private static AudioTrackSwitchRejection audioTrackRejectionOf(TrackSwitchError failure) {
+    return switch (failure) {
+      case TrackSwitchError.PlaybackSessionClosed() ->
+          new AudioTrackSwitchRejection.PlaybackSessionClosed();
+      case TrackSwitchError.StreamSessionReplaced(var playing) ->
+          new AudioTrackSwitchRejection.StreamSessionReplaced(playing);
+      case TrackSwitchError.AudioTrackNotInFile() ->
+          new AudioTrackSwitchRejection.AudioTrackNotInFile();
+      case TrackSwitchError.AudioRenditionNotFound() ->
+          new AudioTrackSwitchRejection.AudioRenditionNotFound();
+      case TrackSwitchError.StreamSessionFailed(), TrackSwitchError.TrackNotServed() ->
+          new AudioTrackSwitchRejection.StreamSessionFailed();
+      case TrackSwitchError.AudioTrackEnded() -> new AudioTrackSwitchRejection.AudioTrackEnded();
+      case TrackSwitchError.StreamSessionRefused(var rejection) ->
+          new AudioTrackSwitchRejection.StreamSessionRefused(rejection);
+      case TrackSwitchError.PlaybackSessionFailed(var reason) ->
+          new AudioTrackSwitchRejection.PlaybackSessionFailed(reason);
+    };
   }
 
   /**
@@ -422,58 +430,47 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var playback = accessible.get();
-    var track = new ChosenTrack.Subtitle(choiceOf(command), command.position());
-    return switch (playback.switchSubtitleTrack(command.streamSessionId(), track)) {
-      case Outcome.Accepted(var trackSwitch) ->
-          subtitleTrackSwitchOutcome(startTrackSwitch(playback, trackSwitch));
-      case Outcome.Rejected(var rejections) -> Outcome.rejected(rejections);
+    var request =
+        TrackSwitchRequest.Subtitle.builder()
+            .id(TrackSwitchId.random())
+            .streamSessionId(command.streamSessionId())
+            .track(new ChosenTrack.Subtitle(choiceOf(command), command.position()))
+            .next(newRegistration())
+            .build();
+    return answerTo(playback, request)
+        .fold(
+            Outcome::accepted,
+            failures -> Outcome.rejected(subtitleTrackRejectionOf(failures.getFirst())));
+  }
+
+  private static SubtitleTrackSwitchRejection subtitleTrackRejectionOf(TrackSwitchError failure) {
+    return switch (failure) {
+      case TrackSwitchError.PlaybackSessionClosed() ->
+          new SubtitleTrackSwitchRejection.PlaybackSessionClosed();
+      case TrackSwitchError.StreamSessionReplaced(var playing) ->
+          new SubtitleTrackSwitchRejection.StreamSessionReplaced(playing);
+      case TrackSwitchError.StreamSessionFailed(),
+          TrackSwitchError.AudioTrackEnded(),
+          TrackSwitchError.AudioTrackNotInFile(),
+          TrackSwitchError.AudioRenditionNotFound() ->
+          new SubtitleTrackSwitchRejection.StreamSessionFailed();
+      case TrackSwitchError.TrackNotServed() ->
+          new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted();
+      case TrackSwitchError.StreamSessionRefused(var rejection) ->
+          new SubtitleTrackSwitchRejection.StreamSessionRefused(rejection);
+      case TrackSwitchError.PlaybackSessionFailed(var reason) ->
+          new SubtitleTrackSwitchRejection.PlaybackSessionFailed(reason);
     };
   }
 
-  private static Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection>
-      subtitleTrackSwitchOutcome(Outcome<PlaybackSessionSnapshot, ReplacementFailure> outcome) {
-    return outcome.fold(
-        Outcome::accepted,
-        failures ->
-            Outcome.rejected(
-                switch (failures.getFirst()) {
-                  case ReplacementFailure.PlaybackSessionClosed() ->
-                      new SubtitleTrackSwitchRejection.PlaybackSessionClosed();
-                  case ReplacementFailure.StreamSessionFailed(),
-                      ReplacementFailure.AudioTrackEnded() ->
-                      new SubtitleTrackSwitchRejection.StreamSessionFailed();
-                  case ReplacementFailure.TrackNotServed() ->
-                      new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted();
-                  case ReplacementFailure.StreamSessionRefused(var rejection) ->
-                      new SubtitleTrackSwitchRejection.StreamSessionRefused(rejection);
-                  case ReplacementFailure.PlaybackSessionFailed(var failure) ->
-                      new SubtitleTrackSwitchRejection.PlaybackSessionFailed(failure);
-                }));
-  }
-
-  private Outcome<PlaybackSessionSnapshot, ReplacementFailure> startTrackSwitch(
-      PlaybackSession playback, TrackSwitch trackSwitch) {
-    return switch (trackSwitch) {
-      case TrackSwitch.Unchanged() -> playback.currentSnapshot();
-      case TrackSwitch.AudioSelectionChanged() -> {
-        changed(playback);
-        yield playback.currentSnapshot();
-      }
-      case TrackSwitch.StartsBeside(var id) ->
-          answeringOnce(playback, id, () -> startReplacement(playback, id));
-      case TrackSwitch.StartsAfter(var id) ->
-          answeringOnce(playback, id, () -> startAfterTheEncode(playback, id));
-      case TrackSwitch.NewPlaybackSessionNeeded() ->
-          Outcome.rejected(new ReplacementFailure.PlaybackSessionClosed());
-    };
-  }
-
-  // The switch's call reads the switch until it returns or throws, so the switch stays readable.
-  private <T> T answeringOnce(PlaybackSession playback, TrackSwitchId id, Supplier<T> call) {
+  // The state keeps the switch until its call returns or throws, so the answer finds it.
+  private Outcome<PlaybackSessionSnapshot, TrackSwitchError> answerTo(
+      PlaybackSession playback, TrackSwitchRequest request) {
     try {
-      return call.get();
+      carryOut(playback, playback.request(request));
+      return playback.takeAnswerTo(request.id());
     } finally {
-      playback.answered(id);
+      playback.apply(new PlaybackSessionEvent.TrackSwitchAnswered(request.id()));
     }
   }
 
@@ -493,102 +490,31 @@ public class PlaybackSessionService implements AutoCloseable {
     return new SubtitleTrackChoice.AtPosition(command.subtitleTrackPosition().getAsInt());
   }
 
-  // The encode ended to make room, so nothing plays once the replacement fails to start: a stream
-  // session on the earlier choice starts in its place, or playback ends with the earlier choice's
-  // own stream session failure (ADR 0106).
-  private Outcome<PlaybackSessionSnapshot, ReplacementFailure> startAfterTheEncode(
-      PlaybackSession playback, TrackSwitchId id) {
-    var replacement = playback.formatAttemptOf(id);
-    changed(playback);
-    startFormatAttempt(replacement);
-    return playback.answerAfterTheEncode(id);
+  private void startBeside(PlaybackSession playback, StreamSessionRegistration registration) {
+    playback
+        .commandFor(registration)
+        .ifPresent(
+            command -> carryOut(playback, createStreamSessionForTrackSwitch(playback, command)));
   }
 
-  private Outcome<PlaybackSessionSnapshot, ReplacementFailure> startReplacement(
-      PlaybackSession playback, TrackSwitchId id) {
-    var outcome =
-        abandoningTheReplacementIfItThrows(playback, id, () -> createReplacement(playback, id));
-    return switch (outcome) {
-      case Outcome.Accepted(var session) -> completeReplacement(playback, id, session);
-      case Outcome.Rejected(var failures) -> {
-        abandonReplacement(playback, id, failures.getFirst());
-        yield playback.answerOf(id);
-      }
-    };
-  }
-
-  // A transcode that cannot start fails the replacement alone, so the switch's outcome names it.
-  private Outcome<StreamSession, ReplacementFailure> createReplacement(
-      PlaybackSession playback, TrackSwitchId id) {
+  // A transcode that cannot start fails the switch alone, so the switch's answer names it. No call
+  // reads the answer of a switch whose start threw anything else.
+  private NextStep createStreamSessionForTrackSwitch(
+      PlaybackSession playback, CreateStreamSessionCommand command) {
     try {
-      return createStreamSession(playback.commandBeside(id))
-          .fold(
-              Outcome::accepted,
-              rejections ->
-                  Outcome.rejected(
-                      new ReplacementFailure.StreamSessionRefused(rejections.getFirst())));
+      return createStreamSessionFor(playback, command);
     } catch (TranscodeException failure) {
       log.warn(
           "The stream session of a track switch failed to start for playback session {}",
           playback.id(),
           failure);
-      return Outcome.rejected(new ReplacementFailure.StreamSessionFailed());
-    }
-  }
-
-  // No call reads the answer of a switch whose start threw.
-  private <T> T abandoningTheReplacementIfItThrows(
-      PlaybackSession playback, TrackSwitchId id, Supplier<T> start) {
-    try {
-      return start.get();
+      return playback.apply(
+          notStarted(command.registration(), new PlaybackSessionEvent.NotStarted.FailedToStart()));
     } catch (RuntimeException failure) {
-      try {
-        abandonReplacement(playback, id, new ReplacementFailure.StreamSessionFailed());
-      } catch (RuntimeException cleanupFailure) {
-        suppress(failure, cleanupFailure);
-      }
-
+      var ended =
+          notStarted(command.registration(), new PlaybackSessionEvent.NotStarted.ServerFailed());
+      cleaningUpAfter(failure, () -> carryOut(playback, playback.apply(ended)));
       throw failure;
-    }
-  }
-
-  // The replaced stream session ends after the replacement became current, so the replacement
-  // can fail and return to the earlier choice before the switch answers.
-  private Outcome<PlaybackSessionSnapshot, ReplacementFailure> completeReplacement(
-      PlaybackSession playback, TrackSwitchId id, StreamSession session) {
-    switch (playback.replacementStarted(id, session)) {
-      case EndedReplacement.Completed(var replacedId, var continuation) -> {
-        // Adoption is final even when retirement fails. A continuation announces its own change.
-        try {
-          streamingService.destroySession(replacedId);
-        } finally {
-          continuation.ifPresentOrElse(this::scheduleAfterChange, () -> changed(playback));
-        }
-      }
-      case EndedReplacement.Abandoned(var streamSessionId, var recovery) ->
-          destroyThenStartTheRecovery(streamSessionId, recovery);
-    }
-
-    return playback.answerOf(id);
-  }
-
-  // The recovery that the replacement held back is reserved as the replacement is taken. Another
-  // switch that arrives while its stream session is destroyed then finds a format attempt that
-  // starts, and changes nothing.
-  private void abandonReplacement(
-      PlaybackSession playback, TrackSwitchId id, ReplacementFailure failure) {
-    var abandoned = playback.replacementFailed(id, failure);
-    destroyThenStartTheRecovery(abandoned.streamSessionId(), abandoned.recovery());
-  }
-
-  // The replacement's stream session can hold the transcode slot that the recovery needs, so it
-  // goes first. The recovery is reserved already, so it starts even when that cleanup throws.
-  private void destroyThenStartTheRecovery(
-      UUID streamSessionId, Optional<FormatAttemptReservation> recovery) {
-    try {
-      streamingService.destroySession(streamSessionId);
-    } finally {
-      recovery.ifPresent(this::scheduleAfterChange);
     }
   }
 
@@ -624,14 +550,18 @@ public class PlaybackSessionService implements AutoCloseable {
     return Optional.of(playback);
   }
 
-  /** Rolls back an unpublished start, including any format attempt already reserved. */
-  public void abandonStart(@NonNull UUID playbackSessionId) {
+  /**
+   * Rolls back the unpublished start whose format attempt {@code started} the caller received,
+   * including any format attempt reserved since. A playback session that started again stays open.
+   */
+  public void rollbackUnpublishedStart(
+      @NonNull UUID playbackSessionId, @NonNull StreamSessionRegistration started) {
     var playback = sessions.get(playbackSessionId);
     if (playback == null) {
       return;
     }
 
-    discard(playback);
+    endClosed(playback, playback.closeIfItStarted(started));
   }
 
   @Override
@@ -656,15 +586,52 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  /** Closes the playback session that plays {@code ended}, which the caller has removed. */
-  public void closeOwningStream(@NonNull StreamSession ended) {
-    var owner = streamOwners.ownerOf(ended.getSessionId());
-    if (owner.isEmpty()) {
-      return;
+  /** Closes the playback session that plays {@code ending} in the step that removes it. */
+  public PlaybackSessionClose closeOf(@NonNull StreamSessionRegistration ending) {
+    return streamOwners
+        .ownerOf(ending)
+        .<PlaybackSessionClose>map(playback -> new CloseWithItsStreamSession(ending, playback))
+        .orElse(_ -> {});
+  }
+
+  @RequiredArgsConstructor
+  private final class CloseWithItsStreamSession implements PlaybackSessionClose {
+
+    private final StreamSessionRegistration ending;
+    private final PlaybackSession playback;
+    private Set<StreamSessionRegistration> streamsToEnd = Set.of();
+
+    @Override
+    public Optional<StreamSession> inOneStepWith(Supplier<Optional<StreamSession>> removal) {
+      var outcome = playback.closeInOneStepWith(ending, removal);
+      streamsToEnd = streamsToEndOf(outcome.nextStep());
+      return outcome.removed();
     }
 
-    var playback = owner.get();
-    endClosed(playback, playback.closeIfCurrent(ended));
+    @Override
+    public Set<StreamSessionRegistration> othersToEnd() {
+      return streamsToEnd.stream()
+          .filter(registration -> !registration.equals(ending))
+          .collect(Collectors.toUnmodifiableSet());
+    }
+
+    // A failure here must not stop the cleanup of the stream sessions.
+    @Override
+    public void afterTheRemovalOf(StreamSession removed) {
+      if (streamsToEnd.isEmpty()) {
+        return;
+      }
+
+      try {
+        remove(playback);
+        announceTheEndOf(playback);
+      } catch (RuntimeException failure) {
+        log.warn(
+            "Failed to close logical playback for expired stream {}",
+            removed.getStreamSessionId(),
+            failure);
+      }
+    }
   }
 
   public void closeMediaFiles(@NonNull Set<UUID> mediaFileIds) {
@@ -678,26 +645,25 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   void closeAll() {
-    synchronized (registration) {
+    synchronized (startLock) {
       closed = true;
     }
 
-    discardEach(PlaybackSession::close);
+    discardEach(playback -> playback.apply(new PlaybackSessionEvent.Closed()));
   }
 
   @EventListener
   public void onVideoCopyOutputMismatch(@NonNull VideoCopyOutputMismatchEvent event) {
     handleJobFailure(
         new StreamSessionFailure.CopyFailed(
-            event.streamSessionId(), new PlaybackSessionFailure.OutputMismatch()));
+            event.registration(), new PlaybackSessionFailure.OutputMismatch()));
   }
 
   @EventListener
   public void onShortCopyEndedNormally(@NonNull ShortCopyEndedNormallyEvent event) {
-    streamOwners
-        .ownerOf(event.streamSessionId())
-        .filter(playback -> playback.playsToNormalEnd(event.streamSessionId()))
-        .ifPresent(this::changed);
+    applyToOwnerOf(
+        event.registration(),
+        new PlaybackSessionEvent.ShortCopyEndedNormally(event.registration()));
   }
 
   /** A copy that ran short while a source stream still has media fails as a copy does. */
@@ -705,7 +671,7 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onCopiedVariantRanShort(@NonNull CopiedVariantRanShortEvent event) {
     handleJobFailure(
         new StreamSessionFailure.CopyFailed(
-            event.streamSessionId(), new PlaybackSessionFailure.OutputMismatch()));
+            event.registration(), new PlaybackSessionFailure.OutputMismatch()));
   }
 
   /**
@@ -716,7 +682,7 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onCopiedStreamsWithoutSamples(@NonNull CopiedStreamsWithoutSamplesEvent event) {
     handleJobFailure(
         new StreamSessionFailure.CopiedStreamsWithoutSamples(
-            event.streamSessionId(),
+            event.registration(),
             event.streamIndexes(),
             event.namesCopiedVideoOrMultiplexedTrack()));
   }
@@ -730,7 +696,7 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onDolbyVisionConversionFailed(@NonNull DolbyVisionConversionFailedEvent event) {
     handleJobFailure(
         new StreamSessionFailure.CopyFailed(
-            event.streamSessionId(), new PlaybackSessionFailure.DolbyVisionConversionFailed()));
+            event.registration(), new PlaybackSessionFailure.DolbyVisionConversionFailed()));
   }
 
   /**
@@ -744,29 +710,29 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private static StreamSessionFailure failureOf(TerminalTranscodeFailureEvent event) {
-    var failedId = event.streamSessionId();
+    var failedRegistration = event.registration();
     return switch (event.failure()) {
       case OUTPUT_MISMATCH ->
           new StreamSessionFailure.TranscodeFailedTerminally(
-              failedId, new PlaybackSessionFailure.OutputMismatch());
+              failedRegistration, new PlaybackSessionFailure.OutputMismatch());
       case INVALID_SPECIFICATION ->
           new StreamSessionFailure.TranscodeFailedTerminally(
-              failedId, new PlaybackSessionFailure.InvalidSpecification());
+              failedRegistration, new PlaybackSessionFailure.InvalidSpecification());
       case DOLBY_VISION_CONVERSION_FAILED ->
           new StreamSessionFailure.TranscodeFailedTerminally(
-              failedId, new PlaybackSessionFailure.DolbyVisionConversionFailed());
+              failedRegistration, new PlaybackSessionFailure.DolbyVisionConversionFailed());
       case SEGMENT_CAP_EXCEEDED, COPIED_STREAMS_WITHOUT_SAMPLES ->
           new StreamSessionFailure.CopyFailed(
-              failedId, new PlaybackSessionFailure.OutputMismatch());
+              failedRegistration, new PlaybackSessionFailure.OutputMismatch());
       case FIRST_SEGMENT_OPENED_LATE ->
           new StreamSessionFailure.TranscodeFailedTerminally(
-              failedId, new PlaybackSessionFailure.FirstSegmentOpenedLate());
+              failedRegistration, new PlaybackSessionFailure.FirstSegmentOpenedLate());
     };
   }
 
   private void handleJobFailure(StreamSessionFailure failure) {
-    var failedId = failure.streamSessionId();
-    var owner = streamOwners.ownerOfAFailedStreamSession(failedId);
+    var failedRegistration = failure.registration();
+    var owner = streamOwners.ownerOfAFailedStreamSession(failedRegistration);
     if (owner.isEmpty()) {
       return;
     }
@@ -774,12 +740,17 @@ public class PlaybackSessionService implements AutoCloseable {
     var playback = owner.get();
     try {
       if (allowsRecovery(playback)) {
+        var failed = streamingService.findSession(failedRegistration);
         var reported =
             ReportedStreamSession.builder()
-                .session(findFailedStreamSession(playback, failedId))
-                .endedNormally(endedNormally(failedId))
+                .streamSession(failed.map(StreamSession::facts))
+                .endedNormally(failed.flatMap(StreamSession::getNormalEnd).isPresent())
                 .build();
-        playback.workerReportedAFailure(failure, reported).ifPresent(this::scheduleAfterChange);
+        carryOut(
+            playback,
+            playback.apply(
+                new PlaybackSessionEvent.WorkerReportedFailure(
+                    failure, reported, newRegistration())));
       }
     } catch (RuntimeException exception) {
       discardAfterFailure(playback, exception);
@@ -796,175 +767,108 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onRequestedVariantHardwareEncoderFailed(
       @NonNull RequestedVariantHardwareEncoderFailedEvent event) {
     handleJobFailure(
-        new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(event.streamSessionId()));
+        new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(event.registration()));
   }
 
-  private boolean endedNormally(UUID reportedStreamId) {
-    return streamingService
-        .findSession(reportedStreamId)
-        .flatMap(StreamSession::getNormalEnd)
-        .isPresent();
-  }
-
-  // The reservation changed the current format attempt, so listeners hear of it before the next
-  // format attempt starts.
-  private void scheduleAfterChange(FormatAttemptReservation work) {
-    changed(work.playback());
-    schedule(work);
-  }
-
-  private void schedule(FormatAttemptReservation work) {
-    try {
-      executor.execute(() -> startFormatAttempt(work));
-    } catch (RejectedExecutionException failure) {
-      failFormatAttempt(work, failure, true);
+  private void retire(PlaybackSession playback, NextStep.Retirement retirement) {
+    switch (retirement.place()) {
+      case IN_THE_CALL -> replace(playback, retirement);
+      case ON_THE_EXECUTOR -> replaceOnTheExecutor(playback, retirement);
     }
   }
 
-  private void startFormatAttempt(FormatAttemptReservation work) {
-    var playback = work.playback();
-    var switchStreamSessionId = switchStreamSessionOf(work);
+  private void replaceOnTheExecutor(PlaybackSession playback, NextStep.Retirement retirement) {
+    try {
+      executor.execute(() -> replace(playback, retirement));
+    } catch (RejectedExecutionException failure) {
+      var step = endingTheSuccessorAfter(failure, playback, retirement);
+      carryOutAfter(failure, playback, step);
+      cleaningUpAfter(failure, () -> streamingService.endStreamSession(retirement.retired()));
+      log.warn("Format attempt failed for playback session {}", playback.id(), failure);
+    }
+  }
+
+  private void replace(PlaybackSession playback, NextStep.Retirement retirement) {
     try {
       if (!allowsRecovery(playback)) {
         return;
       }
 
-      streamingService.destroySession(work.retiredStreamId());
-      var pendingAttempt =
-          work.next().filter(attempt -> playback.isPending(attempt.streamSessionId()));
-      if (pendingAttempt.isEmpty()) {
-        return;
-      }
-
-      var next = pendingAttempt.orElseThrow();
-      var streamId = next.streamSessionId();
-      var outcome = createStreamSession(playback.commandFor(next));
-      switch (outcome) {
-        case Outcome.Accepted(var session) -> settle(playback, session, next.playsWhenEncoding());
-        case Outcome.Rejected(var rejections) -> {
-          refused(work, switchStreamSessionId, rejections.getFirst());
-          streamingService.destroySession(streamId);
-        }
-      }
+      streamingService.endStreamSession(retirement.retired());
+      retirement
+          .successor()
+          .flatMap(playback::commandFor)
+          .ifPresent(command -> carryOut(playback, createStreamSessionFor(playback, command)));
     } catch (RuntimeException failure) {
-      if (failure instanceof TranscodeException startFailure
-          && recoveredFromAFailedStart(work, switchStreamSessionId, startFailure)) {
-        return;
-      }
-
-      failFormatAttempt(work, failure, false);
+      endAfter(failure, playback, retirement);
     }
   }
 
-  // A switch's stream session returns to the earlier choices (ADR 0106), and a software encode of
-  // PQ, HLG or 10-bit SDR fails as when the streaming service refuses it (ADR 0100).
-  private boolean recoveredFromAFailedStart(
-      FormatAttemptReservation work,
-      Optional<UUID> switchStreamSessionId,
-      TranscodeException failure) {
-    var playback = work.playback();
-    if (returnedToTheEarlierChoice(playback, switchStreamSessionId)) {
-      return true;
+  // The answer of a switch names its failed start. What retires on the executor here is a failed
+  // software encode, also when nothing succeeds it.
+  private void endAfter(
+      RuntimeException failure, PlaybackSession playback, NextStep.Retirement retirement) {
+    var step = endingTheSuccessorAfter(failure, playback, retirement);
+    var next = placeOfTheRetirementIn(step);
+    if (next.filter(NextStep.Place.ON_THE_EXECUTOR::equals).isPresent()) {
+      log.warn("A software encode failed to start for playback session {}", playback.id(), failure);
     }
 
-    var afterTheFailedEncode =
-        work.next()
-            .map(PlannedStreamSession::streamSessionId)
-            .flatMap(playback::softwareContinuationFailedToStart);
-    if (afterTheFailedEncode.isEmpty()) {
-      return false;
-    }
-
-    log.warn("A software encode failed to start for playback session {}", playback.id(), failure);
-    scheduleAfterChange(afterTheFailedEncode.get());
-    return true;
-  }
-
-  // The stream session of a switch whose encode ended, or of a switch's software continuation, that
-  // fails to start returns the earlier choices (ADR 0106).
-  private static Optional<UUID> switchStreamSessionOf(FormatAttemptReservation work) {
-    var nextId = work.next().map(PlannedStreamSession::streamSessionId);
-    if (work.trackSwitch().isPresent()) {
-      return nextId;
-    }
-
-    return nextId.filter(work.playback()::startsATrackSwitch);
-  }
-
-  // The refusal of a switch's stream session after its encode ended belongs to that switch.
-  private void refused(
-      FormatAttemptReservation work,
-      Optional<UUID> switchStreamSessionId,
-      CreateStreamSessionRejection rejection) {
-    var playback = work.playback();
-    if (work.trackSwitch().isPresent()) {
-      playback.trackSwitchRefused(work.trackSwitch().get(), rejection).ifPresent(this::startReturn);
-      return;
-    }
-
-    if (returnedToTheEarlierChoice(playback, switchStreamSessionId)) {
-      return;
-    }
-
-    var refusedId = work.next().orElseThrow().streamSessionId();
-    var afterTheFailedEncode = playback.softwareContinuationRefused(refusedId, rejection);
-    if (afterTheFailedEncode.isPresent()) {
-      scheduleAfterChange(afterTheFailedEncode.get());
-      return;
-    }
-
-    if (playback.streamSessionRefused(refusedId, rejection)) {
-      changed(playback);
+    carryOutAfter(failure, playback, step);
+    if (next.isEmpty()) {
+      log.warn("Format attempt failed for playback session {}", playback.id(), failure);
     }
   }
 
-  private boolean returnedToTheEarlierChoice(
-      PlaybackSession playback, Optional<UUID> switchStreamSessionId) {
-    var returned = switchStreamSessionId.flatMap(playback::trackSwitchFailedToStart);
-    returned.ifPresent(this::startReturn);
-    return returned.isPresent();
+  private static Optional<NextStep.Place> placeOfTheRetirementIn(NextStep nextStep) {
+    return nextStep instanceof NextStep.EndStreamSessions step
+        ? step.retirement().map(NextStep.Retirement::place)
+        : Optional.empty();
   }
 
-  // The earlier choice has its own pending id. Its creation can block the switch's answer.
-  private void startReturn(FormatAttemptReservation earlier) {
-    changed(earlier.playback());
-    startFormatAttempt(earlier);
+  // An end that fails joins the failure of the start in the log. A listener's failure leaves the
+  // call, as after any other event.
+  private void carryOutAfter(
+      RuntimeException failure, PlaybackSession playback, NextStep nextStep) {
+    carryOut(
+        playback,
+        nextStep,
+        ended -> cleaningUpAfter(failure, () -> streamingService.endStreamSessions(ended)));
   }
 
-  private void failFormatAttempt(
-      FormatAttemptReservation work, RuntimeException failure, boolean retireOld) {
-    var nextId = work.next().map(PlannedStreamSession::streamSessionId);
-    nextId.ifPresent(id -> failedToStart(work.playback(), id));
-    var children = new HashSet<UUID>();
-    nextId.ifPresent(children::add);
-    if (retireOld) {
-      children.add(work.retiredStreamId());
-    }
-
-    try {
-      destroyChildren(children);
-    } catch (RuntimeException cleanupFailure) {
-      suppress(failure, cleanupFailure);
-    }
-
-    log.warn("Format attempt failed for playback session {}", work.playback().id(), failure);
+  private NextStep endingTheSuccessorAfter(
+      RuntimeException failure, PlaybackSession playback, NextStep.Retirement retirement) {
+    var cause =
+        failure instanceof TranscodeException
+            ? new PlaybackSessionEvent.NotStarted.FailedToStart()
+            : new PlaybackSessionEvent.NotStarted.ServerFailed();
+    return retirement
+        .successor()
+        .map(successor -> playback.apply(notStarted(successor, cause)))
+        .orElseGet(NextStep.DoNothing::new);
   }
 
-  private void failedToStart(PlaybackSession playback, UUID streamSessionId) {
-    if (playback.streamSessionFailedToStart(streamSessionId)) {
-      changed(playback);
-    }
+  // Creates the stream session, and tells the playback session how that went.
+  private NextStep createStreamSessionFor(
+      PlaybackSession playback, CreateStreamSessionCommand command) {
+    return switch (createStreamSession(command)) {
+      case Outcome.Accepted(var session) -> started(playback, session);
+      case Outcome.Rejected(var rejections) ->
+          playback.apply(
+              notStarted(
+                  command.registration(),
+                  new PlaybackSessionEvent.NotStarted.Refused(rejections.getFirst())));
+    };
   }
 
-  // Find the failed stream session before the lock, because the access check can call the
-  // authorization service.
-  private Optional<StreamSession> findFailedStreamSession(PlaybackSession playback, UUID streamId) {
-    return streamingService.accessSession(
-        PlaybackRequest.builder()
-            .streamSessionId(streamId)
-            .identity(playback.identity())
-            .delivery(StreamDelivery.HLS)
-            .build());
+  private NextStep started(PlaybackSession playback, StreamSession session) {
+    var registration = session.getRegistration();
+    return playback.started(session, () -> streamingService.findSession(registration).isPresent());
+  }
+
+  private static PlaybackSessionEvent notStarted(
+      StreamSessionRegistration registration, PlaybackSessionEvent.NotStarted cause) {
+    return new PlaybackSessionEvent.StreamSessionNotStarted(registration, cause, newRegistration());
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {
@@ -988,50 +892,67 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void discard(PlaybackSession playback) {
-    endClosed(playback, playback.close());
+    endClosed(playback, playback.apply(new PlaybackSessionEvent.Closed()));
   }
 
   private void discardAfterFailure(PlaybackSession playback, RuntimeException failure) {
+    cleaningUpAfter(failure, () -> discard(playback));
+  }
+
+  // The caller hears of the failure that made the cleanup necessary, whatever the cleanup throws.
+  private static void cleaningUpAfter(RuntimeException failure, Runnable cleanup) {
     try {
-      discard(playback);
+      cleanup.run();
     } catch (RuntimeException cleanupFailure) {
       suppress(failure, cleanupFailure);
     }
   }
 
   // All of them close before the first cleanup, so a slow one leaves no other open meanwhile.
-  private void discardEach(Function<PlaybackSession, Set<UUID>> close) {
-    var streamsToEnd = new HashMap<PlaybackSession, Set<UUID>>();
-    sessions.values().forEach(playback -> streamsToEnd.put(playback, close.apply(playback)));
-    attemptEach(streamsToEnd.entrySet(), ended -> endClosed(ended.getKey(), ended.getValue()));
+  private void discardEach(Function<PlaybackSession, NextStep> close) {
+    var nextSteps = new HashMap<PlaybackSession, NextStep>();
+    sessions.values().forEach(playback -> nextSteps.put(playback, close.apply(playback)));
+    attemptEach(nextSteps.entrySet(), closed -> endClosed(closed.getKey(), closed.getValue()));
   }
 
-  // A closed playback session keeps its ID until its stream sessions ended. Otherwise a request
-  // could start one again before this close ends it by ID. Only the call that closed it frees it.
-  private void endClosed(PlaybackSession playback, Set<UUID> streamsToEnd) {
+  // The cleanup of its stream sessions can hang, so its ID is free and its subscribers know before
+  // that. The cleanup names the starts of this playback session, so it ends no restart.
+  private void endClosed(PlaybackSession playback, NextStep nextStep) {
+    var streamsToEnd = streamsToEndOf(nextStep);
     if (streamsToEnd.isEmpty()) {
       return;
     }
 
-    try {
-      destroyChildren(streamsToEnd);
-    } finally {
-      sessions.remove(playback.id(), playback);
-      changed(playback);
-    }
+    attemptEach(
+        List.<Runnable>of(
+            () -> remove(playback),
+            () -> announceTheEndOf(playback),
+            () -> streamingService.endStreamSessions(streamsToEnd)),
+        Runnable::run);
   }
 
-  private void destroyChildren(Set<UUID> children) {
-    attemptEach(children, streamingService::destroySession);
+  private void remove(PlaybackSession playback) {
+    sessions.remove(playback.id(), playback);
   }
 
-  // A failure stops no later item. The first one leaves with the others suppressed.
+  private void announceTheEndOf(PlaybackSession playback) {
+    changed(playback);
+  }
+
+  // Only the first close has something to end.
+  private static Set<StreamSessionRegistration> streamsToEndOf(NextStep nextStep) {
+    return nextStep instanceof NextStep.EndStreamSessions step ? step.registrations() : Set.of();
+  }
+
+  // Neither a failure nor an Error stops a later item, because nothing else would end it. The first
+  // one leaves with the others suppressed.
+  @SuppressWarnings("java:S1181")
   private static <T> void attemptEach(Collection<T> items, Consumer<T> action) {
-    RuntimeException failure = null;
+    Throwable failure = null;
     for (var item : items) {
       try {
         action.accept(item);
-      } catch (RuntimeException itemFailure) {
+      } catch (RuntimeException | Error itemFailure) {
         if (failure == null) {
           failure = itemFailure;
           continue;
@@ -1042,26 +963,78 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     if (failure != null) {
-      throw failure;
+      Throwables.throwIfUnchecked(failure);
     }
   }
 
-  private static void suppress(RuntimeException failure, RuntimeException cleanupFailure) {
+  private static void suppress(Throwable failure, Throwable cleanupFailure) {
     if (failure != cleanupFailure) {
       failure.addSuppressed(cleanupFailure);
     }
   }
 
-  private void settle(
-      PlaybackSession playback, StreamSession session, PlayingChoice choiceWhenEncoding) {
-    var settled = playback.streamSessionStarted(session, choiceWhenEncoding);
-    if (!settled.adopted()) {
-      settled.continuation().ifPresent(this::startReturn);
-      streamingService.destroySession(session.getSessionId());
-      return;
-    }
+  private void applyToOwnerOf(StreamSessionRegistration registration, PlaybackSessionEvent event) {
+    streamOwners
+        .ownerOf(registration)
+        .ifPresent(playback -> carryOut(playback, playback.apply(event)));
+  }
 
-    settled.continuation().ifPresentOrElse(this::scheduleAfterChange, () -> changed(playback));
+  /** Carries out what the state of {@code playback} decided, without its lock. */
+  private void carryOut(PlaybackSession playback, NextStep nextStep) {
+    carryOut(playback, nextStep, streamingService::endStreamSessions);
+  }
+
+  private void carryOut(
+      PlaybackSession playback,
+      NextStep nextStep,
+      Consumer<Set<StreamSessionRegistration>> endStreamSessions) {
+    switch (nextStep) {
+      case NextStep.DoNothing() -> {
+        // Nothing changed that a subscriber or a stream session must hear of.
+      }
+      case NextStep.AnnounceChange() -> changed(playback);
+      case NextStep.LookUpCopiedAudioEnd(var request, var query) ->
+          carryOut(playback, playback.request(request.with(query.askedOf(streamingService))));
+      case NextStep.StartStreamSession(var registration) -> startBeside(playback, registration);
+      case NextStep.EndStreamSessions step -> end(playback, step, endStreamSessions);
+    }
+  }
+
+  // When a change could not be announced, nothing succeeds its stream session, and only the call
+  // that started it ends it.
+  private void end(
+      PlaybackSession playback,
+      NextStep.EndStreamSessions step,
+      Consumer<Set<StreamSessionRegistration>> endStreamSessions) {
+    Runnable retirement = () -> step.retirement().ifPresent(retiring -> retire(playback, retiring));
+    switch (step.announcement()) {
+      case NONE -> endStreamSessions.accept(step.registrations());
+      case BEFORE_THE_END -> {
+        changed(playback);
+        endStreamSessions.accept(step.registrations());
+        retirement.run();
+      }
+      case AFTER_THE_END ->
+          runBoth(
+              () -> endStreamSessions.accept(step.registrations()),
+              () -> {
+                changed(playback);
+                retirement.run();
+              });
+    }
+  }
+
+  // The second one runs also when the first one failed.
+  private static void runBoth(Runnable first, Runnable second) {
+    try {
+      first.run();
+    } finally {
+      second.run();
+    }
+  }
+
+  private static StreamSessionRegistration newRegistration() {
+    return StreamSessionRegistration.forNewStreamSession();
   }
 
   private void changed(PlaybackSession playback) {
@@ -1101,7 +1074,7 @@ public class PlaybackSessionService implements AutoCloseable {
   @EventListener
   public void onStreamSessionTimelineReported(@NonNull StreamSessionTimelineReportedEvent event) {
     streamOwners
-        .ownerOf(event.streamSessionId())
+        .ownerOf(event.registration())
         .ifPresent(playback ->
             eventPublisher.publishEvent(
                 new PlaybackSessionChangedEvent(
@@ -1114,25 +1087,16 @@ public class PlaybackSessionService implements AutoCloseable {
    */
   @EventListener
   public void onMediaSegmentStored(@NonNull MediaSegmentStoredEvent event) {
-    clearTheStartingSwitch(event.streamSessionId());
-    announceProducedRangeMayHaveMoved(event.streamSessionId());
-  }
-
-  // A switch's new stream session stores its first media segment, so it counts as started and a
-  // later failure of it no longer returns to the earlier track (ADR 0106).
-  private void clearTheStartingSwitch(UUID streamSessionId) {
-    var owner = streamOwners.ownerOf(streamSessionId);
-    if (owner.isEmpty()) {
-      return;
-    }
-
-    owner.get().firstMediaSegmentStored(streamSessionId);
+    // A switch whose stream session stored a segment keeps its track when a later one fails.
+    applyToOwnerOf(
+        event.registration(), new PlaybackSessionEvent.MediaSegmentStored(event.registration()));
+    announceProducedRangeMayHaveMoved(event.registration());
   }
 
   /** The requested variant of a playback session's stream session changed. */
   @EventListener
   public void onRequestedVariantChanged(@NonNull RequestedVariantChangedEvent event) {
-    announceProducedRangeMayHaveMoved(event.streamSessionId());
+    announceProducedRangeMayHaveMoved(event.registration());
   }
 
   /**
@@ -1141,20 +1105,14 @@ public class PlaybackSessionService implements AutoCloseable {
    */
   @EventListener
   public void onFetchedAudioTrackChanged(@NonNull FetchedAudioTrackChangedEvent event) {
-    var owner = streamOwners.ownerOf(event.streamSessionId());
-    if (owner.isEmpty()) {
-      return;
-    }
-
-    var playback = owner.get();
-    if (playback.fetchedAudioTrackChanged(event.streamSessionId(), event.streamIndex())) {
-      changed(playback);
-    }
+    applyToOwnerOf(
+        event.registration(),
+        new PlaybackSessionEvent.AudioTrackFetched(event.registration(), event.streamIndex()));
   }
 
-  private void announceProducedRangeMayHaveMoved(UUID streamSessionId) {
+  private void announceProducedRangeMayHaveMoved(StreamSessionRegistration registration) {
     streamOwners
-        .ownerOf(streamSessionId)
+        .ownerOf(registration)
         .ifPresent(playback ->
             eventPublisher.publishEvent(new ProducedRangeMayHaveMovedEvent(playback.id())));
   }

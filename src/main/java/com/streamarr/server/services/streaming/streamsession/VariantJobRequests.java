@@ -52,7 +52,7 @@ final class VariantJobRequests {
     var timeline = timelineOf.apply(session);
     var readTime = timeline.lastKeyframeReadTime(startSequenceNumber);
     return TranscodeRequest.builder()
-        .sessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .variantLabel(variantLabel)
         .sourcePath(session.getSourcePath())
         .keyframeSeekPosition(timeline.keyframeSeekPosition(startSequenceNumber))

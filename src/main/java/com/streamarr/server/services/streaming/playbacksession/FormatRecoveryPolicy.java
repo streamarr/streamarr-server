@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import java.util.Optional;
@@ -39,12 +40,14 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
       @NonNull PlayingChoice choice, @NonNull FailedFormatAttempt failed) {
     if (failed.output() instanceof FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase
         && stripsDolbyVisionAfter(failed.reason())) {
-      return new NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode(
-          choiceWhenStrippingDolbyVision(choice), choiceWhenEncodingAfterACopy(choice));
+      return new NextFormatAttempt.Another(
+          VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE,
+          choiceWhenStrippingDolbyVision(choice),
+          choiceWhenEncodingAfterACopy(choice));
     }
 
     return switch (choice.playbackChoice()) {
-      case AUTO -> new NextFormatAttempt.Encode(choice);
+      case AUTO -> NextFormatAttempt.Another.encoding(choice);
       case ORIGINAL -> afterOriginalsFailure(choice, failed);
       case LOW_360P, MEDIUM_480P, HIGH_720P, FULL_HD_1080P, UHD_4K ->
           afterAFixedQualitysFailure(choice, failed);
@@ -69,10 +72,11 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
   private static NextFormatAttempt afterOriginalsFailure(
       PlayingChoice choice, FailedFormatAttempt failed) {
     if (failed.output() instanceof FailedFormatAttempt.DirectPlay) {
-      return new NextFormatAttempt.CopyOrEncode(choice, AUTO_AFTER_A_FAILED_DIRECT_PLAY);
+      return new NextFormatAttempt.Another(
+          VideoFormatConstraint.COPY_OR_ENCODE, choice, AUTO_AFTER_A_FAILED_DIRECT_PLAY);
     }
 
-    return new NextFormatAttempt.Encode(choiceWhenEncodingAfterACopy(choice));
+    return NextFormatAttempt.Another.encoding(choiceWhenEncodingAfterACopy(choice));
   }
 
   private static NextFormatAttempt afterAFixedQualitysFailure(
@@ -82,13 +86,13 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
       // encodes again without its range. A 10-bit SDR one ends playback (ADR 0100).
       case FailedFormatAttempt.EncodeWithoutSoftwareContinuation(var encode)
           when encode.format().isHdr() ->
-          new NextFormatAttempt.Encode(choice);
+          NextFormatAttempt.Another.encoding(choice);
       case FailedFormatAttempt.Encode _, FailedFormatAttempt.EncodeWithoutSoftwareContinuation _ ->
           new NextFormatAttempt.Fail(failed.reason());
       case FailedFormatAttempt.DirectPlay _,
           FailedFormatAttempt.Copy _,
           FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ ->
-          new NextFormatAttempt.Encode(choiceWhenEncodingAfterACopy(choice));
+          NextFormatAttempt.Another.encoding(choiceWhenEncodingAfterACopy(choice));
     };
   }
 

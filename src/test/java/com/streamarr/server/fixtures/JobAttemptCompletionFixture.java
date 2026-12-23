@@ -30,14 +30,11 @@ public final class JobAttemptCompletionFixture {
       String variantLabel,
       SourceEndedEarly sourceEndedEarly) {
     var label = variantLabel == null ? StreamSession.defaultVariant() : variantLabel;
-    var attempt =
-        runtimeRegistry
-            .findById(sessionId)
-            .flatMap(session -> session.getVariantHandle(label))
-            .orElseThrow();
+    var session = runtimeRegistry.findById(sessionId).orElseThrow();
+    var attempt = session.getVariantHandle(label).orElseThrow();
     var completion =
         JobAttemptCompletedEvent.builder()
-            .streamSessionId(sessionId)
+            .registration(session.getRegistration())
             .jobAttemptId(attempt.attemptId())
             .variantLabel(label)
             .startSequenceNumber(attempt.startSequenceNumber())

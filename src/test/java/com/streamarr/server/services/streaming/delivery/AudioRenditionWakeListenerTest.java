@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -29,12 +30,12 @@ class AudioRenditionWakeListenerTest {
           + " other stream session's request, when the session's requested variant changes")
   void shouldWakeOnlyTheStreamSessionsAudioRenditionRequestsWhenItsRequestedVariantChanges()
       throws Exception {
-    var firstTrack = heldRequests.nextAudioRenditionWake(sessionId, 1);
-    var secondTrack = heldRequests.nextAudioRenditionWake(sessionId, 2);
-    var video = heldRequests.nextWake(sessionId, "720p");
-    var otherSession = heldRequests.nextAudioRenditionWake(UUID.randomUUID(), 2);
+    var firstTrack = heldRequests.nextAudioRenditionWake(reg(sessionId), 1);
+    var secondTrack = heldRequests.nextAudioRenditionWake(reg(sessionId), 2);
+    var video = heldRequests.nextWake(reg(sessionId), "720p");
+    var otherSession = heldRequests.nextAudioRenditionWake(reg(UUID.randomUUID()), 2);
 
-    listener.onRequestedVariantChanged(new RequestedVariantChangedEvent(sessionId));
+    listener.onRequestedVariantChanged(new RequestedVariantChangedEvent(reg(sessionId)));
 
     assertThat(firstTrack.await(BOUNDED_WAIT)).isTrue();
     assertThat(secondTrack.await(BOUNDED_WAIT)).isTrue();

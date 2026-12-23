@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -98,12 +99,12 @@ class AudioRenditionProducerDemandTest {
     }
   }
 
-  // Destroying each session ends every request still held on it, so no request outlives its test.
+  // Ending each session ends every request still held on it, so no request outlives its test.
   @AfterEach
   void tearDown() {
     sessionIds.forEach(sessionId -> {
-      runtimeRegistry.removeById(sessionId);
-      coordinator.forgetSession(sessionId);
+      runtimeRegistry.remove(reg(sessionId));
+      coordinator.wakeHeldRequests(reg(sessionId));
     });
     requests.forEach(BoundedTask::close);
   }
@@ -140,7 +141,7 @@ class AudioRenditionProducerDemandTest {
     transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
     var switching = switchingSession(remuxDecision());
     var refused = startedRenditionsCopySession();
-    assertThat(transcodeExecutor.refusedCopyStart(attemptOf(refused, COPY)))
+    assertThat(transcodeExecutor.refusedCopyStart(reg(refused), attemptOf(refused, COPY)))
         .contains(ExecutionTargetId.LOCAL);
 
     awaitSettled(audio(refused, "init.mp4"));
@@ -207,7 +208,7 @@ class AudioRenditionProducerDemandTest {
     transcodeExecutor.failOnStopVariant(sessionId);
     var switchedAttempt = attemptOf(sessionId, SWITCHED_VARIANT);
     deliveredStoredVideo(sessionId, SWITCHED_VARIANT, 1);
-    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isTrue();
     assertThat(lastHoldBack()).containsKey(switchedAttempt);
 
     segmentStore.releaseReads(1);
@@ -243,7 +244,7 @@ class AudioRenditionProducerDemandTest {
         .atMost(BOUND)
         .until(() -> !lastHoldBack().containsKey(switchedAttempt));
     assertThat(audio.isDone()).isFalse();
-    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isTrue();
     assertThat(starts(sessionId)).containsExactly("480p@0", "1080p@1");
   }
 
@@ -251,9 +252,9 @@ class AudioRenditionProducerDemandTest {
   // the variant whose media segments it fetched last.
   private void startedByItsInitializationSegment(UUID sessionId, String variantLabel) {
     var initialization = SegmentNames.storedSegmentName(variantLabel, "init.mp4");
-    segmentStore.addSegment(sessionId, initialization, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), initialization, new byte[] {1});
 
-    assertThat(coordinator.deliver(sessionId, variantLabel, initialization))
+    assertThat(coordinator.deliver(reg(sessionId), variantLabel, initialization))
         .isInstanceOf(SegmentDelivery.Ready.class);
   }
 
@@ -472,7 +473,7 @@ class AudioRenditionProducerDemandTest {
 
     deliveredStoredVideo(seeking, FIRST_LISTED_VARIANT, 0);
 
-    assertThat(transcodeExecutor.isRunning(seeking, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(seeking), FIRST_LISTED_VARIANT)).isTrue();
     assertThat(lastYield()).isEmpty();
   }
 
@@ -534,7 +535,7 @@ class AudioRenditionProducerDemandTest {
       throw new IllegalStateException("Simulated recovery failure");
     });
 
-    transcodeExecutor.heldSegmentRequests().wakeVariant(seeking, FIRST_LISTED_VARIANT);
+    transcodeExecutor.heldSegmentRequests().wakeVariant(reg(seeking), FIRST_LISTED_VARIANT);
 
     assertThatThrownBy(() -> seek.await(BOUND)).isInstanceOf(IllegalStateException.class);
     assertThat(lastYield()).isEmpty();
@@ -569,7 +570,7 @@ class AudioRenditionProducerDemandTest {
     var yieldFailure = new IllegalStateException("Simulated yield failure");
     transcodeExecutor.failNextYield(yieldFailure);
 
-    transcodeExecutor.heldSegmentRequests().wakeVariant(seeking, FIRST_LISTED_VARIANT);
+    transcodeExecutor.heldSegmentRequests().wakeVariant(reg(seeking), FIRST_LISTED_VARIANT);
 
     assertThatThrownBy(() -> seek.await(BOUND))
         .isSameAs(recoveryFailure)
@@ -599,7 +600,8 @@ class AudioRenditionProducerDemandTest {
       deliveredVideo(sessionId, FIRST_LISTED_VARIANT, index);
     }
 
-    waiting(() -> coordinator.deliver(sessionId, SWITCHED_VARIANT, videoName(SWITCHED_VARIANT, 3)));
+    waiting(() ->
+        coordinator.deliver(reg(sessionId), SWITCHED_VARIANT, videoName(SWITCHED_VARIANT, 3)));
     return sessionId;
   }
 
@@ -617,9 +619,9 @@ class AudioRenditionProducerDemandTest {
 
   private UUID started(StreamSession session) {
     runtimeRegistry.save(session);
-    sessionIds.add(session.getSessionId());
+    sessionIds.add(session.getStreamSessionId());
     lifecycle.startFirstListedVariant(session);
-    return session.getSessionId();
+    return session.getStreamSessionId();
   }
 
   private static TranscodeDecision withRenditions(TranscodeDecision decision) {
@@ -641,7 +643,7 @@ class AudioRenditionProducerDemandTest {
   }
 
   private Callable<SegmentDelivery> audio(UUID sessionId, int track, String segmentName) {
-    return () -> coordinator.deliverAudioRendition(sessionId, track, segmentName);
+    return () -> coordinator.deliverAudioRendition(reg(sessionId), track, segmentName);
   }
 
   private Callable<SegmentDelivery> video(UUID sessionId, int segmentIndex) {
@@ -650,7 +652,7 @@ class AudioRenditionProducerDemandTest {
 
   private Callable<SegmentDelivery> video(UUID sessionId, String variantLabel, int segmentIndex) {
     return () ->
-        coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex));
+        coordinator.deliver(reg(sessionId), variantLabel, videoName(variantLabel, segmentIndex));
   }
 
   private BoundedTask<SegmentDelivery> inFlight(Callable<SegmentDelivery> request) {
@@ -659,7 +661,7 @@ class AudioRenditionProducerDemandTest {
     return task;
   }
 
-  // The request tells seek priority that it waits before it awaits its next wake.
+  // The request tells the pauser that it waits before it awaits its next wake.
   private BoundedTask<SegmentDelivery> waiting(Callable<SegmentDelivery> request) {
     var task = inFlight(request);
     await()
@@ -675,7 +677,7 @@ class AudioRenditionProducerDemandTest {
         .pollInterval(Duration.ofMillis(1))
         .atMost(BOUND)
         .until(() ->
-            !transcodeExecutor.heldSegmentRequests().holdsRequestsOn(sessionId, variantLabel));
+            !transcodeExecutor.heldSegmentRequests().holdsRequestsOn(reg(sessionId), variantLabel));
   }
 
   private static void assertDelivers(BoundedTask<SegmentDelivery> request) throws Exception {
@@ -698,7 +700,7 @@ class AudioRenditionProducerDemandTest {
 
   private void deliveredStoredVideo(UUID sessionId, String variantLabel, int segmentIndex) {
     var delivery =
-        coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex));
+        coordinator.deliver(reg(sessionId), variantLabel, videoName(variantLabel, segmentIndex));
 
     assertThat(StoredSegments.bytes(delivery)).containsExactly(1);
   }
@@ -715,12 +717,12 @@ class AudioRenditionProducerDemandTest {
 
   private void uploadVideo(UUID sessionId, String variantLabel, int segmentIndex) {
     var segmentName = videoName(variantLabel, segmentIndex);
-    segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
         .ifPresent(publications::onMediaSegmentPublished);
-    transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, variantLabel);
+    transcodeExecutor.heldSegmentRequests().wakeVariant(reg(sessionId), variantLabel);
   }
 
   private void uploadAudio(UUID sessionId, String variantLabel, int segmentIndex) {
@@ -731,18 +733,18 @@ class AudioRenditionProducerDemandTest {
             .orElseThrow();
     var segmentName = SegmentNames.mediaSegmentName(segmentIndex);
     segmentStore.addSegment(
-        sessionId,
+        reg(sessionId),
         SegmentNames.storedAudioRenditionSegmentName(OTHER_TRACK, segmentName),
         new byte[] {1});
     passedOverAudioSegments.onAudioRenditionSegmentStored(
         AudioRenditionSegmentStoredEvent.builder()
-            .streamSessionId(sessionId)
+            .registration(reg(sessionId))
             .jobAttemptId(attempt.attemptId())
             .startSequenceNumber(attempt.startSequenceNumber())
             .streamIndex(OTHER_TRACK)
             .segmentName(segmentName)
             .build());
-    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
+    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(reg(sessionId), OTHER_TRACK);
   }
 
   private static String videoName(String variantLabel, int segmentIndex) {
@@ -777,7 +779,7 @@ class AudioRenditionProducerDemandTest {
 
   private List<String> starts(UUID sessionId) {
     return transcodeExecutor.getStartedRequests().stream()
-        .filter(request -> request.sessionId().equals(sessionId))
+        .filter(request -> request.registration().streamSessionId().equals(sessionId))
         .map(AudioRenditionProducerDemandTest::variantAndStart)
         .toList();
   }

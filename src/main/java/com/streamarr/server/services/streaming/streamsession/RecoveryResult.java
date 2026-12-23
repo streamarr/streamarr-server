@@ -28,9 +28,10 @@ public enum RecoveryResult {
   HARDWARE_ENCODER_FAILED;
 
   // How recovery answers a segment that no job attempt of the stream session can produce: every
-  // segment of a finished resume, and a segment past a short copy; empty for every other segment.
+  // segment when it starts at or past its media end, and a segment past a short copy; empty for
+  // every other segment.
   static Optional<RecoveryResult> answerPastTheEnd(StreamSession session, String segmentName) {
-    if (session.isFinishedResume()) {
+    if (session.startsAtOrPastMediaEnd()) {
       return Optional.of(RecoveryResult.PAST_THE_NORMAL_END);
     }
 

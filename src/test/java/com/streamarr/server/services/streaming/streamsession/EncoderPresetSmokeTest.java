@@ -2,7 +2,8 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
@@ -22,6 +23,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fixtures.Fmp4Fixture;
 import com.streamarr.server.fixtures.StoredSegments;
+import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
@@ -103,16 +105,16 @@ class EncoderPresetSmokeTest {
         new ServerSettingsService(
             new FakeAuthorizationService(accountScopedBuilder().build()),
             new FakeServerSettingsRepository());
-    var seekPriority =
-        seekPriorityBuilder()
+    var jobAttemptPauser =
+        jobAttemptPauserBuilder()
             .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
             .runtimeRegistry(runtimeRegistry)
             .properties(StreamingProperties.builder().build())
             .build();
     lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
+            .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)
             .properties(
@@ -122,9 +124,9 @@ class EncoderPresetSmokeTest {
                     .build())
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
-            .seekPriority(seekPriority)
+            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(jobAttemptPauser));
   }
 
   @AfterEach
@@ -134,7 +136,7 @@ class EncoderPresetSmokeTest {
     }
 
     workerFixture.stopStreamSessionsAndClose(
-        runtimeRegistry.findAll().stream().map(StreamSession::getSessionId).toList());
+        runtimeRegistry.findAll().stream().map(StreamSession::getRegistration).toList());
   }
 
   // Automatic resolves to faster for libx264. The options are x264's own definitions of faster and
@@ -172,7 +174,7 @@ class EncoderPresetSmokeTest {
         Files.write(
             temporaryDirectory.resolve("produced.mp4"),
             Fmp4Fixture.withInitializationSegment(
-                segmentStore, session.getSessionId(), firstMediaSegment(session)));
+                segmentStore, session.getRegistration(), firstMediaSegment(session)));
     var produced = workerFixture.worker().videoPacketHashes(producedMedia);
     var command = workerCommand(session);
     assertThat(produced).as("the served segment's encoded video packets").isNotEmpty();
@@ -220,15 +222,16 @@ class EncoderPresetSmokeTest {
             .variantEncoders(Map.of(StreamSession.defaultVariant(), chosen))
             .build();
     runtimeRegistry.save(session);
+    segmentStore.acceptSegmentsOf(session.getRegistration());
     lifecycle.startFirstListedVariant(session);
     return session;
   }
 
   private byte[] firstMediaSegment(StreamSession session) {
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     await()
         .atMost(60, TimeUnit.SECONDS)
-        .until(() -> segmentStore.segmentExists(sessionId, FIRST_MEDIA_SEGMENT));
+        .until(() -> segmentStore.segmentExists(reg(sessionId), FIRST_MEDIA_SEGMENT));
     return StoredSegments.bytes(segmentStore, sessionId, FIRST_MEDIA_SEGMENT);
   }
 

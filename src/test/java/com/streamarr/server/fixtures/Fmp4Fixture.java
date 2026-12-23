@@ -2,6 +2,7 @@ package com.streamarr.server.fixtures;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.io.ByteArrayOutputStream;
@@ -13,7 +14,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.OptionalInt;
 import java.util.Set;
-import java.util.UUID;
 
 public final class Fmp4Fixture {
 
@@ -632,19 +632,21 @@ public final class Fmp4Fixture {
    * player decodes together.
    */
   public static byte[] withInitializationSegment(
-      SegmentStore segmentStore, UUID sessionId, byte[] mediaSegment) {
+      SegmentStore segmentStore, StreamSessionRegistration registration, byte[] mediaSegment) {
     var media = new ByteArrayOutputStream();
     media.writeBytes(
-        StoredSegments.bytes(segmentStore, sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME));
+        StoredSegments.bytes(segmentStore, registration, SegmentNames.INITIALIZATION_SEGMENT_NAME));
     media.writeBytes(mediaSegment);
     return media.toByteArray();
   }
 
   /** The stream session's stored initialization segment followed by its stored media segment. */
   public static byte[] withInitializationSegment(
-      SegmentStore segmentStore, UUID sessionId, String mediaSegmentName) {
+      SegmentStore segmentStore, StreamSessionRegistration registration, String mediaSegmentName) {
     return withInitializationSegment(
-        segmentStore, sessionId, StoredSegments.bytes(segmentStore, sessionId, mediaSegmentName));
+        segmentStore,
+        registration,
+        StoredSegments.bytes(segmentStore, registration, mediaSegmentName));
   }
 
   /**
@@ -652,13 +654,13 @@ public final class Fmp4Fixture {
    * rendition's, followed by the media segment.
    */
   public static byte[] withInitializationSegmentBeside(
-      SegmentStore segmentStore, UUID sessionId, String storedSegmentName) {
+      SegmentStore segmentStore, StreamSessionRegistration registration, String storedSegmentName) {
     var directory = storedSegmentName.substring(0, storedSegmentName.lastIndexOf('/') + 1);
     var media = new ByteArrayOutputStream();
     media.writeBytes(
         StoredSegments.bytes(
-            segmentStore, sessionId, directory + SegmentNames.INITIALIZATION_SEGMENT_NAME));
-    media.writeBytes(StoredSegments.bytes(segmentStore, sessionId, storedSegmentName));
+            segmentStore, registration, directory + SegmentNames.INITIALIZATION_SEGMENT_NAME));
+    media.writeBytes(StoredSegments.bytes(segmentStore, registration, storedSegmentName));
     return media.toByteArray();
   }
 }

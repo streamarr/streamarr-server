@@ -1,21 +1,22 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import java.time.Duration;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -61,7 +62,7 @@ class ProducerLifecycleDestroyRaceTest {
 
       var destroy =
           executor.submit(
-              () -> raceGate.runDestroy(() -> lifecycle.stopForDestroy(session.getSessionId())));
+              () -> raceGate.runDestroy(() -> end(lifecycle, session.getRegistration())));
       raceGate.awaitDestroyReady();
 
       transcodeExecutor.releaseStart();
@@ -69,17 +70,24 @@ class ProducerLifecycleDestroyRaceTest {
       destroy.get(5, TimeUnit.SECONDS);
     }
 
-    assertThat(transcodeExecutor.isRunning(session.getSessionId(), "1080p"))
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "1080p"))
         .as("a destroyed session must not retain an orphaned producer")
         .isFalse();
   }
 
+  private static void end(
+      ProducerLifecycleService lifecycle, StreamSessionRegistration registration) {
+    lifecycle.removeSession(registration);
+    lifecycle.stopForDestroy(registration);
+  }
+
   private static ProducerLifecycleService lifecycleWith(
       FakeTranscodeExecutor transcodeExecutor,
-      MutexFactory<UUID> sessionMutex,
+      MutexFactory<StreamSessionRegistration> sessionMutex,
       FakeRuntimeStreamSessionRegistry runtimeRegistry) {
     return ProducerLifecycleService.builder()
         .transcodeExecutor(transcodeExecutor)
+        .unservedSegments(UnservedSegmentsFixture.unservedSegments())
         .eventPublisher(new CapturingEventPublisher())
         .segmentStore(new FakeSegmentStore())
         .properties(
@@ -89,10 +97,9 @@ class ProducerLifecycleDestroyRaceTest {
                 .build())
         .runtimeRegistry(runtimeRegistry)
         .sessionMutex(sessionMutex)
-        .seekPriority(
-            seekPriorityBuilder()
+        .jobAttemptPauser(
+            jobAttemptPauserBuilder()
                 .transcodeExecutor(transcodeExecutor)
-                .segmentStore(new FakeSegmentStore())
                 .runtimeRegistry(runtimeRegistry)
                 .properties(StreamingProperties.builder().build())
                 .build())
@@ -121,8 +128,8 @@ class ProducerLifecycleDestroyRaceTest {
     }
 
     @Override
-    public void stop(UUID sessionId) {
-      super.stop(sessionId);
+    public void stop(StreamSessionRegistration registration) {
+      super.stop(registration);
       raceGate.destroyStoppedProducers();
     }
 
@@ -154,10 +161,10 @@ class ProducerLifecycleDestroyRaceTest {
     private final DestroyAwareLock lock = new DestroyAwareLock();
     private volatile Thread destroyThread;
 
-    private MutexFactory<UUID> mutexFactory() {
+    private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID ignoredSessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return lock;
         }
       };

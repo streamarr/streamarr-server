@@ -363,7 +363,8 @@ class ForcedImageSubtitleTest {
     var replacement = readySession(off);
     assertThat(readySession(chosen).getTranscodeDecision().burnedInSubtitle())
         .contains(new BurnedInSubtitle(3, ImageSubtitleFormat.VOBSUB));
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(chosen).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(chosen).getStreamSessionId());
     assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEqualTo(burnedIn);
     assertThat(replacement.getStartPosition()).contains(VIEWER_POSITION);
     assertThat(off.formatAttemptCount()).isEqualTo(1);
@@ -455,7 +456,8 @@ class ForcedImageSubtitleTest {
     assertThat(switched.decisions())
         .extracting(PlaybackDecision::formatAttempt, PlaybackDecision::streamSessionId)
         .containsExactly(
-            tuple(1, readySession(copy).getSessionId()), tuple(2, replacement.getSessionId()));
+            tuple(1, readySession(copy).getStreamSessionId()),
+            tuple(2, replacement.getStreamSessionId()));
     assertThat(rig.streamingService().getAllSessions()).containsExactly(replacement);
   }
 
@@ -480,7 +482,8 @@ class ForcedImageSubtitleTest {
 
     var replacement = assertPlayingAt(french, 3, position);
     assertThat(french.playbackSessionId()).isEqualTo(english.playbackSessionId());
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(english).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(english).getStreamSessionId());
     assertThat(replacement.getBurnedInSubtitle()).contains(PGS_AT_INDEX_5);
   }
 
@@ -573,6 +576,39 @@ class ForcedImageSubtitleTest {
 
   @Test
   @DisplayName(
+      "Should recover English when its copy fails while the server looks up where French ends")
+  void shouldRecoverEnglishWhenItsCopyFailsWhileTheServerLooksUpWhereFrenchEnds() {
+    var english = start(scannedTrueHd(130, 70));
+    whileTheServerLooksUpWhereTheCopiedAudioEnds(() -> reportCopyFailureOnAnotherThread(english));
+
+    var outcome = switchToFrenchTrueHdRendition(english, Duration.ofMillis(71_999));
+
+    var recovered = current(english);
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.StreamSessionReplaced(recovered));
+    assertThat(readySession(recovered).getMediaProbe().sessionAudioTrackPosition())
+        .hasValue(ENGLISH_AUDIO);
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(recovered));
+  }
+
+  @Test
+  @DisplayName("Should answer closed when the viewer stops while the server looks up the end")
+  void shouldAnswerClosedWhenTheViewerStopsWhileTheServerLooksUpTheEnd() {
+    var english = start(scannedTrueHd(130, 70));
+    whileTheServerLooksUpWhereTheCopiedAudioEnds(
+        () -> onAnotherThread(() -> playback.close(requestFor(english))));
+
+    var outcome = switchToFrenchTrueHdRendition(english, Duration.ofMillis(71_999));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.PlaybackSessionClosed());
+    assertThat(rig.streamingService().getAllSessions()).isEmpty();
+    assertThat(rig.transcodeExecutor().getRunningCount()).isZero();
+  }
+
+  @Test
+  @DisplayName(
       "Should add and remove the forced image when switching before the shorter track ends")
   void shouldAddAndRemoveTheForcedImageWhenSwitchingBeforeTheShorterTrackEnds() {
     var english = start(scannedTrueHd(100, 100));
@@ -632,6 +668,21 @@ class ForcedImageSubtitleTest {
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(english));
     assertThat(current(english)).isEqualTo(english);
     assertThat(rig.transcodeExecutor().getRunningCount()).isOne();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse ended French without asking a worker when the copy found the end at the"
+          + " viewer")
+  void shouldRefuseEndedFrenchWithoutAskingAWorkerWhenTheCopyFoundTheEndAtTheViewer() {
+    var english = startRenditionsWith(forcedFrenchPgs());
+    readySession(english).tryMarkShortCopy(new ShortCopy(14, VIEWER_POSITION, true));
+    rig.transcodeExecutor().setVerifiedVideoCodecFamiliesByWorker(List.of());
+
+    var outcome = playback.switchAudioTrack(changingAudioTo(english, FRENCH_AUDIO));
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    assertThat(current(english)).isEqualTo(english);
   }
 
   @Test
@@ -1060,7 +1111,7 @@ class ForcedImageSubtitleTest {
     assertThat(playing.getStartPosition()).contains(position);
     assertThat(playing.getNormalEnd()).isEmpty();
     var job = rig.transcodeExecutor().getStartedRequests().getLast();
-    assertThat(job.sessionId()).isEqualTo(playing.getSessionId());
+    assertThat(job.registration().streamSessionId()).isEqualTo(playing.getStreamSessionId());
     assertThat(rig.streamingService().getAllSessions()).containsExactly(playing);
     assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
     return playing;
@@ -1145,8 +1196,7 @@ class ForcedImageSubtitleTest {
 
   private void storeFirstSegment(PlaybackSessionSnapshot french) {
     playback.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(
-            french.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
+        new MediaSegmentStoredEvent(readySession(french).getRegistration(), "segment0.m4s"));
   }
 
   private PlaybackSessionSnapshot startingPaddedFrench() {
@@ -1186,8 +1236,18 @@ class ForcedImageSubtitleTest {
     rig.transcodeExecutor().setDeliversAudioRenditions(false);
   }
 
+  // The look-up reads what the workers encode before anything else in the switch does.
+  private void whileTheServerLooksUpWhereTheCopiedAudioEnds(Runnable event) {
+    rig.transcodeExecutor().changeWorkersAroundNextVerifiedFamiliesRead(event, () -> {});
+  }
+
   private void reportCopyFailureOnAnotherThread(PlaybackSessionSnapshot english) {
-    CompletableFuture.runAsync(() -> failTheCopyOf(english), Thread::startVirtualThread)
+    onAnotherThread(() -> failTheCopyOf(english));
+  }
+
+  // A lock lets its own thread in again, so an event on the switching thread would not wait for it.
+  private static void onAnotherThread(Runnable event) {
+    CompletableFuture.runAsync(event, Thread::startVirtualThread)
         .orTimeout(5, TimeUnit.SECONDS)
         .join();
   }
@@ -1330,7 +1390,8 @@ class ForcedImageSubtitleTest {
 
     var replacement = readySession(switched);
     assertThat(switched.playbackSessionId()).isEqualTo(forcedTrack.playbackSessionId());
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(forcedTrack).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(forcedTrack).getStreamSessionId());
     assertThat(readySession(forcedTrack).getTranscodeDecision().burnedInSubtitle())
         .contains(PGS_AT_INDEX_3);
     assertCopiesWithoutABurnedInTrack(replacement);
@@ -1356,8 +1417,8 @@ class ForcedImageSubtitleTest {
 
     assertThat(readySession(english).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
     assertThat(french.playbackSessionId()).isEqualTo(english.playbackSessionId());
-    assertThat(readySession(french).getSessionId())
-        .isNotEqualTo(readySession(english).getSessionId());
+    assertThat(readySession(french).getStreamSessionId())
+        .isNotEqualTo(readySession(english).getStreamSessionId());
     assertThat(french.formatAttemptCount()).isEqualTo(1);
     assertThat(readySession(french).getTranscodeDecision().burnedInSubtitle())
         .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
@@ -1556,7 +1617,8 @@ class ForcedImageSubtitleTest {
 
     var replacement = readySession(off);
     assertThat(french.currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(english).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(english).getStreamSessionId());
     assertThat(replacement.getTranscodeDecision().burnedInSubtitle())
         .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
     assertThat(replacement.getMediaProbe().sessionAudioTrackPosition()).hasValue(FRENCH_AUDIO);
@@ -1579,15 +1641,15 @@ class ForcedImageSubtitleTest {
             .reportFormatFailure(
                 ReportPlaybackFormatFailureCommand.builder()
                     .playbackSessionId(kept.playbackSessionId())
-                    .streamSessionId(readySession(kept).getSessionId())
+                    .streamSessionId(readySession(kept).getStreamSessionId())
                     .identity(viewer)
                     .reason(PlaybackFormatFailure.DECODE_ERROR)
                     .build())
             .orElseThrow();
 
     assertThat(kept.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
-    assertThat(readySession(recovered).getSessionId())
-        .isNotEqualTo(readySession(kept).getSessionId());
+    assertThat(readySession(recovered).getStreamSessionId())
+        .isNotEqualTo(readySession(kept).getStreamSessionId());
     assertThat(readySession(recovered).getMediaProbe().sessionAudioTrackPosition())
         .hasValue(FRENCH_AUDIO);
   }
@@ -1625,7 +1687,8 @@ class ForcedImageSubtitleTest {
 
     assertThat(rejectionOf(outcome)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
     var restarted = readySession(current(english));
-    assertThat(restarted.getSessionId()).isNotEqualTo(readySession(english).getSessionId());
+    assertThat(restarted.getStreamSessionId())
+        .isNotEqualTo(readySession(english).getStreamSessionId());
     assertThat(restarted.getTranscodeDecision().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
     assertThat(restarted.getMediaProbe().sessionAudioTrackPosition()).hasValue(ENGLISH_AUDIO);
     assertThat(restarted.getStartPosition()).contains(VIEWER_POSITION);
@@ -1763,7 +1826,7 @@ class ForcedImageSubtitleTest {
     assertThat(preferred).isEqualTo(off ? OptionalInt.empty() : OptionalInt.of(1));
     assertThat(readySession(french)).isSameAs(original);
     assertThat(original.getMediaProbe().sessionAudioTrackPosition()).hasValue(ENGLISH_AUDIO);
-    assertThat(original.audioRenditionNamed("French").orElseThrow().trackPosition())
+    assertThat(original.facts().audioRenditionNamed("French").orElseThrow().trackPosition())
         .isEqualTo(FRENCH_AUDIO);
   }
 
@@ -1861,7 +1924,7 @@ class ForcedImageSubtitleTest {
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            snapshot.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            readySession(snapshot).getRegistration(), UUID.randomUUID(), "default"));
   }
 
   private PlaybackSessionSnapshot pickingTheFrenchRenditionAfterTheCopyFoundTheEnd(
@@ -1880,7 +1943,7 @@ class ForcedImageSubtitleTest {
   private void failTheSpecificationOf(PlaybackSessionSnapshot snapshot) {
     playback.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
+            .registration(readySession(snapshot).getRegistration())
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)

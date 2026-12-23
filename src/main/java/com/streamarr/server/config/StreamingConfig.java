@@ -30,13 +30,13 @@ import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.StreamRequestSizeLimit;
 import com.streamarr.server.services.streaming.streamsession.HardwareEncoderFailureListener;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.JobAttemptPauser;
 import com.streamarr.server.services.streaming.streamsession.JobAttemptProgressListener;
 import com.streamarr.server.services.streaming.streamsession.LearnedStreamEndListener;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
-import com.streamarr.server.services.streaming.streamsession.SeekPriority;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
@@ -94,16 +94,14 @@ public class StreamingConfig {
   }
 
   @Bean
-  public SeekPriority seekPriority(
+  public JobAttemptPauser jobAttemptPauser(
       TranscodeExecutor transcodeExecutor,
-      SegmentStore segmentStore,
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
       HeldSegmentRequests heldSegmentRequests,
       MeterRegistry meterRegistry) {
-    return SeekPriority.builder()
+    return JobAttemptPauser.builder()
         .transcodeExecutor(transcodeExecutor)
-        .segmentStore(segmentStore)
         .properties(properties)
         .runtimeRegistry(runtimeRegistry)
         .heldRequests(heldSegmentRequests)
@@ -119,7 +117,8 @@ public class StreamingConfig {
       RuntimeStreamSessionRegistry runtimeRegistry,
       MutexFactoryProvider mutexFactoryProvider,
       ApplicationEventPublisher eventPublisher,
-      SeekPriority seekPriority) {
+      JobAttemptPauser jobAttemptPauser,
+      UnservedSegments unservedSegments) {
     return ProducerLifecycleService.builder()
         .transcodeExecutor(transcodeExecutor)
         .segmentStore(segmentStore)
@@ -127,7 +126,8 @@ public class StreamingConfig {
         .runtimeRegistry(runtimeRegistry)
         .sessionMutex(mutexFactoryProvider.getMutexFactory())
         .eventPublisher(eventPublisher)
-        .seekPriority(seekPriority)
+        .jobAttemptPauser(jobAttemptPauser)
+        .unservedSegments(unservedSegments)
         .build();
   }
 
@@ -139,8 +139,8 @@ public class StreamingConfig {
 
   @Bean
   public MediaSegmentPublicationListener mediaSegmentPublicationListener(
-      SeekPriority seekPriority) {
-    return new MediaSegmentPublicationListener(seekPriority);
+      JobAttemptPauser jobAttemptPauser) {
+    return new MediaSegmentPublicationListener(jobAttemptPauser);
   }
 
   @Bean
@@ -200,7 +200,7 @@ public class StreamingConfig {
       ServerSettingsService serverSettingsService,
       UnservedSegments unservedSegments,
       SessionMediaChooser sessionMedia) {
-    return HlsStreamingService.builder()
+    return StreamSessionService.builder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(transcodeExecutor)
         .segmentStore(segmentStore)

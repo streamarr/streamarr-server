@@ -1,17 +1,22 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.FakeTranscodeExecutor.HeldBack;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.properties.StreamingProperties;
+import io.micrometer.core.instrument.MockClock;
+import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -29,7 +34,7 @@ class HoldBackTest {
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final HoldBack holdBack =
       new HoldBack(executor, StreamingProperties.builder().build(), clock, meters);
-  private final UUID sessionId = UUID.randomUUID();
+  private final StreamSessionRegistration registration = reg(UUID.randomUUID());
   private final UUID attemptId = UUID.randomUUID();
 
   @Test
@@ -37,8 +42,8 @@ class HoldBackTest {
       "Should hold back a job attempt only once its lead exceeds the high-water mark, until its"
           + " viewer reaches the low-water mark")
   void shouldHoldBackAJobAttemptOnlyOnceItsLeadExceedsTheHighWaterMark() {
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 60)));
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 61)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 60)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 61)));
 
     assertThat(executor.holdBacks())
         .containsExactly(new HeldBack(WORKER, Map.of(attemptId, Duration.ofSeconds(31))));
@@ -46,15 +51,42 @@ class HoldBackTest {
 
   @Test
   @DisplayName(
+      "Should record how long the server took to send a hold-back when it holds back a job attempt")
+  void shouldRecordHowLongTheServerTookToSendAHoldBackWhenItHoldsBackAJobAttempt() {
+    var time = new MockClock();
+    var timedMeters = new SimpleMeterRegistry(SimpleConfig.DEFAULT, time);
+    var slowExecutor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfter) {
+            time.add(Duration.ofSeconds(2));
+          }
+        };
+    var timedHoldBack =
+        new HoldBack(slowExecutor, StreamingProperties.builder().build(), clock, timedMeters);
+
+    timedHoldBack.reconsider(registration, List.of(lead(WORKER, attemptId, 61)));
+
+    var sends =
+        timedMeters
+            .get("streamarr.streaming.pause_command_send")
+            .tag("command", "hold_back")
+            .timer();
+    assertThat(sends.count()).isOne();
+    assertThat(sends.totalTime(TimeUnit.SECONDS)).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName(
       "Should keep a held job attempt's release without another command while its viewer plays at"
           + " real time")
   void shouldKeepAHeldJobAttemptsReleaseWithoutAnotherCommandWhileItsViewerPlaysAtRealTime() {
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 66)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 66)));
 
     clock.advance(Duration.ofSeconds(6));
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 60)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 60)));
     clock.advance(Duration.ofSeconds(6));
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 54)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 54)));
 
     assertThat(executor.holdBacks()).hasSize(1);
   }
@@ -64,9 +96,9 @@ class HoldBackTest {
       "Should send an earlier release when the viewer moves ahead faster than real time while the"
           + " job attempt stays above the low-water mark")
   void shouldSendAnEarlierReleaseWhenTheViewerMovesAheadFasterThanRealTime() {
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 66)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 66)));
 
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 40)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 40)));
 
     assertThat(executor.holdBacks().getLast())
         .isEqualTo(new HeldBack(WORKER, Map.of(attemptId, Duration.ofSeconds(10))));
@@ -75,9 +107,9 @@ class HoldBackTest {
   @Test
   @DisplayName("Should release a held job attempt once its lead falls to the low-water mark")
   void shouldReleaseAHeldJobAttemptOnceItsLeadFallsToTheLowWaterMark() {
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 66)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 66)));
 
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 30)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 30)));
 
     assertThat(executor.holdBacks().getLast()).isEqualTo(new HeldBack(WORKER, Map.of()));
   }
@@ -87,11 +119,11 @@ class HoldBackTest {
       "Should hold back again only above the high-water mark once the worker released a job"
           + " attempt at its release time")
   void shouldHoldBackAgainOnlyAboveTheHighWaterMarkOnceTheWorkerReleasedAJobAttempt() {
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 66)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 66)));
     clock.advance(Duration.ofSeconds(37));
 
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 50)));
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 61)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 50)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 61)));
 
     assertThat(executor.holdBacks())
         .containsExactly(
@@ -105,10 +137,10 @@ class HoldBackTest {
       "Should send a command without a job attempt before a new hold of it once the release time"
           + " that the server counted has passed")
   void shouldSendACommandWithoutAJobAttemptBeforeANewHoldOfItOnceTheReleaseTimeHasPassed() {
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 66)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 66)));
     clock.advance(Duration.ofSeconds(37));
 
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 72)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 72)));
 
     assertThat(executor.holdBacks())
         .containsExactly(
@@ -123,10 +155,10 @@ class HoldBackTest {
           + " server counted, since the worker may have received the hold late")
   void
       shouldReleaseAJobAttemptExplicitlyWhenItsPlayerWaitsAfterTheReleaseTimeThatTheServerCounted() {
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 66)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 66)));
     clock.advance(Duration.ofSeconds(40));
 
-    holdBack.reconsider(sessionId, List.of());
+    holdBack.reconsider(registration, List.of());
 
     assertThat(executor.holdBacks().getLast()).isEqualTo(new HeldBack(WORKER, Map.of()));
   }
@@ -140,13 +172,13 @@ class HoldBackTest {
     // s
     // and released at 69 s.
     holdBack.reconsider(
-        sessionId,
+        registration,
         List.of(
             leadBuilder(WORKER, attemptId, 99)
                 .longestSegmentAhead(Duration.ofSeconds(45))
                 .build()));
     holdBack.reconsider(
-        sessionId,
+        registration,
         List.of(
             leadBuilder(WORKER, attemptId, 100)
                 .longestSegmentAhead(Duration.ofSeconds(45))
@@ -161,12 +193,12 @@ class HoldBackTest {
       "Should keep another stream session's hold on the same worker when one stream session's job"
           + " attempt is released")
   void shouldKeepAnotherStreamSessionsHoldOnTheSameWorkerWhenOneIsReleased() {
-    var otherSession = UUID.randomUUID();
+    var otherSession = reg(UUID.randomUUID());
     var otherAttempt = UUID.randomUUID();
     holdBack.reconsider(otherSession, List.of(lead(WORKER, otherAttempt, 70)));
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 66)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 66)));
 
-    holdBack.reconsider(sessionId, List.of());
+    holdBack.reconsider(registration, List.of());
 
     assertThat(executor.holdBacks())
         .containsExactly(
@@ -184,9 +216,9 @@ class HoldBackTest {
   void shouldSendEachWorkerOnlyItsOwnHoldsAndReleaseThemAllWhenTheStreamSessionEnds() {
     var otherAttempt = UUID.randomUUID();
     holdBack.reconsider(
-        sessionId, List.of(lead(WORKER, attemptId, 66), lead(OTHER_WORKER, otherAttempt, 90)));
+        registration, List.of(lead(WORKER, attemptId, 66), lead(OTHER_WORKER, otherAttempt, 90)));
 
-    holdBack.forget(sessionId);
+    holdBack.forget(registration);
 
     assertThat(executor.holdBacks())
         .containsExactlyInAnyOrder(
@@ -201,11 +233,11 @@ class HoldBackTest {
       "Should count each hold started and each hold ended, a lapsed hold held again counting as"
           + " both")
   void shouldCountEachHoldStartedAndEachHoldEndedWhenALapsedHoldIsHeldAgain() {
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 66)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 66)));
     clock.advance(Duration.ofSeconds(37));
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 72)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 72)));
 
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 30)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 30)));
 
     assertThat(executor.holdBacks()).hasSize(4);
     assertThat(count("streamarr.streaming.hold_backs")).isEqualTo(2);
@@ -217,9 +249,9 @@ class HoldBackTest {
       "Should count no hold started or ended when a command only moves a held job attempt's"
           + " release earlier")
   void shouldCountNoHoldStartedOrEndedWhenACommandOnlyMovesAHeldJobAttemptsReleaseEarlier() {
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 66)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 66)));
 
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 40)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 40)));
 
     assertThat(executor.holdBacks()).hasSize(2);
     assertThat(count("streamarr.streaming.hold_backs")).isEqualTo(1);
@@ -231,12 +263,12 @@ class HoldBackTest {
       "Should count another stream session's hold on the same worker once, however many commands"
           + " list it")
   void shouldCountAnotherStreamSessionsHoldOnTheSameWorkerOnceHoweverManyCommandsListIt() {
-    var otherSession = UUID.randomUUID();
+    var otherSession = reg(UUID.randomUUID());
     var otherAttempt = UUID.randomUUID();
     holdBack.reconsider(otherSession, List.of(lead(WORKER, otherAttempt, 70)));
-    holdBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 66)));
+    holdBack.reconsider(registration, List.of(lead(WORKER, attemptId, 66)));
 
-    holdBack.forget(sessionId);
+    holdBack.forget(registration);
 
     assertThat(executor.holdBacks()).hasSize(3);
     assertThat(count("streamarr.streaming.hold_backs")).isEqualTo(2);

@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
@@ -44,6 +45,11 @@ final class LiveWorkerConnectionRegistryFixture {
         .untilAsserted(
             () -> assertThat(caller.getState()).isIn(Thread.State.BLOCKED, Thread.State.WAITING));
     return task;
+  }
+
+  /** The job with the one registration of a stream session that never starts again. */
+  static StreamSessionJob registered(VariantJob job) {
+    return new StreamSessionJob(reg(fromProto(job.getStreamSessionId())), job);
   }
 
   static WorkerRegistration registration() {

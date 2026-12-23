@@ -3,8 +3,8 @@ package com.streamarr.server.services.streaming;
 import java.io.InputStream;
 
 /**
- * A stored segment opened for reading. Its bytes stay readable until it is closed, even when its
- * stream session is deleted meanwhile. The caller closes it when its answer ends.
+ * A stored segment opened for reading. Its bytes stay readable until it is closed, even when the
+ * segments of its stream session are deleted meanwhile. The caller closes it when its answer ends.
  */
 public interface StoredSegment extends AutoCloseable {
 

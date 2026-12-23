@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -12,10 +13,12 @@ import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
@@ -23,9 +26,10 @@ import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -38,24 +42,24 @@ import lombok.NonNull;
 import org.springframework.context.ApplicationEventPublisher;
 
 /**
- * Owns every producer mutation of a stream session, serialized on this service's per-session mutex,
- * startup included, since the session is published before its producers start. A thread holds at
- * most one session's mutex: it releases its own before taking a free one to stop a left variant.
+ * Owns every producer mutation of a stream session. One session mutex for each start serializes
+ * them, its startup included, until the start leaves the registry. A thread holds at most one
+ * session mutex: it releases its own before taking a free one to stop a left variant.
  */
 public class ProducerLifecycleService {
 
   private final RuntimeStreamSessionRegistry runtimeRegistry;
-  private final MutexFactory<UUID> sessionMutex;
+  private final MutexFactory<StreamSessionRegistration> sessionMutex;
   private final ApplicationEventPublisher eventPublisher;
-  private final SeekPriority seekPriority;
+  private final JobAttemptPauser jobAttemptPauser;
+  private final UnservedSegments unservedSegments;
   private final Clock clock;
   private final VariantDispatcher dispatch;
   private final VariantMedia.Source media;
   private final Duration timeBetweenAccesses;
   private final AtomicLong requestArrivals = new AtomicLong();
-  private final ConcurrentHashMap<UUID, SessionVariants> sessions = new ConcurrentHashMap<>();
-  private final Set<UUID> awaitingCleanup = ConcurrentHashMap.newKeySet();
-  private final VariantSwitches switches = new VariantSwitches();
+  private final ConcurrentHashMap<StreamSessionRegistration, SessionVariants> sessions =
+      new ConcurrentHashMap<>();
 
   @Builder
   private ProducerLifecycleService(
@@ -63,16 +67,18 @@ public class ProducerLifecycleService {
       SegmentStore segmentStore,
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
-      MutexFactory<UUID> sessionMutex,
+      MutexFactory<StreamSessionRegistration> sessionMutex,
       @NonNull ApplicationEventPublisher eventPublisher,
-      @NonNull SeekPriority seekPriority,
+      @NonNull JobAttemptPauser jobAttemptPauser,
+      @NonNull UnservedSegments unservedSegments,
       Clock clock) {
     this.runtimeRegistry = runtimeRegistry;
     this.sessionMutex = sessionMutex;
     this.eventPublisher = eventPublisher;
-    this.seekPriority = seekPriority;
+    this.jobAttemptPauser = jobAttemptPauser;
+    this.unservedSegments = unservedSegments;
     this.clock = clock == null ? Clock.systemUTC() : clock;
-    this.media = new VariantMedia.Source(segmentStore, properties, seekPriority);
+    this.media = new VariantMedia.Source(segmentStore, properties, jobAttemptPauser);
     this.timeBetweenAccesses = properties.sessionTimeout().dividedBy(2);
     var requests = new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
     this.dispatch =
@@ -90,29 +96,57 @@ public class ProducerLifecycleService {
 
   // The only way to create an owner. Every registry removal holds the same session mutex, so the
   // lookup creates an owner only while the registry holds its stream session.
-  private <T> T withSessionVariants(UUID id, Function<SessionVariantsLookup, T> action) {
+  private <T> T withSessionVariants(
+      StreamSessionRegistration registration, Function<SessionVariantsLookup, T> action) {
     return withSessionLock(
-        id,
+        registration,
         () ->
             action.apply(() ->
                 runtimeRegistry
-                    .findById(id)
+                    .find(registration)
                     .map(_ ->
                         sessions.computeIfAbsent(
-                            id, _ -> new SessionVariants(dispatch, clock, switches)))));
+                            registration, _ -> new SessionVariants(dispatch, clock)))));
   }
 
-  private void runWithSessionVariants(UUID id, Consumer<SessionVariantsLookup> action) {
+  private void runWithSessionVariants(
+      StreamSessionRegistration registration, Consumer<SessionVariantsLookup> action) {
     withSessionVariants(
-        id,
+        registration,
         lookup -> {
           action.accept(lookup);
           return null;
         });
   }
 
+  // Also for readers without the session mutex, which ask for the last requested variant until the
+  // delivery cleanup has run. The record therefore stays until then.
+  private Optional<VariantSwitches> switchesOf(StreamSessionRegistration registration) {
+    return Optional.ofNullable(sessions.get(registration)).map(SessionVariants::switches);
+  }
+
+  private Optional<VariantSwitchState> selection(StreamSessionRegistration registration) {
+    return switchesOf(registration).flatMap(VariantSwitches::selection);
+  }
+
+  private boolean isNewest(SegmentRequest request) {
+    return switchesOf(request.registration())
+        .filter(switches -> switches.newest(request))
+        .isPresent();
+  }
+
+  private boolean noSwitchPending(SegmentRequest delivered) {
+    return switchesOf(delivered.registration())
+        .filter(switches -> switches.noSwitchPending(delivered))
+        .isPresent();
+  }
+
+  private void stopKeepingLeftVariant(StreamSessionRegistration registration) {
+    switchesOf(registration).ifPresent(VariantSwitches::stopKeepingLeftVariant);
+  }
+
   /**
-   * A recovery answer with the request recovery examined under the session lock, which an audio
+   * A recovery answer with the request recovery examined under the session mutex, which an audio
    * rendition's request may resolve to the variant the player requests now, not the one it arrived
    * with (ADR 0043).
    */
@@ -124,10 +158,11 @@ public class ProducerLifecycleService {
    * resolve to the variant the player requests now (ADR 0043).
    */
   public Recovery recoverResolved(@NonNull SegmentRequest request) {
-    var id = request.sessionId();
+    var registration = request.registration();
     var first =
         withSessionVariants(
-            id, lookup -> doRecover(request, new LeftVariantReclaim.MayAskForRoom(), lookup));
+            registration,
+            lookup -> doRecover(request, new LeftVariantReclaim.MayAskForRoom(), lookup));
     if (!(first.settled() instanceof VariantLifecycle.NeedsRoom needsRoom)) {
       return first.answer();
     }
@@ -135,10 +170,11 @@ public class ProducerLifecycleService {
     var claim = needsRoom.copyClaim();
     try {
       return withSessionVariantsAfterReclaim(
-          id,
+          registration,
           needsRoom.shortage(),
           (stopped, lookup) -> {
-            // Under the lock that settles the reclaim, so no request waits on its ended claim.
+            // Under the session mutex that settles the reclaim, so no request waits on its ended
+            // claim.
             claim.ifPresent(VariantLifecycle.CopyClaim::release);
             return doRecover(request, LeftVariantReclaim.afterStop(needsRoom, stopped), lookup)
                 .answer();
@@ -167,18 +203,18 @@ public class ProducerLifecycleService {
     }
   }
 
-  // Resolve the stream and its current audio writer again after releasing the requester mutex.
+  // Resolve the stream and its current audio writer again after releasing the session mutex.
   private RecoveryPass doRecover(
       SegmentRequest prepared, LeftVariantReclaim reclaim, SessionVariantsLookup lookup) {
     var request = resolvedToRequestedVariant(prepared);
-    var id = request.sessionId();
-    var session = runtimeRegistry.findById(id).orElse(null);
+    var registration = request.registration();
+    var session = runtimeRegistry.find(registration).orElse(null);
     if (session == null) {
       return RecoveryPass.answered(RecoveryResult.SESSION_GONE, request);
     }
 
     // A held request keeps the producer it waits for from going idle.
-    runtimeRegistry.touch(id, clock.instant());
+    runtimeRegistry.touch(registration, clock.instant());
     if (!session.offersVariant(request.variantLabel())) {
       return RecoveryPass.answered(RecoveryResult.SESSION_GONE, request);
     }
@@ -193,11 +229,22 @@ public class ProducerLifecycleService {
   }
 
   // Stops another stream session's left variant with no session mutex held, then runs the next
-  // step under this stream session's lock, which learns whether a left variant stopped.
+  // step under the session mutex of this stream session, which learns whether a left variant
+  // stopped. A stream session that ended since the look at the job slots needs no room.
   private <T> T withSessionVariantsAfterReclaim(
-      UUID sessionId, SlotShortage shortage, BiFunction<Boolean, SessionVariantsLookup, T> next) {
-    var stopped = shortage.any() && stopLeftVariantOfAnotherStreamSession(sessionId, shortage);
-    return withSessionVariants(sessionId, lookup -> next.apply(stopped, lookup));
+      StreamSessionRegistration registration,
+      SlotShortage shortage,
+      BiFunction<Boolean, SessionVariantsLookup, T> next) {
+    var search =
+        new RoomSearch(
+            registration.streamSessionId(),
+            shortage,
+            () -> runtimeRegistry.find(registration).isPresent());
+    var stopped =
+        shortage.any()
+            && search.stillNeeded().getAsBoolean()
+            && stopLeftVariantOfAnotherStreamSession(search);
+    return withSessionVariants(registration, lookup -> next.apply(stopped, lookup));
   }
 
   /**
@@ -205,13 +252,16 @@ public class ProducerLifecycleService {
    * attempt's output advanced (ADR 0037), even before any request has needed recovery. Progress of
    * any other job attempt changes nothing.
    */
-  void restartStallClock(UUID sessionId, String variantLabel, UUID attemptId) {
+  void restartStallClock(
+      @NonNull StreamSessionRegistration registration,
+      @NonNull String variantLabel,
+      @NonNull UUID attemptId) {
     runWithSessionVariants(
-        sessionId,
+        registration,
         lookup -> {
           var variant =
               runtimeRegistry
-                  .findById(sessionId)
+                  .find(registration)
                   .map(current -> media.of(current, variantLabel))
                   .orElse(null);
           if (variant == null) {
@@ -232,17 +282,18 @@ public class ProducerLifecycleService {
    * again: until the variant's tracked job attempt counts as stalled. Before recovery tracks a job
    * attempt of the variant, the startup stall threshold bounds the wait.
    */
-  public Duration timeUntilStall(UUID sessionId, String variantLabel) {
+  public Duration timeUntilStall(
+      @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
     return withSessionLock(
-        sessionId,
+        registration,
         () -> {
-          var owner = sessions.get(sessionId);
+          var owner = sessions.get(registration);
           if (owner == null) {
             return media.untrackedTimeout();
           }
 
           return runtimeRegistry
-              .findById(sessionId)
+              .find(registration)
               .map(current -> owner.timeUntilStall(media.of(current, variantLabel)))
               .orElseGet(media::untrackedTimeout);
         });
@@ -257,41 +308,46 @@ public class ProducerLifecycleService {
   }
 
   /** Counts a held segment request as access, as recovery does, without looking at its variant. */
-  public void countAsAccess(@NonNull UUID sessionId) {
-    runtimeRegistry.touch(sessionId, clock.instant());
+  public void countAsAccess(@NonNull StreamSessionRegistration registration) {
+    runtimeRegistry.touch(registration, clock.instant());
   }
 
-  void registerHls(@NonNull StreamSession session) {
+  void register(@NonNull StreamSession session) {
     if (!tryRegister(session)) {
       throw new IllegalStateException(
-          "Stream session " + session.getSessionId() + " is still registered or awaiting cleanup");
+          "Stream session " + session.getStreamSessionId() + " is still registered");
     }
   }
 
-  // Refuses a stream ID until its earlier stream session's delivery cleanup has run, so no
-  // lifecycle state of one registration reaches the next.
+  // Refuses a stream session ID while a start of it is registered. The cleanup of an ended start
+  // keeps nobody waiting: it takes that start's session mutex, and changes only what that start
+  // has.
   boolean tryRegister(@NonNull StreamSession session) {
-    var id = session.getSessionId();
     return withSessionLock(
-        id,
+        session.getRegistration(),
         () -> {
-          if (awaitingCleanup.contains(id) || runtimeRegistry.findById(id).isPresent()) {
+          if (!runtimeRegistry.register(session)) {
             return false;
           }
 
-          runtimeRegistry.save(session);
+          createEntriesOf(session);
           return true;
         });
   }
 
-  public void forgetRecovery(UUID sessionId) {
-    withSessionLock(sessionId, () -> forget(sessionId));
+  // Only here, under the session mutex that the end of the stream session takes too, so an entry
+  // never comes after its only removal.
+  private void createEntriesOf(StreamSession started) {
+    if (started.getDelivery() != StreamDelivery.HLS) {
+      return;
+    }
+
+    media.store().acceptSegmentsOf(started.getRegistration());
+    unservedSegments.streamSessionStarts(started.getRegistration());
   }
 
-  private void forget(UUID id) {
-    sessions.remove(id);
-    switches.forget(id);
-    awaitingCleanup.remove(id);
+  public void forgetRecovery(@NonNull StreamSessionRegistration registration) {
+    withSessionLock(registration, () -> sessions.remove(registration));
   }
 
   /**
@@ -299,18 +355,19 @@ public class ProducerLifecycleService {
    * 0089).
    */
   public StreamSession startFirstListedVariant(StreamSession session) {
-    var sessionId = session.getSessionId();
+    var registration = session.getRegistration();
+    var sessionId = registration.streamSessionId();
     var shortage =
         dispatch.shortage(
             VariantDispatcher.requirements(session, VariantMedia.firstListed(session)));
     var started =
         withSessionVariantsAfterReclaim(
-            sessionId,
+            registration,
             shortage,
             (_, lookup) -> {
               var current =
                   runtimeRegistry
-                      .findById(sessionId)
+                      .find(registration)
                       .orElseThrow(() -> new SessionNotFoundException(sessionId));
               var variant = media.of(current, VariantMedia.firstListed(current));
               lookup
@@ -337,19 +394,19 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Applies the on-demand rules of ADR 0089 to one segment request under one session lock; only the
-   * newest media-segment request makes room. Returns the request numbered in order of arrival,
+   * Applies the on-demand rules of ADR 0089 to one segment request under the session mutex; only
+   * the newest media-segment request makes room. Returns the request numbered in order of arrival,
    * which the caller passes to every later {@link #recoverResolved}.
    */
   public SegmentRequest prepareRequestedVariant(
-      UUID sessionId, String variantLabel, String segmentName) {
+      @NonNull StreamSessionRegistration registration, String variantLabel, String segmentName) {
     var prepared =
         withSessionVariants(
-            sessionId,
+            registration,
             lookup -> {
               var request =
                   SegmentRequest.builder()
-                      .sessionId(sessionId)
+                      .registration(registration)
                       .variantLabel(variantLabel)
                       .segmentName(segmentName)
                       .arrival(requestArrivals.incrementAndGet())
@@ -357,12 +414,12 @@ public class ProducerLifecycleService {
               return doPrepareRequestedVariant(request, lookup);
             });
     var shortage = prepared.shortage();
-    if (shortage.isEmpty() || !switches.newest(prepared.request())) {
+    if (shortage.isEmpty() || !isNewest(prepared.request())) {
       return prepared.request();
     }
 
     return withSessionVariantsAfterReclaim(
-        sessionId,
+        registration,
         shortage.get(),
         (_, lookup) -> {
           retryOnDemandStart(prepared.request(), lookup);
@@ -380,11 +437,11 @@ public class ProducerLifecycleService {
         .ifPresent(index -> requestMedia(request, index, lookup));
 
     var refused = tryStartVariantOnDemand(request, lookup);
-    if (refused.isEmpty() || !switches.newest(request)) {
+    if (refused.isEmpty() || !isNewest(request)) {
       return new PreparedRequest(request, Optional.empty());
     }
 
-    played.ifPresent(variant -> keepSuspended(request.sessionId(), variant));
+    played.ifPresent(variant -> keepSuspended(request.registration(), variant));
     if (!refused.get().any()) {
       return new PreparedRequest(request, Optional.empty());
     }
@@ -392,7 +449,7 @@ public class ProducerLifecycleService {
     // Dispatch and local reclaim may have changed which worker can free a slot.
     var remaining =
         runtimeRegistry
-            .findById(request.sessionId())
+            .find(request.registration())
             .map(current ->
                 dispatch.shortage(VariantDispatcher.requirements(current, request.variantLabel())))
             .filter(SlotShortage::any);
@@ -403,14 +460,13 @@ public class ProducerLifecycleService {
 
   // The producing variant that a switch away from it may stop before a worker refuses the start.
   private Optional<PlayedVariant> playedVariant(SegmentRequest request) {
-    var sessionId = request.sessionId();
-    return switches
-        .selection(sessionId)
+    var registration = request.registration();
+    return selection(registration)
         .flatMap(VariantSwitchState::playingLabel)
         .filter(label -> !label.equals(request.variantLabel()))
         .flatMap(label ->
             runtimeRegistry
-                .findById(sessionId)
+                .find(registration)
                 .flatMap(session -> session.getVariantHandle(label))
                 .filter(handle -> handle.status() == TranscodeStatus.ACTIVE)
                 .map(handle -> new PlayedVariant(label, handle)));
@@ -418,10 +474,10 @@ public class ProducerLifecycleService {
 
   // A refused switch keeps the played variant it stopped as suspended, so the player resumes it
   // as a suspended stream session resumes (ADR 0019).
-  private void keepSuspended(UUID sessionId, PlayedVariant played) {
+  private void keepSuspended(StreamSessionRegistration registration, PlayedVariant played) {
     var session =
         runtimeRegistry
-            .findById(sessionId)
+            .find(registration)
             .filter(current -> current.getVariantHandle(played.label()).isEmpty());
     if (session.isEmpty()) {
       return;
@@ -434,19 +490,19 @@ public class ProducerLifecycleService {
   }
 
   private void requestMedia(SegmentRequest request, int index, SessionVariantsLookup lookup) {
-    if (offered(request).isEmpty()) {
+    var found = offered(request);
+    if (found.isEmpty()) {
       return;
     }
 
-    var sessionId = request.sessionId();
-    seekPriority.mediaSegmentRequested(sessionId, index);
+    jobAttemptPauser.mediaSegmentRequested(request.registration(), index);
     var owner = lookup.find();
     if (owner.isEmpty()) {
       return;
     }
 
-    if (switches.requested(request)) {
-      eventPublisher.publishEvent(new RequestedVariantChangedEvent(sessionId));
+    if (owner.get().switches().requested(request)) {
+      eventPublisher.publishEvent(new RequestedVariantChangedEvent(found.get().registration()));
     }
 
     offered(request).ifPresent(variant -> owner.get().keepForSwitchBack(variant, index));
@@ -454,7 +510,7 @@ public class ProducerLifecycleService {
 
   private Optional<VariantMedia> offered(SegmentRequest request) {
     return runtimeRegistry
-        .findById(request.sessionId())
+        .find(request.registration())
         .filter(current -> current.offersVariant(request.variantLabel()))
         .map(current -> media.of(current, request.variantLabel()));
   }
@@ -470,26 +526,28 @@ public class ProducerLifecycleService {
   }
 
   private void retryOnDemandStart(SegmentRequest request, SessionVariantsLookup lookup) {
-    if (switches.newest(request)) {
+    if (isNewest(request)) {
       tryStartVariantOnDemand(request, lookup);
     }
   }
 
   /**
-   * Numbers an audio rendition's segment request under the session lock, as {@link
+   * Numbers an audio rendition's segment request under the session mutex, as {@link
    * #prepareRequestedVariant} numbers a variant's, without positioning any variant: the requested
    * variant's job attempt writes every rendition (ADR 0043).
    */
   public SegmentRequest prepareAudioRenditionRequest(
-      @NonNull UUID sessionId, int streamIndex, @NonNull String segmentName) {
+      @NonNull StreamSessionRegistration registration,
+      int streamIndex,
+      @NonNull String segmentName) {
     var storedName = SegmentNames.storedAudioRenditionSegmentName(streamIndex, segmentName);
     return withSessionVariants(
-        sessionId,
+        registration,
         lookup -> {
           var request =
               SegmentRequest.builder()
-                  .sessionId(sessionId)
-                  .variantLabel(requestedVariantOr(sessionId))
+                  .registration(registration)
+                  .variantLabel(requestedVariantOr(registration))
                   .segmentName(storedName)
                   .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
                   .arrival(requestArrivals.incrementAndGet())
@@ -504,7 +562,7 @@ public class ProducerLifecycleService {
   private void startTheFirstProducer(SegmentRequest request, SessionVariantsLookup lookup) {
     var withoutAProducer =
         runtimeRegistry
-            .findById(request.sessionId())
+            .find(request.registration())
             .filter(session -> session.getVariantHandles().isEmpty());
     if (withoutAProducer.isPresent()) {
       tryStartVariantOnDemand(request, lookup);
@@ -513,15 +571,15 @@ public class ProducerLifecycleService {
 
   // An audio rendition's request belongs to the variant the player requests now, keeping its
   // arrival and its rendition; a video request's variant is the request's own. Recovery resolves
-  // under the session lock, so the resolution holds through the look (ADR 0043).
+  // under the session mutex, so the resolution holds through the look (ADR 0043).
   private SegmentRequest resolvedToRequestedVariant(SegmentRequest request) {
     if (!request.isAudioRendition()) {
       return request;
     }
 
     return SegmentRequest.builder()
-        .sessionId(request.sessionId())
-        .variantLabel(requestedVariantOr(request.sessionId()))
+        .registration(request.registration())
+        .variantLabel(requestedVariantOr(request.registration()))
         .segmentName(request.segmentName())
         .audioRenditionStreamIndex(request.audioRenditionStreamIndex())
         .arrival(request.arrival())
@@ -530,9 +588,9 @@ public class ProducerLifecycleService {
 
   // The requested variant of the session, or the default variant once the session is gone, so a
   // stored rendition segment still serves and recovery then answers SESSION_GONE.
-  private String requestedVariantOr(UUID sessionId) {
+  private String requestedVariantOr(StreamSessionRegistration registration) {
     return runtimeRegistry
-        .findById(sessionId)
+        .find(registration)
         .map(this::requestedVariant)
         .orElse(StreamSession.defaultVariant());
   }
@@ -543,25 +601,26 @@ public class ProducerLifecycleService {
    * session mutex. Answers whether it stopped one.
    */
   boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
-    return stopLeftVariantOfAnotherStreamSession(
-        sessionId, dispatch.shortage(VariantRequirements.initial(decision)));
+    var shortage = dispatch.shortage(VariantRequirements.initial(decision));
+    return stopLeftVariantOfAnotherStreamSession(new RoomSearch(sessionId, shortage, () -> true));
   }
 
   // Answers whether it stopped one. It takes another stream session's mutex only when that mutex is
   // free, so it never waits on another stream session's work. A caller that held its own mutex
   // would keep two stream sessions that look for room at once from taking each other's mutex.
-  private boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, SlotShortage shortage) {
+  private boolean stopLeftVariantOfAnotherStreamSession(RoomSearch search) {
     if (sessionMutex.isAnyMutexHeldByCurrentThread()) {
       throw new IllegalStateException(
           "A stream session mutex is held while stopping another stream session's left variant");
     }
 
-    if (!shortage.any()) {
+    if (!search.shortage().any()) {
       return false;
     }
 
-    for (var other : switches.candidates()) {
-      if (!other.equals(sessionId) && tryStopLeftVariant(other, shortage)) {
+    for (var other : sessionsKeepingALeftVariant()) {
+      if (!other.streamSessionId().equals(search.streamSessionId())
+          && tryStopLeftVariant(other, search)) {
         return true;
       }
     }
@@ -569,36 +628,44 @@ public class ProducerLifecycleService {
     return false;
   }
 
-  private boolean tryStopLeftVariant(UUID sessionId, SlotShortage shortage) {
-    var lock = sessionMutex.getMutex(sessionId);
+  private List<StreamSessionRegistration> sessionsKeepingALeftVariant() {
+    return sessions.entrySet().stream()
+        .filter(session -> session.getValue().switches().isKeepingLeftVariant())
+        .map(Map.Entry::getKey)
+        .toList();
+  }
+
+  private boolean tryStopLeftVariant(StreamSessionRegistration registration, RoomSearch search) {
+    var lock = sessionMutex.getMutex(registration);
     if (!lock.tryLock()) {
       return false;
     }
 
     try {
-      return doStopLeftVariant(sessionId, shortage);
+      return doStopLeftVariant(registration, search);
     } finally {
       lock.unlock();
     }
   }
 
-  private boolean doStopLeftVariant(UUID sessionId, SlotShortage shortage) {
-    var session = runtimeRegistry.findById(sessionId);
-    var owner = sessions.get(sessionId);
+  private boolean doStopLeftVariant(StreamSessionRegistration registration, RoomSearch search) {
+    var session = runtimeRegistry.find(registration);
+    var owner = sessions.get(registration);
     if (session.isEmpty() || owner == null) {
-      switches.dropCandidate(sessionId);
+      stopKeepingLeftVariant(registration);
       return false;
     }
 
     var current = session.get();
-    return owner.stopLeft(media.of(current, requestedVariant(current)), shortage);
+    return owner.stopLeft(media.of(current, requestedVariant(current)), search);
   }
 
   /** The request waits for its segment, so no seek pauses the job attempt that produces it. */
   public void segmentRequestWaits(SegmentRequest waiting) {
     runtimeRegistry
-        .findById(waiting.sessionId())
-        .ifPresent(session -> seekPriority.segmentRequestWaits(session, waiting.variantLabel()));
+        .find(waiting.registration())
+        .ifPresent(
+            session -> jobAttemptPauser.segmentRequestWaits(session, waiting.variantLabel()));
   }
 
   /**
@@ -606,16 +673,16 @@ public class ProducerLifecycleService {
    * its segment, without it or with a failure.
    */
   public void segmentRequestEnded(@NonNull SegmentRequest ended) {
-    seekPriority.segmentRequestEnded(ended);
+    jobAttemptPauser.segmentRequestEnded(ended);
   }
 
   /**
    * Whether the variant is the one that the player requests: the variant of the stream session's
    * newest media-segment request, or any variant before the player requests a media segment.
    */
-  public boolean isRequestedVariant(UUID sessionId, String variantLabel) {
-    return switches
-        .selection(sessionId)
+  public boolean isRequestedVariant(
+      @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
+    return selection(registration)
         .map(state -> state.requestedLabel().equals(variantLabel))
         .orElse(true);
   }
@@ -626,16 +693,15 @@ public class ProducerLifecycleService {
    * 0089). A delivery from a left variant or an earlier switch to the same variant changes nothing.
    */
   public void completeVariantSwitch(SegmentRequest delivered) {
-    if (SegmentNames.indexOf(delivered.segmentName()).isEmpty()
-        || switches.noSwitchPending(delivered)) {
+    if (SegmentNames.indexOf(delivered.segmentName()).isEmpty() || noSwitchPending(delivered)) {
       return;
     }
 
-    var id = delivered.sessionId();
+    var registration = delivered.registration();
     withSessionLock(
-        id,
+        registration,
         () -> {
-          var owner = sessions.get(id);
+          var owner = sessions.get(registration);
           if (owner != null) {
             offered(delivered).ifPresent(variant -> owner.completeSwitch(variant, delivered));
           }
@@ -643,76 +709,81 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Suspends a session that no request reached since the cutoff, and answers whether it did. A
+   * Suspends a start that no request reached since the cutoff, and answers whether it did. A
    * request that arrives after the check waits for the session mutex before it looks for a job
    * attempt, so it finds the session suspended and resumes it.
    */
-  public boolean suspendIfLastAccessedBefore(@NonNull UUID sessionId, @NonNull Instant cutoff) {
-    return withSessionLock(sessionId, () -> doSuspend(sessionId, cutoff));
+  public boolean suspendIfLastAccessedBefore(
+      @NonNull StreamSessionRegistration registration, @NonNull Instant cutoff) {
+    return withSessionLock(registration, () -> doSuspend(registration, cutoff));
   }
 
-  private boolean doSuspend(UUID sessionId, Instant cutoff) {
-    var session = runtimeRegistry.findById(sessionId).orElse(null);
+  private boolean doSuspend(StreamSessionRegistration registration, Instant cutoff) {
+    var session = runtimeRegistry.find(registration).orElse(null);
     if (session == null || !session.getLastAccessedAt().isBefore(cutoff)) {
       return false;
     }
 
-    dispatch.getExecutor().stop(session.getSessionId());
-    switches.dropCandidate(sessionId);
+    dispatch.getExecutor().stop(registration);
+    stopKeepingLeftVariant(registration);
     session.suspendActiveVariants();
     runtimeRegistry.save(session);
     session
         .getVariantHandles()
         .keySet()
-        .forEach(label -> seekPriority.variantChanged(session, label));
+        .forEach(label -> jobAttemptPauser.variantChanged(session, label));
     return true;
   }
 
   /**
-   * Removes the session from the registry under the session mutex, so an in-flight replace either
-   * completes (and its saved session is removed here) or observes the removal — a destroyed session
-   * can never be resurrected by a racing save.
+   * Removes the start from the registry under the session mutex and returns it, so an in-flight
+   * replace either completes (and its saved session is removed here) or observes the removal — an
+   * ended session can never be resurrected by a racing save. A later start stays.
    */
-  public boolean removeSession(UUID sessionId) {
-    return retire(sessionId, () -> runtimeRegistry.removeById(sessionId)).isPresent();
+  public Optional<StreamSession> removeSession(@NonNull StreamSessionRegistration registration) {
+    return removeFromRegistry(registration, () -> runtimeRegistry.remove(registration));
   }
 
-  /** {@link #removeSession}, but only when no request reached the session since the cutoff. */
-  Optional<StreamSession> removeSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-    return retire(sessionId, () -> runtimeRegistry.removeIfLastAccessedBefore(sessionId, cutoff));
+  /**
+   * {@link #removeSession}, but only when no request reached the session since the cutoff. Its
+   * playback session closes under the same mutex.
+   */
+  Optional<StreamSession> removeSessionIfLastAccessedBefore(
+      StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
+    return removeFromRegistry(
+        registration,
+        () ->
+            close.inOneStepWith(
+                () -> runtimeRegistry.removeIfLastAccessedBefore(registration, cutoff)));
   }
 
-  // Keep the last published selection visible to readers until delivery cleanup.
-  private Optional<StreamSession> retire(UUID id, Supplier<Optional<StreamSession>> removal) {
+  private Optional<StreamSession> removeFromRegistry(
+      StreamSessionRegistration registration, Supplier<Optional<StreamSession>> removal) {
     return withSessionLock(
-        id,
+        registration,
         () -> {
           var removed = removal.get();
-          removed.ifPresent(_ -> {
-            sessions.remove(id);
-            switches.dropCandidate(id);
-            awaitingCleanup.add(id);
-          });
+          if (removed.isPresent()) {
+            stopKeepingLeftVariant(registration);
+          }
+
           return removed;
         });
   }
 
   /**
-   * Stops every producer of a session already removed from the registry. Taking the mutex closes
-   * the window where a concurrent replace could start a producer for a destroyed session.
+   * Stops every producer of a start that {@link #removeSession} took out of the registry. The
+   * removal held the session mutex, and under it no later action starts a producer of a start that
+   * is gone. This takes no session mutex, because a stop can hang and nobody may wait for it.
    */
-  public void stopForDestroy(UUID sessionId) {
-    withSessionLock(
-        sessionId,
-        () -> {
-          try {
-            dispatch.getExecutor().destroySession(sessionId);
-          } finally {
-            // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
-            // registration.
-            seekPriority.forgetSession(sessionId);
-          }
-        });
+  void stopForDestroy(@NonNull StreamSessionRegistration registration) {
+    try {
+      dispatch.getExecutor().destroySession(registration);
+    } finally {
+      // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
+      // registration.
+      jobAttemptPauser.forgetSession(registration);
+    }
   }
 
   /**
@@ -721,11 +792,13 @@ public class ProducerLifecycleService {
    * short copy. A source-ended-early report caps later starts.
    */
   public Optional<ShortCopy> settleCompletedJobAttempt(@NonNull CompletedJobAttempt completion) {
-    var id = completion.streamSessionId();
+    var registration = completion.registration();
     return withSessionVariants(
-        id,
+        registration,
         lookup ->
-            runtimeRegistry.findById(id).flatMap(session -> settle(session, completion, lookup)));
+            runtimeRegistry
+                .find(registration)
+                .flatMap(session -> settle(session, completion, lookup)));
   }
 
   private Optional<ShortCopy> settle(
@@ -742,9 +815,10 @@ public class ProducerLifecycleService {
    * Whether the segment lies past the stream session's normal end: past its short copy, or in a
    * stream session that has already ended normally because it resumes at or beyond its media end.
    */
-  public boolean liesPastTheNormalEnd(UUID sessionId, String segmentName) {
+  public boolean liesPastTheNormalEnd(
+      @NonNull StreamSessionRegistration registration, @NonNull String segmentName) {
     return runtimeRegistry
-        .findById(sessionId)
+        .find(registration)
         .flatMap(session -> RecoveryResult.answerPastTheEnd(session, segmentName))
         .filter(RecoveryResult.PAST_THE_NORMAL_END::equals)
         .isPresent();
@@ -765,31 +839,40 @@ public class ProducerLifecycleService {
   }
 
   private String requestedVariant(StreamSession session) {
-    return switches
-        .selection(session.getSessionId())
+    return selection(session.getRegistration())
         .map(VariantSwitchState::requestedLabel)
         .orElseGet(() -> VariantMedia.firstListed(session));
   }
 
-  /** A session that no longer exists advertises nothing to refuse, so this answers false. */
-  public boolean isUnadvertisedMediaSegment(UUID sessionId, String segmentName) {
+  /**
+   * Whether the playlists of this start can list the segment. A start that ended advertises
+   * nothing, so a request that asks after the end reads nothing that a later start stored.
+   */
+  public boolean advertises(
+      @NonNull StreamSessionRegistration registration, @NonNull String segmentName) {
     return runtimeRegistry
-        .findById(sessionId)
-        .map(session -> media.unadvertised(session, segmentName))
-        .orElse(false);
+        .find(registration)
+        .filter(session -> !media.unadvertised(session, segmentName))
+        .isPresent();
   }
 
-  private void withSessionLock(UUID sessionId, Runnable action) {
+  private void withSessionLock(StreamSessionRegistration registration, Runnable action) {
     withSessionLock(
-        sessionId,
+        registration,
         () -> {
           action.run();
           return null;
         });
   }
 
-  private <T> T withSessionLock(UUID sessionId, Supplier<T> action) {
-    var lock = sessionMutex.getMutex(sessionId);
+  // Two threads that each hold one start's mutex and wait for the other's wait forever.
+  private <T> T withSessionLock(StreamSessionRegistration registration, Supplier<T> action) {
+    var lock = sessionMutex.getMutex(registration);
+    if (!lock.isHeldByCurrentThread() && sessionMutex.isAnyMutexHeldByCurrentThread()) {
+      throw new IllegalStateException(
+          "The mutex of another start is held while taking the mutex of " + registration);
+    }
+
     lock.lock();
     try {
       return action.get();

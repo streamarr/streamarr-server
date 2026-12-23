@@ -2,7 +2,7 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
@@ -111,24 +111,24 @@ class HlsEncodedEndSmokeTest {
             .sessionTimeout(Duration.ofSeconds(120))
             .producerStallThreshold(Duration.ofSeconds(10))
             .build();
-    var seekPriority =
-        seekPriorityBuilder()
+    var jobAttemptPauser =
+        jobAttemptPauserBuilder()
             .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
             .runtimeRegistry(runtimeRegistry)
             .properties(properties)
             .build();
     lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
+            .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
-            .seekPriority(seekPriority)
+            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(jobAttemptPauser));
     coordinator =
         SegmentDeliveryCoordinator.builder()
             .segmentStore(segmentStore)
@@ -152,7 +152,7 @@ class HlsEncodedEndSmokeTest {
     }
 
     workerFixture.stopStreamSessionsAndClose(
-        runtimeRegistry.findAll().stream().map(StreamSession::getSessionId).toList());
+        runtimeRegistry.findAll().stream().map(StreamSession::getRegistration).toList());
   }
 
   // 288 frames at 23.976 fps end the video at 12.012 s, and no frame starts after 12 s.
@@ -222,7 +222,7 @@ class HlsEncodedEndSmokeTest {
           .isInstanceOf(SegmentDelivery.Ready.class);
       // AAC carries 1,024 samples per packet; interval boundaries can split one packet.
       var media =
-          Fmp4Fixture.withInitializationSegment(segmentStore, session.getSessionId(), segment);
+          Fmp4Fixture.withInitializationSegment(segmentStore, session.getRegistration(), segment);
       assertThat(Fmp4Fixture.audioSampleCount(media) * 1_024.0 / 48_000)
           .as("seconds of audio in %s", segment)
           .isCloseTo(6.0, within(1_024.0 / 48_000));
@@ -402,7 +402,7 @@ class HlsEncodedEndSmokeTest {
         Files.write(
             temporaryDirectory.resolve("decodable-" + segmentName + ".mp4"),
             Fmp4Fixture.withInitializationSegment(
-                segmentStore, session.getSessionId(), segmentName));
+                segmentStore, session.getRegistration(), segmentName));
     return workerFixture.worker().decodedVideoFrameCount(media);
   }
 
@@ -411,7 +411,7 @@ class HlsEncodedEndSmokeTest {
         Files.write(
             temporaryDirectory.resolve("audible-" + segmentName + ".mp4"),
             Fmp4Fixture.withInitializationSegment(
-                segmentStore, session.getSessionId(), segmentName));
+                segmentStore, session.getRegistration(), segmentName));
     return workerFixture.worker().audioPacketHashes(media).size();
   }
 
@@ -541,6 +541,7 @@ class HlsEncodedEndSmokeTest {
             .variantEncoders(Map.of(StreamSession.defaultVariant(), chosen))
             .build();
     runtimeRegistry.save(session);
+    segmentStore.acceptSegmentsOf(session.getRegistration());
     lifecycle.startFirstListedVariant(session);
     return session;
   }
@@ -572,6 +573,7 @@ class HlsEncodedEndSmokeTest {
 
   private CompletableFuture<SegmentDelivery> deliveryOf(StreamSession session, String segmentName) {
     return CompletableFuture.supplyAsync(() ->
-        coordinator.deliver(session.getSessionId(), StreamSession.defaultVariant(), segmentName));
+        coordinator.deliver(
+            session.getRegistration(), StreamSession.defaultVariant(), segmentName));
   }
 }

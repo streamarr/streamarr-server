@@ -4,10 +4,13 @@ import static com.streamarr.server.support.StreamPaths.resourceOf;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -19,7 +22,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -38,14 +40,17 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
 
   // Longer than the socket buffers, so one answer needs several transfers.
   static final int SEGMENT_LENGTH = 3 * 1024 * 1024;
-  static final SessionDeletingStore STORE =
-      new SessionDeletingStore(new LocalSegmentStore(segmentFolder()));
-  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService();
+  static final SegmentDeletingStore STORE =
+      new SegmentDeletingStore(new LocalSegmentStore(segmentFolder()));
+  private static final FakeRuntimeStreamSessionRegistry REGISTRY =
+      new FakeRuntimeStreamSessionRegistry();
+  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService(REGISTRY);
 
   @LocalServerPort int port;
   @Autowired AuthTestSupport authTestSupport;
 
   @TestBean StreamingService streamingService;
+  @TestBean RuntimeStreamSessionRegistry streamSessionRegistry;
   @TestBean SegmentStore segmentStore;
   @TestBean TranscodeExecutor transcodeExecutor;
 
@@ -55,6 +60,10 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
 
   static StreamingService streamingService() {
     return STUB_SERVICE;
+  }
+
+  static RuntimeStreamSessionRegistry streamSessionRegistry() {
+    return REGISTRY;
   }
 
   static SegmentStore segmentStore() {
@@ -84,17 +93,18 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
       segmentBytes[index] = (byte) (index % 251);
     }
 
-    STORE.storeSegment(session.getSessionId(), "segment0.m4s", segmentBytes);
+    STORE.acceptSegmentsOf(session.getRegistration());
+    STORE.storeSegment(session.getRegistration(), "segment0.m4s", segmentBytes);
   }
 
   @AfterEach
-  void deleteStoredSession() {
-    STORE.deleteSession(session.getSessionId());
+  void deleteStoredSegments() {
+    STORE.deleteSegmentsOf(session.getRegistration());
     authTestSupport.deleteIdentity(identity);
   }
 
   @AfterAll
-  static void deleteStoredSessions() {
+  static void deleteAllStoredSegments() {
     STORE.shutdown();
   }
 
@@ -102,22 +112,23 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
   String segmentPathAndQuery() {
     return "%s?t=%s"
         .formatted(
-            resourceOf(session.getSessionId(), "segment0.m4s"),
-            authTestSupport.playbackBearer(identity, session.getSessionId()));
+            resourceOf(session.getStreamSessionId(), "segment0.m4s"),
+            authTestSupport.playbackBearer(identity, session.getStreamSessionId()));
   }
 
-  /** Stores segments as files and can delete a session right after one of its segments opens. */
-  static final class SessionDeletingStore implements SegmentStore {
+  /** Stores segments as files and can delete a start's segments right after one of them opens. */
+  static final class SegmentDeletingStore implements SegmentStore {
 
     private final LocalSegmentStore files;
-    private final AtomicReference<UUID> deletedAfterOpening = new AtomicReference<>();
+    private final AtomicReference<StreamSessionRegistration> deletedAfterOpening =
+        new AtomicReference<>();
 
-    private SessionDeletingStore(LocalSegmentStore files) {
+    private SegmentDeletingStore(LocalSegmentStore files) {
       this.files = files;
     }
 
-    void deleteAfterOpening(UUID sessionId) {
-      deletedAfterOpening.set(sessionId);
+    void deleteAfterOpening(StreamSessionRegistration registration) {
+      deletedAfterOpening.set(registration);
     }
 
     private void shutdown() {
@@ -125,28 +136,35 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
     }
 
     @Override
-    public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
-      var opened = files.openSegment(sessionId, segmentName);
-      if (sessionId.equals(deletedAfterOpening.getAndSet(null))) {
-        files.deleteSession(sessionId);
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      var opened = files.openSegment(registration, segmentName);
+      if (registration.equals(deletedAfterOpening.getAndSet(null))) {
+        files.deleteSegmentsOf(registration);
       }
 
       return opened;
     }
 
     @Override
-    public boolean segmentExists(UUID sessionId, String segmentName) {
-      return files.segmentExists(sessionId, segmentName);
+    public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
+      return files.segmentExists(registration, segmentName);
     }
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      return files.prepareSegment(sessionId, segmentName);
+    public void acceptSegmentsOf(StreamSessionRegistration registration) {
+      files.acceptSegmentsOf(registration);
     }
 
     @Override
-    public void deleteSession(UUID sessionId) {
-      files.deleteSession(sessionId);
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return files.prepareSegment(registration, segmentName);
+    }
+
+    @Override
+    public void deleteSegmentsOf(StreamSessionRegistration registration) {
+      files.deleteSegmentsOf(registration);
     }
   }
 }

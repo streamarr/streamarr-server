@@ -1,10 +1,12 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -96,7 +98,7 @@ class WorkerProbesDuringPublicationTest {
         assertThat(upload.answer()).isNotDone();
       }
 
-      assertThat(sessions.isRunning(fromProto(start.getJob().getStreamSessionId()), "720p"))
+      assertThat(sessions.isRunning(reg(fromProto(start.getJob().getStreamSessionId())), "720p"))
           .isTrue();
     }
   }
@@ -165,7 +167,7 @@ class WorkerProbesDuringPublicationTest {
             .setSource(source())
             .setVariant(VariantSpec.newBuilder().setVariantLabel("720p"))
             .build();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var start = worker.nextResponse().getStartVariant();
     assertThat(start.getJob()).isEqualTo(job);
     return start;

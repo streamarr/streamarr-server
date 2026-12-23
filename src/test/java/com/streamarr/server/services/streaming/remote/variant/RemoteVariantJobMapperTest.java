@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote.variant;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -99,7 +100,7 @@ class RemoteVariantJobMapperTest {
   void shouldRequestFragmentedMp4WhenMappingVariantJobOfAnyVideoCodec(String videoCodecFamily) {
     var request =
         TranscodeRequest.builder()
-            .sessionId(UUID.randomUUID())
+            .registration(reg(UUID.randomUUID()))
             .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
             .variantLabel(StreamSession.defaultVariant())
             .transcodeDecision(
@@ -179,7 +180,7 @@ class RemoteVariantJobMapperTest {
 
   private static TranscodeRequest remuxRequest(OptionalInt audioStreamIndex, AudioDecision audio) {
     return TranscodeRequest.builder()
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
         .variantLabel(StreamSession.defaultVariant())
         .transcodeDecision(
@@ -211,7 +212,7 @@ class RemoteVariantJobMapperTest {
       EncoderPreset preset, com.streamarr.transcode.v1.EncoderPreset expected) {
     var request =
         TranscodeRequest.builder()
-            .sessionId(UUID.randomUUID())
+            .registration(reg(UUID.randomUUID()))
             .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
             .variantLabel(StreamSession.defaultVariant())
             .transcodeDecision(
@@ -2147,7 +2148,7 @@ class RemoteVariantJobMapperTest {
 
   private static TranscodeRequest.TranscodeRequestBuilder encodeAttempt(String videoCodecFamily) {
     return TranscodeRequest.builder()
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
         .variantLabel("1080p")
         .width(1920)
@@ -2221,7 +2222,7 @@ class RemoteVariantJobMapperTest {
 
   private static TranscodeRequest.TranscodeRequestBuilder copyAttempt() {
     return TranscodeRequest.builder()
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
         .variantLabel(StreamSession.defaultVariant())
         .startSequenceNumber(100)

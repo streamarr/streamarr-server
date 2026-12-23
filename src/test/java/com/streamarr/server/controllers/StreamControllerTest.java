@@ -1,6 +1,7 @@
 package com.streamarr.server.controllers;
 
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.defaultIdentityBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
@@ -29,6 +30,7 @@ import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -157,11 +159,19 @@ class StreamControllerTest {
   private DirectPlayMetrics directPlayMetrics;
   // Every stream session is present unless a test makes the restart start it later.
   private volatile boolean restartsLater;
+  // Starts nothing, as for signed decisions that do not verify, unless a test sets it.
+  private Runnable restart = () -> {};
   private final MissingStreamSessions missingStreamSessions =
-      (_, _, _) -> {
+      (streamSessionId, _, _) -> {
         if (restartsLater) {
           throw new StreamSessionStartsLaterException();
         }
+
+        if (streamingService.findSession(streamSessionId).isEmpty()) {
+          restart.run();
+        }
+
+        return streamingService.findSession(streamSessionId).isPresent();
       };
   private StreamingRig rig;
 
@@ -172,9 +182,9 @@ class StreamControllerTest {
 
   @BeforeEach
   void setUp() {
-    streamingService = new FakeStreamingService();
-    segmentStore = new FakeSegmentStore();
     runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
+    streamingService = new FakeStreamingService(runtimeRegistry);
+    segmentStore = new FakeSegmentStore();
     transcodeExecutor = new FakeTranscodeExecutor();
     properties =
         StreamingProperties.builder()
@@ -199,16 +209,14 @@ class StreamControllerTest {
             directPlaySources(),
             directPlayMetrics,
             subtitleSegments(),
-            new SubtitleLayerFiles(streamingService, layerFileStore),
+            new SubtitleLayerFiles(layerFileStore),
             missingStreamSessions);
     mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
   }
 
   private DirectPlaySourceService directPlaySources() {
     return new DirectPlaySourceService(
-        streamingService,
-        new RemoteTranscodeProperties(UUID.randomUUID(), mediaRoot.toString()),
-        directPlayMetrics);
+        new RemoteTranscodeProperties(UUID.randomUUID(), mediaRoot.toString()), directPlayMetrics);
   }
 
   private SubtitleSegments subtitleSegments() {
@@ -376,7 +384,7 @@ class StreamControllerTest {
   @DisplayName("Should return 404 when a segment is requested as MPEG-TS")
   void shouldReturn404WhenSegmentIsRequestedAsMpegTs(String segmentName) throws Exception {
     streamingService.setSession(buildAbrSession());
-    segmentStore.addSegment(SESSION_ID, segmentName, new byte[] {0x47, 0x00, 0x11, 0x10});
+    segmentStore.addSegment(reg(SESSION_ID), segmentName, new byte[] {0x47, 0x00, 0x11, 0x10});
 
     mockMvc
         .perform(get(STREAM_SESSION + "/" + segmentName, SESSION_ID))
@@ -388,7 +396,7 @@ class StreamControllerTest {
   void shouldServeM4sSegmentWithCorrectContentTypeWhenSegmentIsAvailable() throws Exception {
     streamingService.setSession(buildSession());
     var segmentData = new byte[] {0x00, 0x00, 0x00, 0x1C};
-    segmentStore.addSegment(SESSION_ID, "segment0.m4s", segmentData);
+    segmentStore.addSegment(reg(SESSION_ID), "segment0.m4s", segmentData);
 
     var result =
         mockMvc
@@ -405,7 +413,7 @@ class StreamControllerTest {
   @DisplayName("Should close the opened segment when its answer ends")
   void shouldCloseOpenedSegmentWhenItsAnswerEnds(SegmentAnswer expected) throws Exception {
     streamingService.setSession(buildSession());
-    segmentStore.addSegment(SESSION_ID, "segment0.m4s", SEGMENT_BYTES);
+    segmentStore.addSegment(reg(SESSION_ID), "segment0.m4s", SEGMENT_BYTES);
     var request = get(STREAM_SESSION + "/segment0.m4s", SESSION_ID);
     if (expected.range() != null) {
       request.header(HttpHeaders.RANGE, expected.range());
@@ -448,7 +456,10 @@ class StreamControllerTest {
   @Test
   @DisplayName("Should return 404 when the runtime session has ended and the segment is missing")
   void shouldReturn404WhenTheRuntimeSessionHasEndedAndTheSegmentIsMissing() throws Exception {
-    streamingService.setSession(buildSession());
+    var session = buildSession();
+    streamingService.setSession(session);
+    streamingService.beforeNextAccess(() ->
+        runtimeRegistry.afterNextLookUp(() -> runtimeRegistry.remove(session.getRegistration())));
 
     mockMvc
         .perform(get(STREAM_SESSION + "/segment0.m4s", SESSION_ID))
@@ -467,13 +478,12 @@ class StreamControllerTest {
     var handle =
         transcodeExecutor.start(
             TranscodeRequest.builder()
-                .sessionId(SESSION_ID)
+                .registration(reg(SESSION_ID))
                 .sourcePath(session.getSourcePath())
                 .transcodeDecision(session.getTranscodeDecision())
                 .encoderPreset(Optional.of(EncoderPreset.FASTER))
                 .build());
     session.setHandle(handle);
-    runtimeRegistry.save(session);
 
     mockMvc
         .perform(get(STREAM_SESSION + "/foo.m4s", SESSION_ID))
@@ -481,7 +491,8 @@ class StreamControllerTest {
         .andExpect(ANSWERED_BY_THE_CONTROLLER);
 
     assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
-    assertThat(transcodeExecutor.isRunning(SESSION_ID, StreamSession.defaultVariant())).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(SESSION_ID), StreamSession.defaultVariant()))
+        .isTrue();
   }
 
   @Test
@@ -490,7 +501,6 @@ class StreamControllerTest {
     var session = buildSession();
     streamingService.setSession(session);
     session.setHandle(mintHandle(1L, TranscodeStatus.ACTIVE));
-    runtimeRegistry.save(session);
 
     var response = new AtomicReference<ResponseEntity<Resource>>();
     var worker =
@@ -512,7 +522,6 @@ class StreamControllerTest {
     var session = buildSession();
     streamingService.setSession(session);
     session.setHandle(mintHandle(1L, TranscodeStatus.ACTIVE));
-    runtimeRegistry.save(session);
 
     mockMvc
         .perform(get(STREAM_SESSION + "/segment99999999999999999999.m4s", SESSION_ID))
@@ -534,11 +543,92 @@ class StreamControllerTest {
       })
   @DisplayName("Should answer 503 when no playback authority decision is made")
   void shouldAnswer503WhenNoPlaybackAuthorityDecisionIsMade(String path) throws Exception {
+    streamingService.setSession(buildSession());
     streamingService.failAccess(SESSION_ID, new AuthorizationUnavailableException());
 
     mockMvc
         .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
         .andExpect(status().isServiceUnavailable());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"multivariant.m3u8", "source.mp4", "subtitles/0/original", "fonts/7"})
+  @DisplayName(
+      "Should serve the restarted stream session when the earlier one ends after its look-up")
+  void shouldServeTheRestartedStreamSessionWhenTheEarlierOneEndsAfterItsLookUp(String path)
+      throws Exception {
+    restart = () -> startSessionServing(path);
+    restart.run();
+    streamingService.beforeNextAccess(this::endTheRunningStart);
+
+    mockMvc.perform(get(STREAM_SESSION + "/" + path, SESSION_ID)).andExpect(status().isOk());
+  }
+
+  private void startSessionServing(String path) {
+    if (path.startsWith("source")) {
+      startDirectPlay();
+      return;
+    }
+
+    startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.of("font/otf"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer 404 when the stream session that replaced the looked-up one refuses the"
+          + " request and a later one would serve it")
+  void shouldAnswer404WhenTheReplacingStreamSessionRefusesAndALaterOneWouldServe()
+      throws Exception {
+    startSessionServing("multivariant.m3u8");
+    streamingService.beforeNextAccess(() -> {
+      endTheRunningStart();
+      startDirectPlay();
+      streamingService.beforeNextAccess(() -> {
+        endTheRunningStart();
+        startSessionServing("multivariant.m3u8");
+      });
+    });
+
+    mockMvc
+        .perform(get(STREAM_SESSION + "/multivariant.m3u8", SESSION_ID))
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
+  }
+
+  private void endTheRunningStart() {
+    streamingService.endStreamSession(runtimeRegistry.registrationOf(SESSION_ID));
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer 404 when the missing stream session may not start again and a second try"
+          + " would start it")
+  void shouldAnswer404WhenTheMissingStreamSessionMayNotStartAgainAndASecondTryWouldStartIt()
+      throws Exception {
+    restart = () -> restart = () -> startSessionServing("multivariant.m3u8");
+
+    mockMvc
+        .perform(get(STREAM_SESSION + "/multivariant.m3u8", SESSION_ID))
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer 404 when the restarted stream session ends before its access too and a third"
+          + " start would serve the request")
+  void shouldAnswer404WhenTheRestartedStreamSessionEndsBeforeItsAccessToo() throws Exception {
+    restart = () -> startSessionServing("multivariant.m3u8");
+    restart.run();
+    streamingService.beforeNextAccess(() -> {
+      endTheRunningStart();
+      streamingService.beforeNextAccess(this::endTheRunningStart);
+    });
+
+    mockMvc
+        .perform(get(STREAM_SESSION + "/multivariant.m3u8", SESSION_ID))
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @ParameterizedTest
@@ -571,7 +661,6 @@ class StreamControllerTest {
     var session = buildSession();
     streamingService.setSession(session);
     session.setHandle(mintHandle(1L, TranscodeStatus.FAILED));
-    runtimeRegistry.save(session);
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
 
     var result =
@@ -589,7 +678,7 @@ class StreamControllerTest {
   void shouldServeInitializationSegmentWhenSessionExists() throws Exception {
     streamingService.setSession(buildSession());
     var initData = new byte[] {0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70};
-    segmentStore.addSegment(SESSION_ID, "init.mp4", initData);
+    segmentStore.addSegment(reg(SESSION_ID), "init.mp4", initData);
 
     var result =
         mockMvc
@@ -602,7 +691,7 @@ class StreamControllerTest {
   }
 
   private StreamSession buildSession() {
-    return defaultSessionBuilder().sessionId(SESSION_ID).build();
+    return defaultSessionBuilder().registration(reg(SESSION_ID)).build();
   }
 
   private StreamSession buildRenditionsSession() {
@@ -616,7 +705,7 @@ class StreamControllerTest {
             .replacementAudioTrackStreamIndexes(List.of())
             .build();
     return defaultSessionBuilder()
-        .sessionId(SESSION_ID)
+        .registration(reg(SESSION_ID))
         .transcodeDecision(
             fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions).build())
         .build();
@@ -630,8 +719,8 @@ class StreamControllerTest {
       throws Exception {
     streamingService.setSession(buildRenditionsSession());
     var initialization = new byte[] {0x66, 0x74, 0x79, 0x70};
-    segmentStore.addSegment(SESSION_ID, "audio/2/init.mp4", initialization);
-    segmentStore.addSegment(SESSION_ID, "audio/2/segment0.m4s", SEGMENT_BYTES);
+    segmentStore.addSegment(reg(SESSION_ID), "audio/2/init.mp4", initialization);
+    segmentStore.addSegment(reg(SESSION_ID), "audio/2/segment0.m4s", SEGMENT_BYTES);
 
     var init =
         mockMvc
@@ -655,7 +744,7 @@ class StreamControllerTest {
   void shouldAnswerNotFoundForAnAudioRenditionsSegmentWhenTheStreamSessionMultiplexesItsAudio()
       throws Exception {
     streamingService.setSession(buildAbrSession());
-    segmentStore.addSegment(SESSION_ID, "audio/2/segment0.m4s", SEGMENT_BYTES);
+    segmentStore.addSegment(reg(SESSION_ID), "audio/2/segment0.m4s", SEGMENT_BYTES);
 
     mockMvc
         .perform(get(STREAM_SESSION + "/audio/{streamIndex}/segment0.m4s", SESSION_ID, 2))
@@ -670,7 +759,7 @@ class StreamControllerTest {
   void shouldAnswerNotFoundForAnAudioRenditionsSegmentWhenTheStreamIsNotOneOfTheRenditions()
       throws Exception {
     streamingService.setSession(buildRenditionsSession());
-    segmentStore.addSegment(SESSION_ID, "audio/3/init.mp4", SEGMENT_BYTES);
+    segmentStore.addSegment(reg(SESSION_ID), "audio/3/init.mp4", SEGMENT_BYTES);
 
     mockMvc
         .perform(get(STREAM_SESSION + "/audio/{streamIndex}/init.mp4", SESSION_ID, 3))
@@ -738,7 +827,6 @@ class StreamControllerTest {
       throws Exception {
     var session = buildRenditionsSession();
     streamingService.setSession(session);
-    runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     JobAttemptCompletionFixture.runningAttemptCompletion()
         .rig(rig)
@@ -765,7 +853,7 @@ class StreamControllerTest {
   private StreamSession buildAbrSession() {
     var session =
         defaultSessionBuilder()
-            .sessionId(SESSION_ID)
+            .registration(reg(SESSION_ID))
             .mediaProbe(defaultProbeBuilder().videoCodec("hevc").bitrate(8_000_000).build())
             .transcodeDecision(fullTranscodeDecision("h264"))
             .variants(
@@ -867,7 +955,7 @@ class StreamControllerTest {
   void shouldReturn404ForASubtitleRouteWhenTheSessionPlaysDirectly(String path) throws Exception {
     streamingService.setSession(
         directPlaySessionBuilder()
-            .sessionId(SESSION_ID)
+            .registration(reg(SESSION_ID))
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(subtitleRendition())))
             .build());
 
@@ -882,7 +970,7 @@ class StreamControllerTest {
     var attemptId = UUID.randomUUID();
     var session =
         defaultSessionBuilder()
-            .sessionId(SESSION_ID)
+            .registration(reg(SESSION_ID))
             .subtitles(StreamSessionSubtitles.of(attemptId, List.of(subtitleRendition())))
             .build();
     var folder = new SubtitleAttemptFolder(session.getMediaFileId(), attemptId);
@@ -1292,7 +1380,7 @@ class StreamControllerTest {
           + " subtitle extraction attempt")
   void shouldReturn404ForAnOriginalDocumentAndAFontWhenTheSessionNamesNoExtractionAttempt(
       StreamDelivery delivery, String path) throws Exception {
-    streamingService.setSession(sessionBuilderOf(delivery).sessionId(SESSION_ID).build());
+    streamingService.setSession(sessionBuilderOf(delivery).registration(reg(SESSION_ID)).build());
 
     mockMvc
         .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
@@ -1334,7 +1422,7 @@ class StreamControllerTest {
                 .build());
     var session =
         sessionBuilderOf(delivery)
-            .sessionId(SESSION_ID)
+            .registration(StreamSessionRegistration.forStartOf(SESSION_ID))
             .subtitles(
                 StreamSessionSubtitles.of(attemptId, tracks)
                     .withFonts(fonts)
@@ -1420,7 +1508,7 @@ class StreamControllerTest {
   void shouldServeVariantSegmentWhenVariantAndSegmentExist() throws Exception {
     streamingService.setSession(buildAbrSession());
     var segmentData = new byte[] {0x47, 0x00, 0x11, 0x10};
-    segmentStore.addSegment(SESSION_ID, "720p/segment0.m4s", segmentData);
+    segmentStore.addSegment(reg(SESSION_ID), "720p/segment0.m4s", segmentData);
 
     var result =
         mockMvc
@@ -1448,7 +1536,7 @@ class StreamControllerTest {
   void shouldServeDefaultVariantSegmentWhenUsingOriginalUrl() throws Exception {
     streamingService.setSession(buildSession());
     var segmentData = new byte[] {0x47};
-    segmentStore.addSegment(SESSION_ID, "segment0.m4s", segmentData);
+    segmentStore.addSegment(reg(SESSION_ID), "segment0.m4s", segmentData);
 
     var result =
         mockMvc
@@ -1469,8 +1557,8 @@ class StreamControllerTest {
     var initData = new byte[] {0x00, 0x00, 0x00, 0x20};
     var segmentData = new byte[] {0x47, 0x00};
     // The names under which the worker's uploads store the default variant's segments.
-    segmentStore.addSegment(SESSION_ID, "init.mp4", initData);
-    segmentStore.addSegment(SESSION_ID, "segment0.m4s", segmentData);
+    segmentStore.addSegment(reg(SESSION_ID), "init.mp4", initData);
+    segmentStore.addSegment(reg(SESSION_ID), "segment0.m4s", segmentData);
     var multivariantUri = URI.create(resourceOf(SESSION_ID, "multivariant.m3u8"));
 
     var mediaPlaylistUri = multivariantUri.resolve(firstUriLine(fetchText(multivariantUri)));
@@ -1486,7 +1574,7 @@ class StreamControllerTest {
   private StreamSession buildFixedQualitySession() {
     var session =
         defaultSessionBuilder()
-            .sessionId(SESSION_ID)
+            .registration(reg(SESSION_ID))
             .mediaProbe(defaultProbeBuilder().videoCodec("hevc").bitrate(8_000_000).build())
             .transcodeDecision(fullTranscodeDecision("h264"))
             .variants(
@@ -1545,7 +1633,7 @@ class StreamControllerTest {
     var session = buildAbrSession();
     streamingService.setSession(session);
     var initData = new byte[] {0x00, 0x00, 0x00, 0x20};
-    segmentStore.addSegment(SESSION_ID, "1080p/init.mp4", initData);
+    segmentStore.addSegment(reg(SESSION_ID), "1080p/init.mp4", initData);
 
     var result =
         mockMvc
@@ -1626,10 +1714,20 @@ class StreamControllerTest {
         .isZero();
   }
 
-  private void startDirectPlay() throws IOException {
-    var source = Files.write(mediaRoot.resolve("movie.mp4"), new byte[] {1, 2, 3});
+  private void startDirectPlay() {
     streamingService.addSession(
-        directPlaySessionBuilder().sessionId(SESSION_ID).sourcePath(source).build());
+        directPlaySessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(SESSION_ID))
+            .sourcePath(writeSource())
+            .build());
+  }
+
+  private Path writeSource() {
+    try {
+      return Files.write(mediaRoot.resolve("movie.mp4"), new byte[] {1, 2, 3});
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   @Test
@@ -1821,7 +1919,8 @@ class StreamControllerTest {
   private LocalSegmentStore storeSegmentLocally(Path segmentFolder, byte[] segmentData) {
     streamingService.setSession(buildSession());
     var store = new LocalSegmentStore(segmentFolder);
-    store.storeSegment(SESSION_ID, "segment0.m4s", segmentData);
+    store.acceptSegmentsOf(reg(SESSION_ID));
+    store.storeSegment(reg(SESSION_ID), "segment0.m4s", segmentData);
     return store;
   }
 
@@ -1835,7 +1934,7 @@ class StreamControllerTest {
                 directPlaySources(),
                 directPlayMetrics,
                 subtitleSegments(),
-                new SubtitleLayerFiles(streamingService, layerFileStore),
+                new SubtitleLayerFiles(layerFileStore),
                 missingStreamSessions))
         .build();
   }
@@ -1881,8 +1980,9 @@ class StreamControllerTest {
     }
 
     @Override
-    public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
-      return store.openSegment(sessionId, segmentName).map(this::counted);
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return store.openSegment(registration, segmentName).map(this::counted);
     }
 
     // A local segment store opens file-backed segments; the counted one stays file-backed, so
@@ -1917,18 +2017,24 @@ class StreamControllerTest {
     }
 
     @Override
-    public boolean segmentExists(UUID sessionId, String segmentName) {
-      return store.segmentExists(sessionId, segmentName);
+    public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
+      return store.segmentExists(registration, segmentName);
     }
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      return store.prepareSegment(sessionId, segmentName);
+    public void acceptSegmentsOf(StreamSessionRegistration registration) {
+      store.acceptSegmentsOf(registration);
     }
 
     @Override
-    public void deleteSession(UUID sessionId) {
-      store.deleteSession(sessionId);
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return store.prepareSegment(registration, segmentName);
+    }
+
+    @Override
+    public void deleteSegmentsOf(StreamSessionRegistration registration) {
+      store.deleteSegmentsOf(registration);
     }
   }
 }

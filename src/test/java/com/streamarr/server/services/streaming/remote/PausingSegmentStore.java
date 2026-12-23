@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -9,11 +10,15 @@ import com.streamarr.server.services.streaming.StoredSegment;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** A segment store that can hold one publication open at a chosen point. */
+/**
+ * A segment store that can hold one publication open at a chosen point, or leave every check of one
+ * stream session's segments waiting, as a disk that stopped answering does.
+ */
 final class PausingSegmentStore implements SegmentStore {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
@@ -22,6 +27,9 @@ final class PausingSegmentStore implements SegmentStore {
   private final CountDownLatch paused = new CountDownLatch(1);
   private final CountDownLatch released = new CountDownLatch(1);
   private final AtomicReference<PublicationPause> nextPause = new AtomicReference<>();
+  private final AtomicReference<UUID> unanswered = new AtomicReference<>();
+  private final CompletableFuture<Void> firstWaitingCheck = new CompletableFuture<>();
+  private final CountDownLatch answering = new CountDownLatch(1);
 
   enum PublicationPause {
     BEFORE_THE_SEGMENT_IS_READABLE,
@@ -46,19 +54,54 @@ final class PausingSegmentStore implements SegmentStore {
     released.countDown();
   }
 
-  @Override
-  public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
-    return delegate.openSegment(sessionId, segmentName);
+  /** Leaves every later check of the stream session's segments waiting. */
+  void stopAnsweringFor(UUID sessionId) {
+    unanswered.set(sessionId);
+  }
+
+  /** Completes once a check of that stream session's segments waits. */
+  CompletableFuture<Void> firstWaitingCheck() {
+    return firstWaitingCheck;
+  }
+
+  void answerEveryCheck() {
+    answering.countDown();
   }
 
   @Override
-  public boolean segmentExists(UUID sessionId, String segmentName) {
-    return delegate.segmentExists(sessionId, segmentName);
+  public Optional<StoredSegment> openSegment(
+      StreamSessionRegistration registration, String segmentName) {
+    return delegate.openSegment(registration, segmentName);
   }
 
   @Override
-  public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-    var prepared = delegate.prepareSegment(sessionId, segmentName);
+  public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
+    if (registration.streamSessionId().equals(unanswered.get())) {
+      awaitAnswer();
+    }
+
+    return delegate.segmentExists(registration, segmentName);
+  }
+
+  private void awaitAnswer() {
+    firstWaitingCheck.complete(null);
+    try {
+      answering.await();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError("Interrupted while a segment check waited for its answer", e);
+    }
+  }
+
+  @Override
+  public void acceptSegmentsOf(StreamSessionRegistration registration) {
+    delegate.acceptSegmentsOf(registration);
+  }
+
+  @Override
+  public PreparedSegment prepareSegment(
+      StreamSessionRegistration registration, String segmentName) {
+    var prepared = delegate.prepareSegment(registration, segmentName);
     var pause = nextPause.getAndSet(null);
     return new ForwardingPreparedSegment(prepared) {
       @Override
@@ -88,7 +131,7 @@ final class PausingSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void deleteSession(UUID sessionId) {
-    delegate.deleteSession(sessionId);
+  public void deleteSegmentsOf(StreamSessionRegistration registration) {
+    delegate.deleteSegmentsOf(registration);
   }
 }

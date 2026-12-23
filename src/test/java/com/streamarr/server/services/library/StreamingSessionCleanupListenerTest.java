@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
@@ -16,17 +17,17 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Collection;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -48,7 +49,7 @@ class StreamingSessionCleanupListenerTest {
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
     streams.addSession(buildSessionForMediaFile(command.mediaFileId()));
-    streams.failNextDestroy(initial.currentFormatAttempt().streamSessionId());
+    streams.failNextEnd(initial.currentFormatAttempt().streamSessionId());
 
     new StreamingSessionCleanupListener(
             removedMediaFileSessionsBuilder(streams).playbackSessionService(playback).build())
@@ -71,10 +72,10 @@ class StreamingSessionCleanupListenerTest {
     var initial = acceptedPlayback(playback.start(removed));
     var unrelated = startPlaybackBuilder().build();
     var retained = acceptedPlayback(playback.start(unrelated));
-    var oldChildId = initial.currentFormatAttempt().streamSessionId();
+    var oldChild = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(oldChildId, UUID.randomUUID(), "default"));
-    streams.destroySession(oldChildId);
+        new VideoCopyOutputMismatchEvent(oldChild, UUID.randomUUID(), "default"));
+    streams.endStreamSession(oldChild);
     assertThat(
             playback.access(playbackRequest(initial, removed)).orElseThrow().currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Pending.class);
@@ -88,7 +89,7 @@ class StreamingSessionCleanupListenerTest {
     assertThat(playback.access(playbackRequest(initial, removed))).isEmpty();
     assertThat(playback.access(playbackRequest(retained, unrelated))).contains(retained);
     assertThat(streams.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(retained.currentFormatAttempt().streamSessionId());
   }
 
@@ -167,7 +168,7 @@ class StreamingSessionCleanupListenerTest {
     private final ConcurrentHashMap<UUID, StreamSession> sessions = new ConcurrentHashMap<>();
 
     void addSession(StreamSession session) {
-      sessions.put(session.getSessionId(), session);
+      sessions.put(session.getStreamSessionId(), session);
     }
 
     @Override
@@ -177,7 +178,7 @@ class StreamingSessionCleanupListenerTest {
     }
 
     @Override
-    public Optional<StreamSession> accessSession(PlaybackRequest request) {
+    public StreamSessionAccess accessSession(PlaybackRequest request) {
       throw new UnsupportedOperationException();
     }
 
@@ -187,24 +188,19 @@ class StreamingSessionCleanupListenerTest {
     }
 
     @Override
-    public void destroySession(UUID sessionId) {
-      sessions.remove(sessionId);
+    public void endStreamSessions(Collection<StreamSessionRegistration> registrations) {
+      registrations.forEach(registration -> sessions.remove(registration.streamSessionId()));
     }
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
       throw new UnsupportedOperationException();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
-      throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public void destroySession(UUID sessionId, UUID profileId) {
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
       throw new UnsupportedOperationException();
     }
 
