@@ -4,7 +4,6 @@ import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStream
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioRendition;
@@ -17,10 +16,12 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.PausingMutexFactory;
+import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.time.Instant;
@@ -63,6 +64,7 @@ class SegmentRequestAfterARestartTest {
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final UUID streamSessionId = UUID.randomUUID();
   private SegmentDeliveryCoordinator coordinator;
+  private ProducerLifecycleService lifecycle;
   private HlsStreamingService streaming;
 
   @BeforeEach
@@ -77,6 +79,7 @@ class SegmentRequestAfterARestartTest {
             .heldRequests(workers.heldSegmentRequests())
             .build();
     coordinator = rig.coordinator();
+    lifecycle = rig.lifecycle();
     streaming =
         hlsStreamingServiceBuilder()
             .transcodeExecutor(workers)
@@ -84,13 +87,13 @@ class SegmentRequestAfterARestartTest {
             .properties(PROPERTIES)
             .authorityGate(new FakePlaybackAuthorityGate())
             .runtimeRegistry(registry)
-            .producerLifecycle(rig.lifecycle())
+            .producerLifecycle(lifecycle)
             .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
             .build();
   }
 
-  // The restart comes between the request's look into the store and its look at the job attempt.
+  // The restart comes between the second look into the store and the look at the job attempt.
   @ParameterizedTest(name = "{0}")
   @EnumSource(Requested.class)
   @DisplayName(
@@ -101,17 +104,18 @@ class SegmentRequestAfterARestartTest {
     var ended = started();
     play(ended);
 
-    try (var request = request(requested, ended, 5)) {
-      awaitHeld(request);
-      var restarted = new AtomicReference<StreamSession>();
-      var playing = new AtomicReference<TranscodeHandle>();
+    var restarted = new AtomicReference<StreamSession>();
+    var playing = new AtomicReference<TranscodeHandle>();
+    segments.afterNextMiss(() -> {
       segments.afterNextMiss(() -> {
         restarted.set(startAgain());
         playing.set(play(restarted.get()));
         restarted.get().setLastAccessedAt(Instant.EPOCH);
       });
       wake(requested);
+    });
 
+    try (var request = request(requested, ended, 5)) {
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
       assertThat(restarted.get().getVariantHandle("480p")).contains(playing.get());
       assertThat(restarted.get().getLastAccessedAt()).isEqualTo(Instant.EPOCH);
@@ -169,7 +173,6 @@ class SegmentRequestAfterARestartTest {
     play(other);
     workers.limitJobSlots(1);
     var restarted = new AtomicReference<StreamSession>();
-    var switching = new AtomicReference<BoundedTask<SegmentDelivery>>();
 
     var delivery =
         deliverPausedBeforeItMakesRoom(
@@ -178,13 +181,11 @@ class SegmentRequestAfterARestartTest {
               workers.limitJobSlots(3);
               restarted.set(startAgain());
               play(restarted.get());
-              switching.set(switchTo1080p(restarted.get()));
+              switchTo1080p(restarted.get());
             });
 
-    try (var _ = switching.get()) {
-      assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
-      assertThat(runningVariants(restarted.get())).containsExactly("1080p", "480p");
-    }
+    assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    assertThat(runningVariants(restarted.get())).containsExactly("1080p", "480p");
   }
 
   @Test
@@ -199,15 +200,14 @@ class SegmentRequestAfterARestartTest {
     var other = started(UUID.randomUUID());
     play(other);
 
-    try (var _ = switchTo1080p(other)) {
-      workers.limitJobSlots(2);
+    switchTo1080p(other);
+    workers.limitJobSlots(2);
 
-      var delivery =
-          deliverPausedBeforeItMakesRoom(ended, () -> streaming.destroySession(streamSessionId));
+    var delivery =
+        deliverPausedBeforeItMakesRoom(ended, () -> streaming.destroySession(streamSessionId));
 
-      assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
-      assertThat(runningVariants(other)).containsExactly("1080p", "480p");
-    }
+    assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    assertThat(runningVariants(other)).containsExactly("1080p", "480p");
   }
 
   @Test
@@ -221,20 +221,19 @@ class SegmentRequestAfterARestartTest {
     var other = started(UUID.randomUUID());
     play(other);
 
-    try (var _ = switchTo1080p(other)) {
-      workers.limitJobSlots(2);
-      var startedBefore = workers.getStartedRequests().size();
-      var restarted = new AtomicReference<StreamSession>();
+    switchTo1080p(other);
+    workers.limitJobSlots(2);
+    var startedBefore = workers.getStartedRequests().size();
+    var restarted = new AtomicReference<StreamSession>();
 
-      var delivery =
-          deliverPausedBeforeItMakesRoom(
-              ended, () -> mutexes.afterThisThreadsNextUnlock(() -> restarted.set(startAgain())));
+    var delivery =
+        deliverPausedBeforeItMakesRoom(
+            ended, () -> mutexes.afterThisThreadsNextUnlock(() -> restarted.set(startAgain())));
 
-      assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
-      assertThat(runningVariants(other)).containsExactly("1080p");
-      assertThat(workers.getStartedRequests()).hasSize(startedBefore);
-      assertThat(restarted.get().getVariantHandles()).isEmpty();
-    }
+    assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    assertThat(runningVariants(other)).containsExactly("1080p");
+    assertThat(workers.getStartedRequests()).hasSize(startedBefore);
+    assertThat(restarted.get().getVariantHandles()).isEmpty();
   }
 
   // The request's thread takes the mutex once to look at its variant and once to recover it. It
@@ -251,15 +250,11 @@ class SegmentRequestAfterARestartTest {
   }
 
   // The player leaves 480p, which runs until 1080p delivers.
-  private BoundedTask<SegmentDelivery> switchTo1080p(StreamSession session) {
+  private void switchTo1080p(StreamSession session) {
     var registration = session.getRegistration();
     segments.addSegment(registration, "480p/segment0.m4s", new byte[] {1});
-    assertThat(coordinator.deliver(registration, "480p", "480p/segment0.m4s"))
-        .isInstanceOf(SegmentDelivery.Ready.class);
-    var switching =
-        BoundedTask.start(() -> coordinator.deliver(registration, "1080p", "1080p/segment1.m4s"));
-    awaitHeld(switching);
-    return switching;
+    StoredSegments.bytes(coordinator.deliver(registration, "480p", "480p/segment0.m4s"));
+    lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s");
   }
 
   private List<String> runningVariants(StreamSession session) {
@@ -288,10 +283,9 @@ class SegmentRequestAfterARestartTest {
     return started();
   }
 
-  // The player's first request starts the job attempt of the first-listed variant.
   private TranscodeHandle play(StreamSession session) {
     segments.addSegment(session.getRegistration(), "480p/init.mp4", new byte[] {1});
-    coordinator.deliver(session.getRegistration(), "480p", "480p/init.mp4");
+    StoredSegments.bytes(coordinator.deliver(session.getRegistration(), "480p", "480p/init.mp4"));
     return session.getVariantHandle("480p").orElseThrow();
   }
 
@@ -321,13 +315,6 @@ class SegmentRequestAfterARestartTest {
       case AUDIO_RENDITION ->
           workers.heldSegmentRequests().wakeAudioRendition(streamSessionId, OTHER_TRACK);
     }
-  }
-
-  private static void awaitHeld(BoundedTask<SegmentDelivery> request) {
-    await()
-        .pollInterval(Duration.ofMillis(1))
-        .atMost(BOUND)
-        .until(request::isAwaitingALatchWithDeadline);
   }
 
   private static SessionAudioDelivery renditions() {

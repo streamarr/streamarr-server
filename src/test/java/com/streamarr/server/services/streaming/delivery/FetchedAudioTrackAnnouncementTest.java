@@ -289,7 +289,7 @@ class FetchedAudioTrackAnnouncementTest {
     var restart = StreamSessionRegistration.forStartOf(sessionId);
     startRenditionsSession(restart);
     storeRendition(restart, DEFAULT_TRACK, "segment3.m4s");
-    coordinator.deliverAudioRendition(restart, DEFAULT_TRACK, "segment3.m4s");
+    StoredSegments.bytes(coordinator.deliverAudioRendition(restart, DEFAULT_TRACK, "segment3.m4s"));
 
     segmentStore.releaseReads(1);
 

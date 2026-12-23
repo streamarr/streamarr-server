@@ -1026,7 +1026,8 @@ class ProducerLifecycleServiceTest {
 
     lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s");
 
-    assertThat(answers).isNotEmpty();
+    assertThat(answers).isNotEmpty().containsOnly(Duration.ofSeconds(16));
+    assertThat(transcodeExecutor.isRunning(registration, "1080p")).isTrue();
   }
 
   /**
@@ -1658,7 +1659,6 @@ class ProducerLifecycleServiceTest {
       "Should discard the earlier registration's switch and progress when a cleaned-up stream ID is reused")
   void shouldDiscardTheEarlierRegistrationsSwitchAndProgressWhenACleanedUpStreamIdIsReused() {
     var reuse = reuseAfterCleanup();
-    var id = reuse.next().getSessionId();
 
     lifecycle.restartStallClock(
         reuse.earlierRequest().registration(), "480p", reuse.earlierAttempt());
