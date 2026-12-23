@@ -1314,7 +1314,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     var sessionId = session.getSessionId();
     publishDefaultSegments(session, 96, 97);
-    segmentStore.deleteSession(sessionId);
+    segmentStore.deleteSession(session.getRegistration());
 
     recoverAt(sessionId, StreamSession.defaultVariant(), "segment101.m4s");
 
@@ -1494,13 +1494,13 @@ class ProducerLifecycleServiceTest {
     segmentStore =
         new FakeSegmentStore() {
           @Override
-          public boolean segmentExists(UUID sessionId, String name) {
+          public boolean segmentExists(StreamSessionRegistration registration, String name) {
             var change = beforeLookup.poll();
             if (change != null) {
               change.run();
             }
 
-            return super.segmentExists(sessionId, name);
+            return super.segmentExists(registration, name);
           }
         };
     lifecycle = lifecycleWith(new MutexFactory<>());

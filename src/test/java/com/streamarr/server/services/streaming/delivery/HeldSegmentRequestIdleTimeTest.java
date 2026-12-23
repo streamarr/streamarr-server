@@ -234,12 +234,14 @@ class HeldSegmentRequestIdleTimeTest {
             segmentStore.addSegment(session.getRegistration(), FIRST_SEGMENT, new byte[] {1});
           });
       clock.advance(Duration.ofSeconds(1));
-      assertThat(bytes(request.await(BOUND))).containsExactly(1);
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
 
       clock.advance(Duration.ofMillis(1_931));
       reaper.reapSessions();
 
       assertThat(worker.isRunning(session.getRegistration(), ONLY_VARIANT)).isTrue();
+      assertThat(bytes(coordinator.deliver(session.getRegistration(), ONLY_VARIANT, FIRST_SEGMENT)))
+          .containsExactly(1);
     }
   }
 

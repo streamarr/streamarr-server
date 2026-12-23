@@ -10,7 +10,6 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSes
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
@@ -40,6 +39,7 @@ import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
@@ -362,6 +362,24 @@ class UnservedSegmentCountingTest {
 
   @Test
   @DisplayName(
+      "Should count a restarted stream session's segment as unserved when only a request from"
+          + " before the restart asked for it")
+  void shouldCountARestartsSegmentWhenOnlyARequestFromBeforeTheRestartAskedForIt() {
+    var ended = startStreamSession();
+    service.destroySession(ended.getSessionId());
+    var restarted = startAgain(ended);
+    store(restarted, 0);
+
+    var delivery =
+        coordinator.deliver(ended.getRegistration(), firstVariant(ended), storedName(ended, 0));
+    assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    service.destroySession(restarted.getSessionId());
+
+    assertThat(unservedSegments("session_ended")).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
       "Should count nothing at the server's shutdown when a stream session ended right after its"
           + " restart registered it and a media segment of it is announced late")
   void shouldCountNothingAtShutdownWhenASessionEndedRightAfterItsRestartRegisteredIt() {
@@ -412,8 +430,9 @@ class UnservedSegmentCountingTest {
 
   private StreamSession startAgain(StreamSession ended) {
     var restarted =
-        defaultSessionBuilder()
+        defaultLadderSessionBuilder()
             .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+            .variants(ended.getVariants())
             .build();
     assertThat(service.startAgain(restarted)).isTrue();
     return restarted;
@@ -482,7 +501,7 @@ class UnservedSegmentCountingTest {
   private static final class DeletionFailingSegmentStore extends FakeSegmentStore {
 
     @Override
-    public void deleteSession(UUID sessionId) {
+    public void deleteSession(StreamSessionRegistration registration) {
       throw new UncheckedIOException(new IOException("The segment folder is read-only"));
     }
   }

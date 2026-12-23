@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -68,17 +69,18 @@ final class PausingSegmentStore implements SegmentStore {
   }
 
   @Override
-  public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
-    return delegate.openSegment(sessionId, segmentName);
+  public Optional<StoredSegment> openSegment(
+      StreamSessionRegistration registration, String segmentName) {
+    return delegate.openSegment(registration, segmentName);
   }
 
   @Override
-  public boolean segmentExists(UUID sessionId, String segmentName) {
-    if (sessionId.equals(unanswered.get())) {
+  public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
+    if (registration.streamSessionId().equals(unanswered.get())) {
       awaitAnswer();
     }
 
-    return delegate.segmentExists(sessionId, segmentName);
+    return delegate.segmentExists(registration, segmentName);
   }
 
   private void awaitAnswer() {
@@ -92,8 +94,9 @@ final class PausingSegmentStore implements SegmentStore {
   }
 
   @Override
-  public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-    var prepared = delegate.prepareSegment(sessionId, segmentName);
+  public PreparedSegment prepareSegment(
+      StreamSessionRegistration registration, String segmentName) {
+    var prepared = delegate.prepareSegment(registration, segmentName);
     var pause = nextPause.getAndSet(null);
     return new ForwardingPreparedSegment(prepared) {
       @Override
@@ -123,7 +126,7 @@ final class PausingSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void deleteSession(UUID sessionId) {
-    delegate.deleteSession(sessionId);
+  public void deleteSession(StreamSessionRegistration registration) {
+    delegate.deleteSession(registration);
   }
 }

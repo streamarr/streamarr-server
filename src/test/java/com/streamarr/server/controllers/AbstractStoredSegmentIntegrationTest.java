@@ -4,6 +4,7 @@ import static com.streamarr.server.support.StreamPaths.resourceOf;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeStreamingService;
@@ -21,7 +22,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -119,14 +119,15 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
   static final class SessionDeletingStore implements SegmentStore {
 
     private final LocalSegmentStore files;
-    private final AtomicReference<UUID> deletedAfterOpening = new AtomicReference<>();
+    private final AtomicReference<StreamSessionRegistration> deletedAfterOpening =
+        new AtomicReference<>();
 
     private SessionDeletingStore(LocalSegmentStore files) {
       this.files = files;
     }
 
-    void deleteAfterOpening(UUID sessionId) {
-      deletedAfterOpening.set(sessionId);
+    void deleteAfterOpening(StreamSessionRegistration registration) {
+      deletedAfterOpening.set(registration);
     }
 
     private void shutdown() {
@@ -134,28 +135,30 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
     }
 
     @Override
-    public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
-      var opened = files.openSegment(sessionId, segmentName);
-      if (sessionId.equals(deletedAfterOpening.getAndSet(null))) {
-        files.deleteSession(sessionId);
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      var opened = files.openSegment(registration, segmentName);
+      if (registration.equals(deletedAfterOpening.getAndSet(null))) {
+        files.deleteSession(registration);
       }
 
       return opened;
     }
 
     @Override
-    public boolean segmentExists(UUID sessionId, String segmentName) {
-      return files.segmentExists(sessionId, segmentName);
+    public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
+      return files.segmentExists(registration, segmentName);
     }
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      return files.prepareSegment(sessionId, segmentName);
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return files.prepareSegment(registration, segmentName);
     }
 
     @Override
-    public void deleteSession(UUID sessionId) {
-      files.deleteSession(sessionId);
+    public void deleteSession(StreamSessionRegistration registration) {
+      files.deleteSession(registration);
     }
   }
 }
