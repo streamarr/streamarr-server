@@ -17,6 +17,7 @@ import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fixtures.PlaybackSessionFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
@@ -223,6 +224,18 @@ class PlaybackSessionStateTest {
     var after = showing.after(new PlaybackSessionEvent.StartedAgain());
 
     assertThat(after).isEqualTo(Transition.quiet(showing));
+  }
+
+  // The switch's answer then says why its stream session did not start.
+  @Test
+  @DisplayName(
+      "Should give a switch beside what plays its command when the playback session closed")
+  void shouldGiveASwitchBesideWhatPlaysItsCommandWhenThePlaybackSessionClosed() {
+    var closed = switching().after(new PlaybackSessionEvent.Closed()).state();
+
+    assertThat(closed.commandFor(NEXT))
+        .map(CreateStreamSessionCommand::registration)
+        .contains(NEXT);
   }
 
   // The viewer switches to a subtitle track that the copy does not serve.
