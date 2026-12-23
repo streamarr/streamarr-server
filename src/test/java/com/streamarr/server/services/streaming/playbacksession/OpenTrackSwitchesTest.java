@@ -170,15 +170,16 @@ class OpenTrackSwitchesTest {
   @DisplayName("Should answer a switch as playback does when a recovery took its place")
   void shouldAnswerASwitchAsPlaybackDoesWhenARecoveryTookItsPlace() {
     var starting = besideTheReplaced().completed();
-    var beside = besideTheReplaced();
+    var abandoned = besideTheReplaced().abandoned(new TrackSwitchError.StreamSessionFailed());
     switches = switches.opening(starting, onTheSwitch);
-    switches = switches.opening(beside, onTheSwitch);
+    switches = switches.opening(abandoned, onTheSwitch);
     var closed = Optional.<TrackSwitchError>of(new TrackSwitchError.PlaybackSessionClosed());
 
-    switches = switches.without(beside.id());
+    switches = switches.without(abandoned.id());
 
-    assertThat(switches.failureOf(beside.id(), onTheSwitch, Optional.empty())).isEmpty();
-    assertThat(switches.failureOf(beside.id(), onTheSwitch, closed)).isEqualTo(closed);
+    assertThat(switches.find(abandoned.id())).isEmpty();
+    assertThat(switches.failureOf(abandoned.id(), onTheSwitch, Optional.empty())).isEmpty();
+    assertThat(switches.failureOf(abandoned.id(), onTheSwitch, closed)).isEqualTo(closed);
     assertThat(switches.find(starting.id())).contains(starting);
   }
 
