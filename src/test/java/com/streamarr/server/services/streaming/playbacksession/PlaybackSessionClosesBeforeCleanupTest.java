@@ -14,6 +14,7 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -252,6 +253,26 @@ class PlaybackSessionClosesBeforeCleanupTest {
 
     assertThat(executor.isRunning(ended.getRegistration(), VARIANT)).isFalse();
     assertThat(segments.deletions).containsExactly(ended.getRegistration());
+  }
+
+  @Test
+  @DisplayName(
+      "Should throw the change's failure with the stop's failure suppressed when a client stop fails"
+          + " at both")
+  void shouldThrowTheChangesFailureWithTheStopsSuppressedWhenAClientStopFailsAtBoth() {
+    var ended = ownedSession(StreamSessionRegistration.forNewStreamSession());
+    play(ended);
+    segments.release();
+    var changeFailure = new IllegalStateException("A listener of the change fails");
+    events.whilePublishing(_ -> {
+      throw changeFailure;
+    });
+    executor.failOnStop(ended.getSessionId());
+
+    assertThatThrownBy(() -> End.CLIENT_STOP.of(this, ended))
+        .isSameAs(changeFailure)
+        .hasSuppressedException(
+            new TranscodeException("Simulated stop failure for session: " + ended.getSessionId()));
   }
 
   @RequiredArgsConstructor

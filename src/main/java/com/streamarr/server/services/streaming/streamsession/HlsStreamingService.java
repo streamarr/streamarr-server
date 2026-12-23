@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import com.google.common.base.Throwables;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamDelivery;
@@ -298,7 +299,7 @@ public class HlsStreamingService implements StreamingService {
 
   private void rollbackFailedStartup(
       StreamSessionRegistration registration, RuntimeException startupFailure) {
-    var failures = new ArrayList<RuntimeException>();
+    var failures = new ArrayList<Throwable>();
     cleanUp(
         takeOut(Set.of(registration), failures),
         unservedSegments::countAfterSessionStartFailed,
@@ -338,7 +339,7 @@ public class HlsStreamingService implements StreamingService {
   private void destroyEach(
       Collection<StreamSessionRegistration> registrations,
       Consumer<StreamSessionRegistration> countUnservedSegments) {
-    var failures = new ArrayList<RuntimeException>();
+    var failures = new ArrayList<Throwable>();
     var ended = takeOut(registrations, failures);
     cleanUp(ended, countUnservedSegments, failures);
     report(ended, failures);
@@ -370,24 +371,19 @@ public class HlsStreamingService implements StreamingService {
       StreamSession removed,
       PlaybackSessionClose close,
       Consumer<StreamSessionRegistration> countUnservedSegments) {
-    var failures = new ArrayList<RuntimeException>();
+    var failures = new ArrayList<Throwable>();
     var ended = new ArrayList<>(List.of(removed.getRegistration()));
-    try {
-      wakeHeldRequests(removed.getRegistration(), failures);
-      runCollectingFailure(failures, () -> close.afterTheRemovalOf(removed));
-    } finally {
-      // Also after an Error, because no later sweep finds the stream session.
-      ended.addAll(takeOut(close.othersToEnd(), failures));
-      cleanUp(ended, countUnservedSegments, failures);
-    }
-
+    wakeHeldRequests(removed.getRegistration(), failures);
+    runCollectingFailure(failures, () -> close.afterTheRemovalOf(removed));
+    ended.addAll(takeOut(close.othersToEnd(), failures));
+    cleanUp(ended, countUnservedSegments, failures);
     report(ended, failures);
   }
 
   // Comes before every cleanup, because each step of a cleanup can hang. Returns the starts that
   // this call removed.
   private List<StreamSessionRegistration> takeOut(
-      Collection<StreamSessionRegistration> registrations, List<RuntimeException> failures) {
+      Collection<StreamSessionRegistration> registrations, List<Throwable> failures) {
     var ended = new ArrayList<StreamSessionRegistration>();
     for (var registration : registrations) {
       runCollectingFailure(
@@ -405,8 +401,7 @@ public class HlsStreamingService implements StreamingService {
   }
 
   // A held request can wait without a time limit.
-  private void wakeHeldRequests(
-      StreamSessionRegistration registration, List<RuntimeException> failures) {
+  private void wakeHeldRequests(StreamSessionRegistration registration, List<Throwable> failures) {
     runCollectingFailure(failures, () -> deliveryCoordinator.wakeHeldRequests(registration));
   }
 
@@ -415,7 +410,7 @@ public class HlsStreamingService implements StreamingService {
   private void cleanUp(
       List<StreamSessionRegistration> ended,
       Consumer<StreamSessionRegistration> countUnservedSegments,
-      List<RuntimeException> failures) {
+      List<Throwable> failures) {
     for (var registration : ended) {
       runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(registration));
     }
@@ -428,22 +423,24 @@ public class HlsStreamingService implements StreamingService {
   }
 
   // The first failure leaves with the others suppressed.
-  private static void report(
-      List<StreamSessionRegistration> ended, List<RuntimeException> failures) {
-    if (!failures.isEmpty()) {
-      var first = failures.getFirst();
-      failures.stream().filter(later -> later != first).forEach(first::addSuppressed);
-      throw first;
+  private static void report(List<StreamSessionRegistration> ended, List<Throwable> failures) {
+    if (failures.isEmpty()) {
+      ended.forEach(registration ->
+          log.info("Destroyed streaming session {}", registration.streamSessionId()));
+      return;
     }
 
-    ended.forEach(
-        registration -> log.info("Destroyed streaming session {}", registration.streamSessionId()));
+    var first = failures.getFirst();
+    failures.stream().filter(later -> later != first).forEach(first::addSuppressed);
+    Throwables.throwIfUnchecked(first);
   }
 
-  private static void runCollectingFailure(List<RuntimeException> failures, Runnable step) {
+  // Also collects an Error, because no later sweep finds the stream sessions that it would leave.
+  @SuppressWarnings("java:S1181")
+  private static void runCollectingFailure(List<Throwable> failures, Runnable step) {
     try {
       step.run();
-    } catch (RuntimeException failure) {
+    } catch (RuntimeException | Error failure) {
       failures.add(failure);
     }
   }

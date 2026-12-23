@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.google.common.base.Throwables;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -1045,11 +1046,10 @@ public class PlaybackSessionService implements AutoCloseable {
       return;
     }
 
-    try {
-      announceTheEndOf(playback);
-    } finally {
-      streamingService.destroySessions(streamsToEnd);
-    }
+    attemptEach(
+        List.<Runnable>of(
+            () -> announceTheEndOf(playback), () -> streamingService.destroySessions(streamsToEnd)),
+        Runnable::run);
   }
 
   private void announceTheEndOf(PlaybackSession playback) {
@@ -1057,13 +1057,15 @@ public class PlaybackSessionService implements AutoCloseable {
     changed(playback);
   }
 
-  // A failure stops no later item. The first one leaves with the others suppressed.
+  // Neither a failure nor an Error stops a later item, because nothing else would end it. The first
+  // one leaves with the others suppressed.
+  @SuppressWarnings("java:S1181")
   private static <T> void attemptEach(Collection<T> items, Consumer<T> action) {
-    RuntimeException failure = null;
+    Throwable failure = null;
     for (var item : items) {
       try {
         action.accept(item);
-      } catch (RuntimeException itemFailure) {
+      } catch (RuntimeException | Error itemFailure) {
         if (failure == null) {
           failure = itemFailure;
           continue;
@@ -1074,11 +1076,11 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     if (failure != null) {
-      throw failure;
+      Throwables.throwIfUnchecked(failure);
     }
   }
 
-  private static void suppress(RuntimeException failure, RuntimeException cleanupFailure) {
+  private static void suppress(Throwable failure, Throwable cleanupFailure) {
     if (failure != cleanupFailure) {
       failure.addSuppressed(cleanupFailure);
     }
