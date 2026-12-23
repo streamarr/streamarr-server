@@ -194,8 +194,8 @@ class IdleSessionEndTest {
   @RequiredArgsConstructor
   enum Implementation {
     STREAMING_SERVICE(IdleSessionEndTest::streamingService),
-    FAKE((registry, _) -> new FakeStreamingService(registry)),
-    CREATING_FAKE((registry, _) -> new FakeCreatingStreamingService(registry));
+    FAKE((streamSessions, _) -> new FakeStreamingService(streamSessions)),
+    CREATING_FAKE((streamSessions, _) -> new FakeCreatingStreamingService(streamSessions));
 
     private final BiFunction<
             FakeRuntimeStreamSessionRegistry, PausingMutexFactory, StreamingService>
