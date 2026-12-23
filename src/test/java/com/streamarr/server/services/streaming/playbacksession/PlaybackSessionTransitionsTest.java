@@ -29,6 +29,7 @@ import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import java.time.Clock;
@@ -601,6 +602,11 @@ class PlaybackSessionTransitionsTest {
   }
 
   private static PlaybackSession startOn(PlannedStreamSession first, StreamSessionOwners owners) {
+    return startOn(first, owners, new FakeStreamingService());
+  }
+
+  private static PlaybackSession startOn(
+      PlannedStreamSession first, StreamSessionOwners owners, StreamingService streamingService) {
     return PlaybackSession.builder()
         .command(START)
         .requestedChoice(VideoQuality.AUTO)
@@ -610,7 +616,7 @@ class PlaybackSessionTransitionsTest {
         .first(first)
         .clock(Clock.fixed(STARTED_AT, ZoneOffset.UTC))
         .recoveryPolicy(new FormatRecoveryPolicy(3))
-        .streamingService(new FakeStreamingService())
+        .streamingService(streamingService)
         .streamOwners(owners)
         .build();
   }
@@ -822,7 +828,8 @@ class PlaybackSessionTransitionsTest {
         StreamSessionRegistration.forNewStreamSession();
     private final PlannedStreamSession firstAttempt =
         FormatAttemptPlanner.planTheFirstFormatAttempt(firstStream, VideoQuality.AUTO);
-    private final PlaybackSession session = startOn(firstAttempt, runOwners);
+    private final FakeStreamingService streams = new FakeStreamingService();
+    private final PlaybackSession session = startOn(firstAttempt, runOwners, streams);
     private final Map<StreamSessionRegistration, StreamSession> created = new HashMap<>();
     private final Set<StreamSessionRegistration> planned = new HashSet<>();
     private final Set<StreamSessionRegistration> namedToEnd = new HashSet<>();
@@ -1117,7 +1124,9 @@ class PlaybackSessionTransitionsTest {
     private CreateStreamSessionCommand commandBeside(TrackSwitchId id, Output output) {
       var command = remember(session.commandBeside(id));
       planned.add(command.registration());
-      created.put(command.registration(), output.of(command));
+      var started = output.of(command);
+      created.put(command.registration(), started);
+      streams.addSession(started);
       return command;
     }
 
