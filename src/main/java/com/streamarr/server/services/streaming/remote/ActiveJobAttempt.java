@@ -30,6 +30,14 @@ final class ActiveJobAttempt {
     ENDED
   }
 
+  enum StopOutcome {
+    // The attempt did not run, or the condition did not hold.
+    REFUSED,
+    STOPPED,
+    // The condition held, then a drain ended the attempt while the command was being written.
+    DRAINED
+  }
+
   final JobAttemptRoute route;
   final UUID id;
   final StreamSessionRegistration registration;
@@ -96,24 +104,24 @@ final class ActiveJobAttempt {
   }
 
   /**
-   * Whether this call stopped the running attempt, which it does only if the condition holds once
-   * the operation in flight has ended. The stop command is sent while the attempt still runs, so
-   * its slot stays taken until the worker has been told.
+   * Stops the running attempt only if the condition holds once the operation in flight has ended.
+   * The stop command is sent while the attempt still runs, so its slot stays taken until the worker
+   * has been told.
    */
-  boolean stopIf(BooleanSupplier condition) {
+  StopOutcome stopIf(BooleanSupplier condition) {
     synchronized (operation) {
       if (!isRunning() || !condition.getAsBoolean()) {
-        return false;
+        return StopOutcome.REFUSED;
       }
 
       route.commands.stopVariant(job.getJobAttemptId());
       synchronized (stateLock) {
         if (state != State.RUNNING) {
-          return false;
+          return StopOutcome.DRAINED;
         }
 
         state = State.STOPPING;
-        return true;
+        return StopOutcome.STOPPED;
       }
     }
   }

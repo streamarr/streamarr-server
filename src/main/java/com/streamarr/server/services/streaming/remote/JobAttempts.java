@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -130,17 +131,17 @@ final class JobAttempts {
   }
 
   boolean tryStopIf(ActiveJobAttempt attempt, BooleanSupplier condition) {
-    if (!attempt.stopIf(condition)) {
-      return false;
-    }
-
-    stopped(attempt);
-    return true;
+    return stopIf(attempt, condition) == ActiveJobAttempt.StopOutcome.STOPPED;
   }
 
-  private void stopped(ActiveJobAttempt attempt) {
-    attempt.releaseUploads();
-    wakeHeldRequests(attempt);
+  private ActiveJobAttempt.StopOutcome stopIf(ActiveJobAttempt attempt, BooleanSupplier condition) {
+    var outcome = attempt.stopIf(condition);
+    if (outcome == ActiveJobAttempt.StopOutcome.STOPPED) {
+      attempt.releaseUploads();
+      wakeHeldRequests(attempt);
+    }
+
+    return outcome;
   }
 
   sealed interface FailureReport {
@@ -194,18 +195,24 @@ final class JobAttempts {
     }
   }
 
-  // Answers whether the failure is recorded. The condition and the record are one step for
+  // Answers whether it recorded this failure. The condition and the record are one step for
   // forgetFailures, which removes the same entry.
   private boolean markHardwareEncoderFailureIf(
       ActiveJobAttempt attempt, BooleanSupplier condition) {
     var job = attempt.job;
     attempt.route.encoders.recordHardwareFailure(job.getDecision().getVideo().getCodecFamily());
-    var label = job.getVariant().getVariantLabel();
-    var recorded =
-        hardwareEncoderFailures.compute(
-            attempt.registration,
-            (_, labels) -> condition.getAsBoolean() ? withLabel(labels, label) : labels);
-    return recorded != null && recorded.contains(label);
+    var recorded = new AtomicBoolean();
+    hardwareEncoderFailures.compute(
+        attempt.registration,
+        (_, labels) -> {
+          if (!condition.getAsBoolean()) {
+            return labels;
+          }
+
+          recorded.set(true);
+          return withLabel(labels, job.getVariant().getVariantLabel());
+        });
+    return recorded.get();
   }
 
   private static Set<String> withLabel(Set<String> labels, String label) {
@@ -426,17 +433,12 @@ final class JobAttempts {
     // The end of a stream session forgets its failures after it stopped its job attempts on the
     // current routes. Such a stop waits for this one, so the record comes first. On another route
     // the failure stays unrecorded, as nothing would forget it.
-    var stopped =
-        tryStopIf(
+    var stop =
+        stopIf(
             attempt,
             () ->
                 softwareInPlace.isEmpty() || markHardwareEncoderFailureIf(attempt, routeIsCurrent));
-    if (!stopped) {
-      return new StartReportFollowUp.None();
-    }
-
-    var job = attempt.job;
-    if (softwareInPlace.isPresent()) {
+    if (softwareInPlace.isPresent() && stop != ActiveJobAttempt.StopOutcome.REFUSED) {
       // The variant keeps the hardware pin of its first attempt, so it continues in software in
       // a new format attempt rather than on this attempt's output.
       log.info(
@@ -449,10 +451,15 @@ final class JobAttempts {
       return new StartReportFollowUp.PublishHardwareEncoderFailure(attempt);
     }
 
+    if (stop != ActiveJobAttempt.StopOutcome.STOPPED) {
+      return new StartReportFollowUp.None();
+    }
+
     // The worker runs another encoder than it advertised, so no later attempt may rely on the
     // advertisement, including a replacement attempt of this variant.
     var withdrawn = encoders.withdraw(encoder);
     encoderBackendMismatches.increment();
+    var job = attempt.job;
     log.warn(
         "Stopped job attempt {} for stream session {} variant {} because the worker reported"
             + " encoder backend {} instead of the pinned {}; attempt stopped: true",
