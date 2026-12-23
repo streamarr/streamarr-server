@@ -1237,6 +1237,62 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
   }
 
+  // The extraction lost the track too. The failure explains more than that, so it is the answer.
+  @Test
+  @DisplayName(
+      "Should refuse the switch as failed when the worker fails a replacement that lacks the"
+          + " chosen track")
+  void shouldRefuseTheSwitchAsFailedWhenTheWorkerFailsAReplacementThatLacksTheChosenTrack() {
+    storeExtraction(ENGLISH, FRENCH);
+    nextShape = AS_DIRECT_PLAY;
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts = this::failTheStreamSessionThatStarts;
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionFailed());
+    assertThat(streamIdOf(current(started))).isEqualTo(streamIdOf(started));
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the switch as failed when the worker fails a replacement whose audio ended")
+  void shouldRefuseTheSwitchAsFailedWhenTheWorkerFailsAReplacementWhoseAudioEnded() {
+    nextShape = SubtitleTrackSwitchTest::servingOnlyEnglish;
+    var started = acceptedPlayback(playback.start(command));
+    whileTheNextStreamSessionStarts = this::failTheStreamSessionThatStarts;
+    nextShape =
+        session ->
+            session
+                .mediaProbe(ENGLISH_AND_FRENCH)
+                .fixedMediaEnd(Optional.of(VIEWER_POSITION))
+                .startPosition(VIEWER_POSITION);
+
+    var outcome = playback.switchAudioTrack(audioSwitchTo(started, FRENCH_AUDIO));
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.StreamSessionFailed());
+    assertThat(streamIdOf(current(started))).isEqualTo(streamIdOf(started));
+  }
+
+  // Direct play sends the whole file and chooses no end, so where the source ends refuses nothing.
+  @Test
+  @DisplayName(
+      "Should start the chosen audio track when the viewer leaves direct play at the source's end")
+  void shouldStartTheChosenAudioTrackWhenTheViewerLeavesDirectPlayAtTheSourcesEnd() {
+    var ended = ENGLISH_AND_FRENCH.toBuilder().duration(VIEWER_POSITION).build();
+    nextShape = session -> AS_DIRECT_PLAY.apply(session).mediaProbe(ended);
+    var started = acceptedPlayback(playback.start(command));
+
+    var switched = accepted(playback.switchAudioTrack(audioSwitchTo(started, FRENCH_AUDIO)));
+
+    assertThat(streamIdOf(switched))
+        .isEqualTo(creations.getLast().registration().streamSessionId())
+        .isNotEqualTo(streamIdOf(started));
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH_AUDIO);
+  }
+
   // The transcode worker went away after admission chose it and before the job reached it.
   @Test
   @DisplayName(
@@ -1496,6 +1552,23 @@ class SubtitleTrackSwitchTest {
   private static Arguments jobFailure(
       String named, BiConsumer<PlaybackSessionService, StreamSessionRegistration> failing) {
     return Arguments.of(Named.of(named, failing));
+  }
+
+  // The player reported its timeline in the replacement, which lets an ordinary format attempt
+  // start at the beginning. The return starts where the viewer switched.
+  @Test
+  @DisplayName(
+      "Should return to the viewer's position when the replacement fails after the player reported"
+          + " its timeline")
+  void shouldReturnToTheViewersPositionWhenTheReplacementFailsAfterThePlayerReportedItsTimeline() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    var switched = accepted(switchTo(started, OptionalInt.of(1)));
+    streamSessionOf(switched).updatePlaybackState(90, PlaybackState.PLAYING);
+
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(switched)));
+
+    assertThatTheEarlierSubtitleChoicePlaysAgain(started);
   }
 
   // The worker retries a job that FFmpeg fails, so a failure that it gives up on reaches the
@@ -2068,6 +2141,10 @@ class SubtitleTrackSwitchTest {
     return current(started);
   }
 
+  private void failTheStreamSessionThatStarts() {
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(creations.getLast().registration()));
+  }
+
   private Runnable failTheReplacementWhileTheReplacedStreamSessionEnds() {
     return () -> {
       var replacement = creations.getLast().registration();
@@ -2190,6 +2267,22 @@ class SubtitleTrackSwitchTest {
         .identity(command.identity())
         .subtitleTrackPosition(OptionalInt.of(0))
         .position(VIEWER_POSITION);
+  }
+
+  // The player cannot switch to French itself, so a stream session starts for it.
+  private static StreamSession.StreamSessionBuilder servingOnlyEnglish(
+      StreamSession.StreamSessionBuilder session) {
+    var decision = session.build().getTranscodeDecision();
+    var english = new AudioRendition(ENGLISH_STREAM_INDEX, decision.audioDecision());
+    var renditions =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(ENGLISH_STREAM_INDEX)
+            .renditions(List.of(english))
+            .replacementAudioTrackStreamIndexes(List.of(FRENCH_STREAM_INDEX))
+            .build();
+    return session
+        .mediaProbe(ENGLISH_AND_FRENCH)
+        .transcodeDecision(decision.toBuilder().audioDelivery(renditions).build());
   }
 
   private static TranscodeDecision servingEveryTrackAsARendition(
@@ -2340,8 +2433,7 @@ class SubtitleTrackSwitchTest {
         });
   }
 
-  private static SubtitleTrackSwitchRejection rejectionOf(
-      Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> outcome) {
+  private static <R> R rejectionOf(Outcome<PlaybackSessionSnapshot, R> outcome) {
     return outcome.fold(
         snapshot -> {
           throw new AssertionError(snapshot);
