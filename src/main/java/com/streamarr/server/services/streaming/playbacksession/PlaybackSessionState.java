@@ -687,13 +687,9 @@ record PlaybackSessionState(
 
   /**
    * The command that starts {@code registration}, or empty when neither the current format attempt
-   * nor a switch beside it waits for that stream session.
+   * nor a switch beside it waits for that stream session. A switch waits also after a close.
    */
   Optional<CreateStreamSessionCommand> commandFor(@NonNull StreamSessionRegistration registration) {
-    if (isClosed()) {
-      return Optional.empty();
-    }
-
     return trackSwitches
         .besideOn(registration)
         .map(beside ->
