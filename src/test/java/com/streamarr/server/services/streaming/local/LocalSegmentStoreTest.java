@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Feature;
 import com.google.common.jimfs.Jimfs;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.FileShrankException;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
@@ -79,6 +80,18 @@ class LocalSegmentStoreTest {
 
     assertThat(sessionFolder().resolve("segment0.m4s"))
         .isRegularFile()
+        .hasBinaryContent("segment data".getBytes());
+  }
+
+  @Test
+  @DisplayName("Should name the folder after the registration when the first segment is published")
+  void shouldNameTheFolderAfterTheRegistrationWhenTheFirstSegmentIsPublished() {
+    var registration = StreamSessionRegistration.forStartOf(UUID.randomUUID());
+    store.startSession(registration);
+
+    store.storeSegment(registration, "segment0.m4s", "segment data".getBytes());
+
+    assertThat(tempDir.resolve(registration.id().toString()).resolve("segment0.m4s"))
         .hasBinaryContent("segment data".getBytes());
   }
 
