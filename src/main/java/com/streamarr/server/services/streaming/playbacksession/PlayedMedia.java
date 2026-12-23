@@ -6,6 +6,7 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalInt;
 import lombok.NonNull;
@@ -86,6 +87,68 @@ record PlayedMedia(
       case SubtitleTrackChoice.LanguagePreferences _ ->
           SubtitleTrackChoice.forcedImageTrack(probe, subtitles.mode());
     };
+  }
+
+  /** What the audio track of {@code selection} needs while {@code subtitle} stays the choice. */
+  AudioTrackNeed needOf(
+      @NonNull SwitchPlaybackAudioTrackCommand.Selection selection,
+      @NonNull Duration position,
+      @NonNull SubtitleTrackChoice subtitle) {
+    return switch (selection) {
+      case SwitchPlaybackAudioTrackCommand.AtPosition(var trackPosition) ->
+          needOfTheTrack(new ChosenTrack.Audio(trackPosition, position), subtitle);
+      case SwitchPlaybackAudioTrackCommand.Rendition(var name) ->
+          streamSession
+              .audioRenditionNamed(name)
+              .map(named -> {
+                var track = new ChosenTrack.Audio(named.trackPosition(), position);
+                return needOfTheRendition(
+                    new AudioTrackNeed.AnotherRendition(track, Optional.of(named.rendition())),
+                    subtitle);
+              })
+              .orElseGet(() ->
+                  new AudioTrackNeed.Refused(
+                      new AudioTrackSwitchRejection.AudioRenditionNotFound()));
+    };
+  }
+
+  private AudioTrackNeed needOfTheTrack(ChosenTrack.Audio track, SubtitleTrackChoice subtitle) {
+    var trackPosition = track.trackPosition();
+    if (trackPosition < 0 || trackPosition >= streamSession.mediaProbe().audioStreams().size()) {
+      return new AudioTrackNeed.Refused(new AudioTrackSwitchRejection.AudioTrackNotInFile());
+    }
+
+    if (streamSession.delivery() instanceof StreamSessionFacts.DirectPlay(var playing)
+        && playing.equals(OptionalInt.of(trackPosition))) {
+      return new AudioTrackNeed.Nothing();
+    }
+
+    if (streamSession.delivery() instanceof StreamSessionFacts.DirectPlay
+        || isAReplacementTrack(trackPosition)) {
+      return needsAnotherStreamSession(track, subtitle);
+    }
+
+    return needOfTheRendition(
+        new AudioTrackNeed.AnotherRendition(track, Optional.empty()), subtitle);
+  }
+
+  private boolean isAReplacementTrack(int trackPosition) {
+    return streamSession.replacementAudioTracks().stream()
+        .anyMatch(candidate -> candidate.position() == trackPosition);
+  }
+
+  // The player switches renditions itself unless the forced image track burned into the video
+  // changes.
+  private AudioTrackNeed needOfTheRendition(
+      AudioTrackNeed.AnotherRendition rendition, SubtitleTrackChoice subtitle) {
+    var needed = needsAnotherStreamSession(rendition.track(), subtitle);
+    return draws(needed.subtitle()) ? rendition : needed;
+  }
+
+  private AudioTrackNeed.AnotherStreamSession needsAnotherStreamSession(
+      ChosenTrack.Audio track, SubtitleTrackChoice subtitle) {
+    return new AudioTrackNeed.AnotherStreamSession(
+        track, subtitleTrackFor(subtitle, OptionalInt.of(track.trackPosition())));
   }
 
   /**
