@@ -287,9 +287,9 @@ record PlaybackSessionState(
     return switch (roleOf(started.registration())) {
       case StartsBeside beside -> completingOrEnding(beside, event);
       case CurrentFormatAttempt.Pending pending ->
-          offeringWhatTheSourceOf(started).afterTheStartOf(pending, event);
+          withSourceOfferOf(started).afterTheStartOf(pending, event);
       case CurrentFormatAttempt.Ready _, RetiredStreamSession _, Unknown _ ->
-          Transition.stoppingQuietly(offeringWhatTheSourceOf(started), started.registration());
+          Transition.stoppingQuietly(withSourceOfferOf(started), started.registration());
     };
   }
 
@@ -449,7 +449,7 @@ record PlaybackSessionState(
   }
 
   // The first stream session fixes the offer, even when a recovery replaced it.
-  private PlaybackSessionState offeringWhatTheSourceOf(StreamSessionFacts started) {
+  private PlaybackSessionState withSourceOfferOf(StreamSessionFacts started) {
     if (!started.registration().equals(origin.firstStreamSession())) {
       return this;
     }
