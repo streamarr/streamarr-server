@@ -265,10 +265,10 @@ record PlaybackSessionState(
 
   // The next one takes the place of the current format attempt. A stream session that played until
   // then retires, unless it found its normal end (ADR 0107).
-  private PlaybackSessionState followedBy(CurrentFormatAttempt next) {
-    var following = withCurrent(next);
+  private PlaybackSessionState replacingCurrentWith(CurrentFormatAttempt next) {
+    var replacing = withCurrent(next);
     if (!(current instanceof CurrentFormatAttempt.Ready replaced) || replaced.endedNormally()) {
-      return following;
+      return replacing;
     }
 
     var withTheReplaced = new HashMap<>(retired);
@@ -279,7 +279,7 @@ record PlaybackSessionState(
             .playing(replaced.choice())
             .startingTrackSwitch(startingTrackSwitch().isPresent())
             .build());
-    return following.withRetired(withTheReplaced);
+    return replacing.withRetired(withTheReplaced);
   }
 
   private Transition afterTheStart(StreamSessionStarted event) {
@@ -422,7 +422,7 @@ record PlaybackSessionState(
     return retiringFor(
         formatRecovery
             .afterTheFailedContinuationOf(pending, event.cause().failure(), event.next())
-            .map(withDecisions(decisions.givingOneBack())::following)
+            .map(withDecisions(decisions.givingOneBack())::applyingOutcome)
             .orElse(this),
         Place.ON_THE_EXECUTOR,
         _ -> endingPlaybackAfter(pending, event));
@@ -525,7 +525,7 @@ record PlaybackSessionState(
       StreamSessionFacts started, CurrentFormatAttempt.Pending start) {
     var adopted = withReadyAttempt(started, start.cause());
     var ready = CurrentFormatAttempt.Ready.playing(started, start.planned());
-    return adopted.followedBy(adopted.namedByItsRange(ready, start));
+    return adopted.replacingCurrentWith(adopted.namedByItsRange(ready, start));
   }
 
   // A switch remembers the delivery that its stream session actually started, for a return to the
@@ -561,7 +561,7 @@ record PlaybackSessionState(
 
   // The next format attempt takes the current one's place and waits for its stream session.
   private PlaybackSessionState awaiting(CurrentFormatAttempt.Pending next) {
-    var waiting = withStreamSession(next.registration()).followedBy(next);
+    var waiting = withStreamSession(next.registration()).replacingCurrentWith(next);
     return waiting.withDecisions(waiting.decisions.startingAnother());
   }
 
@@ -768,10 +768,10 @@ record PlaybackSessionState(
       return returningToTheEarlierTrackOf(returning.get().returnedTo(next), next);
     }
 
-    return following(formatRecovery.after(failure, current, output, next));
+    return applyingOutcome(formatRecovery.after(failure, current, output, next));
   }
 
-  private PlaybackSessionState following(FormatRecovery.Outcome outcome) {
+  private PlaybackSessionState applyingOutcome(FormatRecovery.Outcome outcome) {
     var learned = withFormatRecovery(outcome.learned());
     return switch (outcome) {
       case FormatRecovery.PlaybackEnds(_, var reason) -> learned.failing(reason);
@@ -794,7 +794,7 @@ record PlaybackSessionState(
   }
 
   private PlaybackSessionState failing(PlaybackSessionFailure reason) {
-    return followedBy(
+    return replacingCurrentWith(
         new CurrentFormatAttempt.Failed(current.registration(), reason, current.choice()));
   }
 
