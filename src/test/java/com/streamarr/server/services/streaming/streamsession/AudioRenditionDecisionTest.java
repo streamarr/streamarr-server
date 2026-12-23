@@ -996,7 +996,7 @@ class AudioRenditionDecisionTest {
                 .videoEnd(Optional.of(MEDIA_END))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6))));
 
-    var audio = PlaybackDecision.of(1, session, Optional.empty()).audio().orElseThrow();
+    var audio = PlaybackDecision.of(1, session.facts(), Optional.empty()).audio().orElseThrow();
 
     assertThat(audio.delivery()).isEqualTo(PlaybackDelivery.ENCODE);
     assertThat(audio.output().codec()).isEqualTo("ac3");
