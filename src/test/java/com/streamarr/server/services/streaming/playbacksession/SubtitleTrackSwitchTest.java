@@ -59,6 +59,7 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -1951,28 +1952,37 @@ class SubtitleTrackSwitchTest {
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
   }
 
-  // The worker still runs the replacement until its creation returns, so it can report the hardware
-  // encoder after the client's report and before the earlier choice starts.
+  // The client's report returns to the earlier choice, which ends the replacement first. The worker
+  // can report the hardware encoder until then. After that end its report teaches nothing.
   @Test
   @DisplayName(
       "Should start the earlier subtitle choice on another encoder when the replacement's hardware"
           + " encoder fails after the client reported that the replacement failed while it starts")
   void shouldStartTheEarlierChoiceOnAnotherEncoderWhenTheEncoderFailsAfterTheClientsReport() {
     var encoding = startEncodingAfterAFailedCopy();
-    storeExtraction(ENGLISH);
-    var queued = new ArrayDeque<Runnable>();
-    laterFormatAttempts = queued::add;
-    streams.whileNextSessionStarts(() -> {
-      var replacement = creations.getLast().registration();
-      reportTheFormatFailureOf(encoding, replacement.streamSessionId());
-      failTheHardwareEncoderOf(replacement);
-    });
 
-    switchTo(encoding, OptionalInt.of(0));
-    queued.forEach(Runnable::run);
+    switchWhileTheClientAndThenTheWorkerFailTheReplacement(
+        encoding, this::failTheHardwareEncoderOf);
 
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
     assertThat(creations.getLast().excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
+  }
+
+  // ADR 0106: the replacement never played, so its failure rules out no format.
+  @Test
+  @DisplayName(
+      "Should start the earlier subtitle choice in the same format when the worker fails the"
+          + " replacement after the client reported that it failed while it starts")
+  void shouldStartTheEarlierChoiceInTheSameFormatWhenTheWorkerFailsItAfterTheClientsReport() {
+    var encoding = startEncodingAfterAFailedCopy();
+
+    switchWhileTheClientAndThenTheWorkerFailTheReplacement(
+        encoding,
+        replacement -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacement)));
+
+    assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
+    assertThat(creations.getLast().excludedEncodeCodecFamilies()).isEmpty();
+    assertThat(creations.getLast().excludedEncodeFormats()).isEmpty();
   }
 
   // The announcement names the replacement while the encode that it replaces still ends.
@@ -2508,6 +2518,23 @@ class SubtitleTrackSwitchTest {
 
   private void failTheStreamSessionThatStarts() {
     playback.onTerminalTranscodeFailure(invalidSpecificationOf(creations.getLast().registration()));
+  }
+
+  // The earlier choice starts only once the switch answered.
+  private void switchWhileTheClientAndThenTheWorkerFailTheReplacement(
+      PlaybackSessionSnapshot encoding, Consumer<StreamSessionRegistration> workersReport) {
+    storeExtraction(ENGLISH);
+    var queued = new ArrayDeque<Runnable>();
+    laterFormatAttempts = queued::add;
+    streams.whileNextSessionStarts(() -> {
+      var replacement = creations.getLast().registration();
+      reportTheFormatFailureOf(encoding, replacement.streamSessionId());
+      workersReport.accept(replacement);
+    });
+
+    switchTo(encoding, OptionalInt.of(0));
+
+    queued.forEach(Runnable::run);
   }
 
   private Runnable failTheReplacementWhileTheReplacedStreamSessionEnds() {

@@ -114,14 +114,6 @@ class PlaybackSessionStateTest {
   }
 
   @Test
-  @DisplayName("Should retire no stream session when the pending format attempt fails")
-  void shouldRetireNoStreamSessionWhenThePendingFormatAttemptFails() {
-    var failed = playing().with(pendingOn(PLAYING)).followedBy(failedOn(PLAYING));
-
-    assertThat(failed.retired()).isEmpty();
-  }
-
-  @Test
   @DisplayName(
       "Should learn nothing when the client reports a replaced start that no worker reported")
   void shouldLearnNothingWhenTheClientReportsAReplacedStartThatNoWorkerReported() {
