@@ -57,7 +57,6 @@ class LocalSegmentStoreDeletionTest {
   private final Hold reads = new Hold();
   private final AtomicReference<String> undeletable = new AtomicReference<>();
   private final List<Path> attemptedEntries = new CopyOnWriteArrayList<>();
-  private final List<Path> lookedUpPaths = new CopyOnWriteArrayList<>();
   private final List<FileChannel> openedSegments = new CopyOnWriteArrayList<>();
   private FileSystem volume;
   private Path segmentFolder;
@@ -69,7 +68,7 @@ class LocalSegmentStoreDeletionTest {
     segmentFolder = volume.getPath("/segments");
     var hooks =
         Hooks.builder()
-            .beforeAccessCheck(this::beforeAccessCheck)
+            .beforeAccessCheck(reads::reach)
             .beforeFileOpens(reads::reach)
             .afterFileOpens(openedSegments::add)
             .beforeNewEntry(this::beforeNewEntry)
@@ -186,19 +185,23 @@ class LocalSegmentStoreDeletionTest {
     assertThat(segmentFolder).isEmptyDirectory();
   }
 
+  // A disk that stopped answering must not hold the server's shutdown for a start that ended.
   @Test
   @DisplayName(
-      "Should look for no folder at its shutdown when uploads were prepared after their stream"
-          + " session's deletion")
-  void shouldLookForNoFolderAtItsShutdownWhenUploadsWerePreparedAfterTheirSessionsDeletion() {
+      "Should shut down without the disk of an ended stream session when uploads of it were"
+          + " prepared after its deletion")
+  void shouldShutDownWithoutTheDiskOfAnEndedSessionWhenUploadsWerePreparedAfterItsDeletion()
+      throws Exception {
+    var running = startedStreamSessionIn(store);
+    storeMediaSegmentOf(running);
+    var runningFolder = StreamSessionFolders.onlyIn(segmentFolder);
     store.deleteSession(reg(sessionId));
     prepared(MEDIA_SEGMENT).close();
-    prepared(NEXT_MEDIA_SEGMENT).close();
-    lookedUpPaths.clear();
+    reads.hold(path -> segmentFolder.equals(path.getParent()) && !runningFolder.equals(path));
 
-    store.shutdown();
+    BoundedTask.runWithin(BOUND, store::shutdown);
 
-    assertThat(lookedUpPaths).isEmpty();
+    assertThat(runningFolder).doesNotExist();
   }
 
   // The server ends its stream sessions one after the other within one budget (ADR 0072).
@@ -480,11 +483,6 @@ class LocalSegmentStoreDeletionTest {
     var endedFolder = StreamSessionFolders.onlyIn(segmentFolder);
     deleteSessionWithinItsBound();
     Files.createDirectories(endedFolder.resolve(segmentName).getParent());
-  }
-
-  private void beforeAccessCheck(Path path) {
-    lookedUpPaths.add(path);
-    reads.reach(path);
   }
 
   private void beforeNewEntry(Path path) {

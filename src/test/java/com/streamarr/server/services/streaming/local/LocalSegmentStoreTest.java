@@ -125,8 +125,9 @@ class LocalSegmentStoreTest {
   }
 
   @Test
-  @DisplayName("Should read each stream of an opened segment from its first byte")
-  void shouldReadEachStreamOfOpenedSegmentFromItsFirstByte() throws IOException {
+  @DisplayName(
+      "Should read from the first byte when a second stream of an opened segment is opened")
+  void shouldReadFromTheFirstByteWhenASecondStreamOfAnOpenedSegmentIsOpened() throws IOException {
     var sessionId = startedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "segment0.m4s", new byte[] {7, 8, 9});
 
