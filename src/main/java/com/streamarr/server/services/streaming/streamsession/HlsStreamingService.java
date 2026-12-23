@@ -176,13 +176,13 @@ public class HlsStreamingService implements StreamingService {
     var sessionId = session.getSessionId();
     var mediaFileId = session.getMediaFileId();
     if (session.getNormalEnd().isPresent()) {
-      producerLifecycle.registerHls(session);
+      producerLifecycle.register(session);
       return Outcome.accepted(session);
     }
 
     startAtTheStartSegment(session);
     // A refused stream ID must leave its earlier stream session's state and producers alone.
-    producerLifecycle.registerHls(session);
+    producerLifecycle.register(session);
     try {
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (NoFreeJobSlotException _) {

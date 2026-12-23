@@ -316,7 +316,7 @@ public class ProducerLifecycleService {
     runtimeRegistry.touch(registration, clock.instant());
   }
 
-  void registerHls(@NonNull StreamSession session) {
+  void register(@NonNull StreamSession session) {
     if (!tryRegister(session)) {
       throw new IllegalStateException(
           "Stream session " + session.getSessionId() + " is still registered or awaiting cleanup");
