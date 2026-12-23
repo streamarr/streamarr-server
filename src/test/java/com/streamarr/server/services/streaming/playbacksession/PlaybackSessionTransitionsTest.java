@@ -235,12 +235,11 @@ class PlaybackSessionTransitionsTest {
     copy.tryMarkShortCopy(new ShortCopy(19, Duration.ofSeconds(120), true));
     playback.replacementFailed(trackSwitch, new ReplacementFailure.StreamSessionFailed());
 
-    playback.streamSessionStarted(copyOf(firstRegistration));
+    var settled = playback.streamSessionStarted(copyOf(firstRegistration));
 
+    assertThat(settled).isEqualTo(PlaybackSession.Settled.REFUSED);
     assertThat(playback.snapshot().orElseThrow().currentFormatAttempt())
         .isEqualTo(new PlaybackFormatAttempt.Ready(copy));
-    assertThat(playback.close())
-        .containsExactlyInAnyOrder(firstRegistration, copy.getRegistration());
   }
 
   @Test
@@ -316,6 +315,21 @@ class PlaybackSessionTransitionsTest {
     assertThat(playback.activity()).isEmpty();
     assertThat(reportAFormatErrorIn(firstRegistration)).isEmpty();
     assertThat(playback.fetchedAudioTrackChanged(firstRegistration, FRENCH_STREAM)).isFalse();
+  }
+
+  // The service ends that stream session itself when the switch gives up.
+  @Test
+  @DisplayName(
+      "Should not name the stream session of a switch that gave up when the playback session"
+          + " closes")
+  void shouldNotNameTheStreamSessionOfASwitchThatGaveUpWhenThePlaybackSessionCloses() {
+    playback.streamSessionStarted(directPlayOf(firstRegistration));
+    var trackSwitch = switchTo(FRENCH_AUDIO);
+    playback.replacementFailed(trackSwitch, new ReplacementFailure.StreamSessionFailed());
+
+    var toEnd = playback.close();
+
+    assertThat(toEnd).containsExactly(firstRegistration);
   }
 
   @Test
