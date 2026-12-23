@@ -161,12 +161,12 @@ final class ActiveJobAttempt {
     }
   }
 
-  boolean belongsTo(StreamSessionRegistration streamSession) {
-    return registration.streamSessionId().equals(streamSession.streamSessionId());
+  boolean belongsTo(StreamSessionRegistration candidate) {
+    return registration.streamSessionId().equals(candidate.streamSessionId());
   }
 
-  boolean matches(StreamSessionRegistration streamSession, String variantLabel) {
-    return belongsTo(streamSession) && job.getVariant().getVariantLabel().equals(variantLabel);
+  boolean matches(StreamSessionRegistration candidate, String variantLabel) {
+    return belongsTo(candidate) && job.getVariant().getVariantLabel().equals(variantLabel);
   }
 
   boolean authorizes(SegmentUploadMetadata metadata) {

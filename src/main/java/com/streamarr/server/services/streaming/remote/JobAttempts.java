@@ -378,7 +378,8 @@ final class JobAttempts {
 
     record WarnOfMissingEncoders() implements StartReportFollowUp {}
 
-    record PublishHardwareEncoderFailure(ActiveJobAttempt attempt) implements StartReportFollowUp {}
+    record PublishHardwareEncoderFailure(@NonNull ActiveJobAttempt attempt)
+        implements StartReportFollowUp {}
   }
 
   StartReportFollowUp checkReportedEncoderBackend(
